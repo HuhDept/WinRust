@@ -11,7 +11,7 @@ const NAV_H: i32 = 40;
 const TOP: i32 = 76; // the first row under the section title
 const ROW: i32 = 44;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Hit {
     Side(usize),
     Row(usize),
@@ -522,8 +522,12 @@ unsafe fn key(h: HWND, vk: u16) {
     InvalidateRect(h, null(), 0);
 }
 
+fn find_hit(hits: &[(RECT, Hit)], x: i32, y: i32) -> Option<Hit> {
+    hits.iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|&(_, h)| h)
+}
+
 unsafe fn hit(x: i32, y: i32) -> Option<Hit> {
-    HITS.with_borrow(|v| v.iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|&(_, h)| h))
+    HITS.with_borrow(|v| find_hit(v, x, y))
 }
 
 unsafe fn paint(h: HWND) {
@@ -631,6 +635,7 @@ unsafe fn paint(h: HWND) {
             lx += sc(30);
         }
         let mut label_c = p.text;
+        hits.push((rc, Hit::Row(i))); // before the chips: hit search runs from the end, so a chip inside this row must win over the row
         match &r.kind {
             Kind::Radio(on) => {
                 let d = sc(9);
@@ -685,7 +690,6 @@ unsafe fn paint(h: HWND) {
         }
         SelectObject(dc, f_body);
         text(dc, &r.label, RECT { left: lx, right: rx - hint_w, ..rc }, label_c, DT_LEFT);
-        hits.push((rc, Hit::Row(i)));
     }
     RestoreDC(dc, saved);
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
@@ -798,5 +802,19 @@ mod tests {
         for s in 0..sections().len() {
             assert!(unsafe { rows(s) }.iter().any(Row::live), "section {s} has nothing to change");
         }
+    }
+
+    #[test]
+    fn chip_wins_over_its_row() {
+        let row = RECT { left: 0, top: 0, right: 100, bottom: 44 };
+        let chip = RECT { left: 60, top: 8, right: 90, bottom: 36 };
+        // paint pushes the row first, chips after; the hit search runs from the end
+        let hits = vec![(row, Hit::Row(2)), (chip, Hit::Chip(2, 1))];
+        assert_eq!(find_hit(&hits, 75, 22), Some(Hit::Chip(2, 1)));
+        assert_eq!(find_hit(&hits, 10, 22), Some(Hit::Row(2)));
+        assert_eq!(find_hit(&hits, 120, 22), None);
+        // and the old order (row pushed last) is exactly the bug: the chip becomes unreachable
+        let hits = vec![(chip, Hit::Chip(2, 1)), (row, Hit::Row(2))];
+        assert_eq!(find_hit(&hits, 75, 22), Some(Hit::Row(2)));
     }
 }
