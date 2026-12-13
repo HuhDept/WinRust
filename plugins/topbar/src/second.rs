@@ -354,7 +354,7 @@ unsafe fn paint(hwnd: HWND) {
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let isz = (icon_px().min(bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(slot).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) + launch_bounce(key, act, !b.wins.is_empty()) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !away && !b.wins.is_empty() {
                 let pw = sc(6) + (sc(12) as f32 * ta) as i32;
@@ -509,7 +509,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn expanded_slots_grow_around_the_centre() {
         let rest = expanded_slots(100, 44, 4, &[1.0, 1.0, 1.0, 1.0], 1000);
         assert_eq!(rest, [100, 148, 196, 244]); // no magnification: rest slots unchanged
@@ -519,6 +518,7 @@ mod tests {
         assert!(grown[3] + 44 <= 1000);
     }
 
+    #[test]
     fn buttons_centered_and_shrinking() {
         assert_eq!(row(1000, 3, 4, 44, 96, false), (430, 44));
         assert_eq!(row(1000, 3, 4, 44, 96, true), (4, 44));

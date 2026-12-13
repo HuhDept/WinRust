@@ -146,7 +146,7 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
             if e.2 != 0 {
                 let age = now.saturating_sub(e.2) as f32;
                 if age < dur {
-                    SetTimer(host, 2, 16, None);
+                    SetTimer(host, if host == PVWND.get() { 2 } else { 10 }, 16, None); // previews animate on timer 2, the switcher on 10
                     return lerp_rect(e.3, *cur, point_to_point(age / dur));
                 }
                 e.2 = 0;
@@ -183,7 +183,7 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
     SelectObject(mem, ob);
     DeleteObject(bmp);
     DeleteDC(mem);
-    if !sel_anim_active(host) && PV_OPEN.get() == 0 && PV_CLOSE.get() == 0 { KillTimer(host, 2); }
+    if !sel_anim_active(host) && PV_OPEN.get() == 0 && PV_CLOSE.get() == 0 { KillTimer(host, if host == PVWND.get() { 2 } else { 10 }); }
     EndPaint(host, &ps);
 }
 
@@ -354,7 +354,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                     // the pointer came back mid-fade: reopen from the current alpha
                     let q = fast_in(((now_ms().saturating_sub(PV_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
                     PV_CLOSE.set(0);
-                    PV_OPEN.set(now_ms().saturating_sub(((1.0 - q) * 167.0) as u64));
+                    PV_OPEN.set(now_ms().saturating_sub((fast_in_inv(1.0 - q) * 167.0) as u64));
                     SetTimer(hwnd, 2, 15, None);
                 }
                 PV_AWAY.set(0);
@@ -374,7 +374,6 @@ mod tests {
     use super::grid;
 
     #[test]
-    #[test]
     fn lerp_rect_moves_each_edge() {
         let a = windows_sys::Win32::Foundation::RECT { left: 0, top: 10, right: 100, bottom: 110 };
         let b = windows_sys::Win32::Foundation::RECT { left: 50, top: 30, right: 150, bottom: 130 };
@@ -386,6 +385,7 @@ mod tests {
         assert_eq!((m.left, m.top, m.right, m.bottom), (25, 20, 125, 120));
     }
 
+    #[test]
     fn closing_a_popup_releases_its_icon_copies() {
         unsafe {
             use super::*;

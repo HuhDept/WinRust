@@ -2225,6 +2225,7 @@ fn fast_in(t: f32) -> f32 { cubic_bezier(0.0, 0.0, 0.0, 1.0, t) }
 #[allow(dead_code)]
 fn fast_in_inv(y: f32) -> f32 {
     let y = y.clamp(0.0, 1.0);
+    if y == 0.0 || y == 1.0 { return y; }
     let (mut lo, mut hi) = (0.0f32, 1.0f32);
     for _ in 0..24 {
         let mid = (lo + hi) / 2.0;

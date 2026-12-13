@@ -530,6 +530,13 @@ fn find_hit(hits: &[(RECT, Hit)], x: i32, y: i32) -> Option<Hit> {
     hits.iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|&(_, h)| h)
 }
 
+/// Hit list of one Choice row as paint builds it: the row first, its chips after, so the reverse search finds a chip.
+fn order_hits(rc: RECT, i: usize, chips: Vec<(RECT, Hit)>) -> Vec<(RECT, Hit)> {
+    let mut v = vec![(rc, Hit::Row(i))];
+    v.extend(chips);
+    v
+}
+
 unsafe fn hit(x: i32, y: i32) -> Option<Hit> {
     HITS.with_borrow(|v| find_hit(v, x, y))
 }
@@ -639,7 +646,9 @@ unsafe fn paint(h: HWND) {
             lx += sc(30);
         }
         let mut label_c = p.text;
-        hits.push((rc, Hit::Row(i))); // before the chips: hit search runs from the end, so a chip inside this row must win over the row
+        if !matches!(r.kind, Kind::Choice(..)) {
+            hits.push((rc, Hit::Row(i))); // before any inner hits: hit search runs from the end, so inner hits added later win
+        }
         match &r.kind {
             Kind::Radio(on) => {
                 let d = sc(9);
@@ -661,6 +670,7 @@ unsafe fn paint(h: HWND) {
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {
+                let mut chip_hits: Vec<(RECT, Hit)> = Vec::new();
                 SelectObject(dc, f_small);
                 let ws: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
                 let mut x = rx - ws.iter().sum::<i32>() - sc(4) * (ws.len() as i32 - 1).max(0);
@@ -671,10 +681,11 @@ unsafe fn paint(h: HWND) {
                     let bg = if on { p.accent } else if hov == Some(Hit::Chip(i, k)) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
                     fill(dc, pr, bg, rr(14));
                     text(dc, o, pr, if on { on_accent() } else { p.text }, DT_CENTER);
-                    hits.push((pr, Hit::Chip(i, k)));
+                    chip_hits.push((pr, Hit::Chip(i, k)));
                     x += ws[k] + sc(4);
                 }
                 rx -= ws.iter().sum::<i32>() + sc(4) * opts.len() as i32 + sc(12);
+                hits.extend(order_hits(rc, i, chip_hits));
             }
             Kind::Action => {
                 SelectObject(dc, f_glyph);
@@ -812,8 +823,8 @@ mod tests {
     fn chip_wins_over_its_row() {
         let row = RECT { left: 0, top: 0, right: 100, bottom: 44 };
         let chip = RECT { left: 60, top: 8, right: 90, bottom: 36 };
-        // paint pushes the row first, chips after; the hit search runs from the end
-        let hits = vec![(row, Hit::Row(2)), (chip, Hit::Chip(2, 1))];
+        // paint builds Choice rows through order_hits: row first, chips after, so the reverse search finds the chip
+        let hits = order_hits(row, 2, vec![(chip, Hit::Chip(2, 1))]);
         assert_eq!(find_hit(&hits, 75, 22), Some(Hit::Chip(2, 1)));
         assert_eq!(find_hit(&hits, 10, 22), Some(Hit::Row(2)));
         assert_eq!(find_hit(&hits, 120, 22), None);
