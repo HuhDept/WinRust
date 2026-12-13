@@ -3316,9 +3316,13 @@ fn wstr_of(w: &[u16]) -> String {
 
 /// "1 окно", "3 окна", "5 окон"; "1 window", "2 windows"; "3 个窗口" (no plural in Chinese).
 fn windows_ru(n: usize) -> String {
+    windows_for_lang(lang!(), n)
+}
+
+fn windows_for_lang(lang: i18n::Lang, n: usize) -> String {
     use i18n::Lang;
-    let w = match lang!() {
-        Lang::En | Lang::Cs => if n == 1 { "window" } else { "windows" },
+    let w = match lang {
+        Lang::En | Lang::Cs | Lang::Fr => if n == 1 { "window" } else { "windows" },
         Lang::Pt => if n == 1 { "janela" } else { "janelas" },
         Lang::Ja => "ウィンドウ",
         Lang::Zh => "个窗口",
@@ -3330,6 +3334,17 @@ fn windows_ru(n: usize) -> String {
     };
     format!("{n} {w}")
 }
+#[cfg(test)]
+mod windows_count_tests {
+    use super::i18n::Lang;
+
+    #[test]
+    fn french_window_counts_use_the_english_fallback() {
+        assert_eq!(super::windows_for_lang(Lang::Fr, 1), "1 window");
+        assert_eq!(super::windows_for_lang(Lang::Fr, 2), "2 windows");
+    }
+}
+
 
 /// Right-click menu of an app button, like the Windows 11 jump list: the app on top, its windows (when there are several),
 /// open / pin / Start, then close and end process in red.
