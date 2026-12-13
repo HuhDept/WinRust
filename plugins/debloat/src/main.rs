@@ -25,18 +25,18 @@ use winrust_common::{reg, t, tf};
 // (service, what it is for). A function, not a `const`: `t!` needs the language at run time.
 fn services() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("DiagTrack", t!("Подключённые пользовательские возможности и телеметрия", "Connected User Experiences and Telemetry", ja: "接続済みユーザー エクスペリエンスとテレメトリ", pt: "Experiências de Usuário Conectadas e Telemetria", zh: "已连接用户体验和遥测")),
-        ("dmwappushservice", t!("Маршрутизация push-сообщений WAP (помощник телеметрии)", "WAP push message routing (telemetry helper)", ja: "WAP プッシュ メッセージのルーティング (テレメトリの補助)", pt: "Roteamento de mensagens push WAP (auxiliar de telemetria)", zh: "WAP 推送消息路由（遥测辅助服务）")),
-        ("MapsBroker", t!("загруженные карты", "downloaded maps", ja: "ダウンロードした地図", pt: "mapas baixados", zh: "已下载的地图")),
-        ("RetailDemo", t!("режим демонстрации в магазине", "retail demo mode", ja: "小売店デモ モード", pt: "modo de demonstração de varejo", zh: "零售演示模式")),
-        ("WerSvc", t!("Отчёты об ошибках Windows", "Windows Error Reporting", ja: "Windows エラー報告", pt: "Relatório de Erros do Windows", zh: "Windows 错误报告")),
-        ("Fax", t!("Факс", "Fax", ja: "FAX", pt: "Fax", zh: "传真")),
-        ("DPS", t!("Служба политики диагностики (средства устранения неполадок)", "Diagnostic Policy Service (troubleshooters)", ja: "診断ポリシー サービス (トラブルシューティング)", pt: "Serviço de Política de Diagnóstico (solucionadores de problemas)", zh: "诊断策略服务（疑难解答）")),
-        ("WdiServiceHost", t!("узел службы диагностики (нужна DPS)", "diagnostic service host (needs DPS)", ja: "診断サービス ホスト (DPS が必要)", pt: "host do serviço de diagnóstico (precisa do DPS)", zh: "诊断服务主机（需要 DPS）")),
-        ("WdiSystemHost", t!("системный узел диагностики (нужна DPS)", "diagnostic system host (needs DPS)", ja: "診断システム ホスト (DPS が必要)", pt: "host do sistema de diagnóstico (precisa do DPS)", zh: "诊断系统主机（需要 DPS）")),
-        ("whesvc", t!("Работоспособность и оптимизированные возможности Windows", "Windows Health and Optimized Experiences", ja: "Windows の正常性と最適化されたエクスペリエンス", pt: "Saúde e Experiências Otimizadas do Windows", zh: "Windows 运行状况和优化体验")),
-        ("TrkWks", t!("распределённое отслеживание ссылок", "distributed link tracking", ja: "分散リンク トラッキング", pt: "rastreamento de links distribuído", zh: "分布式链接跟踪")),
-        ("WSAIFabricSvc", t!("Windows AI Fabric (возможности Copilot+/Recall)", "Windows AI Fabric (Copilot+/Recall features)", ja: "Windows AI Fabric (Copilot+/Recall の機能)", pt: "Windows AI Fabric (recursos do Copilot+/Recall)", zh: "Windows AI Fabric（Copilot+/Recall 功能）")),
+        ("DiagTrack", t!("Подключённые пользовательские возможности и телеметрия", "Connected User Experiences and Telemetry", ja: "接続済みユーザー エクスペリエンスとテレメトリ", pt: "Experiências de Usuário Conectadas e Telemetria", zh: "已连接用户体验和遥测", tw: "連線的使用者體驗和遙測")),
+        ("dmwappushservice", t!("Маршрутизация push-сообщений WAP (помощник телеметрии)", "WAP push message routing (telemetry helper)", ja: "WAP プッシュ メッセージのルーティング (テレメトリの補助)", pt: "Roteamento de mensagens push WAP (auxiliar de telemetria)", zh: "WAP 推送消息路由（遥测辅助服务）", tw: "WAP 推播訊息路由（遙測輔助服務）")),
+        ("MapsBroker", t!("загруженные карты", "downloaded maps", ja: "ダウンロードした地図", pt: "mapas baixados", zh: "已下载的地图", tw: "已下載的地圖")),
+        ("RetailDemo", t!("режим демонстрации в магазине", "retail demo mode", ja: "小売店デモ モード", pt: "modo de demonstração de varejo", zh: "零售演示模式", tw: "零售示範模式")),
+        ("WerSvc", t!("Отчёты об ошибках Windows", "Windows Error Reporting", ja: "Windows エラー報告", pt: "Relatório de Erros do Windows", zh: "Windows 错误报告", tw: "Windows 錯誤報告")),
+        ("Fax", t!("Факс", "Fax", ja: "FAX", pt: "Fax", zh: "传真", tw: "傳真")),
+        ("DPS", t!("Служба политики диагностики (средства устранения неполадок)", "Diagnostic Policy Service (troubleshooters)", ja: "診断ポリシー サービス (トラブルシューティング)", pt: "Serviço de Política de Diagnóstico (solucionadores de problemas)", zh: "诊断策略服务（疑难解答）", tw: "診斷原則服務（疑難排解員）")),
+        ("WdiServiceHost", t!("узел службы диагностики (нужна DPS)", "diagnostic service host (needs DPS)", ja: "診断サービス ホスト (DPS が必要)", pt: "host do serviço de diagnóstico (precisa do DPS)", zh: "诊断服务主机（需要 DPS）", tw: "診斷服務主機（需要 DPS）")),
+        ("WdiSystemHost", t!("системный узел диагностики (нужна DPS)", "diagnostic system host (needs DPS)", ja: "診断システム ホスト (DPS が必要)", pt: "host do sistema de diagnóstico (precisa do DPS)", zh: "诊断系统主机（需要 DPS）", tw: "診斷系統主機（需要 DPS）")),
+        ("whesvc", t!("Работоспособность и оптимизированные возможности Windows", "Windows Health and Optimized Experiences", ja: "Windows の正常性と最適化されたエクスペリエンス", pt: "Saúde e Experiências Otimizadas do Windows", zh: "Windows 运行状况和优化体验", tw: "Windows 健全狀況與最佳化體驗")),
+        ("TrkWks", t!("распределённое отслеживание ссылок", "distributed link tracking", ja: "分散リンク トラッキング", pt: "rastreamento de links distribuído", zh: "分布式链接跟踪", tw: "分散式連結追蹤")),
+        ("WSAIFabricSvc", t!("Windows AI Fabric (возможности Copilot+/Recall)", "Windows AI Fabric (Copilot+/Recall features)", ja: "Windows AI Fabric (Copilot+/Recall の機能)", pt: "Windows AI Fabric (recursos do Copilot+/Recall)", zh: "Windows AI Fabric（Copilot+/Recall 功能）", tw: "Windows AI Fabric（Copilot+/Recall 功能）")),
         // InventorySvc: rust-explorer's install already disables them with its own backup; PcaSvc stays on (older games)
     ]
 }
@@ -44,29 +44,29 @@ fn services() -> Vec<(&'static str, &'static str)> {
 // (key, value, DWORD data, what it does). A function, not a `const`: `t!` needs the language at run time.
 fn regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     vec![
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, t!("телеметрия на минимуме", "telemetry to the minimum", ja: "テレメトリを最小限に", pt: "telemetria no mínimo", zh: "遥测降到最低")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1, t!("без всплывающих запросов отзывов", "no feedback pop-ups", ja: "フィードバックのポップアップなし", pt: "sem pop-ups de comentários", zh: "不弹出反馈请求")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, t!("Copilot выключен", "Copilot off", ja: "Copilot を無効化", pt: "Copilot desligado", zh: "关闭 Copilot")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1, t!("Recall: без снимков экрана", "Recall: no snapshots of your screen", ja: "Recall: 画面のスナップショットを保存しない", pt: "Recall: sem capturas da tela", zh: "Recall：不截取屏幕快照")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableWindowsConsumerFeatures", 1, t!("без предложенных и навязанных приложений", "no suggested/promoted apps", ja: "おすすめアプリやプロモーション アプリなし", pt: "sem apps sugeridos/promovidos", zh: "不推荐或预装推广应用")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableCloudOptimizedContent", 1, t!("без контента из облака", "no cloud-driven content", ja: "クラウド配信のコンテンツなし", pt: "sem conteúdo da nuvem", zh: "不加载云端内容")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableSoftLanding", 1, t!("без советов и подсказок Windows", "no Windows tips and tricks", ja: "Windows のヒントなし", pt: "sem dicas do Windows", zh: "不显示 Windows 提示和技巧")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", 1, t!("без рекламного идентификатора", "no advertising ID", ja: "広告 ID なし", pt: "sem ID de publicidade", zh: "不使用广告 ID")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", "EnableActivityFeed", 0, t!("без истории действий (временная шкала)", "no activity history (Timeline)", ja: "アクティビティ履歴 (タイムライン) なし", pt: "sem histórico de atividades (Linha do Tempo)", zh: "无活动历史记录（时间线）")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0, t!("история действий остаётся локальной", "activity history stays local", ja: "アクティビティ履歴をローカルにのみ保持", pt: "histórico de atividades fica local", zh: "活动历史仅保存在本地")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0, t!("фоновая запись Game Bar выключена", "Game Bar background capture off", ja: "Game Bar のバックグラウンド録画を無効化", pt: "captura em segundo plano do Game Bar desligada", zh: "关闭 Game Bar 后台录制")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, t!("Edge не подгружается при входе", "Edge does not preload at sign-in", ja: "サインイン時に Edge を先読みしない", pt: "o Edge não é pré-carregado ao entrar", zh: "登录时不预加载 Edge")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, t!("Edge не работает после закрытия", "Edge does not run after it is closed", ja: "閉じた後に Edge を実行しない", pt: "o Edge não continua após fechar", zh: "关闭 Edge 后不后台运行")),
-        (r"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, t!("без веб-результатов в поиске", "no web results in search", ja: "検索に Web の結果を出さない", pt: "sem resultados da web na pesquisa", zh: "搜索中不显示网络结果")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SilentInstalledAppsEnabled", 0, t!("без приложений, установленных без спроса", "no apps installed behind your back", ja: "無断でインストールされるアプリなし", pt: "sem apps instalados pelas suas costas", zh: "不在后台偷偷安装应用")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "PreInstalledAppsEnabled", 0, t!("без предустановленных навязанных приложений", "no pre-installed promoted apps", ja: "プリインストールされたプロモーション アプリなし", pt: "sem apps promovidos pré-instalados", zh: "不预装推广应用")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "OemPreInstalledAppsEnabled", 0, t!("без навязанных приложений от OEM", "no OEM promoted apps", ja: "OEM のプロモーション アプリなし", pt: "sem apps promovidos do OEM", zh: "不预装 OEM 推广应用")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SystemPaneSuggestionsEnabled", 0, t!("без рекламы в меню «Пуск»", "no ads in Start", ja: "スタート メニューの広告なし", pt: "sem anúncios no menu Iniciar", zh: "开始菜单无广告")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338388Value", 0, t!("без предложений в меню «Пуск»", "no suggestions in Start", ja: "スタート メニューのおすすめなし", pt: "sem sugestões no menu Iniciar", zh: "开始菜单无建议")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338389Value", 0, t!("без советов и предложений", "no tips and suggestions", ja: "ヒントやおすすめなし", pt: "sem dicas e sugestões", zh: "无提示和建议")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-353694Value", 0, t!("без предложений в Параметрах", "no suggestions in Settings", ja: "設定のおすすめなし", pt: "sem sugestões nas Configurações", zh: "设置中无建议")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-353696Value", 0, t!("без предложений в Параметрах", "no suggestions in Settings", ja: "設定のおすすめなし", pt: "sem sugestões nas Configurações", zh: "设置中无建议")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "RotatingLockScreenOverlayEnabled", 0, t!("без рекламы на экране блокировки", "no ads on the lock screen", ja: "ロック画面の広告なし", pt: "sem anúncios na tela de bloqueio", zh: "锁屏界面无广告")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 0, t!("телеметрия на минимуме", "telemetry to the minimum", ja: "テレメトリを最小限に", pt: "telemetria no mínimo", zh: "遥测降到最低", tw: "遙測降至最低")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1, t!("без всплывающих запросов отзывов", "no feedback pop-ups", ja: "フィードバックのポップアップなし", pt: "sem pop-ups de comentários", zh: "不弹出反馈请求", tw: "不顯示意見反應彈出視窗")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1, t!("Copilot выключен", "Copilot off", ja: "Copilot を無効化", pt: "Copilot desligado", zh: "关闭 Copilot", tw: "關閉 Copilot")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", 1, t!("Recall: без снимков экрана", "Recall: no snapshots of your screen", ja: "Recall: 画面のスナップショットを保存しない", pt: "Recall: sem capturas da tela", zh: "Recall：不截取屏幕快照", tw: "Recall：不擷取螢幕快照")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableWindowsConsumerFeatures", 1, t!("без предложенных и навязанных приложений", "no suggested/promoted apps", ja: "おすすめアプリやプロモーション アプリなし", pt: "sem apps sugeridos/promovidos", zh: "不推荐或预装推广应用", tw: "不顯示建議或推廣應用程式")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableCloudOptimizedContent", 1, t!("без контента из облака", "no cloud-driven content", ja: "クラウド配信のコンテンツなし", pt: "sem conteúdo da nuvem", zh: "不加载云端内容", tw: "不載入雲端內容")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableSoftLanding", 1, t!("без советов и подсказок Windows", "no Windows tips and tricks", ja: "Windows のヒントなし", pt: "sem dicas do Windows", zh: "不显示 Windows 提示和技巧", tw: "不顯示 Windows 提示與技巧")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", 1, t!("без рекламного идентификатора", "no advertising ID", ja: "広告 ID なし", pt: "sem ID de publicidade", zh: "不使用广告 ID", tw: "停用廣告識別碼")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", "EnableActivityFeed", 0, t!("без истории действий (временная шкала)", "no activity history (Timeline)", ja: "アクティビティ履歴 (タイムライン) なし", pt: "sem histórico de atividades (Linha do Tempo)", zh: "无活动历史记录（时间线）", tw: "停用活動歷程記錄（時間軸）")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0, t!("история действий остаётся локальной", "activity history stays local", ja: "アクティビティ履歴をローカルにのみ保持", pt: "histórico de atividades fica local", zh: "活动历史仅保存在本地", tw: "活動歷程記錄僅保留於本機")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0, t!("фоновая запись Game Bar выключена", "Game Bar background capture off", ja: "Game Bar のバックグラウンド録画を無効化", pt: "captura em segundo plano do Game Bar desligada", zh: "关闭 Game Bar 后台录制", tw: "關閉 Game Bar 背景錄製")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, t!("Edge не подгружается при входе", "Edge does not preload at sign-in", ja: "サインイン時に Edge を先読みしない", pt: "o Edge não é pré-carregado ao entrar", zh: "登录时不预加载 Edge", tw: "登入時不預先載入 Edge")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, t!("Edge не работает после закрытия", "Edge does not run after it is closed", ja: "閉じた後に Edge を実行しない", pt: "o Edge não continua após fechar", zh: "关闭 Edge 后不后台运行", tw: "關閉 Edge 後不在背景執行")),
+        (r"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, t!("без веб-результатов в поиске", "no web results in search", ja: "検索に Web の結果を出さない", pt: "sem resultados da web na pesquisa", zh: "搜索中不显示网络结果", tw: "搜尋中不顯示網頁結果")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SilentInstalledAppsEnabled", 0, t!("без приложений, установленных без спроса", "no apps installed behind your back", ja: "無断でインストールされるアプリなし", pt: "sem apps instalados pelas suas costas", zh: "不在后台偷偷安装应用", tw: "不在背景偷偷安裝應用程式")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "PreInstalledAppsEnabled", 0, t!("без предустановленных навязанных приложений", "no pre-installed promoted apps", ja: "プリインストールされたプロモーション アプリなし", pt: "sem apps promovidos pré-instalados", zh: "不预装推广应用", tw: "不預先安裝推廣應用程式")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "OemPreInstalledAppsEnabled", 0, t!("без навязанных приложений от OEM", "no OEM promoted apps", ja: "OEM のプロモーション アプリなし", pt: "sem apps promovidos do OEM", zh: "不预装 OEM 推广应用", tw: "不預先安裝 OEM 推廣應用程式")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SystemPaneSuggestionsEnabled", 0, t!("без рекламы в меню «Пуск»", "no ads in Start", ja: "スタート メニューの広告なし", pt: "sem anúncios no menu Iniciar", zh: "开始菜单无广告", tw: "開始功能表無廣告")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338388Value", 0, t!("без предложений в меню «Пуск»", "no suggestions in Start", ja: "スタート メニューのおすすめなし", pt: "sem sugestões no menu Iniciar", zh: "开始菜单无建议", tw: "開始功能表無建議")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338389Value", 0, t!("без советов и предложений", "no tips and suggestions", ja: "ヒントやおすすめなし", pt: "sem dicas e sugestões", zh: "无提示和建议", tw: "無提示與建議")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-353694Value", 0, t!("без предложений в Параметрах", "no suggestions in Settings", ja: "設定のおすすめなし", pt: "sem sugestões nas Configurações", zh: "设置中无建议", tw: "設定中無建議")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-353696Value", 0, t!("без предложений в Параметрах", "no suggestions in Settings", ja: "設定のおすすめなし", pt: "sem sugestões nas Configurações", zh: "设置中无建议", tw: "設定中無建議")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "RotatingLockScreenOverlayEnabled", 0, t!("без рекламы на экране блокировки", "no ads on the lock screen", ja: "ロック画面の広告なし", pt: "sem anúncios na tela de bloqueio", zh: "锁屏界面无广告", tw: "鎖定畫面無廣告")),
     ]
 }
 
@@ -75,15 +75,15 @@ fn regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
 /// Updater services of non-browser apps; winget updates the apps instead.
 fn upd_services() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("AdobeARMservice", t!("Обновлятор Adobe Acrobat", "Adobe Acrobat updater", ja: "Adobe Acrobat のアップデーター", pt: "Atualizador do Adobe Acrobat", zh: "Adobe Acrobat 更新程序")),
-        ("AdobeUpdateService", t!("Обновлятор Adobe", "Adobe updater", ja: "Adobe のアップデーター", pt: "Atualizador da Adobe", zh: "Adobe 更新程序")),
-        ("AGSService", t!("Проверка подлинности Adobe", "Adobe Genuine Software check", ja: "Adobe 正規品チェック", pt: "Verificação de software genuíno da Adobe", zh: "Adobe 正版软件检查")),
-        ("AGMService", t!("Монитор подлинности Adobe", "Adobe Genuine Monitor", ja: "Adobe 正規品モニター", pt: "Monitor de genuinidade da Adobe", zh: "Adobe 正版监视器")),
-        ("MozillaMaintenance", t!("Обслуживание Mozilla (Firefox обновляется сам, пока запущен)", "Mozilla maintenance (Firefox still updates itself while it runs)", ja: "Mozilla メンテナンス (Firefox は実行中に自身を更新します)", pt: "Manutenção da Mozilla (o Firefox ainda se atualiza enquanto está aberto)", zh: "Mozilla 维护服务（Firefox 运行时仍会自行更新）")),
-        ("dbupdate", t!("Обновлятор Dropbox", "Dropbox updater", ja: "Dropbox のアップデーター", pt: "Atualizador do Dropbox", zh: "Dropbox 更新程序")),
-        ("dbupdatem", t!("Обновлятор Dropbox", "Dropbox updater", ja: "Dropbox のアップデーター", pt: "Atualizador do Dropbox", zh: "Dropbox 更新程序")),
-        ("ccleaner", t!("Обновлятор CCleaner", "CCleaner updater", ja: "CCleaner のアップデーター", pt: "Atualizador do CCleaner", zh: "CCleaner 更新程序")),
-        ("ccleanerm", t!("Обновлятор CCleaner", "CCleaner updater", ja: "CCleaner のアップデーター", pt: "Atualizador do CCleaner", zh: "CCleaner 更新程序")),
+        ("AdobeARMservice", t!("Обновлятор Adobe Acrobat", "Adobe Acrobat updater", ja: "Adobe Acrobat のアップデーター", pt: "Atualizador do Adobe Acrobat", zh: "Adobe Acrobat 更新程序", tw: "Adobe Acrobat 更新程式")),
+        ("AdobeUpdateService", t!("Обновлятор Adobe", "Adobe updater", ja: "Adobe のアップデーター", pt: "Atualizador da Adobe", zh: "Adobe 更新程序", tw: "Adobe 更新程式")),
+        ("AGSService", t!("Проверка подлинности Adobe", "Adobe Genuine Software check", ja: "Adobe 正規品チェック", pt: "Verificação de software genuíno da Adobe", zh: "Adobe 正版软件检查", tw: "Adobe 正版軟體檢查")),
+        ("AGMService", t!("Монитор подлинности Adobe", "Adobe Genuine Monitor", ja: "Adobe 正規品モニター", pt: "Monitor de genuinidade da Adobe", zh: "Adobe 正版监视器", tw: "Adobe 正版監視器")),
+        ("MozillaMaintenance", t!("Обслуживание Mozilla (Firefox обновляется сам, пока запущен)", "Mozilla maintenance (Firefox still updates itself while it runs)", ja: "Mozilla メンテナンス (Firefox は実行中に自身を更新します)", pt: "Manutenção da Mozilla (o Firefox ainda se atualiza enquanto está aberto)", zh: "Mozilla 维护服务（Firefox 运行时仍会自行更新）", tw: "Mozilla 維護服務（Firefox 執行時仍會自行更新）")),
+        ("dbupdate", t!("Обновлятор Dropbox", "Dropbox updater", ja: "Dropbox のアップデーター", pt: "Atualizador do Dropbox", zh: "Dropbox 更新程序", tw: "Dropbox 更新程式")),
+        ("dbupdatem", t!("Обновлятор Dropbox", "Dropbox updater", ja: "Dropbox のアップデーター", pt: "Atualizador do Dropbox", zh: "Dropbox 更新程序", tw: "Dropbox 更新程式")),
+        ("ccleaner", t!("Обновлятор CCleaner", "CCleaner updater", ja: "CCleaner のアップデーター", pt: "Atualizador do CCleaner", zh: "CCleaner 更新程序", tw: "CCleaner 更新程式")),
+        ("ccleanerm", t!("Обновлятор CCleaner", "CCleaner updater", ja: "CCleaner のアップデーター", pt: "Atualizador do CCleaner", zh: "CCleaner 更新程序", tw: "CCleaner 更新程式")),
     ]
 }
 
@@ -110,23 +110,23 @@ const WINGET_TASK: &str = r"\WinRust\Update apps";
 // (key, value, DWORD data, what it does). A function, not a `const`: `t!` needs the language at run time.
 fn ntfs_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     vec![
-        (r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", 0x8000_0001, t!("время последнего доступа не пишется при каждом чтении", "no last-access time written on every read", ja: "読み取りのたびに最終アクセス日時を書き込まない", pt: "o horário do último acesso não é gravado a cada leitura", zh: "每次读取时不写入最后访问时间")),
-        (r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisable8dot3NameCreation", 1, t!("короткие имена 8.3 не создаются для новых файлов", "no 8.3 short name created with every new file", ja: "新しいファイルごとに 8.3 形式の短い名前を作成しない", pt: "nenhum nome curto 8.3 é criado para cada novo arquivo", zh: "不为每个新文件创建 8.3 短名称")),
+        (r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", 0x8000_0001, t!("время последнего доступа не пишется при каждом чтении", "no last-access time written on every read", ja: "読み取りのたびに最終アクセス日時を書き込まない", pt: "o horário do último acesso não é gravado a cada leitura", zh: "每次读取时不写入最后访问时间", tw: "每次讀取時不寫入最後存取時間")),
+        (r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisable8dot3NameCreation", 1, t!("короткие имена 8.3 не создаются для новых файлов", "no 8.3 short name created with every new file", ja: "新しいファイルごとに 8.3 形式の短い名前を作成しない", pt: "nenhum nome curto 8.3 é criado para cada novo arquivo", zh: "不为每个新文件创建 8.3 短名称", tw: "新增檔案時不建立 8.3 短檔名")),
     ]
 }
 
 fn bg_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     vec![
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2, t!("приложения Store не работают в фоне (уведомления закрытых приложений не приходят)", "Store apps do not run in the background (closed apps send no notifications)", ja: "ストア アプリをバックグラウンドで実行しない (閉じたアプリの通知は届きません)", pt: "apps da Store não rodam em segundo plano (apps fechados não enviam notificações)", zh: "商店应用不在后台运行（已关闭的应用不会发送通知）")),
-        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0, t!("обновления не раздаются другим компьютерам через ваш интернет", "updates are not shared with other PCs over your connection", ja: "更新プログラムを回線経由で他の PC と共有しない", pt: "atualizações não são compartilhadas com outros PCs pela sua conexão", zh: "不通过你的网络向其他电脑分享更新")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0, t!("автозагрузка без задержки ~10 с после входа", "startup apps without the ~10 s delay after sign-in", ja: "サインイン後のスタートアップ アプリの約 10 秒の遅延をなくす", pt: "apps de inicialização sem o atraso de ~10 s após entrar", zh: "登录后启动应用不再延迟约 10 秒")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2, t!("приложения Store не работают в фоне (уведомления закрытых приложений не приходят)", "Store apps do not run in the background (closed apps send no notifications)", ja: "ストア アプリをバックグラウンドで実行しない (閉じたアプリの通知は届きません)", pt: "apps da Store não rodam em segundo plano (apps fechados não enviam notificações)", zh: "商店应用不在后台运行（已关闭的应用不会发送通知）", tw: "Microsoft Store 應用程式不在背景執行（關閉後不傳送通知）")),
+        (r"HKLM\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0, t!("обновления не раздаются другим компьютерам через ваш интернет", "updates are not shared with other PCs over your connection", ja: "更新プログラムを回線経由で他の PC と共有しない", pt: "atualizações não são compartilhadas com outros PCs pela sua conexão", zh: "不通过你的网络向其他电脑分享更新", tw: "不透過您的網路向其他電腦分享更新")),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0, t!("автозагрузка без задержки ~10 с после входа", "startup apps without the ~10 s delay after sign-in", ja: "サインイン後のスタートアップ アプリの約 10 秒の遅延をなくす", pt: "apps de inicialização sem o atraso de ~10 s após entrar", zh: "登录后启动应用不再延迟约 10 秒", tw: "登入後開機啟動應用程式不再延遲約 10 秒")),
     ]
 }
 
 fn vbs_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     vec![
-        (r"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity", 0, t!("безопасность на основе виртуализации выключена", "virtualization-based security off", ja: "仮想化ベースのセキュリティをオフ", pt: "segurança baseada em virtualização desligada", zh: "关闭基于虚拟化的安全性")),
-        (r"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", 0, t!("целостность памяти (HVCI) выключена", "memory integrity (HVCI) off", ja: "メモリ整合性 (HVCI) をオフ", pt: "integridade de memória (HVCI) desligada", zh: "关闭内存完整性 (HVCI)")),
+        (r"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity", 0, t!("безопасность на основе виртуализации выключена", "virtualization-based security off", ja: "仮想化ベースのセキュリティをオフ", pt: "segurança baseada em virtualização desligada", zh: "关闭基于虚拟化的安全性", tw: "關閉虛擬化型安全性")),
+        (r"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", 0, t!("целостность памяти (HVCI) выключена", "memory integrity (HVCI) off", ja: "メモリ整合性 (HVCI) をオフ", pt: "integridade de memória (HVCI) desligada", zh: "关闭内存完整性 (HVCI)", tw: "關閉記憶體完整性（HVCI）")),
     ]
 }
 
