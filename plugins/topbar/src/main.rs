@@ -3038,7 +3038,7 @@ unsafe fn app_menu(hwnd: HWND, h: i32) {
         for &w in wins.iter().take(6) {
             let mut b = [0u16; 256];
             let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
-            items.push((fly::MItem { icon: icon_of(w), ..fly::MItem::new(String::from_utf16_lossy(&b[..n])) }, A::Win(w)));
+            items.push((fly::MItem { icon: icon_of(w), ..fly::MItem::new(String::from_utf16_lossy(&b[..n])).closable() }, A::Win(w)));
         }
     }
     if !launch.is_empty() {
@@ -3071,6 +3071,7 @@ unsafe fn app_menu(hwnd: HWND, h: i32) {
         items.push((fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程")).danger(), A::Kill));
     }
     let acts: Vec<A> = items.iter().map(|x| x.1).collect();
+    let rows: Vec<Option<HWND>> = acts.iter().map(|a| if let A::Win(w) = *a { Some(w) } else { None }).collect();
     let items = items.into_iter().map(|x| x.0).collect();
     let first_pid = wins.first().map_or(0, |&w| { let mut pid = 0; GetWindowThreadProcessId(w, &mut pid); pid });
     fly::menu(tip_cx(&bar_layout(hwnd), h), Some((icon, "", name, sub)), items, move |i| {
@@ -3130,6 +3131,12 @@ unsafe fn app_menu(hwnd: HWND, h: i32) {
             None => {}
         }
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+    });
+    // the × on a window's row closes just that one: a window gone black hides its own close box (#401)
+    fly::menu_closer(move |i| {
+        if let Some(&Some(w)) = rows.get(i) {
+            close_window(w);
+        }
     });
 }
 
