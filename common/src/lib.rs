@@ -82,6 +82,9 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// Every UI language, in the order used by language selectors.
+    pub const ALL: [Lang; 7] = [Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Fr];
+
     /// The name of the language in itself (for the switch button).
     pub fn name(self) -> &'static str {
         match self {
@@ -421,6 +424,24 @@ mod tests {
             assert_eq!(crate::__t_fr!(lang; "russe", "English", "français"), "English");
             assert_eq!(crate::__tf_fr!(lang; "{} russe", "{} English", "{} français", 9), "9 English");
         }
+    }
+
+    #[test]
+    fn all_matches_the_variant_cycle() {
+        use super::Lang;
+
+        let mut cycle = Vec::new();
+        let mut lang = Lang::En;
+        loop {
+            cycle.push(lang);
+            lang = lang.next();
+            if lang == Lang::En {
+                break;
+            }
+            assert!(cycle.len() < 32, "Lang::next() does not return to En");
+        }
+
+        assert_eq!(Lang::ALL.as_slice(), cycle.as_slice());
     }
 
     #[test]
