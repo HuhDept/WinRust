@@ -340,7 +340,7 @@ fn date_text(ft: u64) -> String {
     }
 }
 
-/// Our own tools installed by the launcher (photoview, wiztree): the exe in Program Files, None when not installed.
+/// Our own tools installed by the launcher (photoview): the exe in Program Files, None when not installed.
 fn tool(name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(env::var_os("ProgramFiles")?).join(name).join(format!("{name}.exe"));
     p.is_file().then_some(p)
@@ -753,7 +753,8 @@ unsafe fn bg_menu(h: HWND) {
     }
     menu::sep(m);
     menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新"), false);
-    let disk = tool("wiztree");
+    // in its own folder: Program Files\wiztree\wiztree.exe may be the real WizTree (#410)
+    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
     if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）"), false); }
     menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性"), false);
     let id = menu::track(h, m);
