@@ -646,6 +646,12 @@ thread_local! {
     static SW_CLIP: Cell<Option<(RECT, HWND)>> = const { Cell::new(None) };
 }
 
+/// The pointer is still about where the switcher found it: a hand resting on the mouse while typing Alt+Tab nudges it a
+/// few px, and that must not take the pick away from the keyboard (#389). Only a real move hands it to the pointer.
+fn nudged(at: (i32, i32), now: (i32, i32), slack: i32) -> bool {
+    (at.0 - now.0).abs() <= slack && (at.1 - now.1).abs() <= slack
+}
+
 unsafe fn cursor() -> (i32, i32) {
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
@@ -788,7 +794,7 @@ unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         // the pointer picks a card, a click switches to it, a middle click or × closes it, the wheel steps through
         WM_MOUSEMOVE => {
-            if opt(Opt::NoAltHover) != 0 || SW_PT.get().is_some_and(|p| p == cursor()) {
+            if opt(Opt::NoAltHover) != 0 || SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;
             }
             SW_PT.set(None);
@@ -4187,6 +4193,14 @@ mod tests {
         {
             assert_eq!(key(to), k, "{to}");
         }
+    }
+
+    #[test]
+    fn a_nudge_does_not_pick_an_alt_tab_card() {
+        assert!(super::nudged((500, 300), (500, 300), 10)); // the switcher appeared under a still pointer
+        assert!(super::nudged((500, 300), (507, 296), 10)); // the hand on the mouse while typing
+        assert!(!super::nudged((500, 300), (512, 300), 10)); // a real move: the pointer picks
+        assert!(!super::nudged((500, 300), (500, 280), 10));
     }
 
     #[test]
