@@ -109,6 +109,16 @@ pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<isize>) {
     });
 }
 
+fn lerp_rect(a: RECT, b: RECT, t: f32) -> RECT {
+    let m = |x: i32, y: i32| x + ((y - x) as f32 * t).round() as i32;
+    RECT { left: m(a.left, b.left), top: m(a.top, b.top), right: m(a.right, b.right), bottom: m(a.bottom, b.bottom) }
+}
+
+pub(crate) unsafe fn sel_anim_active(host: HWND) -> bool {
+    let dur = if host == PVWND.get() { 83.0 } else { 167.0 };
+    SEL_ANIM.with_borrow(|m| m.get(&(host as isize)).is_some_and(|e| e.2 != 0 && (now_ms().saturating_sub(e.2) as f32) < dur))
+}
+
 /// Paints the cards (background, title row with icon and close box, big icon where DWM shows no preview) of `host`.
 /// `sel` gets the accent ring.
 pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isize], sel: Option<usize>) {
@@ -123,10 +133,31 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
     let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
     let of = SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT as i32);
+    let ring: Option<RECT> = sel.and_then(|k| rects.get(k)).map(|cur| {
+        let now = now_ms();
+        SEL_ANIM.with_borrow_mut(|m| {
+            let e = m.entry(host as isize).or_insert((None, *cur, 0, *cur));
+            if e.0 != sel {
+                if e.0.is_some() { e.2 = now; e.3 = e.1; }
+                e.0 = sel;
+                e.1 = *cur;
+            }
+            let dur = if host == PVWND.get() { 83.0 } else { 167.0 };
+            if e.2 != 0 {
+                let age = now.saturating_sub(e.2) as f32;
+                if age < dur {
+                    SetTimer(host, 2, 16, None);
+                    return lerp_rect(e.3, *cur, point_to_point(age / dur));
+                }
+                e.2 = 0;
+            }
+            *cur
+        })
+    });
     for (k, (&w, c)) in wins.iter().zip(rects).enumerate() {
         let on = sel == Some(k);
         if on {
-            fill(mem, *c, pal().accent, sc(12));
+            fill(mem, ring.unwrap_or(*c), pal().accent, sc(12));
         }
         fill(mem, RECT { left: c.left + sc(2), top: c.top + sc(2), right: c.right - sc(2), bottom: c.bottom - sc(2) }, if on { pal().active } else { pal().hover }, sc(10));
         let ic = CARD_ICONS.with_borrow(|all| all.get(&(host as usize)).and_then(|icons| icons.get(k)).copied().unwrap_or(null_mut()));
@@ -152,6 +183,7 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
     SelectObject(mem, ob);
     DeleteObject(bmp);
     DeleteDC(mem);
+    if !sel_anim_active(host) && PV_OPEN.get() == 0 && PV_CLOSE.get() == 0 { KillTimer(host, 2); }
     EndPaint(host, &ps);
 }
 
@@ -162,6 +194,10 @@ thread_local! {
     static PV: RefCell<(Vec<HWND>, Vec<RECT>, Vec<isize>, Option<usize>)> = const { RefCell::new((Vec::new(), Vec::new(), Vec::new(), None)) };
     static PV_BTN: Cell<i32> = const { Cell::new(NONE) };
     static PV_AWAY: Cell<u64> = const { Cell::new(0) };
+    static PV_OPEN: Cell<u64> = const { Cell::new(0) }; // entrance fade started at (0 = done)
+    static PV_CLOSE: Cell<u64> = const { Cell::new(0) }; // fade-out started at (0 = not closing)
+    static PV_FIN: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // final preview window rect (screen)
+    static SEL_ANIM: RefCell<HashMap<isize, (Option<usize>, RECT, u64, RECT)>> = RefCell::new(HashMap::new()); // per host: (last sel, last rect, anim start, anim from rect)
 }
 
 /// Shows the windows of app button `btn` as live previews above it. False when it has no windows (the caller shows the tip).
@@ -174,6 +210,20 @@ pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     layout(pv, wins, cx);
+    let mut fin: RECT = zeroed();
+    GetWindowRect(pv, &mut fin);
+    PV_FIN.set(fin);
+    PV_CLOSE.set(0);
+    if animations_on() {
+        PV_OPEN.set(now_ms());
+        SetLayeredWindowAttributes(pv, 0, 0, LWA_ALPHA);
+        let (dx, dy) = bar_dir();
+        SetWindowPos(pv, HWND_TOPMOST, fin.left + dx * sc(6), fin.top + dy * sc(6), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+        SetTimer(pv, 2, 15, None);
+    } else {
+        PV_OPEN.set(0);
+        SetLayeredWindowAttributes(pv, 0, 255, LWA_ALPHA);
+    }
     SetTimer(pv, 1, 150, None); // hides it once the pointer has left both the button and the previews
     true
 }
@@ -196,6 +246,9 @@ unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
         SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     let ids = register(pv, &wins, &rects);
+    let mut wr: RECT = zeroed();
+    GetWindowRect(pv, &mut wr);
+    PV_FIN.set(wr);
     PV.set((wins, rects, ids, None));
     InvalidateRect(pv, null(), 0);
 }
@@ -205,11 +258,56 @@ pub(crate) unsafe fn hide_preview() {
     if pv.is_null() || IsWindowVisible(pv) == 0 {
         return;
     }
+    if animations_on() && PV_CLOSE.get() == 0 {
+        PV_CLOSE.set(now_ms());
+        SetTimer(pv, 2, 15, None);
+        return;
+    }
+    hide_preview_now();
+}
+
+unsafe fn hide_preview_now() {
+    let pv = PVWND.get();
+    if pv.is_null() {
+        return;
+    }
+    PV_OPEN.set(0);
+    PV_CLOSE.set(0);
     KillTimer(pv, 1);
+    KillTimer(pv, 2);
+    SetLayeredWindowAttributes(pv, 0, 255, LWA_ALPHA);
     ShowWindow(pv, SW_HIDE);
     let (_, _, mut ids, _) = PV.take();
     unregister(pv, &mut ids);
     PV_BTN.set(NONE);
+}
+
+unsafe fn pv_anim_step(hwnd: HWND) {
+    let fin = PV_FIN.get();
+    let (dx, dy) = bar_dir();
+    if PV_CLOSE.get() != 0 {
+        let q = fast_in(((now_ms().saturating_sub(PV_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
+        SetLayeredWindowAttributes(hwnd, 0, (((1.0 - q) * 255.0) as u8), LWA_ALPHA);
+        SetWindowPos(hwnd, null_mut(), fin.left + (dx as f32 * q * sc(6) as f32) as i32, fin.top + (dy as f32 * q * sc(6) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if q >= 1.0 { hide_preview_now(); }
+        return;
+    }
+    if PV_OPEN.get() != 0 {
+        let p = fast_in(((now_ms().saturating_sub(PV_OPEN.get())) as f32 / 167.0).clamp(0.0, 1.0));
+        SetLayeredWindowAttributes(hwnd, 0, (p * 255.0) as u8, LWA_ALPHA);
+        let k = 1.0 - p;
+        SetWindowPos(hwnd, null_mut(), fin.left + (dx as f32 * k * sc(6) as f32) as i32, fin.top + (dy as f32 * k * sc(6) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if p >= 1.0 {
+            PV_OPEN.set(0);
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            SetWindowPos(hwnd, null_mut(), fin.left, fin.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if !sel_anim_active(hwnd) { KillTimer(hwnd, 2); }
+        }
+        InvalidateRect(hwnd, null(), 0); // the selection ring may be travelling too
+        return;
+    }
+    InvalidateRect(hwnd, null(), 0); // only the selection ring is travelling
+    if !sel_anim_active(hwnd) { KillTimer(hwnd, 2); }
 }
 
 pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -231,16 +329,19 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 let mut rest = PV.with_borrow(|p| p.0.clone());
                 rest.remove(k);
                 if rest.is_empty() {
-                    hide_preview();
+                    hide_preview_now();
                 } else {
                     let mut wr: RECT = zeroed();
                     GetWindowRect(hwnd, &mut wr);
                     layout(hwnd, rest, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
                 }
             } else {
-                hide_preview();
+                hide_preview_now();
                 bring(w);
             }
+        }
+        WM_TIMER if wp == 2 => {
+            pv_anim_step(hwnd);
         }
         WM_TIMER if wp == 1 => {
             let mut pt = POINT { x: 0, y: 0 };
@@ -249,6 +350,13 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             GetWindowRect(hwnd, &mut wr);
             let inside = pt.x >= wr.left && pt.x < wr.right && pt.y >= wr.top && pt.y < wr.bottom;
             if inside || HOT.get() == PV_BTN.get() {
+                if PV_CLOSE.get() != 0 {
+                    // the pointer came back mid-fade: reopen from the current alpha
+                    let q = fast_in(((now_ms().saturating_sub(PV_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
+                    PV_CLOSE.set(0);
+                    PV_OPEN.set(now_ms().saturating_sub(((1.0 - q) * 167.0) as u64));
+                    SetTimer(hwnd, 2, 15, None);
+                }
                 PV_AWAY.set(0);
             } else if PV_AWAY.get() == 0 {
                 PV_AWAY.set(now_ms());
@@ -266,6 +374,18 @@ mod tests {
     use super::grid;
 
     #[test]
+    #[test]
+    fn lerp_rect_moves_each_edge() {
+        let a = windows_sys::Win32::Foundation::RECT { left: 0, top: 10, right: 100, bottom: 110 };
+        let b = windows_sys::Win32::Foundation::RECT { left: 50, top: 30, right: 150, bottom: 130 };
+        let e0 = super::lerp_rect(a, b, 0.0);
+        assert_eq!((e0.left, e0.top, e0.right, e0.bottom), (0, 10, 100, 110));
+        let e1 = super::lerp_rect(a, b, 1.0);
+        assert_eq!((e1.left, e1.top, e1.right, e1.bottom), (50, 30, 150, 130));
+        let m = super::lerp_rect(a, b, 0.5);
+        assert_eq!((m.left, m.top, m.right, m.bottom), (25, 20, 125, 120));
+    }
+
     fn closing_a_popup_releases_its_icon_copies() {
         unsafe {
             use super::*;

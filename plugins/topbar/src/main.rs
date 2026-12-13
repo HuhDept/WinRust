@@ -89,6 +89,13 @@ unsafe fn bar_x() -> i32 {
 unsafe fn bar_pos() -> (i32, i32) {
     if vert() { (bar_x(), 0) } else { (bar_x_w().0, bar_y()) }
 }
+
+/// Unit direction from a flyout toward the bar (entrance starts there, exit sinks back there).
+fn bar_dir() -> (i32, i32) {
+    if vert() {
+        if i18n::style::side() == i18n::style::Side::Left { (-1, 0) } else { (1, 0) }
+    } else if at_top() { (0, -1) } else { (0, 1) }
+}
 /// Screen x of a popup of width `w` next to a side bar.
 unsafe fn side_x(w: i32) -> i32 {
     if i18n::style::side() == i18n::style::Side::Left { bar_h() + sc(8) } else { GetSystemMetrics(SM_CXSCREEN) - bar_h() - sc(8) - w }
@@ -292,6 +299,10 @@ thread_local! {
     static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
     static TIP: RefCell<String> = const { RefCell::new(String::new()) };
+    static TIP_T0: Cell<u64> = const { Cell::new(0) }; // tip entrance started at (0 = done)
+    static TIP_CLOSE: Cell<u64> = const { Cell::new(0) }; // tip fade-out started at (0 = not closing)
+    static TIP_MS: Cell<u32> = const { Cell::new(83) }; // entrance duration: hover tips 83, toasts 250
+    static TIP_FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // final tip position (screen)
     static PINS: RefCell<Vec<Pin>> = const { RefCell::new(Vec::new()) };
     static BTNS: RefCell<Vec<Btn>> = const { RefCell::new(Vec::new()) }; // [0] is always Start (pin None, no wins)
     static BUTTON_ORDER: RefCell<Vec<DragButton>> = const { RefCell::new(Vec::new()) };
@@ -571,7 +582,40 @@ unsafe fn tip_font() -> HFONT {
     CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
 }
 
+unsafe fn tip_anim_step(hwnd: HWND) {
+    let (fx, fy) = TIP_FIN.get();
+    let (dx, dy) = bar_dir();
+    if TIP_CLOSE.get() != 0 {
+        let q = fast_in(((now_ms().saturating_sub(TIP_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
+        SetLayeredWindowAttributes(hwnd, 0, (((1.0 - q) * 255.0) as u8), LWA_ALPHA);
+        SetWindowPos(hwnd, null_mut(), fx + (dx as f32 * q * sc(6) as f32) as i32, fy + (dy as f32 * q * sc(6) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if q >= 1.0 {
+            TIP_CLOSE.set(0);
+            TIP_T0.set(0);
+            KillTimer(hwnd, 1);
+            ShowWindow(hwnd, SW_HIDE);
+        }
+        return;
+    }
+    if TIP_T0.get() == 0 { KillTimer(hwnd, 1); return; }
+    let dur = TIP_MS.get().max(1) as f32;
+    let p = fast_in(((now_ms().saturating_sub(TIP_T0.get())) as f32 / dur).clamp(0.0, 1.0));
+    SetLayeredWindowAttributes(hwnd, 0, (p * 255.0) as u8, LWA_ALPHA);
+    let k = 1.0 - p;
+    SetWindowPos(hwnd, null_mut(), fx + (dx as f32 * k * sc(6) as f32) as i32, fy + (dy as f32 * k * sc(6) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if p >= 1.0 {
+        TIP_T0.set(0);
+        KillTimer(hwnd, 1);
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        SetWindowPos(hwnd, null_mut(), fx, fy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_TIMER && wp == 1 {
+        tip_anim_step(hwnd);
+        return 0;
+    }
     if msg != WM_PAINT {
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
@@ -653,6 +697,10 @@ fn vol_tip() -> String {
 
 /// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`.
 unsafe fn show_tip(s: String, cx: i32) {
+    show_tip_ms(s, cx, 83);
+}
+
+unsafe fn show_tip_ms(s: String, cx: i32, ms: u32) {
     let tw = TIPWND.get();
     if s.is_empty() || tw.is_null() {
         return;
@@ -667,14 +715,26 @@ unsafe fn show_tip(s: String, cx: i32) {
     let (w, h) = (r.right + sc(16), r.bottom + sc(10));
     TIP.set(s);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
-    if vert() {
-        let y = (cx - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(4)).max(sc(4));
-        SetWindowPos(tw, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        InvalidateRect(tw, null(), 1);
-        return;
+    let fin = if vert() {
+        (side_x(w), (cx - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(4)).max(sc(4)))
+    } else {
+        ((cx - w / 2).min(GetSystemMetrics(SM_CXSCREEN) - w - sc(4)).max(sc(4)), if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) })
+    };
+    TIP_FIN.set(fin);
+    TIP_MS.set(ms);
+    let already = IsWindowVisible(tw) != 0 && TIP_CLOSE.get() == 0; // content swap on a settled tip: no restart
+    TIP_CLOSE.set(0);
+    if !animations_on() || already {
+        TIP_T0.set(0);
+        SetLayeredWindowAttributes(tw, 0, 255, LWA_ALPHA);
+        SetWindowPos(tw, HWND_TOPMOST, fin.0, fin.1, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        TIP_T0.set(now_ms());
+        SetLayeredWindowAttributes(tw, 0, 0, LWA_ALPHA);
+        let (dx, dy) = bar_dir();
+        SetWindowPos(tw, HWND_TOPMOST, fin.0 + dx * sc(6), fin.1 + dy * sc(6), w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetTimer(tw, 1, 15, None);
     }
-    let x = (cx - w / 2).min(GetSystemMetrics(SM_CXSCREEN) - w - sc(4)).max(sc(4));
-    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, null(), 1);
 }
 
@@ -690,6 +750,8 @@ thread_local! {
     static SW_PT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     // a game's cursor clip when the switcher opened, and its window: put back on close when we return to it
     static SW_CLIP: Cell<Option<(RECT, HWND)>> = const { Cell::new(None) };
+    static SW_OPEN: Cell<u64> = const { Cell::new(0) }; // switcher entrance started at (0 = done)
+    static SW_FIN: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // final switcher rect (screen)
 }
 
 unsafe fn cursor() -> (i32, i32) {
@@ -745,6 +807,15 @@ unsafe fn alt_tab(back: bool) {
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
         sw_layout(sw);
+        if animations_on() {
+            let fin = SW_FIN.get();
+            SW_OPEN.set(now_ms());
+            SetLayeredWindowAttributes(sw, 0, 0, LWA_ALPHA);
+            SetWindowPos(sw, null_mut(), fin.left, fin.top + sc(12), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetTimer(sw, 10, 15, None);
+        } else {
+            SW_OPEN.set(0);
+        }
         if SW_CLIP.get().is_some() {
             let ex = GetWindowLongW(sw, GWL_EXSTYLE) as u32;
             SetWindowLongW(sw, GWL_EXSTYLE, (ex & !WS_EX_NOACTIVATE) as i32);
@@ -769,6 +840,9 @@ unsafe fn sw_layout(sw: HWND) {
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let mut wr: RECT = zeroed();
+    GetWindowRect(sw, &mut wr);
+    SW_FIN.set(wr);
     let ids = thumbs::register(sw, &wins, &rects);
     SW_CARDS.set((rects, ids));
 }
@@ -797,6 +871,9 @@ unsafe fn alt_close() {
 
 /// Alt released: switch to the selected window (restored if minimized). Esc: just close.
 unsafe fn alt_done(cancel: bool) {
+    KillTimer(SWWND.get(), 10);
+    SW_OPEN.set(0);
+    SetLayeredWindowAttributes(SWWND.get(), 0, 255, LWA_ALPHA); // exit is instant: the chosen window must not wait under a fading switcher
     ShowWindow(SWWND.get(), SW_HIDE);
     KillTimer(SWWND.get(), SW_CLIP_TIMER);
     SW_CARDS.with_borrow_mut(|(r, ids)| {
@@ -824,6 +901,25 @@ unsafe fn alt_done(cancel: bool) {
             ClipCursor(&c);
         }
     }
+}
+
+unsafe fn sw_anim_step(hwnd: HWND) {
+    let fin = SW_FIN.get();
+    if SW_OPEN.get() != 0 {
+        let p = fast_in(((now_ms().saturating_sub(SW_OPEN.get())) as f32 / 167.0).clamp(0.0, 1.0));
+        SetLayeredWindowAttributes(hwnd, 0, (p * 255.0) as u8, LWA_ALPHA);
+        SetWindowPos(hwnd, null_mut(), fin.left, fin.top + (((1.0 - p) * sc(12) as f32) as i32), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if p >= 1.0 {
+            SW_OPEN.set(0);
+            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            SetWindowPos(hwnd, null_mut(), fin.left, fin.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if !thumbs::sel_anim_active(hwnd) { KillTimer(hwnd, 10); }
+        }
+    } else if !thumbs::sel_anim_active(hwnd) {
+        KillTimer(hwnd, 10);
+        return;
+    }
+    InvalidateRect(hwnd, null(), 0); // the selection ring may be travelling
 }
 
 unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -859,6 +955,9 @@ unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0),
+        WM_TIMER if wp == 10 => {
+            sw_anim_step(hwnd);
+        }
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
@@ -867,7 +966,20 @@ unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 unsafe fn hide_tip(bar: HWND) {
     KillTimer(bar, 2);
-    ShowWindow(TIPWND.get(), SW_HIDE);
+    let tw = TIPWND.get();
+    if tw.is_null() || IsWindowVisible(tw) == 0 {
+        return;
+    }
+    if animations_on() && TIP_CLOSE.get() == 0 {
+        TIP_CLOSE.set(now_ms());
+        SetTimer(tw, 1, 15, None);
+        return;
+    }
+    TIP_T0.set(0);
+    TIP_CLOSE.set(0);
+    KillTimer(tw, 1);
+    SetLayeredWindowAttributes(tw, 0, 255, LWA_ALPHA);
+    ShowWindow(tw, SW_HIDE);
 }
 
 unsafe fn set_state(hwnd: HWND, state: usize) {
@@ -4094,7 +4206,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         TOAST => {
             let text = notif::FRESH.lock().unwrap().drain(..).map(|n| format!("{}\n{}", n.app, n.text)).collect::<Vec<_>>().join("\n\n");
             if !text.is_empty() && !fly::any_open() {
-                show_tip(text, tip_cx(&bar_layout(hwnd), CLOCK));
+                show_tip_ms(text, tip_cx(&bar_layout(hwnd), CLOCK), 250);
                 SetTimer(hwnd, 6, 6000, None);
             }
         }
@@ -4333,13 +4445,13 @@ fn main() {
         TRAYFLY.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, fc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         let tipc = wide("topbar_tip");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: hi, lpszClassName: tipc.as_ptr(), ..zeroed() });
-        TIPWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, tipc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        TIPWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, tipc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         let swc = wide("topbar_alttab");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(sw_proc), hInstance: hi, lpszClassName: swc.as_ptr(), ..zeroed() });
-        SWWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, swc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        SWWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, swc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         let pvc = wide("topbar_preview");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(thumbs::pv_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: pvc.as_ptr(), ..zeroed() });
-        thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        thumbs::PVWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, pvc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         OLD_STATE.set(remember_taskbar_state());
         appbar_new(hwnd);
         // Without explorer nobody is the "taskman" window, so Windows treats minimized windows as loose icons and leaves
