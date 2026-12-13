@@ -118,6 +118,8 @@ thread_local! {
     static FH: Cell<HWND> = const { Cell::new(null_mut()) };
     static DEACT: Cell<(Option<Kind>, u64)> = const { Cell::new((None, 0)) }; // panel closed by losing focus, and when
     static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
+    static CAL_T: Cell<(u64, i32)> = const { Cell::new((0, 0)) }; // month changed at + slide direction: the grid slides in
+    static SLIDE_DISP: RefCell<(Spring, Spring, u64)> = const { RefCell::new((Spring::new(0.0, 0.15, 0.85), Spring::new(0.0, 0.15, 0.85), 0)) }; // (bright, volume, last step ms) smoothed slider positions
     static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
     static CONN: RefCell<Option<Conn>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<(usize, String)>> = const { RefCell::new(None) };
@@ -1460,6 +1462,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             m += if a == Act::CalNext { 1 } else { -1 };
             (y, m) = if m < 1 { (y - 1, 12) } else if m > 12 { (y + 1, 1) } else { (y, m) };
             CAL.set((y, m));
+            CAL_T.set((now_ms(), if a == Act::CalNext { 1 } else { -1 }));
         }
         Act::Note(id) => crate::notif::dismiss(id),
         Act::NoteOpen(id) => crate::notif::open(id),
@@ -1468,6 +1471,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             let mut t: SYSTEMTIME = zeroed();
             GetLocalTime(&mut t);
             CAL.set((t.wYear as i32, t.wMonth as i32));
+            CAL_T.set((0, 0)); // jumping to today does not slide
         }
         Act::Net(i) => {
             let n = NETS.with_borrow(|n| n.get(i).map(|n| (n.connected, n.profile.clone(), n.auth, n.secure, n.ssid.clone(), n.g)));
@@ -1540,6 +1544,36 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
 pub use winrust_common::power::sleep_now;
 
 // ---------- painting ----------
+
+/// Smoothed slider position: springs toward the real value (wheel and media keys glide), pinned to the cursor while dragging.
+unsafe fn slider_disp(which: u8, target: f32, dragging: bool) -> f32 {
+    let target = target.clamp(0.0, 1.0);
+    if !animations_on() {
+        SLIDE_DISP.with_borrow_mut(|(b, v, _)| {
+            if which == 1 { *v = Spring::new(target, 0.15, 0.85); } else { *b = Spring::new(target, 0.15, 0.85); }
+        });
+        return target;
+    }
+    let now = now_ms();
+    SLIDE_DISP.with_borrow_mut(|(b, v, last)| {
+        if dragging {
+            let s = if which == 1 { &mut *v } else { &mut *b };
+            s.value = target;
+            s.velocity = 0.0;
+            s.target = target;
+        } else if which == 1 {
+            v.snap(target);
+        } else {
+            b.snap(target);
+        }
+        let dt = now.saturating_sub(*last).min(50) as f32 / 1000.0;
+        *last = now;
+        b.step(dt);
+        v.step(dt);
+        if !b.settled() || !v.settled() { BUSY.set(true); }
+        (if which == 1 { v.value } else { b.value }).clamp(0.0, 1.0)
+    })
+}
 
 /// A slider: a thick rounded track filled in the accent up to `frac`, and a white knob with a soft shadow.
 unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
@@ -1670,13 +1704,13 @@ unsafe fn paint(hw: HWND, k: Kind) {
             if b >= 0 {
                 SelectObject(dc, f_glyph);
                 text(dc, "\u{E706}", r(24, y, 60, y + 40), mix(pal().dim, pal().text, 0.5), DT_CENTER);
-                track(dc, rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0, b as f32 / 100.0);
+                track(dc, rs.iter().find(|(_, a)| *a == Act::BrightSlide).unwrap().0, slider_disp(2, b as f32 / 100.0, DRAG.get() == 2));
                 y += 44;
             }
             g(Act::Mute, r(24, y + 2, 60, y + 38), card, mix(card, pal().text, 0.08), sc(36));
             SelectObject(dc, f_glyph);
             text(dc, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, r(24, y, 60, y + 40), if muted { BAD } else { mix(pal().dim, pal().text, 0.5) }, DT_CENTER);
-            track(dc, rs.iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 });
+            track(dc, rs.iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0, slider_disp(1, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, DRAG.get() == 1));
             // the player: what plays now, previous / play-pause / next
             let mc = media_card(w);
             surface(dc, mc, card, sc(18));
@@ -1718,14 +1752,22 @@ unsafe fn paint(hw: HWND, k: Kind) {
         }
         Kind::Cal => {
             let (y, m) = CAL.get();
+            let (cal_t0, cal_dir) = CAL_T.get();
+            let cal_age = now_ms().saturating_sub(cal_t0) as f32;
+            let cdx = if animations_on() && cal_dir != 0 && cal_age < 250.0 {
+                BUSY.set(true);
+                (((1.0 - point_to_point((cal_age / 250.0).clamp(0.0, 1.0))) * cal_dir as f32) * sc(18) as f32) as i32
+            } else { 0 };
             SelectObject(dc, f_title);
-            text(dc, &month_title(y, m), r(16, 10, w - 100, 42), pal().text, DT_LEFT);
+            let title_r = r(16, 10, w - 100, 42);
+            text(dc, &month_title(y, m), RECT { left: title_r.left + cdx, right: title_r.right + cdx, ..title_r }, pal().text, DT_LEFT);
             SelectObject(dc, f_glyph);
             text(dc, "\u{E70E}", r(w - 84, 10, w - 52, 42), pal().text, DT_CENTER);
             text(dc, "\u{E70D}", r(w - 48, 10, w - 16, 42), pal().text, DT_CENTER);
             SelectObject(dc, f_small);
             for (i, d) in weekday_initials().iter().enumerate() {
-                text(dc, d, r(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
+                let wr = r(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78);
+                text(dc, d, RECT { left: wr.left + cdx, right: wr.right + cdx, ..wr }, pal().dim, DT_CENTER);
             }
             let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
             let yy = if m < 3 { y - 1 } else { y };
@@ -1741,6 +1783,7 @@ unsafe fn paint(hw: HWND, k: Kind) {
             for d in 1..=dim {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 let cell = r(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
+                let cell = RECT { left: cell.left + cdx, right: cell.right + cdx, ..cell };
                 let today = now.wYear as i32 == y && now.wMonth as i32 == m && now.wDay as i32 == d;
                 if today {
                     fill(dc, cell, pal().accent, sc(18));
@@ -1857,11 +1900,12 @@ unsafe fn paint(hw: HWND, k: Kind) {
                     }
                     for (i, n) in nets.iter().enumerate() {
                         let rc = rs[i].0;
-                        // rows fade in one after another when the panel opens
-                        let t = ease(((age - 40.0 * i as f32) / 220.0).clamp(0.0, 1.0));
+                        // rows fade and settle in one after another when the panel opens
+                        let t = if animations_on() { ease(((age - 40.0 * i as f32) / 220.0).clamp(0.0, 1.0)) } else { 1.0 };
                         if t < 1.0 {
                             BUSY.set(true);
                         }
+                        let rc = RECT { top: rc.top + ((1.0 - t) * sc(6) as f32) as i32, bottom: rc.bottom + ((1.0 - t) * sc(6) as f32) as i32, ..rc };
                         let ink = |c: u32| mix(card, c, t);
                         let busy = joining.as_deref() == Some(n.ssid.as_str());
                         if n.connected {

@@ -299,6 +299,7 @@ thread_local! {
     static SHOWN: RefCell<Option<Vec<String>>> = const { RefCell::new(None) }; // tray icons kept on the bar (by exe); None = none: every tray icon lives in the chevron flyout
     static TRAYFLY: Cell<HWND> = const { Cell::new(null_mut()) };
     static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static TF_CLOSE: Cell<u64> = const { Cell::new(0) }; // tray flyout closing since (0 = not closing)
     static FHOT: Cell<i32> = const { Cell::new(-1) };
     static HOT: Cell<i32> = const { Cell::new(NONE) };
     static ORDER: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // unpinned windows in the order their buttons were added
@@ -388,8 +389,16 @@ fn fly_size() -> (usize, i32, i32) {
 unsafe fn fly_toggle() {
     let w = TRAYFLY.get();
     if IsWindowVisible(w) != 0 {
-        ShowWindow(w, SW_HIDE);
-        InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+        if TF_CLOSE.get() != 0 {
+            // a press during the fade-out reopens it from where it is
+            let (_, x, y) = TF_ANIM.get();
+            let q = fast_in(((now_ms().saturating_sub(TF_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
+            TF_CLOSE.set(0);
+            TF_ANIM.set((now_ms().saturating_sub(((1.0 - q) * 200.0) as u64), x, y));
+            SetTimer(w, 1, 15, None);
+            return;
+        }
+        tf_close();
         return;
     }
     let (_, fw, fh) = fly_size();
@@ -399,12 +408,31 @@ unsafe fn fly_toggle() {
     let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
     SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, rr(12), rr(12)), 1);
     let (x, y) = if vert() { (side_x(fw), (cx - fh / 2).min(GetSystemMetrics(SM_CYSCREEN) - fh - sc(8)).max(sc(8))) } else { ((cx - fw / 2).min(scr - fw - sc(8)).max(sc(8)), pop_y(fh)) };
+    TF_CLOSE.set(0);
     TF_ANIM.set((now_ms(), x, y));
     SetLayeredWindowAttributes(w, 0, 0, LWA_ALPHA); // tf_step fades it in
     SetWindowPos(w, HWND_TOPMOST, x, y + tf_slide(0.0), fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     SetTimer(w, 1, 15, None);
     SetForegroundWindow(w); // so that WM_ACTIVATE tells us when the user clicks elsewhere
+}
+
+/// Starts the tray flyout fade-out (167 ms), or hides it at once when animations are off.
+unsafe fn tf_close() {
+    let w = TRAYFLY.get();
+    if w.is_null() || IsWindowVisible(w) == 0 {
+        return;
+    }
+    if !animations_on() {
+        TF_CLOSE.set(0);
+        ShowWindow(w, SW_HIDE);
+        InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+        return;
+    }
+    if TF_CLOSE.get() == 0 {
+        TF_CLOSE.set(now_ms());
+        SetTimer(w, 1, 15, None);
+    }
 }
 
 /// How far the tray flyout still is from its place at opening progress `e` (0..1): it rises toward the bar's far side.
@@ -415,8 +443,9 @@ unsafe fn tf_slide(e: f32) -> i32 {
 
 /// Opening progress 0..1 of the tray flyout, eased, and of its icon `n` (each one starts 25 ms after the previous).
 unsafe fn tf_progress(n: i32) -> f32 {
+    if !animations_on() { return 1.0; }
     let age = now_ms().saturating_sub(TF_ANIM.get().0) as f32;
-    ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
+    fast_in(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
 }
 
 unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -457,7 +486,8 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     }
                     if !ti.icon.is_null() {
                         // 16 logical px, the small-icon size apps make theirs for: any other size gets resampled and blurs
-                        DrawIconEx(dc, x + sc(19) - sc(16) / 2, y + sc(18) - sc(16) / 2, ti.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+                        let dy = ((1.0 - tf_progress(n as i32)) * sc(4) as f32) as i32; // icons settle in one after another
+                        DrawIconEx(dc, x + sc(19) - sc(16) / 2, y + sc(18) - sc(16) / 2 + dy, ti.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
                     }
                 }
             });
@@ -497,20 +527,31 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     toggle_shown(&key);
                     InvalidateRect(hwnd, null(), 0);
                 } else {
-                    ShowWindow(hwnd, SW_HIDE);
-                    InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+                    tf_close();
                     tray_click(t, msg == WM_LBUTTONDOWN);
                 }
             }
             0
         }
         WM_ACTIVATE if wp & 0xffff == 0 => {
-            ShowWindow(hwnd, SW_HIDE);
-            InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+            tf_close();
             0
         }
         WM_TIMER => {
             let (_, x, y) = TF_ANIM.get();
+            if TF_CLOSE.get() != 0 {
+                let q = if animations_on() { fast_in(((now_ms().saturating_sub(TF_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0)) } else { 1.0 };
+                SetLayeredWindowAttributes(hwnd, 0, (((1.0 - q) * 255.0) as u8), LWA_ALPHA);
+                SetWindowPos(hwnd, null_mut(), x, y + tf_slide(1.0 - q), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                InvalidateRect(hwnd, null(), 0);
+                if q >= 1.0 {
+                    TF_CLOSE.set(0);
+                    KillTimer(hwnd, 1);
+                    ShowWindow(hwnd, SW_HIDE);
+                    InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // chevron turns back now
+                }
+                return 0;
+            }
             let e = tf_progress(0);
             SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA);
             SetWindowPos(hwnd, null_mut(), x, y + tf_slide(e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2089,7 +2130,7 @@ struct Spring {
 
 #[allow(dead_code)]
 impl Spring {
-    fn new(value: f32, response: f32, damping_ratio: f32) -> Self {
+    const fn new(value: f32, response: f32, damping_ratio: f32) -> Self {
         Self { value, velocity: 0.0, target: value, response, damping_ratio }
     }
     /// Retargets, keeping value and velocity: an interrupted spring reverses without a jump.
