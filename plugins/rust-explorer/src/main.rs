@@ -1726,12 +1726,16 @@ mod sh {
         unsafe {
             let data: IDataObject = selection_ui(HWND::default(), &paths, true).unwrap();
             let mut selected = hdrop_paths(&data).unwrap();
-            selected.sort();
             let cm: IContextMenu = selection_ui(HWND::default(), &paths, true).unwrap();
             let menu = CreatePopupMenu().unwrap();
             let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
             let menu_items = GetMenuItemCount(Some(menu));
             DestroyMenu(menu).unwrap();
+            // The shell expands short TEMP paths (e.g. RUNNER~1 on CI). Resolve both lists before removing the fixtures.
+            for path in selected.iter_mut().chain(paths.iter_mut()) {
+                *path = fs::canonicalize(&*path).unwrap();
+            }
+            selected.sort();
             fs::remove_dir_all(root).unwrap();
             paths.sort();
             assert_eq!(selected, paths);
