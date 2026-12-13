@@ -523,7 +523,15 @@ unsafe fn key(h: HWND, vk: u16) {
 }
 
 unsafe fn hit(x: i32, y: i32) -> Option<Hit> {
-    HITS.with_borrow(|v| v.iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|&(_, h)| h))
+    HITS.with_borrow(|v| {
+        // Choice chips are recorded before their containing row. Prefer the
+        // most specific hit target so the row rectangle cannot swallow clicks.
+        v.iter()
+            .rev()
+            .find(|(r, h)| matches!(h, Hit::Chip(..)) && x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+            .or_else(|| v.iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom))
+            .map(|&(_, h)| h)
+    })
 }
 
 unsafe fn paint(h: HWND) {

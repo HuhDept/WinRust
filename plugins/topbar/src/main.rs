@@ -125,7 +125,7 @@ const WARN: u32 = winrust_common::style::WARN;
 const CALLBACK: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const NO_WINDOW: u32 = 0x0800_0000;
-const BAR_H: i32 = 40;
+const BAR_H: i32 = 48;
 // hit-test results. Buttons (Start, pins, windows) are >= 0 in left-to-right order; tray apps are TAPP + index.
 const NONE: i32 = -1;
 const SEARCH: i32 = -10;
@@ -169,6 +169,8 @@ const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space wi
 const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
 const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
+const WIN_SETTINGS: u32 = WM_APP + 21; // posted by the keyboard hook: Win+I (Windows' own Settings; without Explorer it half-opens and leaves a black window, #464)
+const WIN_E: u32 = WM_APP + 22; // posted by the keyboard hook: Win+E (the file manager, with the Win press swallowed, #452)
 const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 
@@ -1191,7 +1193,8 @@ unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 /// Size app icons are drawn at. Icons are loaded at exactly this size:
 /// a 32 px icon stretched by DrawIconEx comes out jagged.
 fn icon_px() -> i32 {
-    icon_sc(24)
+    // the icon follows the bar size (small / normal / large); the slot around it keeps a fixed air, see `layout`
+    icon_sc([16, 24, 32][i18n::style::bar_size() as usize % 3])
 }
 
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
@@ -1953,24 +1956,25 @@ fn layout(w: i32) -> Layout {
     let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
     let wid = (sys.0 - widgets::width(), sys.0);
     let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
-    let margin = (w - apps.0) + sc(8); // keep the button group centered and clear of both sides
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
-    let total_n = btns_len + lead; // + the search and Task View slots
-    let bw = (((w - 2 * margin + gap) / total_n.max(1)) - gap).clamp(sc(16), sc(44 + [-6, 0, 8][i18n::style::bar_size() as usize % 3]));
-    let group_n = total_n - i32::from(sl);
-    // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
-    let right_limit = w - margin - (group_n * (bw + gap) - gap);
-    let centered = (w - (group_n * (bw + gap) - gap)) / 2;
-    let (start_left_x, gear_x) = if sl {
-        let sx = sc(GEAR_X.0);
-        (sx, sx + bw + gap)
-    } else {
-        (0, sc(GEAR_X.0))
-    };
-    let left_min = gear_x + if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
-    let x0 = if i18n::style::align_left() { 0 } else { centered }.min(right_limit).max(left_min); // clear of the gear (and Start if pinned left)
+    let total_n = (btns_len + lead).max(1); // + the search and Task View slots
+    let group_n = (total_n - i32::from(sl)).max(1);
+    // A Win 11 taskbar button has one fixed size: the icon plus the same air on both sides. Deriving it from "whatever is
+    // left" made the row breathe with the tray, the clock and the widgets (one digit more in "CPU 100%" shrank every
+    // icon, #436, #466). Only a row that truly does not fit is compressed, and never below 16 px.
+    let pitch = icon_px() + 2 * sc(8);
+    let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
+    // Start in the corner pushes the gear one button to the right
+    let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air;
+    let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
+    let bw = if group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    let group_w = group_n * (bw + gap) - gap;
+    let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
+    let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
+    let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
+    let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
     Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock }
 }
@@ -2063,7 +2067,6 @@ unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i3
 
 thread_local! {
     static PRESS: Cell<(i32, u64)> = const { Cell::new((i32::MIN, 0)) }; // last clicked element and when
-    static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each taskbar button first showed
 }
 
 /// Marks `key` as just clicked / dropped on: its highlight flashes and its icon squeezes for a moment.
@@ -2080,23 +2083,6 @@ unsafe fn press_t(key: i32) -> f32 {
     }
     BUSY.set(true);
     (1.0 - t) * (1.0 - t)
-}
-
-/// 0..1 over 260 ms after a taskbar button first appears: new windows pop in instead of snapping into place.
-unsafe fn appear(key: isize) -> f32 {
-    let now = now_ms();
-    let t0 = SEEN.with_borrow_mut(|m| {
-        if m.len() > 512 {
-            m.clear(); // shortcut: closed windows are never pruned one by one; a clear only replays the pop-in
-        }
-        *m.entry(key).or_insert(now)
-    });
-    let t = now.saturating_sub(t0) as f32 / 260.0;
-    if t >= 1.0 {
-        return 1.0;
-    }
-    BUSY.set(true);
-    ease(t)
 }
 
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
@@ -2568,8 +2554,9 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
-            let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
-            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+            // no pop-in: a button's icon is always drawn at the size it was loaded at (a 260 ms zoom read as "the
+            // icons changed size when the app opened")
+            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.10 * tp)) as i32;
             if !ic.is_null() {
                 DrawIconEx(dc, cx - isz / 2, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
@@ -2782,9 +2769,8 @@ unsafe fn paint(hwnd: HWND) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
-            let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
-            // squeezes on click, grows in when new, lifts a pixel on hover
-            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+            // squeezes a little on click, lifts a pixel on hover; the size itself never changes
+            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.10 * tp)) as i32;
             if !ic.is_null() {
                 DrawIconEx(dc, x + (l.bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
@@ -2970,6 +2956,29 @@ unsafe fn open(path: &[u16]) {
     if Command::new("explorer.exe").arg(&p).spawn().is_err() {
         ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
     }
+}
+
+/// Win+E: the file manager, at "Home" (the user's profile), which is what Windows 11 opens. Without Explorer nobody
+/// starts it at all, and the lone Win press used to reach Windows, so its Start menu opened over the new window about
+/// nine times in ten (#452).
+unsafe fn win_e() {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    if let Some(rx) = winrust_common::file_manager() {
+        let exe = format!("\"{}\"", rx.display());
+        let line = if home.is_empty() { exe.clone() } else { format!("{exe} \"{home}\"") };
+        // the bar runs elevated: the file manager must not, or every window it starts inherits admin rights
+        if winrust_common::launch::as_session_user(&line) {
+            return;
+        }
+        let mut cmd = Command::new(&rx);
+        if !home.is_empty() {
+            cmd.arg(&home);
+        }
+        if cmd.spawn().is_ok() {
+            return;
+        }
+    }
+    open(&wide(&home)); // no rust-explorer installed: Explorer's own window
 }
 
 /// Starts the disk cleaner (rs-du, installed next to the task manager) elevated: it reads the raw volume.
@@ -3822,6 +3831,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         ALT_TAB => alt_tab(wp == 1),
         WIN_NUM => win_num(wp),
         WIN_X => start_menu(),
+        WIN_SETTINGS => open(&wide("ms-settings:")),
+        WIN_E => win_e(),
         WIN_V => {
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
@@ -3862,8 +3873,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if work_area_drifted() && may_fix_drift() { place(hwnd); }
             refresh_status();
             if widgets::poll() {
-                // a mod's widget text changed (a file date check, once a second); this tick may run on another window
-                InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+                // a mod's widget text changed (a file date check, once a second); this tick may run on another window.
+                // Only that strip is repainted: its width no longer follows the text, so nothing else on the bar moved (#466)
+                let bar = BAR.load(Relaxed) as HWND;
+                let l = bar_layout(bar);
+                let mut cr: RECT = zeroed();
+                GetClientRect(bar, &mut cr);
+                let strip = RECT { left: (l.wid.0 - sc(4)).max(0), top: 0, right: (l.wid.1 + sc(4)).min(cr.right), bottom: cr.bottom };
+                if strip.right > strip.left {
+                    InvalidateRect(bar, &strip, 0);
+                }
             }
             if TICK.get() % 5 == 0 {
                 refresh_windows(); // safety net for a window event the hook did not report

@@ -3,6 +3,7 @@ use super::*;
 
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 static WIN_DOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
+static WIN_TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); // when Win was last pressed (ms)
 
 /// The Win keys Windows still holds down although their release already went by.
 fn stuck_win(seen: u8, system: u8) -> u8 {
@@ -59,7 +60,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         }
         let win_bit = match k.vkCode as u16 { VK_LWIN => 1, VK_RWIN => 2, _ => 0 };
         if win_bit != 0 {
-            if down0 { WIN_DOWN.fetch_or(win_bit, Relaxed) } else { WIN_DOWN.fetch_and(!win_bit, Relaxed) };
+            if down0 {
+                WIN_DOWN.fetch_or(win_bit, Relaxed);
+                WIN_TICK.store(GetTickCount64(), Relaxed);
+            } else {
+                WIN_DOWN.fetch_and(!win_bit, Relaxed);
+            }
         } else if down0 && k.flags & LLKHF_INJECTED == 0 {
             // a lost release leaves Win held: typing G then opened the Game Bar (#308)
             let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
@@ -69,6 +75,28 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     win_release(vk);
                 }
             }
+        }
+        // Win+I / Win+E: Explorer handles both. Without it Windows only half-opens Settings — a black window over the
+        // desktop that also eats the clicks, and no page (#464) — and Win+E left the lone Win press to Windows, whose
+        // Start menu then opened over the new window about nine times in ten (#452). Both are taken here, before the
+        // injected check, so a macro or a remote tool reaches them too.
+        let chord = WIN_DOWN.load(Relaxed) != 0
+            || GetAsyncKeyState(VK_LWIN as i32) < 0
+            || GetAsyncKeyState(VK_RWIN as i32) < 0
+            // the Win release can be dispatched before the letter arrives: a short grace period keeps the chord whole
+            || GetTickCount64().wrapping_sub(WIN_TICK.load(Relaxed)) < 300;
+        if down0
+            && chord
+            && GetAsyncKeyState(VK_CONTROL as i32) >= 0
+            && GetAsyncKeyState(VK_MENU as i32) >= 0
+            && matches!(k.vkCode as u16, VK_I | VK_E)
+        {
+            WIN_ALONE.store(false, Relaxed);
+            keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: Windows opens no Start menu on the release
+            keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+            let id = if k.vkCode == VK_I as u32 { WIN_SETTINGS } else { WIN_E };
+            PostMessageW(BAR.load(Relaxed) as HWND, id, 0, 0);
+            return 1;
         }
         if k.flags & LLKHF_INJECTED == 0 {
             // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen

@@ -78,7 +78,7 @@ fn elevated() -> bool {
 /// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
 /// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
 /// wants SeImpersonatePrivilege). False when nothing was started.
-fn as_session_user(cmdline: &str) -> bool {
+pub fn as_session_user(cmdline: &str) -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE},
         Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},

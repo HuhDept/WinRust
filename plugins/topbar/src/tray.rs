@@ -46,10 +46,15 @@ fn own_icon(guid: &[u8; 16]) -> bool {
 /// WM_COPYDATA (dwData 1) from Shell_NotifyIcon: u32 magic, u32 NIM_*, then the platform-neutral NOTIFYICONDATA
 /// (32-bit handles): hWnd@12 uID@16 uFlags@20 callback@24 hIcon@28 dwState@288 mask@292 version@808 guid@944.
 pub(crate) unsafe fn tray_msg(d: &[u8]) {
-    let u = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
+    // A payload shorter than the header is not one of ours (#423: a pre-V4 NOTIFYICONDATA — or a stray WM_COPYDATA —
+    // indexed past the end and aborted the whole bar). Every read below is bounded; a missing field reads as 0.
+    if d.len() < 24 {
+        return;
+    }
+    let u = |o: usize| d.get(o..o + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (op, flags, uid) = (u(4), u(20), u(16));
     let h = u(12) as i32 as isize as HWND;
-    let guid: [u8; 16] = if flags & 0x20 != 0 { d[944..960].try_into().unwrap() } else { [0; 16] };
+    let guid: [u8; 16] = if flags & 0x20 != 0 { d.get(944..960).and_then(|b| b.try_into().ok()).unwrap_or([0; 16]) } else { [0; 16] };
     TAPPS.with_borrow_mut(|t| {
         let pos = t.iter().position(|x| x.hwnd == h && x.uid == uid && x.guid == guid);
         match (op, pos) {
@@ -84,8 +89,10 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) {
                         x.icon = ic;
                     }
                 }
-                if flags & 4 != 0 {
-                    let w: Vec<u16> = d[32..288].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                if flags & 4 != 0
+                    && let Some(field) = d.get(32..288)
+                {
+                    let w: Vec<u16> = field.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                     x.tip = String::from_utf16_lossy(&w);
                 }
                 if flags & 8 != 0 && u(292) & 1 != 0 {

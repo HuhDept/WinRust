@@ -42,7 +42,15 @@ pub(crate) fn tool_remove(exe: &str, dir: &Path, lnk: Option<&str>) {
         let _ = fs::remove_file(start_lnk(n));
     }
     let _ = run("taskkill", &["/f", "/im", exe]);
-    let _ = fs::remove_dir_all(dir);
+    // taskkill returns when the process is marked for termination, not when it is gone: the exe was still mapped and the
+    // directory stayed behind, so an uninstall left files in Program Files (#422). Retry for about two seconds.
+    for attempt in 0..10u64 {
+        match fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(if attempt < 5 { 100 } else { 300 })),
+        }
+    }
 }
 
 pub(crate) fn st_install() -> Result<(), String> {
