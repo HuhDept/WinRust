@@ -2127,6 +2127,10 @@ unsafe fn now_ms() -> u64 {
 unsafe fn hv(key: i32, on: bool) -> f32 {
     let now = now_ms();
     let target = if on { 1.0 } else { 0.0 };
+    if !animations_on() {
+        HV.with_borrow_mut(|m| { m.insert(key, (target, now)); });
+        return target;
+    }
     let v = HV.with_borrow_mut(|m| {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
@@ -2151,16 +2155,25 @@ unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i3
 
 thread_local! {
     static PRESS: Cell<(i32, u64)> = const { Cell::new((i32::MIN, 0)) }; // last clicked element and when
+    static PSPRING: RefCell<HashMap<i32, (Spring, u64)>> = RefCell::new(HashMap::new()); // press springs: (spring, last step ms)
+    static MAGN: RefCell<HashMap<i32, (Spring, u64)>> = RefCell::new(HashMap::new()); // magnification springs per button index
+    static LAUNCHED: RefCell<Vec<isize>> = RefCell::new(Vec::new()); // button keys whose window was activated at least once (launch bounce done)
+    static ATT_T: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each flashing window was first seen bouncing
     static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each taskbar button first showed
 }
 
 /// Marks `key` as just clicked / dropped on: its highlight flashes and its icon squeezes for a moment.
 unsafe fn press(key: i32) {
-    PRESS.set((key, now_ms()));
+    let now = now_ms();
+    PRESS.set((key, now));
+    let mut s = Spring::new(1.0, 0.5, 0.85); // snappy press spring: squeeze, then a whisper of overshoot
+    s.snap(0.0);
+    PSPRING.with_borrow_mut(|m| { m.insert(key, (s, now)); });
 }
 
 /// 1.0 right after the click, easing to 0 over 320 ms (keeps the painter running meanwhile).
 unsafe fn press_t(key: i32) -> f32 {
+    if !animations_on() { return 0.0; }
     let (k, t0) = PRESS.get();
     let t = now_ms().saturating_sub(t0) as f32 / 320.0;
     if k != key || t >= 1.0 {
@@ -2180,6 +2193,7 @@ unsafe fn appear(key: isize) -> f32 {
         *m.entry(key).or_insert(now)
     });
     let t = now.saturating_sub(t0) as f32 / 260.0;
+    if !animations_on() { return 1.0; }
     if t >= 1.0 {
         return 1.0;
     }
@@ -2187,9 +2201,107 @@ unsafe fn appear(key: isize) -> f32 {
     ease(t)
 }
 
+/// Icon squeeze after a click, driven by the press spring (1 at the click, back to 0 with a small overshoot).
+unsafe fn press_spring(key: i32) -> f32 {
+    if !animations_on() { return 0.0; }
+    let now = now_ms();
+    let v = PSPRING.with_borrow_mut(|m| {
+        let e = m.entry(key).or_insert_with(|| (Spring::new(0.0, 0.5, 0.85), now));
+        let dt = now.saturating_sub(e.1).min(50) as f32 / 1000.0;
+        e.1 = now;
+        e.0.step(dt);
+        e.0.value
+    });
+    if v != 0.0 { BUSY.set(true); }
+    v
+}
+
+/// Launch bounce (macOS): the icon hops while its window has never been activated (10 s cap); 0 once activated.
+unsafe fn launch_bounce(key: isize, active: bool) -> i32 {
+    if !animations_on() || key == 0 { return 0; }
+    if active {
+        LAUNCHED.with_borrow_mut(|v| { if !v.contains(&key) { if v.len() > 512 { v.clear(); } v.push(key); } });
+        return 0;
+    }
+    if LAUNCHED.with_borrow(|v| v.contains(&key)) { return 0; }
+    let now = now_ms();
+    let t0 = SEEN.with_borrow_mut(|m| *m.entry(key).or_insert(now));
+    let age = now.saturating_sub(t0);
+    if age > 10_000 { return 0; }
+    BUSY.set(true);
+    let phase = (age % 600) as f32 / 600.0;
+    -(sc(6) as f32 * (std::f32::consts::PI * phase).sin()).round() as i32
+}
+
+/// Attention bounce (macOS): hops while any of the button's windows is flashing, until activated.
+unsafe fn attention_bounce(wins: &[HWND]) -> i32 {
+    if !animations_on() { return 0; }
+    let Some(&w) = wins.iter().find(|w| FLASH.with_borrow(|f| f.contains(w))) else { return 0; };
+    let now = now_ms();
+    let t0 = ATT_T.with_borrow_mut(|m| { if m.len() > 512 { m.clear(); } *m.entry(w as isize).or_insert(now) });
+    BUSY.set(true);
+    let phase = (now.saturating_sub(t0) % 700) as f32 / 700.0;
+    -(sc(5) as f32 * (std::f32::consts::PI * phase).sin()).round() as i32
+}
+
+/// Magnification target for one button: raised-cosine falloff from the cursor, at most +35% at the centre.
+fn magnify_target(center: i32, cursor: i32, pitch: i32, inside: bool) -> f32 {
+    if !inside { return 1.0; }
+    let radius = (pitch as f32 * 2.0).max(1.0);
+    let d = (((cursor - center) as f32).abs() / radius).clamp(0.0, 1.0);
+    1.0 + 0.35 * (0.5 + 0.5 * (std::f32::consts::PI * d).cos())
+}
+
+/// Per-button magnification springs (index-based, like hv). Start (0) never magnifies; hit slots stay at rest positions.
+unsafe fn magnify_scales(l: &Layout, count: i32, cursor: i32, inside: bool) -> Vec<f32> {
+    let mut v = vec![1.0; count.max(0) as usize];
+    if !magnify_on() || !animations_on() { return v; }
+    let now = now_ms();
+    for i in 1..count {
+        let center = l.btn_pos(i) + l.bw / 2;
+        let target = magnify_target(center, cursor, l.bw + l.gap, inside);
+        let s = MAGN.with_borrow_mut(|m| {
+            let e = m.entry(i).or_insert_with(|| (Spring::new(1.0, 0.5, 0.85), now));
+            let dt = now.saturating_sub(e.1).min(50) as f32 / 1000.0;
+            e.1 = now;
+            e.0.snap(target);
+            e.0.step(dt);
+            e.0.value.max(0.5)
+        });
+        if !inside || (s - target).abs() > 1e-3 { BUSY.set(true); }
+        v[i as usize] = s;
+    }
+    v
+}
+
+/// Visual slot positions under magnification: app slots take their scaled widths, the grown row re-centres
+/// inside [sc(2), limit]. Index 0 (Start) and the returned rest positions are what hit-testing keeps using.
+fn expanded_positions(l: &Layout, count: i32, scales: &[f32], limit: i32) -> Vec<i32> {
+    let n = count.max(0) as usize;
+    let mut pos = vec![0; n];
+    if n == 0 { return pos; }
+    pos[0] = l.btn_pos(0);
+    if n == 1 { return pos; }
+    let mut lefts = vec![0.0f32; n];
+    lefts[1] = l.btn_pos(1) as f32;
+    for i in 2..n {
+        lefts[i] = lefts[i - 1] + l.bw as f32 * scales[i - 1] + l.gap as f32;
+    }
+    let rest_total = (l.btn_pos(count - 1) + l.bw - l.btn_pos(1)) as f32;
+    let exp_total = lefts[n - 1] + l.bw as f32 * scales[n - 1] - lefts[1];
+    let hi = limit as f32 - (lefts[n - 1] + l.bw as f32 * scales[n - 1]);
+    let lo = (sc(2) as f32 - lefts[1]).min(hi);
+    let shift = ((rest_total - exp_total) / 2.0).clamp(lo, hi);
+    for i in 1..n {
+        pos[i] = (lefts[i] + shift) as i32;
+    }
+    pos
+}
+
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
 /// window takes the screen.
 fn bar_off() -> i32 {
+    if !animations_on() { return 0; }
     ((1.0 - ease(BAR_P.get())) * (bar_h() + dock_gap()) as f32) as i32
 }
 
@@ -2204,7 +2316,7 @@ unsafe fn bar_step(hwnd: HWND) {
     let now = now_ms();
     let dt = now.saturating_sub(BAR_T.replace(now)).min(50) as f32;
     let p = BAR_P.get();
-    let p = if p < target { (p + dt / 380.0).min(target) } else { (p - dt / 240.0).max(target) };
+    let p = if !animations_on() { target } else if p < target { (p + dt / 250.0).min(target) } else { (p - dt / 167.0).max(target) }; // Fluent structural in / exit out
     BAR_P.set(p);
     let shown = p > 0.0 && IsWindowVisible(hwnd) == 0;
     if shown {
@@ -2614,7 +2726,7 @@ unsafe fn clock_texts_of(locale: u32) -> (String, String) {
 
 /// The side bar: the same layout as the bottom one, run along the height (top to bottom: gear, search, Start, pins and windows,
 /// tray, system, clock), icons only.
-unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+unsafe fn paint_vert(dc: HDC, hwnd: HWND, cr: RECT, fonts: [HFONT; 4]) {
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = layout(cr.bottom);
     let fg = GetForegroundWindow();
@@ -2626,15 +2738,24 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let cell = |y: i32, len: i32| RECT { left: lft, top: y, right: rgt, bottom: y + len };
 
     paint_lead(dc, &l, hot, f_glyph, cell);
+    let (mag_scales, mag_pos) = {
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let inside = ScreenToClient(hwnd, &mut pt) != 0 && pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < cr.bottom;
+        let n = PRIMARY_N.get() as i32;
+        let scs = magnify_scales(&l, n, pt.y, inside);
+        let poss = expanded_positions(&l, n, &scs, l.apps.0 - sc(8));
+        (scs, poss)
+    };
 
     BTNS.with_borrow(|btns| {
         for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate() {
-            let y = l.btn_pos(i as i32);
-            let r = cell(y, l.bw);
-            let mid = y + l.bw / 2;
+            let y = mag_pos.get(i).copied().unwrap_or_else(|| l.btn_pos(i as i32));
+            let r = cell(y, (l.bw as f32 * mag_scales.get(i).copied().unwrap_or(1.0)) as i32);
+            let mid = (r.top + r.bottom) / 2;
             let act = b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
-            let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
+            let (th, ta, tp, ps) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32), press_spring(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
             }
@@ -2657,15 +2778,15 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
-            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(i).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, cx - isz / 2, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, cx - isz / 2, mid - isz / 2 + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !b.wins.is_empty() {
                 // the running-app pill stands on the edge facing the screen's border
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let pl = sc(6) + (sc(12) as f32 * ta) as i32;
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                let col = if att { pal().accent } else { mix(if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim }, pal().accent, ta) };
                 let px = if left { sc(1) } else { cr.right - sc(4) };
                 fill(dc, RECT { left: px, top: mid - pl / 2, right: px + sc(3), bottom: mid + pl / 2 }, col, sc(3));
             }
@@ -2827,7 +2948,7 @@ unsafe fn paint(hwnd: HWND) {
     'horiz: {
 
     if vert() {
-        paint_vert(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+        paint_vert(dc, hwnd, cr, [f_txt, f_small, f_glyph, f_bold]);
         break 'horiz;
     }
     let l = layout(cr.right);
@@ -2839,15 +2960,24 @@ unsafe fn paint(hwnd: HWND) {
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
 
     paint_lead(dc, &l, hot, f_glyph, cell);
+    let (mag_scales, mag_pos) = {
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let inside = ScreenToClient(hwnd, &mut pt) != 0 && pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < cr.bottom;
+        let n = PRIMARY_N.get() as i32;
+        let scs = magnify_scales(&l, n, pt.x, inside);
+        let poss = expanded_positions(&l, n, &scs, l.apps.0 - sc(8));
+        (scs, poss)
+    };
 
     // Start, pinned apps, open windows (center)
     BTNS.with_borrow(|btns| {
         for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate() {
-            let x = l.btn_pos(i as i32);
-            let r = RECT { left: x, top, right: x + l.bw, bottom: bot };
+            let x = mag_pos.get(i).copied().unwrap_or_else(|| l.btn_pos(i as i32));
+            let r = RECT { left: x, top, right: x + (l.bw as f32 * mag_scales.get(i).copied().unwrap_or(1.0)) as i32, bottom: bot };
             let act = b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
-            let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
+            let (th, ta, tp, ps) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32), press_spring(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
             }
@@ -2872,19 +3002,20 @@ unsafe fn paint(hwnd: HWND) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             // squeezes on click, grows in when new, lifts a pixel on hover
-            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+            let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(i).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, x + (l.bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32 + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
                 let py = bot - sc(4);
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                fill(dc, RECT { left: x + (l.bw - pw) / 2, top: py, right: x + (l.bw + pw) / 2, bottom: py + sc(3) }, col, sc(3));
+                let ccx = (r.left + r.right) / 2;
+                let col = if att { pal().accent } else { mix(if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim }, pal().accent, ta) };
+                fill(dc, RECT { left: ccx - pw / 2, top: py, right: ccx + pw / 2, bottom: py + sc(3) }, col, sc(3));
                 if b.wins.len() > 1 {
                     // a second, shorter pill: more than one window behind this button
-                    fill(dc, RECT { left: x + (l.bw + pw) / 2 + sc(2), top: py, right: x + (l.bw + pw) / 2 + sc(5), bottom: py + sc(3) }, col, sc(3));
+                    fill(dc, RECT { left: ccx + pw / 2 + sc(2), top: py, right: ccx + pw / 2 + sc(5), bottom: py + sc(3) }, col, sc(3));
                 }
             }
         }
@@ -4244,6 +4375,17 @@ mod pin_match_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn magnify_falloff_peaks_at_the_cursor_and_fades_out() {
+        let (center, pitch) = (300, 50); // radius = 2 pitches = 100
+        assert!((super::magnify_target(center, center, pitch, true) - 1.35).abs() < 1e-4);
+        assert!((super::magnify_target(center, center + 100, pitch, true) - 1.0).abs() < 1e-4);
+        assert!((super::magnify_target(center, center + 500, pitch, true) - 1.0).abs() < 1e-4);
+        let mid = super::magnify_target(center, center + 50, pitch, true);
+        assert!(mid > 1.1 && mid < 1.3, "mid-falloff {mid}");
+        assert_eq!(super::magnify_target(center, center, pitch, false), 1.0); // cursor off the bar: no magnification
+    }
+
     #[test]
     fn bezier_presets_hit_endpoints_and_stay_monotonic() {
         for f in [super::fast_in as fn(f32) -> f32, super::point_to_point, super::gentle_out] {
