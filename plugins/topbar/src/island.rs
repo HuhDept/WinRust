@@ -1,4 +1,4 @@
-//! topbar: the Dynamic Island, a black pill (or a notch hanging from the top edge) in the middle of the top of the
+//! topbar: the Dynamic Island, a pill (or a notch hanging from the top edge) in the middle of the top of the
 //! primary screen. Three sizes, animated with a spring between them:
 //!   - slim:     a thin line, when "fold into a thin line" is on and nothing plays, or after a right click;
 //!   - compact:  the clock, or a moving equalizer and the track's title while music plays;
@@ -6,7 +6,8 @@
 //! It opens while the pointer is over it, a click keeps it open (a second click lets it go), a right click folds it.
 //! A new track opens it for a few seconds. It hides while a fullscreen app runs.
 //!
-//! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque black canvas,
+//! It is painted in the bar's colours and transparency (the style, custom colours, opacity), re-read every frame.
+//! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque canvas,
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
@@ -72,6 +73,13 @@ fn media() -> Option<crate::quick::Media> {
 }
 fn now() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+/// A fullscreen game, video or presentation, as Windows itself reports it (QUNS_BUSY / D3D fullscreen / presentation).
+/// Not the bar's own rule: a maximized app must never hide the island.
+unsafe fn fullscreen_app() -> bool {
+    let mut q = 0;
+    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && matches!(q, 2..=4)
 }
 
 /// Which size the island wants now. Pure, so the rules have tests.
@@ -165,7 +173,7 @@ fn poll_media() {
 
 /// One frame: the spring, the fade, the window's place, the drawing; returns whether anything still moves.
 unsafe fn step() -> bool {
-    let fs = crate::FULLSCREEN.load(Relaxed);
+    let fs = fullscreen_app();
     let want_on = on() && !fs;
     let m = media();
     let playing = m.as_ref().is_some_and(|m| m.playing);
@@ -207,6 +215,8 @@ unsafe fn step() -> bool {
         return moving;
     }
     render(hwnd, m.as_ref());
+    // another app may have pushed itself to the top band: take the top again (no move, no size, no activation)
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     moving
 }
 
@@ -237,13 +247,16 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     pill_mask(dc, w, h, radius, notch());
     let mask: Vec<u8> = px.iter().map(|p| (p >> 8 & 0xFF) as u8).collect(); // green channel = coverage
 
-    // 2. the content on opaque black
-    px.fill(0);
+    // 2. the content on the bar's own colours, a hairline of its line colour around it
+    let p = pal();
+    let dib = |c: u32| (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> DIB pixel
+    px.fill(dib(p.line));
+    let inset = sc(1).max(1) as f32;
+    let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
+    gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(p.bg));
     SetBkMode(dc, TRANSPARENT as i32);
     let fonts = island_fonts();
-    let white = rgb(245, 245, 247);
-    let dim = rgb(152, 152, 157);
-    let accent = pal().accent;
+    let (white, dim, accent) = (p.text, p.dim, p.accent);
     let top_pad = if notch() { sc(NOTCH_EXTRA as i32) } else { 0 };
     let (time, date) = clock_texts();
     if h > sc(14) {
@@ -269,7 +282,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
                             continue; // still growing: the buttons appear once they fit
                         }
                         if hot == i as i32 {
-                            round_fill(dc, *r, rgb(44, 44, 46), (r.bottom - r.top) as f32);
+                            round_fill(dc, *r, p.hover, (r.bottom - r.top) as f32);
                         }
                         let g = match i { 0 => "\u{E892}", 2 => "\u{E893}", _ if m.playing => "\u{E769}", _ => "\u{E768}" };
                         text(dc, g, *r, white, DT_CENTER);
@@ -304,7 +317,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     }
 
     // 3. coverage -> premultiplied alpha; GDI left alpha 0 everywhere, so it is set from the mask alone
-    let a_all = (alpha.clamp(0.0, 1.0) * 255.0) as u32;
+    let a_all = (alpha.clamp(0.0, 1.0) * 255.0 * i18n::style::bar_opacity() as f32 / 100.0) as u32; // the bar's transparency too
     for (p, &c) in px.iter_mut().zip(mask.iter()) {
         let a = c as u32 * a_all / 255;
         let (r, g, b) = ((*p >> 16 & 255) * a / 255, (*p >> 8 & 255) * a / 255, (*p & 255) * a / 255);
