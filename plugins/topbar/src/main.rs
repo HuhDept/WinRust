@@ -405,7 +405,7 @@ unsafe fn fly_toggle() {
             let (_, x, y) = TF_ANIM.get();
             let q = fast_in(((now_ms().saturating_sub(TF_CLOSE.get())) as f32 / 167.0).clamp(0.0, 1.0));
             TF_CLOSE.set(0);
-            TF_ANIM.set((now_ms().saturating_sub(((1.0 - q) * 200.0) as u64), x, y));
+            TF_ANIM.set((now_ms().saturating_sub((fast_in_inv(1.0 - q) * 200.0) as u64), x, y));
             SetTimer(w, 1, 15, None);
             return;
         }
@@ -823,6 +823,7 @@ unsafe fn alt_tab(back: bool) {
         }
     } else {
         SW.with_borrow_mut(|(v, i)| *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() });
+        if animations_on() { SetTimer(sw, 10, 16, None); } // selection ring travel frames
     }
     InvalidateRect(sw, null(), 0);
 }
@@ -2220,6 +2221,18 @@ fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
 #[allow(dead_code)]
 fn fast_in(t: f32) -> f32 { cubic_bezier(0.0, 0.0, 0.0, 1.0, t) }
 
+/// Inverse of fast_in by bisection (fast_in is monotonic): resume a reversed fade from its current alpha.
+#[allow(dead_code)]
+fn fast_in_inv(y: f32) -> f32 {
+    let y = y.clamp(0.0, 1.0);
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if fast_in(mid) < y { lo = mid; } else { hi = mid; }
+    }
+    (lo + hi) / 2.0
+}
+
 /// Fluent Existing Elements (Point to Point), Learn values.
 #[allow(dead_code)]
 fn point_to_point(t: f32) -> f32 { cubic_bezier(0.55, 0.55, 0.0, 1.0, t) }
@@ -2369,16 +2382,26 @@ unsafe fn press_spring(key: i32) -> f32 {
     v
 }
 
+thread_local! {
+    static LAUNCH_T: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when a button first had windows: launch bounce age
+}
+
 /// Launch bounce (macOS): the icon hops while its window has never been activated (10 s cap); 0 once activated.
-unsafe fn launch_bounce(key: isize, active: bool) -> i32 {
+/// Idle pins (no windows) never bounce: the clock starts when windows first appear.
+unsafe fn launch_bounce(key: isize, active: bool, has_wins: bool) -> i32 {
     if !animations_on() || key == 0 { return 0; }
     if active {
+        LAUNCH_T.with_borrow_mut(|m| { m.remove(&key); });
         LAUNCHED.with_borrow_mut(|v| { if !v.contains(&key) { if v.len() > 512 { v.clear(); } v.push(key); } });
+        return 0;
+    }
+    if !has_wins {
+        LAUNCH_T.with_borrow_mut(|m| { m.remove(&key); });
         return 0;
     }
     if LAUNCHED.with_borrow(|v| v.contains(&key)) { return 0; }
     let now = now_ms();
-    let t0 = SEEN.with_borrow_mut(|m| *m.entry(key).or_insert(now));
+    let t0 = LAUNCH_T.with_borrow_mut(|m| { if m.len() > 512 { m.clear(); } *m.entry(key).or_insert(now) });
     let age = now.saturating_sub(t0);
     if age > 10_000 { return 0; }
     BUSY.set(true);
@@ -2933,7 +2956,7 @@ unsafe fn paint_vert(dc: HDC, hwnd: HWND, cr: RECT, fonts: [HFONT; 4]) {
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(i).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, cx - isz / 2, mid - isz / 2 + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, cx - isz / 2, mid - isz / 2 + launch_bounce(key, act, !b.wins.is_empty()) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !b.wins.is_empty() {
                 // the running-app pill stands on the edge facing the screen's border
@@ -3005,7 +3028,7 @@ unsafe fn paint_vert(dc: HDC, hwnd: HWND, cr: RECT, fonts: [HFONT; 4]) {
 }
 
 thread_local! {
-    static BG: Cell<(HDC, HBITMAP, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) }; // cached background layer and its key
+    static BG: Cell<(HDC, HBITMAP, u64, i32, i32)> = const { Cell::new((null_mut(), null_mut(), 0, 0, 0)) }; // cached background layer, its key and bitmap size
     static BG_PREV: Cell<(HDC, HBITMAP, u64, i32, i32)> = const { Cell::new((null_mut(), null_mut(), 0, 0, 0)) }; // previous background for the theme crossfade: (dc, bmp, since ms, w, h)
     static FONTS: Cell<([HFONT; 4], u64)> = const { Cell::new(([null_mut(); 4], 0)) };
 }
@@ -3022,30 +3045,35 @@ unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
     let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
-    let (mut dc, mut bmp, k) = BG.get();
+    let (mut dc, mut bmp, k, bw0, bh0) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
     }
     if dc.is_null() {
         dc = CreateCompatibleDC(wdc);
     }
+    let new_bmp = CreateCompatibleBitmap(wdc, cr.right, h);
     if !bmp.is_null() {
-        if animations_on() {
-            // keep a copy of the outgoing background for the 200 ms crossfade in paint()
+        if animations_on() && bw0 > 0 && bh0 > 0 {
+            // keep a copy of the outgoing background (at its own size) for the 200 ms crossfade in paint();
+            // nb stays selected in nd so paint's AlphaBlend reads it, and the previous prev bitmap is freed only
+            // after this SelectObject has deselected it
             let (pdc0, pbmp0, _, _, _) = BG_PREV.get();
-            if !pbmp0.is_null() { DeleteObject(pbmp0); }
             let nd = if pdc0.is_null() { CreateCompatibleDC(wdc) } else { pdc0 };
-            let nb = CreateCompatibleBitmap(wdc, cr.right, h);
+            let nb = CreateCompatibleBitmap(wdc, bw0, bh0);
             let oldp = SelectObject(nd, nb);
-            BitBlt(nd, 0, 0, cr.right, h, dc, 0, 0, SRCCOPY);
-            SelectObject(nd, oldp);
-            BG_PREV.set((nd, nb, now_ms(), cr.right, h));
+            BitBlt(nd, 0, 0, bw0, bh0, dc, 0, 0, SRCCOPY);
+            if !pbmp0.is_null() && pbmp0 != nb { DeleteObject(pbmp0); }
+            let _ = oldp;
+            BG_PREV.set((nd, nb, now_ms(), bw0, bh0));
         }
+    }
+    SelectObject(dc, new_bmp); // deselects the outgoing bitmap (or the stock 1x1 one: nothing to give back)
+    if !bmp.is_null() {
         DeleteObject(bmp);
     }
-    bmp = CreateCompatibleBitmap(wdc, cr.right, h);
-    SelectObject(dc, bmp); // the DC's first bitmap is the stock 1x1 one: nothing to give back
-    BG.set((dc, bmp, key));
+    bmp = new_bmp;
+    BG.set((dc, bmp, key, cr.right, h));
     // frosted-glass look: a hairline on top, a faint light catch under it, then the panel colour fading in
     let lit = mix(pal().bg, pal().text, 0.045);
     if vert() {
@@ -3182,7 +3210,7 @@ unsafe fn paint(hwnd: HWND) {
             // squeezes on click, grows in when new, lifts a pixel on hover
             let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(i).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32 + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32 + launch_bounce(key, act, !b.wins.is_empty()) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
@@ -4562,6 +4590,16 @@ mod tests {
         let mid = super::magnify_target(center, center + 50, pitch, true);
         assert!(mid > 1.1 && mid < 1.3, "mid-falloff {mid}");
         assert_eq!(super::magnify_target(center, center, pitch, false), 1.0); // cursor off the bar: no magnification
+    }
+
+    #[test]
+    fn fast_in_inv_round_trips() {
+        for t in [0.0f32, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0] {
+            let y = super::fast_in(t);
+            assert!((super::fast_in_inv(y) - t).abs() < 0.02, "t {t} y {y}");
+        }
+        assert_eq!(super::fast_in_inv(0.0), 0.0);
+        assert_eq!(super::fast_in_inv(1.0), 1.0);
     }
 
     #[test]

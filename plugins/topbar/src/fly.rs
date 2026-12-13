@@ -1256,13 +1256,14 @@ unsafe fn kill_genie() {
 }
 
 /// Paints the current morph frame into the DIB and pushes it with UpdateLayeredWindow.
-unsafe fn genie_frame() {
+unsafe fn genie_frame() -> bool {
     let (bmp, from, to, union, mem, dib_bits, w, h, progress) = GENIE.with_borrow(|g| {
         let st = g.as_ref()?;
         Some((st.bmp, st.from, st.to, st.union, st.mem, st.bits, st.w, st.h, st.progress))
     }).unwrap_or((null_mut(), RECT::default(), RECT::default(), RECT::default(), null_mut(), null_mut(), 0, 0, 0.0));
-    if bmp.is_null() || mem.is_null() || w <= 0 || h <= 0 { return; }
-    std::slice::from_raw_parts_mut(dib_bits, (w * h * 4) as usize).fill(0);
+    if bmp.is_null() || mem.is_null() || dib_bits.is_null() || w <= 0 || h <= 0 { return false; }
+    let Some(nbytes) = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) else { return false; };
+    std::slice::from_raw_parts_mut(dib_bits, nbytes).fill(0);
     let screen = GetDC(null_mut());
     let snap = CreateCompatibleDC(screen);
     let old = SelectObject(snap, bmp);
@@ -1282,12 +1283,13 @@ unsafe fn genie_frame() {
     DeleteDC(snap);
     ReleaseDC(null_mut(), screen);
     let overlay = GENIE.with_borrow(|g| g.as_ref().map_or(null_mut(), |st| st.overlay));
-    if !overlay.is_null() {
+    if overlay.is_null() { return false; }
+    {
         let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 }; // AC_SRC_ALPHA
         let pos = POINT { x: union.left, y: union.top };
         let size = SIZE { cx: w, cy: h };
         let src = POINT { x: 0, y: 0 };
-        UpdateLayeredWindow(overlay, null_mut(), &pos, &size, mem, &src, 0, &blend, 2); // ULW_ALPHA
+        UpdateLayeredWindow(overlay, null_mut(), &pos, &size, mem, &src, 0, &blend, 2) != 0 // ULW_ALPHA
     }
 }
 
@@ -1317,7 +1319,7 @@ unsafe fn genie_step(hwnd: HWND) {
         }
         return;
     }
-    genie_frame();
+    let _ = genie_frame();
 }
 
 unsafe extern "system" fn genie_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1369,7 +1371,11 @@ unsafe fn genie_start(bmp: HBITMAP, from: RECT, to: RECT, opening: bool) -> bool
     GENIE.with_borrow_mut(|g| *g = Some(Genie { bmp, from, to, union, overlay, dib, bits, mem, old_sel, w: uw, h: uh, progress: if opening { 1.0 } else { 0.0 }, dir: if opening { -1.0 } else { 1.0 }, last: now_ms() }));
     ShowWindow(overlay, SW_SHOWNOACTIVATE);
     SetTimer(overlay, 1, 15, None);
-    genie_frame();
+    if !genie_frame() {
+        // the morph cannot be presented (e.g. UpdateLayeredWindow refused): clean up and let the caller fall back
+        kill_genie();
+        return false;
+    }
     true
 }
 
@@ -2735,7 +2741,6 @@ mod tests {
     use super::{flip_layout, score, init, is_open, toggle, close_now, Kind, FLY, FH, GetModuleHandleW, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
 
     #[test]
-    #[test]
     fn genie_strip_endpoints_and_pinch() {
         let from = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 400, bottom: 600 };
         let to = windows_sys::Win32::Foundation::RECT { left: 176, top: 560, right: 224, bottom: 600 };
@@ -2746,6 +2751,7 @@ mod tests {
         assert!(bot_w < top_w, "bottom pinches first: top {top_w}, bottom {bot_w}");
     }
 
+    #[test]
     fn layout_flip_both_ways() {
         assert_eq!(flip_layout("сркщьу"), "chrome");
         assert_eq!(flip_layout("ntktuhfv"), "телеграм");
