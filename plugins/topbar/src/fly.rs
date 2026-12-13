@@ -700,9 +700,32 @@ fn size(k: Kind) -> (i32, i32) {
         Kind::Quick => (360, 252 + 84 + MEDIA_H + 44 * sliders()),
         Kind::Cal => (330, CAL_H + NOTES_H),
         Kind::Wifi => (360, wifi_rows().2),
-        Kind::Start => (560, 640),
+        Kind::Start => (560, start_h()),
         Kind::Menu => (MW, menu_rows().1),
     }
+}
+
+/// The Start panel is 560×640 logical px, but never taller than the room above the bar: a 1280×800 screen at 125 %
+/// leaves ~576 logical px, and the fixed 640 (800 device px) used to hang off the top of the screen (#474).
+fn start_h() -> i32 {
+    let scale = (sc(100) as f32 / 100.0).max(0.1);
+    let room = unsafe {
+        let sh = GetSystemMetrics(SM_CYSCREEN);
+        if vert() {
+            sh - sc(16)
+        } else if at_top() {
+            sh - sc(BAR_H) - sc(16)
+        } else {
+            bar_top() - sc(16)
+        }
+    };
+    let logical = (room as f32 / scale) as i32; // device px back to logical ones
+    640.min(logical.max(240))
+}
+
+/// App rows that fit in a panel `h` logical px tall: the search card sits on top, the power row takes the last 64.
+fn rows_fit(h: i32) -> usize {
+    (((h - list_y() - sc(64)) / sc(40)).clamp(1, ROWS as i32)) as usize
 }
 
 /// Wi-Fi panel rows in logical px: (top, bottom) per network (the connected one is a taller card),
@@ -953,7 +976,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
         Kind::Start => {
             let f = filtered();
             let s = SCROLL.get();
-            let mut v: Vec<_> = (0..ROWS).filter(|i| s + i < f.len()).map(|i| (r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1)), Act::App(s + i))).collect();
+            let mut v: Vec<_> = (0..rows_fit(h)).filter(|i| s + i < f.len()).map(|i| (r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1)), Act::App(s + i))).collect();
             if crate::opt(crate::Opt::NoStore) == 0 {
                 v.push((r(20, 66, w - 20, 118), Act::Store));
             }
@@ -1242,7 +1265,11 @@ pub fn toggle(k: Kind) {
         let (w, h) = (sc(size(k).0), sc(size(k).1));
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let x = if vert() { side_x(w) } else { match k {
-            Kind::Start => if i18n::style::start_left() || i18n::style::align_left() { sc(8) } else { (sw - w) / 2 },
+            // the panel is 560 logical px wide: keep it on the screen even when the monitor is narrower than that at 150 %
+            Kind::Start => {
+                let base = if i18n::style::start_left() || i18n::style::align_left() { sc(8) } else { (sw - w) / 2 };
+                base.min(sw - w - sc(8)).max(sc(8))
+            }
             Kind::Menu => MENU_X.get().min(sw - w - sc(8)).max(sc(8)),
             _ => sw - w - sc(8),
         } };
@@ -2272,7 +2299,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let up = (wp >> 16) as i16 > 0;
             match k {
                 Kind::Quick => add_volume(if up { 2 } else { -2 }),
-                Kind::Start => SCROLL.set(if up { SCROLL.get().saturating_sub(2) } else { (SCROLL.get() + 2).min(filtered().len().saturating_sub(ROWS)) }),
+                Kind::Start => {
+                    let rows = rows_fit(size(Kind::Start).1);
+                    SCROLL.set(if up { SCROLL.get().saturating_sub(2) } else { (SCROLL.get() + 2).min(filtered().len().saturating_sub(rows)) })
+                }
                 _ => {}
             }
             InvalidateRect(hw, null(), 0);
@@ -2283,7 +2313,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if n > 0 {
                 let s = if wp == VK_DOWN as usize { (SEL.get() + 1).min(n - 1) } else { SEL.get().saturating_sub(1) };
                 SEL.set(s);
-                SCROLL.set(SCROLL.get().min(s).max((s + 1).saturating_sub(ROWS)));
+                SCROLL.set(SCROLL.get().min(s).max((s + 1).saturating_sub(rows_fit(size(Kind::Start).1))));
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -2376,6 +2406,19 @@ mod tile_glide_tests {
         }
         assert!(x > 85.0 && x < 100.0, "{x}");
         assert_eq!(super::glide(0.0, 100.0, 500.0), 100.0); // the panel just opened: no glide
+    }
+}
+
+#[cfg(test)]
+mod start_fit_tests {
+    #[test]
+    fn a_short_panel_shows_fewer_rows() {
+        // #474: on a small or zoomed screen the panel is shorter than 640 logical px
+        let full = super::rows_fit(640);
+        let short = super::rows_fit(360);
+        assert!(full <= super::ROWS && full >= 5, "{full}");
+        assert!(short >= 1 && short < full, "{short} vs {full}");
+        assert_eq!(super::rows_fit(120), 1); // never zero: the list is still usable
     }
 }
 
