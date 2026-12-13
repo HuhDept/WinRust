@@ -258,6 +258,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 head(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小")),
                 choice(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏"), &sizes, st::bar_size(), |n| {
                     st::set_bar_size(n);
+                    reload_icons(); // icons follow the bar height now: reload them at the new size so they stay crisp
                     relook(true);
                 }),
                 choice(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标"), &icons, st::icon_size(), |v| {

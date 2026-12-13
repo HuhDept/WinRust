@@ -344,9 +344,16 @@ fn wide(s: &str) -> Vec<u16> {
 fn sc(v: i32) -> i32 {
     (v as f32 * SCALE.get()) as i32
 }
-/// Taskbar symbols use the chosen size; slots and hit targets stay unchanged.
+/// Bar-size factor for icons/symbols: the bar steps (XL +16, XXL +26) made it taller/wider but the
+/// icons stayed at 100% — they now follow the bar height, on top of the independent Icons % setting.
+fn bar_icon_factor(d: i32, vert: bool) -> f32 {
+    if vert { (60.0 + d as f32) / 60.0 } else { (BAR_H as f32 + d as f32) / BAR_H as f32 }
+}
+
+/// Taskbar symbols use the chosen size, scaled by the bar size; slots and hit targets stay unchanged.
 fn icon_sc(v: i32) -> i32 {
-    sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
+    let f = bar_icon_factor(i18n::style::bar_size_delta(), vert());
+    sc((v as f32 * i18n::style::icon_size() as f32 / 100.0 * f).round() as i32).max(1)
 }
 fn bar_h() -> i32 {
     let d = i18n::style::bar_size_delta(); // small / normal / large / XL / XXL
@@ -2285,7 +2292,27 @@ impl Spring {
     }
 }
 
+unsafe extern "system" {
+    fn QueryPerformanceCounter(count: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(freq: *mut i64) -> i32;
+}
+#[link(name = "winmm")]
+unsafe extern "system" {
+    fn timeBeginPeriod(period: u32) -> u32;
+}
+
 unsafe fn now_ms() -> u64 {
+    // QPC, not GetTickCount64: the tick counts in ~15.6 ms steps, which quantised every animation
+    // dt (hv, springs, fades, genie) to 0/16/32 ms jumps — the visible "15 fps" judder.
+    static FREQ: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let f = *FREQ.get_or_init(|| {
+        let mut fr: i64 = 0;
+        if QueryPerformanceFrequency(&mut fr) != 0 && fr > 0 { fr as u64 } else { 0 }
+    });
+    let mut c: i64 = 0;
+    if f > 0 && QueryPerformanceCounter(&mut c) != 0 {
+        return (c.max(0) as u64) * 1000 / f;
+    }
     GetTickCount64()
 }
 
@@ -3108,7 +3135,7 @@ fn bar_fonts_key(scale: f32, ui: &str, icon: &str, icon_size: u8) -> u64 {
 unsafe fn bar_fonts() -> [HFONT; 4] {
     let icon_size = i18n::style::icon_size();
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
-    let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64;
+    let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ (((i18n::style::bar_size_delta() + 100) as u64) << 8);
     let (fonts, k) = FONTS.get();
     if k == key {
         return fonts;
@@ -3118,7 +3145,7 @@ unsafe fn bar_fonts() -> [HFONT; 4] {
     });
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
     let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let icon_px = (16.0 * icon_size as f32 / 100.0).round() as i32;
+    let icon_px = (16.0 * icon_size as f32 / 100.0 * bar_icon_factor(i18n::style::bar_size_delta(), vert())).round() as i32;
     let fonts = [font(&face, 13 * pct / 100, 400), font(&face, 12 * pct / 100, 400), font(&gface, icon_px, 400), font(&face, 13 * pct / 100, 600)];
     FONTS.set((fonts, key));
     fonts
@@ -4411,6 +4438,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 fn main() {
     unsafe {
+        let _ = timeBeginPeriod(1); // 1 ms timer resolution: SetTimer(16) then really fires at ~60 Hz, not in 15.6 ms tick steps
         if std::env::args().any(|a| a == "--restore") {
             show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));
             forget_taskbar_state();
@@ -4788,6 +4816,24 @@ mod tests {
         let a = super::bar_fonts_key(1.0, "Segoe UI Variable", "Segoe Fluent Icons", 60);
         let b = super::bar_fonts_key(1.0, "Segoe UI Variable", "Segoe Fluent Icons", 100);
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn bar_icons_follow_bar_size() {
+        // XL/XXL made the bar taller but the icons stayed 100%: the factor must grow with the delta
+        assert!(super::bar_icon_factor(-6, false) < super::bar_icon_factor(0, false));
+        assert!(super::bar_icon_factor(0, false) < super::bar_icon_factor(16, false));
+        assert!(super::bar_icon_factor(16, false) < super::bar_icon_factor(26, false));
+        assert!((super::bar_icon_factor(0, false) - 1.0).abs() < 1e-6);
+        assert!((super::bar_icon_factor(0, true) - 1.0).abs() < 1e-6);
+        assert!(super::bar_icon_factor(26, true) > 1.0);
+    }
+
+    #[test]
+    fn now_ms_is_monotonic() {
+        let a = unsafe { super::now_ms() };
+        let b = unsafe { super::now_ms() };
+        assert!(b >= a);
     }
 
     #[test]

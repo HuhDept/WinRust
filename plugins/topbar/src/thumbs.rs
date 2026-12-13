@@ -59,6 +59,7 @@ pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
 thread_local! {
     // Each popup owns copies of its icons until it is relaid out or closed.
     static CARD_ICONS: RefCell<HashMap<usize, Vec<HICON>>> = RefCell::new(HashMap::new());
+    static THUMB_FONT: Cell<(HFONT, u64)> = const { Cell::new((null_mut(), 0)) }; // card title font, cached like the bar/flyout fonts (was CreateFontW+DeleteObject every frame)
 }
 
 unsafe fn load_card_icon(w: HWND) -> HICON {
@@ -130,7 +131,16 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
     let ob = SelectObject(mem, bmp);
     fill(mem, r, pal().line, sc(18));
     fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    let fkey = key_of((SCALE.get().to_bits(), ui_face()));
+    let tcached = THUMB_FONT.get();
+    let f = if tcached.1 == fkey && !tcached.0.is_null() {
+        tcached.0
+    } else {
+        if !tcached.0.is_null() { DeleteObject(tcached.0); }
+        let nf = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+        THUMB_FONT.set((nf, fkey));
+        nf
+    };
     let of = SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT as i32);
     let ring: Option<RECT> = sel.and_then(|k| rects.get(k)).map(|cur| {
@@ -177,8 +187,7 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[isi
             DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
         }
     }
-    SelectObject(mem, of);
-    DeleteObject(f);
+    SelectObject(mem, of); // the font stays cached in THUMB_FONT until scale/face change
     BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
     SelectObject(mem, ob);
     DeleteObject(bmp);
