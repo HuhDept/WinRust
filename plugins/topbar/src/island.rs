@@ -22,7 +22,8 @@ const IDLE_MS: u32 = 1000; // the clock and the media poll when nothing moves
 const SLIM: (f32, f32) = (96.0, 6.0);
 const COMPACT: (f32, f32) = (150.0, 32.0);
 const COMPACT_MEDIA: (f32, f32) = (230.0, 32.0);
-const EXPANDED: (f32, f32) = (400.0, 96.0);
+const EXPANDED: (f32, f32) = (380.0, 124.0); // with a player: track row + controls row
+const EXPANDED_IDLE: (f32, f32) = (300.0, 84.0); // nothing playing: the time and date
 const TOP_GAP: f32 = 8.0; // above a floating island
 const NOTCH_EXTRA: f32 = 4.0; // a notch is a little taller: its top half sits under the screen edge
 
@@ -93,12 +94,13 @@ pub(crate) fn target(hover: bool, pinned: bool, folded: bool, peek: bool, slim_o
     }
 }
 
-fn dims(s: Size, playing: bool) -> (f32, f32) {
+fn dims(s: Size, playing: bool, has_media: bool) -> (f32, f32) {
     let (w, h) = match s {
         Size::Slim => SLIM,
         Size::Compact if playing => COMPACT_MEDIA,
         Size::Compact => COMPACT,
-        Size::Expanded => EXPANDED,
+        Size::Expanded if has_media => EXPANDED,
+        Size::Expanded => EXPANDED_IDLE,
     };
     (w, h + if notch() { NOTCH_EXTRA } else { 0.0 })
 }
@@ -118,17 +120,16 @@ unsafe fn top_y() -> i32 {
     base + if notch() { 0 } else { sc(TOP_GAP as i32) }
 }
 
-/// Media buttons in the expanded island, in window px for a window `w` x `h`.
+/// Media buttons in the expanded island (previous, play / pause, next), centred in the bottom row, in window px.
 fn media_buttons(w: i32, h: i32) -> [RECT; 3] {
-    let (bs, gap) = (sc(34), sc(4));
-    let right = w - sc(70); // the battery stays right of them
-    let y = h - sc(12) - bs;
-    let mut out = [RECT { left: 0, top: 0, right: 0, bottom: 0 }; 3];
-    for (i, r) in out.iter_mut().enumerate() {
-        let x = right - (3 - i as i32) * (bs + gap);
-        *r = RECT { left: x, top: y, right: x + bs, bottom: y + bs };
-    }
-    out
+    let (cx, cy) = (w / 2, h - sc(38));
+    let sq = |x: i32, d: i32| RECT { left: x - d / 2, top: cy - d / 2, right: x - d / 2 + d, bottom: cy - d / 2 + d };
+    [sq(cx - sc(50), sc(32)), sq(cx, sc(40)), sq(cx + sc(50), sc(32))]
+}
+
+/// The expanded island is tall enough for its buttons (they appear once it has grown).
+fn has_controls(h: i32) -> bool {
+    h > sc(100)
 }
 
 fn hit(r: &RECT, x: i32, y: i32) -> bool {
@@ -148,8 +149,9 @@ pub(crate) unsafe fn update() {
         if h.is_null() {
             return;
         }
-        let playing = media().is_some_and(|m| m.playing);
-        let (w0, h0) = dims(target(false, false, false, false, slim_allowed(), playing), playing);
+        let m = media();
+        let playing = m.as_ref().is_some_and(|m| m.playing);
+        let (w0, h0) = dims(target(false, false, false, false, slim_allowed(), playing), playing, m.is_some());
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
             (s.w, s.h) = (w0 * 0.4, h0 * 0.6); // grows in from a smaller pill
@@ -186,7 +188,7 @@ unsafe fn step() -> bool {
         }
         s.track = title;
         let size = target(s.hover, s.pinned, s.folded, t < s.peek_until, slim_allowed(), playing);
-        let (tw, th) = dims(size, playing);
+        let (tw, th) = dims(size, playing, m.is_some());
         let dt = FRAME_MS as f32 / 1000.0;
         (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
         (s.h, s.vh) = spring(s.h, s.vh, th, dt);
@@ -222,7 +224,7 @@ unsafe fn step() -> bool {
 
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
 unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
-    let (lw, lh, alpha, phase, hot, expanded_ish) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.h > (COMPACT.1 + EXPANDED.1) / 2.0));
+    let (lw, lh, alpha, phase, hot, expanded_ish) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.h > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let sx = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
     let sy = top_y();
@@ -243,7 +245,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
 
     // 1. the mask: the pill (or the notch, its top corners square under the screen edge) in white, anti-aliased
     px.fill(0);
-    let radius = if notch() { (h as f32).min(sc(26) as f32) } else { h as f32 }; // a capsule: diameter = height
+    let radius = (h as f32).min(sc(if notch() { 52 } else { 76 }) as f32); // corner diameter: a capsule while small, soft corners when open
     pill_mask(dc, w, h, radius, notch());
     let mask: Vec<u8> = px.iter().map(|p| (p >> 8 & 0xFF) as u8).collect(); // green channel = coverage
 
@@ -258,50 +260,63 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let fonts = island_fonts();
     let (white, dim, accent) = (p.text, p.dim, p.accent);
     let top_pad = if notch() { sc(NOTCH_EXTRA as i32) } else { 0 };
-    let (time, date) = clock_texts();
+    let (time, _) = clock_texts();
     if h > sc(14) {
         if expanded_ish {
-            // left: big time over the date
-            SelectObject(dc, fonts.big);
-            text(dc, &time, RECT { left: sc(22), top: top_pad + sc(10), right: sc(150), bottom: top_pad + sc(46) }, white, DT_LEFT);
-            SelectObject(dc, fonts.small);
-            text(dc, &date, RECT { left: sc(22), top: top_pad + sc(44), right: sc(150), bottom: top_pad + sc(62) }, dim, DT_LEFT);
-            // middle: the track
-            let tx = sc(150);
-            let btn = media_buttons(w, h);
+            let y = |v: i32| top_pad + sc(v);
+            let (pct, ac) = BAT.get();
+            let bat_c = if ac { rgb(48, 209, 88) } else if pct <= 15 { rgb(255, 69, 58) } else { dim };
             match m {
                 Some(m) => {
-                    SelectObject(dc, fonts.semi);
+                    // top row: a tile in the accent's tint, title over artist, the equalizer while it plays
+                    let art = RECT { left: sc(18), top: y(18), right: sc(66), bottom: y(66) };
+                    round_fill(dc, art, mix(p.bg, accent, 0.28), sc(24) as f32);
+                    SelectObject(dc, fonts.art);
+                    text(dc, "\u{EC4F}", art, accent, DT_CENTER); // music note
+                    let right = w - sc(if m.playing { 52 } else { 22 });
+                    SelectObject(dc, fonts.title);
                     let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题") } else { m.title.as_str() };
-                    text(dc, title, RECT { left: tx, top: top_pad + sc(10), right: w - sc(20), bottom: top_pad + sc(30) }, white, DT_LEFT);
+                    text(dc, title, RECT { left: sc(78), top: y(18), right, bottom: y(42) }, white, DT_LEFT);
                     SelectObject(dc, fonts.small);
-                    text(dc, &m.artist, RECT { left: tx, top: top_pad + sc(30), right: w - sc(20), bottom: top_pad + sc(48) }, dim, DT_LEFT);
-                    SelectObject(dc, fonts.glyph);
-                    for (i, r) in btn.iter().enumerate() {
-                        if r.bottom > h {
-                            continue; // still growing: the buttons appear once they fit
+                    text(dc, &m.artist, RECT { left: sc(78), top: y(42), right, bottom: y(62) }, dim, DT_LEFT);
+                    if m.playing {
+                        equalizer(dc, w - sc(40), y(42), phase, accent);
+                    }
+                    // bottom row: time | previous, play / pause, next | battery
+                    let cy = h - sc(38);
+                    text(dc, &time, RECT { left: sc(22), top: cy - sc(10), right: w / 2 - sc(70), bottom: cy + sc(10) }, dim, DT_LEFT);
+                    let btn = media_buttons(w, h);
+                    if has_controls(h) {
+                        SelectObject(dc, fonts.glyph);
+                        for (i, r) in btn.iter().enumerate() {
+                            let d = (r.bottom - r.top) as f32;
+                            if i == 1 {
+                                round_fill(dc, *r, if hot == 1 { mix(accent, white, 0.15) } else { accent }, d);
+                                text(dc, if m.playing { "\u{E769}" } else { "\u{E768}" }, *r, on_accent(), DT_CENTER);
+                            } else {
+                                if hot == i as i32 {
+                                    round_fill(dc, *r, p.hover, d);
+                                }
+                                text(dc, if i == 0 { "\u{E892}" } else { "\u{E893}" }, *r, white, DT_CENTER);
+                            }
                         }
-                        if hot == i as i32 {
-                            round_fill(dc, *r, p.hover, (r.bottom - r.top) as f32);
-                        }
-                        let g = match i { 0 => "\u{E892}", 2 => "\u{E893}", _ if m.playing => "\u{E769}", _ => "\u{E768}" };
-                        text(dc, g, *r, white, DT_CENTER);
+                    }
+                    if pct >= 0 {
+                        let r = RECT { left: w / 2 + sc(70), top: cy - sc(10), right: w - sc(22), bottom: cy + sc(10) };
+                        battery(dc, r, pct, ac, bat_c, dim, &fonts);
                     }
                 }
                 None => {
+                    // nothing playing: a big clock and the date, the battery at the right
+                    SelectObject(dc, fonts.big);
+                    text(dc, &time, RECT { left: sc(24), top: y(12), right: w - sc(90), bottom: y(48) }, white, DT_LEFT);
                     SelectObject(dc, fonts.small);
-                    text(dc, t!("Ничего не воспроизводится", "Nothing playing", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容"), RECT { left: tx, top: top_pad + sc(10), right: w - sc(80), bottom: top_pad + sc(30) }, dim, DT_LEFT);
+                    text(dc, &long_date(), RECT { left: sc(25), top: y(48), right: w - sc(90), bottom: y(68) }, dim, DT_LEFT);
+                    if pct >= 0 {
+                        let cy = top_pad + (h - top_pad) / 2;
+                        battery(dc, RECT { left: w - sc(110), top: cy - sc(10), right: w - sc(24), bottom: cy + sc(10) }, pct, ac, bat_c, dim, &fonts);
+                    }
                 }
-            }
-            // right: the battery
-            let (pct, ac) = BAT.get();
-            if pct >= 0 {
-                let br = RECT { left: w - sc(66), top: h - sc(46), right: w - sc(16), bottom: h - sc(12) };
-                SelectObject(dc, fonts.glyph);
-                let c = if ac { rgb(48, 209, 88) } else if pct <= 15 { rgb(255, 69, 58) } else { white };
-                text(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, RECT { right: br.left + sc(20), ..br }, c, DT_CENTER);
-                SelectObject(dc, fonts.small);
-                text(dc, &format!("{pct}%"), RECT { left: br.left + sc(20), ..br }, white, DT_RIGHT);
             }
         } else if let Some(m) = m.filter(|m| m.playing) {
             // compact with music: the equalizer on the left, the title on the right
@@ -335,6 +350,24 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     DeleteObject(bmp);
     DeleteDC(dc);
     ReleaseDC(null_mut(), screen);
+}
+
+/// The battery glyph and its percent, right-aligned in `r`.
+unsafe fn battery(dc: HDC, r: RECT, pct: i32, ac: bool, glyph_c: u32, text_c: u32, fonts: &Fonts) {
+    SelectObject(dc, fonts.small);
+    let pr = RECT { left: r.right - sc(40), ..r };
+    text(dc, &format!("{pct}%"), pr, text_c, DT_RIGHT);
+    SelectObject(dc, fonts.glyph);
+    text(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, RECT { left: pr.left - sc(28), right: pr.left - sc(4), ..r }, glyph_c, DT_CENTER);
+}
+
+/// "Sun, 13 Dec" in the user's language.
+unsafe fn long_date() -> String {
+    let mut t: SYSTEMTIME = zeroed();
+    GetLocalTime(&mut t);
+    let mut b = [0u16; 64];
+    let n = GetDateFormatW(0x0400, 0, &t, wide("ddd, d MMM").as_ptr(), b.as_mut_ptr(), 64).max(1) as usize - 1;
+    String::from_utf16_lossy(&b[..n])
 }
 
 /// Four bars that bounce out of step, centred on `mid`, starting at `x`.
@@ -402,8 +435,10 @@ unsafe fn gp_rounded(dc: HDC, x: f32, y: f32, w: f32, h: f32, d: f32, square_top
 struct Fonts {
     big: HFONT,
     semi: HFONT,
+    title: HFONT,
     small: HFONT,
     glyph: HFONT,
+    art: HFONT,
 }
 
 thread_local! {
@@ -416,16 +451,17 @@ unsafe fn island_fonts() -> Fonts {
     FONTS.with_borrow_mut(|f| {
         if f.as_ref().is_none_or(|(_, k)| *k != key) {
             if let Some((old, _)) = f.take() {
-                for h in [old.big, old.semi, old.small, old.glyph] {
+                for h in [old.big, old.semi, old.title, old.small, old.glyph, old.art] {
                     DeleteObject(h);
                 }
             }
-            let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+            // always the system sans (Segoe UI Variable / Segoe UI): the island looks modern in every style, colours still follow it
+            let (face, gface) = (wide(winrust_common::style::sans_face()), wide(winrust_common::style::icon_face()));
             let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-            *f = Some((Fonts { big: font(&face, 28, 600), semi: font(&face, 14, 600), small: font(&face, 12, 400), glyph: font(&gface, 16, 400) }, key));
+            *f = Some((Fonts { big: font(&face, 30, 600), semi: font(&face, 14, 600), title: font(&face, 15, 600), small: font(&face, 13, 400), glyph: font(&gface, 16, 400), art: font(&gface, 22, 400) }, key));
         }
         let (x, _) = f.as_ref().unwrap();
-        Fonts { big: x.big, semi: x.semi, small: x.small, glyph: x.glyph }
+        Fonts { big: x.big, semi: x.semi, title: x.title, small: x.small, glyph: x.glyph, art: x.art }
     })
 }
 
@@ -444,7 +480,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             // the hover follows the pointer itself: WM_MOUSELEAVE misses a pointer that leaves while the window shrinks
             let over = pointer_in(h);
             let (w, hh) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32)));
-            let hot = over.filter(|_| hh > sc(60)).and_then(|(x, y)| media_buttons(w, hh).iter().position(|r| hit(r, x, y))).map_or(-1, |i| i as i32);
+            let hot = over.filter(|_| has_controls(hh)).and_then(|(x, y)| media_buttons(w, hh).iter().position(|r| hit(r, x, y))).map_or(-1, |i| i as i32);
             let changed = ST.with_borrow_mut(|s| {
                 let hover = over.is_some() && s.alpha > 0.5;
                 let c = s.hover != hover || s.hot != hot;
@@ -482,7 +518,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_LBUTTONDOWN => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
             let (w, hh) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32)));
-            let button = (hh > sc(60) && media().is_some()).then(|| media_buttons(w, hh).iter().position(|r| hit(r, x, y))).flatten();
+            let button = (has_controls(hh) && media().is_some()).then(|| media_buttons(w, hh).iter().position(|r| hit(r, x, y))).flatten();
             match button {
                 Some(i) => crate::quick::media(i as u8),
                 None => ST.with_borrow_mut(|s| {
@@ -556,7 +592,7 @@ mod tests {
 
     #[test]
     fn media_buttons_sit_inside_the_expanded_island() {
-        let (w, h) = (400, 96);
+        let (w, h) = (380, 124);
         let b = media_buttons(w, h);
         assert!(b[0].right <= b[1].left && b[1].right <= b[2].left);
         assert!(b.iter().all(|r| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h));
