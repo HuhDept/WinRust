@@ -327,7 +327,7 @@ fn icon_sc(v: i32) -> i32 {
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
 fn bar_h() -> i32 {
-    let d = [-6, 0, 8][i18n::style::bar_size() as usize % 3]; // small / normal / large
+    let d = i18n::style::bar_size_delta(); // small / normal / large / XL / XXL
     if vert() { sc(60 + d) } else { sc(BAR_H + d) }
 }
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
@@ -1958,7 +1958,7 @@ fn layout(w: i32) -> Layout {
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
     let total_n = btns_len + lead; // + the search and Task View slots
-    let bw = (((w - 2 * margin + gap) / total_n.max(1)) - gap).clamp(sc(16), sc(44 + [-6, 0, 8][i18n::style::bar_size() as usize % 3]));
+    let bw = (((w - 2 * margin + gap) / total_n.max(1)) - gap).clamp(sc(16), sc(44 + i18n::style::bar_size_delta()));
     let group_n = total_n - i32::from(sl);
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = w - margin - (group_n * (bw + gap) - gap);

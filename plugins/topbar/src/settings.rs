@@ -131,6 +131,8 @@ pub(crate) fn size_name(n: u8) -> &'static str {
     match n {
         0 => t!("Маленькая", "Small", ja: "小", pt: "Pequena", zh: "小"),
         2 => t!("Большая", "Large", ja: "大", pt: "Grande", zh: "大"),
+        3 => "XL",
+        4 => "XXL",
         _ => t!("Обычная", "Normal", ja: "通常", pt: "Normal", zh: "正常"),
     }
 }
@@ -237,7 +239,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
         2 => {
             let sides: Vec<_> = [Side::Bottom, Side::Top, Side::Left, Side::Right].into_iter().map(|s| (s, side_name(s).to_string())).collect();
             let delays: Vec<_> = [500u32, 1000, 2000, 5000].into_iter().map(|ms| (ms, tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", ms as f32 / 1000.0))).collect();
-            let sizes: Vec<_> = (0..3u8).map(|n| (n, size_name(n).to_string())).collect();
+            let sizes: Vec<_> = (0..5u8).map(|n| (n, size_name(n).to_string())).collect();
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
             vec![

@@ -53,7 +53,8 @@ pub unsafe fn others() -> Vec<[i32; 4]> {
 }
 
 fn height() -> i32 {
-    if vert() { sc(BAR_H) } else { bar_h() }
+    // secondary bars are horizontal strips even when the primary bar is vertical: same thickness steps
+    if vert() { sc(BAR_H + i18n::style::bar_size_delta()) } else { bar_h() }
 }
 
 /// The bar's rectangle on a monitor.

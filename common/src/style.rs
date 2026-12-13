@@ -660,6 +660,13 @@ mod tests {
         assert_eq!(valid_icon_size(55), None);
         assert_eq!(valid_icon_size(0), None);
     }
+
+    #[test]
+    fn bar_size_steps_are_monotonic() {
+        assert_eq!(BAR_SIZE_DELTAS, [-6, 0, 8, 16, 26]);
+        assert_eq!(BAR_SIZE_MAX, 4);
+        assert!(BAR_SIZE_DELTAS.windows(2).all(|w| w[1] > w[0]));
+    }
 }
 
 fn size_file() -> Option<PathBuf> {
@@ -669,10 +676,13 @@ fn size_file() -> Option<PathBuf> {
 static SIZE: AtomicU8 = AtomicU8::new(1);
 static SIZE_AT: AtomicU64 = AtomicU64::new(0);
 
-/// Height class of the topbar: 0 small, 1 normal (default), 2 large. Re-read once a second.
+pub const BAR_SIZE_MAX: u8 = 4;
+pub const BAR_SIZE_DELTAS: [i32; 5] = [-6, 0, 8, 16, 26]; // small, normal, large, XL, XXL (logical px added to the bar thickness and button width cap)
+
+/// Height class of the topbar: 0 small, 1 normal (default), 2 large, 3 XL, 4 XXL. Re-read once a second.
 pub fn bar_size() -> u8 {
     if now_ms().saturating_sub(SIZE_AT.load(Relaxed)) > 1000 {
-        let v = size_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u8>().ok()).filter(|v| *v <= 2).unwrap_or(1);
+        let v = size_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u8>().ok()).filter(|v| *v <= BAR_SIZE_MAX).unwrap_or(1);
         SIZE.store(v, Relaxed);
         SIZE_AT.store(now_ms(), Relaxed);
     }
@@ -680,12 +690,17 @@ pub fn bar_size() -> u8 {
 }
 
 pub fn set_bar_size(v: u8) {
-    SIZE.store(v.min(2), Relaxed);
+    SIZE.store(v.min(BAR_SIZE_MAX), Relaxed);
     SIZE_AT.store(now_ms(), Relaxed);
     if let Some(f) = size_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
-        let _ = std::fs::write(f, v.min(2).to_string());
+        let _ = std::fs::write(f, v.min(BAR_SIZE_MAX).to_string());
     }
+}
+
+/// The logical-px delta of the current bar-size step (bar_size() is already clamped to the table).
+pub fn bar_size_delta() -> i32 {
+    BAR_SIZE_DELTAS[bar_size() as usize]
 }
 
 fn icon_size_file() -> Option<PathBuf> {
