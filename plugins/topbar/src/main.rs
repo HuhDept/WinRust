@@ -213,8 +213,8 @@ fn appdata_file(name: &str) -> PathBuf {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion }
-pub(crate) const OPTS: [(Opt, &str); 17] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoAnimations, Magnify }
+pub(crate) const OPTS: [(Opt, &str); 19] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -232,10 +232,12 @@ pub(crate) const OPTS: [(Opt, &str); 17] = [
     (Opt::ClickPreview, "topbar-click-preview.txt"),
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
+    (Opt::NoAnimations, "topbar-no-animations.txt"),
+    (Opt::Magnify, "topbar-magnify.txt"),
 ];
-static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; 17]> = std::sync::OnceLock::new();
+static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; 19]> = std::sync::OnceLock::new();
 
-fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; 17] {
+fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; 19] {
     OPT_VALS.get_or_init(|| OPTS.map(|(_, f)| std::fs::read_to_string(appdata_file(f)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0).into()))
 }
 
@@ -247,6 +249,14 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
     opt_vals()[o as usize].store(v, Relaxed);
     let f = appdata_file(OPTS[o as usize].1);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+}
+
+pub(crate) fn animations_on() -> bool {
+    opt(Opt::NoAnimations) == 0
+}
+
+pub(crate) fn magnify_on() -> bool {
+    opt(Opt::Magnify) != 0
 }
 
 fn uses(name: &str) -> u32 {
@@ -2030,6 +2040,84 @@ fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Cubic-bezier easing: solves x(u) = t (Newton with bisection fallback) and returns y(u).
+#[allow(dead_code)]
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t == 0.0 || t == 1.0 {
+        return t;
+    }
+    let bx = |u: f32| { let v = 1.0 - u; 3.0 * v * v * u * x1 + 3.0 * v * u * u * x2 + u * u * u };
+    let by = |u: f32| { let v = 1.0 - u; 3.0 * v * v * u * y1 + 3.0 * v * u * u * y2 + u * u * u };
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    let mut u = t;
+    for _ in 0..24 {
+        let d = bx(u) - t;
+        if d.abs() < 1e-4 { break; }
+        if d > 0.0 { hi = u; } else { lo = u; }
+        let v = 1.0 - u;
+        let dx = 3.0 * v * v * x1 + 6.0 * v * u * (x2 - x1) + 3.0 * u * u * (1.0 - x2);
+        let next = if dx.abs() > 1e-6 { u - d / dx } else { (lo + hi) / 2.0 };
+        u = if next < lo || next > hi { (lo + hi) / 2.0 } else { next };
+    }
+    by(u)
+}
+
+/// Fluent Direct Entrance / Fast Out (used with fade-out on exits).
+#[allow(dead_code)]
+fn fast_in(t: f32) -> f32 { cubic_bezier(0.0, 0.0, 0.0, 1.0, t) }
+
+/// Fluent Existing Elements (Point to Point), Learn values.
+#[allow(dead_code)]
+fn point_to_point(t: f32) -> f32 { cubic_bezier(0.55, 0.55, 0.0, 1.0, t) }
+
+/// Fluent Gentle Exit (Soft Out).
+#[allow(dead_code)]
+fn gentle_out(t: f32) -> f32 { cubic_bezier(1.0, 0.0, 1.0, 1.0, t) }
+
+/// Apple-style spring: response is roughly the duration in seconds, damping_ratio 1 = no overshoot, lower = bouncier.
+/// Presets: smooth (0.5, 1.0), snappy (0.5, 0.85), bouncy (0.5, 0.7), interactive (0.15, 0.85).
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+struct Spring {
+    value: f32,
+    velocity: f32,
+    target: f32,
+    response: f32,
+    damping_ratio: f32,
+}
+
+#[allow(dead_code)]
+impl Spring {
+    fn new(value: f32, response: f32, damping_ratio: f32) -> Self {
+        Self { value, velocity: 0.0, target: value, response, damping_ratio }
+    }
+    /// Retargets, keeping value and velocity: an interrupted spring reverses without a jump.
+    fn snap(&mut self, target: f32) {
+        self.target = target;
+    }
+    fn settled(&self) -> bool {
+        (self.target - self.value).abs() < 1e-4 && self.velocity.abs() < 1e-3
+    }
+    fn step(&mut self, dt: f32) {
+        let mut rest = dt.clamp(0.0, 0.05);
+        let omega = 2.0 * std::f32::consts::PI / self.response.max(0.01);
+        let stiffness = omega * omega;
+        let damping = 2.0 * self.damping_ratio * omega;
+        while rest > 0.0 {
+            let h = rest.min(0.008);
+            rest -= h;
+            let force = stiffness * (self.target - self.value) - damping * self.velocity;
+            self.velocity += force * h;
+            self.value += self.velocity * h;
+        }
+        if self.settled() {
+            self.value = self.target;
+            self.velocity = 0.0;
+        }
+    }
+}
+
 unsafe fn now_ms() -> u64 {
     GetTickCount64()
 }
@@ -2043,7 +2131,7 @@ unsafe fn hv(key: i32, on: bool) -> f32 {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
         e.1 = now;
-        e.0 = if e.0 < target { (e.0 + dt / 130.0).min(target) } else { (e.0 - dt / 180.0).max(target) };
+        e.0 = if e.0 < target { (e.0 + dt / 167.0).min(target) } else { (e.0 - dt / 167.0).max(target) }; // 167 ms both ways (Fluent Fast)
         e.0
     });
     if v != target {
@@ -2587,7 +2675,7 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     fill(dc, RECT { left: cx - sc(9), top: l.apps.0 - sc(5), right: cx + sc(9), bottom: l.apps.0 - sc(5) + 1 }, pal().line, 0);
 
     glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
-    let turn = ease(hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0));
+    let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
     chevron(dc, cx, l.apps.0 + sc(12), icon_sc(5), if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     SelectObject(dc, f_txt);
     let bar = bar_idx();
@@ -2809,7 +2897,7 @@ unsafe fn paint(hwnd: HWND) {
     glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
     SelectObject(dc, f_glyph);
     let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-    let turn = ease(hv(TF_KEY, open_tf)); // the chevron turns over as the flyout opens, and back
+    let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
     let cc = cell(l.apps.0, sc(24));
     chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     SelectObject(dc, f_txt);
@@ -4156,6 +4244,43 @@ mod pin_match_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bezier_presets_hit_endpoints_and_stay_monotonic() {
+        for f in [super::fast_in as fn(f32) -> f32, super::point_to_point, super::gentle_out] {
+            assert!((f(0.0)).abs() < 1e-4 && (f(1.0) - 1.0).abs() < 1e-4);
+            let mut prev = 0.0;
+            for i in 1..=20 {
+                let v = f(i as f32 / 20.0);
+                assert!(v >= prev - 1e-5 && v <= 1.0001, "not monotonic at {i}: {v} after {prev}");
+                prev = v;
+            }
+        }
+        assert!(super::fast_in(0.5) > 0.8 && super::fast_in(0.25) > 0.6); // bezier(0,0,0,1): x(u)=u^3, a strong ease-out, most progress early
+    }
+
+    #[test]
+    fn spring_critical_settles_without_overshoot() {
+        let mut s = super::Spring::new(0.0, 0.5, 1.0);
+        s.snap(1.0);
+        let mut max = 0.0f32;
+        for _ in 0..300 { s.step(0.016); max = max.max(s.value); }
+        assert!(s.settled() && s.value == 1.0 && max <= 1.001, "max {max}, value {}", s.value);
+    }
+
+    #[test]
+    fn spring_underdamped_overshoots_then_settles_and_snap_is_continuous() {
+        let mut s = super::Spring::new(0.0, 0.5, 0.7);
+        s.snap(1.0);
+        let mut max = 0.0f32;
+        for _ in 0..40 { s.step(0.016); max = max.max(s.value); }
+        assert!(max > 1.02, "expected overshoot, max {max}");
+        let (v, vel) = (s.value, s.velocity);
+        s.snap(0.0); // retarget mid-flight: value and velocity carry over, no jump
+        assert_eq!((s.value, s.velocity), (v, vel));
+        for _ in 0..400 { s.step(0.016); }
+        assert!(s.settled() && s.value == 0.0);
+    }
+
     #[test]
     fn work_area_fights_end() {
         let mut g = (0, 0);

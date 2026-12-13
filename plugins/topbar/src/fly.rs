@@ -1796,7 +1796,7 @@ unsafe fn paint(hw: HWND, k: Kind) {
             }
             // switch: the track fades to the accent, a white knob glides across
             let sw = r(w - 58, 18, w - 16, 42);
-            let ts = ease(hv(1_500_000, on));
+            let ts = hv(1_500_000, on);
             let swh = sw.bottom - sw.top;
             fill(dc, sw, mix(mix(card, pal().text, 0.18), pal().accent, ts), swh);
             let kr = swh / 2 - sc(2);

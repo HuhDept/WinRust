@@ -269,6 +269,8 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v });
                     relook(false);
                 }),
+                toggle(t!("Анимации панели", "Panel animations", ja: "パネルのアニメーション", pt: "Animações do painel", zh: "面板动画"), crate::animations_on(), || flip(Opt::NoAnimations)),
+                toggle(t!("Увеличение у курсора", "Magnify at cursor", ja: "カーソル付近で拡大", pt: "Ampliar junto ao cursor", zh: "鼠标附近放大"), crate::opt(Opt::Magnify) != 0, || flip(Opt::Magnify)),
             ]
         }
         3 => {
