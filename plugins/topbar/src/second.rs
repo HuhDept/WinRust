@@ -249,11 +249,33 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
     if d < 0 || d % step >= bw || d / step >= n { NONE } else { list[(d / step) as usize] as i32 }
 }
 
+/// Visual slot positions under magnification: cumulative scaled widths, the row re-centred inside `limit`.
+/// Slot 0 (Start) keeps its rest position; hit-testing keeps using the rest slots from `geometry`.
+fn expanded_slots(x0: i32, bw: i32, gap: i32, scales: &[f32], limit: i32) -> Vec<i32> {
+    let n = scales.len();
+    let mut pos: Vec<i32> = (0..n).map(|slot| x0 + slot as i32 * (bw + gap)).collect();
+    if n <= 1 { return pos; }
+    let mut lefts: Vec<f32> = pos.iter().map(|&v| v as f32).collect();
+    for slot in 2..n {
+        lefts[slot] = lefts[slot - 1] + bw as f32 * scales[slot - 1] + gap as f32;
+    }
+    let rest_total = (pos[n - 1] + bw - pos[1]) as f32;
+    let exp_total = lefts[n - 1] + bw as f32 * scales[n - 1] - lefts[1];
+    let hi = limit as f32 - (lefts[n - 1] + bw as f32 * scales[n - 1]);
+    let lo = (sc(2) as f32 - lefts[1]).min(hi);
+    let shift = ((rest_total - exp_total) / 2.0).clamp(lo, hi);
+    for slot in 1..n {
+        pos[slot] = (lefts[slot] + shift) as i32;
+    }
+    pos
+}
+
 unsafe fn paint(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
+    BUSY.set(false);
     let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
     let old = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -269,23 +291,55 @@ unsafe fn paint(hwnd: HWND) {
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (x0, bw, _) = geometry(cr.right, list.len() as i32);
+    let (mag_scales, mag_pos) = {
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let inside = ScreenToClient(hwnd, &mut pt) != 0 && pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < cr.bottom;
+        let n = list.len() as i32;
+        let mut scs = vec![1.0f32; n.max(0) as usize];
+        if magnify_on() && animations_on() {
+            let now = now_ms();
+            for slot in 1..n {
+                let center = x0 + slot * (bw + sc(4)) + bw / 2;
+                let target = magnify_target(center, pt.x, bw + sc(4), inside);
+                let bi = list[slot as usize] as i32;
+                let s = MAGN.with_borrow_mut(|m| {
+                    let e = m.entry(9000 + bi).or_insert_with(|| (Spring::new(1.0, 0.5, 0.85), now));
+                    let dt = now.saturating_sub(e.1).min(50) as f32 / 1000.0;
+                    e.1 = now;
+                    e.0.snap(target);
+                    e.0.step(dt);
+                    e.0.value.max(0.5)
+                });
+                if !inside || (s - target).abs() > 1e-3 { BUSY.set(true); }
+                scs[slot as usize] = s;
+            }
+        }
+        let poss = expanded_slots(x0, bw, sc(4), &scs, tray_x(cr.right, icons(hwnd).len(), 0) - sc(8));
+        (scs, poss)
+    };
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
-            let x = x0 + slot as i32 * (bw + sc(4));
-            let r = RECT { left: x, top, right: x + bw, bottom: bot };
+            let x = mag_pos.get(slot).copied().unwrap_or_else(|| x0 + slot as i32 * (bw + sc(4)));
+            let r = RECT { left: x, top, right: x + (bw as f32 * mag_scales.get(slot).copied().unwrap_or(1.0)) as i32, bottom: bot };
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
             let act = !away && b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w)));
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
-            } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), sc(8));
-            } else if hot == i as i32 {
-                fill(dc, r, pal().hover, sc(8));
+            let th = hv(5000 + i as i32, hot == i as i32);
+            let ta = hv(7000 + i as i32, act);
+            let tp = press_t(5000 + i as i32);
+            let ps = press_spring(5000 + i as i32);
+            let tat = hv(8000 + i as i32, att);
+            if th > 0.01 || ta > 0.01 || tp > 0.0 {
+                fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), mix(pal().active, pal().accent, 0.12), ta), pal().accent, 0.5 * tp), sc(8));
+            }
+            if tat > 0.01 {
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4 * tat), sc(8));
             }
             if i == 0 {
-                let (t, g, cx) = (sc(8), sc(1).max(1), (r.left + r.right) / 2);
+                let t = ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * ps)) as i32;
+                let (g, cx) = (sc(1).max(1), (r.left + r.right) / 2);
                 for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                     let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
                     fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, pal().accent, sc(3));
@@ -297,13 +351,19 @@ unsafe fn paint(hwnd: HWND) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
-            let isz = icon_px().min(bw - sc(6));
+            let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
+            let isz = (icon_px().min(bw - sc(6)) as f32 * (1.0 - 0.18 * ps) * (0.55 + 0.45 * appear(key)) * mag_scales.get(slot).copied().unwrap_or(1.0)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                DrawIconEx(dc, x + ((r.right - r.left - isz) / 2), mid - isz / 2 - sc(2) + launch_bounce(key, act) + attention_bounce(&b.wins), ic, isz, isz, 0, null_mut(), DI_NORMAL);
             }
             if !away && !b.wins.is_empty() {
-                let pw = if act { sc(18) } else { sc(6) };
-                fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, if act || att { pal().accent } else { pal().dim }, sc(3));
+                let pw = sc(6) + (sc(12) as f32 * ta) as i32;
+                let ccx = (r.left + r.right) / 2;
+                let col = if att { pal().accent } else { mix(pal().dim, pal().accent, ta) };
+                fill(dc, RECT { left: ccx - pw / 2, top: bot - sc(4), right: ccx + pw / 2, bottom: bot - sc(1) }, col, sc(3));
+                if b.wins.len() > 1 {
+                    fill(dc, RECT { left: ccx + pw / 2 + sc(2), top: bot - sc(4), right: ccx + pw / 2 + sc(5), bottom: bot - sc(1) }, col, sc(3));
+                }
             }
         }
     });
@@ -313,25 +373,19 @@ unsafe fn paint(hwnd: HWND) {
         let left = tray_x(cr.right, kept.len(), k);
         RECT { left, top, right: left + sc(TRAY_W), bottom: bot }
     };
-    if hot == CHEV {
-        fill(dc, cell(0), pal().hover, sc(8));
-    }
+    glow(dc, 6000, hot == CHEV, cell(0), pal().bg, pal().hover, sc(8));
     text(dc, if at_top() { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
     TAPPS.with_borrow(|t| {
         for (k, &i) in kept.iter().enumerate() {
             let r = cell(k + 1);
-            if hot == TAPP + k as i32 {
-                fill(dc, r, pal().hover, sc(8));
-            }
+            glow(dc, 6001 + k as i32, hot == TAPP + k as i32, r, pal().bg, pal().hover, sc(8));
             let s = sc(16);
             DrawIconEx(dc, r.left + (sc(TRAY_W) - s) / 2, mid - s / 2, t[i].icon, s, s, 0, null_mut(), DI_NORMAL);
         }
     });
 
     let cb = RECT { left: cr.right - clock_w(), top, right: cr.right - sc(6), bottom: bot };
-    if hot == CLOCK {
-        fill(dc, cb, pal().hover, sc(8));
-    }
+    glow(dc, 6100, hot == CLOCK, cb, pal().bg, pal().hover, sc(8));
     let (tm, dt) = clock_texts();
     SelectObject(dc, f_bold);
     text(dc, &tm, RECT { bottom: mid + sc(1), ..cb }, pal().text, DT_CENTER);
@@ -343,6 +397,7 @@ unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
+    if BUSY.get() { SetTimer(hwnd, 2, 16, None); } else { KillTimer(hwnd, 2); }
     EndPaint(hwnd, &ps);
 }
 
@@ -356,10 +411,11 @@ unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 
 unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
     match i {
-        CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
-        CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
-        0 if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Start),
+        CLOCK if msg == WM_LBUTTONDOWN => { press(6100); panel(hwnd, fly::Kind::Cal) }
+        CHEV if msg == WM_LBUTTONDOWN => { press(6000); choose(hwnd) }
+        0 if msg == WM_LBUTTONDOWN => { press(5000); panel(hwnd, fly::Kind::Start) }
         1.. => {
+            press(5000 + i);
             let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
             if crate::opt(crate::Opt::OwnMonitor) != 0 {
                 wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
@@ -413,11 +469,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let k = (hit(hwnd, x) - TAPP) as usize;
             if let Some(&i) = icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
+                press(6001 + k as i32);
                 t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
             }
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             press_button(hwnd, hit(hwnd, x), msg);
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_TIMER if wp == 2 => {
             InvalidateRect(hwnd, null(), 0);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
@@ -449,6 +509,16 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn expanded_slots_grow_around_the_centre() {
+        let rest = expanded_slots(100, 44, 4, &[1.0, 1.0, 1.0, 1.0], 1000);
+        assert_eq!(rest, [100, 148, 196, 244]); // no magnification: rest slots unchanged
+        let grown = expanded_slots(100, 44, 4, &[1.0, 1.35, 1.0, 1.0], 1000);
+        assert!(grown.windows(2).all(|w| w[1] > w[0]), "slots stay ordered: {grown:?}");
+        assert!(grown[1] < rest[1], "the row re-centres around its middle: {} vs {}", grown[1], rest[1]);
+        assert!(grown[3] + 44 <= 1000);
+    }
+
     fn buttons_centered_and_shrinking() {
         assert_eq!(row(1000, 3, 4, 44, 96, false), (430, 44));
         assert_eq!(row(1000, 3, 4, 44, 96, true), (4, 44));

@@ -3006,6 +3006,7 @@ unsafe fn paint_vert(dc: HDC, hwnd: HWND, cr: RECT, fonts: [HFONT; 4]) {
 
 thread_local! {
     static BG: Cell<(HDC, HBITMAP, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) }; // cached background layer and its key
+    static BG_PREV: Cell<(HDC, HBITMAP, u64, i32, i32)> = const { Cell::new((null_mut(), null_mut(), 0, 0, 0)) }; // previous background for the theme crossfade: (dc, bmp, since ms, w, h)
     static FONTS: Cell<([HFONT; 4], u64)> = const { Cell::new(([null_mut(); 4], 0)) };
 }
 
@@ -3029,6 +3030,17 @@ unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         dc = CreateCompatibleDC(wdc);
     }
     if !bmp.is_null() {
+        if animations_on() {
+            // keep a copy of the outgoing background for the 200 ms crossfade in paint()
+            let (pdc0, pbmp0, _, _, _) = BG_PREV.get();
+            if !pbmp0.is_null() { DeleteObject(pbmp0); }
+            let nd = if pdc0.is_null() { CreateCompatibleDC(wdc) } else { pdc0 };
+            let nb = CreateCompatibleBitmap(wdc, cr.right, h);
+            let oldp = SelectObject(nd, nb);
+            BitBlt(nd, 0, 0, cr.right, h, dc, 0, 0, SRCCOPY);
+            SelectObject(nd, oldp);
+            BG_PREV.set((nd, nb, now_ms(), cr.right, h));
+        }
         DeleteObject(bmp);
     }
     bmp = CreateCompatibleBitmap(wdc, cr.right, h);
@@ -3094,6 +3106,19 @@ unsafe fn paint(hwnd: HWND) {
     let old = SelectObject(dc, bmp);
     // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
     BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
+    {
+        let (pdc, pbmp, pstart, pw, ph) = BG_PREV.get();
+        if pstart != 0 && !pbmp.is_null() && pw == cr.right && ph == h {
+            let p = fast_in(((now_ms().saturating_sub(pstart)) as f32 / 200.0).clamp(0.0, 1.0));
+            if p < 1.0 {
+                BUSY.set(true);
+                let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (((1.0 - p) * 255.0) as u8), AlphaFormat: 0 };
+                AlphaBlend(dc, 0, 0, cr.right, h, pdc, 0, 0, cr.right, h, blend);
+            } else {
+                BG_PREV.set((pdc, pbmp, 0, pw, ph));
+            }
+        }
+    }
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
