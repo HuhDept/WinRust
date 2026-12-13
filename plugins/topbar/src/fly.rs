@@ -137,6 +137,7 @@ thread_local! {
     static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
     static CAL_T: Cell<(u64, i32)> = const { Cell::new((0, 0)) }; // month changed at + slide direction: the grid slides in
     static SLIDE_DISP: RefCell<(Spring, Spring, u64)> = const { RefCell::new((Spring::new(0.0, 0.15, 0.85), Spring::new(0.0, 0.15, 0.85), 0)) }; // (bright, volume, last step ms) smoothed slider positions
+    static FLY_FONTS: Cell<([HFONT; 9], u64)> = const { Cell::new(([null_mut(); 9], 0)) }; // flyout fonts, remade only when scale/faces change (E5)
     static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
     static CONN: RefCell<Option<Conn>> = const { RefCell::new(None) };
     static PASS: RefCell<Option<(usize, String)>> = const { RefCell::new(None) };
@@ -1882,10 +1883,21 @@ unsafe fn paint(hw: HWND, k: Kind) {
     fill(dc, inset(cr, 1), pal().bg, sc(16));
     winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let (f_txt, f_small, f_glyph, f_title, f_big) = (font(&face, 13, 400), font(&face, 12, 400), font(&gface, 16, 400), font(&face, 15, 600), font(&face, 34, 600));
-    let (f_semi, f_head, f_gs, f_label) = (font(&face, 13, 600), font(&face, 18, 700), font(&gface, 11, 400), font(&face, 12, 600));
+    // cached like the bar's fonts (bar_fonts): creating nine HFONTs on every animation frame is wasted GDI work,
+    // and deleting them at the end of paint would defeat the cache, so they live until scale/faces change
+    let fkey = key_of((SCALE.get().to_bits(), ui_face(), winrust_common::style::icon_face()));
+    let cached = FLY_FONTS.get();
+    let fly_fonts = if cached.1 == fkey {
+        cached.0
+    } else {
+        cached.0.iter().filter(|f| !f.is_null()).for_each(|&f| { DeleteObject(f); });
+        let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+        let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+        let created = [font(&face, 13, 400), font(&face, 12, 400), font(&gface, 16, 400), font(&face, 15, 600), font(&face, 34, 600), font(&face, 13, 600), font(&face, 18, 700), font(&gface, 11, 400), font(&face, 12, 600)];
+        FLY_FONTS.set((created, if created.iter().all(|f| !f.is_null()) { fkey } else { 0 })); // a failed CreateFontW is not cached: key 0 never matches (key_of ORs 1), so the next frame retries
+        created
+    };
+    let (f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label) = (fly_fonts[0], fly_fonts[1], fly_fonts[2], fly_fonts[3], fly_fonts[4], fly_fonts[5], fly_fonts[6], fly_fonts[7], fly_fonts[8]);
     let card = card();
     let of = SelectObject(dc, f_txt);
     let (w, h) = size(k);
@@ -2464,10 +2476,7 @@ unsafe fn paint(hw: HWND, k: Kind) {
     }
 
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, of);
-    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label] {
-        DeleteObject(f);
-    }
+    SelectObject(dc, of); // deselects the cached flyout fonts before the DC goes away; they stay in FLY_FONTS
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
