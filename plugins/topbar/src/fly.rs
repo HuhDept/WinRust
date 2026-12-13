@@ -135,6 +135,7 @@ thread_local! {
     static CONFIRM: Cell<i32> = const { Cell::new(-1) };
     static FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // where the open flyout rests
     static T0: Cell<u64> = const { Cell::new(0) }; // when it started opening
+    static GROUP_T: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // folder just opened + when: its rows slide in
     static JUST: RefCell<(String, u64)> = const { RefCell::new((String::new(), 0)) }; // the app pinned last and when: its row pulses
     static GHOST: Cell<(HWND, u64, (i32, i32))> = const { Cell::new((null_mut(), 0, (0, 0))) }; // the closing flyout: window, start, position
 }
@@ -1113,6 +1114,10 @@ pub fn close() {
     unsafe {
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
+        if !animations_on() {
+            DestroyWindow(h); // animations off: no ghost fade, the panel just closes
+            return;
+        }
         GHOST.set((h, now_ms(), FIN.get()));
         KillTimer(h, 1);
         KillTimer(h, 2);
@@ -1138,20 +1143,24 @@ unsafe fn anim_step(hw: HWND) {
     let now = now_ms();
     let (g, gt0, gpos) = GHOST.get();
     if hw == g {
-        let t = (now.saturating_sub(gt0) as f32 / 150.0).min(1.0);
-        let q = t * t;
+        if !animations_on() {
+            kill_ghost();
+            return;
+        }
+        let t = (now.saturating_sub(gt0) as f32 / 167.0).min(1.0);
+        let q = fast_in(t); // Direct Exit with fade: most of the way goes early
         SetLayeredWindowAttributes(hw, 0, ((1.0 - q) * 255.0) as u8, LWA_ALPHA);
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
             kill_ghost();
         }
     } else if hw == FH.get() {
-        let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
-        let p = 1.0 - (1.0 - t).powi(3);
+        let t = (now.saturating_sub(T0.get()) as f32 / 250.0).min(1.0);
+        let p = if animations_on() { fast_in(t) } else { 1.0 };
         SetLayeredWindowAttributes(hw, 0, (p * 255.0) as u8, LWA_ALPHA);
         let (x, y) = FIN.get();
         SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        if t >= 1.0 {
+        if t >= 1.0 || !animations_on() {
             KillTimer(hw, 3);
         }
     } else {
@@ -1300,7 +1309,9 @@ unsafe fn launch(i: usize) -> bool {
     let Some(app) = filtered().get(i).and_then(|&ai| APPS.lock().unwrap().get(ai).cloned()) else { return false };
     if let Some(g) = wstr(&app.1).strip_prefix(GROUP) {
         let mut open = OPEN_GROUP.lock().unwrap();
-        *open = if *open == g { String::new() } else { g.to_string() };
+        let was_open = *open == g;
+        *open = if was_open { String::new() } else { g.to_string() };
+        GROUP_T.with_borrow_mut(|t| *t = (now_ms(), if was_open { String::new() } else { g.to_string() }));
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
@@ -2069,6 +2080,24 @@ unsafe fn paint(hw: HWND, k: Kind) {
                             if age < 1.0 && !j.0.is_empty() && app.1 == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
                         });
                         let sel = i == SEL.get(); // what Enter opens
+                        let rcv = {
+                            // entrance stagger by row geometry, plus a slide for the just-opened folder's rows
+                            let mut off = 0.0f32;
+                            if animations_on() {
+                                let age = now_ms().saturating_sub(T0.get()) as f32;
+                                let delay = ((rc.top.max(0) / sc(44)) as f32 * 20.0).max(0.0);
+                                off += (1.0 - ease(((age - delay) / 220.0).clamp(0.0, 1.0))) * sc(6) as f32;
+                                if age < 220.0 + delay && rc.top < cr.bottom && rc.bottom > 0 { BUSY.set(true); }
+                                let (gt, gg) = GROUP_T.with_borrow(|t| t.clone());
+                                if !gg.is_empty() && group_of(&wstr(&app.1)) == Some(gg.as_str()) {
+                                    let ga = now_ms().saturating_sub(gt) as f32;
+                                    off += (1.0 - ease((ga / 220.0).clamp(0.0, 1.0))) * sc(8) as f32;
+                                    if ga < 220.0 { BUSY.set(true); }
+                                }
+                            }
+                            RECT { top: rc.top + off as i32, bottom: rc.bottom + off as i32, ..*rc }
+                        };
+                        let rc = &rcv;
                         if pulse > 0.0 || sel {
                             BUSY.set(BUSY.get() || pulse > 0.0);
                             fill(dc, *rc, mix(if sel { mix(pal().bg, pal().accent, 0.14) } else { pal().bg }, pal().accent, 0.45 * pulse), sc(8));
