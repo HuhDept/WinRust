@@ -113,6 +113,23 @@ const ROWS: usize = 10;
 /// The app list starts under the store banner, or in its place (#352).
 fn list_y() -> i32 { if crate::opt(crate::Opt::NoStore) != 0 { 66 } else { 128 } }
 
+struct Genie {
+    bmp: HBITMAP,
+    from: RECT,
+    to: RECT,
+    union: RECT,
+    overlay: HWND,
+    dib: HBITMAP,
+    bits: *mut u8,
+    mem: HDC,
+    old_sel: HGDIOBJ,
+    w: i32,
+    h: i32,
+    progress: f32, // 0 = full flyout snapshot, 1 = collapsed into the launcher button
+    dir: f32, // +1 closing, -1 opening (reversible mid-flight)
+    last: u64,
+}
+
 thread_local! {
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
     static FH: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -140,6 +157,8 @@ thread_local! {
     static GROUP_T: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // folder just opened + when: its rows slide in
     static JUST: RefCell<(String, u64)> = const { RefCell::new((String::new(), 0)) }; // the app pinned last and when: its row pulses
     static GHOST: Cell<(HWND, u64, (i32, i32))> = const { Cell::new((null_mut(), 0, (0, 0))) }; // the closing flyout: window, start, position
+    static GENIE: RefCell<Option<Genie>> = const { RefCell::new(None) }; // the running genie morph, if any
+    static GENIE_CLASS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// January..December in the UI language; Japanese and Chinese name the month by its number (see `month_title`).
@@ -1108,6 +1127,7 @@ pub fn context_menu(x: i32) {
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    let kind = FLY.get();
     let h = FH.replace(null_mut());
     FLY.set(None);
     if h.is_null() {
@@ -1117,8 +1137,25 @@ pub fn close() {
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
         if !animations_on() {
+            kill_genie();
             DestroyWindow(h); // animations off: no ghost fade, the panel just closes
             return;
+        }
+        // an opening genie is in flight: reverse it and let the snapshot carry the close
+        let reversing = GENIE.with_borrow_mut(|g| {
+            if let Some(st) = g.as_mut() {
+                if st.dir < 0.0 { st.dir = 1.0; st.last = now_ms(); return true; }
+            }
+            false
+        });
+        if reversing {
+            DestroyWindow(h);
+            return;
+        }
+        if let Some(kind) = kind {
+            if genie_close(h, kind) {
+                return;
+            }
         }
         GHOST.set((h, now_ms(), FIN.get()));
         KillTimer(h, 1);
@@ -1130,7 +1167,7 @@ pub fn close() {
 /// Closes without the fade (another flyout replaces it, or a fullscreen app needs the screen).
 pub fn close_now() {
     close();
-    unsafe { kill_ghost() };
+    unsafe { kill_ghost(); kill_genie(); }
 }
 
 unsafe fn kill_ghost() {
@@ -1138,6 +1175,228 @@ unsafe fn kill_ghost() {
     if !g.is_null() {
         DestroyWindow(g);
     }
+}
+
+/// Screen rect of the bar button that launches flyout `kind` (the genie morph target).
+unsafe fn launcher_rect(kind: Kind) -> Option<RECT> {
+    let bar = crate::BAR.load(Relaxed) as HWND;
+    if bar.is_null() { return None; }
+    let mut br: RECT = zeroed();
+    GetWindowRect(bar, &mut br);
+    let (bw_area, _) = bar_x_w();
+    let l = layout(if vert() { axis_len() } else { bw_area });
+    let (a0, a1) = match kind {
+        Kind::Start => (l.btn_pos(0), l.btn_pos(0) + l.bw),
+        Kind::Quick | Kind::Wifi => l.sys,
+        Kind::Cal => l.clock,
+        Kind::Menu => (l.gear_x, l.gear_x + l.bw),
+    };
+    if vert() {
+        Some(RECT { left: br.left, top: br.top + a0, right: br.right, bottom: br.top + a1 })
+    } else {
+        Some(RECT { left: br.left + a0, top: br.top, right: br.left + a1, bottom: br.bottom })
+    }
+}
+
+/// One horizontal slice of the morph: (center_x, y, half_width) at source fraction `s` (0 top .. 1 bottom)
+/// and closing progress `p`. Phase 1 pinches (bottom first), phase 2 travels into the launcher rect.
+fn genie_edge(from: RECT, to: RECT, p: f32, s: f32) -> (f32, f32, f32) {
+    let sm = |u: f32| { let u = u.clamp(0.0, 1.0); u * u * (3.0 - 2.0 * u) };
+    let p = p.clamp(0.0, 1.0);
+    let s = s.clamp(0.0, 1.0);
+    let u1 = sm(p * 2.0);
+    let u2 = sm((p - 0.35) / 0.65);
+    let factor = (u1 * (0.25 + 0.75 * s)).max(u2);
+    let fw = (from.right - from.left) as f32;
+    let tw = (to.right - to.left) as f32;
+    let half = fw / 2.0 + (tw / 2.0 - fw / 2.0) * factor;
+    let fcx = (from.left + from.right) as f32 / 2.0;
+    let tcx = (to.left + to.right) as f32 / 2.0;
+    let cx = fcx + (tcx - fcx) * factor;
+    let fy = from.top as f32 + s * (from.bottom - from.top) as f32;
+    let ty = to.top as f32 + s * (to.bottom - to.top) as f32;
+    (cx, fy + (ty - fy) * u2, half)
+}
+
+/// Destination rect (screen coords) of snapshot strip v0..v1 at closing progress `p`.
+fn genie_strip(from: RECT, to: RECT, p: f32, v0: f32, v1: f32) -> (i32, i32, i32, i32) {
+    let (cx0, y0, hw0) = genie_edge(from, to, p, v0);
+    let (cx1, y1, hw1) = genie_edge(from, to, p, v1);
+    let left = (cx0 - hw0).min(cx1 - hw1);
+    let right = (cx0 + hw0).max(cx1 + hw1);
+    (left.round() as i32, y0.round() as i32, (right - left).round().max(1.0) as i32, (y1 - y0).round().max(1.0) as i32)
+}
+
+/// Grabs the flyout's rendered content into a bitmap (copied from its window DC while at full alpha).
+unsafe fn genie_snapshot(hwnd: HWND) -> Option<HBITMAP> {
+    let mut cr: RECT = zeroed();
+    GetClientRect(hwnd, &mut cr);
+    if cr.right <= 0 || cr.bottom <= 0 { return None; }
+    let src = GetDC(hwnd);
+    let mem = CreateCompatibleDC(src);
+    let bmp = CreateCompatibleBitmap(src, cr.right, cr.bottom);
+    let old = SelectObject(mem, bmp);
+    let ok = BitBlt(mem, 0, 0, cr.right, cr.bottom, src, 0, 0, SRCCOPY) != 0;
+    SelectObject(mem, old);
+    DeleteDC(mem);
+    ReleaseDC(hwnd, src);
+    if ok { Some(bmp) } else { DeleteObject(bmp); None }
+}
+
+unsafe fn kill_genie() {
+    let st = GENIE.with_borrow_mut(|g| g.take());
+    if let Some(st) = st {
+        KillTimer(st.overlay, 1);
+        DestroyWindow(st.overlay);
+        SelectObject(st.mem, st.old_sel);
+        DeleteDC(st.mem);
+        DeleteObject(st.dib);
+        DeleteObject(st.bmp);
+    }
+}
+
+/// Paints the current morph frame into the DIB and pushes it with UpdateLayeredWindow.
+unsafe fn genie_frame() {
+    let (bmp, from, to, union, mem, dib_bits, w, h, progress) = GENIE.with_borrow(|g| {
+        let st = g.as_ref()?;
+        Some((st.bmp, st.from, st.to, st.union, st.mem, st.bits, st.w, st.h, st.progress))
+    }).unwrap_or((null_mut(), RECT::default(), RECT::default(), RECT::default(), null_mut(), null_mut(), 0, 0, 0.0));
+    if bmp.is_null() || mem.is_null() || w <= 0 || h <= 0 { return; }
+    std::slice::from_raw_parts_mut(dib_bits, (w * h * 4) as usize).fill(0);
+    let screen = GetDC(null_mut());
+    let snap = CreateCompatibleDC(screen);
+    let old = SelectObject(snap, bmp);
+    SetStretchBltMode(mem, HALFTONE);
+    let fw = (from.right - from.left).max(1);
+    let fh = (from.bottom - from.top).max(1);
+    const N: i32 = 24;
+    for i in 0..N {
+        let v0 = i as f32 / N as f32;
+        let v1 = (i + 1) as f32 / N as f32;
+        let (dx, dy, dw, dh) = genie_strip(from, to, progress, v0, v1);
+        let sy = (v0 * fh as f32) as i32;
+        let sh = ((v1 * fh as f32).ceil() as i32 - sy).max(1);
+        StretchBlt(mem, dx - union.left, dy - union.top, dw, dh, snap, 0, sy, fw, sh, SRCCOPY);
+    }
+    SelectObject(snap, old);
+    DeleteDC(snap);
+    ReleaseDC(null_mut(), screen);
+    let overlay = GENIE.with_borrow(|g| g.as_ref().map_or(null_mut(), |st| st.overlay));
+    if !overlay.is_null() {
+        let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 }; // AC_SRC_ALPHA
+        let pos = POINT { x: union.left, y: union.top };
+        let size = SIZE { cx: w, cy: h };
+        let src = POINT { x: 0, y: 0 };
+        UpdateLayeredWindow(overlay, null_mut(), &pos, &size, mem, &src, 0, &blend, 2); // ULW_ALPHA
+    }
+}
+
+unsafe fn genie_step(hwnd: HWND) {
+    let (done_open, done_close) = GENIE.with_borrow_mut(|g| {
+        let Some(st) = g.as_mut() else { return (false, false); };
+        if st.overlay != hwnd { return (false, false); }
+        let now = now_ms();
+        let dt = now.saturating_sub(st.last).min(50) as f32 / 1000.0;
+        st.last = now;
+        st.progress = (st.progress + st.dir * dt / 0.5).clamp(0.0, 1.0);
+        (st.dir < 0.0 && st.progress <= 0.0, st.dir > 0.0 && st.progress >= 1.0)
+    });
+    if done_close {
+        kill_genie();
+        return;
+    }
+    if done_open {
+        kill_genie();
+        let fh = FH.get();
+        if !fh.is_null() {
+            let (x, y) = FIN.get();
+            SetLayeredWindowAttributes(fh, 0, 255, LWA_ALPHA);
+            SetWindowPos(fh, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            ShowWindow(fh, SW_SHOW);
+            force_fg(fh);
+        }
+        return;
+    }
+    genie_frame();
+}
+
+unsafe extern "system" fn genie_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = zeroed();
+            BeginPaint(hwnd, &mut ps);
+            EndPaint(hwnd, &mut ps);
+            0
+        }
+        WM_TIMER => {
+            genie_step(hwnd);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+/// Starts the morph overlay. `opening`: snapshot expands from the launcher button (progress 1 -> 0);
+/// closing: snapshot collapses into it (0 -> 1). Takes ownership of `bmp` only on success.
+unsafe fn genie_start(bmp: HBITMAP, from: RECT, to: RECT, opening: bool) -> bool {
+    kill_genie();
+    let union = RECT { left: from.left.min(to.left), top: from.top.min(to.top), right: from.right.max(to.right), bottom: from.bottom.max(to.bottom) };
+    let (uw, uh) = (union.right - union.left, union.bottom - union.top);
+    if uw <= 0 || uh <= 0 { DeleteObject(bmp); return false; }
+    if !GENIE_CLASS.get() {
+        let cls = wide("topbar_genie");
+        RegisterClassW(&WNDCLASSW { style: 0, lpfnWndProc: Some(genie_proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: GetModuleHandleW(null()), hIcon: LoadIconW(null_mut(), IDI_APPLICATION), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: cls.as_ptr(), ..zeroed() });
+        GENIE_CLASS.set(true);
+    }
+    let class = wide("topbar_genie");
+    let overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, union.left, union.top, uw, uh, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+    if overlay.is_null() { DeleteObject(bmp); return false; }
+    let screen = GetDC(null_mut());
+    let mem = CreateCompatibleDC(screen);
+    let mut bi: BITMAPINFO = zeroed();
+    bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    bi.bmiHeader.biWidth = uw;
+    bi.bmiHeader.biHeight = -uh;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = 0; // BI_RGB
+    let mut bits: *mut u8 = null_mut();
+    let dib = CreateDIBSection(mem, &bi, 0, &mut bits as *mut *mut u8 as *mut *mut std::ffi::c_void, null_mut(), 0);
+    ReleaseDC(null_mut(), screen);
+    if dib.is_null() { DestroyWindow(overlay); DeleteDC(mem); DeleteObject(bmp); return false; }
+    let old_sel = SelectObject(mem, dib);
+    GENIE.with_borrow_mut(|g| *g = Some(Genie { bmp, from, to, union, overlay, dib, bits, mem, old_sel, w: uw, h: uh, progress: if opening { 1.0 } else { 0.0 }, dir: if opening { -1.0 } else { 1.0 }, last: now_ms() }));
+    ShowWindow(overlay, SW_SHOWNOACTIVATE);
+    SetTimer(overlay, 1, 15, None);
+    genie_frame();
+    true
+}
+
+/// Close morph: snapshot the flyout, drop the real window, collapse the snapshot into its launcher button.
+unsafe fn genie_close(h: HWND, kind: Kind) -> bool {
+    let Some(to) = launcher_rect(kind) else { return false; };
+    let mut from: RECT = zeroed();
+    GetWindowRect(h, &mut from);
+    let Some(bmp) = genie_snapshot(h) else { return false; };
+    if !genie_start(bmp, from, to, false) { return false; }
+    DestroyWindow(h);
+    true
+}
+
+/// Open morph: paint the flyout at rest once, snapshot it, hide it, expand the snapshot from the launcher button.
+unsafe fn genie_open(hw: HWND, kind: Kind) -> bool {
+    let Some(to) = launcher_rect(kind) else { return false; };
+    let (x, y) = FIN.get();
+    SetLayeredWindowAttributes(hw, 0, 255, LWA_ALPHA);
+    SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    UpdateWindow(hw);
+    let Some(bmp) = genie_snapshot(hw) else { return false; };
+    let mut from: RECT = zeroed();
+    GetWindowRect(hw, &mut from);
+    if !genie_start(bmp, from, to, true) { return false; }
+    ShowWindow(hw, SW_HIDE);
+    true
 }
 
 /// One frame of a flyout fade: opening rises up from the bar while fading in, closing fades out while sinking back down.
@@ -1278,7 +1537,12 @@ pub fn toggle(k: Kind) {
         ShowWindow(hw, SW_SHOW);
         force_fg(hw);
         SetTimer(hw, 1, 1000, None);
-        SetTimer(hw, 3, 15, None);
+        if !animations_on() {
+            SetLayeredWindowAttributes(hw, 0, 255, LWA_ALPHA);
+            SetWindowPos(hw, null_mut(), x, fy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        } else if !genie_open(hw, k) {
+            SetTimer(hw, 3, 15, None); // no morph available (no launcher rect / no snapshot): fade in as before
+        }
     }
 }
 
@@ -2471,6 +2735,17 @@ mod tests {
     use super::{flip_layout, score, init, is_open, toggle, close_now, Kind, FLY, FH, GetModuleHandleW, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
 
     #[test]
+    #[test]
+    fn genie_strip_endpoints_and_pinch() {
+        let from = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 400, bottom: 600 };
+        let to = windows_sys::Win32::Foundation::RECT { left: 176, top: 560, right: 224, bottom: 600 };
+        assert_eq!(super::genie_strip(from, to, 0.0, 0.0, 0.25), (0, 0, 400, 150)); // untouched at p=0
+        assert_eq!(super::genie_strip(from, to, 1.0, 0.0, 1.0), (176, 560, 48, 40)); // collapsed at p=1
+        let (_, _, top_w, _) = super::genie_strip(from, to, 0.25, 0.0, 0.25);
+        let (_, _, bot_w, _) = super::genie_strip(from, to, 0.25, 0.75, 1.0);
+        assert!(bot_w < top_w, "bottom pinches first: top {top_w}, bottom {bot_w}");
+    }
+
     fn layout_flip_both_ways() {
         assert_eq!(flip_layout("сркщьу"), "chrome");
         assert_eq!(flip_layout("ntktuhfv"), "телеграм");
