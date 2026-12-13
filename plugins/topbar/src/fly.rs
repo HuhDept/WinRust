@@ -112,6 +112,21 @@ static BRIGHT: AtomicI32 = AtomicI32::new(-1); // -1 = no controllable display (
 const ROWS: usize = 10;
 /// The app list starts under the store banner, or in its place (#352).
 fn list_y() -> i32 { if crate::opt(crate::Opt::NoStore) != 0 { 66 } else { 128 } }
+/// Start's height below its app list: the gap and the power buttons.
+const START_FOOT: i32 = 112;
+/// Start's height in logical px: 640, less when that does not fit next to the bar. On 1600x1200 at 175 % (or a bigger
+/// scale) the panel began above the top of the screen and the search field was gone (#474). Never under three rows.
+fn start_h() -> i32 {
+    let room = (unsafe { pop_room() } as f32 / SCALE.get()) as i32;
+    room.min(640).max(list_y() + 40 * 3 + START_FOOT)
+}
+/// App rows that fit in Start.
+fn start_rows() -> usize {
+    rows_in(start_h(), list_y())
+}
+fn rows_in(h: i32, top: i32) -> usize {
+    ((h - top - START_FOOT) / 40).clamp(0, ROWS as i32) as usize
+}
 
 thread_local! {
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
@@ -700,7 +715,7 @@ fn size(k: Kind) -> (i32, i32) {
         Kind::Quick => (360, 252 + 84 + MEDIA_H + 44 * sliders()),
         Kind::Cal => (330, CAL_H + NOTES_H),
         Kind::Wifi => (360, wifi_rows().2),
-        Kind::Start => (560, 640),
+        Kind::Start => (560, start_h()),
         Kind::Menu => (MW, menu_rows().1),
     }
 }
@@ -953,7 +968,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
         Kind::Start => {
             let f = filtered();
             let s = SCROLL.get();
-            let mut v: Vec<_> = (0..ROWS).filter(|i| s + i < f.len()).map(|i| (r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1)), Act::App(s + i))).collect();
+            let mut v: Vec<_> = (0..start_rows()).filter(|i| s + i < f.len()).map(|i| (r(12, list_y() + 40 * i as i32, w - 12, list_y() + 40 * (i as i32 + 1)), Act::App(s + i))).collect();
             if crate::opt(crate::Opt::NoStore) == 0 {
                 v.push((r(20, 66, w - 20, 118), Act::Store));
             }
@@ -1194,6 +1209,10 @@ pub(crate) fn move_to_bar(k: Kind, bar: RECT, top: bool) {
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let x = if k == Kind::Start { (bar.left + bar.right - w) / 2 } else { bar.right - w - sc(8) };
     let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
+    // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
+    let mut mi: MONITORINFO = unsafe { zeroed() };
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let y = if unsafe { GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) } != 0 { y.max(mi.rcMonitor.top + sc(8)) } else { y };
     FIN.set((x, y));
     unsafe { SetWindowPos(FH.get(), null_mut(), x, y + sc(14), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
@@ -2272,7 +2291,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let up = (wp >> 16) as i16 > 0;
             match k {
                 Kind::Quick => add_volume(if up { 2 } else { -2 }),
-                Kind::Start => SCROLL.set(if up { SCROLL.get().saturating_sub(2) } else { (SCROLL.get() + 2).min(filtered().len().saturating_sub(ROWS)) }),
+                Kind::Start => SCROLL.set(if up { SCROLL.get().saturating_sub(2) } else { (SCROLL.get() + 2).min(filtered().len().saturating_sub(start_rows())) }),
                 _ => {}
             }
             InvalidateRect(hw, null(), 0);
@@ -2283,7 +2302,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if n > 0 {
                 let s = if wp == VK_DOWN as usize { (SEL.get() + 1).min(n - 1) } else { SEL.get().saturating_sub(1) };
                 SEL.set(s);
-                SCROLL.set(SCROLL.get().min(s).max((s + 1).saturating_sub(ROWS)));
+                SCROLL.set(SCROLL.get().min(s).max((s + 1).saturating_sub(start_rows())));
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -2396,6 +2415,16 @@ mod group_tests {
 #[cfg(test)]
 mod tests {
     use super::{flip_layout, score, init, is_open, toggle, close_now, Kind, FLY, FH, GetModuleHandleW, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
+
+    #[test]
+    fn start_keeps_its_rows_on_a_short_screen() {
+        use super::{rows_in, ROWS};
+        assert_eq!(rows_in(640, 128), ROWS); // the usual panel: ten rows under the store banner
+        assert_eq!(rows_in(640, 66), ROWS, "no banner: still ten, the panel keeps its size");
+        assert_eq!(rows_in(480, 128), 6); // 1600x1200 at 200 %: a shorter panel, the search field stays on screen
+        assert_eq!(rows_in(128 + 112 + 3 * 40, 128), 3);
+        assert_eq!(rows_in(100, 128), 0, "nonsense in, nothing out");
+    }
 
     #[test]
     fn layout_flip_both_ways() {

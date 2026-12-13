@@ -119,6 +119,11 @@ unsafe fn bar_y() -> i32 {
 unsafe fn pop_y(h: i32) -> i32 {
     if vert() { GetSystemMetrics(SM_CYSCREEN) - sc(8) - h } else if at_top() { bar_h() + sc(8) } else { bar_top() - sc(8) - h }
 }
+/// Height in px a popup next to the bar can take without leaving the screen (8 px kept free at both ends).
+unsafe fn pop_room() -> i32 {
+    let sh = GetSystemMetrics(SM_CYSCREEN);
+    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - sc(16) }
+}
 const GOOD: u32 = winrust_common::style::GOOD;
 const BAD: u32 = winrust_common::style::BAD;
 const WARN: u32 = winrust_common::style::WARN;
