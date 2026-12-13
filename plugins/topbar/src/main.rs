@@ -32,6 +32,7 @@ mod lang;
 mod settings;
 mod second; // a bar on every other monitor
 mod notif; // notifications under the calendar
+mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
 mod wmi;
 use {tray::*, status::*, run::*, shot::*, lang::*, settings::*};
@@ -225,8 +226,8 @@ fn appdata_file(name: &str) -> PathBuf {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine }
-pub(crate) const OPTS: [(Opt, &str); 19] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, AppIconPx, Island, IslandNotch, IslandSlim }
+pub(crate) const OPTS: [(Opt, &str); 23] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -246,10 +247,14 @@ pub(crate) const OPTS: [(Opt, &str); 19] = [
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
     (Opt::NeverCombine, "topbar-never-combine.txt"),
+    (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
+    (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
+    (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
+    (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
 ];
-static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; 19]> = std::sync::OnceLock::new();
+static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; 23]> = std::sync::OnceLock::new();
 
-fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; 19] {
+fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; 23] {
     OPT_VALS.get_or_init(|| OPTS.map(|(_, f)| std::fs::read_to_string(appdata_file(f)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0).into()))
 }
 
@@ -1357,7 +1362,21 @@ unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 /// Size app icons are drawn at. Icons are loaded at exactly this size:
 /// a 32 px icon stretched by DrawIconEx comes out jagged.
 fn icon_px() -> i32 {
-    icon_sc(24)
+    match opt(Opt::AppIconPx) {
+        0 => icon_sc(24), // follows the Icons size, as before
+        px => sc(app_icon_px(px)),
+    }
+}
+
+/// The app-icon sizes the settings offer, logical px; anything else in the file reads as the nearest one.
+pub(crate) const APP_ICON_SIZES: [u32; 5] = [16, 20, 24, 28, 32];
+fn app_icon_px(v: u32) -> i32 {
+    APP_ICON_SIZES.iter().copied().min_by_key(|&s| s.abs_diff(v)).unwrap_or(24) as i32
+}
+
+/// The largest icon a labeled button ("never combine") draws: 20 px unless the user chose an app icon size.
+fn labeled_icon_cap() -> i32 {
+    if opt(Opt::AppIconPx) == 0 { sc(20) } else { icon_px() }
 }
 
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
@@ -2562,6 +2581,7 @@ unsafe fn fs_update(hwnd: HWND) {
         bar_anim(hwnd);
     }
     if FULLSCREEN.swap(fs, Relaxed) != fs {
+        island::wake(); // hides over a fullscreen app, comes back after it
         if fs {
             fly::close_now();
             hide_tip(hwnd);
@@ -3105,7 +3125,7 @@ unsafe fn paint(hwnd: HWND) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
             if labeled {
-                let isz = (icon_px().min(sc(20)).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
                 let ix = x + sc(8);
                 if !ic.is_null() {
                     DrawIconEx(dc, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
@@ -3119,7 +3139,7 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, col, sc(3));
             } else {
                 // squeezes on click, grows in when new, lifts a pixel on hover
-                let isz = (icon_px().min(bw - sc(6)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
+                let isz = (icon_px().min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.18 * tp) * (0.55 + 0.45 * appear(key))) as i32;
                 if !ic.is_null() {
                     DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
                 }
@@ -4481,6 +4501,7 @@ fn main() {
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         BAR.store(hwnd as isize, Relaxed);
         hist::init(hwnd);
+        island::update(); // the Dynamic Island, when it is switched on
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
         SetTimer(hwnd, 3, 250, None); // fullscreen watch
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
