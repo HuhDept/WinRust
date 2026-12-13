@@ -104,7 +104,7 @@ enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-const LANGS: [winrust_common::Lang; 6] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs];
+const LANGS: [winrust_common::Lang; 7] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Ko];
 
 fn lang_text() -> String {
     lang!().name().to_string()
@@ -365,7 +365,8 @@ unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                             "Language changed in every WinRust program.",
                             ja: "すべての WinRust プログラムの言語を変更しました。",
                             pt: "Idioma alterado em todos os programas da WinRust.",
-                            zh: "所有 WinRust 程序的语言都已切换。"
+                            zh: "所有 WinRust 程序的语言都已切换。",
+                            ko: "모든 WinRust 프로그램의 언어가 변경되었습니다."
                         )
                     } else {
                         t!(
@@ -373,7 +374,8 @@ unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                             "Only this window switched: %ProgramData%\\WinRust\\lang.txt could not be written. Run the installer as administrator to apply the language everywhere.",
                             ja: "このウィンドウだけが切り替わりました: %ProgramData%\\WinRust\\lang.txt に書き込めません。すべてに反映するにはインストーラーを管理者として実行してください。",
                             pt: "Somente esta janela mudou: não foi possível gravar %ProgramData%\\WinRust\\lang.txt. Execute o instalador como administrador para aplicar o idioma em todos.",
-                            zh: "只有这个窗口切换了：无法写入 %ProgramData%\\WinRust\\lang.txt。请以管理员身份运行安装程序，才能让所有程序都生效。"
+                            zh: "只有这个窗口切换了：无法写入 %ProgramData%\\WinRust\\lang.txt。请以管理员身份运行安装程序，才能让所有程序都生效。",
+                            ko: "이 창에만 언어가 적용되었습니다. %ProgramData%\\WinRust\\lang.txt에 쓸 수 없습니다. 모든 프로그램에 적용하려면 설치 프로그램을 관리자 권한으로 실행하세요."
                         )
                     }.to_string());
                 }
@@ -591,22 +593,22 @@ fn toggle_row(label: &str, key: &'static str, name: &'static str, on_when: u32, 
 
 fn display_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
-    let mut rows = vec![head(t!("Дисплеи", "Displays", ja: "ディスプレイ", pt: "Telas", zh: "显示器"))];
+    let mut rows = vec![head(t!("Дисплеи", "Displays", ja: "ディスプレイ", pt: "Telas", zh: "显示器", ko: "디스플레이"))];
     if display::layout().len() > 1 {
         rows.extend((0..4).map(Row::Arrange));
     }
     rows.extend([
-        Row::Cycle(t!("Дисплей", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器").into(), monitor_text, Op::Monitor),
-        Row::Cycle(t!("Несколько экранов", "Multiple displays", ja: "複数のディスプレイ", pt: "Várias telas", zh: "多显示器").into(), topo_text, Op::Topology),
-        Row::Cycle(t!("Основной дисплей", "Main display", ja: "メイン ディスプレイ", pt: "Tela principal", zh: "主显示器").into(), primary_text, Op::Primary),
-        head(t!("Выбранный дисплей", "Selected display", ja: "選択したディスプレイ", pt: "Tela selecionada", zh: "所选显示器")),
-        Row::Cycle(t!("Разрешение", "Resolution", ja: "解像度", pt: "Resolução", zh: "分辨率").into(), res_text, Op::Res),
-        Row::Cycle(t!("Частота обновления", "Refresh rate", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率").into(), hz_text, Op::Hz),
-        Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放").into(), scale_text, Op::Scale),
-        Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向").into(), orient_text, Op::Orient),
+        Row::Cycle(t!("Дисплей", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", ko: "디스플레이").into(), monitor_text, Op::Monitor),
+        Row::Cycle(t!("Несколько экранов", "Multiple displays", ja: "複数のディスプレイ", pt: "Várias telas", zh: "多显示器", ko: "다중 디스플레이").into(), topo_text, Op::Topology),
+        Row::Cycle(t!("Основной дисплей", "Main display", ja: "メイン ディスプレイ", pt: "Tela principal", zh: "主显示器", ko: "기본 디스플레이").into(), primary_text, Op::Primary),
+        head(t!("Выбранный дисплей", "Selected display", ja: "選択したディスプレイ", pt: "Tela selecionada", zh: "所选显示器", ko: "선택한 디스플레이")),
+        Row::Cycle(t!("Разрешение", "Resolution", ja: "解像度", pt: "Resolução", zh: "分辨率", ko: "해상도").into(), res_text, Op::Res),
+        Row::Cycle(t!("Частота обновления", "Refresh rate", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", ko: "새로 고침 빈도").into(), hz_text, Op::Hz),
+        Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放", ko: "배율").into(), scale_text, Op::Scale),
+        Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", ko: "화면 방향").into(), orient_text, Op::Orient),
         Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR").into(), hdr_on, Op::Hdr),
-        head(t!("Цвет", "Colour", ja: "色", pt: "Cor", zh: "颜色")),
-        Row::Cycle(t!("Ночной свет", "Night light", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式").into(), ext::night_text, Op::Night),
+        head(t!("Цвет", "Colour", ja: "色", pt: "Cor", zh: "颜色", ko: "색상")),
+        Row::Cycle(t!("Ночной свет", "Night light", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", ko: "야간 모드").into(), ext::night_text, Op::Night),
     ]);
     rows
 }
@@ -614,15 +616,15 @@ fn display_rows() -> Vec<Row> {
 fn sound_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = vec![
-        head(t!("Вывод", "Output", ja: "出力", pt: "Saída", zh: "输出")),
-        Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备").into(), out_dev_text, Op::OutDev),
-        Row::Slider(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量").into(), audio::Src::Out),
-        Row::Switch(t!("Без звука", "Mute", ja: "ミュート", pt: "Silenciar", zh: "静音").into(), sound_muted, Op::Mute),
-        head(t!("Ввод", "Input", ja: "入力", pt: "Entrada", zh: "输入")),
-        Row::Cycle(t!("Устройство ввода", "Input device", ja: "入力デバイス", pt: "Dispositivo de entrada", zh: "输入设备").into(), in_dev_text, Op::InDev),
-        Row::Slider(t!("Микрофон", "Microphone", ja: "マイク", pt: "Microfone", zh: "麦克风").into(), audio::Src::Mic),
-        Row::Switch(t!("Микрофон выключен", "Microphone muted", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音").into(), mic_muted, Op::MicMute),
-        head(t!("Громкость приложений", "Volume per app", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量")),
+        head(t!("Вывод", "Output", ja: "出力", pt: "Saída", zh: "输出", ko: "출력")),
+        Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", ko: "출력 장치").into(), out_dev_text, Op::OutDev),
+        Row::Slider(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", ko: "볼륨").into(), audio::Src::Out),
+        Row::Switch(t!("Без звука", "Mute", ja: "ミュート", pt: "Silenciar", zh: "静音", ko: "음소거").into(), sound_muted, Op::Mute),
+        head(t!("Ввод", "Input", ja: "入力", pt: "Entrada", zh: "输入", ko: "입력")),
+        Row::Cycle(t!("Устройство ввода", "Input device", ja: "入力デバイス", pt: "Dispositivo de entrada", zh: "输入设备", ko: "입력 장치").into(), in_dev_text, Op::InDev),
+        Row::Slider(t!("Микрофон", "Microphone", ja: "マイク", pt: "Microfone", zh: "麦克风", ko: "마이크").into(), audio::Src::Mic),
+        Row::Switch(t!("Микрофон выключен", "Microphone muted", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音", ko: "마이크 음소거").into(), mic_muted, Op::MicMute),
+        head(t!("Громкость приложений", "Volume per app", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量", ko: "앱별 볼륨")),
     ];
     let apps = audio::apps();
     if apps.is_empty() {
@@ -637,11 +639,11 @@ fn power_rows() -> Vec<Row> {
     let bin = ext::bin_bytes();
     [
         vec![
-            head(t!("Питание", "Power", ja: "電源", pt: "Energia", zh: "电源")),
-            Row::Cycle(t!("Батарея", "Battery", ja: "バッテリー", pt: "Bateria", zh: "电池").into(), power::battery_text, Op::Nop),
-            Row::Cycle(t!("Схема питания", "Power plan", ja: "電源プラン", pt: "Plano de energia", zh: "电源计划").into(), power::plan_text, Op::Plan),
-            Row::Cycle(t!("Отключать экран через", "Turn screen off after", ja: "ディスプレイの電源を切るまでの時間", pt: "Desligar a tela após", zh: "在此时间后关闭屏幕").into(), screen_text, Op::Screen),
-            Row::Cycle(t!("Переходить в сон через", "Sleep after", ja: "スリープするまでの時間", pt: "Suspender após", zh: "在此时间后进入睡眠").into(), sleep_text, Op::Sleep),
+            head(t!("Питание", "Power", ja: "電源", pt: "Energia", zh: "电源", ko: "전원")),
+            Row::Cycle(t!("Батарея", "Battery", ja: "バッテリー", pt: "Bateria", zh: "电池", ko: "배터리").into(), power::battery_text, Op::Nop),
+            Row::Cycle(t!("Схема питания", "Power plan", ja: "電源プラン", pt: "Plano de energia", zh: "电源计划", ko: "전원 관리 옵션").into(), power::plan_text, Op::Plan),
+            Row::Cycle(t!("Отключать экран через", "Turn screen off after", ja: "ディスプレイの電源を切るまでの時間", pt: "Desligar a tela após", zh: "在此时间后关闭屏幕", ko: "화면 끄기").into(), screen_text, Op::Screen),
+            Row::Cycle(t!("Переходить в сон через", "Sleep after", ja: "スリープするまでの時間", pt: "Suspender após", zh: "在此时间后进入睡眠", ko: "절전 모드 전환").into(), sleep_text, Op::Sleep),
             head(t!("Хранилище", "Storage", ja: "ストレージ", pt: "Armazenamento", zh: "存储")),
             toggle_row(t!("Контроль памяти (автоочистка)", "Storage Sense (auto cleanup)", ja: "ストレージ センサー (自動クリーンアップ)", pt: "Sensor de Armazenamento (limpeza automática)", zh: "存储感知（自动清理）"), STORAGE_SENSE, "01", 1, 0),
         ],
@@ -764,29 +766,29 @@ fn pages() -> Vec<Page> {
     let ram = if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 { gb(mem.ullTotalPhys) } else { "?".into() };
     let head = |s: &str| Row::Header(s.into());
     vec![
-        Page { title: t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器").into(), rows: display_rows() },
-        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音").into(), rows: sound_rows() },
-        Page { title: t!("Питание и диски", "Power & storage", ja: "電源とストレージ", pt: "Energia e armazenamento", zh: "电源和存储").into(), rows: power_rows() },
-        Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络").into(), rows: network_rows() },
+        Page { title: t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", ko: "디스플레이").into(), rows: display_rows() },
+        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", ko: "소리").into(), rows: sound_rows() },
+        Page { title: t!("Питание и диски", "Power & storage", ja: "電源とストレージ", pt: "Energia e armazenamento", zh: "电源和存储", ko: "전원 및 저장소").into(), rows: power_rows() },
+        Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", ko: "네트워크").into(), rows: network_rows() },
         Page { title: "Bluetooth".into(), rows: bt_rows() },
-        Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用").into(), rows: vec![] }, // read when the page opens
-        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新").into(), rows: wu_rows() },
+        Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", ko: "앱").into(), rows: vec![] }, // read when the page opens
+        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", ko: "Windows 업데이트").into(), rows: wu_rows() },
         Page {
-            title: t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化").into(),
+            title: t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", ko: "개인 설정").into(),
             rows: vec![
-                Row::Cycle(t!("Язык интерфейса", "Interface language", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言").into(), lang_text, Op::UiLang),
-                head(t!("Фон рабочего стола", "Desktop background", ja: "デスクトップの背景", pt: "Plano de fundo", zh: "桌面背景")),
-                Row::Item(t!("Выбрать картинку…", "Choose a picture…", ja: "画像を選択…", pt: "Escolher imagem…", zh: "选择图片…").into(), sys::wallpaper_name(), Cmd::Wallpaper),
-                head(t!("Оформление", "Appearance", ja: "外観", pt: "Aparência", zh: "外观")),
-                toggle_row(t!("Тёмная тема для приложений", "Dark theme for apps", ja: "アプリのダーク テーマ", pt: "Tema escuro para apps", zh: "应用深色主题"), PERSONALIZE, "AppsUseLightTheme", 0, 1),
-                toggle_row(t!("Тёмная тема для системы", "Dark theme for the system", ja: "システムのダーク テーマ", pt: "Tema escuro para o sistema", zh: "系统深色主题"), PERSONALIZE, "SystemUsesLightTheme", 0, 1),
-                toggle_row(t!("Эффекты прозрачности", "Transparency effects", ja: "透明効果", pt: "Efeitos de transparência", zh: "透明效果"), PERSONALIZE, "EnableTransparency", 1, 1),
+                Row::Cycle(t!("Язык интерфейса", "Interface language", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言", ko: "인터페이스 언어").into(), lang_text, Op::UiLang),
+                head(t!("Фон рабочего стола", "Desktop background", ja: "デスクトップの背景", pt: "Plano de fundo", zh: "桌面背景", ko: "바탕 화면 배경")),
+                Row::Item(t!("Выбрать картинку…", "Choose a picture…", ja: "画像を選択…", pt: "Escolher imagem…", zh: "选择图片…", ko: "사진 선택…").into(), sys::wallpaper_name(), Cmd::Wallpaper),
+                head(t!("Оформление", "Appearance", ja: "外観", pt: "Aparência", zh: "外观", ko: "모양")),
+                toggle_row(t!("Тёмная тема для приложений", "Dark theme for apps", ja: "アプリのダーク テーマ", pt: "Tema escuro para apps", zh: "应用深色主题", ko: "앱에 어두운 테마 사용"), PERSONALIZE, "AppsUseLightTheme", 0, 1),
+                toggle_row(t!("Тёмная тема для системы", "Dark theme for the system", ja: "システムのダーク テーマ", pt: "Tema escuro para o sistema", zh: "系统深色主题", ko: "시스템에 어두운 테마 사용"), PERSONALIZE, "SystemUsesLightTheme", 0, 1),
+                toggle_row(t!("Эффекты прозрачности", "Transparency effects", ja: "透明効果", pt: "Efeitos de transparência", zh: "透明效果", ko: "투명 효과"), PERSONALIZE, "EnableTransparency", 1, 1),
                 toggle_row(t!("Акцентный цвет на заголовках окон", "Accent color on title bars", ja: "タイトル バーにアクセント カラーを表示", pt: "Cor de destaque nas barras de título", zh: "标题栏上的强调色"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
             ],
         },
-        Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单").into(), rows: menu_rows() },
+        Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", ko: "마우스 오른쪽 버튼 메뉴").into(), rows: menu_rows() },
         Page {
-            title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于").into(),
+            title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", ko: "정보").into(),
             rows: vec![
                 head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备")),
                 Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),

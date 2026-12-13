@@ -183,7 +183,7 @@ fn labels(path: &str) -> (String, String) {
     if is_app(path) {
         (
             file.trim_end_matches(".lnk").trim_end_matches(".LNK").to_string(),
-            t!("Приложение", "Application", ja: "アプリケーション", pt: "Aplicativo", zh: "应用").into(),
+            t!("Приложение", "Application", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", ko: "앱").into(),
         )
     } else {
         (file.to_string(), dir.to_string())
@@ -198,14 +198,14 @@ fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) {
     };
     let known = run::describe(line).map(desc); // a typed or recent command we know gets its description too
     match src {
-        Some(run::Src::Typed) => (line.to_string(), known.unwrap_or(t!("Выполнить", "Run", ja: "実行", pt: "Executar", zh: "运行")).into()),
+        Some(run::Src::Typed) => (line.to_string(), known.unwrap_or(t!("Выполнить", "Run", ja: "実行", pt: "Executar", zh: "运行", ko: "실행")).into()),
         Some(run::Src::Folder) => {
             let (dir, name) = line.trim_end_matches('\\').rsplit_once('\\').unwrap_or(("", line));
             (format!("{name}{}", if line.ends_with('\\') { "\\" } else { "" }), dir.to_string())
         }
         Some(run::Src::Known(i)) => (line.to_string(), desc(i).into()),
-        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ja: "プログラム", pt: "Programa", zh: "程序").into()),
-        _ => (line.to_string(), known.map_or(t!("Недавнее", "Recent", ja: "最近", pt: "Recentes", zh: "最近").into(), |d| format!("{}  \u{00B7}  {d}", t!("Недавнее", "Recent", ja: "最近", pt: "Recentes", zh: "最近")))),
+        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ja: "プログラム", pt: "Programa", zh: "程序", ko: "프로그램").into()),
+        _ => (line.to_string(), known.map_or(t!("Недавнее", "Recent", ja: "最近", pt: "Recentes", zh: "最近", ko: "최근 항목").into(), |d| format!("{}  \u{00B7}  {d}", t!("Недавнее", "Recent", ja: "最近", pt: "Recentes", zh: "最近", ko: "최근 항목")))),
     }
 }
 
@@ -1042,13 +1042,13 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
 // item 3 is "Add to Start" / "Remove from Start" (the label is picked when drawing)
 fn menu_labels() -> [&'static str; 7] {
     [
-        winrust_common::t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开"),
-        winrust_common::t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行"),
-        winrust_common::t!("Показать в папке", "Show in folder", ja: "フォルダーで表示", pt: "Mostrar na pasta", zh: "在文件夹中显示"),
-        winrust_common::t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单"),
-        winrust_common::t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名"),
-        winrust_common::t!("В корзину", "Move to Recycle Bin", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站"),
-        winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表"),
+        winrust_common::t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", ko: "열기"),
+        winrust_common::t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", ko: "관리자 권한으로 실행"),
+        winrust_common::t!("Показать в папке", "Show in folder", ja: "フォルダーで表示", pt: "Mostrar na pasta", zh: "在文件夹中显示", ko: "폴더에서 보기"),
+        winrust_common::t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", ko: "시작 메뉴에 추가"),
+        winrust_common::t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", ko: "이름 바꾸기"),
+        winrust_common::t!("В корзину", "Move to Recycle Bin", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站", ko: "휴지통으로 이동"),
+        winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表", ko: "영구 삭제 및 레지스트리 정리"),
     ]
 }
 
@@ -1324,7 +1324,7 @@ fn size_text(b: u64) -> String {
 }
 
 /// "3 файла", "3 files", "3 ファイル", "3 arquivos", "3 个文件": Russian needs three forms, the others one.
-fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, pt: &str, zh: &str) -> String {
+fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, pt: &str, zh: &str, ko: &str) -> String {
     match winrust_common::lang!() {
         winrust_common::Lang::Ru => format!("{n} {}", match (n % 10, n % 100) {
             (1, x) if x != 11 => ru.0,
@@ -1334,24 +1334,25 @@ fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, pt: &str, zh
         winrust_common::Lang::Ja => format!("{n} {ja}"),
         winrust_common::Lang::Pt => format!("{n} {pt}"),
         winrust_common::Lang::Zh => format!("{n} {zh}"),
+        winrust_common::Lang::Ko => format!("{n}{ko}"),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }
 
 fn files_text(n: usize) -> String {
-    count_text(n, ("файл", "файла", "файлов"), "file", "ファイル", "arquivo", "个文件")
+    count_text(n, ("файл", "файла", "файлов"), "file", "ファイル", "arquivo", "个文件", "개 파일")
 }
 
 fn items_text(n: usize) -> String {
-    count_text(n, ("элемент", "элемента", "элементов"), "item", "項目", "item", "个项目")
+    count_text(n, ("элемент", "элемента", "элементов"), "item", "項目", "item", "个项目", "개 항목")
 }
 
 fn entries_text(n: usize) -> String {
-    count_text(n, ("запись", "записи", "записей"), "registry entry", "エントリ", "entrada", "个注册表项")
+    count_text(n, ("запись", "записи", "записей"), "registry entry", "エントリ", "entrada", "个注册表项", "개 레지스트리 항목")
 }
 
 fn results_text(n: usize) -> String {
-    count_text(n, ("результат", "результата", "результатов"), "result", "件", "resultado", "个结果")
+    count_text(n, ("результат", "результата", "результатов"), "result", "件", "resultado", "个结果", "개 결과")
 }
 
 /// %LOCALAPPDATA%\rs-search\registry-backups\2026-11-15 10-42-07  name.reg
@@ -1825,7 +1826,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     let area = RECT { left: p(58), top: mid - p(18), right: w - p(24), bottom: mid + p(18) };
     let shown = String::from_utf16_lossy(&v.text);
     if v.text.is_empty() {
-        let hint = if v.run { winrust_common::t!("Программа, папка, документ или сайт", "Type a program, folder, document or website", ja: "プログラム、フォルダー、ドキュメント、Web サイトを入力", pt: "Digite um programa, pasta, documento ou site", zh: "键入程序、文件夹、文档或网站") } else { winrust_common::t!("Файлы, приложения, команды  ·  mods — магазин модов", "Files, apps, commands  ·  mods opens the mod store", ja: "ファイル、アプリ、コマンド  ·  mods で MOD ストア", pt: "Arquivos, apps, comandos  ·  mods abre a loja de mods", zh: "文件、应用、命令  ·  输入 mods 打开模组商店") };
+        let hint = if v.run { winrust_common::t!("Программа, папка, документ или сайт", "Type a program, folder, document or website", ja: "プログラム、フォルダー、ドキュメント、Web サイトを入力", pt: "Digite um programa, pasta, documento ou site", zh: "键入程序、文件夹、文档或网站", ko: "프로그램, 폴더, 문서 또는 웹사이트 입력") } else { winrust_common::t!("Файлы, приложения, команды  ·  mods — магазин модов", "Files, apps, commands  ·  mods opens the mod store", ja: "ファイル、アプリ、コマンド  ·  mods で MOD ストア", pt: "Arquivos, apps, comandos  ·  mods abre a loja de mods", zh: "文件、应用、命令  ·  输入 mods 打开模组商店", ko: "파일, 앱, 명령어 · mods 입력 시 모드 스토어 열기") };
         text(dc, v.fonts[F_INPUT], c_faint(), area, hint, DT_SINGLELINE | DT_VCENTER);
     } else {
         let mut size: SIZE = zeroed();
@@ -1856,7 +1857,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     }
     if nrows == 0 {
         if !v.text.is_empty() {
-            text(dc, v.fonts[F_NAME], c_dim(), RECT { left: 0, top: rows_top, right: w, bottom: rows_top + row_h as i32 }, winrust_common::t!("Нет результатов", "No results", ja: "結果なし", pt: "Nada encontrado", zh: "无结果"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            text(dc, v.fonts[F_NAME], c_dim(), RECT { left: 0, top: rows_top, right: w, bottom: rows_top + row_h as i32 }, winrust_common::t!("Нет результатов", "No results", ja: "結果なし", pt: "Nada encontrado", zh: "无结果", ko: "검색 결과가 없습니다"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         }
         return;
     }
