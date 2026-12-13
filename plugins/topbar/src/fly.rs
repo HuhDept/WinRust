@@ -1032,7 +1032,7 @@ thread_local! {
     static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
     static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
-    static MKEYS: RefCell<(String, &'static [&'static str])> = const { RefCell::new((String::new(), &[])) };
+    static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
@@ -1047,16 +1047,16 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MITEMS.set(items);
     MHEAD.set(head);
     MPICK.set(Some(Box::new(pick)));
-    MKEYS.set((String::new(), &[]));
+    MKEYS.set((String::new(), Vec::new()));
     MENU_X.set(if vert() { cx } else { cx - sc(MW) / 2 }); // along a side bar it holds the anchor y
     toggle(Kind::Menu);
 }
 
 /// Letters that pick an item of the menu just opened, by its index ("" = none, two letters = typed one after the other).
-pub fn menu_keys(keys: &'static [&'static str]) {
+pub fn menu_keys(keys: Vec<&'static str>) {
     // shown after the name: the letters were there but nothing told which (#321)
     MITEMS.with_borrow_mut(|items| {
-        for (it, k) in items.iter_mut().zip(keys).filter(|(_, k)| !k.is_empty()) {
+        for (it, k) in items.iter_mut().zip(&keys).filter(|(_, k)| !k.is_empty()) {
             it.label += &format!(" ({})", k.to_uppercase());
         }
     });

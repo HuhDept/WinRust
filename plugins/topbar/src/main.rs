@@ -3369,34 +3369,48 @@ unsafe fn open_launcher() -> bool {
 }
 
 /// Right click on Start: the Win+X menu (Explorer's own is gone with the bar).
+/// Win+X: (label in ru/en/ja/pt/zh, target); "!" targets are actions of ours, the rest goes through `open`.
+const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 16] = [
+    ("Центр мобильности", "Mobility Center", "モビリティ センター", "Central de Mobilidade", "移动中心", "mblctr.exe"),
+    ("Приложения и возможности", "Apps and Features", "アプリと機能", "Aplicativos e Recursos", "应用和功能", "ms-settings:appsfeatures"),
+    ("Электропитание", "Power Options", "電源オプション", "Opções de Energia", "电源选项", "powercfg.cpl"),
+    ("Просмотр событий", "Event Viewer", "イベント ビューアー", "Visualizador de Eventos", "事件查看器", "eventvwr.msc"),
+    ("Система", "System", "システム", "Sistema", "系统", "ms-settings:about"),
+    ("Диспетчер устройств", "Device Manager", "デバイス マネージャー", "Gerenciador de Dispositivos", "设备管理器", "devmgmt.msc"),
+    ("Сетевые подключения", "Network Connections", "ネットワーク接続", "Conexões de Rede", "网络连接", "ms-settings:network"),
+    ("Управление дисками", "Disk Management", "ディスクの管理", "Gerenciamento de Disco", "磁盘管理", "diskmgmt.msc"),
+    ("Управление компьютером", "Computer Management", "コンピューターの管理", "Gerenciamento do Computador", "计算机管理", "compmgmt.msc"),
+    ("Терминал", "Terminal", "ターミナル", "Terminal", "终端", "!term"),
+    ("Диспетчер задач", "Task Manager", "タスク マネージャー", "Gerenciador de Tarefas", "任务管理器", "taskmgr.exe"),
+    ("Параметры", "Settings", "設定", "Configurações", "设置", "ms-settings:"),
+    ("Проводник", "File Explorer", "エクスプローラー", "Explorador de Arquivos", "文件资源管理器", "shell:MyComputerFolder"),
+    ("Выполнить", "Run", "ファイル名を指定して実行", "Executar", "运行", "!run"),
+    ("Рабочий стол", "Desktop", "デスクトップ", "Área de Trabalho", "桌面", "!desktop"),
+    ("Представление задач", "Task View", "タスク ビュー", "Visão de Tarefas", "任务视图", "!taskview"),
+];
+const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
+    ("Блокировка", "Lock", "ロック", "Bloquear", "锁定", "!lock"),
+    ("Сон", "Sleep", "スリープ", "Suspender", "睡眠", "!sleep"),
+    ("Гибернация", "Hibernate", "休止状態", "Hibernar", "休眠", "!hibernate"),
+    ("Перезагрузка", "Restart", "再起動", "Reiniciar", "重启", "!restart"),
+    ("Завершение работы", "Shut down", "シャットダウン", "Desligar", "关机", "!shutdown"),
+];
+/// The letters of each Win+X item in order, Windows' own (#321): Win+X, U, U shuts down; U, R restarts. The test below
+/// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
+const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
+
 unsafe fn start_menu() {
     let bar = BAR.load(Relaxed) as HWND;
-    // (label in ru/en/ja/pt/zh, target); "!" targets are actions of ours, the rest goes through `open`
-    let tools: [(&str, &str, &str, &str, &str, &str); 16] = [
-        ("Центр мобильности", "Mobility Center", "モビリティ センター", "Central de Mobilidade", "移动中心", "mblctr.exe"),
-        ("Приложения и возможности", "Apps and Features", "アプリと機能", "Aplicativos e Recursos", "应用和功能", "ms-settings:appsfeatures"),
-        ("Электропитание", "Power Options", "電源オプション", "Opções de Energia", "电源选项", "powercfg.cpl"),
-        ("Просмотр событий", "Event Viewer", "イベント ビューアー", "Visualizador de Eventos", "事件查看器", "eventvwr.msc"),
-        ("Система", "System", "システム", "Sistema", "系统", "ms-settings:about"),
-        ("Диспетчер устройств", "Device Manager", "デバイス マネージャー", "Gerenciador de Dispositivos", "设备管理器", "devmgmt.msc"),
-        ("Сетевые подключения", "Network Connections", "ネットワーク接続", "Conexões de Rede", "网络连接", "ms-settings:network"),
-        ("Управление дисками", "Disk Management", "ディスクの管理", "Gerenciamento de Disco", "磁盘管理", "diskmgmt.msc"),
-        ("Управление компьютером", "Computer Management", "コンピューターの管理", "Gerenciamento do Computador", "计算机管理", "compmgmt.msc"),
-        ("Терминал", "Terminal", "ターミナル", "Terminal", "终端", "!term"),
-        ("Диспетчер задач", "Task Manager", "タスク マネージャー", "Gerenciador de Tarefas", "任务管理器", "taskmgr.exe"),
-        ("Параметры", "Settings", "設定", "Configurações", "设置", "ms-settings:"),
-        ("Проводник", "File Explorer", "エクスプローラー", "Explorador de Arquivos", "文件资源管理器", "shell:MyComputerFolder"),
-        ("Выполнить", "Run", "ファイル名を指定して実行", "Executar", "运行", "!run"),
-        ("Рабочий стол", "Desktop", "デスクトップ", "Área de Trabalho", "桌面", "!desktop"),
-        ("Представление задач", "Task View", "タスク ビュー", "Visão de Tarefas", "任务视图", "!taskview"),
-    ];
-    let power = [("Блокировка", "Lock", "ロック", "Bloquear", "锁定", "!lock"), ("Сон", "Sleep", "スリープ", "Suspender", "睡眠", "!sleep"), ("Гибернация", "Hibernate", "休止状態", "Hibernar", "休眠", "!hibernate"), ("Перезагрузка", "Restart", "再起動", "Reiniciar", "重启", "!restart"), ("Завершение работы", "Shut down", "シャットダウン", "Desligar", "关机", "!shutdown")];
-    let mut items = Vec::new();
-    let mut targets = Vec::new();
-    for (i, (ru, en, ja, pt, zh, to)) in tools.iter().chain(power.iter()).enumerate() {
+    let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());
+    let hibernate = winrust_common::power::can_hibernate();
+    for ((i, (ru, en, ja, pt, zh, to)), k) in WINX_TOOLS.iter().chain(WINX_POWER.iter()).enumerate().zip(WINX_KEYS) {
+        if *to == "!hibernate" && !hibernate {
+            continue; // switched off in Windows: the item would do nothing (#458)
+        }
         let it = fly::MItem::new(t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh));
-        items.push(if i == tools.len() { it.sep() } else { it });
+        items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);
+        letters.push(k);
     }
     let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ja: "開始", pt: "Iniciar", zh: "启动").to_string(), String::new());
     fly::menu(tip_cx(&bar_layout(bar), 0), Some(head), items, move |i| {
@@ -3418,8 +3432,7 @@ unsafe fn start_menu() {
             _ => open(&wide(to)),
         }
     });
-    // Windows' own letters (#321): Win+X, U, U shuts down
-    fly::menu_keys(&["f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "ur", "uu"]);
+    fly::menu_keys(letters);
 }
 
 /// Puts the open, not minimized windows side by side in the work area.
@@ -4161,6 +4174,21 @@ mod pin_match_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn win_x_letters_sit_on_their_items() {
+        let targets: Vec<&str> = super::WINX_TOOLS.iter().chain(super::WINX_POWER.iter()).map(|t| t.5).collect();
+        assert_eq!(targets.len(), super::WINX_KEYS.len(), "an item without a letter (or a letter without an item)");
+        let key = |to: &str| super::WINX_KEYS[targets.iter().position(|&t| t == to).unwrap()];
+        // the letters Windows' own Win+X menu uses
+        for (to, k) in [("mblctr.exe", "b"), ("ms-settings:appsfeatures", "f"), ("powercfg.cpl", "o"), ("eventvwr.msc", "v"), ("ms-settings:about", "y"),
+            ("devmgmt.msc", "m"), ("ms-settings:network", "w"), ("diskmgmt.msc", "k"), ("compmgmt.msc", "g"), ("!term", "i"), ("taskmgr.exe", "t"),
+            ("ms-settings:", "n"), ("shell:MyComputerFolder", "e"), ("!run", "r"), ("!desktop", "d"), ("!sleep", "us"), ("!hibernate", "uh"),
+            ("!restart", "ur"), ("!shutdown", "uu")]
+        {
+            assert_eq!(key(to), k, "{to}");
+        }
+    }
+
     #[test]
     fn work_area_fights_end() {
         let mut g = (0, 0);
