@@ -1717,7 +1717,9 @@ mod sh {
         use std::fs;
 
         init();
-        let root = std::env::temp_dir().join(format!("rx-mixed-desktop-{}", std::process::id()));
+        // the long form: CI's temp folder is a short name (RUNNER~1), and the shell hands the selection back expanded
+        let tmp = fs::canonicalize(std::env::temp_dir()).unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        let root = std::path::PathBuf::from(tmp).join(format!("rx-mixed-desktop-{}", std::process::id()));
         let mut paths = [root.join("user").join("same.txt"), root.join("public").join("same.txt")];
         for path in &paths {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
