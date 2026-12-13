@@ -340,9 +340,8 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", fr: "Afficher près de l’horloge (sans l’Explorateur)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
         ],
         5 => {
-            use i18n::Lang::*;
             let mut v = vec![head(t!("Язык всех программ WinRust", "The language of every WinRust program", ja: "すべての WinRust プログラムの言語", pt: "O idioma de todos os programas da WinRust", zh: "所有 WinRust 程序的语言", fr: "Langue de tous les programmes WinRust"))];
-            v.extend([En, Ru, Ja, Pt, Zh, Cs].into_iter().map(|l| {
+            v.extend(i18n::Lang::ALL.into_iter().map(|l| {
                 radio(l.name(), l == lang!(), move || {
                     i18n::set_lang(l);
                     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);

@@ -104,7 +104,7 @@ enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-const LANGS: [winrust_common::Lang; 7] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Fr];
+const LANGS: [winrust_common::Lang; winrust_common::Lang::ALL.len()] = winrust_common::Lang::ALL;
 
 fn lang_text() -> String {
     lang!().name().to_string()
