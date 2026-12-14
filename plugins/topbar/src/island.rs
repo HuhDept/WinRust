@@ -11,12 +11,14 @@
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
 const FRAME_MS: u32 = 16;
-const IDLE_MS: u32 = 1000; // the clock and the media poll when nothing moves
+const IDLE_MS: u32 = 1000; // the clock when nothing moves
+const POLL_MS: u64 = 1500; // the media is read at least this often, whatever moves (the events below are faster)
+const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
 
 // sizes in logical px (width, height)
 const SLIM: (f32, f32) = (96.0, 6.0);
@@ -50,15 +52,18 @@ struct State {
     track: String,     // the last title seen, to notice a new one
     phase: f32,        // the equalizer's animation clock
     shown: bool,
+    last_frame: u64, // the tick of the last animation step: the spring runs on real time
+    last_poll: u64,
 }
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, folded: false,
-        peek_until: 0, hot: -1, track: String::new(), phase: 0.0, shown: false,
+        peek_until: 0, hot: -1, track: String::new(), phase: 0.0, shown: false, last_frame: 0, last_poll: 0,
     }) };
 }
 static POLLING: AtomicBool = AtomicBool::new(false);
+static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' threads
 
 fn on() -> bool {
     crate::opt(Opt::Island) != 0
@@ -78,9 +83,17 @@ fn now() -> u64 {
 
 /// A fullscreen game, video or presentation, as Windows itself reports it (QUNS_BUSY / D3D fullscreen / presentation).
 /// Not the bar's own rule: a maximized app must never hide the island.
+/// Asked at most twice a second (it is not free, and every animation frame wants it).
 unsafe fn fullscreen_app() -> bool {
+    thread_local! { static FS: Cell<(u64, bool)> = const { Cell::new((0, false)) }; }
+    let (at, v) = FS.get();
+    if now().saturating_sub(at) < 500 {
+        return v;
+    }
     let mut q = 0;
-    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && matches!(q, 2..=4)
+    let v = windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && matches!(q, 2..=4);
+    FS.set((now(), v));
+    v
 }
 
 /// Which size the island wants now. Pure, so the rules have tests.
@@ -106,12 +119,17 @@ fn dims(s: Size, playing: bool, has_media: bool) -> (f32, f32) {
 }
 
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
-pub(crate) fn spring(x: f32, v: f32, to: f32, dt: f32) -> (f32, f32) {
-    const K: f32 = 260.0; // stiffness
-    const D: f32 = 26.0; // damping
-    let a = K * (to - x) - D * v;
-    let v = v + a * dt;
-    (x + v * dt, v)
+pub(crate) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
+    const K: f32 = 700.0; // stiffness: open / close in about a quarter second
+    const D: f32 = 48.0; // damping: a hint of overshoot
+    // small fixed sub-steps: a late frame (50 ms) must not make the spring blow up
+    let n = (dt / 0.004).ceil().max(1.0) as u32;
+    let h = dt / n as f32;
+    for _ in 0..n {
+        v += (K * (to - x) - D * v) * h;
+        x += v * h;
+    }
+    (x, v)
 }
 
 /// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).
@@ -154,10 +172,12 @@ pub(crate) unsafe fn update() {
         let (w0, h0) = dims(target(false, false, false, false, slim_allowed(), playing), playing, m.is_some());
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
+            HWND_ISL.store(h as isize, Relaxed);
             (s.w, s.h) = (w0 * 0.4, h0 * 0.6); // grows in from a smaller pill
         });
     }
     poll_media();
+    watch_media();
     let h = ST.with_borrow(|s| s.hwnd);
     SetTimer(h, TIMER, FRAME_MS, None); // step() fades it in or out and slows the timer when it rests
 }
@@ -170,6 +190,65 @@ fn poll_media() {
     std::thread::spawn(|| {
         crate::quick::read_media();
         POLLING.store(false, Relaxed);
+    });
+}
+
+/// Windows' media events: a new track, play / pause, or another player taking over are read and shown at once
+/// (the poll alone showed them up to a second and a half late). The handlers run on WinRT's threads.
+fn watch_media() {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        use windows::Foundation::TypedEventHandler;
+        use windows::Media::Control::{GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager};
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let Ok(mgr) = Manager::RequestAsync().and_then(|a| a.join()) else {
+            WATCHING.store(false, Relaxed);
+            return; // the poll still works
+        };
+        fn refresh() {
+            crate::quick::read_media();
+            let h = HWND_ISL.load(Relaxed) as HWND;
+            if !h.is_null() {
+                unsafe { PostMessageW(h, WM_MEDIA, 0, 0) };
+            }
+        }
+        // the session whose events we hear, with its two tokens; swapped when another player becomes current
+        static CUR: std::sync::Mutex<Option<(Session, i64, i64)>> = std::sync::Mutex::new(None);
+        fn hook(m: &Manager) {
+            let mut cur = CUR.lock().unwrap();
+            if let Some((old, a, b)) = cur.take() {
+                let _ = old.RemoveMediaPropertiesChanged(a);
+                let _ = old.RemovePlaybackInfoChanged(b);
+            }
+            if let Ok(s) = m.GetCurrentSession() {
+                let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
+                    refresh();
+                    Ok(())
+                }));
+                let b = s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| {
+                    refresh();
+                    Ok(())
+                }));
+                *cur = Some((s, a.unwrap_or(0), b.unwrap_or(0)));
+            }
+        }
+        hook(&mgr);
+        let _ = mgr.CurrentSessionChanged(&TypedEventHandler::new(|m: windows::core::Ref<Manager>, _| {
+            if let Some(m) = m.as_ref() {
+                hook(m);
+            }
+            refresh();
+            Ok(())
+        }));
+        loop {
+            std::thread::park(); // keeps the manager, and with it the subscription, alive
+            let _ = &mgr;
+        }
     });
 }
 
@@ -189,7 +268,9 @@ unsafe fn step() -> bool {
         s.track = title;
         let size = target(s.hover, s.pinned, s.folded, t < s.peek_until, slim_allowed(), playing);
         let (tw, th) = dims(size, playing, m.is_some());
-        let dt = FRAME_MS as f32 / 1000.0;
+        // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
+        let dt = (t.saturating_sub(s.last_frame) as f32 / 1000.0).clamp(0.004, 0.05);
+        s.last_frame = t;
         (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
         (s.h, s.vh) = spring(s.h, s.vh, th, dt);
         let ta = if want_on { 1.0 } else { 0.0 };
@@ -217,8 +298,6 @@ unsafe fn step() -> bool {
         return moving;
     }
     render(hwnd, m.as_ref());
-    // another app may have pushed itself to the top band: take the top again (no move, no size, no activation)
-    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     moving
 }
 
@@ -501,14 +580,24 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             } else if hover {
                 FRAME_MS * 4 // watching the pointer over the buttons
             } else {
-                poll_media();
+                retop(h);
                 IDLE_MS
             };
+            // the media is read on time whatever moves: the equalizer's 50 ms ticks used to skip the poll for good
+            let t = now();
+            if ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= POLL_MS) {
+                ST.with_borrow_mut(|s| s.last_poll = t);
+                poll_media();
+            }
             if !on() && alpha == 0.0 {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
                 SetTimer(h, TIMER, ms, None);
             }
+            0
+        }
+        WM_MEDIA => {
+            SetTimer(h, TIMER, FRAME_MS, None); // the new track (and its 3 s peek) at once
             0
         }
         WM_MOUSEMOVE => {
@@ -552,7 +641,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 pub(crate) unsafe fn wake() {
     let h = ST.with_borrow(|s| s.hwnd);
     if !h.is_null() {
+        retop(h);
         SetTimer(h, TIMER, FRAME_MS, None);
+    }
+}
+
+/// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
+unsafe fn retop(h: HWND) {
+    if ST.with_borrow(|s| s.shown) {
+        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
 
