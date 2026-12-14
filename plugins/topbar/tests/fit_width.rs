@@ -2,15 +2,22 @@
 mod fit;
 
 #[test]
-fn content_width_includes_natural_button_widths_and_clearance() {
-    assert_eq!(fit::content_width(3, 2, 4, 44, 160, 56, 198, true), 56 + 3 * 44 + 2 * 160 + 4 * 4 + 198);
+fn content_width_includes_both_end_clearances_and_natural_buttons() {
+    assert_eq!(fit::content_width(3, 2, 4, 44, 160, 56, 198), 56 + 3 * 44 + 2 * 160 + 4 * 4 + 198);
 }
 
 #[test]
 fn content_width_handles_empty_rows_and_only_the_right_group() {
-    assert_eq!(fit::content_width(0, 0, 4, 44, 160, 0, 128, true), 128);
-    assert_eq!(fit::content_width(4, 0, 4, 44, 160, 50, 128, true), 50 + 4 * 44 + 3 * 4 + 128);
-    assert_eq!(fit::content_width(0, 0, 4, 44, 160, 56, 128, false), 256);
+    assert_eq!(fit::content_width(0, 0, 4, 44, 160, 0, 128), 128);
+    assert_eq!(fit::content_width(4, 0, 4, 44, 160, 50, 128), 50 + 4 * 44 + 3 * 4 + 128);
+    assert_eq!(fit::content_width(0, 0, 4, 44, 160, 56, 128), 184);
+}
+
+#[test]
+fn dock_width_fits_contents_or_preserves_the_default() {
+    assert_eq!(fit::dock_width(1920, 1152, Some(900), 720, 240), 900);
+    assert_eq!(fit::dock_width(1920, 1152, Some(100), 720, 240), 240);
+    assert_eq!(fit::dock_width(1920, 1152, None, 720, 240), 1152);
 }
 
 #[test]

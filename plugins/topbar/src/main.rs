@@ -110,7 +110,8 @@ fn dock_gap() -> i32 {
 unsafe fn bar_x_w() -> (i32, i32) {
     let cx = GetSystemMetrics(SM_CXSCREEN);
     if dock() {
-        let w = (cx * 3 / 5).max(sc(720)).min(cx);
+        let default_w = (cx * 3 / 5).max(sc(720));
+        let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
         (fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));
@@ -143,10 +144,10 @@ unsafe fn fit_content_w() -> Option<i32> {
     };
     let left = sc(GEAR_X.0)
         + if start_left { icon_max + gap } else { 0 }
-        + sc(GEAR_X.1 + 6); // reserve gear clearance even when the gear is hidden
+        + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + sc(24) * tray_count() as i32 + sc(16);
-    Some(fit::content_width(compact_n, labeled_n, gap, icon_max, label_max, left, right, i18n::style::align_left()))
+    Some(fit::content_width(compact_n, labeled_n, gap, icon_max, label_max, left, right))
 }
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 unsafe fn bar_y() -> i32 {
@@ -309,6 +310,10 @@ pub(crate) fn uncombine() -> bool {
 
 fn show_labels() -> bool {
     uncombine() && !vert()
+}
+
+fn fit_mode() -> bool {
+    opt(Opt::FitContent) != 0 && !vert()
 }
 
 unsafe fn win_title(w: HWND) -> String {
@@ -2304,7 +2309,10 @@ impl Layout {
     }
 }
 
-pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i32, icon_min: i32, icon_max: i32, label_max: i32) -> (i32, i32) {
+pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i32, icon_min: i32, icon_max: i32, label_max: i32, fit: bool) -> (i32, i32) {
+    if fit {
+        return (icon_max, label_max);
+    }
     let total = (compact_n + labeled_n).max(1);
     let gaps = (total - 1).max(0) * gap;
     if labeled_n > 0 && avail - gaps - compact_n * icon_max >= labeled_n * icon_max {
@@ -2423,7 +2431,7 @@ fn layout(w: i32) -> Layout {
         let right_edge = apps.0 - sc(8);
         let base_left = sc(GEAR_X.0) + if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
-        let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max);
+        let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
         let (start_left_x, gear_x) = if sl {
             let sx = sc(GEAR_X.0);
             (sx, sx + bw + gap)
@@ -2462,7 +2470,7 @@ fn layout(w: i32) -> Layout {
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
-    let bw = if group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
@@ -5455,13 +5463,17 @@ mod monitor_tests {
     #[test]
     fn compute_widths_expands_labels_and_shrinks_under_crowding() {
         // Plenty of room: compact buttons stay icon_max (44), labeled buttons take label_max (160)
-        assert_eq!(super::compute_widths(1000, 4, 3, 2, 16, 44, 160), (44, 160));
+        assert_eq!(super::compute_widths(1000, 4, 3, 2, 16, 44, 160, false), (44, 160));
         // Moderate crowding: compact stays 44, labeled shrinks proportionally to fit
-        assert_eq!(super::compute_widths(350, 4, 3, 2, 16, 44, 160), (44, 101));
+        assert_eq!(super::compute_widths(350, 4, 3, 2, 16, 44, 160, false), (44, 101));
         // Heavy crowding: both compact and labeled shrink together down to icon_min
-        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160), (26, 26));
-        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160), (16, 16));
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, false), (26, 26));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, false), (16, 16));
+        // Content-fit bars preserve natural button widths instead of shrinking to the fitted window.
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (44, 160));
     }
+
 }
 
 #[cfg(test)]
