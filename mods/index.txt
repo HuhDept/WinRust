@@ -1,2 +1,3 @@
 # The mod store's catalog: one line per mod file in this folder.
 # file.txt | Name | What it does (one short English line) | Author (GitHub name)
+agent-status.rhai | Agent status | Shows what Claude Code is doing (thinking, a tool, idle) on the bar | Tejas-MD
