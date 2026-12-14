@@ -150,6 +150,7 @@ const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
 const POW_R: i32 = -15; // Restart button next to the clock (#173)
 const POW_S: i32 = -16; // Shut down button
+const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
@@ -733,6 +734,7 @@ unsafe fn tip_text(h: i32) -> String {
             Link::Cable => t!("Интернет по кабелю", "Internet over a cable", ja: "有線のインターネット", pt: "Internet por cabo", zh: "有线网络", es: "Internet por cable", de: "Internet über Kabel", fr: "Internet par câble", tr: "Kablolu internet", tw: "有線網路").into(),
             Link::Offline => t!("Нет подключения к сети", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線").into(),
         },
+        CPU_METER => widgets::cpu_tip(),
         VOL_I => vol_tip(),
         BAT_I => match BAT.get() {
             (p, ac) if p >= 0 => format!("Battery {p}%{}", if ac { " · plugged in" } else { "" }),
@@ -2470,7 +2472,7 @@ unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < lw + ww + sc(SYS_VOL) { VOL_I } else if BAT.get().0 >= 0 { BAT_I } else { NONE };
     }
     if x >= l.wid.0 {
-        return NONE; // a widget is text only
+        return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };
     }
     if x >= l.apps.0 {
         return TAPP + (x - l.apps.0) / sc(24);
@@ -4551,6 +4553,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         CLOCK => (l.clock.0 + l.clock.1) / 2,
         SHOWDESK => l.clock.1 + sc(3),
         POW_R | POW_S | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
+        CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         LANG => l.sys.0 + sc(21),
         WIFI_I => l.sys.0 + sc(58),
         VOL_I => l.sys.0 + sc(90),
@@ -4699,6 +4702,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if work_area_drifted() && may_fix_drift() { place(hwnd); }
             refresh_status();
             if widgets::poll() {
+                if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
+                    show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER));
+                }
                 // a mod's widget text changed (a file date check, once a second); this tick may run on another window.
                 // Only that strip is repainted: a pill keeps its width, so nothing else on the bar has to move (#466)
                 let bar = BAR.load(Relaxed) as HWND;
