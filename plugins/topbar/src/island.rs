@@ -57,6 +57,7 @@ struct State {
 }
 
 thread_local! {
+    static MOVE_PENDING: Cell<bool> = const { Cell::new(false) };
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, folded: false,
         peek_until: 0, hot: -1, track: String::new(), phase: 0.0, shown: false, last_frame: 0, last_poll: 0,
@@ -147,7 +148,8 @@ fn media_buttons(w: i32, h: i32) -> [RECT; 3] {
 
 /// The expanded island is tall enough for its buttons (they appear once it has grown).
 fn has_controls(h: i32) -> bool {
-    h > sc(100)
+    // Art ends at y=66. The centre button starts 58 px above the bottom.
+    h - sc(38) - sc(40) / 2 >= sc(66) + if notch() { sc(4) } else { 0 }
 }
 
 fn hit(r: &RECT, x: i32, y: i32) -> bool {
@@ -559,6 +561,7 @@ unsafe fn pointer_in(hwnd: HWND) -> Option<(i32, i32)> {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER if wp == TIMER => {
+            MOVE_PENDING.set(false);
             // the hover follows the pointer itself: WM_MOUSELEAVE misses a pointer that leaves while the window shrinks
             let over = pointer_in(h);
             let (w, hh) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32)));
@@ -604,7 +607,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             0
         }
         WM_MOUSEMOVE => {
-            SetTimer(h, TIMER, FRAME_MS, None); // react at once
+            // Resetting the same timer on every move can postpone the first
+            // hover frame indefinitely on high-rate mice.
+            if !MOVE_PENDING.replace(true) {
+                SetTimer(h, TIMER, FRAME_MS, None);
+            }
             0
         }
         WM_LBUTTONDOWN => {
@@ -700,6 +707,12 @@ mod tests {
         }
         assert!((x - 100.0).abs() < 0.5, "x = {x}");
         assert!(peak < 110.0, "overshoots too much: {peak}");
+    }
+
+    #[test]
+    fn media_controls_do_not_overlap_the_art_while_growing() {
+        assert!(!has_controls(sc(110)));
+        assert!(has_controls(sc(124) + if notch() { sc(4) } else { 0 }));
     }
 
     #[test]
