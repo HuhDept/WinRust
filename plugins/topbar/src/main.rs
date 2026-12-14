@@ -20,6 +20,7 @@ extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod clip;
+mod icon_contrast;
 mod widgets; // the mods' widgets on the bar
 mod hist;
 mod fly;
@@ -560,7 +561,7 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                         // 16 logical px, the small-icon size apps make theirs for: any other size gets resampled and blurs
                         let r = tray::overflow_icon_bounds(n, cols);
                         let size = r.right - r.left;
-                        DrawIconEx(dc, r.left, r.top, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
+                        icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
                     }
                 }
             });
@@ -3181,7 +3182,7 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             // changed size when the app opened")
             let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.10 * tp)) as i32;
             if !ic.is_null() {
-                DrawIconEx(dc, cx - isz / 2, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                icon_contrast::draw(dc, cx - isz / 2, mid - isz / 2, ic, isz);
             }
             if !b.wins.is_empty() {
                 // the running-app pill stands on the edge facing the screen's border
@@ -3209,7 +3210,7 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, y);
                 let size = r.right - r.left;
-                DrawIconEx(dc, r.left, r.top, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
+                icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
             }
         }
     });
@@ -3498,7 +3499,7 @@ unsafe fn paint(hwnd: HWND) {
                 let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
                 let ix = x + sc(8);
                 if !ic.is_null() {
-                    DrawIconEx(dc, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                    icon_contrast::draw(dc, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, ic, isz);
                 }
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
@@ -3511,7 +3512,7 @@ unsafe fn paint(hwnd: HWND) {
                 // squeezes a little on click, lifts a pixel on hover; the size itself never changes
                 let isz = (icon_px().min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
                 if !ic.is_null() {
-                    DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                    icon_contrast::draw(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz);
                 }
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
@@ -3549,7 +3550,7 @@ unsafe fn paint(hwnd: HWND) {
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
-                DrawIconEx(dc, r.left, r.top, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
+                icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
             }
         }
     });
