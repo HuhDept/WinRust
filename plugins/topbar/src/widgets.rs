@@ -20,6 +20,11 @@ fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
     if total == 0 { 0 } else { (total.saturating_sub(idle) * 100 + total / 2) / total }
 }
 
+fn layout_text(s: &str) -> &str {
+    let percent = s.strip_prefix("CPU ").and_then(|s| s.strip_suffix('%'));
+    if percent.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) { "CPU 100%" } else { s }
+}
+
 fn own() -> Vec<String> {
     use windows_sys::Win32::System::{SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}, Threading::GetSystemTimes};
     let mut v = Vec::new();
@@ -86,7 +91,7 @@ pub(crate) fn width() -> i32 {
     unsafe {
         let [_, f_small, _, _] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
-        let w: i32 = t.iter().map(|s| text_size(dc, f_small, s).0 + 2 * sc(PAD) + sc(GAP)).sum();
+        let w: i32 = t.iter().map(|s| text_size(dc, f_small, layout_text(s)).0 + 2 * sc(PAD) + sc(GAP)).sum();
         DeleteDC(dc);
         w + sc(GAP)
     }
@@ -101,7 +106,7 @@ pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
     let mut x = x0 + sc(GAP);
     let (pt, pb) = (top + sc(4), bot - sc(4));
     for s in &t {
-        let w = text_size(dc, f_small, s).0 + 2 * sc(PAD);
+        let w = text_size(dc, f_small, layout_text(s)).0 + 2 * sc(PAD);
         fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));
         SelectObject(dc, f_small);
         text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
@@ -115,6 +120,14 @@ mod tests {
     fn processor_load_is_the_share_not_idle() {
         assert_eq!(super::busy((100, 200), (150, 400)), 75);
         assert_eq!(super::busy((0, 0), (0, 0)), 0);
+    }
+
+    #[test]
+    fn cpu_widget_width_is_stable_across_digit_boundaries() {
+        for value in ["CPU 9%", "CPU 10%", "CPU 99%", "CPU 100%"] {
+            assert_eq!(super::layout_text(value), "CPU 100%");
+        }
+        assert_eq!(super::layout_text("CPU loading"), "CPU loading");
     }
 
     #[test]
