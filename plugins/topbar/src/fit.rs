@@ -16,6 +16,11 @@ pub(crate) const fn content_width(
     left + buttons + right
 }
 
+/// Floating bars and explicit content-fit mode keep controls at their natural widths.
+pub(crate) const fn keep_natural_widths(content_fit: bool, floating_bar: bool) -> bool {
+    content_fit || floating_bar
+}
+
 /// Width of the dock: fit to natural content when enabled, otherwise keep its configured default.
 pub(crate) const fn dock_width(screen_w: i32, default_w: i32, content_w: Option<i32>, dock_min_w: i32, fit_min_w: i32) -> i32 {
     match content_w {

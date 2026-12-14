@@ -76,15 +76,39 @@ fn rr(v: i32) -> i32 {
 }
 /// The bar sits at the top of the screen (by position setting or tiling theme).
 fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || style() == Style::Tiling)
+    !vert() && (i18n::style::side() == i18n::style::Side::Top || (style() == Style::Tiling && !dock()))
 }
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
 fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
-/// The floating dock (a pill in the middle of the bottom edge).
+/// Whether the bottom-edge bar uses the floating layout (always for Dock; otherwise only when autohide and the option are on).
+fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool) -> bool {
+    side == i18n::style::Side::Bottom && (s == Style::Dock || (autohide && enabled))
+}
+fn floating_bar() -> bool {
+    style() != Style::Dock && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+}
 fn dock() -> bool {
-    style() == Style::Dock && i18n::style::side() == i18n::style::Side::Bottom
+    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+}
+
+#[cfg(test)]
+mod floating_bar_tests {
+    use super::{i18n::style::Side, Style};
+
+    #[test]
+    fn floating_bar_is_gated_by_autohide_and_bottom_edge() {
+        assert!(super::floats(Style::Dock, Side::Bottom, false, false));
+        assert!(!super::floats(Style::Dock, Side::Top, true, true));
+        assert!(!super::floats(Style::Normal, Side::Bottom, false, true));
+        assert!(!super::floats(Style::Normal, Side::Bottom, true, false));
+        assert!(super::floats(Style::Normal, Side::Bottom, true, true));
+        assert!(super::floats(Style::Tiling, Side::Bottom, true, true));
+        assert!(!super::floats(Style::Normal, Side::Top, true, true));
+        assert!(!super::floats(Style::Normal, Side::Left, true, true));
+        assert!(!super::floats(Style::Normal, Side::Right, true, true));
+    }
 }
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 unsafe fn bar_x() -> i32 {
@@ -123,7 +147,7 @@ unsafe fn bar_x_w() -> (i32, i32) {
 
 /// Natural width needed by the current buttons and the controls to their right.
 unsafe fn fit_content_w() -> Option<i32> {
-    if opt(Opt::FitContent) == 0 || vert() {
+    if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
         return None;
     }
     let size = i18n::style::bar_size() as usize % 3;
@@ -313,7 +337,7 @@ fn show_labels() -> bool {
 }
 
 fn fit_mode() -> bool {
-    opt(Opt::FitContent) != 0 && !vert()
+    fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) && !vert()
 }
 
 unsafe fn win_title(w: HWND) -> String {
@@ -1175,9 +1199,9 @@ unsafe fn place(hwnd: HWND) {
     let (x, w) = bar_x_w();
     // the dock has rounded corners, the other styles are a plain strip. DWM smooths them; a window region is a 1-bit mask
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
-    let corner: i32 = if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: round / default
+    let corner: i32 = if dock() && style().square() { 1 } else if dock() { 2 } else { 0 }; // don't round / round / default
     let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
-    SetWindowRgn(hwnd, if dock() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
+    SetWindowRgn(hwnd, if dock() && !style().square() && !dwm { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
         SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), 0, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
