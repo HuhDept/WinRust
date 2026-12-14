@@ -299,6 +299,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     st::set_bar_size(n);
                     relook(true);
                 }),
+                toggle(t!("Длина по содержимому", "Length fits the contents", ja: "内容に合わせた幅", pt: "Comprimento conforme o conteúdo", zh: "宽度适应内容", fr: "Longueur selon le contenu"), crate::opt(Opt::FitContent) != 0, || {
+                    flip(Opt::FitContent);
+                    relook(true);
+                }),
                 choice(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘"), &icons, st::icon_size(), |v| {
                     st::set_icon_size(v);
                     reload_icons();

@@ -36,6 +36,7 @@ mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
+mod fit;
 mod preview_material;
 mod wmi;
 use {tray::*, status::*, run::*, shot::*, lang::*, settings::*};
@@ -105,15 +106,47 @@ unsafe fn axis_len() -> i32 {
 fn dock_gap() -> i32 {
     if dock() { sc(8) } else { 0 }
 }
-/// Screen x and width of the bar: the whole screen, or the dock in the middle.
+/// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
 unsafe fn bar_x_w() -> (i32, i32) {
     let cx = GetSystemMetrics(SM_CXSCREEN);
     if dock() {
         let w = (cx * 3 / 5).max(sc(720)).min(cx);
-        ((cx - w) / 2, w)
+        (fit::centered_x(cx, w), w)
+    } else if let Some(w) = fit_content_w() {
+        let w = fit::fitted_width(cx, w, sc(240));
+        (fit::centered_x(cx, w), w)
     } else {
         (0, cx)
     }
+}
+
+/// Natural width needed by the current buttons and the controls to their right.
+unsafe fn fit_content_w() -> Option<i32> {
+    if opt(Opt::FitContent) == 0 || vert() {
+        return None;
+    }
+    let size = i18n::style::bar_size() as usize % 3;
+    let icon_max = sc(44 + [-6, 0, 8][size]);
+    let label_max = sc(160 + [-12, 0, 20][size]);
+    let start_left = i18n::style::start_left();
+    let gap = sc(4);
+    let (compact_n, labeled_n) = if show_labels() {
+        let n = primary_n();
+        BTNS.with_borrow(|buttons| {
+            let labeled: Vec<bool> = buttons.iter().take(n).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect();
+            let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
+            let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
+            (lead_keys().len() as i32 + i32::from(!start_left) + idle_pins, labeled_n)
+        })
+    } else {
+        ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
+    };
+    let left = sc(GEAR_X.0)
+        + if start_left { icon_max + gap } else { 0 }
+        + sc(GEAR_X.1 + 6); // reserve gear clearance even when the gear is hidden
+    let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
+        + sc(4) + sys_w() + widgets::width() + sc(24) * tray_count() as i32 + sc(16);
+    Some(fit::content_width(compact_n, labeled_n, gap, icon_max, label_max, left, right, i18n::style::align_left()))
 }
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 unsafe fn bar_y() -> i32 {
@@ -232,8 +265,8 @@ fn appdata_file(name: &str) -> PathBuf {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim }
-pub(crate) const OPTS: [(Opt, &str); 24] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, FitContent }
+pub(crate) const OPTS: [(Opt, &str); 25] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -258,6 +291,7 @@ pub(crate) const OPTS: [(Opt, &str); 24] = [
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
+    (Opt::FitContent, "topbar-fit-content.txt"),
 ];
 static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; OPTS.len()]> = std::sync::OnceLock::new();
 
@@ -2855,7 +2889,8 @@ unsafe fn keep_in_place(hwnd: HWND) {
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
     let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
-    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() || wrong_height {
+    let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
+    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() || wrong_height || wrong_width {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         place(hwnd);
     }
@@ -4692,6 +4727,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WIN_DIRTY.set(false);
             hide_taskbar_if_shown();
             refresh_windows();
+            keep_in_place(hwnd); // content-fit sizing follows opened, closed, or retitled app buttons immediately
             repaint_if_changed(hwnd, false);
         }
         WM_TIMER => {
