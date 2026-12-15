@@ -29,12 +29,18 @@ unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> BOOL {
     unsafe {
         let mut cloaked = 0u32; // DWMWA_CLOAKED: UWP ghosts that are "visible" but not on screen
         DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as _, 4);
-        let tool = GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0; // topbar, desktop, tray hosts
-        if IsWindowVisible(h) != 0 && IsIconic(h) == 0 && !tool && cloaked == 0 && GetWindow(h, GW_OWNER).is_null() && GetWindowTextLengthW(h) > 0 && !is_desktop(h) {
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        if IsWindowVisible(h) != 0 && IsIconic(h) == 0 && cloaked == 0 && GetWindow(h, GW_OWNER).is_null() && minimizable_style(ex, GetWindowTextLengthW(h)) && !is_desktop(h) {
             (*(lp as *mut Vec<isize>)).push(h as isize);
         }
         1
     }
+}
+
+/// Visible top-level windows minimized by Win+D: never tool windows (topbar, desktop, tray hosts), and either
+/// titled or explicitly marked WS_EX_APPWINDOW (custom-titlebar apps with an empty Win32 title).
+fn minimizable_style(ex: u32, title_len: i32) -> bool {
+    ex & WS_EX_TOOLWINDOW == 0 && (title_len > 0 || ex & WS_EX_APPWINDOW != 0)
 }
 
 /// The desktop itself (Explorer's, or the rust-explorer one, which also registers as "Progman") must never be minimized.
@@ -54,5 +60,15 @@ mod tests {
     fn desktop_classes() {
         assert!(super::is_desktop_class("Progman"));
         assert!(!super::is_desktop_class("Notepad"));
+    }
+
+    #[test]
+    fn untitled_appwindow_is_minimizable() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
+        assert!(super::minimizable_style(0, 5), "ordinary titled window");
+        assert!(!super::minimizable_style(0, 0), "untitled helper without WS_EX_APPWINDOW");
+        assert!(super::minimizable_style(WS_EX_APPWINDOW, 0), "untitled WS_EX_APPWINDOW");
+        assert!(!super::minimizable_style(WS_EX_TOOLWINDOW, 5), "titled tool window");
+        assert!(!super::minimizable_style(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW, 0), "tool window stays excluded");
     }
 }

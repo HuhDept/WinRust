@@ -277,7 +277,7 @@ fn show_labels() -> bool {
     uncombine() && !vert()
 }
 
-unsafe fn win_title(w: HWND) -> String {
+pub(crate) unsafe fn win_title(w: HWND) -> String {
     let mut b = [0u16; 256];
     let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
     let t = String::from_utf16_lossy(&b[..n]);
@@ -741,14 +741,9 @@ unsafe fn tip_text(h: i32) -> String {
         t if t > TAPP && t < TAPP + 100 => bar_idx().get((t - TAPP - 1) as usize).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|i| i.tip.clone()))).unwrap_or_default(),
         i if i >= 1 => {
             let (wins, pin) = BTNS.with_borrow(|b| b.get(i as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
-            let title = |w: HWND| {
-                let mut b = [0u16; 256];
-                let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
-                String::from_utf16_lossy(&b[..n])
-            };
             match wins.first() {
-                Some(&w) if wins.len() > 1 => format!("{}  (+{})", title(w), wins.len() - 1),
-                Some(&w) => title(w),
+                Some(&w) if wins.len() > 1 => format!("{}  (+{})", win_title(w), wins.len() - 1),
+                Some(&w) => win_title(w),
                 None => PINS.with_borrow(|pins| pin.and_then(|i| pins.get(i)).map(|p| {
                     if p.file_manager { file_manager::NAME.into() } else {
                         std::path::Path::new(&wstr_of(&p.lnk)).file_stem().unwrap_or_default().to_string_lossy().into()
@@ -1320,7 +1315,7 @@ unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     let n = GetClassNameW(h, cls.as_mut_ptr(), 32) as usize;
     let ours = String::from_utf16_lossy(&cls[..n]) == "topbar";
     let skipped = SKIP.with_borrow(|s| s.contains(&h));
-    if IsWindowVisible(h) != 0 && GetWindow(h, GW_OWNER).is_null() && cloaked == 0 && !ours && GetWindowTextLengthW(h) > 0 && app_style(ex) && !skipped {
+    if IsWindowVisible(h) != 0 && GetWindow(h, GW_OWNER).is_null() && cloaked == 0 && !ours && taskbar_window(ex, GetWindowTextLengthW(h)) && !skipped {
         (*(lp as *mut Vec<HWND>)).push(h);
     }
     1
@@ -1333,6 +1328,12 @@ unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
 fn app_style(ex: u32) -> bool {
     let overlay = ex & WS_EX_TOOLWINDOW != 0 && ex & 0x0800_0000 != 0; // WS_EX_NOACTIVATE
     (ex & WS_EX_TOOLWINDOW == 0 || ex & WS_EX_APPWINDOW != 0) && !overlay
+}
+
+/// A window qualifies when its extended style allows a taskbar button and either it has a Win32 title or it
+/// explicitly requests taskbar inclusion via WS_EX_APPWINDOW (e.g. custom-titlebar apps with an empty title).
+fn taskbar_window(ex: u32, title_len: i32) -> bool {
+    app_style(ex) && (title_len > 0 || ex & WS_EX_APPWINDOW != 0)
 }
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).
@@ -3774,9 +3775,7 @@ unsafe fn app_menu(hwnd: HWND, h: i32) {
     let mut items: Vec<(fly::MItem, A)> = Vec::new();
     if wins.len() > 1 {
         for &w in wins.iter().take(6) {
-            let mut b = [0u16; 256];
-            let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
-            items.push((fly::MItem { icon: icon_of(w), ..fly::MItem::new(String::from_utf16_lossy(&b[..n])).closable() }, A::Win(w)));
+            items.push((fly::MItem { icon: icon_of(w), ..fly::MItem::new(win_title(w)).closable() }, A::Win(w)));
         }
     }
     if !launch.is_empty() {
@@ -5172,6 +5171,18 @@ mod tests {
         assert!(!app_style(WS_EX_TOOLWINDOW), "a plain tool window");
         assert!(!app_style(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | NOACTIVATE), "a full-screen layer that cannot be activated");
         assert!(app_style(NOACTIVATE), "no-activate alone is not a tool window: it keeps its button");
+    }
+
+    #[test]
+    fn untitled_appwindow_gets_a_button() {
+        use super::{taskbar_window, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
+        const NOACTIVATE: u32 = 0x0800_0000;
+        assert!(taskbar_window(0, 5), "ordinary titled window");
+        assert!(!taskbar_window(0, 0), "untitled helper without WS_EX_APPWINDOW");
+        assert!(taskbar_window(WS_EX_APPWINDOW, 0), "untitled WS_EX_APPWINDOW");
+        assert!(taskbar_window(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW, 0), "untitled tool window asking for a button");
+        assert!(!taskbar_window(WS_EX_TOOLWINDOW, 0), "untitled plain tool window");
+        assert!(!taskbar_window(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | NOACTIVATE, 0), "untitled non-activatable overlay");
     }
 
     #[test]
