@@ -93,7 +93,7 @@ pub(crate) unsafe fn update(main: HWND) {
     if list.is_empty() {
         return;
     }
-    let covered = fg_covers(main).map(|m| [m.left, m.top, m.right, m.bottom]);
+    let covered = fullscreen_monitors(main);
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     for (w, m) in list {
@@ -101,7 +101,12 @@ pub(crate) unsafe fn update(main: HWND) {
         let b = bar_rect(m, height(), at_top());
         let edge = if at_top() { pt.y <= m[1] } else { pt.y >= m[3] - 1 };
         let over = pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]));
-        let show = covered != Some(m) && (!i18n::style::autohide() || over || fly::any_open());
+        let hides = match i18n::style::autohide_mode() {
+            i18n::style::AutoHide::Always => true,
+            i18n::style::AutoHide::Smart => front_covers(w, b),
+            i18n::style::AutoHide::Off => false,
+        };
+        let show = !covered.contains(&m) && (!hides || over || fly::any_open());
         if show != shown {
             if show {
                 SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -191,12 +196,30 @@ fn tray_x(width: i32, n: usize, k: usize) -> i32 {
     width - clock_w() - (n as i32 + 1 - k as i32) * sc(TRAY_W)
 }
 
+fn tray_icon_bounds(client: RECT, count: usize, slot: usize) -> RECT {
+    let size = sc(16);
+    let left = tray_x(client.right, count, slot + 1) + (sc(TRAY_W) - size) / 2;
+    let top = client.bottom / 2 - size / 2;
+    RECT { left, top, right: left + size, bottom: top + size }
+}
+
+pub(super) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
+    bars().into_iter().filter_map(|(window, _)| {
+        if IsWindowVisible(window) == 0 { return None; }
+        let shown = icons(window);
+        let slot = shown.iter().position(|&i| i == index)?;
+        let mut client = RECT::default();
+        (GetClientRect(window, &mut client) != 0)
+            .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
+    }).collect()
+}
+
 unsafe fn choose(hwnd: HWND) {
     let monitor = monitor_of(hwnd);
     let keys = kept(&kept_file(), monitor);
     let all: Vec<(String, String)> = TAPPS.with_borrow(|t| t.iter().filter(|x| !x.hidden).map(|x| (x.key.clone(), x.tip.lines().next().unwrap_or("").trim().to_string())).collect());
     let items = all.iter().map(|(key, tip)| fly::MItem::new(if tip.is_empty() { key.clone() } else { tip.clone() }).on(keys.contains(key))).collect();
-    let head = (null_mut(), "\u{E7F4}", t!("Значки на этом мониторе", "Icons on this monitor", ja: "このモニターのアイコン", pt: "Ícones neste monitor", zh: "此显示器上的图标").to_string(), t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏").to_string());
+    let head = (null_mut(), "\u{E7F4}", t!("Значки на этом мониторе", "Icons on this monitor", ja: "このモニターのアイコン", pt: "Ícones neste monitor", zh: "此显示器上的图标", es: "Iconos en este monitor", de: "Symbole auf diesem Monitor", fr: "Icônes sur cet écran", tr: "Bu ekrandaki simgeler", tw: "此顯示器上的圖示").to_string(), t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıkla", tw: "按一下以顯示或隱藏").to_string());
     let mut b: RECT = zeroed();
     GetWindowRect(hwnd, &mut b);
     fly::menu((b.left + b.right) / 2, Some(head), items, move |i| {
@@ -283,7 +306,9 @@ unsafe fn paint(hwnd: HWND) {
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
+    let alpha = bar_alpha();
+    let dc = CreateCompatibleDC(wdc);
+    let (bmp, bits) = back_buffer(wdc, cr.right, cr.bottom, alpha < 255);
     let old = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
@@ -291,6 +316,7 @@ unsafe fn paint(hwnd: HWND) {
     fill(dc, cr, pal().bg, 0);
     let edge = if at_top() { cr.bottom - 1 } else { 0 };
     fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+    let bg = background(bits, cr.right, cr.bottom);
 
     let (top, bot) = (sc(4), cr.bottom - sc(4));
     let mid = (top + bot) / 2;
@@ -330,7 +356,7 @@ unsafe fn paint(hwnd: HWND) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             if labeled {
-                let isz = icon_px().min(sc(20)).min((bot - top - sc(8)).max(sc(12)));
+                let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let ix = x + sc(8);
                 if !ic.is_null() {
                     DrawIconEx(dc, ix, mid - isz / 2 - sc(1), ic, isz, isz, 0, null_mut(), DI_NORMAL);
@@ -369,8 +395,9 @@ unsafe fn paint(hwnd: HWND) {
             if hot == TAPP + k as i32 {
                 fill(dc, r, pal().hover, sc(8));
             }
-            let s = sc(16);
-            DrawIconEx(dc, r.left + (sc(TRAY_W) - s) / 2, mid - s / 2, t[i].icon, s, s, 0, null_mut(), DI_NORMAL);
+            let bounds = tray_icon_bounds(cr, kept.len(), k);
+            let size = bounds.right - bounds.left;
+            DrawIconEx(dc, bounds.left, bounds.top, t[i].icon, size, size, 0, null_mut(), DI_NORMAL);
         }
     });
 
@@ -384,7 +411,7 @@ unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, f_small);
     text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
 
-    BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    present(hwnd, wdc, dc, bits, &bg, cr, alpha);
     SelectObject(dc, of);
     SelectObject(dc, old);
     DeleteObject(bmp);
