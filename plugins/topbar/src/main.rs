@@ -23,6 +23,7 @@ mod clip;
 mod widgets; // the mods' widgets on the bar
 mod hist;
 mod fly;
+mod slider; // the sliders' arithmetic, kept pure so it can be tested without Windows
 mod file_manager;
 mod quick;
 mod tray;
