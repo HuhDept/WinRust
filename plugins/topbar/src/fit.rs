@@ -21,6 +21,14 @@ pub(crate) const fn keep_natural_widths(content_fit: bool, floating_bar: bool) -
     content_fit || floating_bar
 }
 
+/// Width of one compact (icon-only) button: the icon plus its air on both sides, the same number `layout()` draws as
+/// `bw`. The icon size setting moves it, so it cannot be a fixed bar-size slot.
+pub(crate) const fn compact_width(icon_px: i32, air: i32) -> i32 {
+    let icon_px = if icon_px > 0 { icon_px } else { 0 };
+    let air = if air > 0 { air } else { 0 };
+    icon_px + 2 * air
+}
+
 /// Width of the dock: fit to natural content when enabled, otherwise keep its configured default.
 pub(crate) const fn dock_width(screen_w: i32, default_w: i32, content_w: Option<i32>, dock_min_w: i32, fit_min_w: i32) -> i32 {
     match content_w {

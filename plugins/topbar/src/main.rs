@@ -166,12 +166,17 @@ unsafe fn fit_content_w() -> Option<i32> {
     } else {
         ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
     };
+    // An icon-only button is drawn at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), not at the bar-size icon slot:
+    // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
+    // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
+    // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
+    let compact_w = fit::compact_width(icon_px(), sc(8));
     let left = sc(GEAR_X.0)
-        + if start_left { icon_max + gap } else { 0 }
+        + if start_left { compact_w + gap } else { 0 }
         + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + sc(24) * tray_count() as i32 + sc(16);
-    Some(fit::content_width(compact_n, labeled_n, gap, icon_max, label_max, left, right))
+    Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 unsafe fn bar_y() -> i32 {
@@ -2490,7 +2495,7 @@ fn layout(w: i32) -> Layout {
     // and never below 16 px.
     let total_n = (btns_len + lead).max(1); // + the search and Task View slots
     let group_n = (total_n - i32::from(sl)).max(1);
-    let pitch = icon_px() + 2 * sc(8);
+    let pitch = fit::compact_width(icon_px(), sc(8)); // the number `fit_content_w()` reserves per compact button
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
@@ -2911,6 +2916,17 @@ unsafe fn dock_covered() -> bool {
 
 /// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).
 unsafe fn keep_in_place(hwnd: HWND) {
+    let mut r: RECT = zeroed();
+    GetWindowRect(hwnd, &mut r);
+    // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off
+    // screen most of the time and no window event would re-place it, so it kept the width of an earlier content and
+    // the row ran over the tray and the widget pills (#540). Never touch it over a fullscreen game.
+    let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
+    let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
+    if !FULLSCREEN.load(Relaxed) && (wrong_height || wrong_width) {
+        place(hwnd);
+        return;
+    }
     if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) || i18n::style::autohide_mode() == i18n::style::AutoHide::Always {
         return;
     }
@@ -2918,11 +2934,7 @@ unsafe fn keep_in_place(hwnd: HWND) {
         bar_anim(hwnd);
         return;
     }
-    let mut r: RECT = zeroed();
-    GetWindowRect(hwnd, &mut r);
-    let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
-    let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
-    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() || wrong_height || wrong_width {
+    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         place(hwnd);
     }
