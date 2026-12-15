@@ -3164,7 +3164,7 @@ fn overlay_for(wins: &[HWND]) -> HICON {
     OVERLAYS.with_borrow(|icons| icons.iter().rev().find(|(w, _)| wins.contains(w)).map_or(null_mut(), |&(_, icon)| icon))
 }
 
-/// Keep the attention marker inside the icon so it follows hover, press and DPI scaling.
+/// Anchor the attention marker to the icon so it follows hover, press and DPI scaling.
 unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, attention: bool, wins: &[HWND]) {
     if size <= 0 {
         return;
@@ -3179,9 +3179,13 @@ unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, attention: 
     } else if attention && size >= 6 {
         let d = ((size * 2 + 2) / 5).max(5);
         let rim = (d / 8).max(1);
-        let r = RECT { left: x + size - d, top: y, right: x + size, bottom: y + d };
+        // Let the dot overlap the corner slightly, within the button's side padding.
+        let shift = ((d + 2) / 4).min(sc(3));
+        let right = x + size + shift;
+        let top = (y - shift).max(0);
+        let r = RECT { left: right - d, top, right, bottom: top + d };
         fill(dc, r, pal().bg, d);
-        fill(dc, RECT { left: r.left + rim, top: y + rim, right: r.right - rim, bottom: r.bottom - rim }, BAD, d - 2 * rim);
+        fill(dc, RECT { left: r.left + rim, top: r.top + rim, right: r.right - rim, bottom: r.bottom - rim }, BAD, d - 2 * rim);
     }
 }
 
@@ -5112,17 +5116,25 @@ mod tests {
             let bmp = CreateCompatibleBitmap(screen, 96, 96);
             ReleaseDC(null_mut(), screen);
             let old = SelectObject(dc, bmp);
-            for size in [16, 24, 32, 48, 64] {
+            let original_scale = SCALE.get();
+            for (size, scale, shift) in [(16, 1.0, 2), (24, 1.0, 3), (32, 1.0, 3), (48, 1.5, 4), (64, 1.0, 3), (64, 2.0, 6)] {
+                SCALE.set(scale);
                 PatBlt(dc, 0, 0, 96, 96, BLACKNESS);
-                let x = 8 + size - size / 5;
-                let y = 8 + size / 5;
+                let x = 8 + size - size / 5 + shift;
+                let y = 8 + size / 5 - shift;
                 task_icon(dc, null_mut(), 8, 8, size, false, &[]);
                 assert_eq!(GetPixel(dc, x, y), 0);
                 task_icon(dc, null_mut(), 8, 8, size, true, &[]);
                 assert_eq!(GetPixel(dc, x, y), BAD);
                 assert_eq!(GetPixel(dc, 8 + size / 2, 8 + size / 2), 0);
-                assert_eq!(GetPixel(dc, 8 + size + 1, y), 0);
+                // At 64px and 100% scale the three pixels outside the icon are the rim.
+                let edge = if size == 64 && scale == 1.0 { pal().bg } else { BAD };
+                assert_eq!(GetPixel(dc, 8 + size, y), edge);
+                assert_eq!(GetPixel(dc, x, 7), edge);
+                assert_eq!(GetPixel(dc, 8 + size + shift, y), 0);
+                assert_eq!(GetPixel(dc, x, 7 - shift), 0);
             }
+            SCALE.set(original_scale);
             SelectObject(dc, old);
             DeleteObject(bmp);
             DeleteDC(dc);
