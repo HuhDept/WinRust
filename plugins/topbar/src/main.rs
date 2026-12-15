@@ -3133,6 +3133,23 @@ unsafe fn clock_texts_of(locale: u32) -> (String, String) {
     (String::from_utf16_lossy(&a[..n]), String::from_utf16_lossy(&b[..m]))
 }
 
+/// Keep the attention marker inside the icon so it follows hover, press and DPI scaling.
+unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, attention: bool) {
+    if size <= 0 {
+        return;
+    }
+    if !icon.is_null() {
+        DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+    }
+    if attention && size >= 6 {
+        let d = ((size * 2 + 2) / 5).max(5);
+        let rim = (d / 8).max(1);
+        let r = RECT { left: x + size - d, top: y, right: x + size, bottom: y + d };
+        fill(dc, r, pal().bg, d);
+        fill(dc, RECT { left: r.left + rim, top: y + rim, right: r.right - rim, bottom: r.bottom - rim }, BAD, d - 2 * rim);
+    }
+}
+
 /// The side bar: the same layout as the bottom one, run along the height (top to bottom: gear, search, Start, pins and windows,
 /// tray, system, clock), icons only.
 unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
@@ -3180,9 +3197,7 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             // no pop-in: an icon is always drawn at the size it was loaded at (the 260 ms zoom read as "the icons
             // changed size when the app opened")
             let isz = (icon_px().min(l.bw - sc(6)) as f32 * (1.0 - 0.10 * tp)) as i32;
-            if !ic.is_null() {
-                DrawIconEx(dc, cx - isz / 2, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
-            }
+            task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att);
             if !b.wins.is_empty() {
                 // the running-app pill stands on the edge facing the screen's border
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
@@ -3497,9 +3512,7 @@ unsafe fn paint(hwnd: HWND) {
             if labeled {
                 let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
                 let ix = x + sc(8);
-                if !ic.is_null() {
-                    DrawIconEx(dc, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
-                }
+                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, tc, DT_LEFT);
@@ -3510,9 +3523,7 @@ unsafe fn paint(hwnd: HWND) {
             } else {
                 // squeezes a little on click, lifts a pixel on hover; the size itself never changes
                 let isz = (icon_px().min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                if !ic.is_null() {
-                    DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, ic, isz, isz, 0, null_mut(), DI_NORMAL);
-                }
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
@@ -5034,6 +5045,32 @@ mod pin_match_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn attention_marker_only_paints_the_upper_right_of_an_alerting_icon() {
+        use super::*;
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            let screen = GetDC(null_mut());
+            let bmp = CreateCompatibleBitmap(screen, 96, 96);
+            ReleaseDC(null_mut(), screen);
+            let old = SelectObject(dc, bmp);
+            for size in [16, 24, 32, 48, 64] {
+                PatBlt(dc, 0, 0, 96, 96, BLACKNESS);
+                let x = 8 + size - size / 5;
+                let y = 8 + size / 5;
+                task_icon(dc, null_mut(), 8, 8, size, false);
+                assert_eq!(GetPixel(dc, x, y), 0);
+                task_icon(dc, null_mut(), 8, 8, size, true);
+                assert_eq!(GetPixel(dc, x, y), BAD);
+                assert_eq!(GetPixel(dc, 8 + size / 2, 8 + size / 2), 0);
+                assert_eq!(GetPixel(dc, 8 + size + 1, y), 0);
+            }
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+        }
+    }
+
     #[test]
     fn switcher_close_preserves_selection_until_the_window_closes() {
         use super::*;
