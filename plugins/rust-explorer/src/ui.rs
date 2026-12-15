@@ -147,12 +147,17 @@ pub fn dark_title(h: HWND) {
     }
 }
 
+/// The uxtheme app mode for the style: ForceLight (3) on a light one, ForceDark (2) otherwise.
+fn app_mode(light: bool) -> i32 {
+    if light { 3 } else { 2 }
+}
+
 /// Dark context menus / scrollbars for the whole process (uxtheme's unnamed exports 135 and 136). Missing = stays light.
-pub fn dark_mode() {
+pub fn dark_mode(light: bool) {
     unsafe {
         let m = LoadLibraryW(w("uxtheme.dll").as_ptr());
         if m.is_null() { return; }
-        if let Some(f) = GetProcAddress(m, 135usize as *const u8) { std::mem::transmute::<_, extern "system" fn(i32) -> i32>(f)(2); } // SetPreferredAppMode(ForceDark)
+        if let Some(f) = GetProcAddress(m, 135usize as *const u8) { std::mem::transmute::<_, extern "system" fn(i32) -> i32>(f)(app_mode(light)); } // SetPreferredAppMode(ForceDark / ForceLight)
         if let Some(f) = GetProcAddress(m, 136usize as *const u8) { std::mem::transmute::<_, extern "system" fn()>(f)(); } // FlushMenuThemes
     }
 }
@@ -175,6 +180,7 @@ pub unsafe fn restyle(h: HWND) {
         DeleteObject(f as HGDIOBJ);
     }
     dark_title(h);
+    dark_mode(winrust_common::style::style().light()); // the app mode is process-wide, so a style switch sets it again
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
     DeleteObject(old as HGDIOBJ);
@@ -192,11 +198,17 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
     unsafe { SendMessageW(edit, WM_SETFONT, body as usize, 1); }
 }
 
+/// The uxtheme names of the native list and its header: the light ones on a light style, the dark ones otherwise.
+fn list_themes(light: bool) -> (&'static str, &'static str) {
+    if light { ("Explorer", "ItemsView") } else { ("DarkMode_Explorer", "DarkMode_ItemsView") }
+}
+
 fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
-        SetWindowTheme(list, w("DarkMode_Explorer").as_ptr(), ptr::null());
+        let (list_theme, head_theme) = list_themes(winrust_common::style::style().light());
+        SetWindowTheme(list, w(list_theme).as_ptr(), ptr::null());
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
-        SetWindowTheme(hdr, w("DarkMode_ItemsView").as_ptr(), ptr::null());
+        SetWindowTheme(hdr, w(head_theme).as_ptr(), ptr::null());
         for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
         SendMessageW(list, WM_SETFONT, body as usize, 1);
         row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
@@ -1162,6 +1174,19 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::{app_mode, list_themes};
+
+    #[test]
+    fn light_style_takes_the_light_themes() {
+        assert_eq!(list_themes(true), ("Explorer", "ItemsView"));
+        assert_eq!(list_themes(false), ("DarkMode_Explorer", "DarkMode_ItemsView"));
+        assert_eq!(app_mode(true), 3); // ForceLight
+        assert_eq!(app_mode(false), 2); // ForceDark
+    }
 }
 
 #[cfg(test)]
