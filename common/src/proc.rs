@@ -1,4 +1,5 @@
 //! Process helpers on plain Win32, so nobody has to start PowerShell (30-60 MB and 0.3 s) just to list or end a process.
+use crate::cmdline::is_shell_cmdline;
 use std::{ffi::c_void, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
@@ -134,19 +135,6 @@ pub fn kill(pid: u32) {
     }
 }
 
-/// An explorer.exe started with no path: the one that runs as the shell. Folder windows (started with a path) and the COM host
-/// (`/factory ... -Embedding`) are other explorer.exe processes and must stay.
-fn is_shell_cmdline(c: &str) -> bool {
-    let mut s = c.trim_end().to_ascii_lowercase();
-    if let Some(r) = s.strip_suffix("/nouaccheck") {
-        if !r.ends_with(char::is_whitespace) {
-            return false;
-        }
-        s = r.trim_end().to_string();
-    }
-    s.strip_suffix('"').unwrap_or(&s).ends_with("explorer.exe")
-}
-
 /// Pids of the explorer.exe processes that are a shell.
 pub fn shell_explorers() -> Vec<u32> {
     pids("explorer.exe").into_iter().filter(|&p| cmdline(p).is_some_and(|c| is_shell_cmdline(&c))).collect()
@@ -184,18 +172,6 @@ pub fn start_shell_explorer() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_shell_cmdline;
-
-    #[test]
-    fn only_a_bare_explorer_is_the_shell() {
-        assert!(is_shell_cmdline(r"C:\Windows\explorer.exe"));
-        assert!(is_shell_cmdline(r#""C:\Windows\explorer.exe""#));
-        assert!(is_shell_cmdline(r#""C:\Windows\EXPLORER.EXE" /NoUACCheck "#));
-        assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe C:\Users"));
-        assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe /factory,{5BD95610-9434-43C2-886C-57852CC8A120} -Embedding"));
-        assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe ms-settings:"));
-    }
-
     #[test]
     fn lists_own_process() {
         let me = std::process::id();
