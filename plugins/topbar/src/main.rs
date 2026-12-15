@@ -2678,9 +2678,14 @@ unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     GetWindowRect(fg, &mut r);
     let caption = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
     let fs = covers_monitor(r, m, caption, IsZoomed(fg) != 0);
-    // the snipping overlay covers the screen for a moment: the bar sliding away under it flickered (#224)
+    // Screen-capture overlays cover the screen for a moment: the bar sliding away under them flickered (#224).
+    // Snipaste (and other capture tools) keep their full-screen overlay up for the whole selection, so the bar
+    // would sink and only come back ~1.5 s after the capture; keep the bar in place for them too.
     let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
-    if exe.ends_with("\\snippingtool.exe") || exe.ends_with("\\screenclippinghost.exe") {
+    if ["\\snippingtool.exe", "\\screenclippinghost.exe", "\\snipaste.exe", "\\pixpin.exe", "\\fscapture.exe", "\\greenshot.exe", "\\sharex.exe", "\\screentogif.exe"]
+        .iter()
+        .any(|x| exe.ends_with(x))
+    {
         return None;
     }
     if fs {
