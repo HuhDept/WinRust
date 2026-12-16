@@ -332,6 +332,7 @@ thread_local! {
     static BUTTON_ORDER: RefCell<Vec<DragButton>> = const { RefCell::new(Vec::new()) };
     static TAPPS: RefCell<Vec<TIcon>> = const { RefCell::new(Vec::new()) };
     static SHOWN: RefCell<Option<Vec<String>>> = const { RefCell::new(None) }; // tray icons kept on the bar (by exe); None = none: every tray icon lives in the chevron flyout
+    static TRAY_ORDER: RefCell<Option<Vec<String>>> = const { RefCell::new(None) }; // topbar-tray-order.txt: tray keys in the order the user dragged them (bar and flyout share it)
     static TRAYFLY: Cell<HWND> = const { Cell::new(null_mut()) };
     static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
@@ -413,6 +414,28 @@ unsafe fn bar_top() -> i32 {
 // ---------- taskbar / appbar ----------
 
 const FCELL: i32 = 38;
+
+/// A press on a tray icon that may become a drag (from the bar or from the overflow flyout): dropping an overflow icon
+/// on the bar keeps it there, dragging a bar icon off the bar puts it in the overflow. The icon is only clicked when the
+/// button comes up without moving, so dragging does not also trigger the app.
+#[derive(Clone)]
+struct TrayDrag {
+    from_bar: bool,
+    key: String,
+    hwnd: isize,
+    uid: u32,
+    start: (i32, i32), // screen position where the button went down
+    moved: bool,
+}
+thread_local! { static TRAY_DRAG: RefCell<Option<TrayDrag>> = const { RefCell::new(None) }; }
+
+fn tray_id(t: &TIcon) -> (isize, u32) {
+    (t.hwnd as isize, t.uid)
+}
+
+fn tray_click_of(id: (isize, u32)) -> Option<(HWND, u32, u32, u32)> {
+    TAPPS.with_borrow(|t| t.iter().find(|x| tray_id(x) == id).map(|x| (x.hwnd, x.uid, x.cb, x.ver)))
+}
 
 /// (columns, window width, window height) for the current number of icons.
 fn fly_size() -> (usize, i32, i32) {
@@ -520,17 +543,20 @@ unsafe fn tf_progress(n: i32) -> f32 {
     ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
 }
 
+/// The overflow cell under a client point (packed as in the WM_MOUSEMOVE lParam): -1 when outside the icons.
+unsafe fn fly_cell_at(lp: LPARAM) -> i32 {
+    let (x, y) = ((lp & 0xffff) as i16 as i32 - sc(8), ((lp >> 16) & 0xffff) as i16 as i32 - sc(8));
+    let (cols, _, _) = fly_size();
+    let n = over_idx().len() as i32;
+    if x < 0 || y < 0 || x >= sc(FCELL) * cols as i32 {
+        return -1;
+    }
+    let i = (y / sc(FCELL)) * cols as i32 + x / sc(FCELL);
+    if i < n { i } else { -1 }
+}
+
 unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let cell_at = |lp: LPARAM| -> i32 {
-        let (x, y) = ((lp & 0xffff) as i16 as i32 - sc(8), ((lp >> 16) & 0xffff) as i16 as i32 - sc(8));
-        let (cols, _, _) = fly_size();
-        let n = over_idx().len() as i32;
-        if x < 0 || y < 0 || x >= sc(FCELL) * cols as i32 {
-            return -1;
-        }
-        let i = (y / sc(FCELL)) * cols as i32 + x / sc(FCELL);
-        if i < n { i } else { -1 }
-    };
+    let cell_at = fly_cell_at;
     match msg {
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = zeroed();
@@ -584,6 +610,24 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_ERASEBKGND => 1,
         WM_MOUSEMOVE => {
+            if let Some(d) = TRAY_DRAG.with_borrow(|d| d.clone()) {
+                if !d.from_bar {
+                    let (mx, my) = cursor();
+                    if d.moved || (mx - d.start.0).abs() >= sc(5) || (my - d.start.1).abs() >= sc(5) {
+                        TRAY_DRAG.with_borrow_mut(|s| if let Some(s) = s.as_mut() { s.moved = true; });
+                        // dragged over another overflow icon: swap places with it as the pointer passes
+                        let i = cell_at(lp);
+                        if i >= 0 {
+                            if let Some(key) = over_idx().get(i as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| x.key.clone()))) {
+                                if key != d.key && move_tray_key(&d.key, &key) {
+                                    fly_refresh();
+                                }
+                            }
+                        }
+                        return 0;
+                    }
+                }
+            }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if FHOT.replace(cell_at(lp)) != cell_at(lp) {
@@ -598,21 +642,77 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             let i = cell_at(lp);
-            let ti = over_idx().get(i.max(0) as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone()))));
-            if let (true, Some((t, key))) = (i >= 0, ti) {
+            let ti = over_idx().get(i.max(0) as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone(), tray_id(x)))));
+            if let (true, Some((t, key, id))) = (i >= 0, ti) {
                 // middle-click, or Ctrl+left for touchpads without a middle button
                 let move_to_bar = msg == WM_MBUTTONDOWN || (msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) < 0);
                 if move_to_bar {
                     toggle_shown(&key);
                     fly_refresh();
+                } else if msg == WM_LBUTTONDOWN {
+                    // a plain left press may become a drag onto the bar or onto another icon: click on release
+                    let start = cursor();
+                    TRAY_DRAG.set(Some(TrayDrag { from_bar: false, key, hwnd: id.0, uid: id.1, start, moved: false }));
+                    SetCapture(hwnd);
+                    FHOT.set(i);
+                    InvalidateRect(hwnd, null(), 0);
                 } else {
                     let mut pid = 0;
                     GetWindowThreadProcessId(t.0, &mut pid);
                     // The app may bring up its own menu as soon as it receives the click.
                     TRAY_MENU_OWNER.set(pid);
-                    tray_click(t, msg == WM_LBUTTONDOWN);
+                    tray_click(t, false);
                 }
             }
+            0
+        }
+        WM_LBUTTONUP => {
+            if let Some(d) = TRAY_DRAG.take() {
+                ReleaseCapture();
+                if d.moved {
+                    // dropped onto the bar: keep the icon there (like Windows' drag out of the overflow)
+                    let (cx, cy) = cursor();
+                    let bar = BAR.load(Relaxed) as HWND;
+                    let mut br: RECT = zeroed();
+                    let on_bar = !bar.is_null() && GetWindowRect(bar, &mut br) != 0 && cx >= br.left && cx < br.right && cy >= br.top && cy < br.bottom;
+                    let in_overflow = over_idx().iter().any(|&k| TAPPS.with_borrow(|t| t.get(k).is_some_and(|x| tray_id(x) == (d.hwnd, d.uid))));
+                    if on_bar && in_overflow {
+                        // dropped over a bar icon: take its place in the order before showing it there
+                        let mut pt = POINT { x: cx, y: cy };
+                        ScreenToClient(bar, &mut pt);
+                        let th = hit(bar, pt.x, pt.y);
+                        if (TAPP + 1..=-900).contains(&th) {
+                            let slot = (th - TAPP) as usize;
+                            if let Some(key) = bar_idx().get(slot - 1).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| x.key.clone()))) {
+                                if key != d.key {
+                                    move_tray_key(&d.key, &key);
+                                }
+                            }
+                        }
+                        toggle_shown(&d.key);
+                        fly_refresh();
+                    }
+                } else {
+                    // released on the same icon: it was a click
+                    let i = cell_at(lp);
+                    let same = i >= 0 && over_idx().get(i as usize).is_some_and(|&k| TAPPS.with_borrow(|t| t.get(k).is_some_and(|x| tray_id(x) == (d.hwnd, d.uid))));
+                    if same {
+                        if let Some(t) = tray_click_of((d.hwnd, d.uid)) {
+                            let mut pid = 0;
+                            GetWindowThreadProcessId(t.0, &mut pid);
+                            TRAY_MENU_OWNER.set(pid);
+                            tray_click(t, true);
+                        }
+                    }
+                }
+                FHOT.set(-1);
+                InvalidateRect(hwnd, null(), 0);
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_CAPTURECHANGED => {
+            TRAY_DRAG.set(None);
             0
         }
         WM_KEYDOWN if wp == VK_ESCAPE as usize => {
@@ -655,6 +755,12 @@ mod tray_flyout_tests {
             let at = (sc(18) << 16 | sc(18)) as LPARAM;
             for (click, release) in [(WM_LBUTTONDOWN, WM_LBUTTONUP), (WM_RBUTTONDOWN, WM_RBUTTONUP)] {
                 fly_proc(flyout, click, 0, at);
+                if click == WM_LBUTTONDOWN {
+                    // a left press may become a drag onto the bar: the click only comes on release
+                    let mut none = MSG::default();
+                    assert_eq!(PeekMessageW(&mut none, owner, CALLBACK, CALLBACK, PM_REMOVE), 0);
+                    fly_proc(flyout, WM_LBUTTONUP, 0, at);
+                }
                 assert_ne!(IsWindowVisible(flyout), 0);
                 let mut message = MSG::default();
                 assert_ne!(PeekMessageW(&mut message, owner, CALLBACK, CALLBACK, PM_REMOVE), 0);
@@ -4721,6 +4827,39 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEMOVE => {
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
+            if let Some(d) = TRAY_DRAG.with_borrow(|d| d.clone()) {
+                if d.from_bar {
+                    let (mx, my) = cursor();
+                    if d.moved || (mx - d.start.0).abs() >= sc(5) || (my - d.start.1).abs() >= sc(5) {
+                        TRAY_DRAG.with_borrow_mut(|s| if let Some(s) = s.as_mut() { s.moved = true; });
+                        // dragged over another bar icon: swap places with it as the pointer passes.
+                        // Only while the pointer stays in the bar's icon row: hit() looks at x alone,
+                        // so without the band check a drag up and away (to hide the icon in the
+                        // flyout) would silently reorder every icon its x sweeps past on the way out.
+                        let mut br: RECT = zeroed();
+                        let band = sc(12);
+                        if GetWindowRect(hwnd, &mut br) != 0
+                            && mx >= br.left
+                            && mx < br.right
+                            && my >= (br.top + br.bottom) / 2 - band
+                            && my <= (br.top + br.bottom) / 2 + band
+                        {
+                            let th = hit(hwnd, x, y);
+                            if (TAPP + 1..=-900).contains(&th) {
+                                let slot = (th - TAPP) as usize;
+                                if let Some(key) = bar_idx().get(slot - 1).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| x.key.clone()))) {
+                                    if key != d.key {
+                                        move_tray_key(&d.key, &key);
+                                    }
+                                }
+                            }
+                        }
+                        hide_tip(hwnd);
+                        InvalidateRect(hwnd, null(), 0);
+                        return 0;
+                    }
+                }
+            }
             BUTTON_DRAG.with_borrow_mut(|d| if let Some(d) = d { d.cur_x = x; if (x - d.start_x).abs() >= sc(4) || (y - d.start_y).abs() >= sc(4) { d.moved = true; } });
             let moving = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| d.button.clone()));
             if let Some(from) = moving {
@@ -4770,6 +4909,20 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return 0;
                 }
             }
+            if msg == WM_LBUTTONDOWN && (TAPP + 1..=-900).contains(&h) && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
+                // a plain left press on a tray icon on the bar: defer the click so a drag does not open the app
+                let slot = (h - TAPP) as usize;
+                let icon = bar_idx().get(slot - 1).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| (x.key.clone(), tray_id(x)))));
+                if let Some((key, (ih, iu))) = icon {
+                    let start = cursor();
+                    TRAY_DRAG.set(Some(TrayDrag { from_bar: true, key, hwnd: ih, uid: iu, start, moved: false }));
+                    SetCapture(hwnd);
+                    hide_tip(hwnd);
+                    press(h);
+                    InvalidateRect(hwnd, null(), 0);
+                    return 0;
+                }
+            }
             let x = if vert() { (lp >> 16) as i16 as i32 } else { x }; // position along the bar
             hide_tip(hwnd);
             thumbs::hide_preview();
@@ -4786,6 +4939,52 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONUP => {
+            if let Some(d) = TRAY_DRAG.take() {
+                ReleaseCapture();
+                let (cx, cy) = cursor();
+                if !d.moved {
+                    // released on the same icon: it was a click
+                    let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
+                    let th = hit(hwnd, x, y);
+                    let same = (TAPP + 1..=-900).contains(&th) && {
+                        let slot = (th - TAPP) as usize;
+                        bar_idx().get(slot - 1).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(tray_id))).is_some_and(|id| id == (d.hwnd, d.uid))
+                    };
+                    if same {
+                        if let Some(t) = tray_click_of((d.hwnd, d.uid)) {
+                            tray_click(t, true);
+                        }
+                    }
+                } else if !over_idx().iter().any(|&k| TAPPS.with_borrow(|t| t.get(k).is_some_and(|x| tray_id(x) == (d.hwnd, d.uid)))) {
+                    // dragged off the bar, or onto the open overflow: keep it in the overflow
+                    let mut br: RECT = zeroed();
+                    let in_bar = GetWindowRect(hwnd, &mut br) != 0 && cx >= br.left && cx < br.right && cy >= br.top && cy < br.bottom;
+                    let fly = TRAYFLY.get();
+                    let mut fr: RECT = zeroed();
+                    let in_fly = IsWindowVisible(fly) != 0 && GetWindowRect(fly, &mut fr) != 0 && cx >= fr.left && cx < fr.right && cy >= fr.top && cy < fr.bottom;
+                    if !in_bar || in_fly {
+                        if in_fly {
+                            // dropped over an overflow icon: take its place in the order before hiding it there
+                            let mut pt = POINT { x: cx, y: cy };
+                            ScreenToClient(fly, &mut pt);
+                            let cell_lp = ((pt.x as u32 & 0xffff) | ((pt.y as u32 & 0xffff) << 16)) as isize as LPARAM;
+                            let i = fly_cell_at(cell_lp);
+                            if i >= 0 {
+                                if let Some(key) = over_idx().get(i as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| x.key.clone()))) {
+                                    if key != d.key {
+                                        move_tray_key(&d.key, &key);
+                                    }
+                                }
+                            }
+                        }
+                        toggle_shown(&d.key);
+                        fly_refresh();
+                    }
+                }
+                hide_tip(hwnd);
+                InvalidateRect(hwnd, null(), 0);
+                return 0;
+            }
             let drag = BUTTON_DRAG.take();
             if let Some(drag) = drag {
                 ReleaseCapture();
@@ -4799,7 +4998,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => {
+            TRAY_DRAG.set(None);
+            if BUTTON_DRAG.take().is_some_and(|d| d.moved) {
+                save_button_order();
+            }
+        }
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
@@ -4913,6 +5117,7 @@ fn main() {
         ReleaseDC(null_mut(), dc);
         // our own list once the user moved an icon; before that, what Windows 11 shows on its taskbar
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));
+        TRAY_ORDER.set(std::fs::read_to_string(appdata_file("topbar-tray-order.txt")).ok().map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()));
         load_pins();
         fly::init(GetModuleHandleW(null()));
         thread::spawn(fly::load_apps);

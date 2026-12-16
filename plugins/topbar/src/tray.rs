@@ -278,11 +278,61 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     }
 }
 
-/// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
+/// Position of `key` in the saved tray order (topbar-tray-order.txt); keys never placed sort after the placed ones.
+fn order_of(key: &str) -> usize {
+    TRAY_ORDER.with_borrow(|o| o.as_ref().and_then(|o| o.iter().position(|k| k == key)).unwrap_or(usize::MAX))
+}
+
+/// Sorts TAPPS indices into the saved tray order (stable: keys without a saved spot keep registration order).
+pub(crate) fn sort_by_order(v: &mut [usize]) {
+    v.sort_by_key(|&i| TAPPS.with_borrow(|t| order_of(&t[i].key)));
+}
+
+/// The running tray keys in effective display order: the saved order first, keys never dragged after it in registration order.
+fn effective_order() -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    TAPPS.with_borrow(|t| for x in t {
+        if !keys.contains(&x.key) {
+            keys.push(x.key.clone());
+        }
+    });
+    keys.sort_by_key(|k| order_of(k)); // stable: same key / unplaced keys keep registration order
+    keys
+}
+
+/// Moves `from` to where `to` is: right after `to` when it came before it, right before it otherwise.
+fn reorder_keys(keys: &mut Vec<String>, from: &str, to: &str) -> bool {
+    if from == to {
+        return false;
+    }
+    let (Some(fi), Some(_)) = (keys.iter().position(|k| k == from), keys.iter().position(|k| k == to)) else {
+        return false;
+    };
+    let key = keys.remove(fi);
+    let ti = keys.iter().position(|k| k == to).unwrap_or(keys.len());
+    keys.insert(if fi <= ti { ti + 1 } else { ti }, key);
+    true
+}
+
+/// Moves the icon (all icons of the exe key) to where `to` is in the saved tray order, and saves it.
+/// The bar and the overflow share the one order: the bar keeps its keys in it, the flyout lists the rest.
+pub(crate) fn move_tray_key(from: &str, to: &str) -> bool {
+    let mut keys = effective_order();
+    if !reorder_keys(&mut keys, from, to) {
+        return false;
+    }
+    let _ = std::fs::write(appdata_file("topbar-tray-order.txt"), keys.join("\n"));
+    TRAY_ORDER.set(Some(keys));
+    true
+}
+
+/// Indices into TAPPS of the icons kept on the bar, in the saved order; the rest live in the chevron flyout ("every icon" keeps none there).
 pub(crate) fn bar_idx() -> Vec<usize> {
     let shown = SHOWN.with_borrow(|s| s.clone());
     let all = i18n::style::tray_all();
-    TAPPS.with_borrow(|t| t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect())
+    let mut v: Vec<usize> = TAPPS.with_borrow(|t| t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect());
+    sort_by_order(&mut v);
+    v
 }
 
 /// Windows 11 keeps a "show on the taskbar" choice per icon (Settings, Personalization, Taskbar, other system tray icons):
@@ -308,10 +358,12 @@ pub(crate) fn tray_count() -> usize {
     bar_idx().len() + 1
 }
 
-/// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
+/// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar), in the saved order.
 pub(crate) fn over_idx() -> Vec<usize> {
     let bar = bar_idx();
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect())
+    let mut v: Vec<usize> = TAPPS.with_borrow(|t| (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect());
+    sort_by_order(&mut v);
+    v
 }
 
 /// Adds `key` to the shown list, or removes it when it is already there.
@@ -325,7 +377,9 @@ pub(crate) fn flip_shown(cur: &mut Vec<String>, key: &str) {
 /// Back to the icons a fresh install keeps on the bar.
 pub(crate) fn reset_shown() {
     let _ = std::fs::remove_file(appdata_file("topbar-tray.txt"));
+    let _ = std::fs::remove_file(appdata_file("topbar-tray-order.txt"));
     SHOWN.set(windows_promoted());
+    TRAY_ORDER.set(None);
 }
 
 pub(crate) fn toggle_shown(key: &str) {
@@ -348,6 +402,36 @@ mod tests {
         assert_eq!(v, ["a.exe", "c.exe"]);
         flip_shown(&mut v, "b.exe");
         assert_eq!(v, ["a.exe", "c.exe", "b.exe"]);
+    }
+
+    #[test]
+    fn reorder_keys_puts_the_dragged_key_where_the_target_was() {
+        let keys = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut v = keys(&["a.exe", "b.exe", "c.exe", "d.exe"]);
+        assert!(reorder_keys(&mut v, "a.exe", "b.exe"));
+        assert_eq!(v, ["b.exe", "a.exe", "c.exe", "d.exe"]);
+        assert!(reorder_keys(&mut v, "d.exe", "b.exe"));
+        assert_eq!(v, ["d.exe", "b.exe", "a.exe", "c.exe"]);
+        assert!(reorder_keys(&mut v, "d.exe", "c.exe"));
+        assert_eq!(v, ["b.exe", "a.exe", "c.exe", "d.exe"]);
+        assert!(!reorder_keys(&mut v, "a.exe", "a.exe"));
+        assert!(!reorder_keys(&mut v, "a.exe", "gone.exe"));
+    }
+
+    #[test]
+    fn the_saved_order_places_bar_and_overflow_icons() {
+        let ti = |key: &str, uid: u32| TIcon { hwnd: null_mut(), uid, guid: [0; 16], icon: null_mut(), cb: 0, ver: 0, hidden: false, tip: String::new(), key: key.into() };
+        TAPPS.set(vec![ti("a.exe", 1), ti("b.exe", 2), ti("c.exe", 3), ti("d.exe", 4)]);
+        SHOWN.set(Some(vec!["a.exe".into(), "c.exe".into()]));
+        TRAY_ORDER.set(None);
+        assert_eq!(bar_idx(), [0, 2]);
+        assert_eq!(over_idx(), [1, 3]);
+        TRAY_ORDER.set(Some(vec!["d.exe".into(), "c.exe".into(), "a.exe".into(), "b.exe".into()]));
+        assert_eq!(bar_idx(), [2, 0]);
+        assert_eq!(over_idx(), [3, 1]);
+        TAPPS.set(Vec::new());
+        SHOWN.set(None);
+        TRAY_ORDER.set(None);
     }
 
     #[test]
