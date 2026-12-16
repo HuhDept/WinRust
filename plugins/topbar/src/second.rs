@@ -147,6 +147,11 @@ fn row(w: i32, n: i32, gap: i32, max: i32, side: i32, left: bool) -> (i32, i32) 
     (if left { gap } else { ((w - used) / 2).max(gap) }, bw)
 }
 
+/// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
+/// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
+const BTN_W: i32 = 36; // button width, logical px
+const BTN_GAP: i32 = 2; // gap between buttons, logical px
+
 fn clock_w() -> i32 {
     sc(96)
 }
@@ -238,7 +243,7 @@ unsafe fn shown(w: HWND) -> Vec<usize> {
     if crate::opt(crate::Opt::OwnMonitor) == 0 {
         return (0..BTNS.with_borrow(|b| b.len())).collect();
     }
-    let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) as isize;
+    let m = crate::mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
     BTNS.with_borrow(|b| {
         let own = |i: &usize| b[*i].mon == m;
         // Start, then pins with no window here (their primary entry launches), then this monitor's buttons
@@ -249,12 +254,12 @@ unsafe fn shown(w: HWND) -> Vec<usize> {
 
 unsafe fn geometry(width: i32, n: i32) -> (i32, i32, i32) {
     let tray = TAPPS.with_borrow(|t| t.len().min(8)) as i32 * sc(TRAY_W); // shortcut: room for 8 kept icons before they meet the buttons
-    let (x0, bw) = row(width, n, sc(4), sc(44), clock_w() + tray, i18n::style::align_left());
+    let (x0, bw) = row(width, n, sc(BTN_GAP), sc(BTN_W), clock_w() + tray, i18n::style::align_left());
     (x0, bw, n)
 }
 
 unsafe fn slots(width: i32, list: &[usize]) -> Vec<(i32, i32)> {
-    let gap = sc(4);
+    let gap = sc(BTN_GAP);
     if !crate::uncombine() {
         let (x0, bw, _) = geometry(width, list.len() as i32);
         return (0..list.len()).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect();
@@ -343,7 +348,8 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
             }
             if i == 0 {
-                let (t, g, cx) = (sc(8), sc(1).max(1), (r.left + r.right) / 2);
+                // four tiles, about as large as the app icons
+                let (t, g, cx) = (sc(10), sc(2).max(1), (r.left + r.right) / 2);
                 for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
                     let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
                     fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, pal().accent, sc(3));
@@ -359,22 +365,15 @@ unsafe fn paint(hwnd: HWND) {
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let ix = x + sc(8);
                 if !ic.is_null() {
-                    DrawIconEx(dc, ix, mid - isz / 2 - sc(1), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                    DrawIconEx(dc, ix, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
                 }
-                let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, tc, DT_LEFT);
-                let pw = if act { sc(24) } else { sc(8) };
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, col, sc(3));
+                let act_or_min = if act || att { pal().text } else if b.wins.iter().all(|&w| IsIconic(w) != 0) { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, act_or_min, DT_LEFT);
             } else {
                 let isz = icon_px().min(bw - sc(6));
                 if !ic.is_null() {
-                    DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2), ic, isz, isz, 0, null_mut(), DI_NORMAL);
-                }
-                if !away && !b.wins.is_empty() {
-                    let pw = if act { sc(18) } else { sc(6) };
-                    fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, if act || att { pal().accent } else { pal().dim }, sc(3));
+                    // centred in the button; the running-window dot is not drawn on this bar
+                    DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2, ic, isz, isz, 0, null_mut(), DI_NORMAL);
                 }
             }
         }

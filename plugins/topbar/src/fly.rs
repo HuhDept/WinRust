@@ -460,7 +460,8 @@ pub fn load_apps() {
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
     let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
     for (name, id) in apps_folder() {
-        let ok = id.contains('!') || (id.len() >= 4 && id[id.len() - 4..].eq_ignore_ascii_case(".exe")) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
+        let low = id.to_lowercase();
+        let ok = id.contains('!') || low.ends_with(".exe") || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if ok {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
             if !have.contains(&entry.lower) && !entry.lower.contains("uninstall") {
@@ -1759,8 +1760,7 @@ pub fn toggle(k: Kind) {
         CONFIRM.set(-1);
         OVER.set(None);
         ICON_PX_ATOM.store(icon_px(), Relaxed);
-        let mut t: SYSTEMTIME = zeroed();
-        GetLocalTime(&mut t);
+        let t = display_now();
         CAL.set((t.wYear as i32, t.wMonth as i32));
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
@@ -2082,8 +2082,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::NoteOpen(id) => crate::notif::open(id),
         Act::NoteClear => crate::notif::clear(),
         Act::CalToday => {
-            let mut t: SYSTEMTIME = zeroed();
-            GetLocalTime(&mut t);
+            let t = display_now();
             CAL.set((t.wYear as i32, t.wMonth as i32));
             SELDAY.set((0, 0, 0));
         }
