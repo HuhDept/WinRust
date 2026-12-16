@@ -1,0 +1,206 @@
+//! MFT slots are already numbered. Keep a dense table and one UTF-8 name buffer.
+//! Only the current directory needs a ranked list of children.
+use super::{MAX_CELLS, ROOT};
+use winrust_common::mft::{Record, scan_into};
+
+const NONE: u32 = u32::MAX; // slot 0 is $MFT, a real file
+const BAD_CLUS: u32 = 8;
+
+#[derive(Clone, Default)]
+struct Node {
+    size: u64,
+    parent: u32,
+    offset: u32,
+    len: u16,
+    dir: bool,
+    next: u32,
+}
+
+pub struct Tree {
+    nodes: Vec<Node>,
+    names: String,
+    first: Vec<u32>,
+}
+
+fn out_of_memory() -> String {
+    std::io::Error::from(std::io::ErrorKind::OutOfMemory).to_string()
+}
+
+impl Tree {
+    fn new(slots: usize) -> Result<Self, String> {
+        let mut nodes = Vec::new();
+        nodes.try_reserve_exact(slots).map_err(|_| out_of_memory())?;
+        nodes.resize(slots, Node::default());
+        let mut first = Vec::new();
+        first.try_reserve_exact(slots).map_err(|_| out_of_memory())?;
+        first.resize(slots, NONE);
+        let mut names = String::new();
+        names.try_reserve_exact(slots.saturating_mul(32)).map_err(|_| out_of_memory())?;
+        Ok(Self { nodes, first, names })
+    }
+
+    fn insert(&mut self, id: u32, r: Record<'_>) -> Result<(), String> {
+        let n = &mut self.nodes[id as usize];
+        if n.len == 0 {
+            let pos = self.names.len();
+            n.offset = u32::try_from(pos).map_err(|_| out_of_memory())?;
+            r.append_name(&mut self.names);
+            n.len = (self.names.len() - pos) as u16; // at most 255 UTF-16 units
+            n.parent = r.parent;
+        }
+        n.dir |= r.dir;
+        if id != ROOT && id != BAD_CLUS {
+            n.size = n.size.saturating_add(r.alloc);
+        }
+        Ok(())
+    }
+
+    pub fn scan(drive: char, cancelled: impl Fn() -> bool) -> Result<Self, String> {
+        let mut tree = scan_into(drive, Self::new, Self::insert, &cancelled)?;
+        if !cancelled() {
+            tree.finish()?;
+        }
+        Ok(tree)
+    }
+
+    // Count child edges, then roll up from leaves. Each child contributes once.
+    // Orphaned records and cycles never acquire a path to the root.
+    fn finish(&mut self) -> Result<(), String> {
+        let mut pending = Vec::new();
+        pending.try_reserve_exact(self.nodes.len()).map_err(|_| out_of_memory())?;
+        pending.resize(self.nodes.len(), 0u32);
+        for (id, n) in self.nodes.iter().enumerate() {
+            if id != ROOT as usize
+                && n.len != 0
+                && let Some(p) = pending.get_mut(n.parent as usize)
+            {
+                *p += 1;
+            }
+        }
+        for start in 0..self.nodes.len() {
+            let mut id = start;
+            while id != ROOT as usize && pending[id] == 0 && self.nodes[id].len != 0 {
+                pending[id] = NONE;
+                let parent = self.nodes[id].parent as usize;
+                if parent >= self.nodes.len() {
+                    break;
+                }
+                let size = self.nodes[id].size;
+                if size != 0 {
+                    self.nodes[parent].size = self.nodes[parent].size.saturating_add(size);
+                    self.nodes[id].next = std::mem::replace(&mut self.first[parent], id as u32);
+                }
+                pending[parent] -= 1;
+                id = parent;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn items(&self, dir: u32) -> Vec<(u32, u64)> {
+        let mut id = self.first[dir as usize];
+        let mut items = Vec::new();
+        while id != NONE {
+            items.push((id, self.size(id)));
+            id = self.nodes[id as usize].next;
+        }
+        let key = |&(id, size): &(u32, u64)| (std::cmp::Reverse(size), id);
+        if items.len() > MAX_CELLS {
+            items.select_nth_unstable_by_key(MAX_CELLS, key);
+            items.truncate(MAX_CELLS);
+        }
+        items.sort_unstable_by_key(key);
+        items
+    }
+
+    pub fn name(&self, id: u32) -> &str {
+        let n = &self.nodes[id as usize];
+        let start = n.offset as usize;
+        &self.names[start..start + n.len as usize]
+    }
+
+    pub fn size(&self, id: u32) -> u64 {
+        self.nodes[id as usize].size
+    }
+
+    pub fn is_dir(&self, id: u32) -> bool {
+        self.nodes[id as usize].dir
+    }
+
+    pub fn parent(&self, id: u32) -> u32 {
+        self.nodes[id as usize].parent
+    }
+
+    pub fn path(&self, mut id: u32, drive: char) -> String {
+        let mut parts = Vec::new();
+        while id != ROOT && parts.len() < 128 {
+            parts.push(self.name(id));
+            id = self.parent(id);
+        }
+        parts.reverse();
+        format!("{drive}:\\{}", parts.join("\\"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn add(t: &mut Tree, id: u32, parent: u32, name: &str, size: u64) {
+        let offset = t.names.len() as u32;
+        t.names.push_str(name);
+        t.nodes[id as usize] = Node { size, parent, offset, len: name.len() as u16, ..Default::default() };
+    }
+
+    #[test]
+    fn rollup_visits_every_edge_once_and_handles_missing_parents_and_cycles() {
+        let mut t = Tree::new(24).unwrap();
+        add(&mut t, ROOT, ROOT, ".", 0);
+        add(&mut t, 0, ROOT, "$MFT", 2);
+        add(&mut t, 6, 7, "leaf", 10);
+        add(&mut t, 7, ROOT, "子", 1);
+        add(&mut t, 9, 7, "empty", 0);
+        add(&mut t, 10, 11, "cycle", 8);
+        add(&mut t, 11, 10, "cycle", 9);
+        add(&mut t, 12, u32::MAX, "orphan", 10);
+        add(&mut t, 13, 7, "other", 6);
+        t.finish().unwrap();
+        assert_eq!(t.size(ROOT), 19);
+        assert_eq!(t.items(ROOT), [(7, 17), (0, 2)]);
+        assert_eq!(t.items(7), [(6, 10), (13, 6)]);
+        assert_eq!(t.path(6, 'X'), r"X:\子\leaf");
+    }
+
+    #[test]
+    fn visible_limit_does_not_truncate_the_directory_total() {
+        let mut t = Tree::new(1024).unwrap();
+        for i in 10..1024 {
+            add(&mut t, i, ROOT, "file", i as u64);
+        }
+        t.finish().unwrap();
+        let items = t.items(ROOT);
+        assert_eq!(items.len(), MAX_CELLS);
+        assert_eq!(items[0], (1023, 1023));
+        assert_eq!(items[MAX_CELLS - 1], (724, 724));
+        assert_eq!(t.size(ROOT), (10..1024u64).sum());
+    }
+
+    #[test]
+    #[ignore = "set WINRUST_TEST_DRIVE to the letter of a quiescent NTFS test volume, run elevated"]
+    fn compare_with_console_reader() {
+        use winrust_common::mft::{scan, totals};
+        let drive = std::env::var("WINRUST_TEST_DRIVE").unwrap().parse::<char>().unwrap();
+        assert!(drive.is_ascii_alphabetic());
+        let old = scan(drive).unwrap();
+        let expected = totals(&old, false);
+        let t = Tree::scan(drive, || false).unwrap();
+        assert_eq!(old.len(), t.nodes.iter().filter(|n| n.len > 0).count());
+        for (&id, r) in &old {
+            assert!(t.name(id) == r.name, "name at {id}");
+            assert_eq!(t.parent(id), r.parent);
+            assert_eq!(t.is_dir(id), r.dir);
+            assert_eq!(t.size(id), expected.get(&id).copied().unwrap_or_default(), "size at {id}");
+        }
+        assert!(Tree::scan(drive, || true).is_err());
+    }
+}

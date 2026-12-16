@@ -1,5 +1,5 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI).
-use std::{collections::HashMap, mem::size_of, ptr};
+use std::{collections::HashMap, mem::size_of, os::windows::io::{FromRawHandle, OwnedHandle}, ptr};
 use crate::{t, tf};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
@@ -8,9 +8,16 @@ pub const ROOT: u32 = 5;
 
 pub struct Rec { pub parent: u32, pub name: String, pub dir: bool, pub alloc: u64, pub logical: u64 }
 
+#[inline]
 pub fn rd(b: &[u8], o: usize, n: usize) -> Option<u64> {
     let s = b.get(o..o.checked_add(n)?)?;
-    Some(s.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64))
+    Some(match n {
+        1 => s[0] as u64,
+        2 => u16::from_le_bytes(s.try_into().ok()?) as u64,
+        4 => u32::from_le_bytes(s.try_into().ok()?) as u64,
+        8 => u64::from_le_bytes(s.try_into().ok()?),
+        _ => s.iter().rev().fold(0u64, |a, &x| (a << 8) | x as u64),
+    })
 }
 
 /// Checks the "FILE" magic and undoes the update-sequence fixups. None for garbage or torn records.
@@ -36,56 +43,95 @@ pub fn data_runs(b: &[u8]) -> Option<Vec<(u64, u64)>> {
         let (ty, len) = (rd(b, o, 4)?, rd(b, o + 4, 4)? as usize);
         if ty == 0xFFFF_FFFF || len == 0 { return None; }
         if ty == 0x80 && rd(b, o + 8, 1)? != 0 && rd(b, o + 9, 1)? == 0 { break; }
-        o += len;
+        o = o.checked_add(len)?;
     }
+    let end = o.checked_add(rd(b, o + 4, 4)? as usize)?;
+    if end < o + 0x22 { return None; }
+    let b = b.get(..end)?;
     let (mut p, mut lcn, mut runs) = (o + rd(b, o + 0x20, 2)? as usize, 0i64, vec![]);
-    while let Some(&h) = b.get(p) {
-        if h == 0 { break; }
+    loop {
+        let h = *b.get(p)?;
+        if h == 0 { return Some(runs); }
         let (ln, on) = ((h & 15) as usize, (h >> 4) as usize);
+        if !(1..=8).contains(&ln) || on > 8 { return None; }
         let clusters = rd(b, p + 1, ln)?;
+        if clusters == 0 { return None; }
         let off = rd(b, p + 1 + ln, on)?;
         let shift = 64 - 8 * on as u32;
         let delta = if on == 0 { 0 } else { ((off << shift) as i64) >> shift };
-        lcn += delta;
+        lcn = lcn.checked_add(delta)?;
+        if lcn < 0 { return None; }
         runs.push((if on == 0 { 0 } else { lcn as u64 }, clusters));
         p += 1 + ln + on;
     }
-    Some(runs)
+}
+
+/// Borrow the UTF-16LE name until the input buffer is reused. Disk can append it
+/// straight to a shared string, while rs-du still consumes owned records.
+pub struct Record<'a> {
+    pub parent: u32,
+    pub dir: bool,
+    pub alloc: u64,
+    pub logical: u64,
+    name: &'a [u8],
+}
+
+impl Record<'_> {
+    pub fn append_name(&self, out: &mut String) {
+        let units = self.name.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes);
+        // ASCII takes one byte per character without a temporary UTF-16 allocation.
+        if units.clone().all(|u| u < 128) {
+            out.extend(units.map(|u| u as u8 as char));
+        } else {
+            out.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+        }
+    }
+
+    fn owned(self) -> Rec {
+        let mut name = String::with_capacity(self.name.len() / 2);
+        self.append_name(&mut name);
+        Rec { parent: self.parent, dir: self.dir, alloc: self.alloc, logical: self.logical, name }
+    }
 }
 
 /// Parses one raw MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
 /// that did not fit in their base record (often $FILE_NAME or more $DATA); `merge` joins them. None for unused/garbage.
-pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
+fn parse_ref(b: &mut [u8]) -> Option<(u64, Record<'_>)> {
     fixup(b)?;
     let flags = rd(b, 0x16, 2)?;
     let base = rd(b, 0x20, 8)? & MASK;
     if flags & 1 == 0 { return None; }
     let used = (rd(b, 0x18, 4)? as usize).min(b.len());
     let mut o = rd(b, 0x14, 2)? as usize;
-    let (mut name, mut parent, mut ns) = (None::<String>, 0u32, 2u64);
+    let (mut name, mut parent, mut ns) = (None::<&[u8]>, 0u32, 2u64);
     let (mut alloc, mut logical) = (0u64, 0u64);
     while o + 8 <= used {
         let ty = rd(b, o, 4)?;
         let len = rd(b, o + 4, 4)? as usize;
-        if ty == 0xFFFF_FFFF || len == 0 || o + len > used { break; }
+        if ty == 0xFFFF_FFFF || len == 0 || len > used - o { break; }
         let nonres = rd(b, o + 8, 1)? != 0;
         if ty == 0x30 && !nonres {
             let c = o + rd(b, o + 0x14, 2)? as usize;
             let n = rd(b, c + 0x41, 1)?;
             if name.is_none() || (ns == 2 && n != 2) { // prefer a non-DOS name
                 let nl = rd(b, c + 0x40, 1)? as usize;
-                let u16s: Vec<u16> = (0..nl).map(|i| rd(b, c + 0x42 + 2 * i, 2).unwrap_or(0) as u16).collect();
-                name = Some(String::from_utf16_lossy(&u16s));
+                let end = c + 0x42 + 2 * nl;
+                if end > o + len { return None; }
+                name = Some(b.get(c + 0x42..end)?);
                 parent = (rd(b, c, 8)? & MASK) as u32;
                 ns = n;
             }
         } else if ty == 0x80 {
-            if !nonres { logical += rd(b, o + 0x10, 4)?; }
-            else if rd(b, o + 0x10, 8)? == 0 { alloc += rd(b, o + 0x28, 8)?; logical += rd(b, o + 0x30, 8)?; }
+            if !nonres { logical = logical.checked_add(rd(b, o + 0x10, 4)?)?; }
+            else if rd(b, o + 0x10, 8)? == 0 { alloc = alloc.checked_add(rd(b, o + 0x28, 8)?)?; logical = logical.checked_add(rd(b, o + 0x30, 8)?)?; }
         }
         o += len;
     }
-    Some((base, Rec { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
+    Some((base, Record { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
+}
+
+pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
+    parse_ref(b).map(|(base, r)| (base, r.owned()))
 }
 
 pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
@@ -95,39 +141,64 @@ pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
             let e = o.into_mut();
             if e.name.is_empty() { e.name = r.name; e.parent = r.parent; }
             e.dir |= r.dir;
-            e.alloc += r.alloc;
-            e.logical += r.logical;
+            e.alloc = e.alloc.saturating_add(r.alloc);
+            e.logical = e.logical.saturating_add(r.logical);
         }
     }
 }
 
-pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
+fn geometry(rs: usize, cluster: u64, bytes: i64) -> Option<usize> {
+    if !rs.is_power_of_two() || !(512..=65536).contains(&rs) || !cluster.is_power_of_two() || bytes <= 0 {
+        return None;
+    }
+    let bytes = usize::try_from(bytes).ok()?;
+    let slots = bytes / rs;
+    (bytes.is_multiple_of(rs) && slots > ROOT as usize && slots < u32::MAX as usize).then_some(slots)
+}
+
+/// Visit records in MFT order. Extension segments share the ID of their base.
+/// Check for cancellation between reads, before reusing the sole read buffer.
+pub fn scan_into<T>(
+    drive: char,
+    init: impl FnOnce(usize) -> Result<T, String>,
+    mut visit: impl FnMut(&mut T, u32, Record<'_>) -> Result<(), String>,
+    cancelled: impl Fn() -> bool,
+) -> Result<T, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
     if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", drive, unsafe { GetLastError() })); }
+    // SAFETY: CreateFileW returned a fresh, valid handle. The guard owns it on all exits.
+    let _volume = unsafe { OwnedHandle::from_raw_handle(h) };
     let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
     let mut n = 0u32;
     let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
     if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", drive, unsafe { GetLastError() })); }
     let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
+    let invalid = || std::io::Error::from_raw_os_error(ERROR_INVALID_DATA as i32).to_string();
+    let slots = geometry(rs, cl, vd.MftValidDataLength).ok_or_else(invalid)?;
     // Record 0 is $MFT itself: its data runs say where the whole table lives, then we read it in big chunks.
     let mut out = vec![0u8; 12 + rs];
     let inp = NTFS_FILE_RECORD_INPUT_BUFFER { FileReferenceNumber: 0 };
     let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_FILE_RECORD, &inp as *const _ as _, size_of::<NTFS_FILE_RECORD_INPUT_BUFFER>() as u32, out.as_mut_ptr() as _, out.len() as u32, &mut n, ptr::null_mut()) };
     if ok == 0 { return Err(tf!("не удалось прочитать запись $MFT, код {0}", "cannot read the $MFT record, error {0}", ja: "$MFT レコードを読めません、エラー {0}", pt: "não foi possível ler o registro $MFT, erro {0}", zh: "无法读取 $MFT 记录，错误 {0}", es: "no se puede leer el registro de $MFT, error {0}", de: "Der $MFT-Eintrag kann nicht gelesen werden, Fehler {0}", tr: "$MFT kaydı okunamadı, hata {0}", tw: "無法讀取 $MFT 記錄，錯誤 {0}", unsafe { GetLastError() })); }
-    let rec0 = out[12..12 + rs].to_vec();
+    if (n as usize) < 12 + rs { return Err(invalid()); }
+    let rec0 = &out[12..12 + rs];
     // the ioctl already hands back a record with the fixups undone (raw reads below do not)
-    let runs = data_runs(&rec0).ok_or_else(|| t!("в записи $MFT нет потоков $DATA", "no $DATA runs in the $MFT record", ja: "$MFT レコードに $DATA のランがありません", pt: "não há runs $DATA no registro $MFT", zh: "$MFT 记录里没有 $DATA 数据运行", es: "el registro de $MFT no tiene tramos de $DATA", de: "keine $DATA-Läufe im $MFT-Eintrag", tr: "$MFT kaydında $DATA akışı yok", tw: "$MFT 記錄中沒有 $DATA 資料區段").to_string())?;
+    let runs = data_runs(rec0).ok_or_else(|| t!("в записи $MFT нет потоков $DATA", "no $DATA runs in the $MFT record", ja: "$MFT レコードに $DATA のランがありません", pt: "não há runs $DATA no registro $MFT", zh: "$MFT 记录里没有 $DATA 数据运行", es: "el registro de $MFT no tiene tramos de $DATA", de: "keine $DATA-Läufe im $MFT-Eintrag", tr: "$MFT kaydında $DATA akışı yok", tw: "$MFT 記錄中沒有 $DATA 資料區段").to_string())?;
     let mut left = vd.MftValidDataLength as u64; // bytes of the table still to read
-    let mut recs = HashMap::with_capacity(left as usize / rs / 2);
+    let mut recs = init(slots)?;
     let (mut idx, mut buf) = (0u32, vec![0u8; 4 << 20]);
     let (mut seen, mut magic) = (0u32, 0u32);
     for (lcn, clusters) in runs {
-        let mut len = (clusters * cl).min(left);
+        if left == 0 { break; }
+        let mut len = clusters.checked_mul(cl).ok_or_else(invalid)?.min(left);
+        if !len.is_multiple_of(rs as u64) { return Err(invalid()); }
         left -= len;
         if lcn == 0 { idx += (len / rs as u64) as u32; continue; } // sparse hole
-        let mut pos = (lcn * cl) as i64;
+        let mut pos = i64::try_from(lcn.checked_mul(cl).ok_or_else(invalid)?).map_err(|_| invalid())?;
+        pos.checked_add(len as i64).ok_or_else(invalid)?;
         while len > 0 {
+            if cancelled() { return Err(std::io::Error::from_raw_os_error(ERROR_CANCELLED as i32).to_string()); }
             let want = len.min(buf.len() as u64) as usize;
             let mut got = 0u32;
             let ok = unsafe { SetFilePointerEx(h, pos, ptr::null_mut(), FILE_BEGIN) != 0 && ReadFile(h, buf.as_mut_ptr() as _, want as u32, &mut got, ptr::null_mut()) != 0 };
@@ -135,16 +206,27 @@ pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
             for c in buf[..want].chunks_exact_mut(rs) {
                 seen += 1;
                 magic += (&c[..4] == b"FILE") as u32;
-                if let Some((base, r)) = parse(c) { merge(&mut recs, if base == 0 { idx } else { base as u32 }, r); }
+                if let Some((base, r)) = parse_ref(c) && base < slots as u64 {
+                    visit(&mut recs, if base == 0 { idx } else { base as u32 }, r)?;
+                }
                 idx += 1;
             }
             pos += want as i64;
             len -= want as u64;
         }
     }
-    unsafe { CloseHandle(h) };
+    if left != 0 { return Err(invalid()); }
+    eprintln!("mft: {seen} slots read, {magic} with FILE magic");
+    Ok(recs)
+}
+
+pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
+    let mut recs = scan_into(drive, |n| Ok(HashMap::with_capacity(n / 2)), |recs, id, r| {
+        merge(recs, id, r.owned());
+        Ok(())
+    }, || false)?;
     recs.retain(|_, r| !r.name.is_empty()); // no $FILE_NAME anywhere (e.g. attribute list in a record we never saw)
-    eprintln!("mft: {seen} slots read, {magic} with FILE magic, {} named", recs.len());
+    eprintln!("mft: {} named", recs.len());
     Ok(recs)
 }
 
@@ -182,4 +264,42 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
         }
     }
     tot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_preserves_unicode_and_replaces_unpaired_surrogates() {
+        let mut text = String::from("abc");
+        let r = Record { parent: ROOT, dir: false, alloc: 0, logical: 0, name: &[0x34, 0x6c, 0x3d, 0xd8, 0, 0xde, 0, 0xdc] };
+        r.append_name(&mut text);
+        assert_eq!(text, "abc水😀\u{fffd}");
+    }
+
+    #[test]
+    fn invalid_geometry_is_rejected_before_allocation() {
+        assert_eq!(geometry(1024, 4096, 32768), Some(32));
+        for args in [(0, 4096, 32768), (1024, 0, 32768), (1024, 4096, -1), (1024, 4096, 32769)] {
+            assert!(geometry(args.0, args.1, args.2).is_none());
+        }
+    }
+
+    #[test]
+    fn runs_must_fit_the_attribute_and_have_valid_widths() {
+        let mut b = [0; 256];
+        b[0x14] = 0x38;
+        b[0x38] = 0x80;
+        b[0x3c] = 0x48;
+        b[0x40] = 1;
+        b[0x58] = 0x40;
+        b[0x79] = 1;
+        for header in [0x91, 0x19, 0x10, 0x71] {
+            b[0x78] = header;
+            assert!(data_runs(&b).is_none());
+        }
+        b[0x78] = 0x01;
+        assert_eq!(data_runs(&b), Some(vec![(0, 1)]));
+    }
 }
