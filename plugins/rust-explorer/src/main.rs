@@ -1304,8 +1304,10 @@ mod desk {
         RECT { left: r.left - vx, top: r.top - vy, right: r.right - vx, bottom: r.bottom - vy }
     }
 
-    /// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
-    struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)> }
+    /// The icon grid of each monitor: its cell size (the list's spacing times the monitor's scale over the window's, so icons
+    /// keep the size of everything else on that monitor) and its cells that lie wholly on it. A cell is its top left corner
+    /// (from origin()); the primary monitor's come first, in the order new icons take them.
+    struct Grid { areas: Vec<(i32, i32, i32, i32, i32, i32)>, cells: Vec<(i32, i32)> }
 
     impl Grid {
         fn of(list: HWND) -> Grid {
@@ -1321,29 +1323,43 @@ mod desk {
                 let w = work_area(*m, (vx, vy));
                 (w.left - o.0, w.top - o.1, w.right - o.0, w.bottom - o.1)
             }));
-            Grid::new(cx, cy, &areas)
+            let sized: Vec<_> = areas.iter().map(|&(l, t, r, b)| {
+                let f = unsafe { desk_alpha::monitor_factor(list, (l + r) / 2 + o.0, (t + b) / 2 + o.1) };
+                let s = |v: i32| if (f - 1.0).abs() < 0.01 { v } else { ((v as f32 * f).round() as i32).max(1) };
+                (l, t, r, b, s(cx), s(cy))
+            }).collect();
+            Grid::new(&sized)
         }
-        /// `areas`: (left, top, right, bottom), the primary one first.
-        fn new(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
+        /// `areas`: (left, top, right, bottom, cell width, cell height), the primary one first. The primary's cells sit on
+        /// multiples of its cell size from origin(), the others' start at their own corner.
+        fn new(areas: &[(i32, i32, i32, i32, i32, i32)]) -> Grid {
             let mut cells = vec![];
-            for &(l, t, r, b) in areas {
-                for c in (l + cx - 1).div_euclid(cx)..r.div_euclid(cx) {
-                    cells.extend(((t + cy - 1).div_euclid(cy)..b.div_euclid(cy)).map(|row| (c, row)));
+            for (k, &(l, t, r, b, cx, cy)) in areas.iter().enumerate() {
+                let (x0, y0) = if k == 0 { ((l + cx - 1).div_euclid(cx) * cx, (t + cy - 1).div_euclid(cy) * cy) } else { (l, t) };
+                let mut x = x0;
+                while x + cx <= r {
+                    let mut y = y0;
+                    while y + cy <= b { cells.push((x, y)); y += cy; }
+                    x += cx;
                 }
             }
-            Grid { cx, cy, cells }
+            Grid { areas: areas.to_vec(), cells }
         }
-        fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
         /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
-        fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
-            Some(self.nearest(p)).filter(|c| self.cells.contains(c))
+        fn cell(&self, (x, y): (i32, i32)) -> Option<(i32, i32)> {
+            self.cells.iter().copied().filter(|&(cx, cy)| {
+                // within half a cell of that cell's corner, measured with its own monitor's cell size
+                self.areas.iter().find(|a| cx >= a.0 && cx < a.2 && cy >= a.1 && cy < a.3).is_some_and(|a| (x - cx).abs() * 2 <= a.4 && (y - cy).abs() * 2 <= a.5)
+            }).min_by_key(|&(cx, cy)| (x - cx).pow(2) + (y - cy).pow(2))
         }
-        fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (c * self.cx, r * self.cy) }
+        fn at(&self, c: (i32, i32)) -> (i32, i32) { c }
+        /// A wish for free(): the position itself (free() picks the nearest free cell to it).
+        fn nearest(&self, p: (i32, i32)) -> (i32, i32) { p }
         /// Free cell nearest to `want`; with no wish the first free one going down the columns, like Windows.
         fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(i32, i32)>) -> (i32, i32) {
             let mut all = self.cells.iter().copied().filter(|c| !taken.contains(c));
             match want {
-                Some((wc, wr)) => all.min_by_key(|&(c, r)| (c - wc).pow(2) + (r - wr).pow(2)),
+                Some((wx, wy)) => all.min_by_key(|&(x, y)| (x - wx).pow(2) + (y - wy).pow(2)),
                 None => all.next(),
             }
             .unwrap_or((0, 0))
@@ -1600,28 +1616,39 @@ mod desk {
 
         #[test]
         fn grid_cells() {
-            let g = Grid::new(100, 90, &[(0, 0, 500, 360)]);
+            let g = Grid::new(&[(0, 0, 500, 360, 100, 90)]);
             assert_eq!(g.cell((0, 0)), Some((0, 0)));
-            assert_eq!(g.cell((149, 44)), Some((1, 0))); // rounds to the nearest cell
+            assert_eq!(g.cell((149, 44)), Some((100, 0))); // rounds to the nearest cell
             assert_eq!(g.cell((900, 0)), None); // off the grid
-            let mut taken: HashSet<_> = [(0, 0), (0, 1)].into();
-            assert_eq!(g.free(&taken, None), (0, 2)); // down the first column first
-            taken.insert((2, 2));
-            assert_eq!(g.free(&taken, Some((2, 2))), (1, 2)); // nearest free to the wish (ties: lowest)
+            let mut taken: HashSet<_> = [(0, 0), (0, 90)].into();
+            assert_eq!(g.free(&taken, None), (0, 180)); // down the first column first
+            taken.insert((200, 180));
+            assert_eq!(g.free(&taken, Some((200, 180))), (200, 90)); // nearest free to the wish, in pixels (a row is closer than a column)
         }
 
         #[test]
         fn grid_spans_monitors() {
             // primary 200x180, one monitor left of it that does not start on a cell edge
-            let g = Grid::new(100, 90, &[(0, 0, 200, 180), (-250, 0, -10, 90)]);
-            assert_eq!(g.cell((-200, 0)), Some((-2, 0)));
-            assert_eq!(g.cell((-300, 0)), None); // that cell would stick out of the left monitor
-            assert_eq!(g.cell((200, 0)), None); // right of the primary there is nothing
+            let g = Grid::new(&[(0, 0, 200, 180, 100, 90), (-250, 0, -10, 90, 100, 90)]);
+            assert_eq!(g.cell((-240, 0)), Some((-250, 0)));
+            assert_eq!(g.cell((-400, 0)), None); // off the left monitor
+            assert_eq!(g.cell((300, 0)), None); // right of the primary there is nothing
             let mut taken = HashSet::new();
-            for want in [(0, 0), (0, 1), (1, 0), (1, 1), (-2, 0)] {
+            for want in [(0, 0), (0, 90), (100, 0), (100, 90), (-250, 0)] {
                 assert_eq!(g.free(&taken, None), want); // the primary fills first
                 taken.insert(want);
             }
+        }
+
+        #[test]
+        fn grid_cells_follow_each_monitors_scale() {
+            // primary at the window's scale (cells 120x108); a monitor right of it at 125 % of a 150 % window: 100x90 cells
+            let g = Grid::new(&[(0, 0, 360, 216, 120, 108), (400, 0, 700, 270, 100, 90)]);
+            assert_eq!(g.cell((240, 108)), Some((240, 108)));
+            assert_eq!(g.cell((505, 95)), Some((500, 90))); // the small monitor's own lattice
+            assert_eq!(g.cell((560, 0)), Some((600, 0))); // past half of its 100 px cell: the next one
+            let cells_right = g.cells.iter().filter(|c| c.0 >= 400).count();
+            assert_eq!(cells_right, 3 * 3); // 300x270 holds 3 columns of 3
         }
     }
 }
