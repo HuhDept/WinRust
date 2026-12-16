@@ -34,6 +34,7 @@ mod pins;
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
+mod folder_icon; // a folder's own icon from its desktop.ini (#629)
 
 static DESKTOP: AtomicBool = AtomicBool::new(false);
 fn desk() -> bool { DESKTOP.load(Relaxed) }
@@ -1036,6 +1037,17 @@ fn icon_of(p: &PathBuf, dir: bool) -> i32 {
         let id = if BIN_FULL.load(Relaxed) == 2 { SIID_RECYCLERFULL } else { SIID_RECYCLER };
         unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut si) };
         return si.iSysImageIndex;
+    }
+    // A folder can name its own icon in desktop.ini, which only a lookup of the real folder reads (#629). The
+    // desktop has few folders, so that lookup is paid only there and only when desktop.ini asks for an icon.
+    if dir && desk() {
+        let ini = fs::read(p.join("desktop.ini")).unwrap_or_default();
+        if folder_icon::has_custom_icon(&ini) {
+            let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+            let flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON; // no SHGFI_USEFILEATTRIBUTES: the shell reads desktop.ini
+            unsafe { SHGetFileInfoW(w(&p.to_string_lossy()).as_ptr(), 0x10, &mut fi, size_of::<SHFILEINFOW>() as u32, flags) };
+            return fi.iIcon;
+        }
     }
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let own = !dir && matches!(ext.as_str(), "exe" | "lnk" | "ico" | "url" | "scr");
