@@ -138,6 +138,9 @@ pub(crate) fn tile_pad_top() -> i32 { tile_pads(ui::sc).0 }
 /// The most lines of a name under an icon; a longer name ends in an ellipsis.
 const MAX_LABEL_LINES: i32 = 3;
 
+/// What a tile leaves free at the bottom of its cell.
+const CELL_SPARE: i32 = 4;
+
 /// The height of one label line for a font of `fpx` pixels, as the label bitmaps lay text out.
 pub(crate) fn line_height(fpx: f32) -> i32 { ((fpx * 10.0).round() / 10.0 * 1.38).ceil() as i32 }
 
@@ -156,15 +159,39 @@ pub(crate) fn least_cell_height(cell_h: i32, px: i32, fpx: f32, sc: impl Fn(i32)
     (pad_top + px + gap + lines * line_height(fpx) + sc(1)).min(cell_h)
 }
 
+/// The widest tile for an icon of `px` pixels (about 2.1 icons).
+fn tile_max_w(px: i32) -> i32 { (px + (px * 11) / 10).max(px + 34) }
+
+/// The desktop's icon spacing steps (the "Icon spacing" menu).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Spacing { Compact, Normal, Wide }
+
+/// The icon cell of a spacing step in pixels, before the fit to the screen. Normal is the Windows 11 cell of the desktop
+/// size (`normal`, from desk_metrics): two label lines. Wide is as wide as the widest tile plus a gap and tall enough for
+/// three label lines; Compact is as narrow as a tile can be and has one label line. No cell is smaller than Metrics::base
+/// keeps the cells. `px` is the icon, `fpx` the label font, `sc` scales logical pixels to the window's DPI.
+pub(crate) fn spacing_cell(sp: Spacing, normal: (i32, i32), px: i32, fpx: f32, sc: impl Fn(i32) -> i32) -> (i32, i32) {
+    let (pad_top, gap, pad_bot, _) = tile_pads(&sc);
+    // a cell whose tile holds the icon and `lines` label lines with all its paddings
+    let need = |lines: i32| pad_top + px + gap + lines * line_height(fpx) + pad_bot + CELL_SPARE;
+    let (min_w, min_h) = (px + sc(28), px + sc(36)); // what Metrics::base keeps the cells to
+    let (w, h) = match sp {
+        Spacing::Compact => (min_w.min(normal.0), need(1).min(normal.1)),
+        Spacing::Normal => normal,
+        Spacing::Wide => (normal.0.max(tile_max_w(px) + sc(12)), normal.1.max(need(3))),
+    };
+    (w.max(min_w), h.max(min_h))
+}
+
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
-    let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);
+    let max_w = tile_max_w(icon_px);
     let min_w = icon_px + 26;
     let tile_w = (cell_w - 10).min(max_w).max(min_w).min(cell_w.max(min_w));
     let half_w = tile_w / 2;
     let lbl_top = iy + icon_px + gap;
     let tile_top = (iy - pad_top).max(1);
-    let max_bot = (tile_top + cell_h - 4).min(ch - 1).max(tile_top + icon_px + gap + 12);
+    let max_bot = (tile_top + cell_h - CELL_SPARE).min(ch - 1).max(tile_top + icon_px + gap + 12);
     let r = RECT { left: (cx - half_w).max(1), top: tile_top, right: (cx + half_w).min(cw - 1), bottom: (lbl_top + text_h + pad_bot).min(max_bot) };
     (r, tile_w, lbl_top)
 }
@@ -884,6 +911,34 @@ mod tests {
         assert_eq!(label_lines(1000, px, fpx, pad_top, gap), 3); // three at most
         // the default cell of a 150 % display (147 px) may still be fitted down to 137 px: two lines and a pixel to spare
         assert_eq!(least_cell_height(147, px, fpx, |v| (v as f32 * 1.5).round() as i32), 137);
+    }
+
+    #[test]
+    fn spacing_steps_show_one_two_and_three_label_lines() {
+        for (sc, px, normal, fpx, factors) in default_cells() {
+            let cells = [Spacing::Compact, Spacing::Normal, Spacing::Wide].map(|sp| spacing_cell(sp, normal, px, fpx, &sc));
+            assert_eq!(cells[1], normal, "Normal is the Windows 11 cell");
+            assert!(cells[0].0 <= cells[1].0 && cells[1].0 < cells[2].0, "{px} px icon: each step is no wider than the next");
+            assert!(cells[0].1 < cells[1].1 && cells[1].1 < cells[2].1, "{px} px icon: each step is shorter than the next");
+            let (pad_top, gap, pad_bot, pad_x) = tile_pads(&sc);
+            for ((w, h), lines) in cells.into_iter().zip([1, 2, 3]) {
+                let least = least_cell_height(h, px, fpx, &sc);
+                // the cell as asked for, and as the fit to the screen may shrink it, here and on the other monitors
+                for cell_h in [h, least] {
+                    let base = Metrics { px, fpx, cell_w: w, cell_h, pad_top, gap, pad_bot, pad_x };
+                    for &f in &factors {
+                        let m = base.scaled(f);
+                        assert_eq!(m.lines(), lines, "{px} px icon, {w} x {cell_h} px cell at {f}");
+                        let (_, tw, _) = compute_tile_rect(500, 100 + m.pad_top, m.px, m.cell_w, m.cell_h, 20, m.pad_top, m.gap, m.pad_bot, 4000, 3000);
+                        assert!(tw <= tile_max_w(m.px) && tw <= m.cell_w, "{px} px icon at {f}: the tile fits across its cell");
+                    }
+                }
+            }
+        }
+        // a 150 % display at the default desktop size: 72 px icons, 16.2 px labels
+        let sc = |v: i32| (v as f32 * 1.5).round() as i32;
+        let steps = [Spacing::Compact, Spacing::Normal, Spacing::Wide].map(|sp| spacing_cell(sp, (117, 147), 72, 16.2, sc));
+        assert_eq!(steps, [(114, 126), (117, 147), (169, 171)]);
     }
 
     #[test]

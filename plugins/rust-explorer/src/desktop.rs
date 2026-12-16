@@ -67,6 +67,25 @@ pub(super) fn desktop_menu_theme() -> PathBuf { icons_marker().with_file_name("d
 
 pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("desktop-scale.txt") }
 
+/// The "Icon spacing" step: %APPDATA%\WinRust\desktop-spacing.txt, `compact`, `normal` or `wide`; Normal when absent.
+pub(super) fn desktop_spacing_file() -> PathBuf { icons_marker().with_file_name("desktop-spacing.txt") }
+
+pub(super) const SPACING_STEPS: [(desk_alpha::Spacing, &str); 3] = [(desk_alpha::Spacing::Compact, "compact"), (desk_alpha::Spacing::Normal, "normal"), (desk_alpha::Spacing::Wide, "wide")];
+
+pub(super) fn parse_spacing(s: &str) -> desk_alpha::Spacing {
+    SPACING_STEPS.iter().find(|(_, k)| s.trim().eq_ignore_ascii_case(k)).map_or(desk_alpha::Spacing::Normal, |&(sp, _)| sp)
+}
+
+pub(super) fn desktop_spacing() -> desk_alpha::Spacing { parse_spacing(&fs::read_to_string(desktop_spacing_file()).unwrap_or_default()) }
+
+/// Saves the icon spacing and applies it; the reload after it keeps every icon in its column and row (desk::relayout).
+pub(super) fn save_desktop_spacing(sp: desk_alpha::Spacing) {
+    let k = desktop_spacing_file();
+    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
+    let _ = fs::write(k, SPACING_STEPS.iter().find(|(s, _)| *s == sp).map_or("normal", |(_, k)| k));
+    set_desktop_spacing(ST.with_borrow(|st| st.list));
+}
+
 pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
         .filter(|v| [75, 85, 100, 125].contains(v))
@@ -82,15 +101,26 @@ pub(super) fn desktop_row_spacing(height: i32, desired: i32, least: i32) -> i32 
     if fitted * 5 >= desired * 4 && fitted >= least { fitted } else { desired }
 }
 
-pub(super) fn set_desktop_spacing(list: HWND) -> bool {
-    let (icon, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
-    let (px, desired_cy) = (ui::sc(icon).max(1), ui::sc(desired_cy));
+/// The desktop's cell for a spacing step in pixels, fitted to the primary monitor's free height. `keep_lines`: not below
+/// the height that keeps the label lines (builds before the labels showed the same lines in every state did not keep them).
+pub(super) fn desktop_cell(sp: desk_alpha::Spacing, keep_lines: bool) -> (i32, i32) {
+    let (icon, cx, cy) = desk_metrics::desktop_metrics(desktop_scale());
+    let (px, fpx) = (ui::sc(icon).max(1), unsafe { desk_alpha::label_font_px() });
+    let (cx, desired_cy) = desk_alpha::spacing_cell(sp, (ui::sc(cx), ui::sc(cy)), px, fpx, ui::sc);
     // the labels show as many lines as the cell has room for: fitting the rows must not take one away
-    let least = desk_alpha::least_cell_height(desired_cy, px, unsafe { desk_alpha::label_font_px() }, ui::sc);
+    let least = if keep_lines { desk_alpha::least_cell_height(desired_cy, px, fpx, ui::sc) } else { 0 };
     // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
-    let cy = desktop_row_spacing(height, desired_cy, least);
-    let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
+    (cx, desktop_row_spacing(height, desired_cy, least))
+}
+
+/// The cell builds before the "Icon spacing" menu used (always the Windows 11 one, fitted however short that left the
+/// labels): what a positions file without its cell line was laid out in.
+pub(super) fn legacy_desktop_cell() -> (i32, i32) { desktop_cell(desk_alpha::Spacing::Normal, false) }
+
+pub(super) fn set_desktop_spacing(list: HWND) -> bool {
+    let (cx, cy) = desktop_cell(desktop_spacing(), true);
+    let want = ((cy as isize) << 16) | cx as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
     true
@@ -213,6 +243,17 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             menu::item(sizes, id, "\u{E8A9}", &format!("{size}%"), desktop_scale() == size);
         }
         menu::submenu(view, "\u{E8A9}", t!("Размер рабочего стола (значки и текст)", "Desktop size (icons and text)", ja: "デスクトップのサイズ (アイコンと文字)", pt: "Tamanho da área de trabalho (ícones e texto)", zh: "桌面大小（图标和文字）", es: "Tamaño del escritorio (iconos y texto)", de: "Desktopgröße (Symbole und Text)", fr: "Taille du bureau (icônes et texte)", tr: "Masaüstü boyutu (simge ve metin)", tw: "桌面大小（圖示與文字）"), sizes);
+        let spacing = CreatePopupMenu();
+        let now = desktop_spacing();
+        for (id, (sp, _)) in (24usize..).zip(SPACING_STEPS) {
+            let lbl = match sp {
+                desk_alpha::Spacing::Compact => t!("Плотный", "Compact", ja: "狭い", pt: "Compacto", zh: "紧凑", es: "Compacto", de: "Kompakt", fr: "Compact", tr: "Sıkı", tw: "緊密"),
+                desk_alpha::Spacing::Normal => t!("Обычный", "Normal", ja: "標準", pt: "Normal", zh: "标准", es: "Normal", de: "Normal", fr: "Normal", tr: "Normal", tw: "標準"),
+                desk_alpha::Spacing::Wide => t!("Широкий", "Wide", ja: "広い", pt: "Amplo", zh: "宽松", es: "Amplio", de: "Weit", fr: "Large", tr: "Geniş", tw: "寬鬆"),
+            };
+            menu::item(spacing, id, "\u{E8A9}", lbl, now == sp);
+        }
+        menu::submenu(view, "\u{E8A9}", t!("Интервал между значками", "Icon spacing", ja: "アイコンの間隔", pt: "Espaçamento dos ícones", zh: "图标间距", es: "Espaciado de iconos", de: "Symbolabstand", fr: "Espacement des icônes", tr: "Simge aralığı", tw: "圖示間距"), spacing);
         let lbl = if desktop_scale() < 100 { t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示") } else { t!("Мелкие значки", "Small icons", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示") };
         menu::item(view, 12, "\u{E8A9}", lbl, false);
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示"), false);
@@ -255,6 +296,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             let _ = fs::write(k, size.to_string());
             apply_icon_size(ST.with_borrow(|st| st.list));
         }
+        24..=26 => save_desktop_spacing(SPACING_STEPS[id as usize - 24].0), // the reload below keeps each icon's column and row
         12 => { // the grid changes with the size: icons are laid out again
             let size = if desktop_scale() < 100 { 100 } else { 75 };
             let k = desktop_scale_file();
@@ -282,4 +324,31 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         _ => {}
     }
     if id != 0 { reload(h); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SPACING_STEPS;
+
+    #[test]
+    fn the_icon_spacing_file_reads_back_and_defaults_to_normal() {
+        use super::desk_alpha::Spacing;
+        assert_eq!(super::parse_spacing(""), Spacing::Normal); // no file: the Windows 11 cell, as before the menu
+        assert_eq!(super::parse_spacing("compact\r\n"), Spacing::Compact);
+        assert_eq!(super::parse_spacing("Wide"), Spacing::Wide);
+        assert_eq!(super::parse_spacing("junk"), Spacing::Normal);
+        for (sp, k) in SPACING_STEPS { assert_eq!(super::parse_spacing(k), sp); }
+    }
+
+    #[test]
+    fn the_steps_of_a_150_percent_display_after_the_fit_to_the_screen() {
+        // 2160 px high, without a 12 px top margin and a 93 px bar: 2055 px; 72 px icons, 16.2 px labels (desk::tests)
+        let sc = |v: i32| (v as f32 * 1.5).round() as i32;
+        let fitted = SPACING_STEPS.map(|(sp, _)| {
+            let (w, h) = super::desk_alpha::spacing_cell(sp, (117, 147), 72, 16.2, sc);
+            (w, super::desktop_row_spacing(2055, h, super::desk_alpha::least_cell_height(h, 72, 16.2, sc)))
+        });
+        // Compact and Normal gain a row; Wide would lose its third label line and stays as it is
+        assert_eq!(fitted, [(114, 120), (117, 146), (169, 171)]);
+    }
 }
