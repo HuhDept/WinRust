@@ -357,9 +357,41 @@ thread_local! {
     static SH_MSG: Cell<u32> = const { Cell::new(0) }; // "SHELLHOOK": window events for the shell (we are the shell hook window without explorer)
     static EXP_TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // explorer's taskbar we registered with
     static FLASH: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows asking for attention (FlashWindowEx) until activated (#129)
+    static FLASH_ON: Cell<bool> = const { Cell::new(true) }; // blink phase of the flashing buttons/tray icons, toggled by timer 11
     static APP_FG: Cell<HWND> = const { Cell::new(null_mut()) }; // last foreground window that is not ours: the language button acts on it
     static LANG_TRY: Cell<(u32, usize, usize)> = const { Cell::new((0, 0, 0)) }; // (thread, layout before, layout asked for) of the last switch, checked by timer 7
     static BAR_WORK: Cell<(i32, i32, i32, i32)> = const { Cell::new((-1, -1, -1, -1)) }; // last work area reserved by place()
+}
+
+/// True while a flashing window is in its "lit" phase (timer 11 toggles `FLASH_ON` every 500 ms).
+fn flash_phase() -> bool { FLASH_ON.get() }
+
+/// PID of a window; 0 when it is gone.
+unsafe fn pid_of(w: HWND) -> u32 {
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(w, &mut pid);
+    pid
+}
+
+/// Any of `wins` is (a) listed as flashing, or (b) belongs to a process that has a flashing window.
+/// (b) is what makes tray-only apps like WeChat flash their button: the window that calls
+/// FlashWindowEx is hidden (closed to the tray), so it is not in the bar's window list, but the
+/// chat windows the app keeps open are (#129).
+fn flashing_in(wins: &[HWND]) -> bool {
+    FLASH.with_borrow(|f| {
+        f.iter().any(|&w| {
+            wins.contains(&w) || {
+                let pw = unsafe { pid_of(w) };
+                pw != 0 && wins.iter().any(|&x| unsafe { pid_of(x) } == pw)
+            }
+        })
+    })
+}
+
+/// A tray icon (by index into TAPPS) flashes when its owning process has a flashing window.
+fn tray_flashing(ix: usize) -> bool {
+    let pid = TAPPS.with_borrow(|t| t.get(ix).map_or(0, |ti| unsafe { pid_of(ti.hwnd) }));
+    pid != 0 && FLASH.with_borrow(|f| f.iter().any(|&w| unsafe { pid_of(w) } == pid))
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -3154,7 +3186,7 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
+            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
@@ -3206,7 +3238,8 @@ unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let (i, ti) = (k + 1, &t[ix]);
             let y = l.apps.0 + i as i32 * sc(24);
             glow(dc, TAPP + i as i32, hot == TAPP + i as i32, cell(y, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() {
+            let flash = tray_flashing(ix); // the icon's app asks for attention (#129): the icon itself blinks, Win10 style
+            if !ti.icon.is_null() && (!flash || flash_phase()) {
                 let r = tray::main_icon_bounds(cr, y);
                 let size = r.right - r.left;
                 DrawIconEx(dc, r.left, r.top, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
@@ -3467,7 +3500,7 @@ unsafe fn paint(hwnd: HWND) {
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
-            let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
+            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
@@ -3546,7 +3579,8 @@ unsafe fn paint(hwnd: HWND) {
             let (i, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + i as i32 * sc(24);
             glow(dc, TAPP + i as i32, hot == TAPP + i as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() {
+            let flash = tray_flashing(ix); // the icon's app asks for attention (#129): the icon itself blinks, Win10 style
+            if !ti.icon.is_null() && (!flash || flash_phase()) {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
                 DrawIconEx(dc, r.left, r.top, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
@@ -4593,8 +4627,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         let w = lp as HWND;
         match wp {
-            0x8006 => FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }), // HSHELL_FLASH
-            4 | 0x8004 | 2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // activated (HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED), destroyed
+            0x8006 => {
+                FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                FLASH_ON.set(true);
+                SetTimer(hwnd, 11, 500, None); // blink while a window asks for attention
+            }
+            4 | 0x8004 | 2 => {
+                FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)); // activated (HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED), destroyed
+                if FLASH.with_borrow(|f| f.is_empty()) {
+                    KillTimer(hwnd, 11);
+                }
+            }
             _ => return 0,
         }
         InvalidateRect(hwnd, null(), 0);
@@ -4651,6 +4694,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == LANG_TIMER => refresh_lang(),
         LANG_READY => lang_ready(hwnd),
         WM_TIMER if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
+        WM_TIMER if wp == 11 => {
+            // the flash blink: toggle the lit phase of flashing buttons and tray icons (1 s period)
+            if FLASH.with_borrow(|f| f.is_empty()) {
+                KillTimer(hwnd, 11);
+            } else {
+                FLASH_ON.set(!FLASH_ON.get());
+                InvalidateRect(hwnd, null(), 0);
+                second::invalidate();
+            }
+        }
         WM_TIMER if wp == 4 => {
             InvalidateRect(hwnd, null(), 0);
         }
