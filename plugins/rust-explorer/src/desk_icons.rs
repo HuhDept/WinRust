@@ -25,14 +25,17 @@ pub fn choose_shil(px: i32) -> i32 {
 }
 
 /// True when a 256x256 SHIL_JUMBO slot only holds a small legacy icon tucked into its top-left corner.
+/// That icon is the extra-large one, which grows with the display scale (48 px at 100 %, 72 px at 150 %, 96 px at 200 %),
+/// so the corner is half the slot rather than a fixed 64 px.
 pub fn is_jumbo_corner_icon(w: i32, h: i32, argb: &[u32]) -> bool {
     if w < 128 || h < 128 || argb.len() < (w * h) as usize { return false; }
+    let (cw, ch) = (w / 2, h / 2);
     let mut corner = false;
     for y in 0..h {
         let row = (y * w) as usize;
         for x in 0..w {
             if (argb[row + x as usize] >> 24) > 8 {
-                if x >= 64 || y >= 64 { return false; }
+                if x >= cw || y >= ch { return false; }
                 corner = true;
             }
         }
@@ -242,6 +245,13 @@ mod tests {
         for y in 0..48 { for x in 0..48 { buf[y * 256 + x] = 0xFF33_6699; } }
         assert!(is_jumbo_corner_icon(256, 256, &buf));
         buf[200 * 256 + 200] = 0xFF33_6699;
+        assert!(!is_jumbo_corner_icon(256, 256, &buf));
+        // at 150 % the extra-large icon in the corner is 72 px (seen with 7-Zip's .zip icon on a 150 % display)
+        let mut buf = vec![0u32; 256 * 256];
+        for y in 0..63 { for x in 0..72 { buf[y * 256 + x] = 0xFF33_6699; } }
+        assert!(is_jumbo_corner_icon(256, 256, &buf));
+        // a real 256 px icon reaches past the corner
+        for y in 0..240 { buf[y * 256 + 200] = 0xFF33_6699; }
         assert!(!is_jumbo_corner_icon(256, 256, &buf));
     }
 
