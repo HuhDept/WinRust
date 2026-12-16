@@ -55,14 +55,13 @@ pub struct Picture {
     pub h: i32,
     pixels: Img,
     original: Option<Vec<u8>>,
-    small: Option<Img>,
 }
 
 impl Picture {
     fn restore(&mut self) -> Result<()> {
         if let Some(bytes) = &self.original {
             let _com = com_init();
-            *self = from_bytes(bytes, (0, 0), super::BG)?;
+            *self = from_bytes(bytes, (0, 0), super::BG, false)?;
         }
         Ok(())
     }
@@ -71,7 +70,6 @@ impl Picture {
         if self.restore().is_ok() {
             self.pixels = turned(&self.pixels, cw);
             (self.w, self.h) = (self.h, self.w);
-            self.small = None;
         }
     }
 
@@ -80,34 +78,24 @@ impl Picture {
         if size == (self.pixels.w, self.pixels.h) || self.restore().is_err() {
             return (&self.pixels, if self.original.is_some() { 24 } else { 32 });
         }
-        if w > 0 && h > 0 && (w < self.w || h < self.h) {
-            if self.small.as_ref().is_none_or(|s| (s.w, s.h) != size) {
-                self.small = scaled(&self.pixels, w, h).map(|data| Img { w, h, data });
-            }
-            if let Some(s) = &self.small {
-                return (s, 32);
-            }
-        }
         (&self.pixels, 32)
     }
 }
 
 /// Keep a bounded compressed snapshot when decoding straight to fit. Zoom never reads a changed file.
 pub fn open(path: &Path, fit: (i32, i32), cached: Option<Preview>) -> Result<Picture> {
-    if let Some(bytes) = snapshot(path) {
-        let hit = cached.filter(|p| p.valid(path, fit)).map(|p| p.picture);
-        if let Ok(pic) = with_snapshot(bytes, fit, hit) {
-            return Ok(pic);
-        }
+    if let Some(hit) = cached.filter(|p| p.valid(path, fit)) {
+        return Ok(hit.picture);
     }
-    from_file(path, (0, 0), false)
+    if let Some(bytes) = snapshot(path, 16 * 1024 * 1024)
+        && let Ok(pic) = with_snapshot(bytes, fit, false) {
+        return Ok(pic);
+    }
+    from_file(path)
 }
 
-fn with_snapshot(bytes: Vec<u8>, fit: (i32, i32), cached: Option<Picture>) -> Result<Picture> {
-    let mut pic = match cached {
-        Some(pic) => pic,
-        None => from_bytes(&bytes, fit, super::BG)?,
-    };
+fn with_snapshot(bytes: Vec<u8>, fit: (i32, i32), prefetch: bool) -> Result<Picture> {
+    let mut pic = from_bytes(&bytes, fit, super::BG, prefetch)?;
     if (pic.w, pic.h) != (pic.pixels.w, pic.pixels.h) {
         pic.original = Some(bytes);
     }
@@ -142,7 +130,9 @@ pub struct Preview {
 impl Preview {
     pub fn prepare(path: PathBuf, fit: (i32, i32)) -> Option<Self> {
         let stamp = stamp(&path)?;
-        let picture = from_file(&path, fit, true).ok()?;
+        // Prepare the zoom source along with its pixels, avoiding a second file read on navigation.
+        let bytes = snapshot(&path, 8 * 1024 * 1024)?;
+        let picture = with_snapshot(bytes, fit, true).ok()?;
         Some(Self { path, fit, stamp, picture })
     }
 
@@ -151,19 +141,19 @@ impl Preview {
     }
 }
 
-fn from_file(path: &Path, fit: (i32, i32), prefetch: bool) -> Result<Picture> {
+fn from_file(path: &Path) -> Result<Picture> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(path.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-        decode(&f, &dec, fit, super::BG, prefetch)
+        decode(&f, &dec, (0, 0), super::BG, false)
     }
 }
 
-fn snapshot(path: &Path) -> Option<Vec<u8>> {
+fn snapshot(path: &Path, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    if len > 16 * 1024 * 1024 {
+    if len > limit {
         return None;
     }
     let mut bytes = vec![0; len as usize];
@@ -171,13 +161,13 @@ fn snapshot(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn from_bytes(bytes: &[u8], fit: (i32, i32), bg: [u8; 3]) -> Result<Picture> {
+fn from_bytes(bytes: &[u8], fit: (i32, i32), bg: [u8; 3], prefetch: bool) -> Result<Picture> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let stream = f.CreateStream()?;
         stream.InitializeFromMemory(bytes)?;
         let dec = f.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand)?;
-        decode(&f, &dec, fit, bg, false)
+        decode(&f, &dec, fit, bg, prefetch)
     }
 }
 
@@ -225,7 +215,7 @@ fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: 
                     let mut data = buffer(stride, dh)?;
                     sc.CopyPixels(null(), stride, &mut data)?;
                     let pixels = Img { w: dw as i32, h: dh as i32, data };
-                    return Ok(Picture { w: w as i32, h: h as i32, pixels, original: None, small: None });
+                    return Ok(Picture { w: w as i32, h: h as i32, pixels, original: None });
                 }
             }
         }
@@ -250,7 +240,7 @@ fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: 
             }
         }
         let pixels = Img { w: w as i32, h: h as i32, data };
-        Ok(Picture { w: w as i32, h: h as i32, pixels, original: None, small: None })
+        Ok(Picture { w: w as i32, h: h as i32, pixels, original: None })
     }
 }
 
@@ -310,33 +300,23 @@ pub(crate) mod tests {
         assert!(buffer(0, 1).is_err());
         assert!(buffer(u32::MAX, 2).is_err());
         let _com = com_init();
-        assert!(from_bytes(b"not an image", (3, 2), super::super::BG).is_err());
+        assert!(from_bytes(b"not an image", (3, 2), super::super::BG, false).is_err());
         assert!(stamp(Path::new(r"\\server\share\test.jpg")).is_none());
     }
 
     #[test]
-    fn same_size_switch_discards_scaled_pixels_and_zoom_restores_the_original() {
+    fn fitted_dib_and_zoom_use_the_same_snapshot() {
         let _com = com_init();
-        let mut a = super::super::App::default();
-        let fit = (3, 2); // 9 bytes + 3 padding per row in the 24-bit DIB.
-        for colour in [[0, 0, 255], [255, 0, 0]] {
-            let pic = with_snapshot(bitmap(colour), fit, None).unwrap();
-            // A paint before the async reply used to re-cache the last picture at this size.
-            if let Some(old) = &mut a.img {
-                old.for_size(3, 2);
-            }
-            a.img = Some(pic);
-            let image = a.img.as_mut().unwrap();
-            let (preview, bits) = image.for_size(3, 2);
-            assert_eq!((bits, preview.data.len()), (24, 24));
-            assert_eq!(&preview.data[12..15], &colour);
-            let (full, bits) = image.for_size(12, 8);
-            assert_eq!((bits, full.data.len()), (32, 384));
-            assert_eq!(&full.data[..3], &colour);
-            image.turn(true);
-            assert_eq!((image.w, image.h), (8, 12));
-            assert_eq!(&image.for_size(3, 2).0.data[..3], &colour);
-        }
+        let colour = [0, 0, 255];
+        let mut image = with_snapshot(bitmap(colour), (3, 2), true).unwrap();
+        let (preview, bits) = image.for_size(3, 2);
+        assert_eq!((bits, preview.data.len()), (24, 24)); // 9 bytes + 3 padding per row
+        assert_eq!(&preview.data[12..15], &colour);
+        let (full, bits) = image.for_size(12, 8);
+        assert_eq!((bits, full.data.len()), (32, 384));
+        assert_eq!(&full.data[..3], &colour);
+        image.turn(true);
+        assert_eq!((image.w, image.h), (8, 12));
     }
 
     /// 2x1 PNG, left pixel opaque red, right pixel fully transparent: the right one must come out as the background.
@@ -374,7 +354,7 @@ pub(crate) mod tests {
         chunk(&mut png, b"IDAT", &z);
         chunk(&mut png, b"IEND", &[]);
         let _com = com_init();
-        let img = from_bytes(&png, (0, 0), [10, 20, 30]).unwrap().pixels;
+        let img = from_bytes(&png, (0, 0), [10, 20, 30], false).unwrap().pixels;
         assert_eq!((img.w, img.h), (2, 1));
         assert_eq!(img.data[..4], [0, 0, 255, 255]); // BGRA of opaque red
         assert_eq!(img.data[4..8], [10, 20, 30, 255]); // the background, as given (BGR)

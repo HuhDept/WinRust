@@ -3,6 +3,7 @@
 // Left/Right, Space, Backspace, PgUp/PgDn: previous / next    Home/End: first / last    wheel: zoom    drag: pan
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Del: to the Recycle Bin    Esc: close
 // Files sorted by plain case-insensitive name (no "2 before 10" ordering). The worker can prepare one local neighbour.
+mod cache;
 mod decode;
 mod loader;
 use std::{
@@ -24,7 +25,6 @@ use windows_sys::Win32::{
 
 pub const EXTS: [&str; 11] = ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"];
 const WM_IMG: u32 = WM_APP + 1;
-const WINDOW: (i32, i32) = (1280, 800);
 const BG: [u8; 3] = [24, 22, 22]; // BGR of rgb(22, 22, 24), the shared graphite
 
 #[derive(Default)]
@@ -33,6 +33,8 @@ struct App {
     idx: usize,
     backwards: bool,
     img: Option<decode::Picture>,
+    small: cache::Scaled,
+    img_gen: u32,
     loader: Option<loader::Loader>,
     note: String,
     zoom: Option<f64>, // None = fit
@@ -51,8 +53,13 @@ fn is_pic(p: &Path) -> bool {
 
 fn open(hwnd: HWND, path: &Path) {
     let Some(dir) = path.parent() else { return };
+    // Start the requested decode before sorting siblings in a large directory.
+    if hwnd.is_null() {
+        APP.with_borrow_mut(|a| a.files.push(path.to_path_buf()));
+        load(hwnd);
+    }
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)).collect();
-    files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    files.sort_by_cached_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
     let idx = files.iter().position(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())).unwrap_or_else(|| {
         files.insert(0, path.to_path_buf());
         0
@@ -61,7 +68,7 @@ fn open(hwnd: HWND, path: &Path) {
         a.backwards = idx + 1 == files.len();
         (a.files, a.idx) = (files, idx);
     });
-    load(hwnd);
+    if !hwnd.is_null() { load(hwnd); }
 }
 
 fn load(hwnd: HWND) {
@@ -69,8 +76,9 @@ fn load(hwnd: HWND) {
     if hwnd.is_null() {
         // Overlap the first decode with window creation. Paint still uses the actual client size.
         unsafe { AdjustWindowRectEx(&mut rc, WS_OVERLAPPEDWINDOW, 0, 0) };
-        rc.right = WINDOW.0 - (rc.right - rc.left);
-        rc.bottom = WINDOW.1 - (rc.bottom - rc.top);
+        let p = winrust_common::place::centered(1280, 800);
+        rc.right = p.w - (rc.right - rc.left);
+        rc.bottom = p.h - (rc.bottom - rc.top);
     } else {
         unsafe { GetClientRect(hwnd, &mut rc) };
     }
@@ -78,10 +86,9 @@ fn load(hwnd: HWND) {
         (a.zoom, a.off) = (None, (0.0, 0.0));
         a.note.clear();
         a.img = None;
+        a.small.clear();
         if let Some(path) = a.files.get(a.idx) {
-            let next = if a.backwards { a.idx.checked_sub(1) } else { Some(a.idx + 1) };
-            let neighbour = next.and_then(|n| a.files.get(n)).cloned();
-            a.loader.get_or_insert_with(|| loader::Loader::new(hwnd)).load(path.clone(), (rc.right, rc.bottom), neighbour);
+            a.loader.get_or_insert_with(|| loader::Loader::new(hwnd)).load(path.clone(), (rc.right, rc.bottom));
         } else {
             a.loader = None;
         }
@@ -147,7 +154,16 @@ unsafe fn paint(hwnd: HWND) {
                 let Some(i) = a.img.as_mut() else { return };
                 let (dw, dh) = ((i.w as f64 * z).round().max(1.) as i32, (i.h as f64 * z).round().max(1.) as i32);
                 let (pixels, bits) = i.for_size(dw, dh);
-                let (sw, sh, px) = (pixels.w, pixels.h, &pixels.data);
+                // Retain the generation-keyed cache for resizes and full-resolution fallback.
+                if bits == 32 && (dw < pixels.w || dh < pixels.h) && a.small.get(a.img_gen, dw, dh).is_none() {
+                    if let Some(px) = decode::scaled(pixels, dw, dh) {
+                        a.small.set(a.img_gen, dw, dh, px);
+                    }
+                }
+                let (sw, sh, px) = match a.small.get(a.img_gen, dw, dh) {
+                    Some(px) => (dw, dh, px),
+                    None => (pixels.w, pixels.h, pixels.data.as_slice()),
+                };
                 let mut bi: BITMAPINFO = std::mem::zeroed();
                 bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: bits, biCompression: BI_RGB, ..std::mem::zeroed() };
                 SetStretchBltMode(dc, if sw > dw || sh > dh { HALFTONE } else { COLORONCOLOR } as _);
@@ -232,7 +248,16 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_IMG => {
                 if let Some(r) = APP.with_borrow(|a| a.loader.as_ref()?.take()) {
                     APP.with_borrow_mut(|a| match r {
-                        Ok(i) => (a.img, a.note) = (Some(i), String::new()),
+                        Ok(i) => {
+                            a.img_gen = a.img_gen.wrapping_add(1);
+                            a.img = Some(i);
+                            let next = if a.backwards { a.idx.checked_sub(1) } else { Some(a.idx + 1) };
+                            if let (Some(loader), Some(path)) = (&a.loader, next.and_then(|n| a.files.get(n))) {
+                                let (cw, ch) = client();
+                                loader.prefetch(path.clone(), (cw as i32, ch as i32));
+                            }
+                            a.note.clear();
+                        }
                         Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
@@ -303,6 +328,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         APP.with_borrow_mut(|a| {
                             if let Some(i) = a.img.as_mut() {
                                 i.turn(cw);
+                                a.img_gen = a.img_gen.wrapping_add(1);
+                                a.small.clear();
                                 (a.zoom, a.off) = (None, (0.0, 0.0));
                             }
                         });
@@ -340,10 +367,13 @@ fn main() {
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, WINDOW.0, WINDOW.1, null_mut(), null_mut(), inst, null());
+        let p = winrust_common::place::centered(1280, 800);
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() {
             return;
         }
+        let dark = 1i32;
+        windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, 20, &dark as *const i32 as _, 4);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m);

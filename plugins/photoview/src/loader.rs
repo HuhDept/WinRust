@@ -10,10 +10,9 @@ use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::PostMessageW
 
 pub type Image = Result<decode::Picture, String>;
 
-struct Request {
-    path: PathBuf,
-    fit: (i32, i32),
-    neighbour: Option<PathBuf>,
+enum Request {
+    Load(PathBuf, (i32, i32)),
+    Prefetch(PathBuf, (i32, i32)),
 }
 
 #[derive(Default)]
@@ -52,22 +51,24 @@ impl Loader {
                     }
                     state.pending.take()
                 };
-                let Some(Request { path, fit, neighbour }) = work else {
-                    thread::park();
-                    continue;
+                let (path, fit) = match work {
+                    None => {
+                        thread::park();
+                        continue;
+                    }
+                    Some(Request::Prefetch(path, fit)) => {
+                        cached = decode::Preview::prepare(path, fit);
+                        continue;
+                    }
+                    Some(Request::Load(path, fit)) => (path, fit),
                 };
                 let image = decode::open(&path, fit, cached.take()).map_err(|e| e.message());
                 let mut state = queue.lock().unwrap();
                 if state.closed || state.pending.is_some() {
                     continue;
                 }
-                let ok = image.is_ok();
                 state.ready = Some(image);
                 state.notify();
-                drop(state);
-                if ok && let Some(p) = neighbour {
-                    cached = decode::Preview::prepare(p, fit);
-                }
             }
         });
         Self { state, worker: Some(worker) }
@@ -79,10 +80,16 @@ impl Loader {
         state.notify();
     }
 
-    pub fn load(&self, path: PathBuf, fit: (i32, i32), neighbour: Option<PathBuf>) {
+    pub fn prefetch(&self, path: PathBuf, fit: (i32, i32)) {
+        let mut state = self.state.lock().unwrap();
+        state.pending.get_or_insert(Request::Prefetch(path, fit));
+        self.worker.as_ref().unwrap().thread().unpark();
+    }
+
+    pub fn load(&self, path: PathBuf, fit: (i32, i32)) {
         let mut state = self.state.lock().unwrap();
         state.ready = None;
-        state.pending = Some(Request { path, fit, neighbour });
+        state.pending = Some(Request::Load(path, fit));
         self.worker.as_ref().unwrap().thread().unpark();
     }
 
@@ -123,9 +130,9 @@ mod tests {
         let loader = Loader::new(std::ptr::null_mut());
         let queue = Arc::downgrade(&loader.state);
         for i in 0..100 {
-            loader.load(fixture.0.join(format!("missing-{i}.jpg")), (100, 100), None);
+            loader.load(fixture.0.join(format!("missing-{i}.jpg")), (100, 100));
         }
-        loader.load(fixture.0.clone(), (3, 2), None);
+        loader.load(fixture.0.clone(), (3, 2));
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while loader.state.lock().unwrap().ready.is_none() {
             assert!(std::time::Instant::now() < end);
@@ -134,7 +141,7 @@ mod tests {
         let mut last = loader.take().unwrap().unwrap();
         assert_eq!(&last.for_size(3, 2).0.data[..3], &[12, 34, 56]);
         assert!(loader.take().is_none());
-        loader.load(fixture.0.clone(), (1, 1), None);
+        loader.load(fixture.0.clone(), (1, 1));
         drop(loader);
         assert!(queue.upgrade().is_none());
     }
