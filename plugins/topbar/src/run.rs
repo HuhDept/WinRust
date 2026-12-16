@@ -5,6 +5,7 @@ pub(super) static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 use std::sync::atomic::{AtomicU32, AtomicUsize};
 
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+static SNAP_HELD: AtomicU32 = AtomicU32::new(0); // the Win+arrow key still down (auto-repeat moves nothing)
 static WIN_DOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
 static WIN_HELD: AtomicU32 = AtomicU32::new(0); // Win+key still down: auto-repeat must not re-fire the action
 static PREV_DESKTOP: AtomicUsize = AtomicUsize::new(usize::MAX);
@@ -264,6 +265,23 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
                 }
                 return 1;
+            }
+            // Win+arrow: snapping is Explorer's; without it the system keeps the hotkeys but nothing moves the window
+            if let Some(d) = winsnap::Dir::from_vk(k.vkCode) {
+                if !down0 && SNAP_HELD.load(Relaxed) == k.vkCode {
+                    SNAP_HELD.store(0, Relaxed);
+                    return 1; // its release must not reach the app either
+                }
+                let win = WIN_DOWN.load(Relaxed) != 0 && (held(VK_LWIN) || held(VK_RWIN)); // both: a lost release is not a held Win
+                if down0 && !system_switcher() && win && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) && winsnap::wanted() {
+                    WIN_ALONE.store(false, Relaxed);
+                    if SNAP_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
+                        keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
+                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                        PostMessageW(BAR.load(Relaxed) as HWND, WIN_SNAP, d.wp(), 0);
+                    }
+                    return 1;
+                }
             }
             // Win+X: our power-user menu (the one Start's right click opens); Explorer's needs its own taskbar, which is hidden
             if k.vkCode == b'X' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
