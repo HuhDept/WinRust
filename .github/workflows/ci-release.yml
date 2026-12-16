@@ -22,9 +22,9 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy (deny warnings + byte slices)
-        run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::string_slice
-      - name: Clippy rust-search (kept outside the workspace: needs panic = unwind)
-        run: cargo clippy --all-targets -- -D warnings -D clippy::string_slice
+        run: "cargo clippy --workspace --all-targets -- -D warnings -D clippy::string_slice"
+      - name: "Clippy rust-search (kept outside the workspace: needs panic = unwind)"
+        run: "cargo clippy --all-targets -- -D warnings -D clippy::string_slice"
         working-directory: plugins/rust-search
       - name: Unit and bin tests
         run: cargo test --workspace --lib --bins
@@ -80,7 +80,7 @@ jobs:
           Copy-Item target\release\plugin-launcher.exe dist\
           Copy-Item target\release\reshell.exe dist\
           Copy-Item target\release\topbar.exe dist\
-      - name: Sign (optional: only when the key secret is present)
+      - name: "Sign (optional: only when the key secret is present)"
         env:
           WINRUST_SIGNING_KEY: ${{ secrets.WINRUST_SIGNING_KEY }}
         run: |
