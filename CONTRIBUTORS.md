@@ -1,6 +1,6 @@
 # Contributors
 
-WinRust is stronger because of the time, ideas, code, testing, and feedback shared by its community. We are sincerely grateful to every contributor recognized below for helping improve the project and make it useful to others. The current `main` history credits 38 contributors through co-authored commits; including project maintainer [@Lemxy](https://github.com/Lemxy), 39 people are recognized here. Pull request numbers are shown where they could be matched to the contribution history.
+WinRust is stronger because of the time, ideas, code, testing, and feedback shared by its community. We are sincerely grateful to every contributor recognized below for helping improve the project and make it useful to others. The current `main` history credits 38 contributors through co-authored commits; project maintainers [@Lemxy](https://github.com/Lemxy) and [@ValkyrieOS](https://github.com/ValkyrieOS) are recognized below alongside them. Pull request numbers are shown where they could be matched to the contribution history.
 
 | Contributor | Pull requests or role |
 |---|---|
@@ -36,7 +36,7 @@ WinRust is stronger because of the time, ideas, code, testing, and feedback shar
 | [@sharathcm17](https://github.com/sharathcm17) | #511 |
 | [@Tkyoxx](https://github.com/Tkyoxx) | #143 search on drives without a change journal, #145 Task Manager asks before staying in the tray, #161 startup programs are not cut off, #163 `ITaskbarList` works with the bar, #142 programs started by WinRust get the session token, #146 WinRust Disk asks for admin once; #476, #481, #482, #483 |
 | [@unvisual](https://github.com/unvisual) | #369 |
-| [@ValkyrieOS](https://github.com/ValkyrieOS) | #496, #497, #514, #515 |
+| [@ValkyrieOS](https://github.com/ValkyrieOS) | Project maintainer; #496, #497, #514, #515 |
 | [@verdesgrobert](https://github.com/verdesgrobert) | #403, #405 |
 | [@WenVil](https://github.com/WenVil) | #472, #473 |
 | [@wj-on-git](https://github.com/wj-on-git) | #232 |
