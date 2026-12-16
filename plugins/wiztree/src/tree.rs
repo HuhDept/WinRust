@@ -1,7 +1,7 @@
 //! MFT slots are already numbered. Keep a dense table and one UTF-8 name buffer.
 //! Only the current directory needs a ranked list of children.
 use super::{MAX_CELLS, ROOT};
-use winrust_common::mft::{Record, scan_into};
+use winrust_common::mft::Record;
 
 const NONE: u32 = u32::MAX; // slot 0 is $MFT, a real file
 const BAD_CLUS: u32 = 8;
@@ -27,7 +27,40 @@ fn out_of_memory() -> String {
 }
 
 impl Tree {
-    fn new(slots: usize) -> Result<Self, String> {
+    // Roll up a small copy. The original stays unaggregated until the last
+    // extension segment has been merged. Only names read so far are copied.
+    pub fn prefix(&self, count: usize) -> Result<Self, String> {
+        let mut tree = Self {
+            nodes: self.nodes[..count].to_vec(),
+            first: vec![NONE; count],
+            names: self.names.clone(),
+        };
+        tree.finish()?;
+        Ok(tree)
+    }
+
+    // Preview indices and even MFT slots from an earlier scan are not identities.
+    // Follow names from the root, stopping at the closest surviving directory.
+    pub fn restore(&self, old: &Self, mut id: u32) -> u32 {
+        let mut parts = Vec::new();
+        while id != ROOT {
+            parts.push(old.name(id));
+            id = old.parent(id);
+        }
+        for name in parts.into_iter().rev() {
+            let mut child = self.first[id as usize];
+            while child != NONE && !(self.is_dir(child) && self.name(child) == name) {
+                child = self.nodes[child as usize].next;
+            }
+            if child == NONE {
+                break;
+            }
+            id = child;
+        }
+        id
+    }
+
+    pub fn new(slots: usize) -> Result<Self, String> {
         let mut nodes = Vec::new();
         nodes.try_reserve_exact(slots).map_err(|_| out_of_memory())?;
         nodes.resize(slots, Node::default());
@@ -39,7 +72,7 @@ impl Tree {
         Ok(Self { nodes, first, names })
     }
 
-    fn insert(&mut self, id: u32, r: Record<'_>) -> Result<(), String> {
+    pub fn insert(&mut self, id: u32, r: Record<'_>) -> Result<(), String> {
         let n = &mut self.nodes[id as usize];
         if n.len == 0 {
             let pos = self.names.len();
@@ -55,17 +88,11 @@ impl Tree {
         Ok(())
     }
 
-    pub fn scan(drive: char, cancelled: impl Fn() -> bool) -> Result<Self, String> {
-        let mut tree = scan_into(drive, Self::new, Self::insert, &cancelled)?;
-        if !cancelled() {
-            tree.finish()?;
-        }
-        Ok(tree)
-    }
+
 
     // Count child edges, then roll up from leaves. Each child contributes once.
     // Orphaned records and cycles never acquire a path to the root.
-    fn finish(&mut self) -> Result<(), String> {
+    pub fn finish(&mut self) -> Result<(), String> {
         let mut pending = Vec::new();
         pending.try_reserve_exact(self.nodes.len()).map_err(|_| out_of_memory())?;
         pending.resize(self.nodes.len(), 0u32);
@@ -153,6 +180,39 @@ mod tests {
     }
 
     #[test]
+    fn replacing_a_preview_follows_the_active_path_even_when_ids_change() {
+        let mut old = Tree::new(20).unwrap();
+        add(&mut old, 7, ROOT, "users", 0);
+        add(&mut old, 9, 7, "nested", 0);
+        let mut next = Tree::new(20).unwrap();
+        add(&mut next, 7, ROOT, "unrelated", 2);
+        add(&mut next, 8, ROOT, "users", 0);
+        add(&mut next, 10, 8, "nested", 4);
+        next.nodes[8].dir = true;
+        next.nodes[10].dir = true;
+        next.finish().unwrap();
+        assert_eq!(next.restore(&old, ROOT), ROOT);
+        assert_eq!(next.restore(&old, 9), 10);
+        next.nodes[10].dir = false;
+        assert_eq!(next.restore(&old, 9), 8);
+        assert_eq!(old.restore(&next, 8), ROOT);
+    }
+
+    #[test]
+    fn partial_totals_do_not_modify_the_full_tree() {
+        let mut tree = Tree::new(20).unwrap();
+        add(&mut tree, 7, ROOT, "folder", 0);
+        add(&mut tree, 8, 7, "early", 4);
+        add(&mut tree, 9, 15, "missing parent", 20);
+        let preview = tree.prefix(10).unwrap();
+        assert_eq!(preview.size(ROOT), 4);
+        assert_eq!(tree.size(ROOT), 0);
+        add(&mut tree, 15, ROOT, "late", 2);
+        tree.finish().unwrap();
+        assert_eq!(tree.size(ROOT), 26);
+    }
+
+    #[test]
     fn rollup_visits_every_edge_once_and_handles_missing_parents_and_cycles() {
         let mut t = Tree::new(24).unwrap();
         add(&mut t, ROOT, ROOT, ".", 0);
@@ -186,6 +246,50 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "set WINRUST_TEST_DRIVE to the letter of a large NTFS drive, run elevated"]
+    fn live_preview_and_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        let drive = std::env::var("WINRUST_TEST_DRIVE").unwrap().parse::<char>().unwrap();
+        assert!(drive.is_ascii_alphabetic());
+        let mut early = None;
+        let mut t = crate::records::read_tree(drive, || false, |_| {}, |tree| early = Some(tree)).unwrap();
+        let early = early.unwrap();
+        assert!(!early.items(ROOT).is_empty());
+        // Independently sum allocations before rollup. Directories can own data streams too.
+        let mut sum = 0u64;
+        let mut directory_bytes = 0;
+        let mut connected = 0;
+        for node in &t.nodes {
+            if node.len == 0 || node.size == 0 {
+                continue;
+            }
+            let mut parent = node.parent;
+            for _ in 0..t.nodes.len() {
+                if parent == ROOT {
+                    sum += node.size;
+                    if node.dir {
+                        directory_bytes += node.size;
+                    }
+                    connected += 1;
+                    break;
+                }
+                let Some(p) = t.nodes.get(parent as usize) else { break };
+                if p.len == 0 || !p.dir {
+                    break;
+                }
+                parent = p.parent;
+            }
+        }
+        eprintln!("{connected} connected records with allocation, {directory_bytes} bytes owned by directories");
+        t.finish().unwrap();
+        assert!(t.size(ROOT) >= early.size(ROOT));
+        assert_eq!(sum, t.size(ROOT));
+        let stop = AtomicBool::new(false);
+        let cancelled = crate::records::scan(drive, || stop.load(Relaxed), |n| stop.store(n >= 2, Relaxed), |_| {});
+        assert!(cancelled.is_err());
+    }
+
+    #[test]
     #[ignore = "set WINRUST_TEST_DRIVE to the letter of a quiescent NTFS test volume, run elevated"]
     fn compare_with_console_reader() {
         use winrust_common::mft::{scan, totals};
@@ -193,7 +297,7 @@ mod tests {
         assert!(drive.is_ascii_alphabetic());
         let old = scan(drive).unwrap();
         let expected = totals(&old, false);
-        let t = Tree::scan(drive, || false).unwrap();
+        let t = crate::records::scan(drive, || false, |_| {}, |_| {}).unwrap();
         assert_eq!(old.len(), t.nodes.iter().filter(|n| n.len > 0).count());
         for (&id, r) in &old {
             assert!(t.name(id) == r.name, "name at {id}");
@@ -201,6 +305,6 @@ mod tests {
             assert_eq!(t.is_dir(id), r.dir);
             assert_eq!(t.size(id), expected.get(&id).copied().unwrap_or_default(), "size at {id}");
         }
-        assert!(Tree::scan(drive, || true).is_err());
+        assert!(crate::records::scan(drive, || true, |_| {}, |_| {}).is_err());
     }
 }

@@ -4,9 +4,10 @@
 // Needs admin (raw volume); starts itself elevated (UAC) when it is not.
 // shortcuts: one level of the tree at a time, the 300 biggest items; a folder's own index size is not counted (see common/src/mft.rs).
 use winrust_common::{t, tf};
+mod records;
 mod scanner;
 mod tree;
-use scanner::Scanner;
+use scanner::{Reply, Scanner};
 use tree::Tree;
 use winrust_common::mft::{human, ROOT};
 use std::{cell::RefCell, ptr::{null, null_mut}};
@@ -35,6 +36,8 @@ struct App {
     drive: char,
     cur: u32,
     status: String,
+    preview: Option<&'static str>,
+    loading: Option<(std::time::Instant, &'static winrust_common::style::Pal)>,
     cells: Vec<(RECT, u32)>,
     hot: Option<usize>,
     dpi: i32,
@@ -114,12 +117,29 @@ fn fixed_drives() -> Vec<char> {
 
 fn rescan(hwnd: HWND, drive: char) {
     APP.with_borrow_mut(|a| {
-        (a.tree, a.drive, a.cur, a.hot, a.cells) = (None, drive, ROOT, None, vec![]);
-        a.items = None;
-        a.scanner.get_or_insert_with(|| Scanner::new(hwnd)).request(drive);
+        let same = a.drive == drive;
+        if !same {
+            (a.tree, a.drive, a.cur, a.preview) = (None, drive, ROOT, None);
+            a.items = None;
+            a.hot = None;
+            a.cells.clear();
+        }
+        let palette = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
+        let previous = a.loading.replace((std::time::Instant::now(), palette));
+        if same && previous.is_some() {
+            return;
+        }
         a.status = tf!("Чтение MFT диска {drive}: ...", "Reading the MFT of {drive}: ...", ja: "ドライブ {drive}: の MFT を読み込んでいます...", pt: "Lendo a MFT de {drive}: ...", zh: "正在读取 {drive}: 的 MFT…", es: "Leyendo la MFT de {drive}: ...", de: "MFT von {drive} wird gelesen: ...", fr: "Lecture de la MFT de {drive}…", tr: "{drive} sürücüsünün MFT'si okunuyor: ...", tw: "正在讀取 {drive}: 的 MFT…");
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
+    let caption = APP.with_borrow(|a| wide(&format!("WinRust Disk — {}", a.status)));
+    unsafe {
+        SetWindowTextW(hwnd, caption.as_ptr());
+        SetTimer(hwnd, 1, 250, None);
+        InvalidateRect(hwnd, null(), 0);
+    }
+    APP.with_borrow_mut(|a| {
+        a.scanner.get_or_insert_with(|| Scanner::new(hwnd)).request(drive, a.tree.is_none());
+    });
 }
 
 /// A dark caption on the dark styles (#301).
@@ -146,7 +166,8 @@ unsafe fn paint(hwnd: HWND) {
                 FillRect(mem, r, b);
                 DeleteObject(b as _);
             };
-            let pal = winrust_common::style::pal();
+            // pal() periodically re-reads files on the volume being scanned.
+            let pal = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
             fill(&rc, pal.bg);
             SelectObject(mem, a.font as _);
             SetBkMode(mem, TRANSPARENT as _);
@@ -185,8 +206,13 @@ unsafe fn paint(hwnd: HWND) {
                 }
                 let size = t.size(a.cur);
                 head = format!("{head}    {}", human(size));
+                if let Some(label) = a.preview {
+                    head.push_str("    ·    ");
+                    head.push_str(label);
+                }
                 foot = match a.hot.and_then(|n| a.cells.get(n)) {
                     Some((_, id)) => format!("{}    {}", t.path(*id, a.drive), human(t.size(*id))),
+                    None if !a.status.is_empty() => a.status.clone(),
                     None => t!("Щелчок: открыть папку / показать файл    Ctrl+щелчок: открыть в проводнике    ПКМ, Backspace: вверх    Tab: диск    F5: обновить", "Click: open folder / show file    Ctrl+click: reveal in Explorer    Right click, Backspace: up    Tab: drive    F5: rescan", ja: "クリック: フォルダーを開く / ファイルを表示    Ctrl+クリック: エクスプローラーで開く    右クリック、Backspace: 上へ    Tab: ドライブ    F5: 再スキャン", pt: "Clique: abrir pasta / mostrar arquivo    Ctrl+clique: abrir no Explorer    Botão direito, Backspace: subir    Tab: unidade    F5: examinar", zh: "单击：打开文件夹 / 定位文件    Ctrl+单击：在资源管理器中定位    右键、Backspace：上一层    Tab：磁盘    F5：重新扫描", es: "Clic: abrir carpeta / mostrar archivo    Ctrl+clic: mostrar en el Explorador    Clic derecho, Retroceso: subir    Tab: unidad    F5: volver a analizar", fr: "Clic : ouvrir le dossier / afficher le fichier    Ctrl+clic : afficher dans l’Explorateur    Clic droit, Retour arrière : remonter    Tab : lecteur    F5 : réanalyser").into(),
                 };
             }
@@ -215,6 +241,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style changed in the bar's menu
+            APP.with_borrow_mut(|a| {
+                if let Some((_, pal)) = &mut a.loading {
+                    *pal = winrust_common::style::pal();
+                }
+            });
             title_bar(hwnd);
             InvalidateRect(hwnd, null(), 0);
             return 0;
@@ -224,7 +255,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
-                rescan(hwnd, APP.with_borrow(|a| a.drive));
                 0
             }
             WM_PAINT => {
@@ -232,16 +262,59 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_ERASEBKGND => 1,
+            WM_TIMER if wp == 1 => {
+                // Show elapsed time even while Windows is still opening the volume.
+                // Updating only the caption leaves the treemap and hover state alone.
+                let caption = APP.with_borrow(|a| {
+                    let elapsed = a.loading?.0.elapsed().as_secs_f32();
+                    let percent = a.scanner.as_ref()?.percent();
+                    let mut text = format!("WinRust Disk — {}  {elapsed:.1} s", a.status);
+                    if percent != 0 {
+                        text.push_str(&format!("  ·  {percent}%"));
+                    }
+                    Some(wide(&text))
+                });
+                if let Some(text) = caption {
+                    SetWindowTextW(hwnd, text.as_ptr());
+                }
+                0
+            }
             WM_DONE => {
                 let Some(result) = APP.with_borrow(|a| a.scanner.as_ref()?.take()) else { return 0 };
-                match result {
-                    Ok(t) => APP.with_borrow_mut(|a| {
-                        a.status = String::new();
-                        a.tree = Some(t);
-                    }),
-                    Err(e) => APP.with_borrow_mut(|a| a.status = e),
-                }
+                let preview = matches!(result, Reply::Preview(_));
+                APP.with_borrow_mut(|a| {
+                    match result {
+                        Reply::Preview(tree) => {
+                            a.preview = Some(t!("Предпросмотр: неполные размеры файлов", "Preview: partial totals", ja: "プレビュー: ファイルサイズの一部", pt: "Prévia: tamanhos parciais", zh: "预览：部分文件大小", es: "Vista previa: tamaños parciales", de: "Vorschau: vorläufige Dateigrößen", fr: "Aperçu des tailles partielles", tr: "Önizleme: kısmi dosya boyutları", tw: "預覽：部分檔案大小"));
+                            a.tree = Some(tree);
+                        }
+                        Reply::Complete(result) => {
+                            a.loading = None;
+                            a.preview = None;
+                            match result {
+                                Ok(tree) => {
+                                    a.cur = a.tree.as_ref().map_or(ROOT, |old| tree.restore(old, a.cur));
+                                    a.tree = Some(tree);
+                                    a.status.clear();
+                                }
+                                Err(e) => {
+                                    a.tree = None;
+                                    a.cur = ROOT;
+                                    a.status = e;
+                                }
+                            }
+                        }
+                    }
+                    a.items = None;
+                    a.cells.clear();
+                    a.hot = None;
+                });
                 InvalidateRect(hwnd, null(), 0);
+                if !preview {
+                    KillTimer(hwnd, 1);
+                    UpdateWindow(hwnd);
+                    SetWindowTextW(hwnd, wide("WinRust Disk").as_ptr());
+                }
                 0
             }
             WM_MOUSEMOVE => {
@@ -298,8 +371,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_DESTROY => {
+                KillTimer(hwnd, 1);
                 APP.with_borrow_mut(|a| {
-                    a.scanner = None;
                     a.tree = None;
                     DeleteObject(a.font as _);
                 });
@@ -396,11 +469,15 @@ fn main() {
             return;
         }
         title_bar(hwnd);
+        rescan(hwnd, drive);
+        UpdateWindow(hwnd);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        // Destroy the window before waiting for any outstanding volume I/O.
+        drop(APP.with_borrow_mut(|a| a.scanner.take()));
     }
 }
 

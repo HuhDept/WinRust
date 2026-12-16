@@ -1,25 +1,31 @@
 //! One worker per window. Requests supersede outstanding work between reads.
 //! The message only wakes the UI. Closing with a reply in flight drops its tree.
-use super::{Tree, WM_DONE};
+use super::{Tree, WM_DONE, records};
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
 };
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::PostMessageW};
 
+pub enum Reply {
+    Preview(Tree),
+    Complete(Result<Tree, String>),
+}
+
 #[derive(Default)]
 struct State {
     generation: AtomicU64,
-    result: Mutex<Option<Result<Tree, String>>>,
+    percent: AtomicU32,
+    result: Mutex<Option<Reply>>,
 }
 
 pub struct Scanner {
     state: Arc<State>,
-    sender: Option<Sender<(u64, char)>>,
+    sender: Option<Sender<(u64, char, bool)>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -30,30 +36,55 @@ impl Scanner {
         let shared = state.clone();
         let (sender, jobs) = mpsc::channel();
         let worker = thread::spawn(move || {
-            for (generation, drive) in jobs {
+            for (generation, drive, preview) in jobs {
                 let stale = || generation != shared.generation.load(Relaxed);
                 if stale() {
                     continue;
                 }
-                let tree = Tree::scan(drive, stale);
-                let mut result = shared.result.lock().unwrap();
-                if !stale() {
-                    *result = Some(tree);
-                    unsafe { PostMessageW(hwnd as HWND, WM_DONE, 0, 0) };
-                }
+                let publish = |reply| {
+                    let mut result = shared.result.lock().unwrap();
+                    if !stale() {
+                        *result = Some(reply);
+                        unsafe { PostMessageW(hwnd as HWND, WM_DONE, 0, 0) };
+                    }
+                };
+                let tree = records::scan(
+                    drive,
+                    stale,
+                    |n| {
+                        if !stale() {
+                            shared.percent.store(n, Relaxed);
+                        }
+                    },
+                    |tree| {
+                        if preview && tree.size(super::ROOT) != 0 {
+                            publish(Reply::Preview(tree));
+                        }
+                    },
+                );
+                publish(Reply::Complete(tree));
             }
         });
-        Self { state, sender: Some(sender), worker: Some(worker) }
+        Self {
+            state,
+            sender: Some(sender),
+            worker: Some(worker),
+        }
     }
 
-    pub fn request(&self, drive: char) {
+    pub fn request(&self, drive: char, preview: bool) {
         let generation = self.state.generation.fetch_add(1, Relaxed) + 1;
+        self.state.percent.store(0, Relaxed);
         *self.state.result.lock().unwrap() = None;
-        let _ = self.sender.as_ref().unwrap().send((generation, drive));
+        let _ = self.sender.as_ref().unwrap().send((generation, drive, preview));
     }
 
-    pub fn take(&self) -> Option<Result<Tree, String>> {
+    pub fn take(&self) -> Option<Reply> {
         self.state.result.lock().unwrap().take()
+    }
+
+    pub fn percent(&self) -> u32 {
+        self.state.percent.load(Relaxed)
     }
 }
 

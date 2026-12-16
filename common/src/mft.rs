@@ -1,5 +1,5 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI).
-use std::{collections::HashMap, mem::size_of, os::windows::io::{FromRawHandle, OwnedHandle}, ptr};
+use std::{collections::HashMap, mem::size_of, os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle}, ptr};
 use crate::{t, tf};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
@@ -98,6 +98,12 @@ impl Record<'_> {
 /// that did not fit in their base record (often $FILE_NAME or more $DATA); `merge` joins them. None for unused/garbage.
 fn parse_ref(b: &mut [u8]) -> Option<(u64, Record<'_>)> {
     fixup(b)?;
+    parse_fixed(b)
+}
+
+/// NTFS returns records with the update-sequence fixups already applied via FSCTL_GET_NTFS_FILE_RECORD.
+pub fn parse_fixed(b: &[u8]) -> Option<(u64, Record<'_>)> {
+    if b.get(..4)? != b"FILE" { return None; }
     let flags = rd(b, 0x16, 2)?;
     let base = rd(b, 0x20, 8)? & MASK;
     if flags & 1 == 0 { return None; }
@@ -156,6 +162,27 @@ fn geometry(rs: usize, cluster: u64, bytes: i64) -> Option<usize> {
     (bytes.is_multiple_of(rs) && slots > ROOT as usize && slots < u32::MAX as usize).then_some(slots)
 }
 
+fn open_volume(drive: char, access: u32) -> Result<(OwnedHandle, NTFS_VOLUME_DATA_BUFFER, usize), String> {
+    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
+    let h = unsafe { CreateFileW(path.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
+    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", drive, unsafe { GetLastError() })); }
+    // SAFETY: CreateFileW returned a fresh, valid handle. The guard owns it on all exits.
+    let volume = unsafe { OwnedHandle::from_raw_handle(h) };
+    let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
+    let mut n = 0u32;
+    let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
+    if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", drive, unsafe { GetLastError() })); }
+    let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
+    let invalid = || std::io::Error::from_raw_os_error(ERROR_INVALID_DATA as i32).to_string();
+    let slots = geometry(rs, cl, vd.MftValidDataLength).ok_or_else(invalid)?;
+    Ok((volume, vd, slots))
+}
+
+/// Open a read-only metadata handle without asking NTFS to prepare the entire volume for raw reads.
+pub fn open_records(drive: char) -> Result<(OwnedHandle, NTFS_VOLUME_DATA_BUFFER, usize), String> {
+    open_volume(drive, FILE_READ_EA)
+}
+
 /// Visit records in MFT order. Extension segments share the ID of their base.
 /// Check for cancellation between reads, before reusing the sole read buffer.
 pub fn scan_into<T>(
@@ -164,18 +191,11 @@ pub fn scan_into<T>(
     mut visit: impl FnMut(&mut T, u32, Record<'_>) -> Result<(), String>,
     cancelled: impl Fn() -> bool,
 ) -> Result<T, String> {
-    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
-    let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", drive, unsafe { GetLastError() })); }
-    // SAFETY: CreateFileW returned a fresh, valid handle. The guard owns it on all exits.
-    let _volume = unsafe { OwnedHandle::from_raw_handle(h) };
-    let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
-    let mut n = 0u32;
-    let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
-    if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", drive, unsafe { GetLastError() })); }
+    let (volume, vd, slots) = open_volume(drive, GENERIC_READ)?;
+    let h = volume.as_raw_handle();
     let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
     let invalid = || std::io::Error::from_raw_os_error(ERROR_INVALID_DATA as i32).to_string();
-    let slots = geometry(rs, cl, vd.MftValidDataLength).ok_or_else(invalid)?;
+    let mut n = 0;
     // Record 0 is $MFT itself: its data runs say where the whole table lives, then we read it in big chunks.
     let mut out = vec![0u8; 12 + rs];
     let inp = NTFS_FILE_RECORD_INPUT_BUFFER { FileReferenceNumber: 0 };
