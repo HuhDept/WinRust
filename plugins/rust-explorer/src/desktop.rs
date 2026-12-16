@@ -73,19 +73,23 @@ pub(super) fn desktop_scale() -> u32 {
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
 }
 
-/// Fit one more usable row when the remaining desktop height is nearly a full icon cell.
-pub(super) fn desktop_row_spacing(height: i32, desired: i32) -> i32 {
+/// Fit one more usable row when the remaining desktop height is nearly a full icon cell, but not below `least` (the height
+/// that keeps the labels' lines).
+pub(super) fn desktop_row_spacing(height: i32, desired: i32, least: i32) -> i32 {
     if height <= 0 || desired <= 0 { return desired; }
     let rows = (height + desired - 1) / desired;
     let fitted = height / rows;
-    if fitted * 5 >= desired * 4 { fitted } else { desired }
+    if fitted * 5 >= desired * 4 && fitted >= least { fitted } else { desired }
 }
 
 pub(super) fn set_desktop_spacing(list: HWND) -> bool {
-    let (_, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
+    let (icon, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
+    let (px, desired_cy) = (ui::sc(icon).max(1), ui::sc(desired_cy));
+    // the labels show as many lines as the cell has room for: fitting the rows must not take one away
+    let least = desk_alpha::least_cell_height(desired_cy, px, unsafe { desk_alpha::label_font_px() }, ui::sc);
     // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
-    let cy = desktop_row_spacing(height, ui::sc(desired_cy));
+    let cy = desktop_row_spacing(height, desired_cy, least);
     let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);

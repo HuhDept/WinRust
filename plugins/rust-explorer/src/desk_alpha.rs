@@ -62,13 +62,16 @@ impl Metrics {
         let px = ui::sc(crate::desk_metrics::desktop_metrics(scale).0).max(1);
         let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
         let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
-        Metrics { px, fpx, cell_w, cell_h, pad_top: tile_pad_top(), gap: ui::sc(5), pad_bot: ui::sc(6), pad_x: ui::sc(4) }
+        let (pad_top, gap, pad_bot, pad_x) = tile_pads(ui::sc);
+        Metrics { px, fpx, cell_w, cell_h, pad_top, gap, pad_bot, pad_x }
     }
     fn scaled(self, f: f32) -> Metrics {
         if (f - 1.0).abs() < 0.01 { return self; }
         let s = |v: i32| ((v as f32 * f).round() as i32).max(1);
         Metrics { px: s(self.px), fpx: (self.fpx * f).max(9.0), cell_w: s(self.cell_w), cell_h: s(self.cell_h), pad_top: s(self.pad_top), gap: s(self.gap), pad_bot: s(self.pad_bot), pad_x: s(self.pad_x) }
     }
+    /// The label lines of every icon in a cell of this size, whatever its state: as many as fit below the icon, at most three.
+    fn lines(&self) -> u8 { label_lines(self.cell_h, self.px, self.fpx, self.pad_top, self.gap) }
 }
 
 /// Size factor of the monitor under list point (x, y): its DPI over the window's (1.0 on the monitor the window's DPI comes from).
@@ -125,8 +128,33 @@ fn rect_union(a: RECT, b: RECT) -> RECT {
     if rect_empty(a) { b } else if rect_empty(b) { a } else { RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) } }
 }
 
+/// A tile's paddings at a DPI (`sc` scales logical pixels): above the icon, between icon and label, below the label, and
+/// left and right of the label.
+pub(crate) fn tile_pads(sc: impl Fn(i32) -> i32) -> (i32, i32, i32, i32) { (sc(6), sc(5), sc(6), sc(4)) }
+
 /// Space between a cell's top and its tile's (the icon sits that far lower); desk places the list's items to match.
-pub(crate) fn tile_pad_top() -> i32 { ui::sc(6) }
+pub(crate) fn tile_pad_top() -> i32 { tile_pads(ui::sc).0 }
+
+/// The most lines of a name under an icon; a longer name ends in an ellipsis.
+const MAX_LABEL_LINES: i32 = 3;
+
+/// The height of one label line for a font of `fpx` pixels, as the label bitmaps lay text out.
+pub(crate) fn line_height(fpx: f32) -> i32 { ((fpx * 10.0).round() / 10.0 * 1.38).ceil() as i32 }
+
+/// The label lines a cell `cell_h` high has room for between the label's top and the cell's bottom, where the tile of the
+/// icon below starts: 1 to 3. Every state of an icon (plain, hovered, selected, in a marquee) shows this many.
+pub(crate) fn label_lines(cell_h: i32, px: i32, fpx: f32, pad_top: i32, gap: i32) -> u8 {
+    ((cell_h - pad_top - px - gap) / line_height(fpx).max(1)).clamp(1, MAX_LABEL_LINES) as u8
+}
+
+/// The least height a cell `cell_h` high may be fitted down to (desktop_row_spacing) and keep its label lines, here and on
+/// a monitor with a lower scale (Metrics::scaled rounds each size on its own: a pixel of room for that). `px` is the icon,
+/// `fpx` the label font, `sc` scales logical pixels to the window's DPI.
+pub(crate) fn least_cell_height(cell_h: i32, px: i32, fpx: f32, sc: impl Fn(i32) -> i32) -> i32 {
+    let (pad_top, gap, ..) = tile_pads(&sc);
+    let lines = label_lines(cell_h, px, fpx, pad_top, gap) as i32;
+    (pad_top + px + gap + lines * line_height(fpx) + sc(1)).min(cell_h)
+}
 
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
@@ -201,7 +229,7 @@ unsafe fn desktop_icon_font() -> (String, i32) {
     })
 }
 
-unsafe fn label_font_px() -> f32 {
+pub(crate) unsafe fn label_font_px() -> f32 {
     let (_, base_h) = desktop_icon_font();
     crate::desk_metrics::label_font_px(base_h, crate::desktop_scale())
 }
@@ -223,7 +251,7 @@ unsafe fn open_gp_font(font_px: f32) -> Option<(*mut GpFontFamily, *mut GpFont)>
 
 unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let (font_px, max_w, pad) = (key.px10 as f32 / 10.0, key.max_w.max(24), 4i32);
-    let line_h = (font_px * 1.38).ceil() as i32;
+    let line_h = line_height(font_px);
     let max_h = (line_h * key.lines as i32).max(line_h);
     let (fam, font) = open_gp_font(font_px)?;
     let mut fmt: *mut GpStringFormat = ptr::null_mut();
@@ -398,7 +426,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (_, tw, _) = compute_tile_rect(cx, iy, m.px, m.cell_w, m.cell_h, 20, m.pad_top, m.gap, m.pad_bot, cw, ch);
         let max_lbl_w = (tw - m.pad_x * 2).max(24);
         let (ref name, sys_idx) = rows_snap[i];
-        let text_h = ensure_label(name, max_lbl_w, m.fpx, if sel { 3 } else { 2 }).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
+        let text_h = ensure_label(name, max_lbl_w, m.fpx, m.lines()).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, m.px, m.cell_w, m.cell_h, text_h, m.pad_top, m.gap, m.pad_bot, cw, ch);
         items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, m });
     }
@@ -492,7 +520,7 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     let gp_icon = desk_icons::ensure_cached(it.sys_idx, ipx);
                     if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - ipx / 2, it.iy, ipx, ipx); }
                     if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, it.m.fpx, if it.sel { 3 } else { 2 }) {
+                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, it.m.fpx, it.m.lines()) {
                             GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                         }
                     }
@@ -584,7 +612,7 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
                 let old = it.tile;
                 it.sel = want;
                 let m = it.m;
-                let th = ensure_label(&it.name, it.max_lbl_w, m.fpx, if want { 3 } else { 2 }).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
+                let th = ensure_label(&it.name, it.max_lbl_w, m.fpx, m.lines()).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
                 let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, m.px, m.cell_w, m.cell_h, th, m.pad_top, m.gap, m.pad_bot, cw, ch);
                 it.tile = new_r; it.lbl_top = lbl_top;
                 dirty = rect_union(dirty, rect_inflate(rect_union(old, new_r), 6));
@@ -801,6 +829,61 @@ mod tests {
         assert_eq!(w1, w2);
         assert!((90..=110).contains(&w1));
         assert!((r1.bottom - r1.top) < (r2.bottom - r2.top));
+    }
+
+    type Sc = Box<dyn Fn(i32) -> i32>;
+
+    /// The default cells of every desktop size (desk_metrics) on a 100 % and a 150 % primary display with the usual icon
+    /// title font (9 pt: 12 and 18 px): `sc` scales logical pixels, then the icon, the cell and the label font in pixels,
+    /// and the size factors of the other monitors (125 % and 100 % next to 150 %; none is lower than 100 %).
+    fn default_cells() -> Vec<(Sc, i32, (i32, i32), f32, Vec<f32>)> {
+        let mut out: Vec<(Sc, i32, (i32, i32), f32, Vec<f32>)> = vec![];
+        for (k, base_h, factors) in [(1.0f32, 12, vec![1.0]), (1.5, 18, vec![1.0, 120.0 / 144.0, 96.0 / 144.0])] {
+            for scale in [75, 85, 100, 125] {
+                let sc = move |v: i32| (v as f32 * k).round() as i32;
+                let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(scale);
+                out.push((Box::new(sc), sc(icon), (sc(cx), sc(cy)), crate::desk_metrics::label_font_px(base_h, scale), factors.clone()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_icon_state_shows_the_same_label_lines_and_they_fit_in_the_cell() {
+        for (sc, px, (w, h), fpx, factors) in default_cells() {
+            let (pad_top, gap, pad_bot, pad_x) = tile_pads(&sc);
+            let least = least_cell_height(h, px, fpx, &sc);
+            assert!(least <= h);
+            // the cell as asked for, and as the fit to the screen may shrink it
+            for cell_h in [h, least] {
+                let base = Metrics { px, fpx, cell_w: w, cell_h, pad_top, gap, pad_bot, pad_x };
+                for &f in &factors {
+                    let m = base.scaled(f);
+                    // two lines, as unselected names had before; a selected name no longer grows into the icon below
+                    assert_eq!(m.lines(), 2, "{px} px icon, {cell_h} px cell at {f}");
+                    let text_h = m.lines() as i32 * line_height(m.fpx);
+                    let (tile, _, lbl_top) = compute_tile_rect(500, 100 + m.pad_top, m.px, m.cell_w, m.cell_h, text_h, m.pad_top, m.gap, m.pad_bot, 4000, 3000);
+                    assert!(lbl_top + text_h <= 100 + m.cell_h, "{px} px icon at {f}: the label ends inside its cell");
+                    // the tile keeps a few pixels free at the cell's bottom, which may cut into the last line's descent
+                    assert!(tile.bottom + 4 >= lbl_top + text_h, "{px} px icon at {f}: the tile holds the label");
+                    assert!(tile.top >= 100 && tile.bottom <= 100 + m.cell_h, "{px} px icon at {f}: the tile stays in its cell");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn label_lines_follow_the_cell_height() {
+        let (px, fpx, pad_top, gap) = (72, 16.2, 9, 8);
+        let line = line_height(fpx);
+        assert_eq!(line, 23);
+        assert_eq!(label_lines(0, px, fpx, pad_top, gap), 1); // one line at least
+        assert_eq!(label_lines(pad_top + px + gap + 2 * line, px, fpx, pad_top, gap), 2);
+        assert_eq!(label_lines(pad_top + px + gap + 2 * line - 1, px, fpx, pad_top, gap), 1);
+        assert_eq!(label_lines(pad_top + px + gap + 3 * line, px, fpx, pad_top, gap), 3);
+        assert_eq!(label_lines(1000, px, fpx, pad_top, gap), 3); // three at most
+        // the default cell of a 150 % display (147 px) may still be fitted down to 137 px: two lines and a pixel to spare
+        assert_eq!(least_cell_height(147, px, fpx, |v| (v as f32 * 1.5).round() as i32), 137);
     }
 
     #[test]

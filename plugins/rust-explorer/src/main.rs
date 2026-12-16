@@ -2156,10 +2156,11 @@ mod tests {
 
     #[test]
     fn desktop_grid_reaches_the_bottom_row() {
-        let cy = super::desktop_row_spacing(1038, 82);
+        let cy = super::desktop_row_spacing(1038, 82, 0);
         assert_eq!(cy, 79);
         assert_eq!(1038 / cy, 13);
-        assert_eq!(super::desktop_row_spacing(120, 96), 96); // do not squeeze short views excessively
+        assert_eq!(super::desktop_row_spacing(120, 96, 0), 96); // do not squeeze short views excessively
+        assert_eq!(super::desktop_row_spacing(1038, 82, 80), 82); // nor below the height the label lines need
     }
 
     #[test]
