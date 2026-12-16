@@ -17,9 +17,23 @@ pub fn fixed_ntfs_drives() -> Vec<char> {
             let (ty, ok) = unsafe {
                 let ty = GetDriveTypeW(root.as_ptr());
                 let null = std::ptr::null_mut();
-                (ty, GetVolumeInformationW(root.as_ptr(), null, 0, null as _, null as _, null as _, fs.as_mut_ptr(), 16))
+                (
+                    ty,
+                    GetVolumeInformationW(
+                        root.as_ptr(),
+                        null,
+                        0,
+                        null as _,
+                        null as _,
+                        null as _,
+                        fs.as_mut_ptr(),
+                        16,
+                    ),
+                )
             };
-            ty == DRIVE_FIXED && ok != 0 && String::from_utf16_lossy(&fs).trim_end_matches('\0') == "NTFS"
+            ty == DRIVE_FIXED
+                && ok != 0
+                && String::from_utf16_lossy(&fs).trim_end_matches('\0') == "NTFS"
         })
         .collect()
 }

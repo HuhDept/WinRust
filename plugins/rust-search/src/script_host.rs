@@ -20,8 +20,17 @@ fn win_of(h: HWND) -> Option<Win> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, &mut pid);
         let exe = winrust_common::proc::exe_name(pid).unwrap_or_default();
-        let app = exe.strip_suffix(".exe").or_else(|| exe.strip_suffix(".EXE")).unwrap_or(&exe).to_string();
-        Some(Win { hwnd: h as i64, title: String::from_utf16_lossy(&buf[..n]), app, pid: pid as i64 })
+        let app = exe
+            .strip_suffix(".exe")
+            .or_else(|| exe.strip_suffix(".EXE"))
+            .unwrap_or(&exe)
+            .to_string();
+        Some(Win {
+            hwnd: h as i64,
+            title: String::from_utf16_lossy(&buf[..n]),
+            app,
+            pid: pid as i64,
+        })
     }
 }
 
@@ -31,7 +40,13 @@ unsafe fn real_window(h: HWND) -> bool {
     let mut cloaked = 0u32;
     let mut pid = 0u32;
     GetWindowThreadProcessId(h, &mut pid);
-    let hidden = windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as _, 4) == 0 && cloaked != 0; // DWMWA_CLOAKED
+    let hidden = windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+        h,
+        14,
+        &mut cloaked as *mut _ as _,
+        4,
+    ) == 0
+        && cloaked != 0; // DWMWA_CLOAKED
     IsWindowVisible(h) != 0
         && !hidden
         && GetWindow(h, GW_OWNER).is_null()
@@ -72,11 +87,23 @@ fn send(keys: &[(u16, bool)]) {
         .map(|&(vk, up)| {
             let mut i: INPUT = unsafe { zeroed() };
             i.r#type = INPUT_KEYBOARD;
-            i.Anonymous.ki = KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+            i.Anonymous.ki = KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+                time: 0,
+                dwExtraInfo: 0,
+            };
             i
         })
         .collect();
-    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
 }
 
 pub fn type_unicode(text: &str) {
@@ -85,15 +112,29 @@ pub fn type_unicode(text: &str) {
         for up in [false, true] {
             let mut i: INPUT = unsafe { zeroed() };
             i.r#type = INPUT_KEYBOARD;
-            i.Anonymous.ki = KEYBDINPUT { wVk: 0, wScan: u, dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+            i.Anonymous.ki = KEYBDINPUT {
+                wVk: 0,
+                wScan: u,
+                dwFlags: KEYEVENTF_UNICODE | if up { KEYEVENTF_KEYUP } else { 0 },
+                time: 0,
+                dwExtraInfo: 0,
+            };
             inputs.push(i);
         }
     }
-    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        )
+    };
 }
 
 pub fn backspaces(n: usize) {
-    let keys: Vec<(u16, bool)> = (0..n).flat_map(|_| [(VK_BACK, false), (VK_BACK, true)]).collect();
+    let keys: Vec<(u16, bool)> = (0..n)
+        .flat_map(|_| [(VK_BACK, false), (VK_BACK, true)])
+        .collect();
     send(&keys);
 }
 
@@ -103,10 +144,26 @@ fn ft(f: windows_sys::Win32::Foundation::FILETIME) -> u64 {
 
 impl Host for WinHost {
     fn open(&self, t: &str) {
-        unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(t).as_ptr(), null(), null(), SW_SHOWNORMAL) };
+        unsafe {
+            ShellExecuteW(
+                null_mut(),
+                wide("open").as_ptr(),
+                wide(t).as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
     }
     fn say(&self, title: &str, text: &str) {
-        unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) };
+        unsafe {
+            MessageBoxW(
+                null_mut(),
+                wide(text).as_ptr(),
+                wide(title).as_ptr(),
+                MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND,
+            )
+        };
     }
     fn copy(&self, t: &str) {
         unsafe { set_clip(t) }
@@ -117,7 +174,10 @@ impl Host for WinHost {
     fn now(&self) -> String {
         let mut t: SYSTEMTIME = unsafe { zeroed() };
         unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
-        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+        )
     }
     fn windows(&self) -> Vec<Win> {
         let mut v: Vec<HWND> = vec![];
@@ -179,16 +239,28 @@ impl Host for WinHost {
         let mut last = LAST.lock().unwrap();
         let (di, dt) = (i.saturating_sub(last.0), t.saturating_sub(last.1));
         *last = (i, t);
-        if dt == 0 { 0.0 } else { 100.0 * (1.0 - di as f64 / dt as f64) }
+        if dt == 0 {
+            0.0
+        } else {
+            100.0 * (1.0 - di as f64 / dt as f64)
+        }
     }
     fn ram(&self) -> f64 {
         let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
         m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0.0 } else { m.dwMemoryLoad as f64 }
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
+            0.0
+        } else {
+            m.dwMemoryLoad as f64
+        }
     }
     fn battery(&self) -> i64 {
         let mut p: SYSTEM_POWER_STATUS = unsafe { zeroed() };
-        if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.BatteryLifePercent == 255 { -1 } else { p.BatteryLifePercent as i64 }
+        if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.BatteryLifePercent == 255 {
+            -1
+        } else {
+            p.BatteryLifePercent as i64
+        }
     }
     fn media(&self, op: &str) {
         let vk = match op {
@@ -202,7 +274,9 @@ impl Host for WinHost {
         send(&[(vk, false), (vk, true)]);
     }
     fn keys(&self, combo: &str) -> bool {
-        let Some(k) = combo_keys(combo) else { return false };
+        let Some(k) = combo_keys(combo) else {
+            return false;
+        };
         let mut seq: Vec<(u16, bool)> = k.iter().map(|&v| (v, false)).collect();
         seq.extend(k.iter().rev().map(|&v| (v, true)));
         send(&seq);

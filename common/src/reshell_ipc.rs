@@ -85,7 +85,11 @@ impl ShellEvent {
             7 => {
                 // usize::MAX (the previous-desktop marker) rides the wire as u32::MAX
                 let raw = n;
-                ShellEvent::DesktopSwitch(if raw == u32::MAX { usize::MAX } else { raw as usize })
+                ShellEvent::DesktopSwitch(if raw == u32::MAX {
+                    usize::MAX
+                } else {
+                    raw as usize
+                })
             }
             8 => ShellEvent::AppDock(n as u8),
             9 => ShellEvent::WinX,

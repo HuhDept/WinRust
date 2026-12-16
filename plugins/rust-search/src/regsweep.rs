@@ -14,10 +14,18 @@ pub enum Root {
 }
 impl Root {
     fn h(self) -> HKEY {
-        if self == Root::Hkcu { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE }
+        if self == Root::Hkcu {
+            HKEY_CURRENT_USER
+        } else {
+            HKEY_LOCAL_MACHINE
+        }
     }
     fn name(self) -> &'static str {
-        if self == Root::Hkcu { "HKEY_CURRENT_USER" } else { "HKEY_LOCAL_MACHINE" }
+        if self == Root::Hkcu {
+            "HKEY_CURRENT_USER"
+        } else {
+            "HKEY_LOCAL_MACHINE"
+        }
     }
 }
 
@@ -31,9 +39,17 @@ pub struct Hit {
 impl Hit {
     /// One line for the UI: HKCU\Software\Foo  ·  Name   (or the key alone for a whole entry).
     pub fn describe(&self) -> String {
-        let r = if self.root == Root::Hkcu { "HKCU" } else { "HKLM" };
+        let r = if self.root == Root::Hkcu {
+            "HKCU"
+        } else {
+            "HKLM"
+        };
         match &self.value {
-            Some(v) => format!("{r}\\{}  \u{00B7}  {}", self.key, if v.is_empty() { "(Default)" } else { v }),
+            Some(v) => format!(
+                "{r}\\{}  \u{00B7}  {}",
+                self.key,
+                if v.is_empty() { "(Default)" } else { v }
+            ),
             None => format!("{r}\\{}  (whole entry)", self.key),
         }
     }
@@ -60,7 +76,9 @@ fn refs(hay: &str, needle: &str) -> bool {
     let mut from = 0;
     while let Some(i) = h.get(from..).and_then(|t| t.find(needle)) {
         let (s, e) = (from + i, from + i + needle.len());
-        let before_ok = h.split_at_checked(s).is_none_or(|(b, _)| b.chars().next_back().is_none_or(|c| !c.is_alphanumeric()));
+        let before_ok = h
+            .split_at_checked(s)
+            .is_none_or(|(b, _)| b.chars().next_back().is_none_or(|c| !c.is_alphanumeric()));
         if before_ok && boundary_after(h.split_at_checked(e).and_then(|(_, t)| t.chars().next())) {
             return true;
         }
@@ -72,7 +90,11 @@ fn refs(hay: &str, needle: &str) -> bool {
 /// True if the path `hay` starts with (quotes stripped) lies at or inside `needle`.
 fn under(hay: &str, needle: &str) -> bool {
     let h = hay.trim_start_matches([' ', '"']).to_lowercase();
-    h.starts_with(needle) && boundary_after(h.split_at_checked(needle.len()).and_then(|(_, t)| t.chars().next()))
+    h.starts_with(needle)
+        && boundary_after(
+            h.split_at_checked(needle.len())
+                .and_then(|(_, t)| t.chars().next()),
+        )
 }
 
 struct Val {
@@ -83,15 +105,27 @@ struct Val {
 impl Val {
     fn text(&self) -> Option<String> {
         matches!(self.ty, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ).then(|| {
-            let u: Vec<u16> = self.data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-            String::from_utf16_lossy(&u).trim_end_matches('\0').replace('\0', "\n")
+            let u: Vec<u16> = self
+                .data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
+                .collect();
+            String::from_utf16_lossy(&u)
+                .trim_end_matches('\0')
+                .replace('\0', "\n")
         })
     }
 }
 
 unsafe fn open(parent: HKEY, sub: &str, write: bool) -> Option<HKEY> {
     let mut k: HKEY = std::ptr::null_mut();
-    let acc = if write { KEY_READ | KEY_SET_VALUE | DELETE } else { KEY_READ };
+    let acc = if write {
+        KEY_READ | KEY_SET_VALUE | DELETE
+    } else {
+        KEY_READ
+    };
     (RegOpenKeyExW(parent, wide(sub).as_ptr(), 0, acc, &mut k) == ERROR_SUCCESS).then_some(k)
 }
 
@@ -100,9 +134,22 @@ unsafe fn read_values(key: HKEY) -> Vec<Val> {
     let mut name = vec![0u16; 16384];
     loop {
         let (mut nlen, mut dlen, mut ty) = (name.len() as u32, data.len() as u32, 0u32);
-        match RegEnumValueW(key, i, name.as_mut_ptr(), &mut nlen, std::ptr::null(), &mut ty, data.as_mut_ptr(), &mut dlen) {
+        match RegEnumValueW(
+            key,
+            i,
+            name.as_mut_ptr(),
+            &mut nlen,
+            std::ptr::null(),
+            &mut ty,
+            data.as_mut_ptr(),
+            &mut dlen,
+        ) {
             ERROR_SUCCESS => {
-                out.push(Val { name: String::from_utf16_lossy(&name[..nlen as usize]), ty, data: data[..dlen as usize].to_vec() });
+                out.push(Val {
+                    name: String::from_utf16_lossy(&name[..nlen as usize]),
+                    ty,
+                    data: data[..dlen as usize].to_vec(),
+                });
                 i += 1;
             }
             ERROR_MORE_DATA => data.resize((dlen as usize).max(data.len() * 2), 0), // retry the same index
@@ -117,7 +164,17 @@ unsafe fn subkeys(key: HKEY) -> Vec<String> {
     let mut buf = vec![0u16; 256];
     loop {
         let mut len = buf.len() as u32;
-        if RegEnumKeyExW(key, i, buf.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != ERROR_SUCCESS {
+        if RegEnumKeyExW(
+            key,
+            i,
+            buf.as_mut_ptr(),
+            &mut len,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        ) != ERROR_SUCCESS
+        {
             break;
         }
         out.push(String::from_utf16_lossy(&buf[..len as usize]));
@@ -128,24 +185,43 @@ unsafe fn subkeys(key: HKEY) -> Vec<String> {
 
 /// An Uninstall / App Paths entry belongs to the deleted thing only if the program's own location is inside it.
 /// (Deleting just C:\App\icon.ico must not wipe App's uninstall entry: then only its DisplayIcon value goes.)
-const OWNER_VALUES: [&str; 5] = ["installlocation", "uninstallstring", "quietuninstallstring", "", "path"];
+const OWNER_VALUES: [&str; 5] = [
+    "installlocation",
+    "uninstallstring",
+    "quietuninstallstring",
+    "",
+    "path",
+];
 fn owns(vals: &[Val], needle: &str) -> bool {
-    vals.iter().any(|v| OWNER_VALUES.contains(&v.name.to_lowercase().as_str()) && v.text().is_some_and(|t| !t.is_empty() && under(&t, needle)))
+    vals.iter().any(|v| {
+        OWNER_VALUES.contains(&v.name.to_lowercase().as_str())
+            && v.text().is_some_and(|t| !t.is_empty() && under(&t, needle))
+    })
 }
 
 unsafe fn walk(root: Root, key: HKEY, path: &str, needle: &str, depth: u32, hits: &mut Vec<Hit>) {
     for v in read_values(key) {
         if refs(&v.name, needle) || v.text().is_some_and(|t| refs(&t, needle)) {
-            hits.push(Hit { root, key: path.into(), value: Some(v.name) });
+            hits.push(Hit {
+                root,
+                key: path.into(),
+                value: Some(v.name),
+            });
         }
     }
     let leaf = path.rsplit('\\').next().unwrap_or("").to_lowercase();
     let container = matches!(leaf.as_str(), "uninstall" | "app paths");
     for s in subkeys(key) {
-        let Some(child) = open(key, &s, false) else { continue };
+        let Some(child) = open(key, &s, false) else {
+            continue;
+        };
         let child_path = format!("{path}\\{s}");
         if container && owns(&read_values(child), needle) {
-            hits.push(Hit { root, key: child_path, value: None }); // a program that lived there: the whole entry
+            hits.push(Hit {
+                root,
+                key: child_path,
+                value: None,
+            }); // a program that lived there: the whole entry
         } else if depth < 40 {
             walk(root, child, &child_path, needle, depth + 1, hits);
         }
@@ -169,15 +245,31 @@ pub fn scan(path: &str) -> Vec<Hit> {
 }
 
 fn reg_line(v: &Val) -> String {
-    let name = if v.name.is_empty() { "@".into() } else { format!("\"{}\"", v.name.replace('\\', "\\\\").replace('"', "\\\"")) };
-    let hex = || v.data.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(",");
+    let name = if v.name.is_empty() {
+        "@".into()
+    } else {
+        format!("\"{}\"", v.name.replace('\\', "\\\\").replace('"', "\\\""))
+    };
+    let hex = || {
+        v.data
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
     let data = match v.ty {
-        REG_DWORD if v.data.len() == 4 => format!("dword:{:08x}", u32::from_le_bytes(v.data[..4].try_into().unwrap())),
+        REG_DWORD if v.data.len() == 4 => format!(
+            "dword:{:08x}",
+            u32::from_le_bytes(v.data[..4].try_into().unwrap())
+        ),
         REG_BINARY => format!("hex:{}", hex()),
         t => format!("hex({t:x}):{}", hex()), // exact bytes for every other type, strings included
     };
     // the decoded text as a comment, so a human can read the backup
-    let note = v.text().map(|t| format!("; {}\r\n", t.replace('\n', " | "))).unwrap_or_default();
+    let note = v
+        .text()
+        .map(|t| format!("; {}\r\n", t.replace('\n', " | ")))
+        .unwrap_or_default();
     format!("{note}{name}={data}\r\n")
 }
 
@@ -202,7 +294,9 @@ pub fn backup(hits: &[Hit], file: &Path) -> io::Result<()> {
     let mut last_header = String::new();
     for h in hits {
         unsafe {
-            let Some(k) = open(h.root.h(), &h.key, false) else { continue };
+            let Some(k) = open(h.root.h(), &h.key, false) else {
+                continue;
+            };
             match &h.value {
                 None => {
                     dump_tree(h.root, k, &h.key, &mut out, 0);
@@ -261,37 +355,160 @@ mod tests {
     #[ignore = "writes to the Windows registry; run only in a disposable Windows VM"]
     fn scan_backup_delete_restore_in_the_real_registry() {
         let p = "C:\\rs-sweep-test-9f3a\\App";
-        let reg = |args: &[&str]| std::process::Command::new("reg").args(args).creation_flags(0x0800_0000).output().unwrap().status.success();
+        let reg = |args: &[&str]| {
+            std::process::Command::new("reg")
+                .args(args)
+                .creation_flags(0x0800_0000)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
         let base = "HKCU\\Software\\rs-sweep-test-9f3a";
         let _ = reg(&["delete", base, "/f"]);
-        assert!(reg(&["add", &format!("{base}\\Run"), "/v", "x", "/d", &format!("\"{p}\\a.exe\" /s"), "/f"]));
-        assert!(reg(&["add", &format!("{base}\\Run"), "/v", "keep", "/d", "C:\\rs-sweep-test-9f3aXYZ\\a.exe", "/f"]));
-        assert!(reg(&["add", &format!("{base}\\Run"), "/v", "n", "/t", "REG_DWORD", "/d", "7", "/f"]));
-        assert!(reg(&["add", &format!("{base}\\Uninstall\\Prod"), "/v", "InstallLocation", "/d", p, "/f"]));
-        assert!(reg(&["add", &format!("{base}\\Uninstall\\Prod\\Sub"), "/v", "Size", "/t", "REG_DWORD", "/d", "5", "/f"]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Run"),
+            "/v",
+            "x",
+            "/d",
+            &format!("\"{p}\\a.exe\" /s"),
+            "/f"
+        ]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Run"),
+            "/v",
+            "keep",
+            "/d",
+            "C:\\rs-sweep-test-9f3aXYZ\\a.exe",
+            "/f"
+        ]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Run"),
+            "/v",
+            "n",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "7",
+            "/f"
+        ]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Uninstall\\Prod"),
+            "/v",
+            "InstallLocation",
+            "/d",
+            p,
+            "/f"
+        ]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Uninstall\\Prod\\Sub"),
+            "/v",
+            "Size",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "5",
+            "/f"
+        ]));
         // a program elsewhere whose icon was the deleted thing: only that value may go, not the entry
-        assert!(reg(&["add", &format!("{base}\\Uninstall\\Other"), "/v", "DisplayIcon", "/d", &format!("{p}\\icon.ico"), "/f"]));
-        assert!(reg(&["add", &format!("{base}\\Uninstall\\Other"), "/v", "InstallLocation", "/d", "C:\\Elsewhere", "/f"]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Uninstall\\Other"),
+            "/v",
+            "DisplayIcon",
+            "/d",
+            &format!("{p}\\icon.ico"),
+            "/f"
+        ]));
+        assert!(reg(&[
+            "add",
+            &format!("{base}\\Uninstall\\Other"),
+            "/v",
+            "InstallLocation",
+            "/d",
+            "C:\\Elsewhere",
+            "/f"
+        ]));
 
-        let hits: Vec<Hit> = scan(p).into_iter().filter(|h| h.key.contains("rs-sweep-test-9f3a")).collect();
+        let hits: Vec<Hit> = scan(p)
+            .into_iter()
+            .filter(|h| h.key.contains("rs-sweep-test-9f3a"))
+            .collect();
         assert_eq!(hits.len(), 3, "{hits:?}");
-        assert!(hits.iter().any(|h| h.key.ends_with("Uninstall\\Prod") && h.value.is_none()));
-        assert!(hits.iter().any(|h| h.key.ends_with("Uninstall\\Other") && h.value.as_deref() == Some("DisplayIcon")));
+        assert!(
+            hits.iter()
+                .any(|h| h.key.ends_with("Uninstall\\Prod") && h.value.is_none())
+        );
+        assert!(
+            hits.iter().any(|h| h.key.ends_with("Uninstall\\Other")
+                && h.value.as_deref() == Some("DisplayIcon"))
+        );
 
         let bak = std::env::temp_dir().join("rs-sweep-test-9f3a.reg");
         backup(&hits, &bak).unwrap();
         let r = delete(&hits);
         assert_eq!((r.removed, r.denied), (3, 0));
-        assert!(!reg(&["query", &format!("{base}\\Run"), "/v", "x"]), "value must be gone");
-        assert!(reg(&["query", &format!("{base}\\Run"), "/v", "keep"]), "look-alike path must stay");
-        assert!(!reg(&["query", &format!("{base}\\Uninstall\\Prod")]), "uninstall key must be gone");
-        assert!(reg(&["query", &format!("{base}\\Uninstall\\Other"), "/v", "InstallLocation"]), "other program's entry must stay");
+        assert!(
+            !reg(&["query", &format!("{base}\\Run"), "/v", "x"]),
+            "value must be gone"
+        );
+        assert!(
+            reg(&["query", &format!("{base}\\Run"), "/v", "keep"]),
+            "look-alike path must stay"
+        );
+        assert!(
+            !reg(&["query", &format!("{base}\\Uninstall\\Prod")]),
+            "uninstall key must be gone"
+        );
+        assert!(
+            reg(&[
+                "query",
+                &format!("{base}\\Uninstall\\Other"),
+                "/v",
+                "InstallLocation"
+            ]),
+            "other program's entry must stay"
+        );
 
-        assert!(reg(&["import", bak.to_str().unwrap()]), "backup must import");
-        assert!(reg(&["query", &format!("{base}\\Run"), "/v", "x"]), "value restored");
-        assert!(reg(&["query", &format!("{base}\\Uninstall\\Prod\\Sub"), "/v", "Size"]), "whole tree restored");
-        assert!(reg(&["query", &format!("{base}\\Uninstall\\Other"), "/v", "DisplayIcon"]), "icon value restored");
-        assert_eq!(scan(p).into_iter().filter(|h| h.key.contains("rs-sweep-test-9f3a")).count(), 3, "restored exactly");
+        assert!(
+            reg(&["import", bak.to_str().unwrap()]),
+            "backup must import"
+        );
+        assert!(
+            reg(&["query", &format!("{base}\\Run"), "/v", "x"]),
+            "value restored"
+        );
+        assert!(
+            reg(&[
+                "query",
+                &format!("{base}\\Uninstall\\Prod\\Sub"),
+                "/v",
+                "Size"
+            ]),
+            "whole tree restored"
+        );
+        assert!(
+            reg(&[
+                "query",
+                &format!("{base}\\Uninstall\\Other"),
+                "/v",
+                "DisplayIcon"
+            ]),
+            "icon value restored"
+        );
+        assert_eq!(
+            scan(p)
+                .into_iter()
+                .filter(|h| h.key.contains("rs-sweep-test-9f3a"))
+                .count(),
+            3,
+            "restored exactly"
+        );
         let _ = fs::remove_file(bak);
         assert!(reg(&["delete", base, "/f"]));
     }

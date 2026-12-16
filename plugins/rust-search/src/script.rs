@@ -104,14 +104,50 @@ impl Host for NullHost {
 /// program or a script (an .exe, a shortcut, a .bat ...): a script mod must not be able to run code outside the sandbox.
 pub fn may_open(t: &str) -> bool {
     let l = t.trim().to_ascii_lowercase();
-    if l.starts_with("https://") || l.starts_with("http://") || l.starts_with("ms-settings:") || l.starts_with("shell:") {
+    if l.starts_with("https://")
+        || l.starts_with("http://")
+        || l.starts_with("ms-settings:")
+        || l.starts_with("shell:")
+    {
         return true;
     }
     const RUNS: &[&str] = &[
-        "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "scr", "pif", "lnk", "url", "reg", "hta", "cpl", "msc", "jar", "appref-ms", "application", "settingcontent-ms", "library-ms", "search-ms",
+        "exe",
+        "com",
+        "bat",
+        "cmd",
+        "ps1",
+        "psm1",
+        "vbs",
+        "vbe",
+        "js",
+        "jse",
+        "wsf",
+        "wsh",
+        "msi",
+        "msp",
+        "scr",
+        "pif",
+        "lnk",
+        "url",
+        "reg",
+        "hta",
+        "cpl",
+        "msc",
+        "jar",
+        "appref-ms",
+        "application",
+        "settingcontent-ms",
+        "library-ms",
+        "search-ms",
     ];
     let p = std::path::Path::new(t.trim());
-    p.is_absolute() && (p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| !RUNS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))))
+    p.is_absolute()
+        && (p.is_dir()
+            || (p.is_file()
+                && p.extension().is_some_and(|e| {
+                    !RUNS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str())
+                })))
 }
 
 // ---------------------------------------------------------------- permissions
@@ -128,9 +164,15 @@ pub struct Perms {
 /// `// permissions: clipboard, windows, net:api.example.com other.org` from the head comment.
 pub fn perms_of(src: &str) -> Perms {
     let mut p = Perms::default();
-    let Some(line) = header(src, "permissions") else { return p };
+    let Some(line) = header(src, "permissions") else {
+        return p;
+    };
     let mut net = false;
-    for w in line.split([',', ' ']).map(str::trim).filter(|w| !w.is_empty()) {
+    for w in line
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+    {
         let w = w.to_ascii_lowercase();
         match w.split_once(':') {
             Some(("net", h)) => {
@@ -191,7 +233,9 @@ fn url_host(url: &str) -> Option<String> {
 
 // ---------------------------------------------------------------- the friendlier syntax
 
-const BLOCKS: &[&str] = &["hotkey", "command", "every", "at", "on", "widget", "search", "expand"];
+const BLOCKS: &[&str] = &[
+    "hotkey", "command", "every", "at", "on", "widget", "search", "expand",
+];
 
 /// Rewrites the block statements into Rhai calls, keeping every newline (so errors point at the right line):
 ///
@@ -228,7 +272,10 @@ fn semicolons(src: &str) -> String {
             ')' | ']' => depth -= 1,
             _ => {}
         }
-        if ch == '\n' && depth <= 0 && (last.is_alphanumeric() || matches!(last, '_' | ')' | ']' | '"')) {
+        if ch == '\n'
+            && depth <= 0
+            && (last.is_alphanumeric() || matches!(last, '_' | ')' | ']' | '"'))
+        {
             // the next thing that is not blank or a comment
             let mut k = i + 1;
             loop {
@@ -239,7 +286,12 @@ fn semicolons(src: &str) -> String {
                 }
             }
             let rest: String = c[k..c.len().min(k + 5)].iter().collect();
-            let goes_on = k >= c.len() || ".)]}{,+-*/%=<>&|?:".contains(c[k]) || (rest.starts_with("else") && rest.get(4..).is_none_or(|t| !t.starts_with(|x: char| x.is_alphanumeric() || x == '_')));
+            let goes_on = k >= c.len()
+                || ".)]}{,+-*/%=<>&|?:".contains(c[k])
+                || (rest.starts_with("else")
+                    && rest
+                        .get(4..)
+                        .is_none_or(|t| !t.starts_with(|x: char| x.is_alphanumeric() || x == '_')));
             if !goes_on {
                 out.push(';');
             }
@@ -277,13 +329,15 @@ fn rewrite(src: &str) -> String {
                 j += 1;
             }
             let word: String = c[i..j].iter().collect();
-            if stmt_start && BLOCKS.contains(&word.as_str())
-                && let Some((text, next)) = block(&c, &word, j) {
-                    out.push_str(&text);
-                    i = next;
-                    stmt_start = true;
-                    continue;
-                }
+            if stmt_start
+                && BLOCKS.contains(&word.as_str())
+                && let Some((text, next)) = block(&c, &word, j)
+            {
+                out.push_str(&text);
+                i = next;
+                stmt_start = true;
+                continue;
+            }
             out.push_str(&word);
             i = j;
             stmt_start = false;
@@ -304,7 +358,11 @@ fn skip_literal(c: &[char], i: usize) -> Option<usize> {
     let at = |k: usize| c.get(k).copied();
     match (c[i], at(i + 1)) {
         ('/', Some('/')) => Some((i..c.len()).find(|&k| c[k] == '\n').unwrap_or(c.len())),
-        ('/', Some('*')) => Some((i + 2..c.len().saturating_sub(1)).find(|&k| c[k] == '*' && c[k + 1] == '/').map_or(c.len(), |k| k + 2)),
+        ('/', Some('*')) => Some(
+            (i + 2..c.len().saturating_sub(1))
+                .find(|&k| c[k] == '*' && c[k + 1] == '/')
+                .map_or(c.len(), |k| k + 2),
+        ),
         (q @ ('"' | '`' | '\''), _) => {
             let mut k = i + 1;
             while k < c.len() && c[k] != q {
@@ -380,7 +438,10 @@ fn block(c: &[char], kw: &str, j: usize) -> Option<(String, usize)> {
             return None;
         }
         let end = skip_literal(&hc, 0)?;
-        Some((hc[..end].iter().collect(), hc[end..].iter().collect::<String>().trim().to_string()))
+        Some((
+            hc[..end].iter().collect(),
+            hc[end..].iter().collect::<String>().trim().to_string(),
+        ))
     };
     let (args, param) = match kw {
         "hotkey" | "command" | "at" | "expand" => {
@@ -391,7 +452,14 @@ fn block(c: &[char], kw: &str, j: usize) -> Option<(String, usize)> {
         "every" => (head.to_string(), String::new()),
         "widget" => {
             let (s, rest) = string_first(head)?;
-            (if rest.is_empty() { format!("{s}, 5") } else { format!("{s}, {rest}") }, String::new())
+            (
+                if rest.is_empty() {
+                    format!("{s}, 5")
+                } else {
+                    format!("{s}, {rest}")
+                },
+                String::new(),
+            )
         }
         "search" => {
             let hc: Vec<char> = head.chars().collect();
@@ -406,7 +474,10 @@ fn block(c: &[char], kw: &str, j: usize) -> Option<(String, usize)> {
             let param = if hc.get(e) == Some(&'(') {
                 let inner: String = hc[e + 1..].iter().collect();
                 let inner = inner.strip_suffix(')')?.trim().to_string();
-                if !inner.is_empty() && ident(&inner.chars().collect::<Vec<_>>(), 0).map(|x| x.1) != Some(inner.chars().count()) {
+                if !inner.is_empty()
+                    && ident(&inner.chars().collect::<Vec<_>>(), 0).map(|x| x.1)
+                        != Some(inner.chars().count())
+                {
                     return None;
                 }
                 inner
@@ -423,7 +494,11 @@ fn block(c: &[char], kw: &str, j: usize) -> Option<(String, usize)> {
         return None;
     }
     let body = rewrite(&c[open + 1..close].iter().collect::<String>());
-    let sep = if args.is_empty() { String::new() } else { format!("{args}, ") };
+    let sep = if args.is_empty() {
+        String::new()
+    } else {
+        format!("{args}, ")
+    };
     // the head's own newlines go after the call's opening, so the block's lines keep their numbers
     let nl: String = head.chars().filter(|&x| x == '\n').collect();
     Some((format!("{kw}({sep}|{param}| {{{nl}{body}}});"), close + 1))
@@ -444,7 +519,12 @@ struct Reg {
 }
 
 /// The events `on` knows, with the permission each needs.
-pub const EVENTS: &[(&str, &str)] = &[("window_opened", "windows"), ("window_focused", "windows"), ("battery", "system"), ("clipboard", "clipboard")];
+pub const EVENTS: &[(&str, &str)] = &[
+    ("window_opened", "windows"),
+    ("window_focused", "windows"),
+    ("battery", "system"),
+    ("clipboard", "clipboard"),
+];
 
 pub struct Script {
     engine: Engine,
@@ -490,18 +570,31 @@ impl Ctx {
                 old = old.get(n + 1..).unwrap_or("").to_string();
             }
         }
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         let _ = std::fs::write(&f, format!("{old}[{stamp}] {line}\n"));
     }
 }
 
 fn kv_read(f: &std::path::Path) -> Vec<(String, String)> {
-    std::fs::read_to_string(f).unwrap_or_default().lines().filter(|l| !l.trim_start().starts_with(['#', ';'])).filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().replace("\\n", "\n")))).collect()
+    std::fs::read_to_string(f)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with(['#', ';']))
+        .filter_map(|l| {
+            l.split_once('=')
+                .map(|(k, v)| (k.trim().to_string(), v.trim().replace("\\n", "\n")))
+        })
+        .collect()
 }
 
 fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str) {
     let _ = std::fs::create_dir_all(f.parent().unwrap());
-    let body: String = kv.iter().map(|(k, v)| format!("{k} = {}\n", v.replace('\n', "\\n"))).collect();
+    let body: String = kv
+        .iter()
+        .map(|(k, v)| format!("{k} = {}\n", v.replace('\n', "\\n")))
+        .collect();
     let _ = std::fs::write(f, format!("{head}{body}"));
 }
 
@@ -528,7 +621,14 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
     let p = Arc::new(perms);
 
     // time units: 5.min, 30.sec, 2.hours
-    for (n, m) in [("sec", 1i64), ("secs", 1), ("min", 60), ("mins", 60), ("hour", 3600), ("hours", 3600)] {
+    for (n, m) in [
+        ("sec", 1i64),
+        ("secs", 1),
+        ("min", 60),
+        ("mins", 60),
+        ("hour", 3600),
+        ("hours", 3600),
+    ] {
         e.register_get(n, move |x: &mut i64| *x * m);
         e.register_get(n, move |x: &mut f64| *x * m as f64);
     }
@@ -549,7 +649,9 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
     let h = host.clone();
     e.register_fn("now", move || h.now());
     let h = host.clone();
-    e.register_fn("time", move || h.now().get(11..16).unwrap_or("").to_string());
+    e.register_fn("time", move || {
+        h.now().get(11..16).unwrap_or("").to_string()
+    });
     let h = host.clone();
     e.register_fn("today", move || h.now().get(..10).unwrap_or("").to_string());
     // settings the user edits (the store's gear opens the file) and the mod's own memory
@@ -578,7 +680,10 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         });
         let c = ctx.clone();
         e.register_fn("load", move |key: &str, default: Dynamic| -> Dynamic {
-            kv_read(&c.file("data", "txt")).into_iter().find(|(k, _)| k == key).map_or(default, |(_, v)| v.into())
+            kv_read(&c.file("data", "txt"))
+                .into_iter()
+                .find(|(k, _)| k == key)
+                .map_or(default, |(_, v)| v.into())
         });
     }
 
@@ -600,7 +705,9 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
     e.register_get("title", |w: &mut Win| w.title.clone());
     e.register_get("app", |w: &mut Win| w.app.clone());
     e.register_get("pid", |w: &mut Win| w.pid);
-    e.register_fn("to_string", |w: &mut Win| format!("{} ({})", w.title, w.app));
+    e.register_fn("to_string", |w: &mut Win| {
+        format!("{} ({})", w.title, w.app)
+    });
     let (h, pp) = (host.clone(), p.clone());
     e.register_fn("windows", move || -> Res<Array> {
         need(pp.windows, "windows")?;
@@ -627,10 +734,13 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         Ok(h.win_op(w.hwnd, "snap", side, [0; 4]))
     });
     let (h, pp) = (host.clone(), p.clone());
-    e.register_fn("move", move |w: &mut Win, x: i64, y: i64, wd: i64, ht: i64| -> Res<bool> {
-        need(pp.windows, "windows")?;
-        Ok(h.win_op(w.hwnd, "move", "", [x, y, wd, ht]))
-    });
+    e.register_fn(
+        "move",
+        move |w: &mut Win, x: i64, y: i64, wd: i64, ht: i64| -> Res<bool> {
+            need(pp.windows, "windows")?;
+            Ok(h.win_op(w.hwnd, "move", "", [x, y, wd, ht]))
+        },
+    );
 
     // system
     for (name, f) in [("cpu", 0u8), ("ram", 1)] {
@@ -645,7 +755,14 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         need(pp.system, "system")?;
         Ok(h.battery())
     });
-    for op in ["play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute"] {
+    for op in [
+        "play_pause",
+        "next_track",
+        "previous_track",
+        "volume_up",
+        "volume_down",
+        "mute",
+    ] {
         let (h, pp) = (host.clone(), p.clone());
         e.register_fn(op, move || -> Res<()> {
             need(pp.system, "system")?;
@@ -693,7 +810,9 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         Ok(())
     });
     let a = add.clone();
-    e.register_fn("command", move |name: &str, f: FnPtr| a(&|r| r.commands.push((name.to_string(), f.clone()))));
+    e.register_fn("command", move |name: &str, f: FnPtr| {
+        a(&|r| r.commands.push((name.to_string(), f.clone())))
+    });
     let a = add.clone();
     e.register_fn("every", move |s: Dynamic, f: FnPtr| -> Res<()> {
         let s = secs(&s).filter(|s| *s >= 1.0).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）").into() })?;
@@ -720,11 +839,14 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         Ok(())
     });
     let a = add.clone();
-    e.register_fn("widget", move |name: &str, s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).unwrap_or(5.0);
-        a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
-        Ok(())
-    });
+    e.register_fn(
+        "widget",
+        move |name: &str, s: Dynamic, f: FnPtr| -> Res<()> {
+            let s = secs(&s).filter(|s| *s >= 1.0).unwrap_or(5.0);
+            a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
+            Ok(())
+        },
+    );
     let a = add.clone();
     e.register_fn("search", move |f: FnPtr| a(&|r| r.search.push(f.clone())));
     let (a, pp) = (add.clone(), p2.clone());
@@ -741,7 +863,48 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
 
 /// Every name a script can call: for "did you mean" in errors.
 const API: &[&str] = &[
-    "open", "say", "now", "time", "today", "setting", "save", "load", "copy", "paste", "windows", "active", "focus", "close", "minimize", "maximize", "restore", "snap", "move", "cpu", "ram", "battery", "play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute", "keys", "type", "fetch", "hotkey", "command", "every", "at", "on", "widget", "search", "expand", "print", "parse_json", "to_json",
+    "open",
+    "say",
+    "now",
+    "time",
+    "today",
+    "setting",
+    "save",
+    "load",
+    "copy",
+    "paste",
+    "windows",
+    "active",
+    "focus",
+    "close",
+    "minimize",
+    "maximize",
+    "restore",
+    "snap",
+    "move",
+    "cpu",
+    "ram",
+    "battery",
+    "play_pause",
+    "next_track",
+    "previous_track",
+    "volume_up",
+    "volume_down",
+    "mute",
+    "keys",
+    "type",
+    "fetch",
+    "hotkey",
+    "command",
+    "every",
+    "at",
+    "on",
+    "widget",
+    "search",
+    "expand",
+    "print",
+    "parse_json",
+    "to_json",
 ];
 
 fn distance(a: &str, b: &str) -> usize {
@@ -750,7 +913,11 @@ fn distance(a: &str, b: &str) -> usize {
     for (i, ca) in a.iter().enumerate() {
         let mut cur = vec![i + 1];
         for (j, cb) in b.iter().enumerate() {
-            cur.push((prev[j] + usize::from(ca != cb)).min(prev[j + 1] + 1).min(cur[j] + 1));
+            cur.push(
+                (prev[j] + usize::from(ca != cb))
+                    .min(prev[j + 1] + 1)
+                    .min(cur[j] + 1),
+            );
         }
         prev = cur;
     }
@@ -790,7 +957,9 @@ pub fn load(src: &str, host: Arc<dyn Host>, ctx: Ctx) -> Result<Script, String> 
     let perms = perms_of(src);
     let reg = Arc::new(Mutex::new(Reg::default()));
     let loader = engine(host.clone(), ctx.clone(), perms.clone(), Some(reg.clone()));
-    let ast = loader.compile(pre(src)).map_err(|e| friendly(&EvalAltResult::ErrorParsing(*e.0, e.1)))?;
+    let ast = loader
+        .compile(pre(src))
+        .map_err(|e| friendly(&EvalAltResult::ErrorParsing(*e.0, e.1)))?;
     loader.run_ast(&ast).map_err(|e| friendly(&e))?;
     drop(loader);
     let r = std::mem::take(&mut *reg.lock().unwrap());
@@ -814,7 +983,14 @@ pub fn load(src: &str, host: Arc<dyn Host>, ctx: Ctx) -> Result<Script, String> 
 /// Loads with a host that does nothing and a scratch folder: the store's check before saving and `rs-launcher --check`.
 pub fn check(src: &str) -> Result<Script, String> {
     let dir = std::env::temp_dir().join(format!("winrust-mod-check-{}", std::process::id()));
-    let r = load(src, Arc::new(NullHost), Ctx { name: "check".into(), dir: dir.clone() });
+    let r = load(
+        src,
+        Arc::new(NullHost),
+        Ctx {
+            name: "check".into(),
+            dir: dir.clone(),
+        },
+    );
     let _ = std::fs::remove_dir_all(dir);
     r
 }
@@ -822,11 +998,12 @@ pub fn check(src: &str) -> Result<Script, String> {
 impl Script {
     /// Runs a block; an error goes to the mod's log and comes back in words.
     pub fn call(&self, f: &FnPtr, args: impl rhai::FuncArgs) -> Result<Dynamic, String> {
-        f.call::<Dynamic>(&self.engine, &self.ast, args).map_err(|e| {
-            let m = friendly(&e);
-            self.ctx.log(&format!("error: {m}"));
-            m
-        })
+        f.call::<Dynamic>(&self.engine, &self.ast, args)
+            .map_err(|e| {
+                let m = friendly(&e);
+                self.ctx.log(&format!("error: {m}"));
+                m
+            })
     }
 
     /// A widget's or search block's result as text rows: a string, an array of strings, or maps with `title`
@@ -836,7 +1013,18 @@ impl Script {
             if let Some(m) = d.clone().try_cast::<Map>() {
                 let get = |k: &str| m.get(k).map(|v| v.to_string()).unwrap_or_default();
                 let title = get("title");
-                let act = if m.contains_key("open") { format!("open:{}", get("open")) } else { format!("copy:{}", if m.contains_key("copy") { get("copy") } else { title.clone() }) };
+                let act = if m.contains_key("open") {
+                    format!("open:{}", get("open"))
+                } else {
+                    format!(
+                        "copy:{}",
+                        if m.contains_key("copy") {
+                            get("copy")
+                        } else {
+                            title.clone()
+                        }
+                    )
+                };
                 return (!title.is_empty()).then_some((title, get("subtitle"), act));
             }
             if d.is_unit() {
@@ -854,10 +1042,13 @@ impl Script {
 
 /// `// name: ...`, `// author: ...`, `// description: ...`, `// permissions: ...` from the head comment.
 pub fn header<'a>(src: &'a str, key: &str) -> Option<&'a str> {
-    src.trim_start_matches('\u{FEFF}').lines().take_while(|l| l.trim_start().starts_with("//") || l.trim().is_empty()).find_map(|l| {
-        let (k, v) = l.trim_start().trim_start_matches('/').split_once(':')?;
-        k.trim().eq_ignore_ascii_case(key).then(|| v.trim())
-    })
+    src.trim_start_matches('\u{FEFF}')
+        .lines()
+        .take_while(|l| l.trim_start().starts_with("//") || l.trim().is_empty())
+        .find_map(|l| {
+            let (k, v) = l.trim_start().trim_start_matches('/').split_once(':')?;
+            k.trim().eq_ignore_ascii_case(key).then(|| v.trim())
+        })
 }
 
 /// What "New mod" in the store writes: a working mod that shows every kind of block, ready to edit.
@@ -930,7 +1121,12 @@ mod tests {
             "2026-11-29 12:34:56".into()
         }
         fn windows(&self) -> Vec<Win> {
-            vec![Win { hwnd: 7, title: "Chat".into(), app: "Telegram".into(), pid: 1 }]
+            vec![Win {
+                hwnd: 7,
+                title: "Chat".into(),
+                app: "Telegram".into(),
+                pid: 1,
+            }]
         }
         fn active(&self) -> Option<Win> {
             self.windows().pop()
@@ -968,7 +1164,10 @@ mod tests {
     }
     fn run(src: &str) -> (Result<Script, String>, Arc<Rec>) {
         let h = Arc::new(Rec::default());
-        let ctx = Ctx { name: format!("t{}", src.len()), dir: dir() };
+        let ctx = Ctx {
+            name: format!("t{}", src.len()),
+            dir: dir(),
+        };
         (load(src, h.clone(), ctx), h)
     }
 
@@ -977,35 +1176,82 @@ mod tests {
         let src = "hotkey \"Win+D\" {\n  copy(\"{\")\n}\nevery 5.min { x() }\non window_opened(w) { w.focus() }\nwidget \"CPU\" { cpu() }\nsearch q { [q] }\nhotkey(\"A+B\", || 1);\nlet command = 3;";
         let out = pre(src);
         assert_eq!(out.lines().count(), src.lines().count(), "{out}");
-        assert!(out.contains("hotkey(\"Win+D\", || {\n  copy(\"{\")\n});"), "{out}");
+        assert!(
+            out.contains("hotkey(\"Win+D\", || {\n  copy(\"{\")\n});"),
+            "{out}"
+        );
         assert!(out.contains("every(5.min, || { x() });"));
         assert!(out.contains("on(\"window_opened\", |w| { w.focus() });"));
         assert!(out.contains("widget(\"CPU\", 5, || { cpu() });"));
         assert!(out.contains("search(|q| { [q] });"));
-        assert!(out.contains("hotkey(\"A+B\", || 1);"), "the call form stays");
-        assert!(out.contains("let command = 3;"), "a variable named like a block stays");
-        assert_eq!(pre("// hotkey \"x\" { }\nlet s = \"every 1 { }\";"), "// hotkey \"x\" { }\nlet s = \"every 1 { }\";");
+        assert!(
+            out.contains("hotkey(\"A+B\", || 1);"),
+            "the call form stays"
+        );
+        assert!(
+            out.contains("let command = 3;"),
+            "a variable named like a block stays"
+        );
+        assert_eq!(
+            pre("// hotkey \"x\" { }\nlet s = \"every 1 { }\";"),
+            "// hotkey \"x\" { }\nlet s = \"every 1 { }\";"
+        );
         // the `;` Rhai wants between statements
-        assert_eq!(pre("let a = 1\nsay(a)\nlet b = a\n  .len()\nif a {\n} else {\n}\nlet m = [\n 1,\n 2\n]\n"), "let a = 1;\nsay(a);\nlet b = a\n  .len();\nif a {\n} else {\n}\nlet m = [\n 1,\n 2\n]\n", "the end of the script needs none");
+        assert_eq!(
+            pre(
+                "let a = 1\nsay(a)\nlet b = a\n  .len()\nif a {\n} else {\n}\nlet m = [\n 1,\n 2\n]\n"
+            ),
+            "let a = 1;\nsay(a);\nlet b = a\n  .len();\nif a {\n} else {\n}\nlet m = [\n 1,\n 2\n]\n",
+            "the end of the script needs none"
+        );
     }
 
     #[test]
     fn registers_every_kind_and_calls() {
-        let (s, h) = run("// permissions: clipboard, windows, system, keyboard\nlet x = 2;\nhotkey \"Win+Shift+D\" { copy(now()) }\ncommand \"Say\" { say(`hi ${x} ${paste()}`) }\nevery 2.min { 1 }\nat \"09:30\" { 1 }\non window_opened(w) { w.snap(\"left\") }\nwidget \"CPU\" 2.sec { `${cpu()}%` }\nsearch q { if q == \"a\" { [\"one\", #{title: \"two\", open: \"https://x.org\"}] } }\nexpand \";d\" { today() }");
+        let (s, h) = run(
+            "// permissions: clipboard, windows, system, keyboard\nlet x = 2;\nhotkey \"Win+Shift+D\" { copy(now()) }\ncommand \"Say\" { say(`hi ${x} ${paste()}`) }\nevery 2.min { 1 }\nat \"09:30\" { 1 }\non window_opened(w) { w.snap(\"left\") }\nwidget \"CPU\" 2.sec { `${cpu()}%` }\nsearch q { if q == \"a\" { [\"one\", #{title: \"two\", open: \"https://x.org\"}] } }\nexpand \";d\" { today() }",
+        );
         let s = s.unwrap();
-        assert_eq!((s.hotkeys.len(), s.commands.len(), s.every[0].0, s.at[0].0.as_str(), s.on[0].0.as_str()), (1, 1, 120.0, "09:30", "window_opened"));
+        assert_eq!(
+            (
+                s.hotkeys.len(),
+                s.commands.len(),
+                s.every[0].0,
+                s.at[0].0.as_str(),
+                s.on[0].0.as_str()
+            ),
+            (1, 1, 120.0, "09:30", "window_opened")
+        );
         assert_eq!((s.widgets[0].0.as_str(), s.widgets[0].1), ("CPU", 2.0));
         let _ = s.call(&s.hotkeys[0].1, ()).unwrap();
         let _ = s.call(&s.commands[0].1, ()).unwrap();
-        let _ = s.call(&s.on[0].1, (Win { hwnd: 9, ..Default::default() },));
+        let _ = s.call(
+            &s.on[0].1,
+            (Win {
+                hwnd: 9,
+                ..Default::default()
+            },),
+        );
         assert_eq!(s.call(&s.widgets[0].2, ()).unwrap().to_string(), "42%");
-        assert_eq!(s.call(&s.expand[0].1, ()).unwrap().to_string(), "2026-11-29");
+        assert_eq!(
+            s.call(&s.expand[0].1, ()).unwrap().to_string(),
+            "2026-11-29"
+        );
         let rows = Script::rows(s.call(&s.search[0], ("a".to_string(),)).unwrap());
-        assert_eq!(rows, vec![("one".into(), "".into(), "copy:one".into()), ("two".into(), "".into(), "open:https://x.org".into())]);
+        assert_eq!(
+            rows,
+            vec![
+                ("one".into(), "".into(), "copy:one".into()),
+                ("two".into(), "".into(), "open:https://x.org".into())
+            ]
+        );
         assert!(Script::rows(s.call(&s.search[0], ("b".to_string(),)).unwrap()).is_empty());
         let log = h.log();
         assert!(log.contains(&"copy 2026-11-29 12:34:56".to_string()));
-        assert!(log.contains(&"say WinRust: hi 2 clip".to_string()), "{log:?}");
+        assert!(
+            log.contains(&"say WinRust: hi 2 clip".to_string()),
+            "{log:?}"
+        );
         assert!(log.contains(&"win 9 snap left [0, 0, 0, 0]".to_string()));
     }
 
@@ -1016,21 +1262,46 @@ mod tests {
         let e = s.call(&s.commands[0].1, ()).unwrap_err();
         assert!(e.contains("clipboard"), "{e}");
         assert!(h.log().is_empty());
-        assert!(run("on window_opened(w) { }").0.err().unwrap().contains("windows"));
-        assert!(run("expand \";x\" { \"y\" }").0.err().unwrap().contains("keyboard"));
-        let (s, _) = run("// permissions: net:api.example.com\ncommand \"a\" { fetch(\"https://api.example.com/v1\") }\ncommand \"b\" { fetch(\"https://evil.org/\") }\ncommand \"c\" { fetch(\"http://api.example.com/\") }");
+        assert!(
+            run("on window_opened(w) { }")
+                .0
+                .err()
+                .unwrap()
+                .contains("windows")
+        );
+        assert!(
+            run("expand \";x\" { \"y\" }")
+                .0
+                .err()
+                .unwrap()
+                .contains("keyboard")
+        );
+        let (s, _) = run(
+            "// permissions: net:api.example.com\ncommand \"a\" { fetch(\"https://api.example.com/v1\") }\ncommand \"b\" { fetch(\"https://evil.org/\") }\ncommand \"c\" { fetch(\"http://api.example.com/\") }",
+        );
         let s = s.unwrap();
         assert!(s.call(&s.commands[0].1, ()).is_ok());
         assert!(s.call(&s.commands[1].1, ()).is_err(), "an undeclared host");
         assert!(s.call(&s.commands[2].1, ()).is_err(), "plain http");
         let p = perms_of("// permissions: windows, net:a.com b.org, keyboard");
-        assert_eq!(p, Perms { windows: true, keyboard: true, net: vec!["a.com".into(), "b.org".into()], ..Default::default() });
+        assert_eq!(
+            p,
+            Perms {
+                windows: true,
+                keyboard: true,
+                net: vec!["a.com".into(), "b.org".into()],
+                ..Default::default()
+            }
+        );
         assert_eq!(p.describe().len(), 3);
     }
 
     #[test]
     fn sandbox_holds() {
-        assert!(run("loop {}").0.err().unwrap().contains("долго"), "a runaway loop stops");
+        assert!(
+            run("loop {}").0.err().unwrap().contains("долго"),
+            "a runaway loop stops"
+        );
         assert!(run("eval(\"1\")").0.is_err(), "no eval");
         assert!(run("import \"x\" as y;").0.is_err(), "no modules");
         let (s, h) = run("command \"x\" { open(\"C:\\\\Windows\\\\System32\\\\cmd.exe\") }");
@@ -1038,7 +1309,11 @@ mod tests {
         let _ = s.call(&s.commands[0].1, ()).unwrap();
         assert!(h.log().is_empty(), "programs are refused");
         assert!(may_open("https://github.com") && may_open("ms-settings:display"));
-        assert!(!may_open("C:\\Windows\\System32\\cmd.exe") && !may_open("notepad") && !may_open("file.lnk"));
+        assert!(
+            !may_open("C:\\Windows\\System32\\cmd.exe")
+                && !may_open("notepad")
+                && !may_open("file.lnk")
+        );
         assert!(may_open("C:\\Windows"), "an existing folder");
     }
 
@@ -1048,19 +1323,44 @@ mod tests {
         let e = s.call(&s.commands[0].1, ()).unwrap_err();
         assert!(e.starts_with("строка 2:") && e.contains("`copy`"), "{e}");
         assert!(run("at \"9am\" { }").0.err().unwrap().contains("ЧЧ:ММ"));
-        assert!(run("hotkey \"Q\" { }").0.err().unwrap().contains("Win+Shift+D"));
-        assert!(run("on whatever(x) { }").0.err().unwrap().contains("window_opened"));
+        assert!(
+            run("hotkey \"Q\" { }")
+                .0
+                .err()
+                .unwrap()
+                .contains("Win+Shift+D")
+        );
+        assert!(
+            run("on whatever(x) { }")
+                .0
+                .err()
+                .unwrap()
+                .contains("window_opened")
+        );
         assert!(run("let = ;").0.err().unwrap().starts_with("строка 1:"));
     }
 
     #[test]
     fn settings_storage_and_log() {
-        let (s, _) = run("command \"x\" { let c = setting(\"city\", \"Moscow\"); save(\"n\", 41 + 1); print(`city ${c} n ${load(\"n\", 0)}`); }");
+        let (s, _) = run(
+            "command \"x\" { let c = setting(\"city\", \"Moscow\"); save(\"n\", 41 + 1); print(`city ${c} n ${load(\"n\", 0)}`); }",
+        );
         let s = s.unwrap();
         let _ = s.call(&s.commands[0].1, ()).unwrap();
-        let ctx = Ctx { name: s.name.clone(), dir: dir() };
-        assert!(std::fs::read_to_string(ctx.settings_file()).unwrap().contains("city = Moscow"));
-        assert!(std::fs::read_to_string(ctx.log_file()).unwrap().contains("city Moscow n 42"));
+        let ctx = Ctx {
+            name: s.name.clone(),
+            dir: dir(),
+        };
+        assert!(
+            std::fs::read_to_string(ctx.settings_file())
+                .unwrap()
+                .contains("city = Moscow")
+        );
+        assert!(
+            std::fs::read_to_string(ctx.log_file())
+                .unwrap()
+                .contains("city Moscow n 42")
+        );
     }
 
     #[test]
@@ -1085,10 +1385,18 @@ command \"j\" { let m = parse_json(fetch(\"https://api.example.com/x\")); `${m.u
     #[test]
     fn repo_scripts_load() {
         let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods");
-        for e in std::fs::read_dir(d).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rhai")) {
+        for e in std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "rhai"))
+        {
             let src = std::fs::read_to_string(e.path()).unwrap();
             check(&src).unwrap_or_else(|err| panic!("{}: {err}", e.path().display()));
-            assert!(header(&src, "name").is_some(), "{}: no // name: line", e.path().display());
+            assert!(
+                header(&src, "name").is_some(),
+                "{}: no // name: line",
+                e.path().display()
+            );
         }
     }
 }

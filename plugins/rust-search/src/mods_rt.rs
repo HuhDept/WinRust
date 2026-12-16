@@ -3,11 +3,14 @@
 //! Hooks and timers exist only while a loaded mod needs them, so a setup without mods costs nothing.
 use super::*;
 use script::{Host, Script};
-use winrust_common::tf;
 use std::{
-    sync::{Arc, Mutex, atomic::{AtomicIsize, Ordering::Relaxed}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicIsize, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
+use winrust_common::tf;
 
 pub const T_MODS: usize = 4;
 pub const WM_EXPAND: u32 = WM_APP + 30; // wParam = index into EXPAND, from the keyboard hook
@@ -16,11 +19,11 @@ type Scripts = Vec<Option<Arc<Script>>>;
 
 #[derive(Default)]
 struct Rt {
-    every: Vec<(usize, usize, Instant)>,  // (script, block, next run)
-    at: Vec<(usize, usize, String)>,      // (script, block, the day it last ran)
+    every: Vec<(usize, usize, Instant)>, // (script, block, next run)
+    at: Vec<(usize, usize, String)>,     // (script, block, the day it last ran)
     widgets: Vec<(usize, usize, Instant)>,
-    battery: Option<(i64, Instant)>,      // last level, last look: only while a mod listens
-    clip_at: Option<Instant>,             // the last clipboard event: a mod that copies on it must not loop
+    battery: Option<(i64, Instant)>, // last level, last look: only while a mod listens
+    clip_at: Option<Instant>, // the last clipboard event: a mod that copies on it must not loop
     hooks: Vec<isize>,
     clip: bool,
     kb: isize,
@@ -48,14 +51,29 @@ fn fire(sc: Arc<Script>, f: rhai::FnPtr, args: impl rhai::FuncArgs + Send + 'sta
 }
 
 pub fn widgets_file() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|a| std::path::PathBuf::from(a).join(r"WinRust\widgets.txt"))
+    std::env::var_os("LOCALAPPDATA")
+        .map(|a| std::path::PathBuf::from(a).join(r"WinRust\widgets.txt"))
 }
 
 fn write_widgets() {
     static LAST: Mutex<String> = Mutex::new(String::new());
     let mut w = WIDGETS.lock().unwrap().clone();
     w.sort_by_key(|x| (x.0, x.1));
-    let body: String = w.iter().filter(|x| !x.2.trim().is_empty()).map(|x| format!("{}\n", x.2.lines().next().unwrap_or("").chars().take(40).collect::<String>())).collect();
+    let body: String = w
+        .iter()
+        .filter(|x| !x.2.trim().is_empty())
+        .map(|x| {
+            format!(
+                "{}\n",
+                x.2.lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(40)
+                    .collect::<String>()
+            )
+        })
+        .collect();
     let mut last = LAST.lock().unwrap();
     if *last != body {
         if let Some(f) = widgets_file() {
@@ -75,10 +93,20 @@ pub unsafe fn reset(h: HWND) {
     let (mut win_events, mut battery, mut clip) = (false, false, false);
     for (si, sc) in all.iter().enumerate() {
         let Some(sc) = sc else { continue };
-        every.extend(sc.every.iter().enumerate().map(|(i, (s, _))| (si, i, now + Duration::from_secs_f64(*s))));
+        every.extend(
+            sc.every
+                .iter()
+                .enumerate()
+                .map(|(i, (s, _))| (si, i, now + Duration::from_secs_f64(*s))),
+        );
         at.extend((0..sc.at.len()).map(|i| (si, i, String::new())));
         widgets.extend((0..sc.widgets.len()).map(|i| (si, i, now)));
-        expand.extend(sc.expand.iter().enumerate().map(|(i, (t, _))| (t.clone(), si, i)));
+        expand.extend(
+            sc.expand
+                .iter()
+                .enumerate()
+                .map(|(i, (t, _))| (t.clone(), si, i)),
+        );
         for (ev, _) in &sc.on {
             match ev.as_str() {
                 "battery" => battery = true,
@@ -87,7 +115,10 @@ pub unsafe fn reset(h: HWND) {
             }
         }
     }
-    WIDGETS.lock().unwrap().retain(|w| widgets.iter().any(|x| x.0 == w.0 && x.1 == w.1));
+    WIDGETS
+        .lock()
+        .unwrap()
+        .retain(|w| widgets.iter().any(|x| x.0 == w.0 && x.1 == w.1));
     write_widgets();
     let timers = !every.is_empty() || !at.is_empty() || !widgets.is_empty() || battery;
     *EXPAND.lock().unwrap() = expand;
@@ -99,17 +130,43 @@ pub unsafe fn reset(h: HWND) {
         r.battery = battery.then(|| (script_host::WinHost.battery(), now));
         (std::mem::take(&mut r.hooks), r.clip, r.kb)
     });
-    if timers { SetTimer(h, T_MODS, 1000, None) } else { KillTimer(h, T_MODS) as usize };
+    if timers {
+        SetTimer(h, T_MODS, 1000, None)
+    } else {
+        KillTimer(h, T_MODS) as usize
+    };
     // window events: out of context, delivered in this thread's message loop
-    old_hooks.into_iter().for_each(|x| _ = windows_sys::Win32::UI::Accessibility::UnhookWinEvent(x as _));
+    old_hooks
+        .into_iter()
+        .for_each(|x| _ = windows_sys::Win32::UI::Accessibility::UnhookWinEvent(x as _));
     if win_events {
         use windows_sys::Win32::UI::Accessibility::SetWinEventHook;
-        let hooks = [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW)].map(|(a, b)| SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) as isize);
+        let hooks = [
+            (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+            (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
+        ]
+        .map(|(a, b)| {
+            SetWinEventHook(
+                a,
+                b,
+                null_mut(),
+                Some(win_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            ) as isize
+        });
         rt(|r| r.hooks = hooks.to_vec());
     }
     if clip != old_clip {
-        use windows_sys::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
-        if clip { AddClipboardFormatListener(h) } else { RemoveClipboardFormatListener(h) };
+        use windows_sys::Win32::System::DataExchange::{
+            AddClipboardFormatListener, RemoveClipboardFormatListener,
+        };
+        if clip {
+            AddClipboardFormatListener(h)
+        } else {
+            RemoveClipboardFormatListener(h)
+        };
         rt(|r| r.clip = clip);
     }
     if need_kb && old_kb == 0 {
@@ -127,42 +184,50 @@ pub unsafe fn tick() {
     let now = Instant::now();
     let host = script_host::WinHost;
     let hm = script::Host::now(&host);
-    let (today, clock) = (hm.get(..10).unwrap_or("").to_string(), hm.get(11..16).unwrap_or("").to_string());
+    let (today, clock) = (
+        hm.get(..10).unwrap_or("").to_string(),
+        hm.get(11..16).unwrap_or("").to_string(),
+    );
     let mut runs: Vec<(Arc<Script>, rhai::FnPtr)> = vec![];
     let mut wjobs: Vec<(usize, usize, Arc<Script>, rhai::FnPtr)> = vec![];
     let mut batt: Option<i64> = None;
     rt(|r| {
         for (si, i, next) in r.every.iter_mut() {
             if now >= *next
-                && let Some(sc) = all.get(*si).cloned().flatten() {
-                    let (s, f) = sc.every[*i].clone();
-                    *next = now + Duration::from_secs_f64(s);
-                    runs.push((sc, f));
-                }
+                && let Some(sc) = all.get(*si).cloned().flatten()
+            {
+                let (s, f) = sc.every[*i].clone();
+                *next = now + Duration::from_secs_f64(s);
+                runs.push((sc, f));
+            }
         }
         for (si, i, done) in r.at.iter_mut() {
             if let Some(sc) = all.get(*si).cloned().flatten()
-                && sc.at[*i].0 == clock && *done != today {
-                    *done = today.clone();
-                    runs.push((sc.clone(), sc.at[*i].1.clone()));
-                }
+                && sc.at[*i].0 == clock
+                && *done != today
+            {
+                *done = today.clone();
+                runs.push((sc.clone(), sc.at[*i].1.clone()));
+            }
         }
         for (si, i, next) in r.widgets.iter_mut() {
             if now >= *next
-                && let Some(sc) = all.get(*si).cloned().flatten() {
-                    *next = now + Duration::from_secs_f64(sc.widgets[*i].1);
-                    wjobs.push((*si, *i, sc.clone(), sc.widgets[*i].2.clone()));
-                }
+                && let Some(sc) = all.get(*si).cloned().flatten()
+            {
+                *next = now + Duration::from_secs_f64(sc.widgets[*i].1);
+                wjobs.push((*si, *i, sc.clone(), sc.widgets[*i].2.clone()));
+            }
         }
         if let Some((level, seen)) = r.battery.as_mut()
-            && now.duration_since(*seen) >= Duration::from_secs(30) {
-                *seen = now;
-                let l = host.battery();
-                if l != *level {
-                    *level = l;
-                    batt = Some(l);
-                }
+            && now.duration_since(*seen) >= Duration::from_secs(30)
+        {
+            *seen = now;
+            let l = host.battery();
+            if l != *level {
+                *level = l;
+                batt = Some(l);
             }
+        }
     });
     for (sc, f) in runs {
         fire(sc, f, ());
@@ -170,7 +235,11 @@ pub unsafe fn tick() {
     for (si, i, sc, f) in wjobs {
         std::thread::spawn(move || {
             let text = match sc.call(&f, ()) {
-                Ok(v) => Script::rows(v).into_iter().next().map(|r| r.0).unwrap_or_default(),
+                Ok(v) => Script::rows(v)
+                    .into_iter()
+                    .next()
+                    .map(|r| r.0)
+                    .unwrap_or_default(),
                 Err(_) => "⚠".into(), // the reason is in the mod's log
             };
             {
@@ -197,19 +266,40 @@ fn event(name: &str, mut go: impl FnMut(Arc<Script>, rhai::FnPtr)) {
     }
 }
 
-unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+unsafe extern "system" fn win_event(
+    _: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK,
+    ev: u32,
+    h: HWND,
+    obj: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
     if obj != 0 || child != 0 || !script_host::is_real_window(h) {
         return;
     }
-    let name = if ev == EVENT_SYSTEM_FOREGROUND { "window_focused" } else { "window_opened" };
-    let Some(w) = script_host::WinHost.windows().into_iter().find(|w| w.hwnd == h as i64) else { return };
+    let name = if ev == EVENT_SYSTEM_FOREGROUND {
+        "window_focused"
+    } else {
+        "window_opened"
+    };
+    let Some(w) = script_host::WinHost
+        .windows()
+        .into_iter()
+        .find(|w| w.hwnd == h as i64)
+    else {
+        return;
+    };
     event(name, |sc, f| fire(sc, f, (w.clone(),)));
 }
 
 /// WM_CLIPBOARDUPDATE: the `on clipboard(text)` blocks, at most twice a second.
 pub unsafe fn clipboard_changed() {
     let now = Instant::now();
-    if rt(|r| r.clip_at.is_some_and(|t| now.duration_since(t) < Duration::from_millis(500))) {
+    if rt(|r| {
+        r.clip_at
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(500))
+    }) {
         return;
     }
     rt(|r| r.clip_at = Some(now));
@@ -224,8 +314,14 @@ pub fn search_rows(q: &str, all: &Scripts) -> Vec<String> {
         for f in &sc.search {
             if let Ok(d) = sc.call(f, (q.to_string(),)) {
                 for (title, sub, act) in Script::rows(d) {
-                    let act = act.strip_prefix("open:").map_or(act.clone(), |u| format!("sopen:{u}"));
-                    let sub = if sub.is_empty() { tf!("Мод {}", "Mod {}", ja: "MOD {}", pt: "Mod {}", zh: "模组 {}", tw: "模組 {}", sc.name) } else { sub };
+                    let act = act
+                        .strip_prefix("open:")
+                        .map_or(act.clone(), |u| format!("sopen:{u}"));
+                    let sub = if sub.is_empty() {
+                        tf!("Мод {}", "Mod {}", ja: "MOD {}", pt: "Mod {}", zh: "模组 {}", tw: "模組 {}", sc.name)
+                    } else {
+                        sub
+                    };
                     v.push(quick::row(&title, &sub, "\u{EA86}", &act));
                 }
             }
@@ -238,13 +334,22 @@ pub fn search_rows(q: &str, all: &Scripts) -> Vec<String> {
 /// (injected ones, ours included, are skipped); Ctrl / Alt shortcuts, Enter, Tab, arrows and clicks start over.
 unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let k = &*(l as *const KBDLLHOOKSTRUCT);
-    if n >= 0 && (w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize) && k.flags & LLKHF_INJECTED == 0 {
+    if n >= 0
+        && (w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize)
+        && k.flags & LLKHF_INJECTED == 0
+    {
         let down = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
         let mut typed = TYPED.lock().unwrap();
         match k.vkCode as u16 {
             VK_BACK => _ = typed.pop(),
             VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CAPITAL => {}
-            _ if (down(VK_CONTROL) && !down(VK_MENU)) || (down(VK_MENU) && !down(VK_CONTROL)) || down(VK_LWIN) || down(VK_RWIN) => typed.clear(),
+            _ if (down(VK_CONTROL) && !down(VK_MENU))
+                || (down(VK_MENU) && !down(VK_CONTROL))
+                || down(VK_LWIN)
+                || down(VK_RWIN) =>
+            {
+                typed.clear()
+            }
             vk => {
                 let mut state = [0u8; 256];
                 if down(VK_SHIFT) {
@@ -253,16 +358,29 @@ unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 if GetKeyState(VK_CAPITAL as i32) & 1 != 0 {
                     state[VK_CAPITAL as usize] = 1;
                 }
-                let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), null_mut()));
+                let layout =
+                    GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), null_mut()));
                 let mut buf = [0u16; 8];
                 // flag 4: do not change the keyboard state (dead keys keep working in the app)
-                let r = ToUnicodeEx(vk as u32, k.scanCode, state.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 4, layout);
+                let r = ToUnicodeEx(
+                    vk as u32,
+                    k.scanCode,
+                    state.as_ptr(),
+                    buf.as_mut_ptr(),
+                    buf.len() as i32,
+                    4,
+                    layout,
+                );
                 match String::from_utf16(&buf[..r.max(0) as usize]) {
                     Ok(s) if r > 0 && !s.chars().any(char::is_control) => {
                         typed.push_str(&s);
                         let cut = typed.char_indices().rev().nth(63).map_or(0, |(i, _)| i);
                         typed.drain(..cut);
-                        let hit = EXPAND.lock().unwrap().iter().position(|(t, _, _)| typed.ends_with(t.as_str()));
+                        let hit = EXPAND
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .position(|(t, _, _)| typed.ends_with(t.as_str()));
                         if let Some(i) = hit {
                             typed.clear();
                             PostMessageW(MAIN.load(Relaxed) as HWND, WM_EXPAND, i, 0);
@@ -278,12 +396,22 @@ unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 
 /// WM_EXPAND: the trigger was just typed; erase it and type the block's text.
 pub fn expand(i: usize) {
-    let Some((trigger, si, bi)) = EXPAND.lock().unwrap().get(i).cloned() else { return };
-    let Some(sc) = scripts().get(si).cloned().flatten() else { return };
+    let Some((trigger, si, bi)) = EXPAND.lock().unwrap().get(i).cloned() else {
+        return;
+    };
+    let Some(sc) = scripts().get(si).cloned().flatten() else {
+        return;
+    };
     std::thread::spawn(move || {
-        let Some(f) = sc.expand.get(bi).map(|x| x.1.clone()) else { return };
+        let Some(f) = sc.expand.get(bi).map(|x| x.1.clone()) else {
+            return;
+        };
         if let Ok(v) = sc.call(&f, ()) {
-            let text = if v.is_unit() { String::new() } else { v.to_string() };
+            let text = if v.is_unit() {
+                String::new()
+            } else {
+                v.to_string()
+            };
             std::thread::sleep(Duration::from_millis(30)); // let the trigger's last key reach the app first
             script_host::backspaces(trigger.chars().count());
             script_host::type_unicode(&text);
@@ -306,7 +434,13 @@ pub fn check_cli(path: &str) -> i32 {
     } else {
         unsafe { AttachConsole(u32::MAX) };
         winrust_common::utf8_console();
-        fs::OpenOptions::new().write(true).open("CONOUT$").map_or_else(|_| Box::new(std::io::sink()) as Box<dyn Write>, |f| Box::new(f))
+        fs::OpenOptions::new()
+            .write(true)
+            .open("CONOUT$")
+            .map_or_else(
+                |_| Box::new(std::io::sink()) as Box<dyn Write>,
+                |f| Box::new(f),
+            )
     };
     let src = match fs::read_to_string(path) {
         Ok(s) => s,
@@ -318,7 +452,18 @@ pub fn check_cli(path: &str) -> i32 {
     match script::check(&src) {
         Ok(s) => {
             let _ = writeln!(out, "OK: {}", script::header(&src, "name").unwrap_or(path));
-            let _ = writeln!(out, "  hotkeys {}, commands {}, every {}, at {}, on {}, widgets {}, search {}, expand {}", s.hotkeys.len(), s.commands.len(), s.every.len(), s.at.len(), s.on.len(), s.widgets.len(), s.search.len(), s.expand.len());
+            let _ = writeln!(
+                out,
+                "  hotkeys {}, commands {}, every {}, at {}, on {}, widgets {}, search {}, expand {}",
+                s.hotkeys.len(),
+                s.commands.len(),
+                s.every.len(),
+                s.at.len(),
+                s.on.len(),
+                s.widgets.len(),
+                s.search.len(),
+                s.expand.len()
+            );
             for p in s.perms.describe() {
                 let _ = writeln!(out, "  permission: {p}");
             }

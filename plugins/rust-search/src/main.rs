@@ -5,8 +5,8 @@
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufWriter, Read, Write},
-    mem::{size_of, ManuallyDrop},
+    io::{BufWriter, Read, Write},
+    mem::{ManuallyDrop, size_of},
     os::windows::io::FromRawHandle,
     path::PathBuf,
     ptr,
@@ -16,9 +16,12 @@ use std::{
 };
 mod common;
 use common::*;
+use rs::{Index, QueryCache, query, render, split_terms};
 use windows_sys::Win32::{
     Foundation::*,
-    Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
+    Security::{
+        Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES,
+    },
     Storage::FileSystem::*,
     System::{IO::DeviceIoControl, Ioctl::*, Pipes::*},
 };
@@ -26,184 +29,21 @@ use windows_sys::Win32::{
 /// Compact file index. A file's slot is its MFT record number (the low 48 bits of the FRN; the sequence
 /// number is dropped), so lookup is a plain Vec index. Names live in one byte arena instead of one
 /// String each. ~12 bytes per slot + the name bytes, about a third of a HashMap<u64, (u64, String)>.
-#[derive(Clone, Copy, Default)]
-#[repr(C, packed(2))] // 10 bytes, not 12: ~3 MB less per 1.6 M slots (the snapshot file keeps its 12-byte slots)
-struct Ent {
-    parent: u32, // parent's record number
-    off: u32,    // name offset in the arena
-    len: u16,    // name length in bytes; 0 = slot unused
-}
-
-const _: () = assert!(size_of::<Ent>() == 10);
-
-#[derive(Default)]
-struct Index {
-    ents: Vec<Ent>,
-    arena: Vec<u8>,
-    live: usize,
-    garbage: usize, // arena bytes owned by deleted/renamed entries
-}
-
-const MAGIC: &[u8; 8] = b"RSIDX001";
-const REC_MASK: u64 = (1 << 48) - 1;
-const MAX_REC: usize = 1 << 28; // ignore absurd record numbers rather than allocating for them
-
-impl Index {
-    fn new() -> Self {
-        Self::default()
-    }
-
-    fn len(&self) -> usize {
-        self.live
-    }
-
-    /// Freeze the snapshot after the initial MFT walk: the vectors give back their spare
-    /// capacity and the index refuses further growth, so RAM matches the live entries.
-    fn seal(&mut self) {
-        self.ents.shrink_to_fit();
-        self.arena.shrink_to_fit();
-    }
-
-    fn insert(&mut self, frn: u64, parent: u64, name: &str) {
-        let rec = (frn & REC_MASK) as usize;
-        if rec >= MAX_REC || name.len() > u16::MAX as usize {
-            return;
-        }
-        if rec >= self.ents.len() {
-            // grow in fixed chunks: after shrink() a doubling Vec would double the whole index
-            if rec >= self.ents.capacity() {
-                self.ents.reserve_exact(rec + 1 - self.ents.len() + (1 << 16));
-            }
-            self.ents.resize(rec + 1, Ent::default());
-        }
-        let old = self.ents[rec].len as usize;
-        if old > 0 {
-            self.garbage += old;
-        } else {
-            self.live += 1;
-        }
-        if self.arena.capacity() - self.arena.len() < name.len() {
-            self.arena.reserve_exact(1 << 20);
-        }
-        let off = self.arena.len() as u32;
-        self.arena.extend_from_slice(name.as_bytes());
-        self.ents[rec] = Ent { parent: (parent & REC_MASK) as u32, off, len: name.len() as u16 };
-        // a dead name is kept until it is an eighth of the arena (was a third: ~4 MB held for nothing on a busy disk)
-        if self.garbage > (2 << 20) && self.garbage * 8 > self.arena.len() {
-            self.compact();
-        }
-    }
-
-    fn remove(&mut self, frn: u64) {
-        if let Some(e) = self.ents.get_mut((frn & REC_MASK) as usize)
-            && e.len > 0
-        {
-            self.garbage += e.len as usize;
-            e.len = 0;
-            self.live -= 1;
-        }
-    }
-
-    fn name(&self, e: &Ent) -> &str {
-        // SAFETY: the arena only ever receives bytes of a &str, and (off, len) always span one whole name.
-        unsafe { std::str::from_utf8_unchecked(&self.arena[e.off as usize..e.off as usize + e.len as usize]) }
-    }
-
-    /// (parent record, name) of a live record.
-    fn get(&self, rec: u32) -> Option<(u32, &str)> {
-        self.ents.get(rec as usize).filter(|e| e.len > 0).map(|e| (e.parent, self.name(e)))
-    }
-
-    /// `f(record number, name)` over every live entry, split across all cores; results keep record order.
-    fn par_filter_map<T: Send>(&self, f: impl Fn(u32, &str) -> Option<T> + Sync) -> Vec<T> {
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
-        let chunk = self.ents.len().div_ceil(threads).max(1);
-        std::thread::scope(|s| {
-            let f = &f;
-            let jobs: Vec<_> = self
-                .ents
-                .chunks(chunk)
-                .enumerate()
-                .map(|(ci, c)| {
-                    s.spawn(move || {
-                        let live = c.iter().enumerate().filter(|(_, e)| e.len > 0);
-                        live.filter_map(|(i, e)| f((ci * chunk + i) as u32, self.name(e))).collect::<Vec<T>>()
-                    })
-                })
-                .collect();
-            jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
-        })
-    }
-
-    fn compact(&mut self) {
-        let mut arena = Vec::with_capacity(self.arena.len() - self.garbage);
-        for e in self.ents.iter_mut().filter(|e| e.len > 0) {
-            let s = e.off as usize;
-            let off = arena.len() as u32;
-            arena.extend_from_slice(&self.arena[s..s + e.len as usize]);
-            e.off = off;
-        }
-        self.arena = arena;
-        self.garbage = 0;
-    }
-
-    /// Snapshot file: header, then the slots, then the name arena. `jid`/`usn` = the journal position the
-    /// snapshot is consistent with, so a later run can replay only what changed since.
-    fn write_to(&self, w: &mut impl Write, jid: u64, usn: i64) -> io::Result<()> {
-        w.write_all(MAGIC)?;
-        for v in [jid, usn as u64, self.ents.len() as u64, self.arena.len() as u64, self.live as u64] {
-            w.write_all(&v.to_le_bytes())?;
-        }
-        for e in &self.ents {
-            w.write_all(&e.parent.to_le_bytes())?;
-            w.write_all(&e.off.to_le_bytes())?;
-            w.write_all(&e.len.to_le_bytes())?;
-            w.write_all(&[0, 0])?;
-        }
-        w.write_all(&self.arena)
-    }
-
-    /// Inverse of write_to. None for anything that is not a fully consistent snapshot: the arena is read
-    /// back through `from_utf8_unchecked`, so every live name is re-validated here.
-    fn read_from(b: &[u8]) -> Option<(Index, u64, i64)> {
-        const HEADER: usize = 8 + 5 * 8;
-        if b.len() < HEADER || &b[..8] != MAGIC {
-            return None;
-        }
-        let num = |i: usize| u64::from_le_bytes(b[8 + i * 8..16 + i * 8].try_into().unwrap());
-        let (jid, usn, n_ents, arena_len, live) = (num(0), num(1) as i64, num(2) as usize, num(3) as usize, num(4) as usize);
-        if n_ents > MAX_REC || b.len() != HEADER + n_ents * 12 + arena_len {
-            return None;
-        }
-        let arena = b[HEADER + n_ents * 12..].to_vec();
-        let (mut ents, mut seen, mut used) = (Vec::with_capacity(n_ents), 0usize, 0usize);
-        let body = &b[HEADER..];
-        for c in body.as_chunks::<12>().0.iter().take(n_ents) {
-            let e = Ent { parent: u32::from_le_bytes(c[0..4].try_into().unwrap()), off: u32::from_le_bytes(c[4..8].try_into().unwrap()), len: u16::from_le_bytes(c[8..10].try_into().unwrap()) };
-            if e.len > 0 {
-                let name = arena.get(e.off as usize..e.off as usize + e.len as usize)?;
-                std::str::from_utf8(name).ok()?;
-                seen += 1;
-                used += e.len as usize;
-            }
-            ents.push(e);
-        }
-        (seen == live).then(|| (Index { ents, arena, live, garbage: arena_len.saturating_sub(used) }, jid, usn))
-    }
-
-    /// Drop the slack left by growth; call once after the initial scan.
-    fn shrink(&mut self) {
-        self.compact();
-        self.ents.shrink_to_fit();
-        self.arena.shrink_to_fit();
-    }
-}
-const SHOW: usize = 100;
-
 fn open_volume(drive: char) -> Result<HANDLE, String> {
-    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
+    let path: Vec<u16> = format!("\\\\.\\{drive}:")
+        .encode_utf16()
+        .chain([0])
+        .collect();
     let h = unsafe {
-        CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut())
+        CreateFileW(
+            path.as_ptr(),
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            ptr::null(),
+            OPEN_EXISTING,
+            0,
+            ptr::null_mut(),
+        )
     };
     if h == INVALID_HANDLE_VALUE {
         return Err(format!(
@@ -228,7 +68,12 @@ fn records(b: &[u8], mut f: impl FnMut(u64, u64, u32, String)) {
         let reason = u32::from_le_bytes(r[40..44].try_into().unwrap());
         let nlen = u16::from_le_bytes(r[56..58].try_into().unwrap()) as usize;
         let noff = u16::from_le_bytes(r[58..60].try_into().unwrap()) as usize;
-        let name: Vec<u16> = r[noff..noff + nlen].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let name: Vec<u16> = r[noff..noff + nlen]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
         f(frn, parent, reason, String::from_utf16_lossy(&name));
         off += len;
     }
@@ -236,7 +81,11 @@ fn records(b: &[u8], mut f: impl FnMut(u64, u64, u32, String)) {
 
 fn scan(h: HANDLE) -> Result<Index, String> {
     let mut idx = Index::new();
-    let mut med = MFT_ENUM_DATA_V0 { StartFileReferenceNumber: 0, LowUsn: 0, HighUsn: i64::MAX };
+    let mut med = MFT_ENUM_DATA_V0 {
+        StartFileReferenceNumber: 0,
+        LowUsn: 0,
+        HighUsn: i64::MAX,
+    };
     let mut buf = vec![0u8; 1 << 20];
     loop {
         let mut n = 0u32;
@@ -257,7 +106,9 @@ fn scan(h: HANDLE) -> Result<Index, String> {
             return if e == ERROR_HANDLE_EOF {
                 idx.shrink();
                 Ok(idx)
-            } else { Err(format!("FSCTL_ENUM_USN_DATA failed (error {e})")) };
+            } else {
+                Err(format!("FSCTL_ENUM_USN_DATA failed (error {e})"))
+            };
         }
         let b = &buf[..n as usize];
         med.StartFileReferenceNumber = u64::from_le_bytes(b[..8].try_into().unwrap());
@@ -271,7 +122,16 @@ fn journal(h: HANDLE) -> Result<USN_JOURNAL_DATA_V0, String> {
     let mut j: USN_JOURNAL_DATA_V0 = unsafe { std::mem::zeroed() };
     let mut n = 0u32;
     let query = |j: &mut USN_JOURNAL_DATA_V0, n: &mut u32| unsafe {
-        DeviceIoControl(h, FSCTL_QUERY_USN_JOURNAL, ptr::null(), 0, j as *mut _ as _, size_of::<USN_JOURNAL_DATA_V0>() as u32, n, ptr::null_mut()) != 0
+        DeviceIoControl(
+            h,
+            FSCTL_QUERY_USN_JOURNAL,
+            ptr::null(),
+            0,
+            j as *mut _ as _,
+            size_of::<USN_JOURNAL_DATA_V0>() as u32,
+            n,
+            ptr::null_mut(),
+        ) != 0
     };
     if query(&mut j, &mut n) {
         return Ok(j);
@@ -282,10 +142,27 @@ fn journal(h: HANDLE) -> Result<USN_JOURNAL_DATA_V0, String> {
     }
     // A drive nobody asked for one yet (a games or data disk) has none and the search used to give up on it. Made with
     // Windows' own default size (32 MB, grown 8 MB at a time), as its indexer would; nothing else on the drive changes.
-    let create = CREATE_USN_JOURNAL_DATA { MaximumSize: 32 << 20, AllocationDelta: 8 << 20 };
-    let made = unsafe { DeviceIoControl(h, FSCTL_CREATE_USN_JOURNAL, &create as *const _ as _, size_of::<CREATE_USN_JOURNAL_DATA>() as u32, ptr::null_mut(), 0, &mut n, ptr::null_mut()) != 0 };
+    let create = CREATE_USN_JOURNAL_DATA {
+        MaximumSize: 32 << 20,
+        AllocationDelta: 8 << 20,
+    };
+    let made = unsafe {
+        DeviceIoControl(
+            h,
+            FSCTL_CREATE_USN_JOURNAL,
+            &create as *const _ as _,
+            size_of::<CREATE_USN_JOURNAL_DATA>() as u32,
+            ptr::null_mut(),
+            0,
+            &mut n,
+            ptr::null_mut(),
+        ) != 0
+    };
     if !made || !query(&mut j, &mut n) {
-        return Err(format!("USN journal not available and could not be made (error {})", unsafe { GetLastError() }));
+        return Err(format!(
+            "USN journal not available and could not be made (error {})",
+            unsafe { GetLastError() }
+        ));
     }
     Ok(j)
 }
@@ -312,13 +189,32 @@ fn tail(drive: char, sh: &Mutex<Shared>) {
         (g.jid, g.usn)
     };
     loop {
-        let rd = READ_USN_JOURNAL_DATA_V0 { StartUsn: usn, ReasonMask: mask, ReturnOnlyOnClose: 0, Timeout: 1, BytesToWaitFor: 1, UsnJournalID: jid };
+        let rd = READ_USN_JOURNAL_DATA_V0 {
+            StartUsn: usn,
+            ReasonMask: mask,
+            ReturnOnlyOnClose: 0,
+            Timeout: 1,
+            BytesToWaitFor: 1,
+            UsnJournalID: jid,
+        };
         let mut n = 0u32;
         let ok = unsafe {
-            DeviceIoControl(h, FSCTL_READ_USN_JOURNAL, &rd as *const _ as _, size_of::<READ_USN_JOURNAL_DATA_V0>() as u32, buf.as_mut_ptr() as _, buf.len() as u32, &mut n, ptr::null_mut())
+            DeviceIoControl(
+                h,
+                FSCTL_READ_USN_JOURNAL,
+                &rd as *const _ as _,
+                size_of::<READ_USN_JOURNAL_DATA_V0>() as u32,
+                buf.as_mut_ptr() as _,
+                buf.len() as u32,
+                &mut n,
+                ptr::null_mut(),
+            )
         };
         if ok == 0 {
-            eprintln!("journal read failed (error {}); rebuilding the index", unsafe { GetLastError() });
+            eprintln!(
+                "journal read failed (error {}); rebuilding the index",
+                unsafe { GetLastError() }
+            );
             unsafe { CloseHandle(h) };
             return;
         }
@@ -340,7 +236,11 @@ fn tail(drive: char, sh: &Mutex<Shared>) {
 }
 
 fn next_backoff(cur_secs: u64, ran: Duration) -> u64 {
-    if ran >= Duration::from_secs(60) { 15 } else { (cur_secs * 2).min(120) }
+    if ran >= Duration::from_secs(60) {
+        15
+    } else {
+        (cur_secs * 2).min(120)
+    }
 }
 
 /// Keeps the index current for as long as the process lives: follow the journal, and when that is no
@@ -360,7 +260,12 @@ fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
                 r
             }) {
                 Ok((idx, j)) => {
-                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, dirty: true };
+                    *sh.lock().unwrap() = Shared {
+                        idx,
+                        jid: j.UsnJournalID,
+                        usn: j.NextUsn,
+                        dirty: true,
+                    };
                     eprintln!("index rebuilt");
                     break;
                 }
@@ -377,7 +282,11 @@ fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
 /// Per-drive snapshot path. Under the account's own LOCALAPPDATA: for the SYSTEM service that is its private
 /// profile, so other users cannot read a listing of every file name on the disk.
 fn index_path(drive: char) -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("rs-search").join(format!("index-{drive}.bin")))
+    Some(
+        PathBuf::from(env::var_os("LOCALAPPDATA")?)
+            .join("rs-search")
+            .join(format!("index-{drive}.bin")),
+    )
 }
 
 /// The saved index and the journal position to resume from, if it still fits this volume's journal.
@@ -388,7 +297,9 @@ fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
 
 /// Writes the snapshot (temp file + rename, so a crash never leaves a torn file) if anything changed.
 fn save(drive: char, sh: &Mutex<Shared>) {
-    let Some(path) = index_path(drive) else { return };
+    let Some(path) = index_path(drive) else {
+        return;
+    };
     let mut g = sh.lock().unwrap();
     if !g.dirty {
         return;
@@ -408,112 +319,34 @@ fn save(drive: char, sh: &Mutex<Shared>) {
 
 const SAVE_EVERY: Duration = Duration::from_secs(600);
 
-fn full_path(idx: &Index, drive: char, mut rec: u32) -> String {
-    let mut parts = Vec::new();
-    // depth cap guards against cycles in a corrupt index
-    while let Some((parent, name)) = idx.get(rec) {
-        parts.push(name);
-        rec = parent;
-        if parts.len() > 256 {
-            break;
-        }
-    }
-    parts.reverse();
-    format!("{drive}:\\{}", parts.join("\\"))
-}
-
-/// Case-insensitive `name.contains(t)` for an already-lowercase `t`. Names are scanned millions of times
-/// per query, so the ASCII case (nearly all names) must not allocate.
-fn contains_ci(name: &str, t: &str) -> bool {
-    if name.is_ascii() && t.is_ascii() {
-        let (h, n) = (name.as_bytes(), t.as_bytes());
-        if n.is_empty() {
-            return true;
-        }
-        if n.len() > h.len() {
-            return false;
-        }
-        // hand-rolled: the first-byte test rejects almost every position without a call
-        'at: for i in 0..=h.len() - n.len() {
-            if h[i].to_ascii_lowercase() != n[0] {
-                continue;
-            }
-            for j in 1..n.len() {
-                if h[i + j].to_ascii_lowercase() != n[j] {
-                    continue 'at;
-                }
-            }
-            return true;
-        }
-        false
-    } else {
-        name.to_lowercase().contains(t)
-    }
-}
-
-/// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
-fn query(idx: &Index, drive: char, terms: &[String]) -> (Vec<String>, usize) {
-    // Shortcuts (.lnk) are candidates first: Start Menu entries are how apps get found, and a plain
-    // name-length cut could drop "Google Chrome.lnk" behind hundreds of chrome_*.pak files.
-    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
-        if !terms.iter().all(|t| contains_ci(n, t)) {
-            return None;
-        }
-        let n = n.to_lowercase(); // only for the few hits
-        let rank = if n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
-        Some((!(n.ends_with(".lnk") || n.ends_with(".exe")) as u8, rank, n.len(), rec))
-    });
-    let total = hits.len();
-    // shortcut: ties beyond the best CAND candidates are cut in arbitrary order; raise CAND if that ever shows.
-    const CAND: usize = 1000;
-    if hits.len() > CAND {
-        hits.select_nth_unstable(CAND - 1);
-        hits.truncate(CAND);
-    }
-    // Order: Start Menu apps, other shortcuts (.lnk), .exe files, everything else; inside a tier by name match rank;
-    // ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
-    let mut paths: Vec<(u8, u8, u8, usize, String)> = hits
-        .into_iter()
-        .map(|(_, rank, _, f)| {
-            let p = full_path(idx, drive, f);
-            let l = p.to_lowercase();
-            let tier = if l.ends_with(".lnk") { if l.contains(START_MENU) { 0 } else { 1 } } else if l.ends_with(".exe") { 2 } else { 3 };
-            let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
-            (tier, rank, junk, p.len(), p)
-        })
-        .collect();
-    paths.sort_unstable();
-    (paths.into_iter().take(SHOW).map(|t| t.4).collect(), total)
-}
-
-const START_MENU: &str = "\\start menu\\programs\\";
-
-const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
-
-fn render(idx: &Index, drive: char, terms: &[String]) -> String {
-    let (paths, total) = query(idx, drive, terms);
-    let mut out = paths.join("\n");
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    if total > SHOW {
-        out += &format!("... {} more\n", total - SHOW);
-    }
-    out
-}
-
-/// Pipe security: only SYSTEM, Administrators and `allow` (a user SID) get access. None = Windows' default for a pipe
+/// Pipe security: only SYSTEM, Administrators `allow` (a user SID) get access. None = Windows' default for a pipe
 /// (full control for SYSTEM, Administrators and the owner; others may read but cannot send a query).
 fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, String> {
     let Some(sid) = allow else { return Ok(None) };
-    let sddl: Vec<u16> = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{sid})").encode_utf16().chain([0]).collect();
+    let sddl: Vec<u16> = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{sid})")
+        .encode_utf16()
+        .chain([0])
+        .collect();
     let mut sd = ptr::null_mut();
-    let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, ptr::null_mut()) };
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut sd,
+            ptr::null_mut(),
+        )
+    };
     if ok == 0 {
-        return Err(format!("bad --allow SID (error {})", unsafe { GetLastError() }));
+        return Err(format!("bad --allow SID (error {})", unsafe {
+            GetLastError()
+        }));
     }
     // sd is intentionally never freed: it lives as long as the pipe, i.e. the process
-    Ok(Some(SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 }))
+    Ok(Some(SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd,
+        bInheritHandle: 0,
+    }))
 }
 
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
@@ -528,24 +361,55 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     };
     idx.seal(); // freeze the snapshot: spare capacity back to the OS
     unsafe { CloseHandle(h) };
-    eprintln!("{how} {} entries in {:?}, serving {}", idx.len(), t.elapsed(), pipe_name(drive));
-    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, dirty: how == "scanned" }));
+    eprintln!(
+        "{how} {} entries in {:?}, serving {}",
+        idx.len(),
+        t.elapsed(),
+        pipe_name(drive)
+    );
+    let idx = Arc::new(Mutex::new(Shared {
+        idx,
+        jid: j.UsnJournalID,
+        usn,
+        dirty: how == "scanned",
+    }));
 
     let sh = idx.clone();
-    let _ = std::thread::Builder::new().stack_size(128 * 1024).name("maintain".into()).spawn(move || maintain(drive, sh));
+    let _ = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .name("maintain".into())
+        .spawn(move || maintain(drive, sh));
     let sh = idx.clone();
-    let _ = std::thread::Builder::new().stack_size(128 * 1024).name("saver".into()).spawn(move || loop {
-        save(drive, &sh);
-        thread::sleep(SAVE_EVERY);
-    });
+    let _ = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .name("saver".into())
+        .spawn(move || {
+            loop {
+                save(drive, &sh);
+                thread::sleep(SAVE_EVERY);
+            }
+        });
 
+    let mut cache = QueryCache::default();
     let name: Vec<u16> = pipe_name(drive).encode_utf16().chain([0]).collect();
     // the index names every file on the drive, other users' too: it is answered on this PC only, never over the network
     let pipe = unsafe {
-        CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
+        CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            1 << 16,
+            1 << 16,
+            0,
+            sa.as_ref().map_or(ptr::null(), |s| s as *const _),
+        )
     };
     if pipe == INVALID_HANDLE_VALUE {
-        return Err(format!("cannot create pipe (error {}); is a server already running?", unsafe { GetLastError() }));
+        return Err(format!(
+            "cannot create pipe (error {}); is a server already running?",
+            unsafe { GetLastError() }
+        ));
     }
     loop {
         let ok = unsafe { ConnectNamedPipe(pipe, ptr::null_mut()) };
@@ -556,7 +420,7 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
             if let Ok(n) = f.read(&mut buf) {
                 let terms = split_terms(&String::from_utf8_lossy(&buf[..n]));
                 if !terms.is_empty() {
-                    let out = render(&idx.lock().unwrap().idx, drive, &terms);
+                    let out = render(&idx.lock().unwrap().idx, drive, &terms, &mut cache);
                     let _ = f.write_all(out.as_bytes());
                     let _ = f.sync_all(); // FlushFileBuffers: wait until the client has read the reply
                 }
@@ -575,7 +439,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     let idx = scan(open_volume(drive)?)?;
     for _ in 0..5 {
         let t = Instant::now();
-        let (_, total) = query(&idx, drive, &terms);
+        let (_, total) = query(&idx, drive, &terms, &mut QueryCache::default());
         println!("query {:?} -> {total} hits in {:?}", terms, t.elapsed());
     }
     Ok(())
@@ -596,14 +460,18 @@ fn ps(script: &str) -> Result<String, String> {
 }
 
 fn install_dir() -> std::path::PathBuf {
-    std::path::Path::new(&env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("rs-search")
+    std::path::Path::new(&env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into()))
+        .join("rs-search")
 }
 
 /// Runs `rs --serve` for every fixed NTFS drive at boot, as SYSTEM, from Program Files (admin-only writable:
 /// a SYSTEM task must never run a binary from a user-writable folder). The installing user gets the pipes.
 fn install() -> Result<(), String> {
     // the installer passes the signed-in user's SID when UAC was answered with another administrator
-    let (sid, who) = match env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)) {
+    let (sid, who) = match env::var(winrust_common::reg::SID_ENV)
+        .ok()
+        .filter(|s| winrust_common::reg::valid_sid(s))
+    {
         Some(sid) => (sid, String::new()),
         None => {
             let who = ps("whoami /user /fo csv /nh")?;
@@ -617,7 +485,9 @@ fn install() -> Result<(), String> {
     if drives.is_empty() {
         return Err("no fixed NTFS drives found".into());
     }
-    let _ = ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Start-Sleep 1"));
+    let _ = ps(&format!(
+        "Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Start-Sleep 1"
+    ));
     let dir = install_dir();
     let dst = dir.join("rs.exe");
     let me = env::current_exe().map_err(|e| e.to_string())?;
@@ -625,7 +495,11 @@ fn install() -> Result<(), String> {
     if me.canonicalize().ok() != dst.canonicalize().ok() {
         std::fs::copy(&me, &dst).map_err(|e| format!("copy to {}: {e}", dst.display()))?;
     }
-    let list = drives.iter().map(|d| format!("'{d}'")).collect::<Vec<_>>().join(",");
+    let list = drives
+        .iter()
+        .map(|d| format!("'{d}'"))
+        .collect::<Vec<_>>()
+        .join(",");
     ps(&format!(
         "Unregister-ScheduledTask -TaskName {TASK} -Confirm:$false -ErrorAction SilentlyContinue; \
          $t = New-ScheduledTaskTrigger -AtStartup; \
@@ -638,21 +512,26 @@ fn install() -> Result<(), String> {
         exe = dst.display()
     ))?;
     let names: Vec<String> = drives.iter().map(|d| format!("{d}:")).collect();
-    println!("installed to {} for {} and started; runs at every boot. Query with: rs <term>", dst.display(), names.join(" "));
+    println!(
+        "installed to {} for {} and started; runs at every boot. Query with: rs <term>",
+        dst.display(),
+        names.join(" ")
+    );
     Ok(())
 }
 
 fn uninstall() -> Result<(), String> {
-    ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Start-Sleep 1"))?;
+    ps(&format!(
+        "Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Start-Sleep 1"
+    ))?;
     let _ = std::fs::remove_dir_all(install_dir());
     // the service's saved indexes live in SYSTEM's profile
-    let _ = std::fs::remove_dir_all(PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\config\systemprofile\AppData\Local\rs-search"));
+    let _ = std::fs::remove_dir_all(
+        PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
+            .join(r"System32\config\systemprofile\AppData\Local\rs-search"),
+    );
     println!("uninstalled");
     Ok(())
-}
-
-fn split_terms(s: &str) -> Vec<String> {
-    s.split_whitespace().map(|t| t.to_lowercase()).collect()
 }
 
 /// The boot task has no console, so stderr would go nowhere: when run from Program Files, send it to serve-<drive>.log there
@@ -667,9 +546,17 @@ fn serve_log(drive: char) {
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 1 << 20) {
         let _ = std::fs::remove_file(&p);
     }
-    let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) else { return };
+    let Ok(f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&p)
+    else {
+        return;
+    };
     unsafe { SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle() as _) };
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     eprintln!("[{t}] serve {drive}: start"); // unix seconds, like the launcher's install.log
 }
 
@@ -685,8 +572,15 @@ fn main() {
     if cmd == Some("--serve") {
         serve_log(drive);
     }
-    if matches!(cmd, Some("--serve" | "--install" | "--uninstall" | "--bench")) {
-        let allow = args.iter().position(|a| a == "--allow").and_then(|i| args.get(i + 1)).cloned();
+    if matches!(
+        cmd,
+        Some("--serve" | "--install" | "--uninstall" | "--bench")
+    ) {
+        let allow = args
+            .iter()
+            .position(|a| a == "--allow")
+            .and_then(|i| args.get(i + 1))
+            .cloned();
         let r = match cmd {
             Some("--serve") => serve(drive, allow),
             Some("--install") => install(),
@@ -731,169 +625,18 @@ fn main() {
             eprintln!("{e}");
             std::process::exit(1);
         });
-        eprintln!("no server running; indexed {} entries on {d}: in {:?}", idx.len(), t.elapsed());
-        print!("{}", render(&idx, d, &terms));
+        eprintln!(
+            "no server running; indexed {} entries on {d}: in {:?}",
+            idx.len(),
+            t.elapsed()
+        );
+        print!("{}", render(&idx, d, &terms, &mut QueryCache::default()));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn sample() -> Index {
-        let mut idx = Index::new();
-        idx.insert(5, 0, "Users"); // parent 0 is not in the index = volume root
-        idx.insert(6, 5, "Docs");
-        idx.insert(7, 6, "Report Final.TXT");
-        idx.insert(8, 6, "report");
-        idx.insert(10, 0, "WinSxS");
-        idx.insert(11, 10, "hosts");
-        idx.insert(12, 6, "hosts"); // longer path than the WinSxS one, but must still win
-        idx
-    }
-
-    #[test]
-    fn frn_sequence_bits_are_ignored_and_delete_rename_work() {
-        let mut idx = sample();
-        idx.insert((3 << 48) | 13, (9 << 48) | 6, "new.txt"); // real FRNs carry a sequence number up top
-        assert_eq!(full_path(&idx, 'C', 13), "C:\\Users\\Docs\\new.txt");
-        idx.insert(13, 6, "renamed.txt");
-        idx.remove((3 << 48) | 7);
-        assert_eq!(full_path(&idx, 'C', 13), "C:\\Users\\Docs\\renamed.txt");
-        assert_eq!(query(&idx, 'C', &["report".into()]).1, 1); // "Report Final.TXT" is gone
-        assert_eq!(idx.len(), 7);
-    }
-
-    fn snapshot(idx: &Index) -> Vec<u8> {
-        let mut b = Vec::new();
-        idx.write_to(&mut b, 42, 1000).unwrap();
-        b
-    }
-
-    #[test]
-    fn snapshot_roundtrips_including_garbage_and_deletes() {
-        let mut idx = sample();
-        idx.insert(13, 6, "old name");
-        idx.insert(13, 6, "new name"); // leaves garbage in the arena
-        idx.remove(7);
-        let (back, jid, usn) = Index::read_from(&snapshot(&idx)).unwrap();
-        assert_eq!((jid, usn, back.len(), back.garbage), (42, 1000, idx.len(), idx.garbage));
-        assert_eq!(full_path(&back, 'C', 13), "C:\\Users\\Docs\\new name");
-        assert_eq!(query(&back, 'C', &["report".into()]).1, 1); // record 7 stays deleted
-    }
-
-    #[test]
-    fn corrupt_snapshots_are_rejected_not_trusted() {
-        let good = snapshot(&sample());
-        assert!(Index::read_from(&good).is_some());
-        assert!(Index::read_from(&good[..good.len() - 1]).is_none(), "truncated");
-        assert!(Index::read_from(&[good.clone(), vec![0]].concat()).is_none(), "trailing bytes");
-        let mut bad_magic = good.clone();
-        bad_magic[0] ^= 0xff;
-        assert!(Index::read_from(&bad_magic).is_none(), "magic");
-        let mut bad_utf8 = good.clone();
-        *bad_utf8.last_mut().unwrap() = 0xff; // last byte of the arena: not valid UTF-8 (read back unchecked otherwise)
-        assert!(Index::read_from(&bad_utf8).is_none(), "utf-8");
-        let mut bad_count = good.clone();
-        bad_count[8 + 4 * 8] ^= 1; // the `live` counter no longer matches the slots
-        assert!(Index::read_from(&bad_count).is_none(), "live count");
-        assert!(Index::read_from(&[]).is_none());
-    }
-
-    #[test]
-    fn start_menu_shortcuts_come_first() {
-        let mut idx = sample();
-        idx.insert(30, 0, "ProgramData");
-        idx.insert(31, 30, "Start Menu");
-        idx.insert(32, 31, "Programs");
-        idx.insert(33, 32, "My Editor.lnk");
-        idx.insert(34, 6, "editor"); // exact name match, but not an app shortcut
-        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (e.g. Recent): second tier, after the apps
-        let (p, _) = query(&idx, 'C', &["editor".into()]);
-        assert_eq!(p[0], "C:\\ProgramData\\Start Menu\\Programs\\My Editor.lnk");
-        assert!(p[1].ends_with("My Editor.lnk") && !p[1].contains("Start Menu"), "other shortcuts come right after the apps");
-        assert_eq!(p[2], "C:\\Users\\Docs\\editor");
-    }
-
-    #[test]
-    fn contains_ci_handles_ascii_and_unicode() {
-        assert!(contains_ci("Report Final.TXT", "final"));
-        assert!(!contains_ci("abc", "abcd"));
-        assert!(contains_ci("ÄPFEL.txt", "äpfel")); // non-ASCII falls back to to_lowercase
-        assert!(contains_ci("anything", ""));
-    }
-
-    // cargo test --release -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn bench_query_over_1_5m_names() {
-        let mut idx = Index::new();
-        for i in 1..1_500_000u64 {
-            idx.insert(i, 5, &format!("Some_File_Name_{i}.dat"));
-        }
-        let t = std::time::Instant::now();
-        let (_, total) = query(&idx, 'C', &["name_77".into()]);
-        eprintln!("query over {} names: {:?}, {total} hits", idx.len(), t.elapsed());
-    }
-
-    #[test]
-    #[ignore]
-    fn bench_snapshot_of_1_5m_names() {
-        let mut idx = Index::new();
-        for i in 1..1_500_000u64 {
-            idx.insert(i, 5, &format!("Some_File_Name_{i}.dat"));
-        }
-        let (t, b) = (Instant::now(), snapshot(&idx));
-        let w = t.elapsed();
-        let t = Instant::now();
-        assert!(Index::read_from(&b).is_some());
-        eprintln!("snapshot {} MB: write {w:?}, load+validate {:?}", b.len() >> 20, t.elapsed());
-    }
-
-    #[test]
-    fn compaction_keeps_live_names() {
-        let mut idx = sample();
-        let big = "x".repeat(1000);
-        for _ in 0..9000 {
-            idx.insert(20, 6, &big); // each rewrite orphans 1000 bytes -> triggers compact() past 8 MB
-        }
-        assert!(idx.arena.len() < 4 << 20, "arena was not compacted: {}", idx.arena.len());
-        assert_eq!(idx.get(20).unwrap().1, big);
-        assert_eq!(full_path(&idx, 'C', 12), "C:\\Users\\Docs\\hosts");
-    }
-
-    #[test]
-    fn os_component_stores_rank_last_within_a_tie() {
-        let (p, total) = query(&sample(), 'C', &["hosts".into()]);
-        assert_eq!(total, 2);
-        assert_eq!(p, vec!["C:\\Users\\Docs\\hosts", "C:\\WinSxS\\hosts"]);
-    }
-
-    #[test]
-    fn exe_files_rank_first() {
-        let mut idx = sample();
-        idx.insert(20, 6, "tool.txt");
-        idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
-        let (p, _) = query(&idx, 'C', &["tool".into()]);
-        assert_eq!(p[0], "C:\\tooling.exe");
-    }
-
-    #[test]
-    fn resolves_paths() {
-        assert_eq!(full_path(&sample(), 'C', 7), "C:\\Users\\Docs\\Report Final.TXT");
-    }
-
-    #[test]
-    fn ranks_exact_then_prefix_and_requires_all_terms() {
-        let idx = sample();
-        let (p, total) = query(&idx, 'C', &["report".into()]);
-        assert_eq!(total, 2);
-        assert_eq!(p[0], "C:\\Users\\Docs\\report");
-        assert_eq!(p[1], "C:\\Users\\Docs\\Report Final.TXT");
-        assert_eq!(query(&idx, 'C', &["report".into(), "txt".into()]).1, 1);
-        assert_eq!(query(&idx, 'C', &["nope".into()]).1, 0);
-    }
-
     #[test]
     fn rebuild_backoff_grows_and_resets_after_stable_run() {
         let b = next_backoff(15, Duration::from_secs(2));
