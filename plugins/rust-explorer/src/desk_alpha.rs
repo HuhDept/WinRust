@@ -51,8 +51,39 @@ struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
 struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
+/// An icon's sizes on its own monitor: the window draws at its own DPI, so a monitor with a lower scale gets them shrunk by
+/// monitor DPI / window DPI (one window spans every monitor, #125).
+#[derive(Clone, Copy)]
+struct Metrics { px: i32, fpx: f32, cell_w: i32, cell_h: i32, pad_top: i32, gap: i32, pad_bot: i32, pad_x: i32 }
+
+impl Metrics {
+    unsafe fn base(list: HWND) -> Metrics {
+        let (scale, fpx) = (crate::desktop_scale(), label_font_px());
+        let px = ui::sc(crate::desk_metrics::desktop_metrics(scale).0).max(1);
+        let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
+        let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
+        Metrics { px, fpx, cell_w, cell_h, pad_top: ui::sc(6), gap: ui::sc(5), pad_bot: ui::sc(6), pad_x: ui::sc(4) }
+    }
+    fn scaled(self, f: f32) -> Metrics {
+        if (f - 1.0).abs() < 0.01 { return self; }
+        let s = |v: i32| ((v as f32 * f).round() as i32).max(1);
+        Metrics { px: s(self.px), fpx: (self.fpx * f).max(9.0), cell_w: s(self.cell_w), cell_h: s(self.cell_h), pad_top: s(self.pad_top), gap: s(self.gap), pad_bot: s(self.pad_bot), pad_x: s(self.pad_x) }
+    }
+}
+
+/// Size factor of the monitor under list point (x, y): its DPI over the window's (1.0 on the monitor the window's DPI comes from).
+pub(crate) unsafe fn monitor_factor(list: HWND, x: i32, y: i32) -> f32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+    let mut p = POINT { x, y };
+    ClientToScreen(list, &mut p);
+    let (mut mx, mut my) = (0u32, 0u32);
+    let win = GetDpiForWindow(list);
+    if win == 0 || GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut mx, &mut my) != 0 || mx == 0 { return 1.0; }
+    (mx as f32 / win as f32).clamp(0.5, 2.0)
+}
+
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, m: Metrics }
 
 #[derive(Default)]
 struct DeskState {
@@ -78,6 +109,8 @@ thread_local! {
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
     static SYS_FONT: RefCell<Option<(String, i32)>> = const { RefCell::new(None) };
+    static HT_OWN: Cell<bool> = const { Cell::new(false) }; // our own LVM_HITTEST: the list's geometry, not the tiles
+    static RIGHT_EMPTY: Cell<bool> = const { Cell::new(false) }; // a right press on empty space the list saw as an item
 }
 
 // ---------- Geometry & Gaussian Shadow Helpers ----------
@@ -341,33 +374,34 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let crate::State { dir, rows, .. } = &mut *st;
         rows.iter_mut().map(|r| { if r.icon < 0 && !r.hdr { r.icon = crate::icon_of(&dir.join(&r.name), r.dir); } (shown_name(&r.name, true), r.icon) }).collect()
     });
-    let font_px = label_font_px();
-    let icon_px = ui::sc(crate::desk_metrics::desktop_metrics(crate::desktop_scale()).0).max(1);
-    let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
-    let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28)), ((sp >> 16) as i32).max(icon_px + ui::sc(36)));
+    let base = Metrics::base(list);
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
-    let (pad_top, gap, pad_bot, pad_x) = (ui::sc(6), ui::sc(5), ui::sc(6), ui::sc(4));
 
     let mut items = Vec::with_capacity(count);
     for i in 0..count {
+        let mut pt = POINT { x: 0, y: 0 };
+        if SendMessageW(list, LVM_GETITEMPOSITION, i, &mut pt as *mut _ as isize) == 0 { continue; }
+        let f = monitor_factor(list, pt.x + 1, pt.y + 1);
+        let m = base.scaled(f);
         let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
-        let (cx, iy) = if SendMessageW(list, LVM_GETITEMRECT, i, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
-            ((ri.left + ri.right) / 2, (ri.top + ri.bottom - icon_px) / 2)
+        // the icon's centre inside its cell; on a monitor with another scale the offset from the cell's corner shrinks with it
+        let (cx0, cy0) = if SendMessageW(list, LVM_GETITEMRECT, i, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
+            ((ri.left + ri.right) / 2, (ri.top + ri.bottom) / 2)
         } else {
-            let mut pt = POINT { x: 0, y: 0 };
-            if SendMessageW(list, LVM_GETITEMPOSITION, i, &mut pt as *mut _ as isize) == 0 { continue; }
-            (pt.x + cell_w / 2, pt.y + ui::sc(4))
+            (pt.x + base.cell_w / 2, pt.y + ui::sc(4) + base.px / 2)
         };
+        let off = |v: i32| (v as f32 * f).round() as i32;
+        let (cx, iy) = if m.px == base.px { (cx0, cy0 - base.px / 2) } else { (pt.x + off(cx0 - pt.x), pt.y + off(cy0 - pt.y) - m.px / 2) };
         let st_bits = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
-        let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, 20, pad_top, gap, pad_bot, cw, ch);
-        let max_lbl_w = (tw - pad_x * 2).max(24);
+        let (_, tw, _) = compute_tile_rect(cx, iy, m.px, m.cell_w, m.cell_h, 20, m.pad_top, m.gap, m.pad_bot, cw, ch);
+        let max_lbl_w = (tw - m.pad_x * 2).max(24);
         let (ref name, sys_idx) = rows_snap[i];
-        let text_h = ensure_label(name, max_lbl_w, font_px, if sel { 3 } else { 2 }).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
-        let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, text_h, pad_top, gap, pad_bot, cw, ch);
-        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit });
+        let text_h = ensure_label(name, max_lbl_w, m.fpx, if sel { 3 } else { 2 }).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
+        let (tile, _, lbl_top) = compute_tile_rect(cx, iy, m.px, m.cell_w, m.cell_h, text_h, m.pad_top, m.gap, m.pad_bot, cw, ch);
+        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, m });
     }
-    STATE.with_borrow_mut(|s| { s.items = items; s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
+    STATE.with_borrow_mut(|s| { s.items = items; s.icon_px = base.px; s.font_px = base.fpx; s.cw = cw; s.ch = ch; });
 }
 
 unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[RECT]) {
@@ -453,10 +487,11 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     else if it.sel { draw_rounded_rect(g, it.tile, rad, 0x3DFF_FFFF, Some((0x7AFF_FFFF, 1.0))); }
                     else if is_hot { draw_rounded_rect(g, it.tile, rad, 0x24FF_FFFF, Some((0x3DFF_FFFF, 1.0))); }
 
-                    let gp_icon = desk_icons::ensure_cached(it.sys_idx, icon_px);
-                    if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - icon_px / 2, it.iy, icon_px, icon_px); }
+                    let ipx = it.m.px;
+                    let gp_icon = desk_icons::ensure_cached(it.sys_idx, ipx);
+                    if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - ipx / 2, it.iy, ipx, ipx); }
                     if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, if it.sel { 3 } else { 2 }) {
+                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, it.m.fpx, if it.sel { 3 } else { 2 }) {
                             GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                         }
                     }
@@ -513,23 +548,33 @@ unsafe fn current_selection(list: HWND) -> Vec<usize> {
 unsafe fn hit_item(list: HWND, pt: POINT) -> isize {
     let cached = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| s.items.iter().find(|it| pt.x >= it.tile.left && pt.x < it.tile.right && pt.y >= it.tile.top && pt.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)));
     if let Some(hit) = cached { return hit; }
-    let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = pt;
-    SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize)
+    list_hit(list, pt)
 }
 
-unsafe fn remap_tile_lp(list: HWND, lp: LPARAM, hit: isize) -> LPARAM {
+/// The list control's own hit test (its uniform geometry), bypassing the tile answer below.
+unsafe fn list_hit(list: HWND, pt: POINT) -> isize {
     let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-    if SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize) >= 0 { return lp; }
-    STATE.with_borrow(|s| s.items.iter().find(|it| it.idx as isize == hit).map_or(lp, |it| ((((it.iy + s.icon_px / 2) as u16) as isize) << 16) | (it.cx as u16) as isize))
+    ht.pt = pt;
+    HT_OWN.set(true);
+    let r = SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
+    HT_OWN.set(false);
+    r
+}
+
+/// A click on tile `hit` is handed to the list at a point where the list itself sees that item: the list lays icons out at
+/// one size, the tiles follow each monitor's scale, so near a tile's edge the list may see nothing or a neighbour.
+unsafe fn remap_tile_lp(list: HWND, lp: LPARAM, hit: isize) -> LPARAM {
+    let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+    if list_hit(list, pt) == hit { return lp; }
+    let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
+    if hit >= 0 && SendMessageW(list, LVM_GETITEMRECT, hit as usize, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
+        return ((((ri.top + ri.bottom) / 2) as u16 as isize) << 16) | (((ri.left + ri.right) / 2) as u16 as isize);
+    }
+    STATE.with_borrow(|s| s.items.iter().find(|it| it.idx as isize == hit).map_or(lp, |it| ((((it.iy + it.m.px / 2) as u16) as isize) << 16) | (it.cx as u16) as isize))
 }
 
 unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT {
-    let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
-    let (cw, ch, px, fpx) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1), s.font_px.max(10.0)));
-    let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
-    let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
+    let (cw, ch) = STATE.with_borrow(|s| (s.cw, s.ch));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
     STATE.with_borrow_mut(|s| {
         for it in &mut s.items {
@@ -537,8 +582,9 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
             if want != it.sel {
                 let old = it.tile;
                 it.sel = want;
-                let th = ensure_label(&it.name, it.max_lbl_w, fpx, if want { 3 } else { 2 }).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
-                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, cell_h, th, pad_top, gap, pad_bot, cw, ch);
+                let m = it.m;
+                let th = ensure_label(&it.name, it.max_lbl_w, m.fpx, if want { 3 } else { 2 }).map_or((m.fpx * 1.4).ceil() as i32, |v| v.3);
+                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, m.px, m.cell_w, m.cell_h, th, m.pad_top, m.gap, m.pad_bot, cw, ch);
                 it.tile = new_r; it.lbl_top = lbl_top;
                 dirty = rect_union(dirty, rect_inflate(rect_union(old, new_r), 6));
                 changes.push((it.idx, want));
@@ -560,6 +606,21 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
 unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
     match m {
+        // the desktop's own code asks the list what is under a point (drops onto a folder, the context menu): answer with
+        // the tiles as drawn, which follow each monitor's scale
+        LVM_HITTEST if !HT_OWN.get() && lp != 0 => {
+            let hit = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| {
+                let p = (*(lp as *const LVHITTESTINFO)).pt;
+                s.items.iter().find(|it| p.x >= it.tile.left && p.x < it.tile.right && p.y >= it.tile.top && p.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)
+            }));
+            if let Some(hit) = hit {
+                let info = &mut *(lp as *mut LVHITTESTINFO);
+                info.iItem = hit as i32;
+                info.iSubItem = 0;
+                info.flags = if hit >= 0 { LVHT_ONITEMICON } else { LVHT_NOWHERE };
+                return hit;
+            }
+        }
         WM_ERASEBKGND => return 1,
         WM_PAINT => {
             if LIVE_MODE.get() { ValidateRect(h, ptr::null()); render_core(h, None, None); }
@@ -577,7 +638,9 @@ unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM,
         WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(wp as HDC)); } return 0; }
         WM_DESK_RENDER => { render_core(h, None, None); return 0; }
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); SURFACE.with_borrow_mut(|s| s.ready = false); render_core(h, None, None); return r; }
-        WM_LBUTTONDOWN => {
+        // a double-click on empty space is a press there too: handed to the list it could open the item the list's own,
+        // larger boxes reach between the smaller tiles of a monitor with a lower scale
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let hit = hit_item(h, pt);
             if hit < 0 {
                 SetFocus(h); SetCapture(h);
@@ -601,11 +664,38 @@ unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM,
             request_render(h);
             return r;
         }
-        WM_LBUTTONDBLCLK | WM_RBUTTONDOWN => {
+        WM_RBUTTONDOWN => {
+            RIGHT_EMPTY.set(false);
             let hit = hit_item(h, pt);
+            if hit < 0 && list_hit(h, pt) >= 0 {
+                // empty space as drawn, an item for the list: handed over, the list would select that item or start a
+                // right-drag box. Do what it does on empty space instead; the menu opens on release, as it would.
+                SetFocus(h);
+                if GetKeyState(VK_CONTROL as i32) >= 0 {
+                    let mut dirty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    SUPPRESS_POST.set(true);
+                    let mut it: LVITEMW = std::mem::zeroed(); it.stateMask = LVIS_SELECTED;
+                    put(h, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+                    SUPPRESS_POST.set(false);
+                    STATE.with_borrow_mut(|s| for it in &mut s.items { if it.sel { it.sel = false; dirty = rect_union(dirty, rect_inflate(it.tile, 6)); } });
+                    if !rect_empty(dirty) { render_core(h, Some(dirty), None); }
+                }
+                SetCapture(h); // the release comes here even off the window
+                RIGHT_EMPTY.set(true); // after SetCapture: a capture change clears it
+                return 0;
+            }
             let r = DefSubclassProc(h, m, wp, if hit >= 0 { remap_tile_lp(h, lp, hit) } else { lp });
             request_render(h);
             return r;
+        }
+        WM_RBUTTONUP if RIGHT_EMPTY.get() => {
+            RIGHT_EMPTY.set(false);
+            if GetCapture() == h { ReleaseCapture(); }
+            let mut at = pt;
+            ClientToScreen(h, &mut at);
+            SendMessageW(GetParent(h), WM_CONTEXTMENU, h as usize, (((at.y as u16) as isize) << 16) | (at.x as u16) as isize);
+            request_render(h);
+            return 0;
         }
         WM_MOUSEMOVE => {
             let step = STATE.with_borrow_mut(|s| s.marquee.as_mut().map(|(st, cur)| { let old = norm_rect(*st, *cur); *cur = pt; (old, norm_rect(*st, pt), s.marquee_base.clone()) }));
@@ -637,6 +727,8 @@ unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM,
             return DefSubclassProc(h, m, wp, lp);
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
+            // capture lost before the right release (Alt+Tab, another window): no menu for a later stray release
+            if m == WM_CAPTURECHANGED { RIGHT_EMPTY.set(false); }
             if let Some((a, b)) = STATE.with_borrow_mut(|s| { s.marquee_base.clear(); s.marquee.take() }) {
                 if m == WM_LBUTTONUP && GetCapture() == h { ReleaseCapture(); }
                 render_core(h, Some(rect_inflate(norm_rect(a, b), 4)), None);
