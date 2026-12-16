@@ -42,18 +42,105 @@ pub(super) unsafe fn delete_word(h: HWND) {
     }
 }
 
+thread_local! {
+    /// The desktop's rename box: where it goes (over the drawn label, no wider than the tile), and the font made for it on
+    /// a monitor with another scale, freed with the box.
+    pub(super) static RENAME_FIT: std::cell::Cell<Option<desk_alpha::RenameFit>> = const { std::cell::Cell::new(None) };
+    pub(super) static RENAME_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+/// The rename box's left, top and width for comctl32's proposed width: no wider than the tile, centred on it, its top at
+/// the drawn label. comctl32 sizes the box for its own, wider label box and puts it under its own icon box.
+fn fit_rename_rect(fit: desk_alpha::RenameFit, w: i32) -> (i32, i32, i32) {
+    let w = w.min(fit.max_w).max(1);
+    (fit.cx - w / 2, fit.top, w)
+}
+
+/// A rename box's height for `lines` lines of `line_h` pixels and `chrome` pixels of border and inner space.
+fn rename_height(lines: i32, line_h: i32, chrome: i32) -> i32 { lines.max(1) * line_h + chrome }
+
+/// Makes the desktop's rename box `e` as tall as its text, wrapped at the width it has now (comctl32 sized it for its own,
+/// wider box); the first line back in view.
+unsafe fn fit_rename_height(e: HWND) {
+    unsafe {
+        use windows_sys::Win32::Graphics::Gdi::{GetDC, GetTextMetricsW, ReleaseDC, SelectObject, TEXTMETRICW};
+        let (mut wr, mut fr) = (RECT::default(), RECT::default());
+        GetWindowRect(e, &mut wr);
+        SendMessageW(e, EM_GETRECT, 0, &mut fr as *mut _ as isize);
+        let dc = GetDC(e);
+        let old = SelectObject(dc, SendMessageW(e, WM_GETFONT, 0, 0) as _);
+        let mut tm: TEXTMETRICW = std::mem::zeroed();
+        GetTextMetricsW(dc, &mut tm);
+        SelectObject(dc, old);
+        ReleaseDC(e, dc);
+        // border and the edit's inner space: the box around its text rectangle
+        let chrome = (wr.bottom - wr.top) - (fr.bottom - fr.top);
+        let want = rename_height(SendMessageW(e, EM_GETLINECOUNT, 0, 0) as i32, tm.tmHeight.max(1), chrome);
+        if want != wr.bottom - wr.top {
+            SetWindowPos(e, ptr::null_mut(), 0, 0, wr.right - wr.left, want, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let first = SendMessageW(e, EM_GETFIRSTVISIBLELINE, 0, 0);
+        if first > 0 { SendMessageW(e, EM_LINESCROLL, 0, -first); }
+    }
+}
+
+/// The desktop's rename box `e` for item `i` is up: its item's drawn label hides under it, and it is placed over that
+/// label (label_proc keeps it there while comctl32 resizes it), with a font of that monitor's size. `base_px`: the list's
+/// own font size (desk_alpha::label_font_px).
+pub(super) unsafe fn begin_desk_rename(list: HWND, e: HWND, i: usize, fit: Option<desk_alpha::RenameFit>, base_px: f32) {
+    unsafe {
+        desk_alpha::set_editing(list, Some(i));
+        RENAME_FIT.set(fit);
+        if let Some(fit) = fit.filter(|f| (f.font_px - base_px).abs() >= 0.5) {
+            let font = desk_alpha::label_hfont(fit.font_px);
+            SendMessageW(e, WM_SETFONT, font as usize, 0);
+            let old = RENAME_FONT.replace(font as isize);
+            if old != 0 { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _); }
+        }
+        // comctl32 sized the box before telling us about it: size it again, through label_proc's fit
+        let mut r = RECT::default();
+        GetWindowRect(e, &mut r);
+        let mut tl = POINT { x: r.left, y: r.top };
+        ScreenToClient(GetParent(e), &mut tl);
+        SetWindowPos(e, ptr::null_mut(), tl.x, tl.y, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 /// Rename box subclass: Ctrl+Backspace plus layered-desktop refresh while typing.
 pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        let old = || std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed));
+        let fit = RENAME_FIT.get();
         if m == WM_WINDOWPOSCHANGING && !desk() {
             ui::clamp_rename_pos(lp);
         }
+        // the desktop's box: over the drawn label, no wider than its tile, whatever comctl32 asks for
+        if m == WM_WINDOWPOSCHANGING && let Some(fit) = fit {
+            let pos = &mut *(lp as *mut WINDOWPOS);
+            if pos.flags & (SWP_NOSIZE | SWP_NOMOVE) != (SWP_NOSIZE | SWP_NOMOVE) {
+                let mut r = RECT::default();
+                GetWindowRect(h, &mut r);
+                if pos.flags & SWP_NOSIZE != 0 { (pos.cx, pos.cy) = (r.right - r.left, r.bottom - r.top); }
+                (pos.x, pos.y, pos.cx) = fit_rename_rect(fit, pos.cx);
+                pos.flags &= !(SWP_NOSIZE | SWP_NOMOVE);
+            }
+        }
+        if m == WM_NCDESTROY {
+            RENAME_FIT.set(None);
+            let font = RENAME_FONT.replace(0);
+            let r = CallWindowProcW(old(), h, m, wp, lp);
+            if font != 0 { windows_sys::Win32::Graphics::Gdi::DeleteObject(font as _); } // the box is gone: nothing uses it now
+            return r;
+        }
         if m == WM_CHAR && wp == 0x7F {
             delete_word(h);
+            if fit.is_some() { fit_rename_height(h); }
             if desk() { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
             return 0;
         }
-        let r = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);
+        let r = CallWindowProcW(old(), h, m, wp, lp);
+        // a new width or new text: as many lines as the text takes now
+        if fit.is_some() && matches!(m, WM_WINDOWPOSCHANGED | WM_CHAR | WM_KEYDOWN | WM_PASTE | WM_CUT | WM_CLEAR | WM_UNDO | WM_SETTEXT | WM_SETFONT) { fit_rename_height(h); }
         if desk() && matches!(m, WM_CHAR | WM_KEYDOWN | WM_KEYUP | WM_PASTE | WM_CUT) { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
         r
     }
@@ -68,5 +155,17 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: 
         }
         if m == WM_CHAR && wp == 0x7F { delete_word(h); return 0; }
         CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_desktop_rename_box_keeps_to_its_tile() {
+        let fit = super::desk_alpha::RenameFit { max_w: 107, cx: 358, top: 287, font_px: 16.2 };
+        assert_eq!(super::fit_rename_rect(fit, 150), (305, 287, 107)); // comctl32's wider box: the tile's width, centred
+        assert_eq!(super::fit_rename_rect(fit, 60), (328, 287, 60)); // a short name keeps its narrow box
+        assert_eq!(super::rename_height(0, 22, 4), 26); // an empty box still has a line
+        assert_eq!(super::rename_height(6, 22, 4), 136);
     }
 }

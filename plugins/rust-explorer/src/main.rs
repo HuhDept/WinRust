@@ -46,6 +46,8 @@ mod startup;
 mod navigate;
 mod finding;
 mod edits;
+#[cfg(test)]
+mod desk_tests; // the desktop's rename box in a real list control
 use places::*;
 use desktop::*;
 use listing::*;

@@ -114,6 +114,7 @@ thread_local! {
     static SYS_FONT: RefCell<Option<(String, i32)>> = const { RefCell::new(None) };
     static HT_OWN: Cell<bool> = const { Cell::new(false) }; // our own LVM_HITTEST: the list's geometry, not the tiles
     static RIGHT_EMPTY: Cell<bool> = const { Cell::new(false) }; // a right press on empty space the list saw as an item
+    static EDIT_ITEM: Cell<Option<isize>> = const { Cell::new(None) }; // the item whose name is being edited
 }
 
 // ---------- Geometry & Gaussian Shadow Helpers ----------
@@ -232,6 +233,29 @@ unsafe fn desktop_icon_font() -> (String, i32) {
 pub(crate) unsafe fn label_font_px() -> f32 {
     let (_, base_h) = desktop_icon_font();
     crate::desk_metrics::label_font_px(base_h, crate::desktop_scale())
+}
+
+/// A GDI font like the labels' (their face, `px` pixels high), for the list itself and its rename box.
+pub(crate) unsafe fn label_hfont(px: f32) -> HFONT {
+    let (face, _) = desktop_icon_font();
+    CreateFontW(-(px.round() as i32).max(1), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, w(&face).as_ptr())
+}
+
+/// Where the rename box of an item goes: over its drawn label, no wider than its tile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RenameFit { pub max_w: i32, pub cx: i32, pub top: i32, pub font_px: f32 }
+
+/// The rename box's place for item `i`, from the tiles as drawn (each monitor's scale); None before the first layout.
+pub(crate) fn rename_fit(i: usize) -> Option<RenameFit> {
+    STATE.with_borrow(|s| s.items.iter().find(|it| it.idx == i).map(|it| RenameFit {
+        max_w: it.tile.right - it.tile.left, cx: it.cx, top: it.lbl_top - 2, font_px: it.m.fpx,
+    }))
+}
+
+/// The item being renamed (None when the edit ends): its drawn label is hidden while the box is up.
+pub(crate) unsafe fn set_editing(list: HWND, i: Option<usize>) {
+    EDIT_ITEM.set(i.map(|i| i as isize));
+    request_render(list);
 }
 
 unsafe fn open_gp_font(font_px: f32) -> Option<(*mut GpFontFamily, *mut GpFont)> {
@@ -473,8 +497,13 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
     if need_full { refresh_layout(list, cw, ch); }
 
     let live = LIVE_MODE.get();
-    let edit_hwnd = if live { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND } else { ptr::null_mut() };
-    let edit_snap = (!edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0).then(|| {
+    let edit_hwnd = SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND;
+    let editing = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0;
+    // the rename box covers its item's label: the drawn label would show around it (static wallpaper) or under the drawn
+    // box (live wallpaper)
+    let edit_item = if editing { EDIT_ITEM.get().unwrap_or_else(|| put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize)) } else { -1 };
+    // live: the layered list does not show its child, so the box is drawn here
+    let edit_snap = (editing && live).then(|| {
         let mut er: RECT = std::mem::zeroed();
         if GetWindowRect(edit_hwnd, &mut er) == 0 { return None; }
         let (mut tl, mut br) = (POINT { x: er.left, y: er.top }, POINT { x: er.right, y: er.bottom });
@@ -519,10 +548,8 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     let ipx = it.m.px;
                     let gp_icon = desk_icons::ensure_cached(it.sys_idx, ipx);
                     if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - ipx / 2, it.iy, ipx, ipx); }
-                    if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, it.m.fpx, it.m.lines()) {
-                            GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
-                        }
+                    if edit_item != it.idx as isize && let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, it.m.fpx, it.m.lines()) {
+                        GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                     }
                 }
                 if let Some((a, b)) = marquee {

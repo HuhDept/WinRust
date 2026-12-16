@@ -338,6 +338,9 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         if let (Some(i), Some((_, is_dir, name))) = (idx, row) {
                             ui::begin_rename(list, e, i, is_dir, &name);
                         }
+                    } else if let Some(i) = idx {
+                        // over the drawn label, in the font size of that monitor; the drawn label hides under it
+                        begin_desk_rename(list, e, i, desk_alpha::rename_fit(i), desk_alpha::label_font_px());
                     }
                 }
                 if desk() { desk_alpha::request_render(list); }
@@ -354,7 +357,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
                     }
                 }
-                if desk() { desk_alpha::request_render(list); }
+                if desk() { desk_alpha::set_editing(list, None); }
             }
             _ => {}
         }
