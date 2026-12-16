@@ -232,11 +232,26 @@ pub(super) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
     if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
 }
 
-pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, at: POINT) {
+pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
     if sh::is_portable(&path) { return; }
-    let extra = [(MENU_PIN, pins::Action::Unpin.label())];
-    match sh::show(h, std::slice::from_ref(&path), if pinned_row { &extra } else { &[] }, pinned_row.then_some(at)) {
+    let mut extra = vec![];
+    if pinned_row { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
+    // the fixed OneDrive row can be hidden; Home's menu brings it back
+    let onedrive_row = !pinned_row && ui::onedrive().is_some_and(|p| p == path) && !ui::onedrive_hidden();
+    if onedrive_row {
+        extra.push((MENU_HIDE_ONEDRIVE, t!("Скрыть из быстрого доступа", "Hide from Quick access", ja: "クイック アクセスから非表示にする", pt: "Ocultar do Acesso rápido", zh: "从快速访问中隐藏", es: "Ocultar de Acceso rápido", de: "Aus Schnellzugriff ausblenden", fr: "Masquer de l’accès rapide", tr: "Hızlı erişimden gizle", tw: "從快速存取隱藏")));
+    } else if row == ui::HOME_ROW && ui::onedrive().is_some() && ui::onedrive_hidden() {
+        extra.push((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive")));
+    }
+    match sh::show(h, std::slice::from_ref(&path), &extra, (!extra.is_empty()).then_some(at)) {
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),
+        Ok(sh::MenuChoice::Custom(c @ (MENU_HIDE_ONEDRIVE | MENU_SHOW_ONEDRIVE))) => {
+            if let Err(e) = ui::set_onedrive_hidden(c == MENU_HIDE_ONEDRIVE) {
+                warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", e));
+            }
+            let message = pins::changed_msg(); // other windows rebuild their pane now, not only when activated
+            if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
+        }
         Ok(_) => ui::nav_refresh(), // e.g. a drive was ejected
         Err(_) if pinned_row => unsafe {
             // The Shell may not have a menu for a disconnected folder. Its shortcut can still be removed.
