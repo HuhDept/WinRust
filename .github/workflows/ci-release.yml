@@ -22,7 +22,7 @@ jobs:
       - name: 'Payload stubs: plugin-launcher build.rs embeds payload/*.exe (clippy needs them present)'
         run: |
           New-Item -ItemType Directory -Force payload | Out-Null
-          Get-Content payload.txt | ForEach-Object {
+          Get-Content payload.txt | Where-Object { $_.Trim() -and -not $_.StartsWith('#') } | ForEach-Object {
             $n = ($_ -split ' = ')[0].Trim()
             if ($n) {
               $p = Join-Path payload $n
