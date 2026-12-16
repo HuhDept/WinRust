@@ -394,6 +394,10 @@ fn run_local(ev: ShellEvent) {
 
 /// Win+E: rust-explorer when it is installed (the newest of its copies), else Explorer.
 fn open_files() {
+    // a warm, cloaked reserve window beats a cold process start by an order of magnitude
+    if crate::prewarm::show_explorer() {
+        return;
+    }
     use std::{
         path::PathBuf,
         process::{Command, Stdio},

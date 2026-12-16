@@ -12,6 +12,7 @@ use std::{
 
 #[cfg(feature = "audio")]
 pub mod audio;
+pub mod cloak;
 pub mod desktop;
 pub mod eco;
 pub mod fg;

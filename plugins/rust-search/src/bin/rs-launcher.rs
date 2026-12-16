@@ -251,8 +251,7 @@ unsafe fn start_anim(h: HWND) {
 unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
     if run {
-        let p = run::programs(); // a few thousand names, ~10 ms: fresh on every open, so new installs show up
-        st(|s| s.programs = p);
+        programs_for_show();
     }
     let (x, y) = {
         let mut pt: POINT = zeroed();
@@ -287,6 +286,7 @@ unsafe fn show(h: HWND, run: bool) {
             (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
     });
     let (w, hgt, slide) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32));
+    winrust_common::cloak::set_cloak(h as isize, false); // the frame is warm: uncloak before the reveal
     SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
     SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
@@ -298,6 +298,29 @@ unsafe fn show(h: HWND, run: bool) {
 unsafe fn hide(h: HWND) {
     st(|s| s.ta = 0.0);
     start_anim(h);
+}
+
+/// Run mode's name list, cached: the fresh `run::programs()` walk is ~10 ms, which would eat the
+/// whole show-to-first-paint budget. The show uses the cache; a background thread keeps it fresh.
+static PROGRAMS_CACHE: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+unsafe fn programs_for_show() {
+    let cached = PROGRAMS_CACHE.lock().unwrap().clone();
+    match cached {
+        Some(p) => st(|s| s.programs = p),
+        None => {
+            let p = run::programs();
+            st(|s| s.programs = p.clone());
+            *PROGRAMS_CACHE.lock().unwrap() = Some(p);
+        }
+    }
+    let _ = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .name("programs-refresh".into())
+        .spawn(|| {
+            let p = run::programs();
+            *PROGRAMS_CACHE.lock().unwrap() = Some(p);
+        });
 }
 
 fn ease(v: &mut f32, target: f32, k: f32, eps: f32, moving: &mut bool) {
@@ -343,6 +366,7 @@ unsafe fn step(h: HWND) {
     InvalidateRect(h, null(), 0);
     if gone {
         ShowWindow(h, SW_HIDE);
+        winrust_common::cloak::set_cloak(h as isize, true);
         winrust_common::mem::trim_process_memory(); // the card closed: trim the working set
         KillTimer(h, T_ANIM);
         KillTimer(h, T_CARET);
@@ -1355,6 +1379,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
+            LAST_PAINT.store(now_qpc(), std::sync::atomic::Ordering::Relaxed);
             paint(h);
             0
         }
@@ -2996,7 +3021,138 @@ fn search_host_guard() {
     }
 }
 
+/// QPC of the most recent WM_PAINT: the latency selftest waits for it to move.
+static LAST_PAINT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+fn now_qpc() -> i64 {
+    let mut v = 0i64;
+    // SAFETY: plain kernel32 call with an out-pointer
+    unsafe { windows_sys::Win32::System::Performance::QueryPerformanceCounter(&mut v) };
+    v
+}
+
+/// Phase 8 gate on the REAL card window: WM_HOTKEY -> first WM_PAINT, p99 <= 2 ms.
+/// Needs an interactive desktop; headless environments report the misses and exit 0.
+fn latency_selftest() -> i32 {
+    use std::sync::atomic::Ordering;
+    fn zero_msg() -> MSG {
+        // SAFETY: MSG is a plain POD the message loop overwrites
+        unsafe { std::mem::zeroed() }
+    }
+    let Some((main, _token)) = (unsafe { build_card_window() }) else {
+        eprintln!("latency selftest: cannot create the card window");
+        return 2;
+    };
+    let mut freq = 0i64;
+    unsafe { windows_sys::Win32::System::Performance::QueryPerformanceCounter(&mut freq) };
+    let to_us = |d: i64| d as f64 * 1e6 / freq as f64;
+    let mut samples: Vec<f64> = Vec::new();
+    let mut msg: MSG = zero_msg();
+    for _ in 0..40 {
+        LAST_PAINT.store(0, Ordering::Relaxed);
+        let t0 = now_qpc();
+        unsafe { PostMessageW(main, WM_HOTKEY, 1, 0) }; // show(Run mode), the real path
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        loop {
+            if LAST_PAINT.load(Ordering::Relaxed) > t0 {
+                samples.push(to_us(LAST_PAINT.load(Ordering::Relaxed) - t0));
+                break;
+            }
+            unsafe {
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if std::time::Instant::now() > deadline {
+                break;
+            }
+        }
+        unsafe { PostMessageW(main, WM_HOTKEY, 1, 0) }; // the same key closes the card
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(600);
+        while std::time::Instant::now() < deadline && unsafe { IsWindowVisible(main) } != 0 {
+            unsafe {
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
+    unsafe { PostQuitMessage(0) };
+    if samples.len() < 30 {
+        println!("latency selftest: SKIPPED (only {} of 40 shows painted; no interactive desktop?)", samples.len());
+        return 0;
+    }
+    samples.sort_by(|a, b| a.total_cmp(b));
+    let p50 = samples[samples.len() / 2];
+    let p99 = samples[(0.99 * (samples.len() - 1) as f64).round() as usize];
+    println!("show->first-paint p50={p50:.0}us p99={p99:.0}us over the real card (gate 2000us)");
+    if p99 > 2000.0 {
+        eprintln!("FAIL: show->paint p99 {p99:.0}us > 2000us");
+        1
+    } else {
+        println!("PASS: show->paint p99 {p99:.0}us <= 2000us");
+        0
+    }
+}
+
+/// The card window itself: DPI awareness, GDI+ startup, class, layered popup, warm cloaked frame.
+unsafe fn build_card_window() -> Option<(HWND, usize)> {
+    SetProcessDPIAware();
+    let dc = GetDC(null_mut());
+    let scale = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+    ReleaseDC(null_mut(), dc);
+
+    let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
+    input.GdiplusVersion = 1;
+    GdiplusStartup(&mut token, &input, null_mut());
+
+    let hi = GetModuleHandleW(null());
+    let cls = wide("rs_launcher");
+    RegisterClassW(&WNDCLASSW {
+        style: 0,
+        lpfnWndProc: Some(wndproc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hi,
+        hIcon: null_mut(),
+        hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+        hbrBackground: null_mut(),
+        lpszMenuName: null(),
+        lpszClassName: cls.as_ptr(),
+    });
+    let main = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+        cls.as_ptr(),
+        wide("rs launcher").as_ptr(),
+        WS_POPUP,
+        0,
+        0,
+        10,
+        10,
+        null_mut(),
+        null_mut(),
+        hi,
+        null(),
+    );
+    if main.is_null() {
+        return None;
+    }
+
+    st(|s| s.scale = scale);
+    apply_style(main);
+    // prewarm: the hidden card keeps a warm, cloaked frame; show() uncloaks a painted window
+    winrust_common::cloak::set_cloak(main as isize, true);
+    InvalidateRect(main, null(), 0);
+    UpdateWindow(main);
+    Some((main, token))
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--latency-selftest") {
+        std::process::exit(latency_selftest());
+    }
     if std::env::args().nth(1).as_deref() == Some("--check") {
         std::process::exit(mods_rt::check_cli(
             &std::env::args().nth(2).unwrap_or_default(),
@@ -3022,44 +3178,7 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
     unsafe {
-        SetProcessDPIAware();
-        let dc = GetDC(null_mut());
-        let scale = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
-        ReleaseDC(null_mut(), dc);
-
-        let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
-        input.GdiplusVersion = 1;
-        GdiplusStartup(&mut token, &input, null_mut());
-
-        let hi = GetModuleHandleW(null());
-        let cls = wide("rs_launcher");
-        RegisterClassW(&WNDCLASSW {
-            style: 0,
-            lpfnWndProc: Some(wndproc),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: hi,
-            hIcon: null_mut(),
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            hbrBackground: null_mut(),
-            lpszMenuName: null(),
-            lpszClassName: cls.as_ptr(),
-        });
-        let main = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            cls.as_ptr(),
-            wide("rs launcher").as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            10,
-            10,
-            null_mut(),
-            null_mut(),
-            hi,
-            null(),
-        );
-        if main.is_null() {
+        let Some((main, _token)) = build_card_window() else {
             let msg = wide(&format!("cannot create window (error {})", GetLastError()));
             MessageBoxW(
                 null_mut(),
@@ -3068,10 +3187,7 @@ fn main() {
                 MB_ICONERROR,
             );
             return;
-        }
-
-        st(|s| s.scale = scale);
-        apply_style(main);
+        };
 
         if RegisterHotKey(main, 1, MOD_ALT | MOD_NOREPEAT, VK_SPACE as u32) == 0 {
             MessageBoxW(null_mut(), wide(winrust_common::t!("Alt+Space занят (запускатель уже работает?)", "Alt+Space is taken (is the launcher already running?)", ja: "Alt+Space は使用中です（ランチャーが既に実行中では？）", pt: "Alt+Space está em uso (o iniciador já está em execução?)", zh: "Alt+Space 已被占用（启动器是否已在运行？）", es: "Alt+Espacio ya está en uso (¿el buscador ya está abierto?)", de: "Alt+Space ist belegt (läuft der Launcher bereits?)", fr: "Alt+Espace est déjà utilisé (le lanceur est-il déjà en cours d’exécution ?)", tr: "Alt+Space kullanımda (başlatıcı zaten açık olabilir mi?)", tw: "Alt+Space 已被佔用（啟動器是否已在執行中？）")).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);

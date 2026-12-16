@@ -3,5 +3,6 @@
 //! classic `reshell.exe` binary keeps working for existing Run keys and scheduled tasks.
 pub mod hotkeys;
 pub mod ipc;
+pub mod prewarm;
 pub mod saver;
 pub mod watchdog;

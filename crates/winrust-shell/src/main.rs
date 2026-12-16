@@ -25,6 +25,7 @@ fn main() {
             }
             unsafe { windows_sys::Win32::System::Console::FreeConsole() };
             ipc::spawn_server();
+            reshell::prewarm::run_pool();
             let _ = std::thread::Builder::new()
                 .stack_size(128 * 1024)
                 .name("watchdog".into())

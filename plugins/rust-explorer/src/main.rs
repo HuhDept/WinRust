@@ -397,7 +397,8 @@ fn watch_desktop(hw: isize) {
 }
 const WM_DIRSIZE: u32 = WM_APP + 7; // folder-size worker -> UI: wp = Box<(era, folder name, bytes)> (#147)
 const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once the window is up (started with /select)
-const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
+const WM_TAB: u32 = WM_APP + 10;
+pub const WM_APP_SHOW: u32 = WM_APP + 12; // prewarm pool -> reserve window (11 stays free for icons) // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<Option<String>> (the error, if any)
 
@@ -1665,7 +1666,7 @@ unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
 /// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
 fn start_target() -> (PathBuf, Option<String>) {
-    parse_start_target(env::args().skip(1))
+    parse_start_target(env::args().skip(1).filter(|a| a != "--prewarm"))
 }
 
 fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
@@ -4768,6 +4769,15 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if m == crate::WM_APP_SHOW {
+            // prewarm reserve handed to the user: paint is warm, uncloak and take the foreground
+            winrust_common::cloak::set_cloak(h as isize, false);
+            ShowWindow(h, SW_SHOW);
+            winrust_common::fg::force(h);
+            println!("shown");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+            return 0;
+        }
         if !desk() && m != WM_NULL && m == pins::changed_msg() {
             if wp != h as usize {
                 ui::nav_refresh_pins();
@@ -6095,17 +6105,27 @@ fn main() {
                 inst,
                 ptr::null(),
             );
-            match saved_place() {
-                // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
-                Some((max, r)) => {
-                    let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
-                    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
-                    wp.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL } as u32;
-                    wp.rcNormalPosition = r;
-                    SetWindowPlacement(win, &wp);
-                }
-                None => {
-                    ShowWindow(win, SW_SHOWNORMAL);
+            if std::env::args().any(|a| a == "--prewarm") {
+                // prewarm reserve: stay hidden behind the cloak with a painted frame, announce the
+                // HWND to the pool, and show only when WM_APP_SHOW arrives (Phase 8.2)
+                winrust_common::cloak::set_cloak(win as isize, true);
+                InvalidateRect(win, ptr::null(), 0);
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(win);
+                println!("warm 0x{:x}", win as usize);
+                let _ = std::io::Write::flush(&mut std::io::stdout());
+            } else {
+                match saved_place() {
+                    // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
+                    Some((max, r)) => {
+                        let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+                        wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+                        wp.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL } as u32;
+                        wp.rcNormalPosition = r;
+                        SetWindowPlacement(win, &wp);
+                    }
+                    None => {
+                        ShowWindow(win, SW_SHOWNORMAL);
+                    }
                 }
             }
             win
