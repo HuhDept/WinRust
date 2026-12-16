@@ -19,6 +19,7 @@ use std::{
 extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
+mod app_id; // pure AppID rules, testable off Windows
 mod clip;
 mod widgets; // the mods' widgets on the bar
 mod hist;
