@@ -1414,13 +1414,17 @@ mod desk {
         }
         /// The cell in `to` (the same monitors with another cell size) in the column and row `p` has here: a new spacing
         /// or desktop size keeps the arrangement. Snapping each icon to the nearest pixel instead left holes and pushed
-        /// icons out of their columns. Off every monitor: unchanged.
-        fn remap(&self, to: &Grid, (x, y): (i32, i32)) -> (i32, i32) {
-            let Some(k) = self.areas.iter().position(|a| x >= a.0 && x < a.2 && y >= a.1 && y < a.3) else { return (x, y) };
-            let (Some(&a), Some(&b)) = (self.areas.get(k), to.areas.get(k)) else { return (x, y) };
+        /// icons out of their columns. Off every monitor: unchanged. None when that monitor has no such column or row in
+        /// `to` (bigger icons, fewer cells): the icon then takes a free cell and the saved layout stays for going back,
+        /// rather than the column landing on the next monitor's cells.
+        fn remap(&self, to: &Grid, (x, y): (i32, i32)) -> Option<(i32, i32)> {
+            let Some(k) = self.areas.iter().position(|a| x >= a.0 && x < a.2 && y >= a.1 && y < a.3) else { return Some((x, y)) };
+            let (Some(&a), Some(&b)) = (self.areas.get(k), to.areas.get(k)) else { return Some((x, y)) };
             let ((ax, ay), (bx, by)) = (Grid::start(k, a), Grid::start(k, b));
             let index = |v: i32, from: i32, size: i32| ((v - from) as f32 / size as f32).round() as i32;
-            (bx + index(x, ax, a.4) * b.4, by + index(y, ay, a.5) * b.5)
+            let (nx, ny) = (bx + index(x, ax, a.4) * b.4, by + index(y, ay, a.5) * b.5);
+            // a whole cell on that monitor, as Grid::new lays them out
+            (nx >= b.0 && ny >= b.1 && nx + b.4 <= b.2 && ny + b.5 <= b.3).then_some((nx, ny))
         }
         /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
         fn cell(&self, (x, y): (i32, i32)) -> Option<(i32, i32)> {
@@ -1495,7 +1499,7 @@ mod desk {
         let mut cells = vec![(0, 0); names.len()];
         let mut later = vec![];
         for (i, name) in names.iter().enumerate() {
-            let p = old.get(name).map(|&p| from.map_or(p, |f| f.remap(g, p)));
+            let p = old.get(name).and_then(|&p| from.map_or(Some(p), |f| f.remap(g, p)));
             match p.and_then(|p| g.cell(p)).filter(|c| !taken.contains(c)) {
                 Some(c) => { taken.insert(c); cells[i] = c; }
                 None => later.push(i),
@@ -1805,6 +1809,65 @@ mod desk {
             let (cells, keep) = arrange(&tall, Some(&small), &names, &old);
             assert_eq!(cells, vec![(0, 0), (0, 200), (100, 0)]); // the third row is gone: the first free cell
             assert!(!keep, "an icon lost its place: the saved layout stays for when it fits again");
+        }
+
+        /// The Normal cell of desktop size `scale` on two_monitors' primary (150 %, 16.2 px labels, 2055 px free), fitted
+        /// to the screen as desktop_cell does it.
+        fn normal_at(scale: u32) -> (i32, i32) {
+            use crate::desk_alpha::{Spacing, least_cell_height, spacing_cell};
+            let sc = |v: i32| (v as f32 * 1.5).round() as i32;
+            let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(scale);
+            let (px, fpx) = (sc(icon), 16.2);
+            let (w, h) = spacing_cell(Spacing::Normal, (sc(cx), sc(cy)), px, fpx, sc);
+            (w, crate::desktop_row_spacing(2055, h, least_cell_height(h, px, fpx, sc)))
+        }
+
+        #[test]
+        fn bigger_desktop_sizes_keep_what_fits_and_lose_no_icon() {
+            let (names, old) = fixture();
+            assert_eq!(normal_at(100), NORMAL);
+            let from = two_monitors(NORMAL);
+            for scale in [150, 200, 300, 400, 500] {
+                let cell = normal_at(scale);
+                let g = two_monitors(cell);
+                let (cells, keep) = arrange(&g, Some(&from), &names, &old);
+                let mut kept = 0;
+                for (i, n) in names.iter().enumerate() {
+                    assert!(g.cells.contains(&cells[i]), "{n} is on a real cell at {scale}");
+                    let want = same_place(&g, old[n]);
+                    match from.remap(&g, old[n]) {
+                        Some(p) => {
+                            assert_eq!((p, cells[i]), (want, want), "{n} keeps its column and row at {scale}");
+                            kept += 1;
+                        }
+                        None => assert!(!g.cells.contains(&want), "{n}: its column and row exist on its monitor at {scale}"),
+                    }
+                }
+                assert_eq!(cells.iter().collect::<HashSet<_>>().len(), names.len(), "no two icons share a cell at {scale}");
+                println!("{scale}%: cell {cell:?}, {kept} of {} keep their column and row", names.len());
+                // an icon lost its place: nothing is saved, so going back to the old size finds the old file
+                assert_eq!(keep, kept == names.len(), "{scale}");
+            }
+            assert!(normal_at(500).0 > 400 && normal_at(500).1 > 400);
+        }
+
+        #[test]
+        fn a_column_beyond_the_monitor_is_not_moved_onto_the_next_one() {
+            // two monitors side by side, 4 columns of 100 px each, or 2 of 200
+            let small = Grid::new(&[(0, 0, 400, 400, 100, 100), (400, 0, 800, 400, 100, 100)]);
+            let big = Grid::new(&[(0, 0, 400, 400, 200, 200), (400, 0, 800, 400, 200, 200)]);
+            assert_eq!(small.remap(&big, (100, 100)), Some((200, 200)));
+            assert_eq!(small.remap(&big, (200, 0)), None, "column 2 does not exist on the left monitor any more");
+            assert_eq!(small.remap(&big, (500, 100)), Some((600, 200))); // the right monitor counts from its own corner
+            assert_eq!(small.remap(&big, (-50, 0)), Some((-50, 0))); // off every monitor: unchanged
+            let names: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+            let old: HashMap<String, (i32, i32)> = names.iter().cloned().zip([(0, 0), (200, 0), (300, 300)]).collect();
+            let (cells, keep) = arrange(&big, Some(&small), &names, &old);
+            assert_eq!(cells, vec![(0, 0), (0, 200), (200, 0)]); // b and c: free cells, the left monitor's first
+            assert!(!keep);
+            // the old file stays; at the old size it is laid out as it was
+            let (back, _) = arrange(&small, None, &names, &old);
+            assert_eq!(back, vec![(0, 0), (200, 0), (300, 300)]);
         }
 
         #[test]
@@ -2321,8 +2384,53 @@ mod tests {
         assert_eq!(super::desktop_row_spacing(1038, 82, 80), 82); // nor below the height the label lines need
     }
 
+    /// For tests that build desktop icons: GDI+ as the app has it (started once, in main there), and one such test at a time.
+    /// Run in parallel threads, one of two such tests got -1 from the shell's system image list (SHGetFileInfoW); the app
+    /// asks it from one thread.
+    fn icon_test() -> std::sync::MutexGuard<'static, ()> {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONCE.call_once(super::ui::gdiplus_start);
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn a_256_dip_desktop_icon_is_built_at_384_px() {
+        use windows_sys::Win32::Graphics::Gdi::{BITMAP, DeleteObject, GetObjectW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
+        let _one = icon_test();
+        unsafe {
+            // a folder's icon (the system image list index of C:\Windows) at 500 % on a 150 % display, and on a 125 % one
+            let mut fi: super::SHFILEINFOW = std::mem::zeroed();
+            super::SHGetFileInfoW(super::w(r"C:\Windows").as_ptr(), 0, &mut fi, std::mem::size_of::<super::SHFILEINFOW>() as u32, super::SHGFI_SYSICONINDEX);
+            let idx = fi.iIcon;
+            assert!(idx >= 0);
+            let icon = super::desk_icons::build_hd_hicon(idx, 384);
+            assert!(!icon.is_null(), "GDI+ built the 384 px icon");
+            let mut ii: ICONINFO = std::mem::zeroed();
+            assert_ne!(GetIconInfo(icon, &mut ii), 0);
+            let mut bm: BITMAP = std::mem::zeroed();
+            GetObjectW(ii.hbmColor as _, std::mem::size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
+            assert_eq!((bm.bmWidth, bm.bmHeight.abs()), (384, 384));
+            DeleteObject(ii.hbmColor as _);
+            DeleteObject(ii.hbmMask as _);
+            // the desktop's image list at that size takes it
+            let list = super::ImageList_Create(384, 384, super::ILC_COLOR32 | super::ILC_MASK, 16, 16);
+            assert_ne!(list, 0);
+            assert!(super::ImageList_ReplaceIcon(list, -1, icon) >= 0);
+            super::ImageList_Destroy(list);
+            super::DestroyIcon(icon);
+            // one cache entry per size: the same icon on both monitors is not rebuilt on every paint
+            let (a, b) = (super::desk_icons::ensure_cached(idx, 384), super::desk_icons::ensure_cached(idx, 320));
+            assert!(!a.is_null() && !b.is_null() && a != b);
+            assert_eq!(super::desk_icons::ensure_cached(idx, 384), a);
+            super::desk_icons::clear_cache(384);
+        }
+    }
+
     #[test]
     fn desktop_icons_render_in_a_custom_size_list() {
+        let _one = icon_test();
         unsafe {
             let _ = super::InitCommonControlsEx(&super::INITCOMMONCONTROLSEX {
                 dwSize: std::mem::size_of::<super::INITCOMMONCONTROLSEX>() as u32,

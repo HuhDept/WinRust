@@ -162,13 +162,25 @@ pub(crate) fn least_cell_height(cell_h: i32, px: i32, fpx: f32, sc: impl Fn(i32)
 /// The widest tile for an icon of `px` pixels (about 2.1 icons).
 fn tile_max_w(px: i32) -> i32 { (px + (px * 11) / 10).max(px + 34) }
 
+/// The most room the Wide step gives a label beside the icon, in label font sizes. The label text keeps its size while
+/// the icons grow, so 2.1 icons across only adds empty room for big icons (a 256 DIP icon on a 150 % display: an 824 px
+/// cell).
+const LABEL_ROOM: f32 = 7.0;
+
+/// The Wide step's tile: tile_max_w, with the room beside the icon at most LABEL_ROOM font sizes of `fpx`, but never less
+/// than `least_room` (what the 125 % icon had: the label font stops growing at 22 px, so on a display above 200 % the cap
+/// alone would narrow the cells of the sizes up to 125 %; with this floor they stay as they were on every display).
+fn wide_tile_w(px: i32, fpx: f32, least_room: i32) -> i32 {
+    (px + ((px * 11) / 10).min(((fpx * LABEL_ROOM) as i32).max(least_room))).max(px + 34)
+}
+
 /// The desktop's icon spacing steps (the "Icon spacing" menu).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Spacing { Compact, Normal, Wide }
 
 /// The icon cell of a spacing step in pixels, before the fit to the screen. Normal is the Windows 11 cell of the desktop
-/// size (`normal`, from desk_metrics): two label lines. Wide is as wide as the widest tile plus a gap and tall enough for
-/// three label lines; Compact is as narrow as a tile can be and has one label line. No cell is smaller than Metrics::base
+/// size (`normal`, from desk_metrics): two label lines. Wide is as wide as the widest tile plus a gap (wide_tile_w) and
+/// tall enough for three label lines; Compact is as narrow as a tile can be and has one label line. No cell is smaller than Metrics::base
 /// keeps the cells. `px` is the icon, `fpx` the label font, `sc` scales logical pixels to the window's DPI.
 pub(crate) fn spacing_cell(sp: Spacing, normal: (i32, i32), px: i32, fpx: f32, sc: impl Fn(i32) -> i32) -> (i32, i32) {
     let (pad_top, gap, pad_bot, _) = tile_pads(&sc);
@@ -178,7 +190,10 @@ pub(crate) fn spacing_cell(sp: Spacing, normal: (i32, i32), px: i32, fpx: f32, s
     let (w, h) = match sp {
         Spacing::Compact => (min_w.min(normal.0), need(1).min(normal.1)),
         Spacing::Normal => normal,
-        Spacing::Wide => (normal.0.max(tile_max_w(px) + sc(12)), normal.1.max(need(3))),
+        Spacing::Wide => {
+            let least_room = sc(crate::desk_metrics::desktop_metrics(125).0) * 11 / 10;
+            (normal.0.max(wide_tile_w(px, fpx, least_room) + sc(12)), normal.1.max(need(3)))
+        }
     };
     (w.max(min_w), h.max(min_h))
 }
@@ -866,7 +881,7 @@ mod tests {
     fn default_cells() -> Vec<(Sc, i32, (i32, i32), f32, Vec<f32>)> {
         let mut out: Vec<(Sc, i32, (i32, i32), f32, Vec<f32>)> = vec![];
         for (k, base_h, factors) in [(1.0f32, 12, vec![1.0]), (1.5, 18, vec![1.0, 120.0 / 144.0, 96.0 / 144.0])] {
-            for scale in [75, 85, 100, 125] {
+            for scale in crate::desk_metrics::DESKTOP_SIZES {
                 let sc = move |v: i32| (v as f32 * k).round() as i32;
                 let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(scale);
                 out.push((Box::new(sc), sc(icon), (sc(cx), sc(cy)), crate::desk_metrics::label_font_px(base_h, scale), factors.clone()));
@@ -897,6 +912,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn wide_stays_near_normal_for_big_icons_and_is_unchanged_up_to_125() {
+        for (sc, px, normal, fpx, _) in default_cells() {
+            let wide = spacing_cell(Spacing::Wide, normal, px, fpx, &sc);
+            if px <= sc(64) {
+                assert_eq!(wide.0, normal.0.max(tile_max_w(px) + sc(12)), "{px} px icon: the cell it had before");
+            }
+            let room = ((fpx * LABEL_ROOM) as i32).max(sc(64) * 11 / 10);
+            assert!(wide.0 > normal.0 && wide.0 <= normal.0.max(px + room + sc(12)), "{px} px icon");
+        }
+        // displays above 200 % with a 9 pt font: the label font stops at 22 px, and Wide up to 125 % still keeps its cell
+        // (at 300 %, 125 %: 439 px across)
+        for (k, base_h) in [(2.25f32, 27), (2.5, 30), (3.0, 36), (3.5, 42)] {
+            let sc = move |v: i32| (v as f32 * k).round() as i32;
+            for scale in [75, 85, 100, 125] {
+                let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(scale);
+                let (px, normal, fpx) = (sc(icon), (sc(cx), sc(cy)), crate::desk_metrics::label_font_px(base_h, scale));
+                assert_eq!(spacing_cell(Spacing::Wide, normal, px, fpx, sc).0, normal.0.max(tile_max_w(px) + sc(12)), "{scale} % at {k}");
+            }
+        }
+        let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(125);
+        assert_eq!(spacing_cell(Spacing::Wide, (cx * 3, cy * 3), icon * 3, crate::desk_metrics::label_font_px(36, 125), |v| v * 3).0, 439);
+        // 256 DIP icons on a 150 % display (384 px, 16.2 px labels): 824 px across before, 515 now (Normal: 426)
+        let sc = |v: i32| (v as f32 * 1.5).round() as i32;
+        let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(500);
+        assert_eq!(tile_max_w(sc(icon)) + sc(12), 824);
+        assert_eq!(spacing_cell(Spacing::Wide, (sc(cx), sc(cy)), sc(icon), 16.2, sc).0, 515);
+        assert_eq!(spacing_cell(Spacing::Normal, (sc(cx), sc(cy)), sc(icon), 16.2, sc).0, 426);
     }
 
     #[test]

@@ -88,8 +88,17 @@ pub(super) fn save_desktop_spacing(sp: desk_alpha::Spacing) {
 
 pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|v| [75, 85, 100, 125].contains(v))
+        .filter(|v| desk_metrics::DESKTOP_SIZES.contains(v))
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+}
+
+/// The "Desktop size" menu: one id per size, this one plus its index (50..=58; the menu's other ids stay below 50).
+pub(super) const DESKTOP_SIZE_MENU: usize = 50;
+const _: () = assert!(DESKTOP_SIZE_MENU + desk_metrics::DESKTOP_SIZES.len() - 1 == 58, "bg_menu's match arm is 50..=58");
+
+/// The size a "Desktop size" menu id stands for.
+pub(super) fn desktop_size_of_menu(id: usize) -> Option<u32> {
+    id.checked_sub(DESKTOP_SIZE_MENU).and_then(|i| desk_metrics::DESKTOP_SIZES.get(i).copied())
 }
 
 /// Fit one more usable row when the remaining desktop height is nearly a full icon cell, but not below `least` (the height
@@ -153,7 +162,8 @@ pub(super) unsafe fn apply_icon_size(list: HWND) {
     let px = ui::sc(desk_metrics::desktop_metrics(desktop_scale()).0).max(1);
     desk_icons::clear_cache(px);
     desk_alpha::clear_label_cache();
-    let il = ImageList_Create(px, px, ILC_COLOR32 | ILC_MASK, 64, 64);
+    let slots = if px > 96 { 16 } else { 64 }; // a 384 px icon takes 590 KB: grow as needed rather than ahead
+    let il = ImageList_Create(px, px, ILC_COLOR32 | ILC_MASK, slots, slots);
     if il == 0 { return; }
     let old = DESK_IL.replace(il as isize);
     DESK_ICON_MAP.with_borrow_mut(|map| map.clear());
@@ -239,7 +249,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式"), sort);
         let view = CreatePopupMenu();
         let sizes = CreatePopupMenu();
-        for (id, size) in [(40usize, 75), (41, 85), (42, 100), (43, 125)] {
+        for (id, size) in (DESKTOP_SIZE_MENU..).zip(desk_metrics::DESKTOP_SIZES) {
             menu::item(sizes, id, "\u{E8A9}", &format!("{size}%"), desktop_scale() == size);
         }
         menu::submenu(view, "\u{E8A9}", t!("Размер рабочего стола (значки и текст)", "Desktop size (icons and text)", ja: "デスクトップのサイズ (アイコンと文字)", pt: "Tamanho da área de trabalho (ícones e texto)", zh: "桌面大小（图标和文字）", es: "Tamaño del escritorio (iconos y texto)", de: "Desktopgröße (Symbole und Text)", fr: "Taille du bureau (icônes et texte)", tr: "Masaüstü boyutu (simge ve metin)", tw: "桌面大小（圖示與文字）"), sizes);
@@ -289,8 +299,8 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         18 => open_term(&dir),
         19 => open_code(&dir),
         32 => flip_marker(&single_marker()),
-        40..=43 => { // keep saved icon positions, mapped to the new grid
-            let size = [75, 85, 100, 125][id as usize - 40];
+        50..=58 => { // keep saved icon positions, mapped to the new grid
+            let size = desktop_size_of_menu(id as usize).unwrap_or(100);
             let k = desktop_scale_file();
             if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
             let _ = fs::write(k, size.to_string());
@@ -350,5 +360,14 @@ mod tests {
         });
         // Compact and Normal gain a row; Wide would lose its third label line and stays as it is
         assert_eq!(fitted, [(114, 120), (117, 146), (169, 171)]);
+    }
+
+    #[test]
+    fn every_desktop_size_has_its_menu_id() {
+        use super::{DESKTOP_SIZE_MENU, desk_metrics::DESKTOP_SIZES, desktop_size_of_menu as of};
+        let ids: Vec<usize> = (DESKTOP_SIZE_MENU..DESKTOP_SIZE_MENU + DESKTOP_SIZES.len()).collect();
+        assert_eq!((ids[0], ids[ids.len() - 1]), (50, 58)); // the match arm in bg_menu
+        assert_eq!(ids.iter().map(|&i| of(i).unwrap()).collect::<Vec<_>>(), DESKTOP_SIZES);
+        assert_eq!((of(49), of(59), of(40), of(44)), (None, None, None, None));
     }
 }

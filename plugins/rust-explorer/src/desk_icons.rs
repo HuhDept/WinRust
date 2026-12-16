@@ -9,13 +9,14 @@ use crate::{ui, w};
 pub(crate) const PX_ARGB: i32 = 0x0026_200A;
 pub(crate) const PX_PARGB: i32 = 0x000E_200B;
 
-struct CachedIcon { px: i32, gp: *mut GpBitmap, _buf: Box<[u32]> }
+struct CachedIcon { gp: *mut GpBitmap, _buf: Box<[u32]> }
 impl Drop for CachedIcon {
     fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } }
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<i32, CachedIcon>> = RefCell::new(HashMap::new());
+    // by system image index and size: an icon on two monitors with different scales is drawn at two sizes
+    static CACHE: RefCell<HashMap<(i32, i32), CachedIcon>> = RefCell::new(HashMap::new());
     static PX: Cell<i32> = const { Cell::new(32) };
 }
 
@@ -123,9 +124,9 @@ pub unsafe fn clear_cache(new_px: i32) {
 
 pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
     if idx < 0 { return ptr::null_mut(); }
-    if let Some(gp) = CACHE.with_borrow(|m| m.get(&idx).filter(|c| c.px == px).map(|c| c.gp)) { return gp; }
+    if let Some(gp) = CACHE.with_borrow(|m| m.get(&(idx, px)).map(|c| c.gp)) { return gp; }
     let Some((_buf, gp)) = build_scaled(idx, px) else { return ptr::null_mut() };
-    CACHE.with_borrow_mut(|m| { m.insert(idx, CachedIcon { px, gp, _buf }); });
+    CACHE.with_borrow_mut(|m| { m.insert((idx, px), CachedIcon { gp, _buf }); });
     gp
 }
 
