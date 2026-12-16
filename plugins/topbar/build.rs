@@ -6,6 +6,10 @@ fn main() {
         .unwrap();
     // wlanapi.dll only on first use: Windows Server without the Wireless LAN Service has none, and a missing import
     // stopped the exe before main (#390). Every Wlan* call asks winrust_common::wlan_api() first.
-    println!("cargo:rustc-link-arg=/DELAYLOAD:wlanapi.dll");
-    println!("cargo:rustc-link-arg=delayimp.lib");
+    // delay-load wlanapi: only the MSVC toolchain has delayimp; GNU builds link it eagerly
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    if msvc {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:wlanapi.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
 }
