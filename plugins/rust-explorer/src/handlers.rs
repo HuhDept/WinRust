@@ -142,7 +142,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 // a request that arrives while ST is borrowed is skipped; the list repaints later
                 ST.with(|c| {
                     let Ok(mut st) = c.try_borrow_mut() else { return };
-                    let State { dir, rows, thumbs, .. } = &mut *st;
+                    let State { dir, rows, thumbs, himl, .. } = &mut *st;
                     let drives = this_pc(dir) && !ui::searching();
                     let Some(i) = usize::try_from(it.iItem).ok() else { return };
                     let Some(r) = rows.get_mut(i) else { return };
@@ -160,7 +160,11 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             r.thumb = -1;
                             if let Some(tx) = TX.get() { let _ = tx.send((GEN.load(std::sync::atomic::Ordering::Relaxed), i, dir.join(&r.name))); }
                         }
-                        it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
+                        it.iImage = if r.thumb >= 0 { r.thumb } else {
+                            // until the picture comes: the file type's icon, not an empty square
+                            if r.icon < 0 { r.icon = icon_of(&dir.join(&r.name), r.dir); }
+                            thumb_icon(*himl, r.icon).unwrap_or(I_IMAGENONE)
+                        };
                     } else if it.mask & LVIF_IMAGE != 0 {
                         if r.icon < 0 { r.icon = icon_of(&dir.join(&r.name), r.dir); }
                         it.iImage = if desk() { desktop_icon(r.icon) } else { r.icon };
