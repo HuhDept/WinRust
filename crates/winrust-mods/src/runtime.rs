@@ -160,7 +160,7 @@ impl<B: HostBridge> WasmMod<B> {
                         return n;
                     }
                     let n = (n as usize).min(cap);
-                    let bytes: Vec<u8> = buf[..n].iter().flat_map(|u| u.to_le_bytes()).collect();
+                    let bytes: Vec<u8> = buf.get(..n).unwrap_or(&[]).iter().flat_map(|u| u.to_le_bytes()).collect();
                     if mem.write(&mut ctx, ptr as usize, &bytes).is_err() {
                         return -1;
                     }
@@ -226,7 +226,7 @@ impl<B: HostBridge> WasmMod<B> {
         match call {
             Ok(()) => {
                 self.failures = 0;
-                let Val::I64(v) = results[0] else {
+                let Some(v) = results.first().and_then(|v| v.i64()) else {
                     return Ok(None);
                 };
                 Ok(Some(v))
@@ -266,7 +266,7 @@ fn guest_str<B: HostBridge>(
     let mut buf = vec![0u8; len];
     mem.read(ctx, ptr as usize, &mut buf).ok()?;
     let end = buf.iter().position(|b| *b == 0).unwrap_or(len);
-    String::from_utf8(buf[..end].to_vec()).ok()
+    String::from_utf8(buf.get(..end).unwrap_or(&[]).to_vec()).ok()
 }
 
 #[cfg(test)]
@@ -288,7 +288,11 @@ mod tests {
         }
         fn read_clipboard(&self, out: &mut [u16]) -> i64 {
             let n = self.clipboard.len().min(out.len());
-            out[..n].copy_from_slice(&self.clipboard[..n]);
+            if out.is_empty() || self.clipboard.is_empty() {
+                return 0;
+            }
+            let (dst, src) = (out.split_at_mut(n), self.clipboard.split_at(n));
+            dst.0.copy_from_slice(src.0);
             n as i64
         }
         fn focus_window(&self, title: &str) -> i32 {
