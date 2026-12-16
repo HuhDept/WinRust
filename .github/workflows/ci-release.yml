@@ -1,0 +1,107 @@
+# Lint, tests, the e2e rollback proof (with a Winlogon registry diff) and tag releases with SLSA provenance.
+name: ci-release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings + byte slices)
+        run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::string_slice
+      - name: Clippy rust-search (kept outside the workspace: needs panic = unwind)
+        run: cargo clippy --all-targets -- -D warnings -D clippy::string_slice
+        working-directory: plugins/rust-search
+      - name: Unit and bin tests
+        run: cargo test --workspace --lib --bins
+      - name: winrust-mods (pure, runs anywhere)
+        run: cargo test -p winrust-mods
+
+  e2e-rollback:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+      - name: Build payload plugins (the launcher embeds them)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-plugins.ps1
+      - name: Winlogon snapshot before
+        run: |
+          reg query "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /s > winlogon-before.txt
+        shell: cmd
+      - name: e2e rollback + i18n parity
+        run: |
+          cargo test --test e2e_rollback
+          cargo test -p winrust-i18n --test i18n_check
+      - name: Winlogon snapshot after + diff
+        run: |
+          reg query "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /s > winlogon-after.txt
+          $d = Compare-Object (Get-Content winlogon-before.txt) (Get-Content winlogon-after.txt)
+          if ($d) { $d | Out-String | Write-Host; throw 'the tests touched HKCU Winlogon' }
+          'registry unchanged'
+
+  release-and-attest:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [lint-and-test, e2e-rollback]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/rust-search
+      - name: Build all (plugins, payload, installer)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Stage dist
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target\release\plugin-launcher.exe dist\
+          Copy-Item target\release\reshell.exe dist\
+          Copy-Item target\release\topbar.exe dist\
+      - name: Sign (optional: only when the key secret is present)
+        env:
+          WINRUST_SIGNING_KEY: ${{ secrets.WINRUST_SIGNING_KEY }}
+        run: |
+          if ($env:WINRUST_SIGNING_KEY) {
+            New-Item -ItemType Directory -Force "$env:USERPROFILE\.winrust" | Out-Null
+            Set-Content "$env:USERPROFILE\.winrust\update-signing.key" $env:WINRUST_SIGNING_KEY
+            cargo build --release -p winrust-sign
+            target\release\winrust-sign.exe sign dist\SHA256SUMS.txt dist\SHA256SUMS.txt.sig
+            'signed'
+          } else { 'no key: skipped' }
+      - name: SHA256SUMS
+        run: |
+          Get-ChildItem dist -File | Where-Object Name -ne 'SHA256SUMS.txt' |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+              Set-Content dist\SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
