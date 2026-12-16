@@ -46,6 +46,9 @@ embed-resource = "3"
 members = [
     "common",
     "ReShell",
+    "crates/winrust-ui",
+    "crates/winrust-i18n",
+    "crates/winrust-mods",
     "plugins/topbar",
     "plugins/rtaskmgr-win32",
     "plugins/rs-du",
@@ -62,6 +65,41 @@ members = [
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
 # shared by every member): rust-search's service threads must not take the process down, chrome-rs catches panics per page.
 exclude = ["plugins/rust-search", "plugins/chrome-rs"]
+
+[workspace.dependencies]
+winrust-ui = { path = "crates/winrust-ui" }
+winrust-i18n = { path = "crates/winrust-i18n" }
+winrust-mods = { path = "crates/winrust-mods" }
+smallvec = { version = "1.13", features = ["union", "const_generics"] }
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+wasmi = "0.40"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_System_LibraryLoader",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_System_IO",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+string_slice = "deny"
+indexing_slicing = "warn"
 
 [profile.release]
 opt-level = "s"
