@@ -87,12 +87,17 @@ fn projects(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char) -> (
     let (mut out, mut bytes) = (vec![], 0);
     for &id in &cands {
         let (mut p, mut nested) = (recs[&id].parent, false);
-        for _ in 0..128 { if cands.contains(&p) { nested = true; break; } if p == ROOT { break; } p = match recs.get(&p) { Some(x) => x.parent, None => break }; }
+        for _ in 0..128 {
+            if cands.contains(&p) { nested = true; break; }
+            if p == ROOT { break; }
+            p = match recs.get(&p) { Some(x) => x.parent, None => break };
+        }
         if nested { continue; }
         let path = path_of(recs, id, drive).0;
         // installed apps ship their own node_modules (VS Code, Discord, Node, Unity...): deleting those breaks them
         let low = path.to_lowercase();
-        if low.contains("\\appdata\\") || low[3..].starts_with("program files") || low[3..].starts_with("windows") { continue; }
+        let tail = low.get(3..).unwrap_or("");
+    if low.contains("\\appdata\\") || tail.starts_with("program files") || tail.starts_with("windows") { continue; }
         let p = PathBuf::from(path);
         if !idle(&p, 30) { continue; } // still being built or installed into: somebody is working here
         bytes += tot.get(&id).copied().unwrap_or(0);
@@ -125,7 +130,7 @@ fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip:
     for (s, id) in c {
         let p = PathBuf::from(path_of(recs, id, drive).0);
         let low = p.to_string_lossy().to_lowercase();
-        if !low[3..].starts_with("users\\") || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
+        if !low.get(3..).unwrap_or("").starts_with("users\\") || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
         out.push(Item { risk: Risk::Ask, how: How::Quarantine, label: p.to_string_lossy().into(), note: t!("Большой файл, который давно не открывали.", "A large file that has not been opened for a long time.", ja: "長期間開かれていない大きなファイルです。", pt: "Um arquivo grande que não é aberto há muito tempo.", zh: "很久没有打开过的大文件。", es: "Un archivo grande que no se abre desde hace mucho.", de: "Eine große Datei, die lange nicht geöffnet wurde.", fr: "Fichier volumineux qui n’a pas été ouvert depuis longtemps.", tr: "Uzun süredir açılmamış büyük bir dosya.", tw: "很久沒有開啟過的大型檔案。"), paths: vec![p], bytes: s });
         if out.len() == 15 { break; }
     }

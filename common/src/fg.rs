@@ -1,6 +1,10 @@
 //! Bringing our own popup (Start, the search card) to the front with the keyboard focus. Windows refuses the foreground to a
 //! process that did not get the last input: the popup then shows, but typing goes to the old window (#72). Used by topbar
 //! and rs-launcher; call it on the thread that owns `h`.
+//
+// windows-sys handles are opaque IDs forwarded to Win32 by value; the lint's deref heuristic
+// misfires on every thin wrapper here (same policy as in winrust-ui).
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 //!
 //! The trick used to be synthetic input: tap Alt with `SendInput`, which makes Windows treat us as the last-input process and
 //! let `SetForegroundWindow` through. That keystroke lands in whichever window is in front at that moment, and Chromium-based

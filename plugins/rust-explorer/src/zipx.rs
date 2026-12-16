@@ -39,8 +39,7 @@ static CRC: [[u32; 256]; 8] = crc_tables();
 /// CRC-32 of `data` continuing `crc` (start with 0).
 pub fn crc32(crc: u32, data: &[u8]) -> u32 {
     let mut c = !crc;
-    let mut ch = data.chunks_exact(8);
-    for b in &mut ch {
+    for b in data.as_chunks::<8>().0 {
         let lo = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) ^ c;
         let hi = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
         c = CRC[7][(lo & 0xFF) as usize]
@@ -52,7 +51,7 @@ pub fn crc32(crc: u32, data: &[u8]) -> u32 {
             ^ CRC[1][((hi >> 16) & 0xFF) as usize]
             ^ CRC[0][(hi >> 24) as usize];
     }
-    for &b in ch.remainder() {
+    for &b in data.as_chunks::<8>().1 {
         c = CRC[0][((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
     }
     !c
@@ -1224,7 +1223,7 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
         names.iter().find_map(|sel| {
             let sel = sel.trim_matches('/');
             let cut = sel.rfind('/').map_or(0, |i| i + 1);
-            (n.trim_end_matches('/') == sel || n.starts_with(&format!("{sel}/"))).then(|| n[cut..].to_string())
+            (n.trim_end_matches('/') == sel || n.starts_with(&format!("{sel}/"))).then(|| n.get(cut..).unwrap_or("").to_string())
         })
     };
     extract_where(archive, out, pick, |_| {}, |_| true)

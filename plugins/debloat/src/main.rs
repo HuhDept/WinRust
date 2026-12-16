@@ -310,7 +310,7 @@ fn steam_libraries() -> Vec<PathBuf> {
     libs.into_iter().map(|l| l.join(r"steamapps\common")).collect()
 }
 
-/// `"path"		"D:\\SteamLibrary"` lines of libraryfolders.vdf (backslashes are escaped there).
+/// `"path"` and `"D:\\SteamLibrary"` lines of libraryfolders.vdf (backslashes are escaped there).
 fn parse_vdf_paths(vdf: &str) -> Vec<String> {
     vdf.lines()
         .filter_map(|l| {
@@ -344,16 +344,17 @@ fn strip_block(text: &str) -> String {
         return text.to_string();
     }
     let mut end = b + HOSTS_END.len();
-    let rest = &text[end..];
+    let rest = text.get(end..).unwrap_or("");
     end += if rest.starts_with("\r\n") { 2 } else { rest.starts_with('\n') as usize };
-    let head = text[..a].trim_end_matches(['\r', '\n']);
-    let tail = &text[end..];
+    let head = text.get(..a).unwrap_or("").trim_end_matches(['\r', '\n']);
+    let tail = text.get(end..).unwrap_or("");
     if head.is_empty() { tail.to_string() } else { format!("{head}\r\n{tail}") }
 }
 
 fn plan(g: Group) {
     println!("{}", t!("Пробный запуск: ничего не изменяется. Добавьте --apply (нужны права администратора), чтобы применить, или --undo, чтобы откатить.\n", "Dry run: nothing is changed. Add --apply (admin) to do it, --undo to revert.\n", ja: "ドライ ラン: 何も変更されません。--apply (管理者) で適用、--undo で元に戻します。\n", pt: "Simulação: nada é alterado. Adicione --apply (admin) para aplicar ou --undo para reverter.\n", zh: "试运行：不会更改任何内容。加上 --apply（管理员）即可应用，--undo 则回滚。\n", es: "Simulación: no se cambia nada. Agrega --apply (administrador) para hacerlo, --undo para revertirlo.\n", de: "Testlauf: Es wird nichts geändert. Mit --apply (Administrator) ausführen, mit --undo zurücksetzen.\n", fr: "Simulation : aucune modification. Ajoutez --apply (administrateur) pour appliquer, --undo pour annuler.\n", tr: "Deneme: hiçbir şey değişmez. Uygulamak için --apply (yönetici), geri almak için --undo ekle.\n"));
-    let (svcs, regs): (Vec<(&str, &str)>, Vec<(&str, &str, u32, &str)>) = match g {
+    type PlanLists = (Vec<(&'static str, &'static str)>, Vec<(&'static str, &'static str, u32, &'static str)>);
+    let (svcs, regs): PlanLists = match g {
         Group::Base => (services(), regs()),
         Group::Updaters => (upd_services(), vec![]),
         Group::Ntfs => (vec![], ntfs_regs()),

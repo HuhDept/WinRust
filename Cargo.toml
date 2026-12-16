@@ -32,7 +32,13 @@ path = "src/update/swap.rs"
 name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
+winrust-ui.workspace = true
+winrust-i18n.workspace = true
+
 winrust-common = { path = "common" }
 ed25519-dalek = "2.1.1" # signed update manifests (src/update)
 sha2 = "0.10.8"
@@ -93,6 +99,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_GdiPlus",
 ] }
 
 [workspace.lints.rust]
@@ -100,7 +108,6 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 string_slice = "deny"
-indexing_slicing = "warn"
 
 [profile.release]
 opt-level = "s"

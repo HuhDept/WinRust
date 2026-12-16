@@ -141,7 +141,7 @@ impl Lang {
             Lang::Ko => Lang::En,
         }
     }
-    fn code(self) -> &'static str {
+    pub fn code(self) -> &'static str {
         ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko"][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`; `zh-CN` and `zh_CN` work too).

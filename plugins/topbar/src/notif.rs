@@ -43,8 +43,10 @@ fn read() -> windows::core::Result<Option<Vec<Note>>> {
     Ok(Some(v))
 }
 
+type ListenerJob = Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>;
+
 /// Runs `f` on the listener (if given), then reads the list again. One thread at a time.
-fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
+fn run(f: ListenerJob) {
     if BUSY.swap(true, Relaxed) && f.is_none() {
         return;
     }

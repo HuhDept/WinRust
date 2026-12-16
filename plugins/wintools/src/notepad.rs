@@ -58,7 +58,7 @@ fn string_to_ansi(s: &str) -> Option<Vec<u8>> {
 /// None = not a text file.
 pub fn decode(b: &[u8]) -> Option<(String, Enc)> {
     let utf16 = |b: &[u8], f: fn([u8; 2]) -> u16| {
-        (b.len() % 2 == 0).then(|| String::from_utf16(&b.chunks(2).map(|c| f([c[0], c[1]])).collect::<Vec<_>>()).ok()).flatten()
+        b.len().is_multiple_of(2).then(|| String::from_utf16(&b.chunks(2).map(|c| f([c[0], c[1]])).collect::<Vec<_>>()).ok()).flatten()
     };
     let r = match b {
         [0xEF, 0xBB, 0xBF, rest @ ..] => (String::from_utf8(rest.to_vec()).ok()?, Enc::Utf8Bom),
@@ -613,8 +613,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
                 drop_menu(id - MENUS);
-            } else if code == BN_CLICKED {
-                if let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
+            } else if code == BN_CLICKED
+                && let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
                     // the cross at the tab's right end closes it
                     let mut at = POINT { x: 0, y: 0 };
                     unsafe {
@@ -626,7 +626,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                         close_tab();
                     }
                 }
-            }
         }
         WM_COMMAND => command(wp & 0xffff),
         WM_DROPFILES => {
@@ -634,7 +633,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let drop = wp as HDROP;
             let count = unsafe { DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0) };
             let files: Vec<PathBuf> = (0..count)
-                .filter_map(|i| (unsafe { DragQueryFileW(drop, i, b.as_mut_ptr(), b.len() as u32) } > 0).then(|| from_w(&b).into()))
+                .filter_map(|i| {
+                    let n = unsafe { DragQueryFileW(drop, i, b.as_mut_ptr(), b.len() as u32) };
+                    if n > 0 { Some(from_w(&b).into()) } else { None }
+                })
                 .collect();
             unsafe { DragFinish(drop) };
             files.into_iter().for_each(open);

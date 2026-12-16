@@ -206,14 +206,13 @@ fn letter(h: HWND) {
     if !v.mount.is_empty() && unsafe { DeleteVolumeMountPointW(w(&v.mount).as_ptr()) } == 0 {
         return denied(h);
     }
-    if let Some(m) = new {
-        if unsafe { SetVolumeMountPointW(w(&m).as_ptr(), w(&v.guid).as_ptr()) } == 0 {
+    if let Some(m) = new
+        && unsafe { SetVolumeMountPointW(w(&m).as_ptr(), w(&v.guid).as_ptr()) } == 0 {
             denied(h);
             if !v.mount.is_empty() {
                 unsafe { SetVolumeMountPointW(w(&v.mount).as_ptr(), w(&v.guid).as_ptr()) };
             }
         }
-    }
     load();
 }
 
@@ -228,7 +227,7 @@ fn open(h: HWND) {
 /// nor the one holding `exe`.
 pub fn destructible(mount: &str, system: &str, exe: &str) -> Option<char> {
     let m = mount_point(mount).filter(|m| mount.len() == 3 && m.eq_ignore_ascii_case(mount))?;
-    let on = |path: &str| path.get(..2).is_some_and(|p| p.eq_ignore_ascii_case(&m[..2]));
+    let on = |path: &str| path.get(..2).is_some_and(|p| m.get(..2).is_some_and(|d| p.eq_ignore_ascii_case(d)));
     (!on(system) && !on(exe)).then(|| m.as_bytes()[0] as char)
 }
 
@@ -289,7 +288,7 @@ fn delete(h: HWND) {
 /// "12,5" GB -> bytes.
 pub fn gigabytes(s: &str) -> Option<u64> {
     let v: f64 = s.trim().replace(',', ".").parse().ok()?;
-    (v >= 0.01 && v < 1e7).then(|| (v * (1u64 << 30) as f64) as u64)
+    (0.01..1e7).contains(&v).then_some((v * (1u64 << 30) as f64) as u64)
 }
 
 fn resize(h: HWND) {

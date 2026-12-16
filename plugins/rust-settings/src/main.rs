@@ -349,18 +349,17 @@ unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         (Op::Hz, Some(c)) => {
-            if let Some(&hz) = display::rates_at(&modes, c).get(i) {
-                if hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
+            if let Some(&hz) = display::rates_at(&modes, c).get(i)
+                && hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
                     confirm();
                 }
-            }
         }
         (Op::Orient, _) if display::orientation() != Some(i as u32) && display::set_orientation(i as u32, false) => confirm(),
         (Op::Scale, _) => drop(display::set_scale_index(i)),
         (Op::Monitor, _) => display::select_monitor(i),
         (Op::UiLang, _) => {
-            if let Some(&l) = LANGS.get(i) {
-                if l != lang!() {
+            if let Some(&l) = LANGS.get(i)
+                && l != lang!() {
                     let written = winrust_common::set_lang(l);
                     // the titles and rows of this window are read again right away; the other programs follow the broadcast
                     APP.with_borrow_mut(|a| a.pages = pages());
@@ -383,7 +382,6 @@ unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                         )
                     }.to_string());
                 }
-            }
         }
         (Op::Topology, _) => {
             if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) {
@@ -696,7 +694,7 @@ static BY_DATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 fn app_info(a: &ext::App) -> String {
     let size = if a.kb == 0 { String::new() } else { format!("{:.1} MB", a.kb as f64 / 1024.0) };
     let d = &a.date;
-    let date = if d.len() == 8 && d.bytes().all(|c| c.is_ascii_digit()) { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { String::new() };
+    let date = if d.len() == 8 && d.bytes().all(|c| c.is_ascii_digit()) { format!("{}-{}-{}", d.get(..4).unwrap_or(""), d.get(4..6).unwrap_or(""), d.get(6..).unwrap_or("")) } else { String::new() };
     [a.version.clone(), size, date].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
@@ -1550,11 +1548,10 @@ unsafe fn goto(hwnd: HWND, i: usize) {
                 hotspot::refresh(ping);
             }
             BT_PAGE => bt::refresh(ping),
-            2 => {
-                if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
+            2
+                if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX => {
                     ext::measure_temp(ping);
                 }
-            }
             _ => {}
         }
         refresh_page(hwnd);

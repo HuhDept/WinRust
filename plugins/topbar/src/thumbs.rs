@@ -182,9 +182,10 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Opt
 
 // ---------- previews above an app button ----------
 
+type PvState = (Vec<HWND>, Vec<RECT>, Vec<Option<Thumbnail>>, Option<usize>);
 thread_local! {
     pub(crate) static PVWND: Cell<HWND> = const { Cell::new(null_mut()) };
-    static PV: RefCell<(Vec<HWND>, Vec<RECT>, Vec<Option<Thumbnail>>, Option<usize>)> = const { RefCell::new((Vec::new(), Vec::new(), Vec::new(), None)) };
+    static PV: RefCell<PvState> = const { RefCell::new((Vec::new(), Vec::new(), Vec::new(), None)) };
     static PV_BTN: Cell<i32> = const { Cell::new(NONE) };
     static PV_AWAY: Cell<u64> = const { Cell::new(0) };
 }

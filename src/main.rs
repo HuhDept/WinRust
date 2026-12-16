@@ -11,9 +11,10 @@ use winrust_common as i18n;
 mod cli;
 mod install;
 mod selection;
-mod ui;
+mod installer_ui;
 mod update;
-use {cli::*, install::*, selection::*, ui::*, update::*};
+use {cli::*, install::*, selection::*, update::*};
+use installer_ui::{ready, reset_selection, wide};
 use std::{
     cell::Cell,
     env, fs,
@@ -31,15 +32,8 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::{
-        Dwm::DwmSetWindowAttribute,
-        Gdi::*,
-        GdiPlus::{
-            FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipFillPath,
-            GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpSolidFill, SmoothingModeAntiAlias,
-        },
-    },
-    System::{Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE}, LibraryLoader::GetModuleHandleW},
+    Graphics::Gdi::*,
+    System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
@@ -52,7 +46,6 @@ const ACCENT: u32 = rgb(118, 185, 0);
 const GOOD: u32 = winrust_common::style::GOOD;
 const BAD: u32 = winrust_common::style::BAD;
 const WM_DONE: u32 = WM_APP + 1;
-const WM_MOUSELEAVE: u32 = 0x02A3; // not exported by windows-sys under the enabled features
 
 const fn rgb(r: u8, g: u8, b: u8) -> u32 {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
@@ -67,12 +60,14 @@ impl Tr {
     }
 }
 
+type PluginActions = (fn() -> Result<(), String>, fn() -> Result<(), String>);
+
 struct Plugin {
     name: &'static str,
     desc: Tr,
     warn: Tr, // shown in a confirmation box before install
     installed: fn() -> bool,
-    actions: Option<(fn() -> Result<(), String>, fn() -> Result<(), String>)>, // (install, uninstall); None = stub
+    actions: Option<PluginActions>, // (install, uninstall); None = stub
     settings: bool, // shows a gear button that opens the plugin's settings panel
     bulk: bool, // visible in the window and eligible for bulk install; false = command line only
     glyph: &'static str, // Segoe MDL2 Assets icon
@@ -201,8 +196,6 @@ fn refresh() {
 // Initialized when the window opens. Refreshing installed state preserves the user's checkbox choices.
 static SELECTED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 static MSG: Mutex<(String, bool)> = Mutex::new((String::new(), true));
-thread_local! { static SETTINGS: Cell<Option<usize>> = const { Cell::new(None) }; } // plugin whose settings panel is open
-thread_local! { static HOVER: Cell<Option<usize>> = const { Cell::new(None) }; }
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -211,32 +204,5 @@ fn main() {
     }
     refresh();
     reset_selection();
-    unsafe {
-        let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
-        input.GdiplusVersion = 1;
-        GdiplusStartup(&mut token, &input, null_mut());
-        let hi = GetModuleHandleW(null());
-        let cls = wide("WinRust");
-        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() };
-        RegisterClassW(&wc);
-        let s = ui::scale();
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut r = RECT { left: 0, top: 0, right: (WIN_W * s) as i32, bottom: (WIN_H * s) as i32 };
-        AdjustWindowRect(&mut r, style, 0);
-        let title = wide("WinRust");
-        let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
-        let h = hwnd as isize;
-        thread::spawn(move || {
-            if update::look_for_update().is_some() {
-                InvalidateRect(h as HWND, null(), 0);
-            }
-        });
-        DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4); // dark title bar
-        DwmSetWindowAttribute(hwnd, 35, &ui::HEAD as *const u32 as *const _, 4); // caption colour = the header's (Win11; ignored on Win10)
-        let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-    }
+    std::process::exit(installer_ui::run());
 }

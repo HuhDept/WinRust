@@ -114,7 +114,7 @@ pub(crate) unsafe fn read_wifi() {
     let get = *HINT.get_or_init(|| GetProcAddress(LoadLibraryW(wide("iphlpapi.dll").as_ptr()), c"GetNetworkConnectivityHint".as_ptr().cast()));
     let mut hint: NL_NETWORK_CONNECTIVITY_HINT = zeroed();
     // a failed call (old Windows) counts as online: never show "no internet" on a guess
-    INET.set(get.is_none_or(|f| std::mem::transmute::<_, Hint>(f)(&mut hint) != 0) || {
+    INET.set(get.is_none_or(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Hint>(f)(&mut hint) != 0) || {
         let lvl = hint.ConnectivityLevel;
         lvl == NetworkConnectivityLevelHintInternetAccess || lvl == NetworkConnectivityLevelHintConstrainedInternetAccess
     });
@@ -145,6 +145,7 @@ pub(crate) fn arcs_lit(q: i32) -> i32 {
 
 /// The Wi-Fi symbol drawn with anti-aliased arcs: `lit` of the 3 arcs in `on`, the rest in `off`, centered on (cx, cy),
 /// `s` px tall. `mark`: 0 none, 1 a cross (not connected), 2 an exclamation mark (connected, no internet).
+#[allow(clippy::too_many_arguments)] // one per glyph layer
 pub(crate) unsafe fn wifi_glyph(dc: HDC, cx: i32, cy: i32, s: i32, lit: i32, on: u32, off: u32, mark: u8) {
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {

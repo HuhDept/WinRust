@@ -636,7 +636,7 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 #[cfg(test)]
 mod tray_flyout_tests {
-    use super::*;
+    
 
     #[test]
     fn overflow_stays_open_for_icon_clicks_and_the_apps_menu() {
@@ -1470,8 +1470,8 @@ unsafe fn item_icon(path: &str, px: i32) -> HICON {
     let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY) else { return null_mut() };
     let color = bmp.0 as HBITMAP;
     let mask = CreateBitmap(px, px, 1, 1, null()); // ignored: the 32-bit colour bitmap carries the alpha
-    let mut ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-    let ic = CreateIconIndirect(&mut ii);
+    let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
+    let ic = CreateIconIndirect(&ii);
     DeleteObject(mask);
     DeleteObject(color);
     ic
@@ -1706,11 +1706,10 @@ unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
         if key.0.ends_with(".lnk") {
             let real = PathBuf::from(&key.0);
             // Windows still lists this pin but its file is gone (deleted by hand or a cleaner): bring back our last copy
-            if !real.is_file() {
-                if let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file()) {
+            if !real.is_file()
+                && let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file()) {
                     let _ = std::fs::copy(bk, &real);
                 }
-            }
             let rk = pin_key(&wide(&real.to_string_lossy()));
             if real.is_file() && !rk.0.is_empty() && !gone.contains(&key_line(&rk)) {
                 out.push((rk, real));
@@ -1824,7 +1823,7 @@ fn pin_of_other_exe(target: &str, args: &str, aumid: &str, exe: &str, id: &str) 
     }
     let args = args.to_lowercase();
     if let (Some(dir), Some(at)) = (target.strip_suffix(r"\update.exe"), args.find("--processstart")) {
-        let name = args[at + "--processstart".len()..].trim_start_matches(['=', ' ', '"']).split(['"', ' ']).next().unwrap_or("");
+        let name = args.get(at + "--processstart".len()..).unwrap_or("").trim_start_matches(['=', ' ', '"']).split(['"', ' ']).next().unwrap_or("");
         return !name.is_empty() && exe.strip_prefix(dir).is_some_and(|r| r.starts_with('\\') && r.rsplit('\\').next() == Some(name));
     }
     !exe.is_empty() && unversioned(target) == unversioned(exe)
@@ -1936,8 +1935,8 @@ fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         order.retain(|key| keys.contains(key));
         for key in &keys {
             if !order.contains(key) {
-                if let Some((_, anchor)) = anchors.iter().find(|(k, _)| k == key) {
-                    if let Some(pos) = order.iter().position(|x| x == anchor) {
+                if let Some((_, anchor)) = anchors.iter().find(|(k, _)| k == key)
+                    && let Some(pos) = order.iter().position(|x| x == anchor) {
                         let mut ins = pos + 1;
                         while order.get(ins).is_some_and(|k| anchors.iter().any(|(ak, aa)| ak == k && aa == anchor)) {
                             ins += 1;
@@ -1945,7 +1944,6 @@ fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                         order.insert(ins, key.clone());
                         continue;
                     }
-                }
                 order.push(key.clone());
             }
         }
@@ -2064,7 +2062,7 @@ fn refresh_status() {
         if ask && TAPPS.with_borrow(|t| t.is_empty()) {
             announce();
         }
-        if n % 3 == 0 {
+        if n.is_multiple_of(3) {
             read_wifi();
         }
     }
@@ -2937,7 +2935,6 @@ pub(crate) unsafe fn bring(w: HWND) {
         // before the window is actually in front, and following it at once with a foreground call is what left Edge hung
         // (the call itself used to inject an Alt keystroke into whichever window was in front then).
         force_fg_restore(w);
-        return;
     } else if GetForegroundWindow() != w {
         force_fg(w); // the click that called us owns the foreground, so showing it may not have taken it
     }
@@ -3452,9 +3449,8 @@ unsafe fn paint(hwnd: HWND) {
         let n = btns.len().min(PRIMARY_N.get());
         let keys: Vec<Option<DragButton>> = (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect();
         let mut order: Vec<usize> = (0..n).collect();
-        if let Some((d, _)) = &dragging {
-            if let Some(p) = keys.iter().position(|k| k.as_ref() == Some(d)) { order.remove(p); order.push(p); }
-        }
+        if let Some((d, _)) = &dragging
+            && let Some(p) = keys.iter().position(|k| k.as_ref() == Some(d)) { order.remove(p); order.push(p); }
         for i in order {
             let b = &btns[i];
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
@@ -3694,7 +3690,7 @@ unsafe fn open(path: &[u16]) {
     }
     // Store (MSIX) apps: by app id through the activation manager. A path into the protected package folder ("no app
     // associated") and shell:AppsFolder via explorer ("class not registered" when Explorer is not the shell) both fail.
-    let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { Some(p[r"shell:appsfolder\".len()..].to_string()) } else { msix_app_id(&p) };
+    let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { p.get(r"shell:appsfolder\".len()..).map(|t| t.to_string()) } else { msix_app_id(&p) };
     if aumid.is_some_and(|id| activate_app(&id)) {
         return;
     }
@@ -3840,7 +3836,7 @@ unsafe fn app_menu(hwnd: HWND, h: i32) {
                         let pins: Vec<DragButton> = PINS.with_borrow(|v| v.iter().map(|p| DragButton::Pin(p.lnk.clone())).collect());
                         BUTTON_ORDER.with_borrow_mut(|order| {
                             let mut pins = pins.into_iter();
-                            for entry in order.iter_mut() { if matches!(entry, DragButton::Pin(_)) { if let Some(pin) = pins.next() { *entry = pin; } } }
+                            for entry in order.iter_mut() { if matches!(entry, DragButton::Pin(_)) && let Some(pin) = pins.next() { *entry = pin; } }
                         });
                         save_pin_order();
                         refresh_buttons();
@@ -4391,11 +4387,10 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             let (mut r, mut c): (RECT, RECT) = (zeroed(), zeroed());
             GetWindowRect(bar, &mut r);
             GetClientRect(bar, &mut c);
-            if fly::is_open(fly::Kind::Start) {
-                if let Some(x) = layout(c.right).lead_pos(SEARCH) {
+            if fly::is_open(fly::Kind::Start)
+                && let Some(x) = layout(c.right).lead_pos(SEARCH) {
                     fly::move_over_pill(r.left + x);
                 }
-            }
         }
         SEARCH if left => {
             // our search (rs-launcher listens for Alt+Space); without it the Start panel's own search
@@ -4710,7 +4705,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     InvalidateRect(bar, &strip, 0);
                 }
             }
-            if TICK.get() % 5 == 0 {
+            if TICK.get().is_multiple_of(5) {
                 refresh_windows(); // safety net for a window event the hook did not report
             }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
@@ -4759,8 +4754,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
-            if msg == WM_LBUTTONDOWN {
-                if let Some(button) = button_key(h) {
+            if msg == WM_LBUTTONDOWN
+                && let Some(button) = button_key(h) {
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
                     BUTTON_DRAG.set(Some(ButtonDrag { button, start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
@@ -4769,7 +4764,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     InvalidateRect(hwnd, null(), 0);
                     return 0;
                 }
-            }
             let x = if vert() { (lp >> 16) as i16 as i32 } else { x }; // position along the bar
             hide_tip(hwnd);
             thumbs::hide_preview();
@@ -4899,7 +4893,7 @@ fn main() {
         let mut mm: MINIMIZEDMETRICS = zeroed();
         mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
         if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0 {
-            mm.iArrange |= ARW_HIDE as i32;
+            mm.iArrange |= ARW_HIDE;
             SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
         }
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
@@ -4957,11 +4951,10 @@ fn main() {
         // Without explorer nobody is the "taskman" window, so Windows treats minimized windows as loose icons and leaves
         // them as caption stubs on the desktop. Becoming that window (what explorer's taskbar does) makes them hide properly
         // and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent: with it running its own registration stays.
-        if find_other("Shell_TrayWnd").is_null() {
-            if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
-                std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
+        if find_other("Shell_TrayWnd").is_null()
+            && let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), c"SetTaskmanWindow".as_ptr().cast()) {
+                std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
             }
-        }
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
         hide_taskbar();

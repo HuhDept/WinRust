@@ -412,7 +412,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let mut b = vec![0u16; 32768];
             let count = unsafe { DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0) };
             let files = (0..count)
-                .filter_map(|i| (unsafe { DragQueryFileW(drop, i, b.as_mut_ptr(), b.len() as u32) } > 0).then(|| from_w(&b).into()))
+                .filter_map(|i| {
+                    let n = unsafe { DragQueryFileW(drop, i, b.as_mut_ptr(), b.len() as u32) };
+                    if n > 0 { Some(from_w(&b).into()) } else { None }
+                })
                 .collect();
             unsafe { DragFinish(drop) };
             open_all(h, files);

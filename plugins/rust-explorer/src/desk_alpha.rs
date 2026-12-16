@@ -93,6 +93,7 @@ fn rect_union(a: RECT, b: RECT) -> RECT {
 }
 
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
+#[allow(clippy::too_many_arguments)] // one entry per layout knob the tile painter needs
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
     let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);
     let min_w = icon_px + 26;
@@ -350,7 +351,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     let (pad_top, gap, pad_bot, pad_x) = (ui::sc(6), ui::sc(5), ui::sc(6), ui::sc(4));
 
     let mut items = Vec::with_capacity(count);
-    for i in 0..count {
+    for (i, row) in rows_snap.iter().enumerate().take(count) {
         let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
         let (cx, iy) = if SendMessageW(list, LVM_GETITEMRECT, i, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
             ((ri.left + ri.right) / 2, (ri.top + ri.bottom - icon_px) / 2)
@@ -363,10 +364,10 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
         let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, 20, pad_top, gap, pad_bot, cw, ch);
         let max_lbl_w = (tw - pad_x * 2).max(24);
-        let (ref name, sys_idx) = rows_snap[i];
+        let (name, sys_idx) = row;
         let text_h = ensure_label(name, max_lbl_w, font_px, if sel { 3 } else { 2 }).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, text_h, pad_top, gap, pad_bot, cw, ch);
-        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit });
+        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx: *sys_idx, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit });
     }
     STATE.with_borrow_mut(|s| { s.items = items; s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
 }
@@ -456,11 +457,10 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
 
                     let gp_icon = desk_icons::ensure_cached(it.sys_idx, icon_px);
                     if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - icon_px / 2, it.iy, icon_px, icon_px); }
-                    if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, if it.sel { 3 } else { 2 }) {
+                    if !(edit_snap.is_some() && it.sel)
+                        && let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, if it.sel { 3 } else { 2 }) {
                             GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                         }
-                    }
                 }
                 if let Some((a, b)) = marquee {
                     let mr = norm_rect(a, b);

@@ -199,13 +199,13 @@ pub fn clean(s: &str, programmer: bool) -> String {
             let first = rest.chars().next().unwrap();
             if let Some(w) = word {
                 out.push_str(w);
-                rest = &rest[w.len()..];
+                rest = rest.get(w.len()..).unwrap_or("");
                 continue;
             }
             if programmer && "abcdefxoABCDEF".contains(first) {
                 out.push(first.to_ascii_lowercase());
             }
-            rest = &rest[first.len_utf8()..];
+            rest = rest.get(first.len_utf8()..).unwrap_or("");
         }
         run.clear();
     };
@@ -435,7 +435,7 @@ fn press(h: HWND, key: &str) {
         k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
         "A" | "B" | "C " | "D" | "E" | "F" => {
             // a hex digit starts a 0x literal when none is open
-            let open = s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit()));
+            let open = s.rsplit_once("0x").is_some_and(|(_, tail)| tail.chars().all(|c| c.is_ascii_hexdigit()));
             put(&format!("{s}{}{}", if open { "" } else { "0x" }, key.trim().to_lowercase()));
         }
         k => put(&format!("{s}{k}")),

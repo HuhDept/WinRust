@@ -133,15 +133,16 @@ fn ctl_h(i: usize) -> HWND {
 pub fn field<'a>(xml: &'a str, tag: &str, attr: Option<&str>) -> Option<&'a str> {
     let open = format!("<{tag}");
     let at = xml.match_indices(&open).map(|m| m.0 + open.len()).find(|&i| matches!(xml.as_bytes().get(i), Some(b' ' | b'>' | b'/')))?;
-    let rest = &xml[at..];
+    let rest = xml.split_at_checked(at)?.1;
     let end = rest.find('>')?;
     match attr {
         Some(a) => {
             let key = format!(" {a}='");
-            let v = &rest[..end][rest[..end].find(&key)? + key.len()..];
+            let seg = rest.split_at_checked(end)?.0;
+            let v = seg.split_once(&key)?.1;
             v.split('\'').next()
         }
-        None => rest[end + 1..].split('<').next(),
+        None => rest.split_at_checked(end + 1)?.1.split('<').next(),
     }
 }
 

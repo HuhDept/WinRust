@@ -37,7 +37,7 @@ pub fn tail(line: &str) -> &str {
         Some(rest) => rest.find('"').map_or(line.len(), |i| i + 2),
         None => line.find([' ', '\t']).unwrap_or(line.len()),
     };
-    line[end..].trim_start()
+    line.get(end..).unwrap_or("").trim_start()
 }
 
 /// Starts the real program with the same command line. A process created for debugging skips IFEO.

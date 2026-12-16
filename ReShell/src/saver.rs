@@ -43,7 +43,8 @@ fn find_scheme() -> Option<String> {
 
 fn guid_in(s: &str) -> Option<String> {
     let i = s.find("GUID:")? + 5;
-    s[i..].split_whitespace().next().map(str::to_owned)
+    let tail = s.split_at_checked(i)?.1;
+    tail.split_whitespace().next().map(str::to_owned)
 }
 
 pub fn run(on: bool) -> i32 {
@@ -51,9 +52,8 @@ pub fn run(on: bool) -> i32 {
     if !on {
         powercfg(&["/setactive", BALANCED]);
         if let Some(g) = existing { powercfg(&["/d", &g]); }
-        if let Some(hz) = fs::read_to_string(hz_file()).ok().and_then(|s| s.trim().parse().ok()) {
-            if set_hz(hz) { let _ = fs::remove_file(hz_file()); }
-        }
+        if let Some(hz) = fs::read_to_string(hz_file()).ok().and_then(|s| s.trim().parse().ok())
+            && set_hz(hz) { let _ = fs::remove_file(hz_file()); }
         return 0;
     }
     let cur = get_hz();

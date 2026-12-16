@@ -1,10 +1,10 @@
 //! topbar: the Dynamic Island, a pill (or a notch hanging from the top edge) in the middle of the top of the
 //! primary screen. Three sizes, animated with a spring between them:
-//!   - slim:     a thin line, when "fold into a thin line" is on and nothing plays, or after a right click;
-//!   - compact:  the clock, or a moving equalizer and the track's title while music plays;
-//!   - expanded: time and date, the track with previous / play-pause / next, the battery.
-//! It opens while the pointer is over it, a click keeps it open (a second click lets it go), a right click folds it.
-//! A new track opens it for a few seconds. It hides while a fullscreen app runs.
+//! slim is a thin line, when "fold into a thin line" is on and nothing plays, or after a right click;
+//! compact is the clock, or a moving equalizer and the track's title while music plays;
+//! expanded is time and date, the track with previous / play-pause / next, and the battery.
+//! It opens while the pointer is over it, a click keeps it open (a second click lets it go), a right
+//! click folds it. A new track opens it for a few seconds. It hides while a fullscreen app runs.
 //!
 //! It is painted in the bar's colours and transparency (the style, custom colours, opacity), re-read every frame.
 //! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque canvas,
@@ -311,7 +311,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let screen = GetDC(null_mut());
     let dc = CreateCompatibleDC(screen);
     let mut bi: BITMAPINFO = zeroed();
-    bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB as u32, ..zeroed() };
+    bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..zeroed() };
     let mut bits: *mut std::ffi::c_void = null_mut();
     let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
     if bmp.is_null() || bits.is_null() {
@@ -471,6 +471,7 @@ unsafe fn pill_mask(dc: HDC, w: i32, h: i32, d: f32, square_top: bool) {
     gp_rounded(dc, 0.0, 0.0, w as f32, h as f32, d, square_top, 0xFFFF_FFFF);
 }
 
+#[allow(clippy::too_many_arguments)] // rect + corner radius + fill colour
 unsafe fn gp_rounded(dc: HDC, x: f32, y: f32, w: f32, h: f32, d: f32, square_top: bool, argb: u32) {
     if w <= 0.0 || h <= 0.0 {
         return;

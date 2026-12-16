@@ -446,9 +446,11 @@ pub fn exe_from_command(cmd: &str) -> Option<String> {
     let path = if let Some(rest) = c.strip_prefix('"') {
         rest.split('"').next()?.to_string()
     } else {
-        let l = c.to_lowercase();
-        let end = l.find(".exe").map(|i| i + 4).unwrap_or(c.len());
-        c[..end].to_string()
+        let end = c
+            .char_indices()
+            .find(|(i, _)| c.get(*i..).is_some_and(|t| t.to_lowercase().starts_with(".exe")))
+            .map_or(c.len(), |(i, _)| i + 4);
+        c.get(..end).unwrap_or(c).to_string()
     };
     let path = path.replace("%windir%", &std::env::var("WINDIR").unwrap_or_default());
     (!path.is_empty() && path.contains('\\')).then_some(path)

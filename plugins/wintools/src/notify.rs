@@ -68,7 +68,7 @@ fn yesterday() -> String {
         ft = FILETIME { dwLowDateTime: day as u32, dwHighDateTime: (day >> 32) as u32 };
         FileTimeToSystemTime(&ft, &mut st);
     }
-    stamp(&st)[..10].to_string()
+    stamp(&st).chars().take(10).collect()
 }
 
 fn open_target(h: HWND, target: &str) {
@@ -296,11 +296,10 @@ unsafe extern "system" fn toast_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_LBUTTONUP => {
             let Some((hot, open)) = CARD.with_borrow(|c| c.as_ref().map(|c| (hit(c, draw::point(lp)), c.open.clone()))) else { return 0 };
-            if hot != Hot::Close {
-                if let Some(o) = open {
+            if hot != Hot::Close
+                && let Some(o) = open {
                     open_target(h, &o);
                 }
-            }
             leave(h);
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
@@ -477,7 +476,7 @@ fn draw_entry(d: &DRAWITEMSTRUCT) {
 
 fn load(h: HWND) {
     let all = history().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    let today = now()[..10].to_string();
+    let today = now().chars().take(10).collect::<String>();
     ENTRIES.set(entries(&all, &today, &yesterday()));
     let list = LIST.get() as HWND;
     send(list, WM_SETREDRAW, 0, 0);

@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -263,12 +264,16 @@ pub struct WindowConfig<'a> {
     pub height: i32,
     pub x: i32,
     pub y: i32,
-    /// Extra `CreateWindowExW` styles (e.g. `WS_EX_APPWINDOW`).
+    /// Extra `CreateWindowExW` styles (e.g. `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED` for a popup).
     pub ex_style: u32,
-    /// `WS_*` bits on top of `WS_OVERLAPPEDWINDOW | WS_VISIBLE`.
+    /// The full `WS_*` window style (`WS_OVERLAPPEDWINDOW` by default); `WS_VISIBLE` is always added.
     pub style: u32,
     /// A `true` main window posts `WM_QUIT` when destroyed.
     pub main: bool,
+    /// Dark title bar (`DwmSetWindowAttribute`, ignored where unsupported).
+    pub dark_titlebar: bool,
+    /// Title-bar/caption colour on Windows 11 (attribute 35), when the theme asks for one.
+    pub caption_color: Option<u32>,
 }
 
 impl<'a> WindowConfig<'a> {
@@ -281,8 +286,10 @@ impl<'a> WindowConfig<'a> {
             x: 0,
             y: 0,
             ex_style: 0,
-            style: 0,
+            style: WS_OVERLAPPEDWINDOW,
             main: true,
+            dark_titlebar: false,
+            caption_color: None,
         }
     }
 }
@@ -336,6 +343,12 @@ pub fn create_window<H: WindowHandler>(cfg: WindowConfig<'_>, handler: H) -> Res
                 drop(Box::from_raw(state));
             }
             return Err(windows_sys::Win32::Foundation::GetLastError());
+        }
+        if cfg.dark_titlebar {
+            DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4);
+        }
+        if let Some(c) = cfg.caption_color {
+            DwmSetWindowAttribute(hwnd, 35, &c as *const u32 as *const _, 4);
         }
         Ok(hwnd)
     }

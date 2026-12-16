@@ -41,9 +41,11 @@ fn is_uri(t: &str) -> bool {
     if t.contains("://") || t.starts_with("::") {
         return true;
     }
-    match t.find(':') {
-        Some(i) if (1..8).contains(&i) && !(i == 1 && (t[i + 1..].starts_with('\\') || t[i + 1..].starts_with('/'))) => {
-            t[..i].chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
+    match t.split_once(':') {
+        Some((scheme, rest)) if (1..8).contains(&scheme.len()) => {
+            // one letter before ':' is a drive (C:\, D:/), not a scheme
+            let drive = scheme.len() == 1 && (rest.starts_with('\\') || rest.starts_with('/'));
+            !drive && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
         }
         _ => false,
     }

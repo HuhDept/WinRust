@@ -235,12 +235,12 @@ pub fn connect(profile: &str, guid: &GUID) -> bool {
 }
 
 pub fn disconnect() -> bool {
-    open_all().is_some_and(|(c, guids)| guids.iter().fold(false, |any, g| unsafe { WlanDisconnect(c.0, g, null()) == 0 } || any))
+    open_all().is_some_and(|(c, guids)| guids.iter().any(|g| unsafe { WlanDisconnect(c.0, g, null()) == 0 }))
 }
 
 /// Deletes a saved profile (Windows forgets the password; a connected network drops).
 pub fn forget(profile: &str) -> bool {
-    open_all().is_some_and(|(c, guids)| guids.iter().fold(false, |any, g| unsafe { WlanDeleteProfile(c.0, g, wide(profile).as_ptr(), null()) == 0 } || any))
+    open_all().is_some_and(|(c, guids)| guids.iter().any(|g| unsafe { WlanDeleteProfile(c.0, g, wide(profile).as_ptr(), null()) == 0 }))
 }
 
 /// Windows' own (localized) text for a WLAN reason code.

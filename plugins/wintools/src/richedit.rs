@@ -1,5 +1,7 @@
 //! The few RichEdit declarations (richedit.h) that windows-sys does not carry.
 #![allow(non_snake_case)]
+// the names mirror the Win32 API verbatim (richedit.h), acronyms are intentional
+#![allow(clippy::upper_case_acronyms)]
 use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::HDC};
 
 const WM_USER: u32 = 0x400;

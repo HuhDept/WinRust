@@ -99,12 +99,11 @@ pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-            if m.message == WM_KEYDOWN && GetAncestor(m.hwnd, GA_ROOT) == main {
-                if let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == m.wParam) {
+            if m.message == WM_KEYDOWN && GetAncestor(m.hwnd, GA_ROOT) == main
+                && let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == m.wParam) {
                     send(main, WM_COMMAND, k.2, 0);
                     continue;
                 }
-            }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
@@ -210,7 +209,7 @@ pub fn node(h: HWND, parent: HTREEITEM, label: &str, param: isize, has_children:
 }
 
 pub fn tree_next(h: HWND, rel: u32, item: HTREEITEM) -> HTREEITEM {
-    send(h, TVM_GETNEXTITEM, rel as usize, item as isize) as HTREEITEM
+    send(h, TVM_GETNEXTITEM, rel as usize, item) as HTREEITEM
 }
 
 pub fn tree_param(h: HWND, item: HTREEITEM) -> Option<isize> {
@@ -221,7 +220,7 @@ pub fn tree_param(h: HWND, item: HTREEITEM) -> Option<isize> {
 }
 
 pub fn expand(h: HWND, item: HTREEITEM) {
-    send(h, TVM_EXPAND, TVE_EXPAND as usize, item as isize);
+    send(h, TVM_EXPAND, TVE_EXPAND as usize, item);
 }
 
 // ---- dialogs ----

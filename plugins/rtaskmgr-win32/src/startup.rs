@@ -216,8 +216,9 @@ fn xml_unescape(s: &str) -> String {
 /// Текст первого элемента `<tag>` внутри `xml`.
 fn tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     let open = format!("<{tag}>");
-    let rest = &xml[xml.find(&open)? + open.len()..];
-    Some(&rest[..rest.find(&format!("</{tag}>"))?])
+    let rest = xml.split_once(&open)?.1;
+    let end = rest.find(&format!("</{tag}>"))?;
+    Some(rest.split_at_checked(end)?.0)
 }
 
 /// (команда, включена) из XML задачи; None — задача не запускается при входе или загрузке, или не запускает программу.
@@ -358,8 +359,9 @@ pub struct BootLog {
 
 fn data_field<'a>(ev: &'a str, name: &str) -> Option<&'a str> {
     let key = format!("<Data Name='{name}'>");
-    let rest = &ev[ev.find(&key)? + key.len()..];
-    Some(&rest[..rest.find("</Data>")?])
+    let rest = ev.split_once(&key)?.1;
+    let end = rest.find("</Data>")?;
+    Some(rest.split_at_checked(end)?.0)
 }
 
 pub fn parse_boot_log(xml: &str) -> BootLog {
@@ -386,7 +388,7 @@ pub fn parse_boot_log(xml: &str) -> BootLog {
             _ => {}
         }
     }
-    log.slow.sort_by(|a, b| b.2.cmp(&a.2));
+    log.slow.sort_by_key(|a| std::cmp::Reverse(a.2));
     log
 }
 

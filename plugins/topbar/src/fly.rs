@@ -230,6 +230,7 @@ fn rows_in(h: i32, top: i32) -> usize {
     ((h - top - START_FOOT) / 40).clamp(0, ROWS as i32) as usize
 }
 
+type FilterKey = (u64, u64, u64, u64);
 thread_local! {
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
     static FH: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -251,7 +252,7 @@ thread_local! {
     static QUERY_GEN: Cell<u64> = const { Cell::new(0) };
     static PINNED_GEN: Cell<u64> = const { Cell::new(0) };
     static OPEN_GROUP_GEN: Cell<u64> = const { Cell::new(0) };
-    static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64), Vec<usize>)>> = const { RefCell::new(None) };
+    static FILTER_CACHE: RefCell<Option<(FilterKey, Vec<usize>)>> = const { RefCell::new(None) };
     static SCROLL: Cell<usize> = const { Cell::new(0) };
     static SELALL: Cell<bool> = const { Cell::new(false) }; // Ctrl+A in the search: the next key replaces the query
     static ICONS: RefCell<HashMap<Vec<u16>, HICON>> = RefCell::new(HashMap::new()); // by path: the app list is reloaded and reordered
@@ -366,12 +367,11 @@ unsafe fn deliver_reads(hw: HWND, k: Kind) {
             redraw = true;
         }
     }
-    if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
-        if let Some(n) = network {
+    if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none())
+        && let Some(n) = network {
             apply_networks(n);
             redraw = true;
         }
-    }
     if redraw {
         resize_state_panel(hw, k);
         InvalidateRect(hw, null(), 0);
@@ -460,7 +460,9 @@ pub fn load_apps() {
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
     let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
     for (name, id) in apps_folder() {
-        let ok = id.contains('!') || (id.len() >= 4 && id[id.len() - 4..].eq_ignore_ascii_case(".exe")) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
+        let ok = id.contains('!')
+        || (id.len() >= 4 && id.get(id.len() - 4..).is_some_and(|e| e.eq_ignore_ascii_case(".exe")))
+        || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if ok {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
             if !have.contains(&entry.lower) && !entry.lower.contains("uninstall") {
@@ -713,9 +715,10 @@ pub fn start_toggle(path: &str) {
 }
 
 static EXE_GEN: AtomicU64 = AtomicU64::new(0);
-static LOOSE_WORK: OnceLock<(Mutex<Option<(u64, String, isize)>>, Condvar)> = OnceLock::new();
+type LooseJob = (u64, String, isize);
+static LOOSE_WORK: OnceLock<(Mutex<Option<LooseJob>>, Condvar)> = OnceLock::new();
 
-fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
+fn loose_worker() -> &'static (Mutex<Option<LooseJob>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
         std::thread::spawn(|| {
@@ -726,11 +729,10 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 let (gen_, q, hw) = {
                     let mut g = lock.lock().unwrap();
                     loop {
-                        if let Some((gn, ref qs, h)) = *g {
-                            if gn != last_done {
+                        if let Some((gn, ref qs, h)) = *g
+                            && gn != last_done {
                                 break (gn, qs.clone(), h);
                             }
-                        }
                         g = cvar.wait(g).unwrap();
                     }
                 };
@@ -754,7 +756,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 let mut apps = APPS.lock().unwrap();
                 apps.retain(|a| !a.loose);
                 let mut added = false;
-                for line in found.iter().filter(|l| l.len() >= 4 && l[l.len() - 4..].eq_ignore_ascii_case(".exe")).take(12) {
+                for line in found.iter().filter(|l| l.len() >= 4 && l.get(l.len() - 4..).is_some_and(|e| e.eq_ignore_ascii_case(".exe"))).take(12) {
                     let w = wide(line);
                     if apps.iter().any(|a| a.path == w) {
                         continue;
@@ -950,7 +952,7 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<
             let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
             let a = &at.wlanAssociationAttributes;
             let ssid = String::from_utf8_lossy(&a.dot11Ssid.ucSSID[..a.dot11Ssid.uSSIDLength as usize]).to_string();
-            let c = Conn { ssid, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm as i32, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType as i32) };
+            let c = Conn { ssid, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType) };
             WlanFreeMemory(data);
             c
         });
@@ -1179,10 +1181,11 @@ fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 const TILES: u8 = 9; // a 3x3 grid
 
 // the tiles can be dragged into another order (#166)
+type TileGrab = (u8, (i32, i32), (i32, i32));
 thread_local! {
     static ORDER: Cell<Option<[u8; TILES as usize]>> = const { Cell::new(None) }; // tile ids by place, read on first use
     // the tile the button went down on, where it went down and where the pointer is now (client px)
-    static TILE_GRAB: Cell<Option<(u8, (i32, i32), (i32, i32))>> = const { Cell::new(None) };
+    static TILE_GRAB: Cell<Option<TileGrab>> = const { Cell::new(None) };
     static TILE_POS: Cell<[(f32, f32); TILES as usize]> = const { Cell::new([(0.0, 0.0); TILES as usize]) }; // where each is drawn, unscaled
     static TILE_T: Cell<u64> = const { Cell::new(0) }; // when they were last drawn
 }
@@ -2157,7 +2160,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 }
                 1 => {
                     // on its own thread: the call returns only after wake-up
-                    std::thread::spawn(|| sleep_now());
+                    std::thread::spawn(sleep_now);
                 }
                 2 => {
                     let _ = Command::new("shutdown").args(["/r", "/t", "0"]).creation_flags(NO_WINDOW).spawn();
@@ -2232,11 +2235,10 @@ unsafe fn drain_ready_icons() -> bool {
         }
         for (path, raw) in ready {
             let ic = raw as HICON;
-            if let Some(old) = m.insert(path, ic) {
-                if !old.is_null() && old != ic {
+            if let Some(old) = m.insert(path, ic)
+                && !old.is_null() && old != ic {
                     DestroyIcon(old);
                 }
-            }
         }
     });
     true
@@ -2402,13 +2404,12 @@ unsafe fn paint(hw: HWND, k: Kind) {
             SelectObject(dc, f_glyph);
             let playing = m.as_ref().is_some_and(|m| m.playing);
             // with a track playing, the play / pause button is the one lit control of the card
-            if let Some((rc, _)) = rs.iter().find(|(_, a)| *a == Act::Media(1)) {
-                if playing {
+            if let Some((rc, _)) = rs.iter().find(|(_, a)| *a == Act::Media(1))
+                && playing {
                     let (cx, cy) = ((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
                     let d = sc(15);
                     fill(dc, RECT { left: cx - d, top: cy - d, right: cx + d, bottom: cy + d }, pal().accent, 2 * d);
                 }
-            }
             for (rc, a) in rs.iter().filter(|(_, a)| matches!(a, Act::Media(_))) {
                 let Act::Media(j) = *a else { continue };
                 if m.is_some() && !(playing && j == 1) {
@@ -2599,7 +2600,7 @@ unsafe fn paint(hw: HWND, k: Kind) {
                 let dots = "•".repeat(p.chars().count());
                 text(dc, &dots, r(30, 90, w - 30, 128), pal().text, DT_LEFT);
                 // a blinking caret after the dots
-                if now_ms() / 530 % 2 == 0 {
+                if (now_ms() / 530).is_multiple_of(2) {
                     let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                     let wd = wide(&dots);
                     DrawTextW(dc, wd.as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
@@ -2660,7 +2661,7 @@ unsafe fn paint(hw: HWND, k: Kind) {
                         wifi_glyph(dc, rc.left + sc(26), cy - sc(1), sc(16), lit, ink(arc), ink(mix(pal().dim, card, 0.55)), if n.connected && !online { 2 } else { 0 });
                         let saved = n.profile.is_some();
                         let (sub, sub_c) = if busy {
-                            (format!("{}{}", t!("Подключение", "Connecting", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線"), &"...."[..(now / 400 % 4) as usize]), pal().accent)
+                            (format!("{}{}", t!("Подключение", "Connecting", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線"), "....".get(..(now / 400 % 4) as usize).unwrap_or("")), pal().accent)
                         } else if n.connected {
                             let q = conn.map(|c| c.0).unwrap_or(n.q);
                             match conn {
@@ -3070,11 +3071,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         // a middle click on a window's row closes that window, as on a bar button (#401)
         WM_MBUTTONUP if k == Kind::Menu => {
-            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y) {
-                if MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
+            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y)
+                && MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
                     run_act(Act::MenuClose(i), rc, x);
                 }
-            }
         }
         WM_LBUTTONUP => {
             if let Some(g) = TILE_GRAB.take() {
@@ -3187,7 +3187,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                             SELALL.set(!q.is_empty()); // Ctrl+A
                         } else if c == 127 {
                             // Ctrl+Backspace: the last word
-                            if all { q.clear() } else { let t = q.trim_end().len(); q.truncate(q[..t].rfind(' ').map_or(0, |i| i + 1)); }
+                            if all { q.clear() } else { let t = q.trim_end().len(); let cut = q.get(..t).and_then(|head| head.rfind(' ')).map_or(0, |i| i + 1); q.truncate(cut); }
                             changed = true;
                         } else if c == 8 {
                             if all { q.clear() } else { q.pop(); }

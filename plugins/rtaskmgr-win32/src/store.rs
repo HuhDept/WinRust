@@ -153,11 +153,13 @@ mod tests {
 
     #[test]
     fn settings_roundtrip() {
-        let mut s = Settings::default();
-        s.view = 3;
-        s.sort = 5;
-        s.theme = 1;
-        s.etw = true;
+        let mut s = Settings {
+            view: 3,
+            sort: 5,
+            theme: 1,
+            etw: true,
+            ..Default::default()
+        };
         s.gpu_temp_always = true;
         s.desc = false;
         s.to_tray = true;

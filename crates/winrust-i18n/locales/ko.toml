@@ -31,3 +31,6 @@ code = "ko"
 "Tick what should be installed. Unticking an installed component removes it." = "설치할 구성 요소를 선택하세요. 이미 설치된 항목의 선택을 해제하면 제거됩니다."
 "Try for 15 minutes without installing" = "설치 없이 15분 동안 사용해 보기"
 "Update" = "업데이트"
+
+# formatted strings: {0}/{1}... are positional, {a} named
+"Language: {0}" = "언어: {0}"

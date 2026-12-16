@@ -1,6 +1,8 @@
 //! WinRust menu drawing on top of native, keyboard-accessible popup menus. Desktop item menus reuse it
 //! without replacing Shell command IDs or taking over extension-owned items and submenus.
 #![allow(unsafe_op_in_unsafe_fn)]
+// Vec<Box<_>> keeps Entry addresses stable for the lifetime of the open menu (dwItemData points at them)
+#![allow(clippy::vec_box)]
 use crate::ui::{fill, font, pal, sc, text, ui_face};
 use std::{cell::{Cell, RefCell}, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
@@ -23,6 +25,8 @@ struct Entry {
 }
 
 thread_local! {
+    // Vec<Box<_>> on purpose: `dwItemData` points at the entry for the whole life of the open
+    // menu, and a plain Vec would move entries on growth, dangling those pointers.
     static ITEMS: RefCell<Vec<Box<Entry>>> = const { RefCell::new(Vec::new()) }; // alive until the menu is destroyed
     static SHELL_ROOT: Cell<HMENU> = const { Cell::new(ptr::null_mut()) };
 }

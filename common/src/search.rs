@@ -69,7 +69,11 @@ fn has_word_start(haystack: &str, needle: &str) -> bool {
     }
     haystack
         .match_indices(needle)
-        .any(|(idx, _)| haystack[..idx].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+        .any(|(idx, _)| {
+            haystack
+                .split_at_checked(idx)
+                .is_none_or(|(before, _)| before.chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+        })
 }
 
 fn strip_app_ext(file: &str) -> &str {

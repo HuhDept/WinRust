@@ -23,7 +23,7 @@ pub(crate) fn retarget(data: &[u8], user: &str, verb: &str) -> Result<Vec<u8>, S
             let section = section.trim_end().strip_suffix(']').ok_or("invalid registry key section")?;
             let suffix = [&root, &old_root].iter().find_map(|prefix| {
                 let head = section.get(..prefix.len())?;
-                let tail = &section[prefix.len()..];
+                let tail = section.get(prefix.len()..).unwrap_or("");
                 (head.eq_ignore_ascii_case(prefix) && (tail.is_empty() || tail.starts_with('\\'))).then_some(tail)
             }).ok_or("registry export targets a different account or folder verb")?;
             found_root |= suffix.is_empty();
