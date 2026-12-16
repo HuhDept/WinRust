@@ -62,7 +62,7 @@ impl Metrics {
         let px = ui::sc(crate::desk_metrics::desktop_metrics(scale).0).max(1);
         let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
         let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
-        Metrics { px, fpx, cell_w, cell_h, pad_top: ui::sc(6), gap: ui::sc(5), pad_bot: ui::sc(6), pad_x: ui::sc(4) }
+        Metrics { px, fpx, cell_w, cell_h, pad_top: tile_pad_top(), gap: ui::sc(5), pad_bot: ui::sc(6), pad_x: ui::sc(4) }
     }
     fn scaled(self, f: f32) -> Metrics {
         if (f - 1.0).abs() < 0.01 { return self; }
@@ -124,6 +124,9 @@ fn rect_clamp(r: RECT, cw: i32, ch: i32) -> RECT { RECT { left: r.left.clamp(0, 
 fn rect_union(a: RECT, b: RECT) -> RECT {
     if rect_empty(a) { b } else if rect_empty(b) { a } else { RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) } }
 }
+
+/// Space between a cell's top and its tile's (the icon sits that far lower); desk places the list's items to match.
+pub(crate) fn tile_pad_top() -> i32 { ui::sc(6) }
 
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
@@ -377,21 +380,19 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     let base = Metrics::base(list);
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
 
+    // the list never scrolls, so its view and client coordinates agree; the origin says by how much they would not
+    let mut o = POINT { x: 0, y: 0 };
+    put(list, LVM_GETORIGIN, 0, &mut o as *mut _ as isize);
+
     let mut items = Vec::with_capacity(count);
     for i in 0..count {
-        let mut pt = POINT { x: 0, y: 0 };
-        if SendMessageW(list, LVM_GETITEMPOSITION, i, &mut pt as *mut _ as isize) == 0 { continue; }
-        let f = monitor_factor(list, pt.x + 1, pt.y + 1);
+        let (x, y) = desk::item_cell(list, i);
+        let (x, y) = (x - o.x, y - o.y);
+        let f = monitor_factor(list, x + 1, y + 1);
         let m = base.scaled(f);
-        let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
-        // the icon's centre inside its cell; on a monitor with another scale the offset from the cell's corner shrinks with it
-        let (cx0, cy0) = if SendMessageW(list, LVM_GETITEMRECT, i, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
-            ((ri.left + ri.right) / 2, (ri.top + ri.bottom) / 2)
-        } else {
-            (pt.x + base.cell_w / 2, pt.y + ui::sc(4) + base.px / 2)
-        };
-        let off = |v: i32| (v as f32 * f).round() as i32;
-        let (cx, iy) = if m.px == base.px { (cx0, cy0 - base.px / 2) } else { (pt.x + off(cx0 - pt.x), pt.y + off(cy0 - pt.y) - m.px / 2) };
+        // the icon centred across its cell, its top where the tile starts; the cell and these offsets follow the monitor's
+        // scale (desk::Grid gives each monitor cells of that size; at the window's own scale this is where the list draws it)
+        let (cx, iy) = (x + m.cell_w / 2, y + m.pad_top);
         let st_bits = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
         let (_, tw, _) = compute_tile_rect(cx, iy, m.px, m.cell_w, m.cell_h, 20, m.pad_top, m.gap, m.pad_bot, cw, ch);
