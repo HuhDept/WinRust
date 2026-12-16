@@ -22,13 +22,13 @@ pub fn decode(b: &[u8]) -> Option<Vec<(u64, u64)>> {
             break;
         }
         let (ln, on) = ((h & 15) as usize, (h >> 4) as usize);
-        if on > 8 {
-            return None; // the offset field is wider than the u64 LCN it holds
+        if ln > 8 || on > 8 {
+            return None; // the fields are at most 8 bytes; a damaged run list says nothing usable
         }
         let clusters = le(b, p + 1, ln)?;
         let off = le(b, p + 1 + ln, on)?;
         let d = if on == 0 { 0 } else { delta(off, on) };
-        lcn += d;
+        lcn = lcn.checked_add(d)?;
         runs.push((if on == 0 { 0 } else { lcn as u64 }, clusters));
         p += 1 + ln + on;
     }
@@ -44,6 +44,19 @@ mod tests {
         // 2 clusters at LCN 0x10, a sparse run of 3, then 1 cluster one back (delta -1)
         let b = [0x11, 0x02, 0x10, 0x03, 0x03, 0x00, 0x00, 0x11, 0x01, 0xFF, 0x00];
         assert_eq!(decode(&b), Some(vec![(0x10, 2), (0, 3), (0xF, 1)]));
+    }
+
+    #[test]
+    fn a_header_with_more_than_eight_length_bytes_is_rejected() {
+        // ln = 9: a cluster count wider than the u64 it is stored in
+        assert_eq!(decode(&[0x09]), None);
+    }
+
+    #[test]
+    fn an_overflowing_lcn_is_rejected() {
+        // a run at i64::MAX followed by a +1 delta cannot be represented
+        let b = [0x81, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0x11, 0x01, 0x01];
+        assert_eq!(decode(&b), None);
     }
 
     #[test]
