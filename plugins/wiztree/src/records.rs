@@ -4,17 +4,44 @@
 use super::Tree;
 use std::{
     io,
-    os::windows::io::{AsRawHandle, OwnedHandle},
-    sync::mpsc,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc},
     thread,
 };
-use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::FSCTL_GET_NTFS_FILE_RECORD};
-use winrust_common::mft::{MASK, open_records, parse_fixed, rd};
+use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
+use std::ptr;
+use winrust_common::tf;
+use winrust_common::mft::{MASK, parse_fixed, rd};
 
 const HEADER: usize = 12; // NTFS_FILE_RECORD_OUTPUT_BUFFER.FileRecordBuffer
 
 fn invalid() -> String {
     io::Error::from(io::ErrorKind::InvalidData).to_string()
+}
+
+fn geometry(rs: usize, cluster: u64, bytes: i64) -> Option<usize> {
+    if !rs.is_power_of_two() || !(512..=65536).contains(&rs) || !cluster.is_power_of_two() || bytes <= 0 {
+        return None;
+    }
+    let bytes = usize::try_from(bytes).ok()?;
+    let slots = bytes / rs;
+    (bytes.is_multiple_of(rs) && slots > super::ROOT as usize && slots < u32::MAX as usize).then_some(slots)
+}
+
+fn open_records(drive: char) -> Result<(OwnedHandle, NTFS_VOLUME_DATA_BUFFER, usize), String> {
+    let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
+    let h = unsafe { CreateFileW(path.as_ptr(), FILE_READ_EA, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
+    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", drive, unsafe { GetLastError() })); }
+    // SAFETY: CreateFileW returned a fresh, valid handle. The guard owns it on all exits.
+    let volume = unsafe { OwnedHandle::from_raw_handle(h) };
+    let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
+    let mut n = 0u32;
+    let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
+    if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", drive, unsafe { GetLastError() })); }
+    let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
+    let invalid = || std::io::Error::from_raw_os_error(ERROR_INVALID_DATA as i32).to_string();
+    let slots = geometry(rs, cl, vd.MftValidDataLength).ok_or_else(invalid)?;
+    Ok((volume, vd, slots))
 }
 
 fn check_header(out: &[u8], returned: usize, requested: usize, rs: usize) -> Result<usize, String> {
@@ -69,7 +96,7 @@ pub fn scan(
     drive: char,
     cancelled: impl Fn() -> bool + Sync,
     progress: impl Fn(u32),
-    preview: impl FnMut(Tree),
+    preview: Option<impl FnOnce(Tree)>,
 ) -> Result<Tree, String> {
     let mut tree = read_tree(drive, &cancelled, progress, preview)?;
     if cancelled() {
@@ -83,7 +110,7 @@ pub fn read_tree(
     drive: char,
     cancelled: impl Fn() -> bool + Sync,
     progress: impl Fn(u32),
-    mut preview: impl FnMut(Tree),
+    mut preview: Option<impl FnOnce(Tree)>,
 ) -> Result<Tree, String> {
     let (volume, vd, slots) = open_records(drive)?;
     let rs = vd.BytesPerFileRecordSegment as usize;
@@ -107,27 +134,33 @@ pub fn read_tree(
     if cancelled() {
         return Err(io::Error::from(io::ErrorKind::Interrupted).to_string());
     }
-    let mut tree = Tree::new(slots)?;
-    thread::scope(|scope| -> Result<(), String> {
+    let next = AtomicUsize::new(0);
+    thread::scope(|scope| -> Result<Tree, String> {
+        // A busy reader must not stall every subsequent stripe. Claim a batch
+        // only after acquiring a buffer, so the reorder queue stays bounded.
+        let next = &next;
+        let (send, ready) = mpsc::channel();
         let mut streams = Vec::with_capacity(readers);
         for (i, volume) in volumes.into_iter().enumerate() {
             let (free, buffers) = mpsc::sync_channel(2);
-            let (send, ready) = mpsc::sync_channel(2);
+            let send = send.clone();
             for _ in 0..2 {
                 free.send(vec![0; (HEADER + rs) * batch]).unwrap();
             }
-            streams.push((free, ready));
+            streams.push(free);
             thread::Builder::new()
                 .spawn_scoped(scope, move || {
-                    for k in (i..batches).step_by(readers) {
-                        let Ok(mut buf) = buffers.recv() else { break };
+                    for mut buf in buffers {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= batches { break; }
                         if cancelled() {
+                            let _ = send.send(Err(io::Error::from(io::ErrorKind::Interrupted).to_string()));
                             break;
                         }
                         let start = k * batch;
                         let result = read(&volume, &mut buf, rs, start, start.saturating_add(batch).min(slots));
                         let failed = result.is_err();
-                        if send.send(result.map(|used| (buf, used))).is_err() || failed {
+                        if send.send(result.map(|used| (k, i, buf, used))).is_err() || failed {
                             break;
                         }
                     }
@@ -135,14 +168,24 @@ pub fn read_tree(
                 .map_err(|e| e.to_string())?;
         }
 
+        drop(send);
+        let mut waiting = std::collections::BTreeMap::new();
+        // Start I/O before touching the pages of the slot table.
+        let mut tree = Tree::new(slots)?;
         // Consume in slot order to preserve the original precedence of names
         // when attributes for one file are split across multiple records.
         for k in 0..batches {
             if cancelled() {
                 return Err(io::Error::from(io::ErrorKind::Interrupted).to_string());
             }
-            let (free, ready) = &streams[k % readers];
-            let (buf, used) = ready.recv().map_err(|e| e.to_string())??;
+            let (reader, buf, used) = loop {
+                if let Some(result) = waiting.remove(&k) { break result; }
+                let (seq, reader, buf, used) = ready.recv().map_err(|e| e.to_string())??;
+                if seq == k { break (reader, buf, used); }
+                waiting.insert(seq, (reader, buf, used));
+            };
+            let done = (k + 1).saturating_mul(batch).min(slots);
+            tree.ensure_slots(done);
             for out in buf[..used].rchunks_exact(HEADER + rs) {
                 if let Some((base, record)) = parse_fixed(&out[HEADER..])
                     && base < slots as u64
@@ -155,21 +198,27 @@ pub fn read_tree(
                     tree.insert(id, record)?;
                 }
             }
-            let _ = free.send(buf);
-            let done = (k + 1).saturating_mul(batch).min(slots);
-            if done == 32_768 && done < slots {
-                preview(tree.prefix(done)?);
+            let _ = streams[reader].send(buf);
+            if done == super::tree::PREVIEW_SLOTS && done < slots && let Some(send) = preview.take() {
+                send(tree.prefix(done)?);
             }
             progress((100 * done as u64 / slots as u64) as u32);
         }
-        Ok(())
-    })?;
-    Ok(tree)
+        Ok(tree)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_geometry_is_rejected_before_allocation() {
+        assert_eq!(geometry(1024, 4096, 32768), Some(32));
+        for args in [(0, 4096, 32768), (1024, 0, 32768), (1024, 4096, -1), (1024, 4096, 32769)] {
+            assert!(geometry(args.0, args.1, args.2).is_none());
+        }
+    }
 
     #[test]
     fn record_header_accepts_gaps_and_sequence_bits_but_requires_forward_progress() {

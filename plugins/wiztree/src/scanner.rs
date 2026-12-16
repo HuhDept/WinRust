@@ -34,7 +34,7 @@ impl Scanner {
         let hwnd = hwnd as isize;
         let state = Arc::new(State::default());
         let shared = state.clone();
-        let (sender, jobs) = mpsc::channel();
+        let (sender, jobs) = mpsc::channel::<(u64, char, bool)>();
         let worker = thread::spawn(move || {
             for (generation, drive, preview) in jobs {
                 let stale = || generation != shared.generation.load(Relaxed);
@@ -56,11 +56,11 @@ impl Scanner {
                             shared.percent.store(n, Relaxed);
                         }
                     },
-                    |tree| {
-                        if preview && tree.size(super::ROOT) != 0 {
+                    preview.then_some(|tree: Tree| {
+                        if tree.size(super::ROOT) != 0 {
                             publish(Reply::Preview(tree));
                         }
-                    },
+                    }),
                 );
                 publish(Reply::Complete(tree));
             }

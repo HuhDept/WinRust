@@ -1,8 +1,8 @@
 #![windows_subsystem = "windows"]
-// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from winrust-common).
+// wiztree [X:]  NTFS usage treemap. Disk queries cached records and shares the parser with rs-du.
 // Click a folder: go in. Right click / Backspace: up. Click a file: show it in Explorer. Tab: next drive. F5: rescan. Esc: quit.
-// Needs admin (raw volume); starts itself elevated (UAC) when it is not.
-// shortcuts: one level of the tree at a time, the 300 biggest items; a folder's own index size is not counted (see common/src/mft.rs).
+// Needs admin for volume queries. Starts itself elevated (UAC) when necessary.
+// Show the 300 biggest items at each level. The first map may be a partial preview.
 use winrust_common::{t, tf};
 mod records;
 mod scanner;
@@ -116,6 +116,10 @@ fn fixed_drives() -> Vec<char> {
 }
 
 fn rescan(hwnd: HWND, drive: char) {
+    // Keep a burst of F5 presses from restarting the same scan over and over.
+    if APP.with_borrow(|a| a.drive == drive && a.loading.is_some()) {
+        return;
+    }
     APP.with_borrow_mut(|a| {
         let same = a.drive == drive;
         if !same {
@@ -125,10 +129,7 @@ fn rescan(hwnd: HWND, drive: char) {
             a.cells.clear();
         }
         let palette = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
-        let previous = a.loading.replace((std::time::Instant::now(), palette));
-        if same && previous.is_some() {
-            return;
-        }
+        a.loading = Some((std::time::Instant::now(), palette));
         a.status = tf!("Чтение MFT диска {drive}: ...", "Reading the MFT of {drive}: ...", ja: "ドライブ {drive}: の MFT を読み込んでいます...", pt: "Lendo a MFT de {drive}: ...", zh: "正在读取 {drive}: 的 MFT…", es: "Leyendo la MFT de {drive}: ...", de: "MFT von {drive} wird gelesen: ...", fr: "Lecture de la MFT de {drive}…", tr: "{drive} sürücüsünün MFT'si okunuyor: ...", tw: "正在讀取 {drive}: 的 MFT…");
     });
     let caption = APP.with_borrow(|a| wide(&format!("WinRust Disk — {}", a.status)));
@@ -155,6 +156,24 @@ unsafe fn paint(hwnd: HWND) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (w, h) = (rc.right, rc.bottom);
+        // Before the first map there is only a status line to paint. Avoid
+        // allocating and copying a full-window bitmap for that single line.
+        if APP.with_borrow(|a| {
+            let Some((_, pal)) = a.loading else { return false };
+            if a.tree.is_some() { return false; }
+            let brush = CreateSolidBrush(pal.bg);
+            FillRect(dc, &rc, brush);
+            DeleteObject(brush as _);
+            let old = SelectObject(dc, a.font as _);
+            SetBkMode(dc, TRANSPARENT as _);
+            SetTextColor(dc, pal.dim);
+            DrawTextW(dc, wide(&a.status).as_ptr(), -1, &mut rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(dc, old);
+            true
+        }) {
+            EndPaint(hwnd, &ps);
+            return;
+        }
         let mem = CreateCompatibleDC(dc);
         let bmp = CreateCompatibleBitmap(dc, w, h);
         let old = SelectObject(mem, bmp);
@@ -252,6 +271,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         match msg {
             WM_CREATE => {
+                title_bar(hwnd);
+                // Start the worker while Windows finishes creating and showing the window.
+                rescan(hwnd, APP.with_borrow(|a| a.drive));
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
@@ -440,7 +462,7 @@ fn main() {
         let has = |f: &str| args.iter().any(|a| a == f);
         let drive = args.iter().find(|a| a.len() == 2 && a.ends_with(':')).and_then(|a| a.chars().next()).filter(char::is_ascii_alphabetic).map_or('C', |c| c.to_ascii_uppercase());
         if IsUserAnAdmin() == 0 {
-            // raw volume access needs admin. Asked for once at most: on a PC that elevates without a prompt, a copy that
+            // Volume queries need admin. Asked for once at most: on a PC that elevates without a prompt, a copy that
             // could not be raised started the next one forever (the cursor spun, nothing opened)
             let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
             let mode = format!("{drive}:");
@@ -464,12 +486,11 @@ fn main() {
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustDisk"));
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, null_mut(), null_mut(), inst, null());
+        let p = winrust_common::place::centered(1280, 800);
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() {
             return;
         }
-        title_bar(hwnd);
-        rescan(hwnd, drive);
         UpdateWindow(hwnd);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
