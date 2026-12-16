@@ -160,3 +160,62 @@ pub(super) fn toggle_view(h: HWND) {
     put(list, LVM_SETVIEW, if on { LV_VIEW_ICON } else { LV_VIEW_DETAILS } as usize, 0);
     reload(h);
 }
+
+/// Thumbnails (true) or details, whichever is not showing yet.
+pub(super) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
+
+/// Room per thumbnail: the picture plus its one-line name, never narrower than a short name needs.
+pub(super) fn thumb_spacing(list: HWND) {
+    let px = thumb() as isize;
+    let cx = (px + ui::sc(24) as isize).max(ui::sc(88) as isize);
+    put(list, LVM_SETICONSPACING, 0, ((px + ui::sc(30) as isize) << 16) | cx);
+}
+
+/// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for the next windows.
+pub(super) fn set_thumb_size(h: HWND, size: i32) {
+    let f = thumb_size_file();
+    if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
+    let _ = fs::write(&f, size.to_string());
+    let (px, on, list) = (ui::sc(size), ST.with_borrow(|st| st.thumbs), ST.with_borrow(|st| st.list));
+    if px != thumb() {
+        THUMB_PX.store(px, Relaxed);
+        unsafe {
+            let il = ImageList_Create(px, px, ILC_COLOR32, 64, 64);
+            let old = put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
+            ST.with_borrow_mut(|st| st.himl = il as isize);
+            if old != 0 { ImageList_Destroy(old as _); }
+        }
+        thumb_spacing(list);
+        if on { reload(h); } // the pictures again, at the new size
+    }
+    if !on { toggle_view(h); }
+}
+
+/// Wheel `delta` on top of the `rest` of earlier ones -> (whole notches of 120, new rest). Fine wheels and touchpads send
+/// parts of a notch; turning the other way starts again from zero.
+pub(super) fn wheel_steps(rest: i32, delta: i32) -> (i32, i32) {
+    let sum = if rest.signum() == delta.signum() { rest + delta } else { delta };
+    (sum / 120, sum % 120)
+}
+
+/// Ctrl+wheel over the icons, as in Explorer: away from you is bigger. The desktop steps through its sizes; a folder goes
+/// from details to the smallest thumbnails and then through their sizes, and back.
+pub(super) fn zoom(h: HWND, delta: i32) {
+    static REST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    let (steps, rest) = wheel_steps(REST.load(Relaxed), delta);
+    REST.store(rest, Relaxed);
+    if steps == 0 { return; }
+    if !desk() {
+        if this_pc(&cur_dir()) && !ui::searching() { return; } // This PC has no thumbnail view, as with Ctrl+M
+        let on = ST.with_borrow(|st| st.thumbs);
+        let last = THUMB_SIZES.len() as i32 - 1;
+        // -1 = details; otherwise the nearest size step to what is shown now
+        let level = if on { THUMB_SIZES.iter().position(|&s| ui::sc(s) >= thumb()).map_or(last, |i| i as i32) } else { -1 };
+        let next = (level + steps).clamp(-1, last);
+        if next == level { return; }
+        if next < 0 { return set_thumbs(h, false); }
+        return set_thumb_size(h, THUMB_SIZES[next as usize]);
+    }
+    let size = (0..steps.unsigned_abs()).fold(desktop_scale(), |s, _| desktop_size_step(s, steps > 0));
+    if size != desktop_scale() { set_desktop_scale(size); reload(h); }
+}

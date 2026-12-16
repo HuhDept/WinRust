@@ -41,9 +41,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
         } else {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
-            let himl = ImageList_Create(THUMB, THUMB, ILC_COLOR32, 64, 64);
+            THUMB_PX.store(ui::sc(saved_thumb_size()), Relaxed);
+            let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            put(list, LVM_SETICONSPACING, 0, ((THUMB as isize + 34) << 16) | (THUMB as isize + 24));
+            thumb_spacing(list);
             let _ = TX.set(sh::start_thumbs(h as isize));
             ST.with_borrow_mut(|st| st.himl = himl as isize);
             // the same columns, in the same order, as Explorer's details view
@@ -314,6 +315,13 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     0x48 if ctrl => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // Ctrl+H: hidden files
                     0x74 => if showing_drives() { ui::nav_refresh(); }, // F5: reload below
                     0x4D if ctrl => { toggle_view(h); return 0; } // Ctrl+M: details <-> thumbnails
+                    // Ctrl+Shift+1..4 / 6: Explorer's extra large, large, medium, small icons / details; on the desktop 2, 3, 4 =
+                    // large, medium, small icons
+                    0x31..=0x34 | 0x36 if ctrl && shift && !desk() => {
+                        if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, 48][vk as usize - 0x31]); }
+                        return 0;
+                    }
+                    0x32..=0x34 if ctrl && shift => set_desktop_scale([125, 100, 75][vk as usize - 0x32]), // reload below: icons follow the grid
                     0x54 if ctrl => tab_new(),
                     0x09 if ctrl => {
                         let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
