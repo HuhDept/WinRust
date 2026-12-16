@@ -92,6 +92,9 @@ fn rect_union(a: RECT, b: RECT) -> RECT {
     if rect_empty(a) { b } else if rect_empty(b) { a } else { RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) } }
 }
 
+/// Space between a cell's top and its tile's (the icon sits that far lower); desk places the list's items to match.
+pub(crate) fn tile_pad_top() -> i32 { ui::sc(6) }
+
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
 pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
     let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);
@@ -346,7 +349,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28)), ((sp >> 16) as i32).max(icon_px + ui::sc(36)));
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
-    let (pad_top, gap, pad_bot, pad_x) = (ui::sc(6), ui::sc(5), ui::sc(6), ui::sc(4));
+    let (pad_top, gap, pad_bot, pad_x) = (tile_pad_top(), ui::sc(5), ui::sc(6), ui::sc(4));
 
     let mut items = Vec::with_capacity(count);
     for i in 0..count {
@@ -354,9 +357,8 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (cx, iy) = if SendMessageW(list, LVM_GETITEMRECT, i, &mut ri as *mut _ as isize) != 0 && ri.right > ri.left {
             ((ri.left + ri.right) / 2, (ri.top + ri.bottom - icon_px) / 2)
         } else {
-            let mut pt = POINT { x: 0, y: 0 };
-            if SendMessageW(list, LVM_GETITEMPOSITION, i, &mut pt as *mut _ as isize) == 0 { continue; }
-            (pt.x + cell_w / 2, pt.y + ui::sc(4))
+            let (x, y) = desk::item_cell(list, i);
+            (x + cell_w / 2, y + pad_top)
         };
         let st_bits = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
@@ -529,7 +531,7 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let (cw, ch, px, fpx) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1), s.font_px.max(10.0)));
     let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
-    let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
+    let (pad_top, gap, pad_bot) = (tile_pad_top(), ui::sc(5), ui::sc(6));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
     STATE.with_borrow_mut(|s| {
         for it in &mut s.items {

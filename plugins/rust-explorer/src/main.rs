@@ -1272,16 +1272,60 @@ mod desk {
         (-vx + desk_sides().0, -vy + desk_top())
     }
 
-    fn pos(list: HWND, i: usize) -> (i32, i32) {
-        let mut p = POINT { x: 0, y: 0 };
-        put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
-        let o = origin();
-        (p.x - o.0, p.y - o.1)
+    /// The edge of the desktop's icons in pixels: the list's image list, else what apply_icon_size makes.
+    fn icon_px(list: HWND) -> i32 {
+        let il = put(list, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0);
+        let (mut w, mut h) = (0, 0);
+        if il != 0 && unsafe { ImageList_GetIconSize(il as _, &mut w, &mut h) } != 0 && w > 0 { return w; }
+        ui::sc(crate::desk_metrics::desktop_metrics(desktop_scale()).0).max(1)
     }
 
+    /// Where the list draws item `i`'s icon centre, measured from the item's position (LVM_GETITEMPOSITION). The large icon
+    /// view puts the icon in the middle of a box about as wide as the spacing, so the position is not the icon's corner;
+    /// measured rather than assumed, as the offset is the list's own business.
+    fn icon_centre(list: HWND, i: usize, px: i32) -> (i32, i32) {
+        let (mut p, mut o) = (POINT { x: 0, y: 0 }, POINT { x: 0, y: 0 });
+        let mut r = RECT { left: LVIR_ICON as i32, ..Default::default() };
+        if put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize) == 0 || put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 || r.right <= r.left {
+            return (px / 2, px / 2);
+        }
+        put(list, LVM_GETORIGIN, 0, &mut o as *mut _ as isize);
+        // the item rectangle is in client coordinates, the position in view coordinates (view = client + origin)
+        ((r.left + r.right) / 2 + o.x - p.x, (r.top + r.bottom) / 2 + o.y - p.y)
+    }
+
+    /// From a cell's top left corner to the list position of the item shown in it, given where the list draws an icon's
+    /// centre from the item's position: the icon centred across the cell, its top `pad_top` below the cell's top, where the
+    /// drawn tile (desk_alpha) starts. Saved positions stay cell corners.
+    pub(crate) fn cell_to_item(cell_w: i32, px: i32, pad_top: i32, centre: (i32, i32)) -> (i32, i32) {
+        (cell_w / 2 - centre.0, pad_top + px / 2 - centre.1)
+    }
+
+    /// The offset from item `i`'s cell corner to its list position (cell_to_item with the list's own spacing and icons).
+    fn item_shift(list: HWND, i: usize) -> (i32, i32) {
+        let s = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
+        let px = icon_px(list);
+        cell_to_item(((s & 0xFFFF) as i32).max(1), px, desk_alpha::tile_pad_top(), icon_centre(list, i, px))
+    }
+
+    /// The top left corner of item `i`'s cell in list (view) coordinates.
+    pub fn item_cell(list: HWND, i: usize) -> (i32, i32) {
+        let mut p = POINT { x: 0, y: 0 };
+        put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
+        let d = item_shift(list, i);
+        (p.x - d.0, p.y - d.1)
+    }
+
+    /// Item `i`'s cell corner from origin() (what the positions file keeps).
+    fn pos(list: HWND, i: usize) -> (i32, i32) {
+        let (c, o) = (item_cell(list, i), origin());
+        (c.0 - o.0, c.1 - o.1)
+    }
+
+    /// Shows item `i` in the cell whose corner is (x, y) from origin().
     fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
-        let o = origin();
-        let p = POINT { x: x + o.0, y: y + o.1 };
+        let (o, d) = (origin(), item_shift(list, i));
+        let p = POINT { x: x + o.0 + d.0, y: y + o.1 + d.1 };
         put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
     }
 
@@ -1597,6 +1641,53 @@ mod desk {
     mod tests {
         use super::Grid;
         use std::collections::HashSet;
+
+        #[test]
+        fn a_cell_corner_becomes_the_position_that_centres_the_icon() {
+            // a 150 % display: 165 px cells, 60 px icons; the list draws the icon centre 30 px right of and below the position
+            assert_eq!(super::cell_to_item(165, 60, 9, (30, 30)), (52, 9));
+            // a list that measures its icon centre elsewhere still gets the icon into the middle of the cell
+            let d = super::cell_to_item(140, 48, 9, (-40, 26));
+            assert_eq!((d.0 + -40, d.1 + 26 - 24), (70, 9));
+        }
+
+        /// A real icon list that never scrolls, set up like the desktop's: the icon of the item put in a cell is drawn in the
+        /// middle of that cell, `tile_pad_top` below its top, and item_cell gives the cell back.
+        #[test]
+        fn the_list_draws_a_placed_icon_in_the_middle_of_its_cell() {
+            use super::super::*;
+            unsafe {
+                InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+                let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_POPUP | LVS_ICON | LVS_NOSCROLL | LVS_EDITLABELS | LVS_SHAREIMAGELISTS, 0, 0, 3840, 2400, ptr::null_mut(), ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
+                assert!(!list.is_null());
+                let il = ImageList_Create(60, 60, ILC_COLOR32 | ILC_MASK, 4, 4);
+                put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
+                put(list, LVM_SETICONSPACING, 0, (171 << 16) | 165);
+                for k in 0..2 {
+                    let text = w(&format!("Item {k}"));
+                    let it = LVITEMW { mask: LVIF_TEXT, iItem: k, pszText: text.as_ptr() as *mut u16, ..std::mem::zeroed() };
+                    put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+                }
+                let pad = desk_alpha::tile_pad_top();
+                for (i, cell) in [(0usize, (0, 208)), (1, (165, 379))] {
+                    let d = super::item_shift(list, i);
+                    let p = POINT { x: cell.0 + d.0, y: cell.1 + d.1 };
+                    put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
+                    let mut o = POINT { x: 7, y: 7 };
+                    put(list, LVM_GETORIGIN, 0, &mut o as *mut _ as isize);
+                    assert_eq!((o.x, o.y), (0, 0), "the list does not scroll");
+                    let mut r = RECT { left: LVIR_ICON as i32, ..Default::default() };
+                    put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
+                    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    assert_eq!(cx, cell.0 + 165 / 2, "icon centred across the cell");
+                    assert_eq!(cy - 30, cell.1 + pad, "icon top just below the cell top");
+                    assert!(r.left >= cell.0 - 1, "the list's icon box does not start left of the cell");
+                    assert_eq!(super::item_cell(list, i), cell);
+                }
+                DestroyWindow(list);
+                ImageList_Destroy(il);
+            }
+        }
 
         #[test]
         fn grid_cells() {
