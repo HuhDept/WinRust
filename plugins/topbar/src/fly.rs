@@ -460,7 +460,7 @@ pub fn load_apps() {
     // Store apps (Settings, Calculator, Terminal, Photos...) have no .lnk: the shell's Apps folder lists them
     let have: HashSet<String> = v.iter().map(|a| a.lower.clone()).collect();
     for (name, id) in apps_folder() {
-        let ok = id.contains('!') || (id.len() >= 4 && id[id.len() - 4..].eq_ignore_ascii_case(".exe")) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
+        let ok = id.contains('!') || id.get(id.len().saturating_sub(4)..).is_some_and(|s| s.eq_ignore_ascii_case(".exe")) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if ok {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
             if !have.contains(&entry.lower) && !entry.lower.contains("uninstall") {
@@ -754,7 +754,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 let mut apps = APPS.lock().unwrap();
                 apps.retain(|a| !a.loose);
                 let mut added = false;
-                for line in found.iter().filter(|l| l.len() >= 4 && l[l.len() - 4..].eq_ignore_ascii_case(".exe")).take(12) {
+                for line in found.iter().filter(|l| l.get(l.len().saturating_sub(4)..).is_some_and(|s| s.eq_ignore_ascii_case(".exe"))).take(12) {
                     let w = wide(line);
                     if apps.iter().any(|a| a.path == w) {
                         continue;
