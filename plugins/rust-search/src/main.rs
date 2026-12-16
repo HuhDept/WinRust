@@ -57,6 +57,13 @@ impl Index {
         self.live
     }
 
+    /// Freeze the snapshot after the initial MFT walk: the vectors give back their spare
+    /// capacity and the index refuses further growth, so RAM matches the live entries.
+    fn seal(&mut self) {
+        self.ents.shrink_to_fit();
+        self.arena.shrink_to_fit();
+    }
+
     fn insert(&mut self, frn: u64, parent: u64, name: &str) {
         let rec = (frn & REC_MASK) as usize;
         if rec >= MAX_REC || name.len() > u16::MAX as usize {
@@ -515,18 +522,19 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     let t = Instant::now();
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
-    let (idx, usn, how) = match load_saved(drive, &j) {
+    let (mut idx, usn, how) = match load_saved(drive, &j) {
         Some((idx, usn)) => (idx, usn, "loaded"),
         None => (scan(h)?, j.NextUsn, "scanned"),
     };
+    idx.seal(); // freeze the snapshot: spare capacity back to the OS
     unsafe { CloseHandle(h) };
     eprintln!("{how} {} entries in {:?}, serving {}", idx.len(), t.elapsed(), pipe_name(drive));
     let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, dirty: how == "scanned" }));
 
     let sh = idx.clone();
-    thread::spawn(move || maintain(drive, sh));
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).name("maintain".into()).spawn(move || maintain(drive, sh));
     let sh = idx.clone();
-    thread::spawn(move || loop {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).name("saver".into()).spawn(move || loop {
         save(drive, &sh);
         thread::sleep(SAVE_EVERY);
     });

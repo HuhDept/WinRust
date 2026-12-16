@@ -58,7 +58,7 @@ members = [
     "ReShell",
     "crates/winrust-ui",
     "crates/winrust-i18n",
-    "crates/winrust-mods",
+    "crates/winrust-mods", "crates/winrust-shell",
     "plugins/topbar",
     "plugins/rtaskmgr-win32",
     "plugins/rs-du",

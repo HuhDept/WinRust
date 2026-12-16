@@ -184,7 +184,7 @@ pub fn spawn_server() -> Arc<Server> {
         let s = Server::new();
         let s2 = s.clone();
         std::thread::Builder::new()
-            .stack_size(64 * 1024)
+            .stack_size(128 * 1024)
             .name("ipc-server".into())
             .spawn(move || loop {
                 let sa = sec_attrs();
@@ -201,7 +201,7 @@ pub fn spawn_server() -> Arc<Server> {
                 if connected {
                     let s3 = s2.clone();
                     let ph = pipe as isize;
-                    std::thread::Builder::new().stack_size(64 * 1024).name("ipc-client".into()).spawn(move || serve_client(&s3, ph)).ok();
+                    std::thread::Builder::new().stack_size(128 * 1024).name("ipc-client".into()).spawn(move || serve_client(&s3, ph)).ok();
                 } else {
                     unsafe {
                         DisconnectNamedPipe(pipe);

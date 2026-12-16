@@ -293,6 +293,7 @@ unsafe fn step() -> bool {
     if alpha <= 0.0 {
         if ST.with_borrow(|s| s.shown) {
             ShowWindow(hwnd, SW_HIDE);
+            winrust_common::mem::trim_process_memory(); // the island folded: trim
             ST.with_borrow_mut(|s| s.shown = false);
         }
         return moving;

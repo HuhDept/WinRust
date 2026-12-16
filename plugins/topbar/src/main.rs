@@ -2595,6 +2595,7 @@ unsafe fn bar_step(hwnd: HWND) {
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
             ShowWindow(hwnd, SW_HIDE); // not just moved away: a hidden bar cannot cover a game
+            winrust_common::mem::trim_process_memory(); // the bar is hidden: give the burst pages back
         }
     }
 }
@@ -4900,8 +4901,8 @@ fn main() {
         load_pins();
         fly::init(GetModuleHandleW(null()));
         thread::spawn(fly::load_apps);
-        thread::spawn(winrust_common::eco::auto_loop); // efficiency mode for background CPU hogs while the Game profile is on
-        thread::spawn(winrust_common::mem::auto_loop); // standby purge when memory runs short, switched on from the task manager's Speed page
+        let _ = thread::Builder::new().stack_size(128 * 1024).name("eco".into()).spawn(winrust_common::eco::auto_loop); // efficiency mode for background CPU hogs while the Game profile is on
+        let _ = thread::Builder::new().stack_size(128 * 1024).name("memloop".into()).spawn(winrust_common::mem::auto_loop); // standby purge when memory runs short, switched on from the task manager's Speed page
         let hi = GetModuleHandleW(null());
         let class = wide("topbar");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
@@ -4968,7 +4969,7 @@ fn main() {
         for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
-        thread::spawn(run::subscribe_reshell); // Win-chords come from the single ReShell hook over IPC
+        let _ = thread::Builder::new().stack_size(128 * 1024).name("ipc-sub".into()).spawn(run::subscribe_reshell); // Win-chords come from the single ReShell hook over IPC
         thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL

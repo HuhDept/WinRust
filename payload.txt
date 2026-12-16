@@ -14,3 +14,4 @@ rust-settings.exe = target/release/rust-settings.exe
 wintools.exe = target/release/wintools.exe
 debloat.exe = target/release/debloat.exe
 purge.exe = target/release/purge.exe
+winrust-shell.exe = target/release/winrust-shell.exe

@@ -1,7 +1,4 @@
-mod hotkeys;
-mod ipc;
-mod saver;
-mod watchdog;
+use reshell::{hotkeys, saver, watchdog};
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -16,7 +13,7 @@ fn main() {
                 if GetLastError() == ERROR_ALREADY_EXISTS { std::process::exit(0); }
             }
             unsafe { windows_sys::Win32::System::Console::FreeConsole() }; // console exe, but the hook needs no window
-            std::thread::spawn(watchdog::run); // brings the taskbar back if topbar dies
+            let _ = std::thread::Builder::new().stack_size(128 * 1024).name("watchdog".into()).spawn(watchdog::run); // brings the taskbar back if topbar dies
             hotkeys::run() // no args: started by the launcher/Run key
         }
         _ => {

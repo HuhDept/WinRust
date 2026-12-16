@@ -305,6 +305,7 @@ unsafe fn step(h: HWND) {
     InvalidateRect(h, null(), 0);
     if gone {
         ShowWindow(h, SW_HIDE);
+        winrust_common::mem::trim_process_memory(); // the card closed: trim the working set
         KillTimer(h, T_ANIM);
         KillTimer(h, T_CARET);
     } else if !moving {

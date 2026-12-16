@@ -118,6 +118,24 @@ pub fn auto_loop() {
     }
 }
 
+
+
+/// HeapCompact + K32EmptyWorkingSet on OUR OWN process: called when a resident window goes away
+/// (the bar hides, the search card closes) so the working set does not keep the pages a burst used.
+/// This is not the standby-list purge above: it trims this process only, and only on hide, never
+/// while a window is visible (the pages would fault straight back in).
+pub fn trim_process_memory() {
+    unsafe {
+        unsafe extern "system" {
+            fn GetProcessHeap() -> HANDLE;
+            fn HeapCompact(hHeap: HANDLE, dwFlags: u32) -> usize;
+            fn K32EmptyWorkingSet(hProcess: HANDLE) -> i32;
+        }
+        let _ = HeapCompact(GetProcessHeap(), 0);
+        let _ = K32EmptyWorkingSet(GetCurrentProcess());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

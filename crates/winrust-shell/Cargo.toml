@@ -1,0 +1,19 @@
+[package]
+name = "winrust-shell"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "winrust-shell"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
+[dependencies]
+reshell = { path = "../../ReShell" }
+winrust-common = { path = "../../common" }
+
+[lints]
+workspace = true
