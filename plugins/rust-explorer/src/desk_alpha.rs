@@ -723,12 +723,10 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let Ok(mut st) = c.try_borrow_mut() else {
             return vec![];
         };
-        let crate::State { dir, rows, .. } = &mut *st;
+        let crate::State { rows, .. } = &mut *st;
         rows.iter_mut()
             .map(|r| {
-                if r.icon < 0 && !r.hdr {
-                    r.icon = crate::icon_of(&dir.join(&r.name), r.dir);
-                }
+                // Phase 8.3: unresolved rows render without an icon until the worker replies
                 (shown_name(&r.name, true), r.icon)
             })
             .collect()

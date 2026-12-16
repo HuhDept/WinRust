@@ -2,7 +2,7 @@
 //! and restores / deletes by moving or removing the $R files, so it works without Explorer. It looks like the file
 //! manager: a painted header (bin icon, title, summary, search box, pill buttons) over a list whose rows are drawn by hand.
 #![allow(unsafe_op_in_unsafe_fn)] // Win32 calls throughout, as in main.rs
-use super::{SORT_ASC, SORT_COL, icon_of, menu, put, size_text, ui, w, warn};
+use super::{SORT_ASC, SORT_COL, menu, put, size_text, ui, w, warn};
 use std::{
     cell::{Cell, RefCell},
     fs, io,
@@ -577,7 +577,21 @@ unsafe fn draw(lp: LPARAM) -> LRESULT {
             let row = ITEMS.with_borrow_mut(|v| {
                 let it = v.get_mut(i)?;
                 if it.icon < 0 {
-                    it.icon = icon_of(&it.orig, it.dir);
+                    // Phase 8.3: no shell lookups on the UI thread — placeholder now
+                    let reply = unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::GetAncestor(
+                            list as _,
+                            windows_sys::Win32::UI::WindowsAndMessaging::GA_ROOT,
+                        ) as isize
+                    };
+                    crate::icons::queue_row(
+                        reply,
+                        list as isize,
+                        crate::GEN.load(std::sync::atomic::Ordering::Relaxed),
+                        i,
+                        it.orig.clone(),
+                        it.dir,
+                    );
                 }
                 let name = it.orig.file_name().map_or_else(
                     || it.orig.to_string_lossy().into_owned(),
@@ -772,15 +786,11 @@ unsafe fn create(h: HWND) {
         0,
         (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize,
     );
-    let mut fi: SHFILEINFOW = std::mem::zeroed();
-    let il = SHGetFileInfoW(
-        w("C:\\").as_ptr(),
-        0,
-        &mut fi,
-        size_of::<SHFILEINFOW>() as u32,
-        SHGFI_SYSICONINDEX | SHGFI_SMALLICON,
-    );
-    put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
+    // Phase 8.3: the system image list comes from the prefetched worker, never from the UI thread
+    let Some(il) = crate::icons::sys_il() else {
+        return;
+    };
+    put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
     let cols = [
         (
             t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름"),
@@ -1026,6 +1036,20 @@ unsafe fn hit(h: HWND, lp: LPARAM) -> usize {
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if m == crate::icons::WM_APP_ICON_READY {
+        let Some((row, idx)) =
+            crate::icons::take_ready(lp, crate::GEN.load(std::sync::atomic::Ordering::Relaxed))
+        else {
+            return 0;
+        };
+        ITEMS.with_borrow_mut(|v| {
+            if let Some(it) = v.get_mut(row) {
+                it.icon = idx;
+            }
+        });
+        InvalidateRect(h, std::ptr::null(), 0);
+        return 0;
+    }
     let style_changed = m == winrust_common::style::msg();
     let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
         && winrust_common::style::refresh_windows_look();

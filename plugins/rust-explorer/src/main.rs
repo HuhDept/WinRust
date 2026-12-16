@@ -46,6 +46,7 @@ use winrust_common::{THIS_PC, is_this_pc_address, t, tf};
 
 mod desk_alpha;
 mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
+mod icons; // Phase 8.3: background icon resolution, WM_APP_ICON_READY
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
 mod menu; // the folder's own menu, painted in our colours
 mod pins;
@@ -1877,7 +1878,7 @@ pub fn cur_dir() -> PathBuf {
 }
 
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
-fn icon_of(p: &Path, dir: bool) -> i32 {
+pub(crate) fn icon_of(p: &Path, dir: bool) -> i32 {
     if is_bin(p) {
         use windows_sys::Win32::UI::Shell::{
             SHGSI_SYSICONINDEX, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_RECYCLER,
@@ -4306,11 +4307,8 @@ mod desk {
         let first = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
         let sys_idx = ST
             .with_borrow_mut(|st| {
-                let dir = st.dir.clone();
                 let r = st.rows.get_mut(usize::try_from(first).ok()?)?;
-                if r.icon < 0 {
-                    r.icon = icon_of(&dir.join(&r.name), r.dir);
-                }
+                // Phase 8.3: no synchronous shell lookup here — an unresolved row drags a placeholder
                 Some(r.icon)
             })
             .unwrap_or(-1);
@@ -4769,6 +4767,20 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if m == icons::WM_APP_ICON_READY {
+            let Some((row, idx)) =
+                icons::take_ready(lp, GEN.load(std::sync::atomic::Ordering::Relaxed))
+            else {
+                return 0;
+            };
+            ST.with_borrow_mut(|st| {
+                if let Some(r) = st.rows.get_mut(row) {
+                    r.icon = idx;
+                }
+            });
+            icons::invalidate_row(wp as isize, row);
+            return 0;
+        }
         if m == crate::WM_APP_SHOW {
             // prewarm reserve handed to the user: paint is warm, uncloak and take the foreground
             winrust_common::cloak::set_cloak(h as isize, false);
@@ -4889,15 +4901,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     0,
                     (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize,
                 );
-                let mut fi: SHFILEINFOW = std::mem::zeroed();
-                let il = SHGetFileInfoW(
-                    w("C:\\").as_ptr(),
-                    0,
-                    &mut fi,
-                    size_of::<SHFILEINFOW>() as u32,
-                    SHGFI_SYSICONINDEX | SHGFI_SMALLICON,
-                );
-                put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
+                // Phase 8.3: the system image list is prefetched by the icons worker, never via the UI thread
+                if !crate::icons::sys_il().is_some_and(|il| {
+                    put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
+                    true
+                }) {
+                    // not prefetched yet: the WM_APP_ICON_READY handler retries the attach
+                }
                 if desk() {
                     SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
                     apply_icon_size(list);
@@ -5375,9 +5385,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                                 it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                             } else if it.mask & LVIF_IMAGE != 0 {
                                 if r.icon < 0 {
-                                    r.icon = icon_of(&dir.join(&r.name), r.dir);
+                                    // Phase 8.3: no shell lookups on the UI thread — placeholder now,
+                                    // the worker posts WM_APP_ICON_READY with the system index
+                                    let lv = (*(lp as *const NMLVDISPINFOW)).hdr.hwndFrom as isize;
+                                    icons::queue_row(
+                                        h as isize,
+                                        lv,
+                                        GEN.load(std::sync::atomic::Ordering::Relaxed),
+                                        i,
+                                        dir.join(&r.name),
+                                        r.dir,
+                                    );
+                                    it.iImage = I_IMAGENONE;
+                                } else {
+                                    it.iImage = if desk() { desktop_icon(r.icon) } else { r.icon };
                                 }
-                                it.iImage = if desk() { desktop_icon(r.icon) } else { r.icon };
                             }
                         });
                     }
@@ -5525,11 +5547,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                                     put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                                 let sys = ST
                                     .with_borrow_mut(|st| {
-                                        let dir = st.dir.clone();
                                         let r = st.rows.get_mut(usize::try_from(i).ok()?)?;
-                                        if r.icon < 0 {
-                                            r.icon = icon_of(&dir.join(&r.name), r.dir);
-                                        }
+                                        // Phase 8.3: placeholder until the worker resolves it
                                         Some(r.icon)
                                     })
                                     .unwrap_or(-1);
@@ -5942,6 +5961,7 @@ fn bin_wanted() -> bool {
 }
 
 fn main() {
+    icons::start(); // prefetch the system image list + run the icon worker (Phase 8.3)
     if env::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }

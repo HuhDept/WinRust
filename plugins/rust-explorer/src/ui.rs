@@ -453,7 +453,20 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let State { dir, rows, .. } = &mut *st;
                 let r = rows.get_mut(i)?;
                 if r.icon < 0 && !r.hdr {
-                    r.icon = icon_of(&dir.join(&r.name), r.dir);
+                    // Phase 8.3: placeholder now; the worker posts WM_APP_ICON_READY to the owner
+                    let list = unsafe { (*(lp as *const NMCUSTOMDRAW)).hdr.hwndFrom } as isize;
+                    let reply = windows_sys::Win32::UI::WindowsAndMessaging::GetAncestor(
+                        list as _,
+                        windows_sys::Win32::UI::WindowsAndMessaging::GA_ROOT,
+                    ) as isize;
+                    crate::icons::queue_row(
+                        reply,
+                        list,
+                        GEN.load(std::sync::atomic::Ordering::Relaxed),
+                        i,
+                        dir.join(&r.name),
+                        r.dir,
+                    );
                 }
                 Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr))
             });
