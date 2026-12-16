@@ -9,7 +9,7 @@ use crate::*;
 mod manifest;
 mod swap;
 use manifest::{sha256_hex, verify, ver};
-use swap::swap_all;
+use swap::{swap_all, swap_verified, unhex32};
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
 const KEY: &str = include_str!("../../update-key.pub");
@@ -189,7 +189,10 @@ fn check(work: &Path) -> Result<String, String> {
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
             if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符")) }
         });
-        match got.and_then(|_| swap_all(&tmp, &stale)) {
+        match got.and_then(|_| {
+            let digest = unhex32(sha).ok_or_else(|| format!("{name}: bad manifest hash"))?;
+            swap_verified(&tmp, &digest, &stale)
+        }) {
             Ok(()) => done.push(name.as_str()),
             Err(e) => errs.push(e),
         }

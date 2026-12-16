@@ -174,6 +174,35 @@ impl Client {
     }
 }
 
+
+/// Ask the shell broker for a Pong; `Err` when nobody answers within `timeout`.
+/// Used by the updater as the health probe of a freshly swapped shell.
+pub fn ping(timeout: std::time::Duration) -> Result<(), String> {
+    let c = Client::connect(0).ok_or_else(|| "the shell broker is not reachable".to_string())?;
+    c.ping();
+    let ph = c.pipe as isize;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let pong = read_pong(ph as HANDLE);
+        let _ = tx.send(pong);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(true) => Ok(()),
+        _ => Err("no Pong within the deadline".into()),
+    }
+}
+
+/// Raw Pong wait on a pipe handle: a thin freestanding fn so the raw HANDLE never crosses a thread boundary.
+fn read_pong(pipe: HANDLE) -> bool {
+    let mut buf = [0u8; 4096];
+    let mut n = 0u32;
+    let ok = unsafe { ReadFile(pipe, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) } != 0;
+    if !ok || n < 5 {
+        return false;
+    }
+    matches!(decode(&buf[..n as usize]), Some((k, _, _, _)) if k == K_PONG)
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
         unsafe { CloseHandle(self.pipe) };

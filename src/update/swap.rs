@@ -50,6 +50,98 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+
+/// SHA-256 of a staged file; the updater refuses to swap a payload whose digest drifted.
+#[cfg_attr(test, allow(dead_code))] // unused inside the [[test]] mirrors of this module
+pub(crate) fn sha256_file(p: &std::path::Path) -> Result<[u8; 32], String> {
+    let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    std::io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
+    Ok(h.finalize().into())
+}
+
+/// The health probe for a live swap: the freshly swapped shell must answer a Ping within 3 s.
+#[cfg_attr(test, allow(dead_code))] // the [[test]] mirrors never probe a live shell
+fn health_ping() -> Result<(), String> {
+    winrust_common::reshell_ipc::ping(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())
+}
+
+/// TransactionalSwap: verify SHA-256, rename the old builds aside, place the staged ones, then
+/// healthcheck the shell; a failed probe rolls every target back to its `.old` binary.
+/// Every `.old`/`.old<ts>` backup of a target, oldest first.
+#[cfg_attr(test, allow(dead_code))] // the [[test]] mirrors never roll back
+fn backups(t: &Path) -> Vec<PathBuf> {
+    let stem = t.file_name().map_or_else(String::new, |s| format!("{}.", s.to_string_lossy()));
+    let mut out: Vec<PathBuf> = fs::read_dir(t.parent().unwrap_or(Path::new(".")))
+        .into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            let n = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let s = n.get(stem.len()..).unwrap_or("");
+            n.starts_with(&stem) && (s == "old" || s.starts_with("old"))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Put the newest backup back in place.
+#[cfg_attr(test, allow(dead_code))] // the [[test]] mirrors never roll back
+fn rollback_target(t: &Path) -> Result<(), std::io::Error> {
+    match backups(t).pop() {
+        Some(old) => fs::rename(old, t),
+        None => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no backup to roll back to")),
+    }
+}
+
+#[cfg_attr(test, allow(dead_code))]
+/// Decode a manifest sha256 hex line into the 32-byte digest. // unused inside the [[test]] mirrors of this module
+pub(crate) fn unhex32(s: &str) -> Option<[u8; 32]> {
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+#[cfg_attr(test, allow(dead_code))] // the [[test]] mirrors exercise swap_verified_with directly
+pub(crate) fn swap_verified(new: &std::path::Path, expected_sha: &[u8; 32], targets: &[std::path::PathBuf]) -> Result<(), String> {
+    swap_verified_with(new, expected_sha, targets, &health_ping)
+}
+
+pub(crate) fn swap_verified_with(
+    new: &std::path::Path,
+    expected_sha: &[u8; 32],
+    targets: &[std::path::PathBuf],
+    health: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let got = sha256_file(new)?;
+    if got != *expected_sha {
+        return Err("staged binary hash mismatch: refusing to swap".into());
+    }
+    swap_all(new, targets)?;
+    if let Err(e) = health() {
+        // the new build does not come up: put the previous binaries back
+        let mut bad = Vec::new();
+        for t in targets {
+            if let Err(r) = rollback_target(t) {
+                bad.push(format!("{}: {r}", t.display()));
+            }
+        }
+        return Err(if bad.is_empty() {
+            format!("healthcheck failed ({e}); rolled back all targets")
+        } else {
+            format!("healthcheck failed ({e}); rollback errors: {}", bad.join("; "))
+        });
+    }
+    for t in targets {
+        for b in backups(t) {
+            let _ = std::fs::remove_file(b); // success: no need to keep the backup
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
