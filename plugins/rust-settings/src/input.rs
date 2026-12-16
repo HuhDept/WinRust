@@ -216,6 +216,31 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         let (op, page) = (wide("open"), wide("ms-settings:defaultapps"));
                         ShellExecuteW(null_mut(), op.as_ptr(), page.as_ptr(), null(), null(), SW_SHOWNORMAL);
                     }
+                    Cmd::WallpaperColor => match wall::pick_color(hwnd) {
+                        Ok(Some(hex)) => say(tf!("Цвет рабочего стола: {}", "Desktop colour: {}", ja: "デスクトップの色: {}", pt: "Cor da área de trabalho: {}", zh: "桌面颜色：{}", es: "Color del escritorio: {}", de: "Desktopfarbe: {}", fr: "Couleur du bureau : {}", tr: "Masaüstü rengi: {}", tw: "桌面色彩：{}", ko: "바탕 화면 색: {}", hex)),
+                        Ok(None) => {}
+                        Err(e) => say(e),
+                    },
+                    Cmd::WallpaperLink => match wall::clipboard_text(hwnd).and_then(|s| wall::picture_url(&s)) {
+                        Some(url) => {
+                            say(t!("Загрузка картинки…", "Downloading the picture…", ja: "画像をダウンロードしています…", pt: "Baixando a imagem…", zh: "正在下载图片…", es: "Descargando la imagen…", de: "Bild wird heruntergeladen …", fr: "Téléchargement de l’image…", tr: "Resim indiriliyor…", tw: "正在下載圖片…", ko: "사진을 다운로드하는 중…").into());
+                            std::thread::spawn(move || note(wall::from_link(&url).unwrap_or_else(|e| e)));
+                        }
+                        None => say(t!(
+                            "В буфере обмена нет ссылки: в браузере нажмите на картинку правой кнопкой и выберите «Копировать адрес изображения»",
+                            "No link on the clipboard: in the browser, right-click a picture and choose \"Copy image address\"",
+                            ja: "クリップボードにリンクがありません。ブラウザーで画像を右クリックし、「画像アドレスをコピー」を選んでください", pt: "Nenhum link na área de transferência: no navegador, clique com o botão direito em uma imagem e escolha \"Copiar endereço da imagem\"", zh: "剪贴板中没有链接：请在浏览器中右键单击图片，然后选择“复制图片地址”", es: "No hay ningún enlace en el portapapeles: en el navegador, haz clic derecho en una imagen y elige «Copiar dirección de imagen»", de: "Kein Link in der Zwischenablage: Klicken Sie im Browser mit der rechten Maustaste auf ein Bild und wählen Sie „Bildadresse kopieren“", fr: "Aucun lien dans le presse-papiers : dans le navigateur, faites un clic droit sur une image et choisissez « Copier l’adresse de l’image »", tr: "Panoda bağlantı yok: tarayıcıda bir resme sağ tıklayıp \"Resim adresini kopyala\" seçeneğini seç", tw: "剪貼簿中沒有連結：請在瀏覽器中以滑鼠右鍵按一下圖片，然後選擇「複製圖片位址」", ko: "클립보드에 링크가 없습니다. 브라우저에서 사진을 마우스 오른쪽 단추로 클릭하고 \"이미지 주소 복사\"를 선택하세요"
+                        ).into()),
+                    },
+                    Cmd::WallpaperSite(i) => {
+                        if wall::open_site(i) {
+                            say(t!(
+                                "Скопируйте адрес понравившейся картинки и нажмите «Картинка по скопированной ссылке»",
+                                "Copy the address of a picture you like, then click \"Picture from a copied link\"",
+                                ja: "気に入った画像のアドレスをコピーしてから、「コピーしたリンクの画像」をクリックしてください", pt: "Copie o endereço de uma imagem de que goste e clique em \"Imagem de um link copiado\"", zh: "复制你喜欢的图片的地址，然后点击“来自已复制链接的图片”", es: "Copia la dirección de una imagen que te guste y haz clic en «Imagen desde un enlace copiado»", de: "Kopieren Sie die Adresse eines Bildes, das Ihnen gefällt, und klicken Sie dann auf „Bild aus einem kopierten Link“", fr: "Copiez l’adresse d’une image qui vous plaît, puis cliquez sur « Image depuis un lien copié »", tr: "Beğendiğin bir resmin adresini kopyala, sonra \"Kopyalanan bağlantıdaki resim\" öğesine tıkla", tw: "複製你喜歡的圖片位址，然後按一下「來自已複製連結的圖片」", ko: "마음에 드는 사진의 주소를 복사한 다음 \"복사한 링크의 사진\"을 클릭하세요"
+                            ).into());
+                        }
+                    }
                     Cmd::EmptyBin => {
                         if ext::empty_bin(hwnd) {
                             say(t!("Корзина очищена", "Recycle Bin emptied", ja: "ごみ箱を空にしました", pt: "Lixeira esvaziada", zh: "回收站已清空", es: "Papelera de reciclaje vaciada", de: "Papierkorb geleert", fr: "Corbeille vidée", tr: "Geri Dönüşüm Kutusu boşaltıldı", tw: "資源回收筒已清空").into());

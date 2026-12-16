@@ -26,6 +26,7 @@ mod menu;
 mod net;
 mod power;
 mod sys;
+mod wall;
 mod wifi;
 mod wu;
 mod labels;
@@ -138,6 +139,12 @@ enum Cmd {
     InstallPicked,
     PickUpdate(String),
     Wallpaper,
+    /// A solid colour for the desktop.
+    WallpaperColor,
+    /// A picture from the link on the clipboard.
+    WallpaperLink,
+    /// Opens wall::SITES[i] in the browser.
+    WallpaperSite(usize),
     DefaultApps,
 }
 
