@@ -2678,14 +2678,26 @@ unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     GetWindowRect(fg, &mut r);
     let caption = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
     let fs = covers_monitor(r, m, caption, IsZoomed(fg) != 0);
-    // Screen-capture overlays cover the screen for a moment: the bar sliding away under them flickered (#224).
-    // Snipaste (and other capture tools) keep their full-screen overlay up for the whole selection, so the bar
-    // would sink and only come back ~1.5 s after the capture; keep the bar in place for them too.
+    // Screen-capture tools keep their own full-screen overlay (topmost, borderless, usually a tool window) up while
+    // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
+    // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
+    // Known exes first (portable builds rename the exe, so Sniplite is matched by its file-name prefix), then any
+    // borderless topmost tool/layered window: a fullscreen game or video is neither while covering the screen.
     let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
-    if ["\\snippingtool.exe", "\\screenclippinghost.exe", "\\snipaste.exe", "\\pixpin.exe", "\\fscapture.exe", "\\greenshot.exe", "\\sharex.exe", "\\screentogif.exe"]
+    let file = exe.rsplit('\\').next().unwrap_or("");
+    let capture = file.starts_with("sniplite")
+        || [
+            "snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe",
+            "greenshot.exe", "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe",
+            "picpick.exe",
+        ]
         .iter()
-        .any(|x| exe.ends_with(x))
-    {
+        .any(|x| file == *x);
+    let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+    let overlay = exs & WS_EX_TOPMOST != 0
+        && exs & WS_EX_APPWINDOW == 0
+        && exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0;
+    if capture || overlay {
         return None;
     }
     if fs {
