@@ -169,7 +169,6 @@ const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released wh
 static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop in front and the pointer away from the bar for 2 s
-static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
 const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar
 const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
@@ -2047,7 +2046,11 @@ fn refresh_status() {
         if SHELL.replace(shell) != shell {
             SHELL_EXPLORER.store(winrust_common::settings::explorer_shell(), Relaxed);
         }
-        if EXPLORER_UP.swap(up, Relaxed) && !up {
+        let was_up = EXPLORER_UP.swap(up, Relaxed);
+        if was_up != up {
+            run::broadcast_explorer_state(up); // the ReShell FSM gates Win+V / layout switching on this
+        }
+        if was_up && !up {
             place(BAR.load(Relaxed) as HWND); // Explorer (started for Settings) is gone and took the reserved strip with it
             // icons that apps put into Explorer's (hidden) tray went with it: ask every app to register again, now with us.
             // The empty-tray check below misses this when some icons already reached the bar.
@@ -3628,19 +3631,6 @@ unsafe fn keys(vks: &[u16]) {
     vks.iter().rev().for_each(|&v| send(v, true));
 }
 
-/// Releases a Win key with an unassigned key tap before it (so no Start opens): one SendInput call, so no real key lands in
-/// between. false = Windows took nothing or only a part.
-unsafe fn win_release(vk: u16) -> bool {
-    let key = |vk: u16, flags: u32| {
-        let mut i: INPUT = zeroed();
-        i.r#type = INPUT_KEYBOARD;
-        i.Anonymous.ki.wVk = vk;
-        i.Anonymous.ki.dwFlags = flags;
-        i
-    };
-    let v = [key(0xE8, 0), key(0xE8, KEYEVENTF_KEYUP), key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)];
-    SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
-}
 
 /// WM_CLOSE. A window of an elevated app ignores it from our normal-rights process (UIPI), so then
 /// ask for admin once (UAC) and let an elevated taskkill send the close request.
@@ -4978,6 +4968,7 @@ fn main() {
         for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
+        thread::spawn(run::subscribe_reshell); // Win-chords come from the single ReShell hook over IPC
         thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL

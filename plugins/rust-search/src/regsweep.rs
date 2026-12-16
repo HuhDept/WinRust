@@ -58,10 +58,10 @@ fn boundary_after(c: Option<char>) -> bool {
 fn refs(hay: &str, needle: &str) -> bool {
     let h = hay.to_lowercase();
     let mut from = 0;
-    while let Some(i) = h[from..].find(needle) {
+    while let Some(i) = h.get(from..).and_then(|t| t.find(needle)) {
         let (s, e) = (from + i, from + i + needle.len());
-        let before_ok = h[..s].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
-        if before_ok && boundary_after(h[e..].chars().next()) {
+        let before_ok = h.split_at_checked(s).is_none_or(|(b, _)| b.chars().next_back().is_none_or(|c| !c.is_alphanumeric()));
+        if before_ok && boundary_after(h.split_at_checked(e).and_then(|(_, t)| t.chars().next())) {
             return true;
         }
         from = e;
@@ -72,7 +72,7 @@ fn refs(hay: &str, needle: &str) -> bool {
 /// True if the path `hay` starts with (quotes stripped) lies at or inside `needle`.
 fn under(hay: &str, needle: &str) -> bool {
     let h = hay.trim_start_matches([' ', '"']).to_lowercase();
-    h.starts_with(needle) && boundary_after(h[needle.len()..].chars().next())
+    h.starts_with(needle) && boundary_after(h.split_at_checked(needle.len()).and_then(|(_, t)| t.chars().next()))
 }
 
 struct Val {
@@ -83,7 +83,7 @@ struct Val {
 impl Val {
     fn text(&self) -> Option<String> {
         matches!(self.ty, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ).then(|| {
-            let u: Vec<u16> = self.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let u: Vec<u16> = self.data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
             String::from_utf16_lossy(&u).trim_end_matches('\0').replace('\0', "\n")
         })
     }

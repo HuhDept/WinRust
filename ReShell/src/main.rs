@@ -1,4 +1,5 @@
 mod hotkeys;
+mod ipc;
 mod saver;
 mod watchdog;
 

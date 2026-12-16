@@ -36,12 +36,12 @@ pub fn expand(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(a) = rest.find('%') {
-        out.push_str(&rest[..a]);
-        let after = &rest[a + 1..];
-        match after.find('%') {
-            Some(b) if b > 0 && std::env::var(&after[..b]).is_ok() => {
-                out.push_str(&std::env::var(&after[..b]).unwrap());
-                rest = &after[b + 1..];
+        out.push_str(rest.get(..a).unwrap_or(""));
+        let after = rest.get(a + 1..).unwrap_or("");
+        match after.find('%').filter(|&b| b > 0).and_then(|b| std::env::var(after.get(..b).unwrap_or("")).ok().map(|v| (b, v))) {
+            Some((b, v)) => {
+                out.push_str(&v);
+                rest = after.get(b + 1..).unwrap_or("");
             }
             _ => {
                 out.push('%');
@@ -167,7 +167,7 @@ pub fn programs() -> Vec<String> {
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .chain(app_paths())
-        .filter_map(|n| n.to_lowercase().ends_with(".exe").then(|| n[..n.len() - 4].to_string()))
+        .filter_map(|n| n.to_lowercase().ends_with(".exe").then(|| n.get(..n.len() - 4).unwrap_or(n.as_str()).to_string()))
         .collect();
     v.sort_by_key(|s| s.to_lowercase());
     v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));

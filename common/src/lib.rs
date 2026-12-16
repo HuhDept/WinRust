@@ -26,6 +26,7 @@ pub mod proc;
 pub mod reg;
 pub mod search;
 pub mod settings;
+pub mod reshell_ipc;
 pub mod style;
 pub mod tables;
 pub mod svc;

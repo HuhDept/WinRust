@@ -212,7 +212,7 @@ fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) {
 
 fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
-    let rows = s.results.len().min(MAX_ROWS).max(1) as i32;
+    let rows = s.results.len().clamp(1, MAX_ROWS) as i32;
     let base = if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(INPUT_H + PAD + PANEL_H)
@@ -531,7 +531,7 @@ unsafe fn run_mod_cmd(cmd: &str) {
     };
     let Some((si, which)) = rest.split_once(':') else { return };
     let Some(sc) = si.parse::<usize>().ok().and_then(|i| st(|s| s.scripts.get(i).and_then(|x| x.2.clone()))) else { return };
-    let (hot, idx) = (which.starts_with('h'), which[1..].parse::<usize>().unwrap_or(usize::MAX));
+    let (hot, idx) = (which.starts_with('h'), which.get(1..).unwrap_or("").parse::<usize>().unwrap_or(usize::MAX));
     std::thread::spawn(move || {
         let f = if hot { sc.hotkeys.get(idx).map(|x| &x.1) } else { sc.commands.get(idx).map(|x| &x.1) };
         if let Some(Err(e)) = f.map(|f| sc.call(f, ())) {
@@ -574,12 +574,11 @@ unsafe fn quick_act(h: HWND, act: &str) {
         winrust_common::proc::kill(pid);
     } else if act == "store" {
         store_win::open(h);
-    } else if act == "mods" {
-        if let Some(d) = winrust_common::mods::dir() {
+    } else if act == "mods"
+        && let Some(d) = winrust_common::mods::dir() {
             let _ = fs::create_dir_all(&d);
             open_path(d.to_string_lossy().into_owned());
         }
-    }
 }
 
 unsafe fn get_clip() -> String {
@@ -648,14 +647,14 @@ unsafe fn load_mods(h: HWND) {
     }
     let mut keys = vec![];
     for m in &mods {
-        if let Mod::Hotkey { mods, vk, cmd } = m {
-            if RegisterHotKey(h, MOD_KEY0 + keys.len() as i32, mods | MOD_NOREPEAT, *vk) != 0 {
+        if let Mod::Hotkey { mods, vk, cmd } = m
+            && RegisterHotKey(h, MOD_KEY0 + keys.len() as i32, mods | MOD_NOREPEAT, *vk) != 0 {
                 keys.push(cmd.clone());
             } // taken by another program: skipped
-        }
     }
     st(|s| (s.mods, s.mod_keys) = (mods, keys));
     mods_rt::reset(h);
+    mods_rt::subscribe_state(h as isize); // language / theme frames from the shell
 }
 
 /// The script mods, loaded again only when a file is new or changed (loading runs the script's top level). A script that
@@ -727,11 +726,10 @@ unsafe fn on_char(h: HWND, c: u16) {
 unsafe fn backspace(h: HWND, word: bool) {
     st(|s| {
         let drop_one = |t: &mut Vec<u16>| {
-            if let Some(c) = t.pop() {
-                if (0xDC00..0xE000).contains(&c) {
+            if let Some(c) = t.pop()
+                && (0xDC00..0xE000).contains(&c) {
                     t.pop(); // second half of a surrogate pair
                 }
-            }
         };
         if std::mem::take(&mut s.all) {
             s.text.clear();
@@ -848,6 +846,13 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             on_char(h, wp as u16);
             0
         }
+        m if m == mods_rt::WM_SHELL_STATE => {
+            // a BroadcastState frame: language or theme changed elsewhere in the shell
+            winrust_common::style::reload();
+            apply_style(h);
+            InvalidateRect(h, null(), 0);
+            0
+        }
         mods_rt::WM_EXPAND => {
             mods_rt::expand(wp);
             0
@@ -960,11 +965,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
                 return 0;
             }
             if let Some(hit) = menu_hit(pos.0, pos.1) {
-                if let Some(i) = hit {
-                    if st(|s| s.menu.as_mut().is_some_and(|m| std::mem::replace(&mut m.hot, i) != i)) {
+                if let Some(i) = hit
+                    && st(|s| s.menu.as_mut().is_some_and(|m| std::mem::replace(&mut m.hot, i) != i)) {
                         InvalidateRect(h, null(), 0);
                     }
-                }
                 return 0;
             }
             let moved = st(|s| {
@@ -974,11 +978,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
                 far
             });
-            if let Some(i) = moved.then(|| row_at(pos.1)).flatten() {
-                if st(|s| std::mem::replace(&mut s.sel, i)) != i {
+            if let Some(i) = moved.then(|| row_at(pos.1)).flatten()
+                && st(|s| std::mem::replace(&mut s.sel, i)) != i {
                     start_anim(h);
                 }
-            }
             0
         }
         WM_MOUSEWHEEL => {
@@ -1018,11 +1021,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
-            if let Some((seq, res)) = a {
-                if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
+            if let Some((seq, res)) = a
+                && seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
                     apply_results(h, res);
                 }
-            }
             0
         }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
@@ -1218,11 +1220,10 @@ unsafe fn begin_rename(h: HWND, p: &str) {
 
 unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
     st(|s| {
-        if let (Some(old), Some(new)) = (s.rename.take(), renamed_to) {
-            if let Some(r) = s.results.iter_mut().find(|r| **r == old) {
+        if let (Some(old), Some(new)) = (s.rename.take(), renamed_to)
+            && let Some(r) = s.results.iter_mut().find(|r| **r == old) {
                 *r = new;
             }
-        }
         s.text = std::mem::take(&mut s.saved);
         s.all = false;
     });
@@ -1238,12 +1239,11 @@ unsafe fn finish_rename(h: HWND) {
         return; // stay in rename mode so it can be fixed
     }
     let dst = format!("{dir}\\{new}");
-    if new != cur {
-        if let Err(e) = fs::rename(&old, &dst) {
+    if new != cur
+        && let Err(e) = fs::rename(&old, &dst) {
             ask_box(h, &format!("Cannot rename:\n{e}"), MB_OK | MB_ICONERROR);
             return;
         }
-    }
     end_rename(h, Some(dst));
 }
 
@@ -1333,9 +1333,16 @@ fn wipe(p: &std::path::Path, failed: &mut Vec<String>) {
         }
     }
     if !link && m.permissions().readonly() {
-        let mut perm = m.permissions();
-        perm.set_readonly(false);
-        let _ = fs::set_permissions(p, perm);
+        // clippy::permissions_set_readonly_false is intended: deleting a read-only mod file is the point here
+        #[allow(clippy::permissions_set_readonly_false)]
+        let clear = |m: &fs::Metadata| -> Option<fs::Permissions> {
+            let mut perm = m.permissions();
+            perm.set_readonly(false);
+            Some(perm)
+        };
+        if let Some(perm) = clear(&m) {
+            let _ = fs::set_permissions(p, perm);
+        }
     }
     if let Err(e) = if dir { fs::remove_dir(p) } else { fs::remove_file(p) } {
         failed.push(format!("{}  ({})", p.display(), e.kind()));
@@ -1344,9 +1351,9 @@ fn wipe(p: &std::path::Path, failed: &mut Vec<String>) {
 
 fn size_text(b: u64) -> String {
     let (v, u) = match b {
-        0..1024 => return format!("{b} B"),
-        ..1_048_576 => (b as f64 / 1024.0, "KB"),
-        ..1_073_741_824 => (b as f64 / 1_048_576.0, "MB"),
+        0..=1023 => return format!("{b} B"),
+        1024..=1_048_575 => (b as f64 / 1024.0, "KB"),
+        1_048_576..=1_073_741_823 => (b as f64 / 1_048_576.0, "MB"),
         _ => (b as f64 / 1_073_741_824.0, "GB"),
     };
     format!("{v:.1} {u}")
@@ -1543,14 +1550,13 @@ unsafe fn purge_press(h: HWND, i: usize) {
 /// Closes the panel; a path that is gone also leaves the result list.
 unsafe fn close_purge(h: HWND) {
     st(|s| {
-        if let Some(Purge::Done { path, .. }) = &s.purge {
-            if fs::symlink_metadata(path).is_err() {
+        if let Some(Purge::Done { path, .. }) = &s.purge
+            && fs::symlink_metadata(path).is_err() {
                 let p = path.clone();
                 s.results.retain(|r| *r != p);
                 s.sel = s.sel.min(s.results.len().saturating_sub(1));
                 s.top = s.top.min(s.sel);
             }
-        }
     });
     set_purge(h, None);
 }
@@ -1600,8 +1606,11 @@ struct PView {
     path: String,
     lines: Vec<(String, Rgb, bool)>, // text, colour, small
     note: String,
-    buttons: Vec<((i32, i32, i32, i32), &'static str, bool, bool)>, // rect, label, danger, hot
+    buttons: Vec<PurgeButton>, // rect, label, danger, hot
 }
+
+/// rect, label, danger, hot
+type PurgeButton = ((i32, i32, i32, i32), &'static str, bool, bool);
 
 fn purge_view(s: &St) -> Option<PView> {
     let rects = purge_buttons(s);
@@ -1717,12 +1726,12 @@ unsafe fn icon_path(p: &str) -> String {
     let mut e = String::new();
     let mut rest = p;
     while let Some(a) = rest.find('%') {
-        e.push_str(&rest[..a]);
-        let after = &rest[a + 1..];
-        match after.find('%').and_then(|b| std::env::var(&after[..b]).ok().map(|v| (b, v))) {
+        e.push_str(rest.get(..a).unwrap_or(""));
+        let after = rest.get(a + 1..).unwrap_or("");
+        match after.find('%').and_then(|b| std::env::var(after.get(..b).unwrap_or("")).ok().map(|v| (b, v))) {
             Some((b, v)) => {
                 e.push_str(&v);
-                rest = &after[b + 1..];
+                rest = after.get(b + 1..).unwrap_or("");
             }
             None => {
                 e.push('%');
@@ -2129,7 +2138,7 @@ fn main() {
         // Only when the installer's block is present (an uninstalled / unblocked setup must get its search back).
         let blocked = winrust_common::reg::exists(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\SearchHost.exe", Some("Debugger"));
         if blocked {
-            std::thread::spawn(|| search_host_guard());
+            std::thread::spawn(search_host_guard);
         }
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {

@@ -239,7 +239,7 @@ fn semicolons(src: &str) -> String {
                 }
             }
             let rest: String = c[k..c.len().min(k + 5)].iter().collect();
-            let goes_on = k >= c.len() || ".)]}{,+-*/%=<>&|?:".contains(c[k]) || (rest.starts_with("else") && !rest[4..].starts_with(|x: char| x.is_alphanumeric() || x == '_'));
+            let goes_on = k >= c.len() || ".)]}{,+-*/%=<>&|?:".contains(c[k]) || (rest.starts_with("else") && rest.get(4..).is_none_or(|t| !t.starts_with(|x: char| x.is_alphanumeric() || x == '_')));
             if !goes_on {
                 out.push(';');
             }
@@ -277,14 +277,13 @@ fn rewrite(src: &str) -> String {
                 j += 1;
             }
             let word: String = c[i..j].iter().collect();
-            if stmt_start && BLOCKS.contains(&word.as_str()) {
-                if let Some((text, next)) = block(&c, &word, j) {
+            if stmt_start && BLOCKS.contains(&word.as_str())
+                && let Some((text, next)) = block(&c, &word, j) {
                     out.push_str(&text);
                     i = next;
                     stmt_start = true;
                     continue;
                 }
-            }
             out.push_str(&word);
             i = j;
             stmt_start = false;
@@ -486,9 +485,9 @@ impl Ctx {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
         let mut old = std::fs::read_to_string(&f).unwrap_or_default();
         if old.len() > 256 * 1024 {
-            old = old[old.len() / 2..].to_string();
+            old = old.get(old.len() / 2..).unwrap_or("").to_string();
             if let Some(n) = old.find('\n') {
-                old = old[n + 1..].to_string();
+                old = old.get(n + 1..).unwrap_or("").to_string();
             }
         }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -703,7 +702,7 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
     });
     let a = add.clone();
     e.register_fn("at", move |hm: &str, f: FnPtr| -> Res<()> {
-        let ok = hm.len() == 5 && hm.as_bytes()[2] == b':' && hm[..2].parse::<u8>().is_ok_and(|h| h < 24) && hm[3..].parse::<u8>().is_ok_and(|m| m < 60);
+        let ok = hm.len() == 5 && hm.as_bytes()[2] == b':' && hm.get(..2).is_some_and(|h| h.parse::<u8>().is_ok_and(|h| h < 24)) && hm.get(3..).is_some_and(|m| m.parse::<u8>().is_ok_and(|m| m < 60));
         if !ok {
             return Err(tf!("at: время в виде \"ЧЧ:ММ\", а не «{hm}»", "at: the time is \"HH:MM\", not \"{hm}\"", ja: "at: 時刻は「{hm}」ではなく \"HH:MM\" 形式です", pt: "at: a hora é \"HH:MM\", não \"{hm}\"", zh: "at：时间格式是 \"HH:MM\"，不是“{hm}”", es: "at: la hora va como \"HH:MM\", no \"{hm}\"", de: "at: Die Zeit hat das Format „HH:MM“, nicht „{hm}“", fr: "at : l’heure doit être au format « HH :MM », et non « {hm} »", tr: "at: saat \"HH:MM\" biçiminde olmalı; \"{hm}\" değil", tw: "at：時間格式為 \"HH:MM\"，而非「{hm}」").into());
         }
@@ -996,9 +995,9 @@ mod tests {
         let s = s.unwrap();
         assert_eq!((s.hotkeys.len(), s.commands.len(), s.every[0].0, s.at[0].0.as_str(), s.on[0].0.as_str()), (1, 1, 120.0, "09:30", "window_opened"));
         assert_eq!((s.widgets[0].0.as_str(), s.widgets[0].1), ("CPU", 2.0));
-        s.call(&s.hotkeys[0].1, ()).unwrap();
-        s.call(&s.commands[0].1, ()).unwrap();
-        s.call(&s.on[0].1, (Win { hwnd: 9, ..Default::default() },)).unwrap();
+        let _ = s.call(&s.hotkeys[0].1, ()).unwrap();
+        let _ = s.call(&s.commands[0].1, ()).unwrap();
+        let _ = s.call(&s.on[0].1, (Win { hwnd: 9, ..Default::default() },));
         assert_eq!(s.call(&s.widgets[0].2, ()).unwrap().to_string(), "42%");
         assert_eq!(s.call(&s.expand[0].1, ()).unwrap().to_string(), "2026-11-29");
         let rows = Script::rows(s.call(&s.search[0], ("a".to_string(),)).unwrap());
@@ -1036,7 +1035,7 @@ mod tests {
         assert!(run("import \"x\" as y;").0.is_err(), "no modules");
         let (s, h) = run("command \"x\" { open(\"C:\\\\Windows\\\\System32\\\\cmd.exe\") }");
         let s = s.unwrap();
-        s.call(&s.commands[0].1, ()).unwrap();
+        let _ = s.call(&s.commands[0].1, ()).unwrap();
         assert!(h.log().is_empty(), "programs are refused");
         assert!(may_open("https://github.com") && may_open("ms-settings:display"));
         assert!(!may_open("C:\\Windows\\System32\\cmd.exe") && !may_open("notepad") && !may_open("file.lnk"));
@@ -1058,7 +1057,7 @@ mod tests {
     fn settings_storage_and_log() {
         let (s, _) = run("command \"x\" { let c = setting(\"city\", \"Moscow\"); save(\"n\", 41 + 1); print(`city ${c} n ${load(\"n\", 0)}`); }");
         let s = s.unwrap();
-        s.call(&s.commands[0].1, ()).unwrap();
+        let _ = s.call(&s.commands[0].1, ()).unwrap();
         let ctx = Ctx { name: s.name.clone(), dir: dir() };
         assert!(std::fs::read_to_string(ctx.settings_file()).unwrap().contains("city = Moscow"));
         assert!(std::fs::read_to_string(ctx.log_file()).unwrap().contains("city Moscow n 42"));

@@ -133,32 +133,29 @@ pub unsafe fn tick() {
     let mut batt: Option<i64> = None;
     rt(|r| {
         for (si, i, next) in r.every.iter_mut() {
-            if now >= *next {
-                if let Some(sc) = all.get(*si).cloned().flatten() {
+            if now >= *next
+                && let Some(sc) = all.get(*si).cloned().flatten() {
                     let (s, f) = sc.every[*i].clone();
                     *next = now + Duration::from_secs_f64(s);
                     runs.push((sc, f));
                 }
-            }
         }
         for (si, i, done) in r.at.iter_mut() {
-            if let Some(sc) = all.get(*si).cloned().flatten() {
-                if sc.at[*i].0 == clock && *done != today {
+            if let Some(sc) = all.get(*si).cloned().flatten()
+                && sc.at[*i].0 == clock && *done != today {
                     *done = today.clone();
                     runs.push((sc.clone(), sc.at[*i].1.clone()));
                 }
-            }
         }
         for (si, i, next) in r.widgets.iter_mut() {
-            if now >= *next {
-                if let Some(sc) = all.get(*si).cloned().flatten() {
+            if now >= *next
+                && let Some(sc) = all.get(*si).cloned().flatten() {
                     *next = now + Duration::from_secs_f64(sc.widgets[*i].1);
                     wjobs.push((*si, *i, sc.clone(), sc.widgets[*i].2.clone()));
                 }
-            }
         }
-        if let Some((level, seen)) = r.battery.as_mut() {
-            if now.duration_since(*seen) >= Duration::from_secs(30) {
+        if let Some((level, seen)) = r.battery.as_mut()
+            && now.duration_since(*seen) >= Duration::from_secs(30) {
                 *seen = now;
                 let l = host.battery();
                 if l != *level {
@@ -166,7 +163,6 @@ pub unsafe fn tick() {
                     batt = Some(l);
                 }
             }
-        }
     });
     for (sc, f) in runs {
         fire(sc, f, ());
@@ -333,4 +329,34 @@ pub fn check_cli(path: &str) -> i32 {
             1
         }
     }
+}
+
+pub const WM_SHELL_STATE: u32 = WM_APP + 31; // a BroadcastState frame arrived over the ReShell pipe
+
+/// Monotonic counter of state changes heard from the shell (language, theme, explorer up/down).
+pub static STATE_GEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+static SUBSCRIBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// One subscriber per process: state frames bump `STATE_GEN` and nudge the launcher card.
+pub fn subscribe_state(main_hwnd: isize) {
+    if SUBSCRIBED.swap(true, Relaxed) {
+        MAIN.store(main_hwnd, Relaxed);
+        return; // one subscription per process is enough
+    }
+    MAIN.store(main_hwnd, Relaxed);
+    winrust_common::reshell_ipc::subscribe(
+        winrust_common::reshell_ipc::TOPIC_GLOBAL,
+        |_| {}, // hotkey events go to the bar, not here
+        |payload| {
+            STATE_GEN.fetch_add(1, Relaxed);
+            let msg = match payload {
+                b"explorer=1" | b"explorer=0" => 0, // cache-worthy only, the launcher has no explorer strip
+                _ => WM_SHELL_STATE,                // language / theme: repaint the card
+            };
+            unsafe {
+                PostMessageW(MAIN.load(Relaxed) as HWND, msg, 0, 0);
+            }
+        },
+    );
 }
