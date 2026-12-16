@@ -6,3 +6,9 @@ license = "MIT OR Apache-2.0"
 
 [lints]
 workspace = true
+
+[dependencies]
+toml = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
