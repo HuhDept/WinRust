@@ -2,9 +2,9 @@
 
 use crate::dpi::{DpiScale, LogicalRect};
 use crate::theme::ThemeTokens;
-use crate::widgets::{is_activation_key, PtP, WidgetState};
 #[cfg(windows)]
 use crate::widgets::draw as d;
+use crate::widgets::{PtP, WidgetState, is_activation_key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
@@ -27,7 +27,13 @@ pub struct Button {
 
 impl Button {
     pub fn new(id: usize, rect: LogicalRect, label: impl Into<String>, kind: ButtonKind) -> Button {
-        Button { id, rect, label: label.into(), kind, state: WidgetState::default() }
+        Button {
+            id,
+            rect,
+            label: label.into(),
+            kind,
+            state: WidgetState::default(),
+        }
     }
 
     pub fn hit_test(&self, p: PtP, scale: DpiScale) -> bool {
@@ -71,7 +77,11 @@ impl Button {
     #[cfg_attr(not(windows), allow(dead_code))]
     fn colors(&self, tokens: &ThemeTokens) -> (u32, u32, u32) {
         // (fill, border, text)
-        let focus_ring = if self.state.focused { Some(tokens.accent) } else { None };
+        let focus_ring = if self.state.focused {
+            Some(tokens.accent)
+        } else {
+            None
+        };
         let fill = if self.state.pressed {
             match self.kind {
                 ButtonKind::Primary => tokens.active,
@@ -102,12 +112,23 @@ impl Button {
     }
 
     #[cfg(windows)]
-    pub fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC, tokens: &ThemeTokens, scale: DpiScale) {
+    pub fn paint(
+        &self,
+        hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+        tokens: &ThemeTokens,
+        scale: DpiScale,
+    ) {
         let r = self.rect.to_physical(scale);
         let (fill, border, text) = self.colors(tokens);
         d::fill_rect(hdc, r, fill);
         d::draw_border(hdc, r, border, if self.state.focused { 2 } else { 1 });
-        d::draw_text_rect(hdc, r.inset(8, 0), &self.label, text, d::TEXT_CENTER_ELLIPSIS);
+        d::draw_text_rect(
+            hdc,
+            r.inset(8, 0),
+            &self.label,
+            text,
+            d::TEXT_CENTER_ELLIPSIS,
+        );
     }
 }
 
@@ -117,7 +138,12 @@ mod tests {
     use crate::theme::ThemeId;
 
     fn button() -> Button {
-        Button::new(11, LogicalRect::new(10.0, 10.0, 100.0, 30.0), "Express", ButtonKind::Primary)
+        Button::new(
+            11,
+            LogicalRect::new(10.0, 10.0, 100.0, 30.0),
+            "Express",
+            ButtonKind::Primary,
+        )
     }
 
     #[test]
@@ -154,7 +180,12 @@ mod tests {
 
     #[test]
     fn ghost_hover_changes_fill() {
-        let mut ghost = Button::new(1, LogicalRect::new(0.0, 0.0, 10.0, 10.0), "b", ButtonKind::Ghost);
+        let mut ghost = Button::new(
+            1,
+            LogicalRect::new(0.0, 0.0, 10.0, 10.0),
+            "b",
+            ButtonKind::Ghost,
+        );
         let tokens = ThemeId::Terminal.tokens();
         assert_eq!(ghost.colors(&tokens).0, tokens.bg);
         assert!(ghost.on_move(PtP { x: 5, y: 5 }, DpiScale::STANDARD));

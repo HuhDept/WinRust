@@ -20,13 +20,13 @@ impl Rgb {
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
-    pub bg: Rgb,       // фон страницы и таблицы
-    pub nav: Rgb,      // боковая панель
-    pub panel: Rgb,    // плашки, поле поиска
+    pub bg: Rgb,    // фон страницы и таблицы
+    pub nav: Rgb,   // боковая панель
+    pub panel: Rgb, // плашки, поле поиска
     pub text: Rgb,
-    pub dim: Rgb,      // приглушённый текст
+    pub dim: Rgb, // приглушённый текст
     pub border: Rgb,
-    pub sel: Rgb,      // выбранная строка
+    pub sel: Rgb, // выбранная строка
     pub hover: Rgb,
     pub accent: Rgb,
     pub heat0: Rgb, // «тепловая» подсветка ячеек: от малого значения
@@ -98,7 +98,12 @@ impl R {
         R::new(self.l + d, self.t + d, self.r - d, self.b - d)
     }
     pub fn rc(&self) -> RECT {
-        RECT { left: self.l, top: self.t, right: self.r, bottom: self.b }
+        RECT {
+            left: self.l,
+            top: self.t,
+            right: self.r,
+            bottom: self.b,
+        }
     }
 }
 
@@ -120,7 +125,24 @@ pub struct Fonts {
 
 fn mk(face: &str, px: i32, weight: i32) -> HFONT {
     let w: Vec<u16> = face.encode_utf16().chain(Some(0)).collect();
-    unsafe { CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, w.as_ptr()) }
+    unsafe {
+        CreateFontW(
+            -px,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            0,
+            0,
+            CLEARTYPE_QUALITY,
+            0,
+            w.as_ptr(),
+        )
+    }
 }
 
 /// Есть ли в системе шрифт значков Windows 11.
@@ -205,7 +227,10 @@ impl<'a> G<'a> {
                 Some(c) => CreatePen(PS_SOLID as i32, 1, c.c()),
                 None => GetStockObject(NULL_PEN as i32) as _,
             };
-            let (ob, op) = (SelectObject(self.dc, brush as HGDIOBJ), SelectObject(self.dc, pen as HGDIOBJ));
+            let (ob, op) = (
+                SelectObject(self.dc, brush as HGDIOBJ),
+                SelectObject(self.dc, pen as HGDIOBJ),
+            );
             RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, radius * 2, radius * 2);
             SelectObject(self.dc, ob);
             SelectObject(self.dc, op);
@@ -229,21 +254,45 @@ impl<'a> G<'a> {
             SetBkMode(self.dc, TRANSPARENT as i32);
             SetTextColor(self.dc, c.c());
             let mut rc = r.rc();
-            DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX);
+            DrawTextW(
+                self.dc,
+                w.as_ptr(),
+                w.len() as i32,
+                &mut rc,
+                flags | DT_NOPREFIX,
+            );
             SelectObject(self.dc, old);
         }
     }
 
     pub fn text(&self, r: R, s: &str, f: Font, c: Rgb) {
-        self.text_in(r, s, f, c, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS)
+        self.text_in(
+            r,
+            s,
+            f,
+            c,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        )
     }
 
     pub fn text_right(&self, r: R, s: &str, f: Font, c: Rgb) {
-        self.text_in(r, s, f, c, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS)
+        self.text_in(
+            r,
+            s,
+            f,
+            c,
+            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        )
     }
 
     pub fn text_center(&self, r: R, s: &str, f: Font, c: Rgb) {
-        self.text_in(r, s, f, c, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS)
+        self.text_in(
+            r,
+            s,
+            f,
+            c,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        )
     }
 
     /// Высота текста с переносом по словам при заданной ширине.
@@ -251,8 +300,19 @@ impl<'a> G<'a> {
         let ws: Vec<u16> = s.encode_utf16().collect();
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
-            let mut rc = RECT { left: 0, top: 0, right: w.max(10), bottom: 0 };
-            DrawTextW(self.dc, ws.as_ptr(), ws.len() as i32, &mut rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: w.max(10),
+                bottom: 0,
+            };
+            DrawTextW(
+                self.dc,
+                ws.as_ptr(),
+                ws.len() as i32,
+                &mut rc,
+                DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
+            );
             SelectObject(self.dc, old);
             rc.bottom
         }
@@ -276,7 +336,12 @@ impl<'a> G<'a> {
     /// Символ из шрифта значков по центру прямоугольника.
     pub fn glyph(&self, r: R, ch: char, c: Rgb, small: bool) {
         let mut b = [0u8; 4];
-        self.text_center(r, ch.encode_utf8(&mut b), if small { Font::IconsSm } else { Font::Icons }, c);
+        self.text_center(
+            r,
+            ch.encode_utf8(&mut b),
+            if small { Font::IconsSm } else { Font::Icons },
+            c,
+        );
     }
 
     pub fn polyline(&self, pts: &[POINT], c: Rgb, width: i32) {
@@ -298,7 +363,10 @@ impl<'a> G<'a> {
         }
         unsafe {
             let brush = CreateSolidBrush(c.c());
-            let (ob, op) = (SelectObject(self.dc, brush as HGDIOBJ), SelectObject(self.dc, GetStockObject(NULL_PEN as i32)));
+            let (ob, op) = (
+                SelectObject(self.dc, brush as HGDIOBJ),
+                SelectObject(self.dc, GetStockObject(NULL_PEN as i32)),
+            );
             Polygon(self.dc, pts.as_ptr(), pts.len() as i32);
             SelectObject(self.dc, ob);
             SelectObject(self.dc, op);
@@ -308,7 +376,19 @@ impl<'a> G<'a> {
 
     pub fn icon(&self, hicon: isize, x: i32, y: i32, size: i32) {
         if hicon != 0 {
-            unsafe { DrawIconEx(self.dc, x, y, hicon as _, size, size, 0, null_mut(), 3 /*DI_NORMAL*/) };
+            unsafe {
+                DrawIconEx(
+                    self.dc,
+                    x,
+                    y,
+                    hicon as _,
+                    size,
+                    size,
+                    0,
+                    null_mut(),
+                    3, /*DI_NORMAL*/
+                )
+            };
         }
     }
 
@@ -327,13 +407,20 @@ impl<'a> G<'a> {
 
 /// Цвет «тепловой» подсветки ячейки по доле от шкалы (корень — чтобы малые значения были заметны).
 pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
-    th.heat0.lerp(th.heat1, ((value / scale).max(0.0).sqrt()) as f32)
+    th.heat0
+        .lerp(th.heat1, ((value / scale).max(0.0).sqrt()) as f32)
 }
 
 /// Человекочитаемые единицы.
 pub fn fmt_mem(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", fr: "{} Mo", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", fr: "{ :.0} Mo", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", fr: "{ :.1} Mo", mb) }
+    if mb >= 1000.0 {
+        tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", fr: "{} Mo", group_thousands(mb as u64))
+    } else if mb >= 100.0 {
+        tf!("{:.0} МБ", "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", fr: "{ :.0} Mo", mb)
+    } else {
+        tf!("{:.1} МБ", "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", fr: "{ :.1} Mo", mb)
+    }
 }
 
 pub fn group_thousands(n: u64) -> String {
@@ -348,11 +435,14 @@ pub fn group_thousands(n: u64) -> String {
     out
 }
 
-
-
-
 pub fn fmt_uptime(secs: u64) -> String {
-    format!("{}:{:02}:{:02}:{:02}", secs / 86400, secs / 3600 % 24, secs / 60 % 60, secs % 60)
+    format!(
+        "{}:{:02}:{:02}:{:02}",
+        secs / 86400,
+        secs / 3600 % 24,
+        secs / 60 % 60,
+        secs % 60
+    )
 }
 
 #[cfg(test)]
@@ -364,7 +454,10 @@ mod tests {
         assert_eq!(group_thousands(3572), "3,572");
         assert_eq!(group_thousands(12), "12");
         assert_eq!(fmt_mem(3_746_000_000), "3,572 МБ");
-        assert_eq!(fmt_uptime(2 * 86400 + 18 * 3600 + 27 * 60 + 54), "2:18:27:54");
+        assert_eq!(
+            fmt_uptime(2 * 86400 + 18 * 3600 + 27 * 60 + 54),
+            "2:18:27:54"
+        );
     }
 
     #[test]

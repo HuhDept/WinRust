@@ -8,7 +8,7 @@
 use crate::*;
 mod manifest;
 mod swap;
-use manifest::{sha256_hex, verify, ver};
+use manifest::{sha256_hex, ver, verify};
 use swap::{swap_all, swap_verified, unhex32};
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
@@ -40,7 +40,9 @@ fn targets(name: &str) -> Vec<PathBuf> {
         "rs-shell.exe" => vec![rx_dir().join(name)],
         "wintools.exe" => vec![wt_dir().join(name)],
         "wiztree.exe" => vec![wz_dir().join(name)], // never Program Files\wiztree: that path is also the real WizTree.exe (#410)
-        "photoview.exe" | "rust-settings.exe" | "purge.exe" => vec![pf.join(name.trim_end_matches(".exe")).join(name)],
+        "photoview.exe" | "rust-settings.exe" | "purge.exe" => {
+            vec![pf.join(name.trim_end_matches(".exe")).join(name)]
+        }
         _ => vec![],
     }
 }
@@ -48,14 +50,30 @@ fn targets(name: &str) -> Vec<PathBuf> {
 /// curl.exe ships with Windows 10 1803+ and Windows 11 (schannel TLS, the system's certificates).
 /// shortcut: no proxy from the user's settings (the task runs as SYSTEM); switch to WinHTTP if someone needs one.
 fn fetch(url: &str, dst: &Path) -> Result<(), String> {
-    let curl = PathBuf::from(env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
-    run(&curl.to_string_lossy(), &["-fsSL", "--retry", "2", "--max-time", "600", "-o", &dst.to_string_lossy(), url])
+    let curl = PathBuf::from(env::var("SystemRoot").unwrap_or(r"C:\Windows".into()))
+        .join(r"System32\curl.exe");
+    run(
+        &curl.to_string_lossy(),
+        &[
+            "-fsSL",
+            "--retry",
+            "2",
+            "--max-time",
+            "600",
+            "-o",
+            &dst.to_string_lossy(),
+            url,
+        ],
+    )
 }
 
 /// Leftovers of earlier swaps whose program has exited since.
 fn sweep() {
     let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
-    let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
+    let dirs: Vec<PathBuf> = names
+        .flat_map(targets)
+        .filter_map(|t| t.parent().map(Path::to_path_buf))
+        .collect();
     for d in dirs {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
@@ -75,7 +93,10 @@ pub(crate) fn autoupdate() -> Result<String, String> {
     // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
     if wz_old_install() {
         match wz_install() {
-            Ok(()) => log(&format!("autoupdate: WinRust Disk -> {}", wz_dir().display())),
+            Ok(()) => log(&format!(
+                "autoupdate: WinRust Disk -> {}",
+                wz_dir().display()
+            )),
             Err(e) => log(&format!("autoupdate: WinRust Disk: {e}")),
         }
     }
@@ -89,12 +110,16 @@ pub(crate) fn autoupdate() -> Result<String, String> {
         match r {
             Ok(m) if m.is_empty() => {}
             Ok(m) => log(&format!("autoupdate: {m}")),
-            Err(e) => log(&tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}")),
+            Err(e) => log(
+                &tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}"),
+            ),
         }
     }
     // a new WinRust.exe was swapped in: it brings its plugins now (from_self), not at the next daily run
     if r.as_ref().is_ok_and(|m| m.contains("WinRust.exe")) {
-        let _ = std::process::Command::new(self_exe()).arg("autoupdate").spawn();
+        let _ = std::process::Command::new(self_exe())
+            .arg("autoupdate")
+            .spawn();
     }
     r.and(own)
 }
@@ -104,29 +129,48 @@ pub(crate) fn autoupdate() -> Result<String, String> {
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
 fn from_self(work: &Path) -> Result<String, String> {
     let own = format!("v{}", env!("CARGO_PKG_VERSION"));
-    let read = |f: &str| fs::read_to_string(home().join(f)).map(|s| s.trim().to_string()).unwrap_or_default();
+    let read = |f: &str| {
+        fs::read_to_string(home().join(f))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
     let me = env::current_exe().ok().and_then(|p| p.canonicalize().ok());
-    if read("version.txt") != own || read("plugins.txt") == own || me != self_exe().canonicalize().ok() {
+    if read("version.txt") != own
+        || read("plugins.txt") == own
+        || me != self_exe().canonicalize().ok()
+    {
         return Ok(String::new());
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (name, bytes) in PAYLOAD.iter() {
         let sha = sha256_hex(bytes);
-        let stale: Vec<PathBuf> = targets(name).into_iter().filter(|t| fs::read(t).is_ok_and(|b| sha256_hex(&b) != sha)).collect();
+        let stale: Vec<PathBuf> = targets(name)
+            .into_iter()
+            .filter(|t| fs::read(t).is_ok_and(|b| sha256_hex(&b) != sha))
+            .collect();
         if stale.is_empty() {
             continue;
         }
         let tmp = work.join(name);
-        match fs::write(&tmp, bytes).map_err(|e| format!("{name}: {e}")).and_then(|_| swap_all(&tmp, &stale)) {
+        match fs::write(&tmp, bytes)
+            .map_err(|e| format!("{name}: {e}"))
+            .and_then(|_| swap_all(&tmp, &stale))
+        {
             Ok(()) => done.push(*name),
             Err(e) => errs.push(e),
         }
     }
-    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", done.join(", ")) };
+    let msg = if done.is_empty() {
+        String::new()
+    } else {
+        tf!("{own}: обновлено {}", "{own}: updated {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", done.join(", "))
+    };
     if errs.is_empty() {
         let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
         Ok(msg)
-    } else { Err(format!("{msg}; {}", errs.join("; "))) }
+    } else {
+        Err(format!("{msg}; {}", errs.join("; ")))
+    }
 }
 
 /// A newer signed release than this one, found by the installer window (None until found, or when up to date).
@@ -165,21 +209,31 @@ fn check(work: &Path) -> Result<String, String> {
     let new_v = ver(&m.version).ok_or("manifest version is not like v1.2.3")?;
     let vfile = home().join("version.txt");
     let mut installed = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
-    let running = env::current_exe().ok().and_then(|p| p.canonicalize().ok()).zip(self_exe().canonicalize().ok());
+    let running = env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok())
+        .zip(self_exe().canonicalize().ok());
     if running.is_some_and(|(running, own)| running == own) {
         installed = installed.max(ver(current())); // a fresh install can check before there is a version file
     }
     if let Some(cur) = installed {
         if new_v < cur {
-            return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", m.version));
+            return Err(
+                tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", m.version),
+            );
         }
         if new_v == cur {
-            return Ok(tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version));
+            return Ok(
+                tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version),
+            );
         }
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (sha, name) in &m.files {
-        let stale: Vec<PathBuf> = targets(name).into_iter().filter(|t| fs::read(t).is_ok_and(|b| sha256_hex(&b) != *sha)).collect();
+        let stale: Vec<PathBuf> = targets(name)
+            .into_iter()
+            .filter(|t| fs::read(t).is_ok_and(|b| sha256_hex(&b) != *sha))
+            .collect();
         if stale.is_empty() {
             continue; // not installed, or already this version
         }
@@ -197,17 +251,26 @@ fn check(work: &Path) -> Result<String, String> {
             Err(e) => errs.push(e),
         }
     }
-    let msg = if done.is_empty() { tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", m.version, done.join(", ")) };
+    let msg = if done.is_empty() {
+        tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version)
+    } else {
+        tf!("{}: обновлено {}", "{}: updated {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", m.version, done.join(", "))
+    };
     if errs.is_empty() {
         let _ = fs::write(&vfile, &m.version); // failed files are retried: the version is recorded only when all went through
         Ok(msg)
-    } else { Err(format!("{msg}; {}", errs.join("; "))) }
+    } else {
+        Err(format!("{msg}; {}", errs.join("; ")))
+    }
 }
 
 /// After install / uninstall: the task and the installer copy exist exactly while at least one plugin is installed.
 pub(crate) fn updater_sync() {
     if PLUGINS.iter().any(|p| (p.installed)()) {
-        soft(t!("автообновление не включено", "automatic updates were not enabled", ja: "自動更新は有効になりませんでした", pt: "as atualizações automáticas não foram ativadas", zh: "未启用自动更新", es: "no se activaron las actualizaciones automáticas", de: "automatische Updates wurden nicht aktiviert", fr: "les mises à jour automatiques n’étaient pas activées", tr: "otomatik güncellemeler etkinleştirilmedi", tw: "未啟用自動更新"), enable());
+        soft(
+            t!("автообновление не включено", "automatic updates were not enabled", ja: "自動更新は有効になりませんでした", pt: "as atualizações automáticas não foram ativadas", zh: "未启用自动更新", es: "no se activaron las actualizaciones automáticas", de: "automatische Updates wurden nicht aktiviert", fr: "les mises à jour automatiques n’étaient pas activées", tr: "otomatik güncellemeler etkinleştirilmedi", tw: "未啟用自動更新"),
+            enable(),
+        );
     } else {
         let _ = run("schtasks", &["/delete", "/tn", TASK, "/f"]);
         let _ = run("reg", &["delete", ARP, "/f"]);
@@ -217,12 +280,28 @@ pub(crate) fn updater_sync() {
 
 /// Whether automatic updates are enabled (HKLM\...\Uninstall\WinRust AutoUpdate != 0).
 pub(crate) fn autoupdate_enabled() -> bool {
-    out("reg", &["query", ARP, "/v", "AutoUpdate"]).ok().and_then(|s| i18n::reg::value(&s).map(|(_, d)| d != "0x0" && d != "0")).unwrap_or(true)
+    out("reg", &["query", ARP, "/v", "AutoUpdate"])
+        .ok()
+        .and_then(|s| i18n::reg::value(&s).map(|(_, d)| d != "0x0" && d != "0"))
+        .unwrap_or(true)
 }
 
 /// Turns automatic updates on or off: persists `AutoUpdate` in HKLM and enables or disables the scheduled task.
 pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
-    run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
+    run(
+        "reg",
+        &[
+            "add",
+            ARP,
+            "/v",
+            "AutoUpdate",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            if on { "1" } else { "0" },
+            "/f",
+        ],
+    )?;
     if on {
         let _ = enable();
         let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新").to_string();
@@ -239,15 +318,33 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
 fn enable() -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
-    let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    let same = me
+        .canonicalize()
+        .ok()
+        .zip(self_exe().canonicalize().ok())
+        .is_some_and(|(a, b)| a == b);
     if !same {
         put(&me, &self_exe())?;
     }
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
+    let vals = [
+        ("DisplayName", "REG_SZ", "WinRust"),
+        ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")),
+        ("Publisher", "REG_SZ", "Lemxy"),
+        ("DisplayIcon", "REG_SZ", &exe),
+        ("UninstallString", "REG_SZ", &uninstall),
+        ("NoModify", "REG_DWORD", "1"),
+        ("NoRepair", "REG_DWORD", "1"),
+    ];
     for (name, kind, data) in vals {
-        soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
+        soft(
+            t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"),
+            run(
+                "reg",
+                &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"],
+            ),
+        );
     }
     if !autoupdate_enabled() {
         let _ = run("schtasks", &["/change", "/tn", TASK, "/disable"]);

@@ -34,9 +34,21 @@ pub fn start_mode(name: &str) -> Option<&'static str> {
         }
         Some(match (*cfg).dwStartType {
             SERVICE_AUTO_START => {
-                let mut d = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: 0 };
-                let ok = QueryServiceConfig2W(s, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, (&mut d as *mut SERVICE_DELAYED_AUTO_START_INFO).cast(), size_of::<SERVICE_DELAYED_AUTO_START_INFO>() as u32, &mut need) != 0;
-                if ok && d.fDelayedAutostart != 0 { "delayed-auto" } else { "auto" }
+                let mut d = SERVICE_DELAYED_AUTO_START_INFO {
+                    fDelayedAutostart: 0,
+                };
+                let ok = QueryServiceConfig2W(
+                    s,
+                    SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                    (&mut d as *mut SERVICE_DELAYED_AUTO_START_INFO).cast(),
+                    size_of::<SERVICE_DELAYED_AUTO_START_INFO>() as u32,
+                    &mut need,
+                ) != 0;
+                if ok && d.fDelayedAutostart != 0 {
+                    "delayed-auto"
+                } else {
+                    "auto"
+                }
             }
             SERVICE_DEMAND_START => "demand",
             SERVICE_DISABLED => "disabled",
@@ -57,10 +69,28 @@ pub fn set_start(name: &str, mode: &str) -> bool {
     };
     with(name, SERVICE_CHANGE_CONFIG, |s| unsafe {
         let n = std::ptr::null();
-        let ok = ChangeServiceConfigW(s, SERVICE_NO_CHANGE, ty, SERVICE_NO_CHANGE, n, n, std::ptr::null_mut(), n, n, n, n) != 0;
+        let ok = ChangeServiceConfigW(
+            s,
+            SERVICE_NO_CHANGE,
+            ty,
+            SERVICE_NO_CHANGE,
+            n,
+            n,
+            std::ptr::null_mut(),
+            n,
+            n,
+            n,
+            n,
+        ) != 0;
         ok && delayed.is_none_or(|d| {
-            let mut i = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: d as i32 };
-            ChangeServiceConfig2W(s, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, (&mut i as *mut SERVICE_DELAYED_AUTO_START_INFO).cast()) != 0
+            let mut i = SERVICE_DELAYED_AUTO_START_INFO {
+                fDelayedAutostart: d as i32,
+            };
+            ChangeServiceConfig2W(
+                s,
+                SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                (&mut i as *mut SERVICE_DELAYED_AUTO_START_INFO).cast(),
+            ) != 0
         })
     })
     .unwrap_or(false)
@@ -83,6 +113,9 @@ mod tests {
         assert_eq!(super::start_mode("RpcEptMapper"), Some("auto"));
         assert_eq!(super::start_mode("no-such-service-winrust"), None);
         assert!(!super::set_start("no-such-service-winrust", "demand"));
-        assert!(!super::set_start("RpcEptMapper", "sometimes"), "unknown mode is refused before anything is opened");
+        assert!(
+            !super::set_start("RpcEptMapper", "sometimes"),
+            "unknown mode is refused before anything is opened"
+        );
     }
 }

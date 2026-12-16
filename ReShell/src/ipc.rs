@@ -11,20 +11,20 @@
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
-use winrust_common::reshell_ipc::{
-    decode, encode, ShellEvent, K_BROADCAST_STATE, K_PING, K_PONG, K_SHELL_EVENT, K_SUBSCRIBE,
-    PIPE_PATH, TOPIC_GLOBAL, TOPIC_SHELL,
-};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+use windows_sys::Win32::Storage::FileSystem::{PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
 use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
     PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+};
+use winrust_common::reshell_ipc::{
+    K_BROADCAST_STATE, K_PING, K_PONG, K_SHELL_EVENT, K_SUBSCRIBE, PIPE_PATH, ShellEvent,
+    TOPIC_GLOBAL, TOPIC_SHELL, decode, encode,
 };
 
 const ERROR_PIPE_CONNECTED: u32 = 535;
@@ -49,12 +49,21 @@ pub struct Server {
 
 impl Server {
     fn new() -> Arc<Server> {
-        Arc::new(Server { subs: Mutex::new(Vec::new()), state_hook: Mutex::new(None) })
+        Arc::new(Server {
+            subs: Mutex::new(Vec::new()),
+            state_hook: Mutex::new(None),
+        })
     }
 
     fn refresh_counts(&self, g: &[Sub]) {
-        SHELL_SUBSCRIBERS.store(g.iter().filter(|s| s.topic & TOPIC_SHELL != 0).count(), Relaxed);
-        GLOBAL_SUBSCRIBERS.store(g.iter().filter(|s| s.topic & TOPIC_GLOBAL != 0).count(), Relaxed);
+        SHELL_SUBSCRIBERS.store(
+            g.iter().filter(|s| s.topic & TOPIC_SHELL != 0).count(),
+            Relaxed,
+        );
+        GLOBAL_SUBSCRIBERS.store(
+            g.iter().filter(|s| s.topic & TOPIC_GLOBAL != 0).count(),
+            Relaxed,
+        );
     }
 
     fn add_sub(&self, pipe: isize, topic: u32) {
@@ -81,7 +90,13 @@ impl Server {
             }
             let mut n = 0u32;
             let ok = unsafe {
-                WriteFile(s.pipe as HANDLE, frame.as_ptr(), frame.len() as u32, &mut n, std::ptr::null_mut())
+                WriteFile(
+                    s.pipe as HANDLE,
+                    frame.as_ptr(),
+                    frame.len() as u32,
+                    &mut n,
+                    std::ptr::null_mut(),
+                )
             } != 0
                 && n as usize == frame.len();
             if !ok {
@@ -123,7 +138,15 @@ fn serve_client(srv: &Arc<Server>, pipe: isize) {
                 K_PING => {
                     let pong = encode(K_PONG, &payload);
                     let mut n = 0u32;
-                    unsafe { WriteFile(pipe as HANDLE, pong.as_ptr(), pong.len() as u32, &mut n, std::ptr::null_mut()) };
+                    unsafe {
+                        WriteFile(
+                            pipe as HANDLE,
+                            pong.as_ptr(),
+                            pong.len() as u32,
+                            &mut n,
+                            std::ptr::null_mut(),
+                        )
+                    };
                 }
                 K_BROADCAST_STATE if payload.len() >= 4 => {
                     let topic = u32::from_le_bytes(payload[..4].try_into().unwrap());
@@ -136,7 +159,15 @@ fn serve_client(srv: &Arc<Server>, pipe: isize) {
             }
         }
         let mut n = 0u32;
-        let ok = unsafe { ReadFile(pipe as HANDLE, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) } != 0;
+        let ok = unsafe {
+            ReadFile(
+                pipe as HANDLE,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        } != 0;
         if !ok || n == 0 {
             break;
         }
@@ -159,7 +190,12 @@ fn sec_attrs() -> SECURITY_ATTRIBUTES {
     let mut sd = std::ptr::null_mut();
     let name: Vec<u16> = "D:(A;;GA;;;OW)(A;;GA;;;BA)\0".encode_utf16().collect();
     let ok = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(name.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut())
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            name.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            std::ptr::null_mut(),
+        )
     };
     SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -186,26 +222,44 @@ pub fn spawn_server() -> Arc<Server> {
         std::thread::Builder::new()
             .stack_size(128 * 1024)
             .name("ipc-server".into())
-            .spawn(move || loop {
-                let sa = sec_attrs();
-                let path: Vec<u16> = format!("{PIPE_PATH}\0").encode_utf16().collect();
-                let pipe = unsafe {
-                    CreateNamedPipeW(path.as_ptr(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 4096, 4096, 0, &sa)
-                };
-                if pipe.is_null() || pipe == INVALID_HANDLE_VALUE {
-                    std::thread::sleep(std::time::Duration::from_secs(2)); // the broker is down but will come back
-                    continue;
-                }
-                let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
-                    || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-                if connected {
-                    let s3 = s2.clone();
-                    let ph = pipe as isize;
-                    std::thread::Builder::new().stack_size(128 * 1024).name("ipc-client".into()).spawn(move || serve_client(&s3, ph)).ok();
-                } else {
-                    unsafe {
-                        DisconnectNamedPipe(pipe);
-                        CloseHandle(pipe);
+            .spawn(move || {
+                loop {
+                    let sa = sec_attrs();
+                    let path: Vec<u16> = format!("{PIPE_PATH}\0").encode_utf16().collect();
+                    let pipe = unsafe {
+                        CreateNamedPipeW(
+                            path.as_ptr(),
+                            PIPE_ACCESS_DUPLEX,
+                            PIPE_TYPE_BYTE
+                                | PIPE_READMODE_BYTE
+                                | PIPE_WAIT
+                                | PIPE_REJECT_REMOTE_CLIENTS,
+                            PIPE_UNLIMITED_INSTANCES,
+                            4096,
+                            4096,
+                            0,
+                            &sa,
+                        )
+                    };
+                    if pipe.is_null() || pipe == INVALID_HANDLE_VALUE {
+                        std::thread::sleep(std::time::Duration::from_secs(2)); // the broker is down but will come back
+                        continue;
+                    }
+                    let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
+                        || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+                    if connected {
+                        let s3 = s2.clone();
+                        let ph = pipe as isize;
+                        std::thread::Builder::new()
+                            .stack_size(128 * 1024)
+                            .name("ipc-client".into())
+                            .spawn(move || serve_client(&s3, ph))
+                            .ok();
+                    } else {
+                        unsafe {
+                            DisconnectNamedPipe(pipe);
+                            CloseHandle(pipe);
+                        }
                     }
                 }
             })
@@ -214,4 +268,3 @@ pub fn spawn_server() -> Arc<Server> {
     });
     srv.clone()
 }
-

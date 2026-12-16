@@ -17,7 +17,11 @@ const fn crc_tables() -> [[u32; 256]; 8] {
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
             k += 1;
         }
         t[0][i] = c;
@@ -59,11 +63,24 @@ pub fn crc32(crc: u32, data: &[u8]) -> u32 {
 
 // ---------- shared deflate tables ----------
 
-const LBASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LEXT: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DBASE: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const DEXT: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const CL_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const LBASE: [u16; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+const LEXT: [u8; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DBASE: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const DEXT: [u8; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
+const CL_ORDER: [usize; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
 
 const fn len_codes() -> [u8; 259] {
     let mut t = [0u8; 259];
@@ -145,7 +162,11 @@ fn code_lengths(freq: &[u32], limit: u32) -> Vec<u8> {
     let mut by_freq = used.clone();
     by_freq.sort_by_key(|&i| std::cmp::Reverse(freq[i]));
     while kraft > full {
-        let i = *used.iter().filter(|&&i| (len[i] as u32) < limit).max_by_key(|&&i| (len[i], std::cmp::Reverse(freq[i]))).unwrap();
+        let i = *used
+            .iter()
+            .filter(|&&i| (len[i] as u32) < limit)
+            .max_by_key(|&&i| (len[i], std::cmp::Reverse(freq[i])))
+            .unwrap();
         kraft -= unit(len[i]) / 2; // len -> len + 1 halves its share
         len[i] += 1;
     }
@@ -239,13 +260,26 @@ fn looks_random(d: &[u8]) -> bool {
             count[b as usize] += 1;
         }
     }
-    let h: f64 = count.iter().filter(|&&c| c > 0).map(|&c| { let p = c as f64 / 4096.0; -p * p.log2() }).sum();
+    let h: f64 = count
+        .iter()
+        .filter(|&&c| c > 0)
+        .map(|&c| {
+            let p = c as f64 / 4096.0;
+            -p * p.log2()
+        })
+        .sum();
     h > 7.8
 }
 
 impl Deflater {
     pub fn new() -> Self {
-        Deflater { bw: BitW { acc: 0, n: 0 }, head: vec![u32::MAX; 1 << HASH_BITS], prev: vec![u32::MAX; WIN], next_ins: 0, hist: Vec::new() }
+        Deflater {
+            bw: BitW { acc: 0, n: 0 },
+            head: vec![u32::MAX; 1 << HASH_BITS],
+            prev: vec![u32::MAX; WIN],
+            next_ins: 0,
+            hist: Vec::new(),
+        }
     }
 
     fn hash(d: &[u8], i: usize) -> usize {
@@ -277,7 +311,8 @@ impl Deflater {
             }
             let mut l = 0;
             while l + 8 <= max {
-                let x = u64::from_le_bytes(d[c + l..c + l + 8].try_into().unwrap()) ^ u64::from_le_bytes(d[i + l..i + l + 8].try_into().unwrap());
+                let x = u64::from_le_bytes(d[c + l..c + l + 8].try_into().unwrap())
+                    ^ u64::from_le_bytes(d[i + l..i + l + 8].try_into().unwrap());
                 if x != 0 {
                     l += (x.trailing_zeros() / 8) as usize;
                     break;
@@ -304,7 +339,11 @@ impl Deflater {
             cand = nxt;
             chain -= 1;
         }
-        if best < 4 && !(best == 3 && best_d <= 4096) { (0, 0) } else { (best as u32, best_d as u32) }
+        if best < 4 && !(best == 3 && best_d <= 4096) {
+            (0, 0)
+        } else {
+            (best as u32, best_d as u32)
+        }
     }
 
     /// Appends the compressed form of `data` (not the end of the stream: call `finish` after the last chunk).
@@ -408,7 +447,11 @@ impl Deflater {
             if v == 0 {
                 while run >= 3 {
                     let r = run.min(138);
-                    if r >= 11 { rl.push((18, (r - 11) as u8)) } else { rl.push((17, (r - 3) as u8)) }
+                    if r >= 11 {
+                        rl.push((18, (r - 11) as u8))
+                    } else {
+                        rl.push((17, (r - 3) as u8))
+                    }
                     run -= r;
                 }
             } else {
@@ -429,12 +472,27 @@ impl Deflater {
             cf[s as usize] += 1;
         }
         let cl = code_lengths(&cf, 7);
-        let hclen = (4..=19).rev().find(|&n| cl[CL_ORDER[n - 1]] != 0).unwrap_or(4);
+        let hclen = (4..=19)
+            .rev()
+            .find(|&n| cl[CL_ORDER[n - 1]] != 0)
+            .unwrap_or(4);
         // dynamic against stored, in bits
         let mut bits: u64 = 17 + 3 * hclen as u64;
-        bits += rl.iter().map(|&(s, _)| cl[s as usize] as u64 + [0, 0, 0, 2, 3, 7][if s >= 16 { s as usize - 13 } else { 0 }]).sum::<u64>();
-        bits += (0..286).map(|i| lf[i] as u64 * (ll[i] as u64 + if i >= 257 { LEXT[i - 257] as u64 } else { 0 })).sum::<u64>();
-        bits += (0..30).map(|i| df[i] as u64 * (dl[i] as u64 + DEXT[i] as u64)).sum::<u64>();
+        bits += rl
+            .iter()
+            .map(|&(s, _)| {
+                cl[s as usize] as u64
+                    + [0, 0, 0, 2, 3, 7][if s >= 16 { s as usize - 13 } else { 0 }]
+            })
+            .sum::<u64>();
+        bits += (0..286)
+            .map(|i| {
+                lf[i] as u64 * (ll[i] as u64 + if i >= 257 { LEXT[i - 257] as u64 } else { 0 })
+            })
+            .sum::<u64>();
+        bits += (0..30)
+            .map(|i| df[i] as u64 * (dl[i] as u64 + DEXT[i] as u64))
+            .sum::<u64>();
         let stored_bits = raw.len() as u64 * 8 + 40 * (raw.len() as u64 / 65535 + 1);
         if bits >= stored_bits {
             self.stored(raw, out);
@@ -508,7 +566,10 @@ struct Bits<R: Read> {
 }
 
 fn eof() -> io::Error {
-    io::Error::new(io::ErrorKind::UnexpectedEof, "compressed data ends too early")
+    io::Error::new(
+        io::ErrorKind::UnexpectedEof,
+        "compressed data ends too early",
+    )
 }
 
 fn bad(m: &str) -> io::Error {
@@ -517,7 +578,14 @@ fn bad(m: &str) -> io::Error {
 
 impl<R: Read> Bits<R> {
     fn new(r: R) -> Self {
-        Bits { r, buf: Box::new([0; 1 << 16]), pos: 0, len: 0, acc: 0, n: 0 }
+        Bits {
+            r,
+            buf: Box::new([0; 1 << 16]),
+            pos: 0,
+            len: 0,
+            acc: 0,
+            n: 0,
+        }
     }
     fn fill_buf(&mut self) -> io::Result<()> {
         if self.pos == self.len {
@@ -615,7 +683,10 @@ impl Table {
         Ok(Table { max, t })
     }
     fn sym<R: Read>(&self, b: &mut Bits<R>) -> io::Result<usize> {
-        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad("bad Huffman code"))?;
+        let e = *self
+            .t
+            .get(b.peek(self.max)? as usize)
+            .ok_or_else(|| bad("bad Huffman code"))?;
         if e == 0 {
             return Err(bad("bad Huffman code"));
         }
@@ -626,7 +697,11 @@ impl Table {
 
 /// Inflates `r` into `w`; returns the CRC-32 and the size of the output. `progress` gets the bytes written so far in each step:
 /// answering false stops with an Interrupted error.
-pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
+pub fn inflate<R: Read, W: Write>(
+    r: R,
+    w: &mut W,
+    progress: &mut dyn FnMut(u64) -> bool,
+) -> io::Result<(u32, u64)> {
     let mut b = Bits::new(r);
     let mut out: Vec<u8> = Vec::with_capacity(1 << 19);
     let (mut crc, mut total) = (0u32, 0u64);
@@ -666,7 +741,11 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 let (lt, dt) = if t == 1 {
                     (&fixed.0, &fixed.1)
                 } else {
-                    let (hlit, hdist, hclen) = (b.bits(5)? as usize + 257, b.bits(5)? as usize + 1, b.bits(4)? as usize + 4);
+                    let (hlit, hdist, hclen) = (
+                        b.bits(5)? as usize + 257,
+                        b.bits(5)? as usize + 1,
+                        b.bits(4)? as usize + 4,
+                    );
                     if hlit > 286 || hdist > 30 {
                         return Err(bad("too many codes"));
                     }
@@ -681,7 +760,12 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         let s = ct.sym(&mut b)?;
                         let (v, rep) = match s {
                             0..=15 => (s as u8, 1),
-                            16 => (*lens[..i].last().ok_or_else(|| bad("repeat with nothing before"))?, 3 + b.bits(2)? as usize),
+                            16 => (
+                                *lens[..i]
+                                    .last()
+                                    .ok_or_else(|| bad("repeat with nothing before"))?,
+                                3 + b.bits(2)? as usize,
+                            ),
                             17 => (0, 3 + b.bits(3)? as usize),
                             _ => (0, 11 + b.bits(7)? as usize),
                         };
@@ -765,9 +849,23 @@ pub fn prepare(name: String, path: &Path) -> io::Result<Prepared> {
     let crc = crc32(0, &raw);
     let data = deflate(&raw);
     if raw.is_empty() || data.len() >= raw.len() {
-        return Ok(Prepared { name, time, method: 0, crc, usize: raw.len() as u64, data: raw });
+        return Ok(Prepared {
+            name,
+            time,
+            method: 0,
+            crc,
+            usize: raw.len() as u64,
+            data: raw,
+        });
     }
-    Ok(Prepared { name, time, method: 8, crc, usize: raw.len() as u64, data })
+    Ok(Prepared {
+        name,
+        time,
+        method: 8,
+        crc,
+        usize: raw.len() as u64,
+        data,
+    })
 }
 
 struct Cd {
@@ -800,7 +898,12 @@ fn le64(v: &mut Vec<u8>, x: u64) {
 
 impl<W: Write> Writer<W> {
     pub fn new(w: W) -> Self {
-        Writer { w, pos: 0, cd: vec![], limit: U32_MAX }
+        Writer {
+            w,
+            pos: 0,
+            cd: vec![],
+            limit: U32_MAX,
+        }
     }
 
     /// Tests: ZIP64 fields from a small size on, to exercise them without gigabytes.
@@ -822,50 +925,96 @@ impl<W: Write> Writer<W> {
         let mut h = vec![];
         local_header(&mut h, &name, time, 0, 0, 0, 0, false);
         self.put(&h)?;
-        self.cd.push(Cd { name, time, method: 0, crc: 0, csize: 0, usize: 0, offset, dir: true });
+        self.cd.push(Cd {
+            name,
+            time,
+            method: 0,
+            crc: 0,
+            csize: 0,
+            usize: 0,
+            offset,
+            dir: true,
+        });
         Ok(())
     }
 
     pub fn add_prepared(&mut self, f: Prepared) -> io::Result<()> {
         let offset = self.pos;
         let mut h = vec![];
-        local_header(&mut h, &f.name, f.time, f.method, f.crc, f.data.len() as u32, f.usize as u32, false);
+        local_header(
+            &mut h,
+            &f.name,
+            f.time,
+            f.method,
+            f.crc,
+            f.data.len() as u32,
+            f.usize as u32,
+            false,
+        );
         self.put(&h)?;
         self.put(&f.data)?;
-        self.cd.push(Cd { name: f.name, time: f.time, method: f.method, crc: f.crc, csize: f.data.len() as u64, usize: f.usize, offset, dir: false });
+        self.cd.push(Cd {
+            name: f.name,
+            time: f.time,
+            method: f.method,
+            crc: f.crc,
+            csize: f.data.len() as u64,
+            usize: f.usize,
+            offset,
+            dir: false,
+        });
         Ok(())
     }
 
     /// A big file streamed from disk (sizes are unknown up front: ZIP64 data descriptor). A reader thread keeps the next chunk
     /// coming while this one is compressed. `done` is told the bytes read in each step; false stops with an Interrupted error.
-    pub fn add_stream(&mut self, name: String, path: &Path, mut done: impl FnMut(u64) -> bool) -> io::Result<()> {
+    pub fn add_stream(
+        &mut self,
+        name: String,
+        path: &Path,
+        mut done: impl FnMut(u64) -> bool,
+    ) -> io::Result<()> {
         let time = dos_time(path);
         let mut f = fs::File::open(path)?;
         let offset = self.pos;
         let mut h = vec![];
-        local_header(&mut h, &name, time, 8, 0, U32_MAX as u32, U32_MAX as u32, true);
+        local_header(
+            &mut h,
+            &name,
+            time,
+            8,
+            0,
+            U32_MAX as u32,
+            U32_MAX as u32,
+            true,
+        );
         self.put(&h)?;
         let (mut d, mut out) = (Deflater::new(), Vec::new());
         let (mut crc, mut total, mut csize) = (0u32, 0u64, 0u64);
         let (tx, rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(2);
         std::thread::scope(|s| -> io::Result<()> {
-            s.spawn(move || loop {
-                let mut buf = vec![0u8; CHUNK];
-                let mut n = 0;
-                let r = loop {
-                    if n == CHUNK {
-                        break Ok(n);
+            s.spawn(move || {
+                loop {
+                    let mut buf = vec![0u8; CHUNK];
+                    let mut n = 0;
+                    let r = loop {
+                        if n == CHUNK {
+                            break Ok(n);
+                        }
+                        match f.read(&mut buf[n..]) {
+                            Ok(0) => break Ok(n),
+                            Ok(k) => n += k,
+                            Err(e) => break Err(e),
+                        }
+                    };
+                    let last = !matches!(r, Ok(n) if n == CHUNK);
+                    let msg = r.map(|n| {
+                        buf.truncate(n);
+                        buf
+                    });
+                    if tx.send(msg).is_err() || last {
+                        break; // the writer gave up, or the file ended
                     }
-                    match f.read(&mut buf[n..]) {
-                        Ok(0) => break Ok(n),
-                        Ok(k) => n += k,
-                        Err(e) => break Err(e),
-                    }
-                };
-                let last = !matches!(r, Ok(n) if n == CHUNK);
-                let msg = r.map(|n| { buf.truncate(n); buf });
-                if tx.send(msg).is_err() || last {
-                    break; // the writer gave up, or the file ended
                 }
             });
             for r in rx {
@@ -895,7 +1044,16 @@ impl<W: Write> Writer<W> {
         le64(&mut dd, csize);
         le64(&mut dd, total);
         self.put(&dd)?;
-        self.cd.push(Cd { name, time, method: 8, crc, csize, usize: total, offset, dir: false });
+        self.cd.push(Cd {
+            name,
+            time,
+            method: 8,
+            crc,
+            csize,
+            usize: total,
+            offset,
+            dir: false,
+        });
         Ok(())
     }
 
@@ -904,7 +1062,11 @@ impl<W: Write> Writer<W> {
         let mut v = vec![];
         for e in &self.cd {
             let mut x = vec![]; // zip64 extra: only the fields that do not fit 32 bits, in this order
-            let (us, cs, of) = (e.usize >= self.limit, e.csize >= self.limit, e.offset >= self.limit);
+            let (us, cs, of) = (
+                e.usize >= self.limit,
+                e.csize >= self.limit,
+                e.offset >= self.limit,
+            );
             if us {
                 le64(&mut x, e.usize);
             }
@@ -974,7 +1136,16 @@ impl<W: Write> Writer<W> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn local_header(h: &mut Vec<u8>, name: &str, time: (u16, u16), method: u16, crc: u32, csize: u32, usize: u32, stream: bool) {
+fn local_header(
+    h: &mut Vec<u8>,
+    name: &str,
+    time: (u16, u16),
+    method: u16,
+    crc: u32,
+    csize: u32,
+    usize: u32,
+    stream: bool,
+) {
     le32(h, 0x0403_4b50);
     le16(h, if stream { 45 } else { 20 });
     le16(h, 0x0800 | if stream { 8 } else { 0 });
@@ -997,41 +1168,87 @@ fn local_header(h: &mut Vec<u8>, name: &str, time: (u16, u16), method: u16, crc:
 
 /// (DOS time, DOS date) of the file's modification, in local time.
 pub fn dos_time(p: &Path) -> (u16, u16) {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, Storage::FileSystem::FileTimeToLocalFileTime, System::Time::FileTimeToSystemTime};
-    let t = fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    use windows_sys::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        Storage::FileSystem::FileTimeToLocalFileTime,
+        System::Time::FileTimeToSystemTime,
+    };
+    let t = fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
     let Some(t) = t else { return (0, 0x21) };
-    let ft100 = t.as_secs() * 10_000_000 + (t.subsec_nanos() / 100) as u64 + 116_444_736_000_000_000;
-    let (ft, mut local, mut st) = (FILETIME { dwLowDateTime: ft100 as u32, dwHighDateTime: (ft100 >> 32) as u32 }, unsafe { std::mem::zeroed::<FILETIME>() }, unsafe { std::mem::zeroed::<SYSTEMTIME>() });
+    let ft100 =
+        t.as_secs() * 10_000_000 + (t.subsec_nanos() / 100) as u64 + 116_444_736_000_000_000;
+    let (ft, mut local, mut st) = (
+        FILETIME {
+            dwLowDateTime: ft100 as u32,
+            dwHighDateTime: (ft100 >> 32) as u32,
+        },
+        unsafe { std::mem::zeroed::<FILETIME>() },
+        unsafe { std::mem::zeroed::<SYSTEMTIME>() },
+    );
     unsafe {
-        if FileTimeToLocalFileTime(&ft, &mut local) == 0 || FileTimeToSystemTime(&local, &mut st) == 0 || st.wYear < 1980 {
+        if FileTimeToLocalFileTime(&ft, &mut local) == 0
+            || FileTimeToSystemTime(&local, &mut st) == 0
+            || st.wYear < 1980
+        {
             return (0, 0x21);
         }
     }
-    ((st.wHour << 11) | (st.wMinute << 5) | (st.wSecond / 2), ((st.wYear - 1980) << 9) | (st.wMonth << 5) | st.wDay)
+    (
+        (st.wHour << 11) | (st.wMinute << 5) | (st.wSecond / 2),
+        ((st.wYear - 1980) << 9) | (st.wMonth << 5) | st.wDay,
+    )
 }
 
 /// The moment a (DOS time, DOS date) pair stands for (local time); None for "no time" (date 0 or the 1980-01-01 placeholder).
 fn from_dos(t: (u16, u16)) -> Option<SystemTime> {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, Storage::FileSystem::LocalFileTimeToFileTime, System::Time::SystemTimeToFileTime};
+    use windows_sys::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        Storage::FileSystem::LocalFileTimeToFileTime,
+        System::Time::SystemTimeToFileTime,
+    };
     let (tm, dt) = t;
     if dt == 0 || (dt == 0x21 && tm == 0) {
         return None;
     }
-    let st = SYSTEMTIME { wYear: (dt >> 9) + 1980, wMonth: (dt >> 5) & 15, wDayOfWeek: 0, wDay: dt & 31, wHour: tm >> 11, wMinute: (tm >> 5) & 63, wSecond: (tm & 31) * 2, wMilliseconds: 0 };
-    let (mut local, mut utc) = unsafe { (std::mem::zeroed::<FILETIME>(), std::mem::zeroed::<FILETIME>()) };
+    let st = SYSTEMTIME {
+        wYear: (dt >> 9) + 1980,
+        wMonth: (dt >> 5) & 15,
+        wDayOfWeek: 0,
+        wDay: dt & 31,
+        wHour: tm >> 11,
+        wMinute: (tm >> 5) & 63,
+        wSecond: (tm & 31) * 2,
+        wMilliseconds: 0,
+    };
+    let (mut local, mut utc) = unsafe {
+        (
+            std::mem::zeroed::<FILETIME>(),
+            std::mem::zeroed::<FILETIME>(),
+        )
+    };
     unsafe {
-        if SystemTimeToFileTime(&st, &mut local) == 0 || LocalFileTimeToFileTime(&local, &mut utc) == 0 {
+        if SystemTimeToFileTime(&st, &mut local) == 0
+            || LocalFileTimeToFileTime(&local, &mut utc) == 0
+        {
             return None;
         }
     }
     let t100 = (utc.dwHighDateTime as u64) << 32 | utc.dwLowDateTime as u64;
-    t100.checked_sub(116_444_736_000_000_000).map(|x| UNIX_EPOCH + Duration::from_nanos(x * 100))
+    t100.checked_sub(116_444_736_000_000_000)
+        .map(|x| UNIX_EPOCH + Duration::from_nanos(x * 100))
 }
 
 fn set_mtime(path: &Path, t: SystemTime) {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_FLAG_BACKUP_SEMANTICS lets a folder be opened too
-    if let Ok(f) = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(path) {
+    if let Ok(f) = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(0x0200_0000)
+        .open(path)
+    {
         let _ = f.set_modified(t);
     }
 }
@@ -1070,9 +1287,16 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
     let end = f.seek(SeekFrom::End(0))?;
     let tail_len = end.min(22 + 65535);
     let tail = read_at(f, end - tail_len, tail_len as usize)?;
-    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad("not a ZIP archive"))?;
+    let at = (0..tail.len().saturating_sub(21))
+        .rev()
+        .find(|&i| u32_at(&tail, i) == 0x0605_4b50)
+        .ok_or_else(|| bad("not a ZIP archive"))?;
     let eocd = end - tail_len + at as u64;
-    let (mut count, mut size, mut start) = (u16_at(&tail, at + 10) as u64, u32_at(&tail, at + 12) as u64, u32_at(&tail, at + 16) as u64);
+    let (mut count, mut size, mut start) = (
+        u16_at(&tail, at + 10) as u64,
+        u32_at(&tail, at + 12) as u64,
+        u32_at(&tail, at + 16) as u64,
+    );
     if (count == 0xFFFF || size == U32_MAX || start == U32_MAX) && eocd >= 20 {
         let loc = read_at(f, eocd - 20, 20)?;
         if u32_at(&loc, 0) == 0x0706_4b50 {
@@ -1093,7 +1317,11 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
             return Err(bad("broken central directory"));
         }
         let (flags, method) = (u16_at(&cd, i + 8), u16_at(&cd, i + 10));
-        let (nl, el, cl) = (u16_at(&cd, i + 28) as usize, u16_at(&cd, i + 30) as usize, u16_at(&cd, i + 32) as usize);
+        let (nl, el, cl) = (
+            u16_at(&cd, i + 28) as usize,
+            u16_at(&cd, i + 30) as usize,
+            u16_at(&cd, i + 32) as usize,
+        );
         if i + 46 + nl + el + cl > cd.len() {
             return Err(bad("broken central directory"));
         }
@@ -1139,7 +1367,15 @@ fn decode_name(b: &[u8], flags: u16) -> String {
         Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b).into_owned(),
         Err(_) => {
             let high: Vec<char> = CP437_HIGH.chars().collect();
-            b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect()
+            b.iter()
+                .map(|&c| {
+                    if c < 0x80 {
+                        c as char
+                    } else {
+                        high[c as usize - 0x80]
+                    }
+                })
+                .collect()
         }
     }
 }
@@ -1152,7 +1388,13 @@ fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
         match c {
             "" | "." => continue,
             ".." => return Err(format!("{name}: the name leads out of the folder")),
-            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: bad name")),
+            _ if Path::new(c)
+                .components()
+                .any(|k| !matches!(k, Component::Normal(_)))
+                || c.contains(':') =>
+            {
+                return Err(format!("{name}: bad name"));
+            }
             _ => {
                 p.push(c);
                 any = true;
@@ -1175,17 +1417,32 @@ pub struct Item {
 pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
-    let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.trim_matches('/')) };
+    let prefix = if inner.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", inner.trim_matches('/'))
+    };
     let mut m: std::collections::BTreeMap<String, Item> = Default::default();
     for e in entries {
         let name = e.name.replace('\\', "/");
-        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else { continue };
-        let Some(first) = rest.split('/').next().filter(|f| !f.is_empty()) else { continue };
+        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else {
+            continue;
+        };
+        let Some(first) = rest.split('/').next().filter(|f| !f.is_empty()) else {
+            continue;
+        };
         let deeper = rest.trim_end_matches('/').len() > first.len() || rest.ends_with('/');
-        let item = m.entry(first.to_string()).or_insert(Item { name: first.to_string(), dir: deeper, size: 0, time: (0, 0x21) });
+        let item = m.entry(first.to_string()).or_insert(Item {
+            name: first.to_string(),
+            dir: deeper,
+            size: 0,
+            time: (0, 0x21),
+        });
         if deeper {
             item.dir = true;
-            if rest.trim_end_matches('/') == first { item.time = e.time; } // the folder's own entry
+            if rest.trim_end_matches('/') == first {
+                item.time = e.time;
+            } // the folder's own entry
         } else {
             item.size = e.usize;
             item.time = e.time;
@@ -1198,19 +1455,35 @@ pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
 /// archive itself gives ("", ...).
 pub fn split_zip(p: &Path) -> Option<(PathBuf, String)> {
     let anc: Vec<&Path> = p.ancestors().collect();
-    let a = anc.iter().rev().find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && a.is_file())?;
-    let inner = p.strip_prefix(a).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    let a = anc
+        .iter()
+        .rev()
+        .find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && a.is_file())?;
+    let inner = p
+        .strip_prefix(a)
+        .ok()?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
     Some((a.to_path_buf(), inner))
 }
 
 /// A DOS time as FILETIME ticks (what the file list sorts and shows); 0 for none.
 pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
-    from_dos(t).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() * 10_000_000 + 116_444_736_000_000_000)
+    from_dos(t)
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() * 10_000_000 + 116_444_736_000_000_000)
 }
 
 /// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
 /// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
-pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+pub fn extract(
+    archive: &Path,
+    out: &Path,
+    total: impl FnOnce(u64),
+    step: impl FnMut(u64) -> bool,
+) -> Result<(), String> {
     extract_where(archive, out, |n| Some(n.to_string()), total, step)
 }
 
@@ -1223,13 +1496,20 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
         names.iter().find_map(|sel| {
             let sel = sel.trim_matches('/');
             let cut = sel.rfind('/').map_or(0, |i| i + 1);
-            (n.trim_end_matches('/') == sel || n.starts_with(&format!("{sel}/"))).then(|| n.get(cut..).unwrap_or("").to_string())
+            (n.trim_end_matches('/') == sel || n.starts_with(&format!("{sel}/")))
+                .then(|| n.get(cut..).unwrap_or("").to_string())
         })
     };
     extract_where(archive, out, pick, |_| {}, |_| true)
 }
 
-fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
+fn extract_where(
+    archive: &Path,
+    out: &Path,
+    pick: impl Fn(&str) -> Option<String>,
+    total: impl FnOnce(u64),
+    mut step: impl FnMut(u64) -> bool,
+) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -1237,7 +1517,9 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
     let mut dirs = vec![];
     for e in entries {
         let Some(rel) = pick(&e.name) else { continue };
-        let Some(path) = safe_path(out, &rel)? else { continue };
+        let Some(path) = safe_path(out, &rel)? else {
+            continue;
+        };
         if e.name.ends_with('/') || e.name.ends_with('\\') {
             fs::create_dir_all(&path).map_err(|x| format!("{}: {x}", e.name))?;
             dirs.push((path, from_dos(e.time)));
@@ -1246,7 +1528,13 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         if e.flags & 1 != 0 {
             return Err(format!("{}: encrypted entries are not supported", e.name));
         }
-        let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{}: {x}", e.name) };
+        let ctx = |x: io::Error| {
+            if x.kind() == io::ErrorKind::Interrupted {
+                "cancelled".to_string()
+            } else {
+                format!("{}: {x}", e.name)
+            }
+        };
         let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
         if u32_at(&lh, 0) != 0x0403_4b50 {
             return Err(format!("{}: broken local header", e.name));
@@ -1277,7 +1565,12 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
                 (crc, n)
             }
             8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
-            m => return Err(format!("{}: compression method {m} is not supported", e.name)),
+            m => {
+                return Err(format!(
+                    "{}: compression method {m} is not supported",
+                    e.name
+                ));
+            }
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
         if let Some(t) = from_dos(e.time) {
@@ -1285,7 +1578,10 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         }
         drop(file);
         if crc != e.crc || size != e.usize {
-            return Err(format!("{}: the data is damaged (checksum or size differs)", e.name));
+            return Err(format!(
+                "{}: the data is damaged (checksum or size differs)",
+                e.name
+            ));
         }
     }
     for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
@@ -1301,7 +1597,17 @@ mod tests {
 
     fn sample(n: usize, seed: u32) -> Vec<u8> {
         // text-like data with repeats, so matches and several symbol lengths all occur
-        let words = ["alpha", "beta", "gamma", "delta", "epsilon", " ", "\n", "0123456789", "zip"];
+        let words = [
+            "alpha",
+            "beta",
+            "gamma",
+            "delta",
+            "epsilon",
+            " ",
+            "\n",
+            "0123456789",
+            "zip",
+        ];
         let (mut s, mut v) = (seed, Vec::new());
         while v.len() < n {
             s = s.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -1316,7 +1622,12 @@ mod tests {
 
     fn noise(n: usize) -> Vec<u8> {
         let mut s = 12345u32;
-        (0..n).map(|_| { s = s.wrapping_mul(1103515245).wrapping_add(12345); (s >> 16) as u8 }).collect()
+        (0..n)
+            .map(|_| {
+                s = s.wrapping_mul(1103515245).wrapping_add(12345);
+                (s >> 16) as u8
+            })
+            .collect()
     }
 
     fn round(data: &[u8]) {
@@ -1353,7 +1664,10 @@ mod tests {
         let t = sample(1_000_000, 5);
         assert!(deflate(&t).len() < t.len() / 3, "text should shrink a lot");
         let n = noise(1_000_000);
-        assert!(deflate(&n).len() < n.len() + 1000, "noise stays near its size");
+        assert!(
+            deflate(&n).len() < n.len() + 1000,
+            "noise stays near its size"
+        );
     }
 
     fn tmp(tag: &str) -> PathBuf {
@@ -1373,15 +1687,24 @@ mod tests {
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
         w.add_dir("dir", (0, 0x21)).unwrap();
         for n in ["text.txt", "noise.bin", "empty"] {
-            w.add_prepared(prepare(format!("dir/{n}"), &d.join(n)).unwrap()).unwrap();
+            w.add_prepared(prepare(format!("dir/{n}"), &d.join(n)).unwrap())
+                .unwrap();
         }
         let mut seen = 0;
-        w.add_stream("dir/big.txt".into(), &d.join("big.txt"), |n| { seen += n; true }).unwrap();
+        w.add_stream("dir/big.txt".into(), &d.join("big.txt"), |n| {
+            seen += n;
+            true
+        })
+        .unwrap();
         assert_eq!(seen, 2_500_000);
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("back"), |_| {}, |_| true).unwrap();
         for n in ["text.txt", "noise.bin", "empty", "big.txt"] {
-            assert_eq!(fs::read(d.join(n)).unwrap(), fs::read(d.join("back/dir").join(n)).unwrap(), "{n}");
+            assert_eq!(
+                fs::read(d.join(n)).unwrap(),
+                fs::read(d.join("back/dir").join(n)).unwrap(),
+                "{n}"
+            );
         }
         let _ = fs::remove_dir_all(&d);
     }
@@ -1393,19 +1716,26 @@ mod tests {
         assert!(safe_path(o, r"a\..\..\evil.txt").is_err());
         assert!(safe_path(o, "C:/evil.txt").is_err());
         assert!(safe_path(o, "a:b.txt").is_err());
-        assert_eq!(safe_path(o, "/abs/ok.txt").unwrap(), Some(o.join("abs").join("ok.txt")));
+        assert_eq!(
+            safe_path(o, "/abs/ok.txt").unwrap(),
+            Some(o.join("abs").join("ok.txt"))
+        );
         assert_eq!(safe_path(o, "").unwrap(), None);
         // a flipped byte in the data is caught by the checksum or by the decoder
         let d = tmp("bad");
         fs::write(d.join("a.txt"), sample(50_000, 8)).unwrap();
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
-        w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+        w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap())
+            .unwrap();
         w.finish().unwrap();
         let mut b = fs::read(d.join("o.zip")).unwrap();
         b[200] ^= 0x55;
         fs::write(d.join("bad.zip"), b).unwrap();
         assert!(extract(&d.join("bad.zip"), &d.join("out"), |_| {}, |_| true).is_err());
-        assert!(extract(&d.join("a.txt"), &d.join("out2"), |_| {}, |_| true).is_err(), "not an archive");
+        assert!(
+            extract(&d.join("a.txt"), &d.join("out2"), |_| {}, |_| true).is_err(),
+            "not an archive"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -1418,8 +1748,14 @@ mod tests {
         d.extend(&tail);
         d.extend(sample(5000, 13));
         round(&d);
-        let (a, b) = (deflate(&d).len(), deflate(&d[..CHUNK]).len() + deflate(&d[CHUNK..]).len());
-        assert!(a + 3_000 < b, "{a} vs {b}: the repeat should cost almost nothing");
+        let (a, b) = (
+            deflate(&d).len(),
+            deflate(&d[..CHUNK]).len() + deflate(&d[CHUNK..]).len(),
+        );
+        assert!(
+            a + 3_000 < b,
+            "{a} vs {b}: the repeat should cost almost nothing"
+        );
     }
 
     #[test]
@@ -1439,12 +1775,20 @@ mod tests {
         fs::write(d.join("b.txt"), sample(9000, 22)).unwrap();
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap()).with_limit(100);
         w.add_dir("dir", (0, 0x21)).unwrap();
-        w.add_prepared(prepare("dir/a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
-        w.add_stream("dir/b.txt".into(), &d.join("b.txt"), |_| true).unwrap(); // data descriptor with 8-byte sizes
+        w.add_prepared(prepare("dir/a.txt".into(), &d.join("a.txt")).unwrap())
+            .unwrap();
+        w.add_stream("dir/b.txt".into(), &d.join("b.txt"), |_| true)
+            .unwrap(); // data descriptor with 8-byte sizes
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("back"), |_| {}, |_| true).unwrap();
-        assert_eq!(fs::read(d.join("a.txt")).unwrap(), fs::read(d.join("back/dir/a.txt")).unwrap());
-        assert_eq!(fs::read(d.join("b.txt")).unwrap(), fs::read(d.join("back/dir/b.txt")).unwrap());
+        assert_eq!(
+            fs::read(d.join("a.txt")).unwrap(),
+            fs::read(d.join("back/dir/a.txt")).unwrap()
+        );
+        assert_eq!(
+            fs::read(d.join("b.txt")).unwrap(),
+            fs::read(d.join("back/dir/b.txt")).unwrap()
+        );
         // an independent reader finds the same through the ZIP64 directory
         let mut z = zip::ZipArchive::new(fs::File::open(d.join("o.zip")).unwrap()).unwrap();
         for (n, f) in [("dir/a.txt", "a.txt"), ("dir/b.txt", "b.txt")] {
@@ -1461,13 +1805,17 @@ mod tests {
         fs::create_dir(d.join("sub")).unwrap();
         fs::write(d.join("sub/f.txt"), b"x").unwrap();
         let then = UNIX_EPOCH + Duration::from_secs(1_500_000_000); // 2017-07-14, even seconds
-        let f = fs::OpenOptions::new().write(true).open(d.join("sub/f.txt")).unwrap();
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .open(d.join("sub/f.txt"))
+            .unwrap();
         f.set_modified(then).unwrap();
         drop(f);
         set_mtime(&d.join("sub"), then);
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
         w.add_dir("sub", dos_time(&d.join("sub"))).unwrap();
-        w.add_prepared(prepare("sub/f.txt".into(), &d.join("sub/f.txt")).unwrap()).unwrap();
+        w.add_prepared(prepare("sub/f.txt".into(), &d.join("sub/f.txt")).unwrap())
+            .unwrap();
         w.finish().unwrap();
         extract(&d.join("o.zip"), &d.join("back"), |_| {}, |_| true).unwrap();
         for p in ["back/sub/f.txt", "back/sub"] {
@@ -1486,15 +1834,26 @@ mod tests {
         let d = tmp("cancel");
         fs::write(d.join("a.txt"), sample(3_000_000, 31)).unwrap();
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
-        w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+        w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap())
+            .unwrap();
         w.finish().unwrap();
         let (mut total, mut seen) = (0, 0);
-        let r = extract(&d.join("o.zip"), &d.join("out"), |t| total = t, |n| { seen += n; false });
+        let r = extract(
+            &d.join("o.zip"),
+            &d.join("out"),
+            |t| total = t,
+            |n| {
+                seen += n;
+                false
+            },
+        );
         assert_eq!(r, Err("cancelled".to_string()));
         assert_eq!(total, 3_000_000);
         assert!(seen > 0 && seen < 3_000_000);
         let mut w = Writer::new(fs::File::create(d.join("p.zip")).unwrap());
-        let e = w.add_stream("a.txt".into(), &d.join("a.txt"), |_| false).unwrap_err();
+        let e = w
+            .add_stream("a.txt".into(), &d.join("a.txt"), |_| false)
+            .unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Interrupted);
         let _ = fs::remove_dir_all(&d);
     }
@@ -1506,13 +1865,22 @@ mod tests {
             fs::write(d.join(n), c).unwrap();
         }
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
-        w.add_prepared(prepare("top.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
-        w.add_prepared(prepare("dir/sub/deep.txt".into(), &d.join("b.txt")).unwrap()).unwrap(); // no entry for dir/ or dir/sub/
-        w.add_prepared(prepare("dir/mid.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+        w.add_prepared(prepare("top.txt".into(), &d.join("a.txt")).unwrap())
+            .unwrap();
+        w.add_prepared(prepare("dir/sub/deep.txt".into(), &d.join("b.txt")).unwrap())
+            .unwrap(); // no entry for dir/ or dir/sub/
+        w.add_prepared(prepare("dir/mid.txt".into(), &d.join("a.txt")).unwrap())
+            .unwrap();
         w.add_dir("empty", (0, 0x21)).unwrap();
         w.finish().unwrap();
         let z = d.join("o.zip");
-        let names = |inner: &str| list_dir(&z, inner).unwrap().into_iter().map(|i| format!("{}{}", i.name, if i.dir { "/" } else { "" })).collect::<Vec<_>>();
+        let names = |inner: &str| {
+            list_dir(&z, inner)
+                .unwrap()
+                .into_iter()
+                .map(|i| format!("{}{}", i.name, if i.dir { "/" } else { "" }))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(names(""), ["dir/", "empty/", "top.txt"]);
         assert_eq!(names("dir"), ["mid.txt", "sub/"]);
         assert_eq!(names("dir/sub"), ["deep.txt"]);
@@ -1520,12 +1888,27 @@ mod tests {
         assert_eq!(list_dir(&z, "dir/sub").unwrap()[0].size, 1 + 1);
         // taking things out: a file, and (as another selection) a folder with what is in it, each under its own name
         extract_some(&z, &["dir/sub/deep.txt".to_string()], &d.join("o1")).unwrap();
-        extract_some(&z, &["dir".to_string(), "top.txt".to_string()], &d.join("o2")).unwrap();
+        extract_some(
+            &z,
+            &["dir".to_string(), "top.txt".to_string()],
+            &d.join("o2"),
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(d.join("o1/deep.txt")).unwrap(), "BB");
-        assert_eq!(fs::read_to_string(d.join("o2/dir/sub/deep.txt")).unwrap(), "BB");
-        assert!(d.join("o2/dir/mid.txt").is_file() && d.join("o2/top.txt").is_file() && !d.join("o2/empty").exists());
+        assert_eq!(
+            fs::read_to_string(d.join("o2/dir/sub/deep.txt")).unwrap(),
+            "BB"
+        );
+        assert!(
+            d.join("o2/dir/mid.txt").is_file()
+                && d.join("o2/top.txt").is_file()
+                && !d.join("o2/empty").exists()
+        );
         // paths into the archive
-        assert_eq!(split_zip(&z.join("dir").join("sub")), Some((z.clone(), "dir/sub".to_string())));
+        assert_eq!(
+            split_zip(&z.join("dir").join("sub")),
+            Some((z.clone(), "dir/sub".to_string()))
+        );
         assert_eq!(split_zip(&z), Some((z.clone(), String::new())));
         assert_eq!(split_zip(&d), None);
         let _ = fs::remove_dir_all(&d);
@@ -1537,7 +1920,10 @@ mod tests {
     fn bench() {
         use std::io::Write;
         let mut text = vec![];
-        let mut stack = vec![PathBuf::from(r"..\\..\\plugins"), PathBuf::from(r"..\\..\\src")];
+        let mut stack = vec![
+            PathBuf::from(r"..\\..\\plugins"),
+            PathBuf::from(r"..\\..\\src"),
+        ];
         while let Some(d) = stack.pop() {
             for e in fs::read_dir(d).into_iter().flatten().flatten() {
                 let p = e.path();
@@ -1559,14 +1945,27 @@ mod tests {
             let t_ours = t.elapsed();
             let t = std::time::Instant::now();
             let mut w = zip::ZipWriter::new(io::Cursor::new(vec![]));
-            w.start_file("a", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+            w.start_file(
+                "a",
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
             w.write_all(&data).unwrap();
             let theirs = w.finish().unwrap().into_inner().len();
             let t_theirs = t.elapsed();
             let t = std::time::Instant::now();
             let mut back = vec![];
             inflate(&ours[..], &mut back, &mut |_| true).unwrap();
-            println!("BENCH {name} {} B: ours {} B in {:?} (inflate {:?}), zip crate {} B in {:?}", data.len(), ours.len(), t_ours, t.elapsed(), theirs, t_theirs);
+            println!(
+                "BENCH {name} {} B: ours {} B in {:?} (inflate {:?}), zip crate {} B in {:?}",
+                data.len(),
+                ours.len(),
+                t_ours,
+                t.elapsed(),
+                theirs,
+                t_theirs
+            );
         }
     }
 }

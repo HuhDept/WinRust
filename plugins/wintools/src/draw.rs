@@ -12,7 +12,24 @@ pub struct Font(pub HFONT);
 impl Font {
     pub fn new(face: &str, pt: i32, weight: i32) -> Self {
         let height = -px(pt) * 4 / 3;
-        Font(unsafe { CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, w(face).as_ptr()) })
+        Font(unsafe {
+            CreateFontW(
+                height,
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET as u32,
+                0,
+                0,
+                CLEARTYPE_QUALITY as u32,
+                0,
+                w(face).as_ptr(),
+            )
+        })
     }
 }
 
@@ -33,7 +50,10 @@ pub fn fill(dc: HDC, r: &RECT, colour: u32) {
 /// A rounded rectangle; `radius` is the corner's diameter, as RoundRect takes it.
 pub fn round(dc: HDC, r: &RECT, radius: i32, back: u32, border: Option<u32>) {
     unsafe {
-        let (pen, brush) = (CreatePen(PS_SOLID, 1, border.unwrap_or(back)), CreateSolidBrush(back));
+        let (pen, brush) = (
+            CreatePen(PS_SOLID, 1, border.unwrap_or(back)),
+            CreateSolidBrush(back),
+        );
         let (op, ob) = (SelectObject(dc, pen), SelectObject(dc, brush));
         RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
         SelectObject(dc, op);
@@ -55,10 +75,21 @@ pub fn text(dc: HDC, s: &str, mut r: RECT, colour: u32, f: &Font, format: u32) {
 
 /// The height `s` takes when wrapped to `width`.
 pub fn height(dc: HDC, s: &str, width: i32, f: &Font, format: u32) -> i32 {
-    let mut r = RECT { left: 0, top: 0, right: width, bottom: 0 };
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: 0,
+    };
     unsafe {
         let old = SelectObject(dc, f.0);
-        DrawTextW(dc, w(s).as_ptr(), -1, &mut r, format | DT_CALCRECT | DT_NOPREFIX);
+        DrawTextW(
+            dc,
+            w(s).as_ptr(),
+            -1,
+            &mut r,
+            format | DT_CALCRECT | DT_NOPREFIX,
+        );
         SelectObject(dc, old);
     }
     r.bottom
@@ -77,14 +108,28 @@ pub fn width(dc: HDC, s: &str, f: &Font) -> i32 {
 
 /// One icon-font glyph centred in `r`.
 pub fn glyph(dc: HDC, g: &str, r: RECT, colour: u32, pt: i32) {
-    text(dc, g, r, colour, &Font::new(ICONS, pt, 400), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    text(
+        dc,
+        g,
+        r,
+        colour,
+        &Font::new(ICONS, pt, 400),
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
 }
 
 /// This tool's icon at `size` pixels.
 pub fn icon(dc: HDC, x: i32, y: i32, size: i32) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed);
     unsafe {
-        let i = LoadImageW(GetModuleHandleW(null()), id as *const u16, IMAGE_ICON, size, size, 0);
+        let i = LoadImageW(
+            GetModuleHandleW(null()),
+            id as *const u16,
+            IMAGE_ICON,
+            size,
+            size,
+            0,
+        );
         if !i.is_null() {
             DrawIconEx(dc, x, y, i as HICON, size, size, 0, null_mut(), DI_NORMAL);
             DestroyIcon(i as HICON);
@@ -95,7 +140,11 @@ pub fn icon(dc: HDC, x: i32, y: i32, size: i32) {
 /// Black or white, whichever reads on `c`.
 pub fn on(c: u32) -> u32 {
     let (r, g, b) = (c & 255, (c >> 8) & 255, (c >> 16) & 255);
-    if r * 299 + g * 587 + b * 114 > 150_000 { 0 } else { 0xFF_FFFF }
+    if r * 299 + g * 587 + b * 114 > 150_000 {
+        0
+    } else {
+        0xFF_FFFF
+    }
 }
 
 /// A raised surface: a card on the window background.
@@ -137,7 +186,10 @@ pub fn buffered(dc: HDC, r: RECT, f: impl FnOnce(HDC, RECT)) {
 }
 
 pub fn point(lp: LPARAM) -> (i32, i32) {
-    ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32)
+    (
+        (lp & 0xffff) as i16 as i32,
+        ((lp >> 16) & 0xffff) as i16 as i32,
+    )
 }
 
 pub fn inside(r: &RECT, (x, y): (i32, i32)) -> bool {
@@ -146,7 +198,12 @@ pub fn inside(r: &RECT, (x, y): (i32, i32)) -> bool {
 
 /// Asks for WM_MOUSELEAVE once the pointer leaves `h`.
 pub fn track_leave(h: HWND) {
-    let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+    let mut t = TRACKMOUSEEVENT {
+        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: h,
+        dwHoverTime: 0,
+    };
     unsafe { TrackMouseEvent(&mut t) };
 }
 

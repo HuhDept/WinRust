@@ -18,8 +18,8 @@
 pub mod dpi;
 #[cfg(windows)]
 pub mod render;
-#[cfg(windows)]
-pub mod window;
 pub mod text;
 pub mod theme;
 pub mod widgets;
+#[cfg(windows)]
+pub mod window;

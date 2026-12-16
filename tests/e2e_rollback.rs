@@ -26,7 +26,9 @@ fn cleanup(target: &std::path::Path) {
 fn rollback_restores_the_old_binary_in_under_three_seconds() {
     let (target, staged, sha) = stage("broken", b"the new, broken binary");
     let started = Instant::now();
-    let res = swap_verified_with(&staged, &sha, std::slice::from_ref(&target), &|| Err("simulated crash".into()));
+    let res = swap_verified_with(&staged, &sha, std::slice::from_ref(&target), &|| {
+        Err("simulated crash".into())
+    });
     assert!(res.is_err());
     assert!(
         started.elapsed() < Duration::from_secs(3),

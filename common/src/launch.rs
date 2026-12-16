@@ -45,7 +45,10 @@ fn is_uri(t: &str) -> bool {
         Some((scheme, rest)) if (1..8).contains(&scheme.len()) => {
             // one letter before ':' is a drive (C:\, D:/), not a scheme
             let drive = scheme.len() == 1 && (rest.starts_with('\\') || rest.starts_with('/'));
-            !drive && scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
+            !drive
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
         }
         _ => false,
     }
@@ -64,7 +67,12 @@ pub fn program(target: &str) -> bool {
         if elevated() && as_session_user(&format!("\"{target}\"")) {
             return true;
         }
-        if Command::new("runas").args(["/trustlevel:0x20000", target]).creation_flags(NO_WINDOW).spawn().is_ok() {
+        if Command::new("runas")
+            .args(["/trustlevel:0x20000", target])
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .is_ok()
+        {
             return true;
         }
     }
@@ -81,9 +89,19 @@ pub(crate) fn executable_args(exe: &Path, args: &[&str]) -> bool {
             cmdline.push_str(&quoted_arg(arg));
         }
         return as_session_user(&cmdline)
-            || Command::new("runas").args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
+            || Command::new("runas")
+                .args(["/trustlevel:0x20000", &cmdline])
+                .creation_flags(NO_WINDOW)
+                .spawn()
+                .is_ok();
     }
-    Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    Command::new(exe)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
 }
 
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
@@ -95,7 +113,10 @@ fn quoted_arg(arg: &str) -> String {
             slashes += 1;
             continue;
         }
-        out.extend(std::iter::repeat_n('\\', if c == '"' { 2 * slashes + 1 } else { slashes }));
+        out.extend(std::iter::repeat_n(
+            '\\',
+            if c == '"' { 2 * slashes + 1 } else { slashes },
+        ));
         out.push(c);
         slashes = 0;
     }
@@ -116,11 +137,20 @@ fn elevated() -> bool {
 fn as_session_user(cmdline: &str) -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE},
-        Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
+        Security::{
+            DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
+            TOKEN_QUERY, TokenPrimary,
+        },
         System::{
-            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
+            Threading::{
+                CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken,
+                PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
+            },
         },
     };
     const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
@@ -138,7 +168,10 @@ fn as_session_user(cmdline: &str) -> bool {
         let mut donors: Vec<(u8, u32)> = vec![];
         let mut more = Process32FirstW(snap, &mut pe) != 0;
         while more {
-            let name = String::from_utf16_lossy(&pe.szExeFile[..pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]).to_lowercase();
+            let name = String::from_utf16_lossy(
+                &pe.szExeFile[..pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)],
+            )
+            .to_lowercase();
             let rank = match name.as_str() {
                 "sihost.exe" => Some(0),
                 "explorer.exe" => Some(1),
@@ -155,19 +188,33 @@ fn as_session_user(cmdline: &str) -> bool {
         }
         CloseHandle(snap);
         donors.sort();
-        let dir = std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]);
+        let dir = std::env::var("USERPROFILE")
+            .map(|d| wide(&d))
+            .unwrap_or_else(|_| vec![0]);
         for (_, pid) in donors {
             let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if p.is_null() {
                 continue;
             }
-            let (mut tok, mut prim): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
-            let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
+            let (mut tok, mut prim): (HANDLE, HANDLE) =
+                (std::ptr::null_mut(), std::ptr::null_mut());
+            let got = OpenProcessToken(
+                p,
+                TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY,
+                &mut tok,
+            ) != 0;
             CloseHandle(p);
             if !got {
                 continue;
             }
-            let dup = DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) != 0;
+            let dup = DuplicateTokenEx(
+                tok,
+                MAXIMUM_ALLOWED,
+                std::ptr::null(),
+                SecurityImpersonation,
+                TokenPrimary,
+                &mut prim,
+            ) != 0;
             CloseHandle(tok);
             if !dup {
                 continue;
@@ -176,7 +223,17 @@ fn as_session_user(cmdline: &str) -> bool {
             si.cb = size_of::<STARTUPINFOW>() as u32;
             let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
             let mut cmd = wide(cmdline);
-            let ok = CreateProcessWithTokenW(prim, 0, std::ptr::null(), cmd.as_mut_ptr(), CREATE_UNICODE_ENVIRONMENT, std::ptr::null(), dir.as_ptr(), &si, &mut pi) != 0;
+            let ok = CreateProcessWithTokenW(
+                prim,
+                0,
+                std::ptr::null(),
+                cmd.as_mut_ptr(),
+                CREATE_UNICODE_ENVIRONMENT,
+                std::ptr::null(),
+                dir.as_ptr(),
+                &si,
+                &mut pi,
+            ) != 0;
             CloseHandle(prim);
             if ok {
                 CloseHandle(pi.hProcess);
@@ -194,7 +251,17 @@ fn shell_execute(target: &str) -> bool {
     use windows_sys::Win32::{UI::Shell::ShellExecuteW, UI::WindowsAndMessaging::SW_SHOWNORMAL};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (verb, file) = (wide("open"), wide(target));
-    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32 }
+    unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        ) as isize
+            > 32
+    }
 }
 
 #[cfg(test)]
@@ -203,11 +270,24 @@ mod tests {
 
     #[test]
     fn programs_are_told_from_shell_targets() {
-        for p in ["wt.exe", "taskmgr.exe", r"C:\Windows\System32\taskmgr.exe", "devmgmt.msc", "powercfg.cpl"] {
+        for p in [
+            "wt.exe",
+            "taskmgr.exe",
+            r"C:\Windows\System32\taskmgr.exe",
+            "devmgmt.msc",
+            "powercfg.cpl",
+        ] {
             assert!(is_program(p), "{p} is a program");
         }
         // these go through explorer.exe like before: it hands them to the shell without needing to be the shell
-        for p in ["shell:MyComputerFolder", "ms-settings:", "https://example.com", r"C:\Users", "app.lnk", "regedit"] {
+        for p in [
+            "shell:MyComputerFolder",
+            "ms-settings:",
+            "https://example.com",
+            r"C:\Users",
+            "app.lnk",
+            "regedit",
+        ] {
             assert!(!is_program(p), "{p} is not a program");
         }
     }

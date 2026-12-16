@@ -7,8 +7,14 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::CloseHandle,
-    Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES},
-    System::{Power::SetSuspendState, Threading::{GetCurrentProcess, OpenProcessToken}},
+    Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+    },
+    System::{
+        Power::SetSuspendState,
+        Threading::{GetCurrentProcess, OpenProcessToken},
+    },
 };
 
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -35,7 +41,14 @@ impl Action {
     /// Does it. Sleep returns only after wake-up: call from a thread that may block.
     pub fn run(self) -> io::Result<()> {
         match self.shutdown_args() {
-            Some(args) => Command::new("shutdown.exe").args(args).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop),
+            Some(args) => Command::new("shutdown.exe")
+                .args(args)
+                .creation_flags(NO_WINDOW)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map(drop),
             None => {
                 sleep_now();
                 Ok(())
@@ -78,8 +91,14 @@ mod tests {
 
     #[test]
     fn each_action_asks_for_the_right_thing() {
-        assert_eq!(Action::ShutDown.shutdown_args(), Some(&["/s", "/t", "0"][..]));
-        assert_eq!(Action::Restart.shutdown_args(), Some(&["/r", "/t", "0"][..]));
+        assert_eq!(
+            Action::ShutDown.shutdown_args(),
+            Some(&["/s", "/t", "0"][..])
+        );
+        assert_eq!(
+            Action::Restart.shutdown_args(),
+            Some(&["/r", "/t", "0"][..])
+        );
         assert_eq!(Action::SignOut.shutdown_args(), Some(&["/l"][..]));
         assert_eq!(Action::Sleep.shutdown_args(), None);
     }

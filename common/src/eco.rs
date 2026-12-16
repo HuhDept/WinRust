@@ -5,7 +5,10 @@ use std::{collections::HashMap, path::PathBuf, thread, time::Duration};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, FILETIME, HANDLE},
     System::{
-        Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
         Threading::*,
     },
     UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
@@ -15,9 +18,30 @@ const TICK: Duration = Duration::from_secs(5);
 
 /// Never touched: what keeps sound, the screen, voice chat and streaming smooth, and the shell itself.
 const KEEP: &[&str] = &[
-    "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "dwm.exe",
-    "audiodg.exe", "fontdrvhost.exe", "svchost.exe", "msmpeng.exe", "topbar.exe", "reshell.exe", "rs-shell.exe", "task manager.exe",
-    "discord.exe", "obs64.exe", "obs32.exe", "streamlabs obs.exe", "teamspeak.exe", "ts3client_win64.exe", "mumble.exe",
+    "system",
+    "registry",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "dwm.exe",
+    "audiodg.exe",
+    "fontdrvhost.exe",
+    "svchost.exe",
+    "msmpeng.exe",
+    "topbar.exe",
+    "reshell.exe",
+    "rs-shell.exe",
+    "task manager.exe",
+    "discord.exe",
+    "obs64.exe",
+    "obs32.exe",
+    "streamlabs obs.exe",
+    "teamspeak.exe",
+    "ts3client_win64.exe",
+    "mumble.exe",
 ];
 
 fn profile_file() -> Option<PathBuf> {
@@ -26,7 +50,9 @@ fn profile_file() -> Option<PathBuf> {
 
 /// The "Game" profile is on (rtaskmgr writes `game` as the first line of profile.txt).
 pub fn game_on() -> bool {
-    profile_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| t.lines().next().map(str::trim) == Some("game"))
+    profile_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .is_some_and(|t| t.lines().next().map(str::trim) == Some("game"))
 }
 
 /// Used over half a core on average during the last tick (CPU time in 100 ns units).
@@ -44,14 +70,37 @@ fn ft(t: FILETIME) -> u64 {
 
 /// (creation time, user + kernel time) of an open process.
 unsafe fn times(h: HANDLE) -> Option<(u64, u64)> {
-    let z = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let z = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
     let (mut c, mut e, mut k, mut u) = (z, z, z, z);
-    (unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) } != 0).then(|| (ft(c), ft(k) + ft(u)))
+    (unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) } != 0)
+        .then(|| (ft(c), ft(k) + ft(u)))
 }
 
 fn throttle(h: HANDLE, on: bool) {
-    let s = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 }, StateMask: if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 } };
-    unsafe { SetProcessInformation(h, ProcessPowerThrottling, (&s as *const PROCESS_POWER_THROTTLING_STATE).cast(), size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32) };
+    let s = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if on {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+        StateMask: if on {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+    };
+    unsafe {
+        SetProcessInformation(
+            h,
+            ProcessPowerThrottling,
+            (&s as *const PROCESS_POWER_THROTTLING_STATE).cast(),
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        )
+    };
 }
 
 fn processes() -> Vec<(u32, String)> {
@@ -65,8 +114,15 @@ fn processes() -> Vec<(u32, String)> {
         e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(snap, &mut e) != 0;
         while ok {
-            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
-            v.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase()));
+            let n = e
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(e.szExeFile.len());
+            v.push((
+                e.th32ProcessID,
+                String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase(),
+            ));
             ok = Process32NextW(snap, &mut e) != 0;
         }
         CloseHandle(snap);
@@ -75,7 +131,13 @@ fn processes() -> Vec<(u32, String)> {
 }
 
 fn open(pid: u32) -> Option<HANDLE> {
-    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, 0, pid) };
+    let h = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
+            0,
+            pid,
+        )
+    };
     (!h.is_null()).then_some(h)
 }
 
@@ -111,7 +173,11 @@ pub fn auto_loop() {
         }
         let me = std::process::id();
         let procs = processes();
-        let front = procs.iter().find(|p| p.0 == fg).map(|p| p.1.clone()).unwrap_or_default();
+        let front = procs
+            .iter()
+            .find(|p| p.0 == fg)
+            .map(|p| p.1.clone())
+            .unwrap_or_default();
         let mut seen = HashMap::new();
         for (pid, name) in procs {
             if pid <= 4 || pid == me || pid == fg || exempt(&name, &front) {
@@ -121,7 +187,8 @@ pub fn auto_loop() {
             if let Some((born, total)) = unsafe { times(h) } {
                 seen.insert(pid, total);
                 let was = cpu.get(&pid).copied();
-                if !changed.contains_key(&pid) && was.is_some_and(|w| hog(total.saturating_sub(w))) {
+                if !changed.contains_key(&pid) && was.is_some_and(|w| hog(total.saturating_sub(w)))
+                {
                     let prio = unsafe { GetPriorityClass(h) };
                     if prio != 0 && prio != REALTIME_PRIORITY_CLASS {
                         throttle(h, true);
@@ -145,9 +212,16 @@ mod tests {
     fn rule() {
         assert!(hog(30_000_000), "3 s of CPU in a 5 s tick");
         assert!(!hog(20_000_000), "2 s of 5: under half a core");
-        assert!(exempt("game.exe", "game.exe") && exempt("audiodg.exe", "game.exe") && exempt("discord.exe", ""));
+        assert!(
+            exempt("game.exe", "game.exe")
+                && exempt("audiodg.exe", "game.exe")
+                && exempt("discord.exe", "")
+        );
         assert!(!exempt("chrome.exe", "game.exe"));
-        assert!(KEEP.iter().all(|k| k.to_lowercase() == *k), "names are compared in lower case");
+        assert!(
+            KEEP.iter().all(|k| k.to_lowercase() == *k),
+            "names are compared in lower case"
+        );
     }
 
     #[test]

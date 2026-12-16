@@ -5,7 +5,10 @@ use windows_sys::Win32::{
     System::{
         Diagnostics::{
             Debug::ReadProcessMemory,
-            ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            ToolHelp::{
+                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+                TH32CS_SNAPPROCESS,
+            },
         },
         Threading::{OpenProcess, TerminateProcess},
     },
@@ -15,7 +18,13 @@ const _: () = assert!(size_of::<usize>() == 8, "the PEB offsets below are x64");
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn NtQueryInformationProcess(h: *mut c_void, class: u32, out: *mut c_void, len: u32, ret: *mut u32) -> i32;
+    fn NtQueryInformationProcess(
+        h: *mut c_void,
+        class: u32,
+        out: *mut c_void,
+        len: u32,
+        ret: *mut u32,
+    ) -> i32;
 }
 
 /// Calls `f` with every running process (one snapshot).
@@ -40,7 +49,11 @@ fn each(mut f: impl FnMut(&PROCESSENTRY32W)) {
 pub fn list() -> Vec<(u32, String)> {
     let mut v = vec![];
     each(|e| {
-        let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+        let n = e
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(e.szExeFile.len());
         v.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
     });
     v
@@ -50,7 +63,11 @@ pub fn list() -> Vec<(u32, String)> {
 pub fn children(parents: &[u32]) -> Vec<u32> {
     let mut v = vec![];
     if !parents.is_empty() {
-        each(|e| if parents.contains(&e.th32ParentProcessID) { v.push(e.th32ProcessID) });
+        each(|e| {
+            if parents.contains(&e.th32ParentProcessID) {
+                v.push(e.th32ProcessID)
+            }
+        });
     }
     v
 }
@@ -62,7 +79,9 @@ pub fn exe_name(pid: u32) -> Option<String> {
 
 /// Full path of the exe of one process. None when it cannot be opened.
 pub fn exe_path(pid: u32) -> Option<String> {
-    use windows_sys::Win32::System::Threading::{PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows_sys::Win32::System::Threading::{
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -79,15 +98,24 @@ pub fn exe_path(pid: u32) -> Option<String> {
 /// WizTree (its 32-bit exe is WizTree.exe), and names are no proof of anything. Returns how many were ended.
 pub fn kill_exe(path: &std::path::Path) -> usize {
     let want = path.to_string_lossy().to_lowercase();
-    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return 0 };
-    let hits: Vec<u32> = pids(&name).into_iter().filter(|&p| exe_path(p).is_some_and(|e| e.to_lowercase() == want)).collect();
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return 0;
+    };
+    let hits: Vec<u32> = pids(&name)
+        .into_iter()
+        .filter(|&p| exe_path(p).is_some_and(|e| e.to_lowercase() == want))
+        .collect();
     hits.iter().for_each(|&p| kill(p));
     hits.len()
 }
 
 /// Pids of the processes with this exe name (case-insensitive, e.g. `explorer.exe`).
 pub fn pids(name: &str) -> Vec<u32> {
-    list().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).collect()
+    list()
+        .into_iter()
+        .filter(|(_, n)| n.eq_ignore_ascii_case(name))
+        .map(|p| p.0)
+        .collect()
 }
 
 /// The command line of a process of the same user, read from its PEB. None when it cannot be opened.
@@ -97,7 +125,9 @@ pub fn cmdline(pid: u32) -> Option<String> {
         if h.is_null() {
             return None;
         }
-        let read = |addr: usize, buf: *mut c_void, n: usize| ReadProcessMemory(h, addr as *const c_void, buf, n, null_mut()) != 0;
+        let read = |addr: usize, buf: *mut c_void, n: usize| {
+            ReadProcessMemory(h, addr as *const c_void, buf, n, null_mut()) != 0
+        };
         let r = (|| {
             let mut pbi = [0usize; 6]; // PROCESS_BASIC_INFORMATION: [1] = PebBaseAddress
             if NtQueryInformationProcess(h, 0, pbi.as_mut_ptr().cast(), 48, null_mut()) != 0 {
@@ -149,7 +179,10 @@ fn is_shell_cmdline(c: &str) -> bool {
 
 /// Pids of the explorer.exe processes that are a shell.
 pub fn shell_explorers() -> Vec<u32> {
-    pids("explorer.exe").into_iter().filter(|&p| cmdline(p).is_some_and(|c| is_shell_cmdline(&c))).collect()
+    pids("explorer.exe")
+        .into_iter()
+        .filter(|&p| cmdline(p).is_some_and(|c| is_shell_cmdline(&c)))
+        .collect()
 }
 
 pub fn kill_shell_explorers() {
@@ -158,13 +191,22 @@ pub fn kill_shell_explorers() {
 
 /// Whether this process runs with an elevated (administrator) token.
 pub fn elevated() -> bool {
-    use windows_sys::Win32::{Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation}, System::Threading::{GetCurrentProcess, OpenProcessToken}};
+    use windows_sys::Win32::{
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
+    };
     let (mut t, mut e, mut n) = (null_mut(), TOKEN_ELEVATION { TokenIsElevated: 0 }, 0u32);
     unsafe {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t) == 0 {
             return false;
         }
-        let ok = GetTokenInformation(t, TokenElevation, &mut e as *mut _ as _, size_of::<TOKEN_ELEVATION>() as u32, &mut n);
+        let ok = GetTokenInformation(
+            t,
+            TokenElevation,
+            &mut e as *mut _ as _,
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut n,
+        );
         CloseHandle(t);
         ok != 0 && e.TokenIsElevated != 0
     }
@@ -176,7 +218,11 @@ pub fn elevated() -> bool {
 pub fn start_shell_explorer() -> std::io::Result<()> {
     use std::{os::windows::process::CommandExt, process::Command};
     if elevated() {
-        Command::new("runas.exe").args(["/trustlevel:0x20000", r"C:\Windows\explorer.exe"]).creation_flags(0x0800_0000).status().map(|_| ())
+        Command::new("runas.exe")
+            .args(["/trustlevel:0x20000", r"C:\Windows\explorer.exe"])
+            .creation_flags(0x0800_0000)
+            .status()
+            .map(|_| ())
     } else {
         Command::new(r"C:\Windows\explorer.exe").spawn().map(|_| ())
     }
@@ -190,9 +236,13 @@ mod tests {
     fn only_a_bare_explorer_is_the_shell() {
         assert!(is_shell_cmdline(r"C:\Windows\explorer.exe"));
         assert!(is_shell_cmdline(r#""C:\Windows\explorer.exe""#));
-        assert!(is_shell_cmdline(r#""C:\Windows\EXPLORER.EXE" /NoUACCheck "#));
+        assert!(is_shell_cmdline(
+            r#""C:\Windows\EXPLORER.EXE" /NoUACCheck "#
+        ));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe C:\Users"));
-        assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe /factory,{5BD95610-9434-43C2-886C-57852CC8A120} -Embedding"));
+        assert!(!is_shell_cmdline(
+            r"C:\Windows\explorer.exe /factory,{5BD95610-9434-43C2-886C-57852CC8A120} -Embedding"
+        ));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe ms-settings:"));
     }
 
@@ -202,13 +252,23 @@ mod tests {
         assert!(super::list().iter().any(|(p, _)| *p == me));
         assert!(super::cmdline(me).is_some_and(|c| !c.is_empty()));
         let name = super::exe_name(me).unwrap();
-        assert!(name.to_lowercase().ends_with(".exe") && !name.contains('\\'), "{name}");
-        assert!(super::list().iter().any(|(p, n)| *p == me && n.eq_ignore_ascii_case(&name)));
+        assert!(
+            name.to_lowercase().ends_with(".exe") && !name.contains('\\'),
+            "{name}"
+        );
+        assert!(
+            super::list()
+                .iter()
+                .any(|(p, n)| *p == me && n.eq_ignore_ascii_case(&name))
+        );
     }
 
     #[test]
     fn lists_the_children_of_a_process() {
-        let mut child = std::process::Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1 >nul"]).spawn().unwrap();
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "ping -n 30 127.0.0.1 >nul"])
+            .spawn()
+            .unwrap();
         let kids = super::children(&[std::process::id()]);
         let _ = child.kill();
         let _ = child.wait();

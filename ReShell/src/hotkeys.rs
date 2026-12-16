@@ -12,12 +12,17 @@
 
 pub use winrust_common::reshell_ipc::ShellEvent;
 
-use std::sync::atomic::{AtomicIsize, AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, mpsc::TrySendError};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::{LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RegGetValueW, RRF_RT_REG_BINARY}};
-use windows_sys::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
+use windows_sys::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+};
+use windows_sys::Win32::System::{
+    LibraryLoader::GetModuleHandleW,
+    Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW},
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_WTSSESSION_CHANGE, *};
 
@@ -49,13 +54,33 @@ pub struct Decision {
 }
 
 impl Decision {
-    const PASS: Decision = Decision { event: None, swallow: false, suppress_start: false, release_win: 0 };
-    const SWALLOW: Decision = Decision { event: None, swallow: true, suppress_start: false, release_win: 0 };
+    const PASS: Decision = Decision {
+        event: None,
+        swallow: false,
+        suppress_start: false,
+        release_win: 0,
+    };
+    const SWALLOW: Decision = Decision {
+        event: None,
+        swallow: true,
+        suppress_start: false,
+        release_win: 0,
+    };
     fn emit(ev: ShellEvent) -> Decision {
-        Decision { event: Some(ev), swallow: true, suppress_start: false, release_win: 0 }
+        Decision {
+            event: Some(ev),
+            swallow: true,
+            suppress_start: false,
+            release_win: 0,
+        }
     }
     fn emit_sup(ev: ShellEvent) -> Decision {
-        Decision { event: Some(ev), swallow: true, suppress_start: true, release_win: 0 }
+        Decision {
+            event: Some(ev),
+            swallow: true,
+            suppress_start: true,
+            release_win: 0,
+        }
     }
 }
 
@@ -122,7 +147,14 @@ impl HotkeyFsm {
 
     /// The hot path. `topbar_up` - a `TOPIC_SHELL` subscriber exists (the bar owns the UI actions),
     /// `explorer_up` - the real Explorer shell is running (it owns PrtSc / Win+V natively).
-    pub fn step(&mut self, vk: u32, down: bool, injected: bool, topbar_up: bool, explorer_up: bool) -> Decision {
+    pub fn step(
+        &mut self,
+        vk: u32,
+        down: bool,
+        injected: bool,
+        topbar_up: bool,
+        explorer_up: bool,
+    ) -> Decision {
         // injected events pass through instantly: they are ours (or the system's) already
         if injected {
             return Decision::PASS;
@@ -146,7 +178,12 @@ impl HotkeyFsm {
             if self.win_alone && !self.win_chord_used {
                 self.win_alone = false;
                 if self.win_seen == 0 && topbar_up {
-                    return Decision { event: Some(ShellEvent::ToggleStart), swallow: false, suppress_start: true, release_win: 0 };
+                    return Decision {
+                        event: Some(ShellEvent::ToggleStart),
+                        swallow: false,
+                        suppress_start: true,
+                        release_win: 0,
+                    };
                 }
                 return Decision::PASS;
             }
@@ -161,7 +198,11 @@ impl HotkeyFsm {
         // Alt+Space: the system window menu; consumers may react, the keys stay native.
         if alt && vk == VK_SPACE as u32 {
             self.win_alone = false;
-            return if down { self.alt_space() } else { Decision::PASS };
+            return if down {
+                self.alt_space()
+            } else {
+                Decision::PASS
+            };
         }
 
         // Win+Space: the layout switcher. With explorer the system does it (the FSM only marks the
@@ -171,7 +212,15 @@ impl HotkeyFsm {
             if down && !explorer_up {
                 return Decision::emit_sup(ShellEvent::NextLayout(shift));
             }
-            return if down { Decision { swallow: false, suppress_start: true, ..Decision::default() } } else { Decision::PASS };
+            return if down {
+                Decision {
+                    swallow: false,
+                    suppress_start: true,
+                    ..Decision::default()
+                }
+            } else {
+                Decision::PASS
+            };
         }
 
         // Win+L is handled in `mods` (the release goes to the lock screen).
@@ -227,7 +276,11 @@ impl HotkeyFsm {
             return d;
         }
         // no chord of ours: at least keep the release from opening Start
-        Decision { swallow: false, suppress_start: true, ..Decision::default() }
+        Decision {
+            swallow: false,
+            suppress_start: true,
+            ..Decision::default()
+        }
     }
 
     /// Stuck-Win check (pure): given the system's live Win bits, which of the Win keys we saw down
@@ -238,7 +291,12 @@ impl HotkeyFsm {
 
     /// Alt+Space: emitted for consumers but never swallowed (the system menu stays native).
     pub fn alt_space(&mut self) -> Decision {
-        Decision { event: Some(ShellEvent::WindowMenu), swallow: false, suppress_start: false, release_win: 0 }
+        Decision {
+            event: Some(ShellEvent::WindowMenu),
+            swallow: false,
+            suppress_start: false,
+            release_win: 0,
+        }
     }
 }
 
@@ -250,7 +308,13 @@ static EXPLORER_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 fn tap(vk: u16, up: bool) -> INPUT {
     let mut i: INPUT = unsafe { std::mem::zeroed() };
     i.r#type = INPUT_KEYBOARD;
-    i.Anonymous.ki = KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { KEYEVENTF_KEYUP } else { 0 }, time: 0, dwExtraInfo: 0 };
+    i.Anonymous.ki = KEYBDINPUT {
+        wVk: vk,
+        wScan: 0,
+        dwFlags: if up { KEYEVENTF_KEYUP } else { 0 },
+        time: 0,
+        dwExtraInfo: 0,
+    };
     i
 }
 
@@ -266,13 +330,28 @@ fn suppress_start() {
 /// Desktop switching (Win+Ctrl+1..3, Win+`): the current desktop comes from the registry,
 /// switching sends Ctrl+Win+Left/Right - Win is already held by the user.
 fn desktops() -> Option<(usize, usize)> {
-    let key: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops\0".encode_utf16().collect();
+    let key: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops\0"
+        .encode_utf16()
+        .collect();
     let get = |name: &str| -> Option<Vec<u8>> {
         let n: Vec<u16> = format!("{name}\0").encode_utf16().collect();
         let mut buf = vec![0u8; 1024];
         let mut len = buf.len() as u32;
-        let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), n.as_ptr(), RRF_RT_REG_BINARY, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) };
-        (r == 0).then(|| { buf.truncate(len as usize); buf })
+        let r = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                n.as_ptr(),
+                RRF_RT_REG_BINARY,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        (r == 0).then(|| {
+            buf.truncate(len as usize);
+            buf
+        })
     };
     index_in(&get("VirtualDesktopIDs")?, &get("CurrentVirtualDesktop")?)
 }
@@ -283,12 +362,21 @@ fn index_in(ids: &[u8], cur: &[u8]) -> Option<(usize, usize)> {
 }
 
 fn go(target: usize) {
-    let Some((cur, count)) = desktops() else { return };
-    if target == cur || target >= count { return }
+    let Some((cur, count)) = desktops() else {
+        return;
+    };
+    if target == cur || target >= count {
+        return;
+    }
     PREV.store(cur, Relaxed);
     let key = if target > cur { VK_RIGHT } else { VK_LEFT };
     for _ in 0..cur.abs_diff(target) {
-        send(&[tap(VK_CONTROL, false), tap(key, false), tap(key, true), tap(VK_CONTROL, true)]);
+        send(&[
+            tap(VK_CONTROL, false),
+            tap(key, false),
+            tap(key, true),
+            tap(VK_CONTROL, true),
+        ]);
     }
 }
 
@@ -306,13 +394,34 @@ fn run_local(ev: ShellEvent) {
 
 /// Win+E: rust-explorer when it is installed (the newest of its copies), else Explorer.
 fn open_files() {
-    use std::{path::PathBuf, process::{Command, Stdio}};
-    let mine = std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join(r"plugin-launcher\bin\rust-explorer.exe"));
-    let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-explorer.exe"));
-    let installed = std::env::var_os("ProgramFiles").map(|b| PathBuf::from(b).join(r"rust-explorer\rust-explorer.exe"));
-    let copies = if installed.as_ref().is_some_and(|p| p.is_file()) { vec![installed, mine, beside] } else { vec![] };
-    let exe = copies.into_iter().flatten().filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).max().map(|(_, p)| p).unwrap_or_else(|| "explorer.exe".into());
-    let _ = Command::new(exe).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    use std::{
+        path::PathBuf,
+        process::{Command, Stdio},
+    };
+    let mine = std::env::var_os("LOCALAPPDATA")
+        .map(|b| PathBuf::from(b).join(r"plugin-launcher\bin\rust-explorer.exe"));
+    let beside = std::env::current_exe()
+        .ok()
+        .map(|e| e.with_file_name("rust-explorer.exe"));
+    let installed = std::env::var_os("ProgramFiles")
+        .map(|b| PathBuf::from(b).join(r"rust-explorer\rust-explorer.exe"));
+    let copies = if installed.as_ref().is_some_and(|p| p.is_file()) {
+        vec![installed, mine, beside]
+    } else {
+        vec![]
+    };
+    let exe = copies
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .max()
+        .map(|(_, p)| p)
+        .unwrap_or_else(|| "explorer.exe".into());
+    let _ = Command::new(exe)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 /// The FSM decision applied: suppression SendInputs, event push, swallow. The broker thread owns
@@ -321,9 +430,17 @@ fn apply(d: Decision) {
     if d.release_win != 0 {
         let mut keys: [INPUT; 2] = [tap(VK_LWIN, true), tap(VK_RWIN, true)];
         let mut n = 0;
-        if d.release_win & 1 != 0 { keys[n] = tap(VK_LWIN, true); n += 1; }
-        if d.release_win & 2 != 0 { keys[n] = tap(VK_RWIN, true); n += 1; }
-        if n > 0 { send(&keys[..n]); }
+        if d.release_win & 1 != 0 {
+            keys[n] = tap(VK_LWIN, true);
+            n += 1;
+        }
+        if d.release_win & 2 != 0 {
+            keys[n] = tap(VK_RWIN, true);
+            n += 1;
+        }
+        if n > 0 {
+            send(&keys[..n]);
+        }
     }
     if d.suppress_start {
         suppress_start();
@@ -345,10 +462,22 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let d = {
             let mut f = FSM.lock().unwrap();
             f.mods(k.vkCode, down);
-            let d = f.step(k.vkCode, down, injected, crate::ipc::SHELL_SUBSCRIBERS.load(Relaxed) != 0, EXPLORER_UP.load(Relaxed));
+            let d = f.step(
+                k.vkCode,
+                down,
+                injected,
+                crate::ipc::SHELL_SUBSCRIBERS.load(Relaxed) != 0,
+                EXPLORER_UP.load(Relaxed),
+            );
             if !injected && !down && k.vkCode != VK_LWIN as u32 && k.vkCode != VK_RWIN as u32 {
-                let sys = unsafe { (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1 };
-                let d = Decision { release_win: f.stuck_win(sys), ..d };
+                let sys = unsafe {
+                    (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8
+                        | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1
+                };
+                let d = Decision {
+                    release_win: f.stuck_win(sys),
+                    ..d
+                };
                 if d.release_win != 0 {
                     f.win_seen |= d.release_win; // the synthetic release counts as seen
                 }
@@ -359,7 +488,9 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         };
         if d.swallow || d.suppress_start || d.event.is_some() || d.release_win != 0 {
             apply(d);
-            if d.swallow { return 1; }
+            if d.swallow {
+                return 1;
+            }
         }
     }
     unsafe { CallNextHookEx(HOOK.load(Relaxed) as _, n, w, l) }
@@ -370,7 +501,8 @@ unsafe extern "system" fn hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 unsafe extern "system" fn wts_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_WTSSESSION_CHANGE {
         // lock / unlock / console disconnect: chord state is meaningless across sessions
-        if matches!(wp as u32, 7 | 8 | 3) { // WTS_SESSION_LOCK | WTS_SESSION_UNLOCK | WTS_CONSOLE_DISCONNECT
+        if matches!(wp as u32, 7 | 8 | 3) {
+            // WTS_SESSION_LOCK | WTS_SESSION_UNLOCK | WTS_CONSOLE_DISCONNECT
 
             FSM.lock().unwrap().reset();
         }
@@ -382,7 +514,14 @@ unsafe extern "system" fn wts_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         if (0..7).all(|i| unsafe { GetAsyncKeyState([VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_SHIFT][i] as i32) } >= 0) {
             FSM.lock().unwrap().reset();
         }
-        let set = || unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), GetModuleHandleW(std::ptr::null()), 0) };
+        let set = || unsafe {
+            SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(hook),
+                GetModuleHandleW(std::ptr::null()),
+                0,
+            )
+        };
         let new = set();
         if !new.is_null() {
             unsafe { UnhookWindowsHookEx(HOOK.swap(new as isize, Relaxed) as _) };
@@ -393,15 +532,22 @@ unsafe extern "system" fn wts_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
 }
 
 /// Broker plumbing: the worker consumes hook events, runs the local actions and publishes to IPC.
-pub fn wire_broker(ev_rx: std::sync::mpsc::Receiver<ShellEvent>, srv: std::sync::Arc<crate::ipc::Server>) {
-    std::thread::Builder::new().stack_size(64 * 1024).name("hotkey-broker".into()).spawn(move || {
-        while let Ok(ev) = ev_rx.recv() {
-            if crate::ipc::SHELL_SUBSCRIBERS.load(Relaxed) == 0 {
-                run_local(ev); // no bar: the shell acts alone (like the old hook did)
+pub fn wire_broker(
+    ev_rx: std::sync::mpsc::Receiver<ShellEvent>,
+    srv: std::sync::Arc<crate::ipc::Server>,
+) {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .name("hotkey-broker".into())
+        .spawn(move || {
+            while let Ok(ev) = ev_rx.recv() {
+                if crate::ipc::SHELL_SUBSCRIBERS.load(Relaxed) == 0 {
+                    run_local(ev); // no bar: the shell acts alone (like the old hook did)
+                }
+                srv.publish_shell_event(ev);
             }
-            srv.publish_shell_event(ev);
-        }
-    }).expect("hotkey broker thread");
+        })
+        .expect("hotkey broker thread");
 }
 
 /// Flags the bar publishes through `BroadcastState`: `explorer=0/1` gates the layout switcher.
@@ -427,17 +573,45 @@ pub fn run() -> i32 {
     let srv = crate::ipc::spawn_server();
     wire_broker(rx, srv);
 
-    let h = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), GetModuleHandleW(std::ptr::null()), 0) };
-    if h.is_null() { eprintln!("hook failed"); return 1 }
+    let h = unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(hook),
+            GetModuleHandleW(std::ptr::null()),
+            0,
+        )
+    };
+    if h.is_null() {
+        eprintln!("hook failed");
+        return 1;
+    }
     HOOK.store(h as isize, Relaxed);
 
     // the hidden window that receives session notifications and carries the reinstall timer
     unsafe {
         let hi = GetModuleHandleW(std::ptr::null());
         let cls: Vec<u16> = "reshell-wts\0".encode_utf16().collect();
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wts_proc), hInstance: hi, lpszClassName: cls.as_ptr(), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(wts_proc),
+            hInstance: hi,
+            lpszClassName: cls.as_ptr(),
+            ..std::mem::zeroed()
+        });
         let w: Vec<u16> = "reshell-wts\0".encode_utf16().collect();
-        let hwnd = CreateWindowExW(0, cls.as_ptr(), w.as_ptr(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), hi, std::ptr::null());
+        let hwnd = CreateWindowExW(
+            0,
+            cls.as_ptr(),
+            w.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hi,
+            std::ptr::null(),
+        );
         WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         SetTimer(hwnd, 1, 30_000, None);
         let mut m: MSG = std::mem::zeroed();

@@ -34,7 +34,8 @@ impl std::fmt::Display for ManifestError {
 
 impl ModManifest {
     pub fn parse(toml_text: &str) -> Result<ModManifest, ManifestError> {
-        let m: ModManifest = toml::from_str(toml_text).map_err(|e| ManifestError(format!("manifest: {e}")))?;
+        let m: ModManifest =
+            toml::from_str(toml_text).map_err(|e| ManifestError(format!("manifest: {e}")))?;
         m.validate()?;
         Ok(m)
     }
@@ -98,7 +99,10 @@ mod tests {
             "id = \"x\"\nname = \"x\"\nversion = \"1\"\nentry = \"run\"\nfuel_per_call = 1000\nmax_memory_kb = 512\npermissions = [\"log\", \"become_admin\"]\n",
         )
         .expect("manifest parses");
-        assert!(m.permission_set().is_err(), "unknown permission must reject the manifest");
+        assert!(
+            m.permission_set().is_err(),
+            "unknown permission must reject the manifest"
+        );
     }
 
     #[test]

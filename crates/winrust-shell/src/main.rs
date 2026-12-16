@@ -13,7 +13,10 @@ fn main() {
         ["shell"] | ["hotkeys"] | ["reshell"] | [] => {
             // one hook per session: a mutex keeps the copy in Program Files and this one from doubling keys
             unsafe {
-                use windows_sys::Win32::{Foundation::{ERROR_ALREADY_EXISTS, GetLastError}, System::Threading::CreateMutexW};
+                use windows_sys::Win32::{
+                    Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+                    System::Threading::CreateMutexW,
+                };
                 let name: Vec<u16> = "Local\\reshell-hotkeys\0".encode_utf16().collect();
                 CreateMutexW(std::ptr::null(), 0, name.as_ptr());
                 if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -22,7 +25,10 @@ fn main() {
             }
             unsafe { windows_sys::Win32::System::Console::FreeConsole() };
             ipc::spawn_server();
-            let _ = std::thread::Builder::new().stack_size(128 * 1024).name("watchdog".into()).spawn(watchdog::run);
+            let _ = std::thread::Builder::new()
+                .stack_size(128 * 1024)
+                .name("watchdog".into())
+                .spawn(watchdog::run);
             hotkeys::run()
         }
         _ => {

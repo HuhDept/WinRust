@@ -16,7 +16,7 @@ pub struct Adapter {
     pub desc: String,
     pub wifi: bool,
     pub up: bool,
-    pub speed: u64, // bits per second
+    pub speed: u64,                // bits per second
     pub ipv4: Vec<(Ipv4Addr, u8)>, // address, prefix length
     pub ipv6: Vec<Ipv6Addr>,       // without the link-local ones
     pub gateway: Vec<String>,
@@ -30,8 +30,12 @@ pub struct Adapter {
 pub fn speed_text(bits_per_sec: u64) -> Option<String> {
     match bits_per_sec / 1_000_000 {
         0 => None,
-        m if m >= 1000 => Some(tf!("{} Гбит/с", "{} Gbps", ja: "{} Gbps", pt: "{} Gbps", zh: "{} Gbps", de: "{} Gbit/s", fr: "{} Gbit/s", m as f64 / 1000.0)),
-        m => Some(tf!("{} Мбит/с", "{} Mbps", ja: "{} Mbps", pt: "{} Mbps", zh: "{} Mbps", de: "{} Mbit/s", fr: "{} Mbit/s", m)),
+        m if m >= 1000 => Some(
+            tf!("{} Гбит/с", "{} Gbps", ja: "{} Gbps", pt: "{} Gbps", zh: "{} Gbps", de: "{} Gbit/s", fr: "{} Gbit/s", m as f64 / 1000.0),
+        ),
+        m => Some(
+            tf!("{} Мбит/с", "{} Mbps", ja: "{} Mbps", pt: "{} Mbps", zh: "{} Mbps", de: "{} Mbit/s", fr: "{} Mbit/s", m),
+        ),
     }
 }
 
@@ -63,20 +67,54 @@ impl Adapter {
 
     /// The line under the name: address and link speed.
     pub fn summary(&self) -> String {
-        let ip = self.ipv4.iter().find(|(ip, _)| !apipa(ip)).map(|(ip, _)| ip.to_string()).or_else(|| self.ipv6.first().map(|ip| ip.to_string()));
+        let ip = self
+            .ipv4
+            .iter()
+            .find(|(ip, _)| !apipa(ip))
+            .map(|(ip, _)| ip.to_string())
+            .or_else(|| self.ipv6.first().map(|ip| ip.to_string()));
         let kind = if self.wifi { "Wi-Fi" } else { "Ethernet" };
-        [Some(kind.to_string()), ip, if self.up { speed_text(self.speed) } else { None }].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
+        [
+            Some(kind.to_string()),
+            ip,
+            if self.up {
+                speed_text(self.speed)
+            } else {
+                None
+            },
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ")
     }
 
     /// (label, value) rows of the expanded adapter.
     pub fn details(&self) -> Vec<(String, String)> {
-        let join = |v: Vec<String>| if v.is_empty() { "—".to_string() } else { v.join(", ") };
+        let join = |v: Vec<String>| {
+            if v.is_empty() {
+                "—".to_string()
+            } else {
+                v.join(", ")
+            }
+        };
         let mut out = vec![(t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", es: "Descripción", de: "Beschreibung", tr: "Açıklama", tw: "描述").to_string(), self.desc.clone())];
         if self.up {
             // an unplugged adapter keeps a link-local address and Windows' placeholder DNS: noise, not shown
-            out.push(("IPv4".into(), join(self.ipv4.iter().map(|(ip, p)| format!("{ip}/{p}")).collect())));
+            out.push((
+                "IPv4".into(),
+                join(
+                    self.ipv4
+                        .iter()
+                        .map(|(ip, p)| format!("{ip}/{p}"))
+                        .collect(),
+                ),
+            ));
             if !self.ipv6.is_empty() {
-                out.push(("IPv6".into(), join(self.ipv6.iter().map(|ip| ip.to_string()).collect())));
+                out.push((
+                    "IPv6".into(),
+                    join(self.ipv6.iter().map(|ip| ip.to_string()).collect()),
+                ));
             }
             out.push((t!("Шлюз", "Gateway", ja: "ゲートウェイ", pt: "Gateway", zh: "网关", es: "Puerta de enlace", fr: "Passerelle", tr: "Ağ geçidi", tw: "閘道").into(), join(self.gateway.clone())));
             out.push(("DNS".into(), join(self.dns.clone())));
@@ -106,7 +144,9 @@ fn sockaddr(a: &SOCKET_ADDRESS) -> Option<std::net::IpAddr> {
             let d = unsafe { (*sa).sa_data }; // port (2 bytes), then the address
             Some(Ipv4Addr::new(d[2] as u8, d[3] as u8, d[4] as u8, d[5] as u8).into())
         }
-        23 if a.iSockaddrLength as usize >= size_of::<SOCKADDR_IN6>() => Some(Ipv6Addr::from(unsafe { (*(sa as *const SOCKADDR_IN6)).sin6_addr.u.Byte }).into()),
+        23 if a.iSockaddrLength as usize >= size_of::<SOCKADDR_IN6>() => {
+            Some(Ipv6Addr::from(unsafe { (*(sa as *const SOCKADDR_IN6)).sin6_addr.u.Byte }).into())
+        }
         _ => None,
     }
 }
@@ -130,7 +170,11 @@ macro_rules! walk {
 fn hardware(a: &IP_ADAPTER_ADDRESSES_LH) -> Option<(u64, u64)> {
     let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
     row.InterfaceLuid = a.Luid;
-    unsafe { (GetIfEntry2(&mut row) == ERROR_SUCCESS && row.InterfaceAndOperStatusFlags._bitfield & 1 != 0).then_some((row.InOctets, row.OutOctets)) }
+    unsafe {
+        (GetIfEntry2(&mut row) == ERROR_SUCCESS
+            && row.InterfaceAndOperStatusFlags._bitfield & 1 != 0)
+            .then_some((row.InOctets, row.OutOctets))
+    }
 }
 
 /// Internet per adapter GUID, as the Network List Manager (the source of Windows' own tray icon) reports it.
@@ -138,8 +182,14 @@ fn internet() -> Vec<(windows::core::GUID, bool)> {
     use windows::Win32::{Networking::NetworkListManager::*, System::Com::*};
     let mut out = vec![];
     unsafe {
-        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return out };
-        let Ok(conns) = nlm.GetNetworkConnections() else { return out };
+        let Ok(nlm) =
+            CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL)
+        else {
+            return out;
+        };
+        let Ok(conns) = nlm.GetNetworkConnections() else {
+            return out;
+        };
         loop {
             let mut one = [None];
             let mut n = 0u32;
@@ -148,7 +198,11 @@ fn internet() -> Vec<(windows::core::GUID, bool)> {
             }
             let Some(c) = one[0].take() else { break };
             if let (Ok(id), Ok(cn)) = (c.GetAdapterId(), c.GetConnectivity()) {
-                out.push((id, cn.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0));
+                out.push((
+                    id,
+                    cn.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0)
+                        != 0,
+                ));
             }
         }
     }
@@ -158,7 +212,10 @@ fn internet() -> Vec<(windows::core::GUID, bool)> {
 /// "{GUID}" as GetAdaptersAddresses names an adapter.
 fn guid_of(name: &str) -> Option<windows::core::GUID> {
     let h = name.trim_matches(|c| c == '{' || c == '}').replace('-', "");
-    u128::from_str_radix(&h, 16).ok().filter(|_| h.len() == 32).map(windows::core::GUID::from_u128)
+    u128::from_str_radix(&h, 16)
+        .ok()
+        .filter(|_| h.len() == 32)
+        .map(windows::core::GUID::from_u128)
 }
 
 /// The Wi-Fi and Ethernet cards (virtual ones left out), connected ones first.
@@ -167,7 +224,15 @@ pub fn adapters() -> Vec<Adapter> {
     // u64 words: the structures need 8-byte alignment
     let mut buf: Vec<u64> = vec![0; n as usize / 8 + 1];
     for _ in 0..3 {
-        let rc = unsafe { GetAdaptersAddresses(0, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_INCLUDE_GATEWAYS, std::ptr::null(), buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH, &mut n) };
+        let rc = unsafe {
+            GetAdaptersAddresses(
+                0,
+                GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_INCLUDE_GATEWAYS,
+                std::ptr::null(),
+                buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH,
+                &mut n,
+            )
+        };
         if rc == ERROR_BUFFER_OVERFLOW {
             buf = vec![0; n as usize / 8 + 1];
             continue;
@@ -186,13 +251,21 @@ pub fn adapters() -> Vec<Adapter> {
                 for u in walk!(a.FirstUnicastAddress) {
                     match sockaddr(&u.Address) {
                         Some(std::net::IpAddr::V4(ip)) => ipv4.push((ip, u.OnLinkPrefixLength)),
-                        Some(std::net::IpAddr::V6(ip)) if ip.segments()[0] & 0xffc0 != 0xfe80 => ipv6.push(ip),
+                        Some(std::net::IpAddr::V6(ip)) if ip.segments()[0] & 0xffc0 != 0xfe80 => {
+                            ipv6.push(ip)
+                        }
                         _ => {}
                     }
                 }
-                let name = unsafe { std::ffi::CStr::from_ptr(a.AdapterName as _) }.to_string_lossy().into_owned();
+                let name = unsafe { std::ffi::CStr::from_ptr(a.AdapterName as _) }
+                    .to_string_lossy()
+                    .into_owned();
                 let id = guid_of(&name);
-                let mac = a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+                let mac = a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)]
+                    .iter()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(":");
                 Adapter {
                     name: pwstr(a.FriendlyName),
                     desc: pwstr(a.Description),
@@ -201,17 +274,26 @@ pub fn adapters() -> Vec<Adapter> {
                     speed: a.TransmitLinkSpeed,
                     ipv4,
                     ipv6,
-                    gateway: walk!(a.FirstGatewayAddress).into_iter().filter_map(|g| sockaddr(&g.Address)).map(|ip| ip.to_string()).collect(),
-                    dns: walk!(a.FirstDnsServerAddress).into_iter().filter_map(|d| sockaddr(&d.Address)).map(|ip| ip.to_string()).fold(vec![], |mut v, ip| {
-                        if !v.contains(&ip) {
-                            v.push(ip); // Windows lists a router's IPv6 DNS once per prefix
-                        }
-                        v
-                    }),
+                    gateway: walk!(a.FirstGatewayAddress)
+                        .into_iter()
+                        .filter_map(|g| sockaddr(&g.Address))
+                        .map(|ip| ip.to_string())
+                        .collect(),
+                    dns: walk!(a.FirstDnsServerAddress)
+                        .into_iter()
+                        .filter_map(|d| sockaddr(&d.Address))
+                        .map(|ip| ip.to_string())
+                        .fold(vec![], |mut v, ip| {
+                            if !v.contains(&ip) {
+                                v.push(ip); // Windows lists a router's IPv6 DNS once per prefix
+                            }
+                            v
+                        }),
                     mac,
                     traffic,
                     dhcp: unsafe { a.Anonymous2.Flags } & IP_ADAPTER_DHCP_ENABLED != 0,
-                    internet: id.and_then(|id| net.iter().find(|(g, _)| *g == id).map(|&(_, on)| on)),
+                    internet: id
+                        .and_then(|id| net.iter().find(|(g, _)| *g == id).map(|&(_, on)| on)),
                 }
             })
             .collect();
@@ -226,7 +308,21 @@ mod tests {
     use super::*;
 
     fn eth(up: bool, ip: [u8; 4], internet: Option<bool>) -> Adapter {
-        Adapter { name: "Ethernet".into(), desc: String::new(), wifi: false, up, speed: 1_000_000_000, ipv4: vec![(Ipv4Addr::from(ip), 24)], ipv6: vec![], gateway: vec![], dns: vec![], mac: String::new(), traffic: (0, 0), dhcp: true, internet }
+        Adapter {
+            name: "Ethernet".into(),
+            desc: String::new(),
+            wifi: false,
+            up,
+            speed: 1_000_000_000,
+            ipv4: vec![(Ipv4Addr::from(ip), 24)],
+            ipv6: vec![],
+            gateway: vec![],
+            dns: vec![],
+            mac: String::new(),
+            traffic: (0, 0),
+            dhcp: true,
+            internet,
+        }
     }
 
     #[test]
@@ -240,25 +336,52 @@ mod tests {
     fn status_tells_internet_dhcp_failure_and_unplugged_apart() {
         assert_eq!(eth(false, [192, 168, 1, 5], None).status(), "Не подключено");
         assert_eq!(eth(true, [192, 168, 1, 5], Some(true)).status(), "Интернет");
-        assert_eq!(eth(true, [169, 254, 3, 4], Some(false)).status(), "Нет адреса (DHCP)");
-        assert_eq!(eth(true, [192, 168, 1, 5], Some(false)).status(), "Без интернета");
+        assert_eq!(
+            eth(true, [169, 254, 3, 4], Some(false)).status(),
+            "Нет адреса (DHCP)"
+        );
+        assert_eq!(
+            eth(true, [192, 168, 1, 5], Some(false)).status(),
+            "Без интернета"
+        );
         assert_eq!(eth(true, [192, 168, 1, 5], None).status(), "Подключено");
-        assert_eq!(eth(true, [192, 168, 1, 5], None).summary(), "Ethernet  ·  192.168.1.5  ·  1 Гбит/с");
+        assert_eq!(
+            eth(true, [192, 168, 1, 5], None).summary(),
+            "Ethernet  ·  192.168.1.5  ·  1 Гбит/с"
+        );
         assert_eq!(eth(false, [169, 254, 3, 4], None).summary(), "Ethernet");
     }
 
     #[test]
     fn adapter_guids_parse() {
-        assert_eq!(guid_of("{12345678-9ABC-DEF0-1234-56789ABCDEF0}"), Some(windows::core::GUID::from_u128(0x12345678_9abc_def0_1234_56789abcdef0)));
+        assert_eq!(
+            guid_of("{12345678-9ABC-DEF0-1234-56789ABCDEF0}"),
+            Some(windows::core::GUID::from_u128(
+                0x12345678_9abc_def0_1234_56789abcdef0
+            ))
+        );
         assert_eq!(guid_of("junk"), None);
     }
 
     #[test]
     #[ignore] // prints this machine's adapters: cargo test -p rust-settings -- --ignored --nocapture
     fn print_adapters() {
-        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED).ok().ok() };
+        unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+            .ok()
+            .ok()
+        };
         for a in adapters() {
-            println!("{} | {} | {} | {:?}", a.name, a.status(), a.summary(), a.details());
+            println!(
+                "{} | {} | {} | {:?}",
+                a.name,
+                a.status(),
+                a.summary(),
+                a.details()
+            );
         }
     }
 }

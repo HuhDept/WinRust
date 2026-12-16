@@ -194,7 +194,11 @@ impl TextInput {
             return;
         }
         let mut step = 1;
-        if self.units.get(self.caret - 1).copied().is_some_and(is_trail)
+        if self
+            .units
+            .get(self.caret - 1)
+            .copied()
+            .is_some_and(is_trail)
             && self.caret >= 2
             && self.units.get(self.caret - 2).copied().is_some_and(is_lead)
         {
@@ -217,7 +221,11 @@ impl TextInput {
         }
         let mut step = 1;
         if self.units.get(self.caret).copied().is_some_and(is_lead)
-            && self.units.get(self.caret + 1).copied().is_some_and(is_trail)
+            && self
+                .units
+                .get(self.caret + 1)
+                .copied()
+                .is_some_and(is_trail)
         {
             step = 2;
         }
@@ -240,11 +248,22 @@ impl TextInput {
                 -1 => {
                     self.units.get(next as usize).copied().is_some_and(is_trail)
                         && next >= 1
-                        && self.units.get(next as usize - 1).copied().is_some_and(is_lead)
+                        && self
+                            .units
+                            .get(next as usize - 1)
+                            .copied()
+                            .is_some_and(is_lead)
                 }
                 _ => {
-                    self.units.get(target as usize).copied().is_some_and(is_lead)
-                        && self.units.get(target as usize + 1).copied().is_some_and(is_trail)
+                    self.units
+                        .get(target as usize)
+                        .copied()
+                        .is_some_and(is_lead)
+                        && self
+                            .units
+                            .get(target as usize + 1)
+                            .copied()
+                            .is_some_and(is_trail)
                 }
             };
             target = if skip_pair { next + dir } else { next };
@@ -337,7 +356,10 @@ impl TextInput {
         let matches: Vec<&String> = self
             .completions
             .iter()
-            .filter(|c| c.chars().count() >= prefix_chars && c.to_lowercase().starts_with(&base.to_lowercase()))
+            .filter(|c| {
+                c.chars().count() >= prefix_chars
+                    && c.to_lowercase().starts_with(&base.to_lowercase())
+            })
             .collect();
         if matches.is_empty() {
             self.tab_base = None;
@@ -440,7 +462,9 @@ impl TextInput {
         use windows_sys::Win32::System::DataExchange::{
             CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
         };
-        use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+        use windows_sys::Win32::System::Memory::{
+            GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        };
         unsafe {
             if OpenClipboard(std::ptr::null_mut()) == 0 {
                 return false;
@@ -511,7 +535,10 @@ mod tests {
         t.set_text("hello world");
         t.select_all();
         assert_eq!(t.selected_text().as_deref(), Some("hello world"));
-        assert_eq!(t.handle_key(0x43, true, false), EditAction::Copy("hello world".into()));
+        assert_eq!(
+            t.handle_key(0x43, true, false),
+            EditAction::Copy("hello world".into())
+        );
         let cut = t.handle_key(0x58, true, false);
         assert_eq!(cut, EditAction::Cut("hello world".into()));
         assert!(t.is_empty());

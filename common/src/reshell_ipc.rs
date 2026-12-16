@@ -5,7 +5,7 @@
 
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, ReadFile, WriteFile, FILE_SHARE_NONE, OPEN_EXISTING,
+    CreateFileW, FILE_SHARE_NONE, OPEN_EXISTING, ReadFile, WriteFile,
 };
 
 pub const PIPE_PATH: &str = "\\\\.\\pipe\\winrust-reshell-v1";
@@ -82,7 +82,11 @@ impl ShellEvent {
             4 => ShellEvent::Screenshot,
             5 => ShellEvent::OpenSettings,
             6 => ShellEvent::ShowDesktop,
-            7 => ShellEvent::DesktopSwitch(n as usize),
+            7 => {
+                // usize::MAX (the previous-desktop marker) rides the wire as u32::MAX
+                let raw = n;
+                ShellEvent::DesktopSwitch(if raw == u32::MAX { usize::MAX } else { raw as usize })
+            }
             8 => ShellEvent::AppDock(n as u8),
             9 => ShellEvent::WinX,
             10 => ShellEvent::WinV,
@@ -139,7 +143,15 @@ impl Client {
         }
         let frame = encode(K_SUBSCRIBE, &topic.to_le_bytes());
         let mut n = 0u32;
-        let ok = unsafe { WriteFile(pipe, frame.as_ptr(), frame.len() as u32, &mut n, std::ptr::null_mut()) } != 0;
+        let ok = unsafe {
+            WriteFile(
+                pipe,
+                frame.as_ptr(),
+                frame.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        } != 0;
         if !ok {
             unsafe { CloseHandle(pipe) };
             return None;
@@ -153,19 +165,43 @@ impl Client {
         p.extend_from_slice(payload);
         let frame = encode(K_BROADCAST_STATE, &p);
         let mut n = 0u32;
-        unsafe { WriteFile(self.pipe, frame.as_ptr(), frame.len() as u32, &mut n, std::ptr::null_mut()) };
+        unsafe {
+            WriteFile(
+                self.pipe,
+                frame.as_ptr(),
+                frame.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        };
     }
 
     pub fn ping(&self) {
         let frame = encode(K_PING, &[]);
         let mut n = 0u32;
-        unsafe { WriteFile(self.pipe, frame.as_ptr(), frame.len() as u32, &mut n, std::ptr::null_mut()) };
+        unsafe {
+            WriteFile(
+                self.pipe,
+                frame.as_ptr(),
+                frame.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        };
     }
 
     fn read_frame(&self) -> Option<(u8, Vec<u8>)> {
         let mut buf = [0u8; 4096];
         let mut n = 0u32;
-        let ok = unsafe { ReadFile(self.pipe, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) } != 0;
+        let ok = unsafe {
+            ReadFile(
+                self.pipe,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        } != 0;
         if !ok || n < 5 {
             return None;
         }
@@ -173,7 +209,6 @@ impl Client {
         Some((buf[4], buf[s..e].to_vec()))
     }
 }
-
 
 /// Ask the shell broker for a Pong; `Err` when nobody answers within `timeout`.
 /// Used by the updater as the health probe of a freshly swapped shell.
@@ -196,7 +231,15 @@ pub fn ping(timeout: std::time::Duration) -> Result<(), String> {
 fn read_pong(pipe: HANDLE) -> bool {
     let mut buf = [0u8; 4096];
     let mut n = 0u32;
-    let ok = unsafe { ReadFile(pipe, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) } != 0;
+    let ok = unsafe {
+        ReadFile(
+            pipe,
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            &mut n,
+            std::ptr::null_mut(),
+        )
+    } != 0;
     if !ok || n < 5 {
         return false;
     }
@@ -219,22 +262,24 @@ pub fn subscribe(
     std::thread::Builder::new()
         .stack_size(64 * 1024)
         .name("reshell-subscribe".into())
-        .spawn(move || loop {
-            if let Some(c) = Client::connect(topics) {
-                loop {
-                    match c.read_frame() {
-                        Some((K_SHELL_EVENT, p)) => {
-                            if let Some(ev) = ShellEvent::from_wire(&p) {
-                                on_event(ev);
+        .spawn(move || {
+            loop {
+                if let Some(c) = Client::connect(topics) {
+                    loop {
+                        match c.read_frame() {
+                            Some((K_SHELL_EVENT, p)) => {
+                                if let Some(ev) = ShellEvent::from_wire(&p) {
+                                    on_event(ev);
+                                }
                             }
+                            Some((K_BROADCAST_STATE, p)) if p.len() >= 4 => on_state(&p[4..]),
+                            Some((K_PONG, _)) => {}
+                            _ => break,
                         }
-                        Some((K_BROADCAST_STATE, p)) if p.len() >= 4 => on_state(&p[4..]),
-                        Some((K_PONG, _)) => {}
-                        _ => break,
                     }
                 }
+                std::thread::sleep(std::time::Duration::from_secs(2));
             }
-            std::thread::sleep(std::time::Duration::from_secs(2));
         })
         .expect("reshell subscribe thread");
 }

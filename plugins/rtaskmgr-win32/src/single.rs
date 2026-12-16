@@ -13,12 +13,8 @@ use winapi::{
         winerror::ERROR_ALREADY_EXISTS,
     },
     um::{
-        errhandlingapi::GetLastError,
-        handleapi::CloseHandle,
-        processthreadsapi::GetCurrentProcessId,
-        synchapi::CreateMutexW,
-        winnt::HANDLE,
-        winuser::*,
+        errhandlingapi::GetLastError, handleapi::CloseHandle,
+        processthreadsapi::GetCurrentProcessId, synchapi::CreateMutexW, winnt::HANDLE, winuser::*,
     },
 };
 
@@ -87,10 +83,17 @@ unsafe extern "system" fn find_cb(hwnd: HWND, l: LPARAM) -> BOOL {
 /// false — окно не нашлось (например, первый экземпляр ещё стартует) — тогда просто выходим.
 pub fn activate_existing(title: &str) -> bool {
     let me = unsafe { GetCurrentProcessId() };
-    let mut f = Find { me, found: ptr::null_mut() };
+    let mut f = Find {
+        me,
+        found: ptr::null_mut(),
+    };
     unsafe { EnumWindows(Some(find_cb), &mut f as *mut Find as LPARAM) };
     // помеченного окна нет (экземпляр старой сборки) — берём по заголовку
-    let hwnd = if f.found.is_null() { unsafe { FindWindowW(ptr::null(), wide(title).as_ptr()) } } else { f.found };
+    let hwnd = if f.found.is_null() {
+        unsafe { FindWindowW(ptr::null(), wide(title).as_ptr()) }
+    } else {
+        f.found
+    };
     if hwnd.is_null() {
         return false;
     }
@@ -132,6 +135,9 @@ mod tests {
         // своё имя на процесс: не мешаем настоящему диспетчеру, если он запущен
         let name = format!("Local\\RTaskMgr-Test-{}", std::process::id());
         assert!(claim_named(&name), "первый запрос должен взять мьютекс");
-        assert!(!claim_named(&name), "второй запрос должен увидеть занятый мьютекс");
+        assert!(
+            !claim_named(&name),
+            "второй запрос должен увидеть занятый мьютекс"
+        );
     }
 }

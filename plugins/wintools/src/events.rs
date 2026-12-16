@@ -15,9 +15,15 @@ const LOGS: [&str; 4] = ["System", "Application", "Security", "Setup"]; // first
 fn levels() -> [(&'static str, &'static str); 5] {
     [
         (t!("Все уровни", "All levels"), "*"),
-        (t!("Критические и ошибки", "Critical and errors"), "*[System[(Level=1 or Level=2)]]"),
+        (
+            t!("Критические и ошибки", "Critical and errors"),
+            "*[System[(Level=1 or Level=2)]]",
+        ),
         (t!("Предупреждения", "Warnings"), "*[System[(Level=3)]]"),
-        (t!("Сведения", "Information"), "*[System[(Level=4 or Level=0)]]"),
+        (
+            t!("Сведения", "Information"),
+            "*[System[(Level=4 or Level=0)]]",
+        ),
         (t!("Подробно", "Verbose"), "*[System[(Level=5)]]"),
     ]
 }
@@ -76,15 +82,26 @@ fn show() {
     set_text(ctl_h(2), "");
     send(ctl_h(1), WM_SETREDRAW, 0, 0);
     let rows: Vec<usize> = EVENTS.with_borrow(|v| {
-        v.iter().enumerate().filter(|(_, e)| needle.is_empty() || e.xml.to_lowercase().contains(&needle)).map(|(i, _)| i).collect()
+        v.iter()
+            .enumerate()
+            .filter(|(_, e)| needle.is_empty() || e.xml.to_lowercase().contains(&needle))
+            .map(|(i, _)| i)
+            .collect()
     });
     for &i in &rows {
         let Some(cells) = EVENTS.with_borrow(|v| {
             v.get(i).map(|e| {
                 let field = |tag, attr| field(&e.xml, tag, attr).unwrap_or("").to_string();
-                [level(&field("Level", None)).to_string(), local_time(&field("TimeCreated", Some("SystemTime"))), e.provider.clone(), field("EventID", None)]
+                [
+                    level(&field("Level", None)).to_string(),
+                    local_time(&field("TimeCreated", Some("SystemTime"))),
+                    e.provider.clone(),
+                    field("EventID", None),
+                ]
             })
-        }) else { continue };
+        }) else {
+            continue;
+        };
         row(ctl_h(1), &cells.each_ref().map(String::as_str));
     }
     send(ctl_h(1), WM_SETREDRAW, 1, 0);
@@ -93,7 +110,9 @@ fn show() {
 
 /// Asks where to, then writes the channel (with the level filter) as .evtx. true = the file is written.
 fn export(h: HWND, query: &str) -> bool {
-    let Some(mut to) = save_file(h, "", "*.evtx|*.evtx|") else { return false };
+    let Some(mut to) = save_file(h, "", "*.evtx|*.evtx|") else {
+        return false;
+    };
     if to.extension().is_none() {
         to.set_extension("evtx");
     }
@@ -101,7 +120,15 @@ fn export(h: HWND, query: &str) -> bool {
     let mut tmp = to.clone().into_os_string();
     tmp.push(format!(".{}.evtx", std::process::id()));
     let log = channel();
-    let ok = unsafe { EvtExportLog(0, w(&log).as_ptr(), w(query).as_ptr(), w(&tmp.to_string_lossy()).as_ptr(), EvtExportLogChannelPath) } != 0
+    let ok = unsafe {
+        EvtExportLog(
+            0,
+            w(&log).as_ptr(),
+            w(query).as_ptr(),
+            w(&tmp.to_string_lossy()).as_ptr(),
+            EvtExportLogChannelPath,
+        )
+    } != 0
         && std::fs::rename(&tmp, &to).is_ok();
     if !ok {
         let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
@@ -113,7 +140,10 @@ fn export(h: HWND, query: &str) -> bool {
 
 fn clear_log(h: HWND) {
     let log = channel();
-    let ask = tf!("Очистить журнал «{log}»? Сначала сохраните его копию: без неё журнал не очищается.", "Clear the '{log}' log? Save a copy first: without one it is not cleared.");
+    let ask = tf!(
+        "Очистить журнал «{log}»? Сначала сохраните его копию: без неё журнал не очищается.",
+        "Clear the '{log}' log? Save a copy first: without one it is not cleared."
+    );
     // the copy holds everything, whatever the level filter says
     if !confirm(h, &ask) || !export(h, "*") {
         return;
@@ -132,7 +162,10 @@ fn ctl_h(i: usize) -> HWND {
 /// The first `<tag ...>` element: its attribute `attr`, or its text when `attr` is None.
 pub fn field<'a>(xml: &'a str, tag: &str, attr: Option<&str>) -> Option<&'a str> {
     let open = format!("<{tag}");
-    let at = xml.match_indices(&open).map(|m| m.0 + open.len()).find(|&i| matches!(xml.as_bytes().get(i), Some(b' ' | b'>' | b'/')))?;
+    let at = xml
+        .match_indices(&open)
+        .map(|m| m.0 + open.len())
+        .find(|&i| matches!(xml.as_bytes().get(i), Some(b' ' | b'>' | b'/')))?;
     let rest = xml.split_at_checked(at)?.1;
     let end = rest.find('>')?;
     match attr {
@@ -148,16 +181,36 @@ pub fn field<'a>(xml: &'a str, tag: &str, attr: Option<&str>) -> Option<&'a str>
 
 /// "2026-12-14T10:11:12.5Z" (UTC) -> local "2026-12-14 13:11:12".
 fn local_time(s: &str) -> String {
-    let n: Vec<u16> = s.split(['-', 'T', ':', '.', 'Z']).filter_map(|p| p.parse().ok()).take(6).collect();
-    let [y, mo, d, h, mi, sec] = n[..] else { return s.to_string() };
-    let utc = SYSTEMTIME { wYear: y, wMonth: mo, wDayOfWeek: 0, wDay: d, wHour: h, wMinute: mi, wSecond: sec, wMilliseconds: 0 };
+    let n: Vec<u16> = s
+        .split(['-', 'T', ':', '.', 'Z'])
+        .filter_map(|p| p.parse().ok())
+        .take(6)
+        .collect();
+    let [y, mo, d, h, mi, sec] = n[..] else {
+        return s.to_string();
+    };
+    let utc = SYSTEMTIME {
+        wYear: y,
+        wMonth: mo,
+        wDayOfWeek: 0,
+        wDay: d,
+        wHour: h,
+        wMinute: mi,
+        wSecond: sec,
+        wMilliseconds: 0,
+    };
     let (mut ft, mut l): (FILETIME, SYSTEMTIME) = unsafe { std::mem::zeroed() };
     unsafe {
-        if SystemTimeToFileTime(&utc, &mut ft) == 0 || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut l) == 0 {
+        if SystemTimeToFileTime(&utc, &mut ft) == 0
+            || SystemTimeToTzSpecificLocalTime(null(), &utc, &mut l) == 0
+        {
             return s.to_string();
         }
     }
-    format!("{}-{:02}-{:02} {:02}:{:02}:{:02}", l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond)
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}:{:02}",
+        l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute, l.wSecond
+    )
 }
 
 fn level(n: &str) -> &'static str {
@@ -173,9 +226,26 @@ fn level(n: &str) -> &'static str {
 fn render_xml(h: EVT_HANDLE) -> String {
     let (mut used, mut props) = (0, 0);
     unsafe {
-        EvtRender(0, h, EvtRenderEventXml, 0, null_mut(), &mut used, &mut props);
+        EvtRender(
+            0,
+            h,
+            EvtRenderEventXml,
+            0,
+            null_mut(),
+            &mut used,
+            &mut props,
+        );
         let mut b = vec![0u16; used as usize / 2 + 1];
-        if EvtRender(0, h, EvtRenderEventXml, (b.len() * 2) as u32, b.as_mut_ptr().cast(), &mut used, &mut props) == 0 {
+        if EvtRender(
+            0,
+            h,
+            EvtRenderEventXml,
+            (b.len() * 2) as u32,
+            b.as_mut_ptr().cast(),
+            &mut used,
+            &mut props,
+        ) == 0
+        {
             return String::new();
         }
         from_w(&b)
@@ -188,9 +258,30 @@ fn message(e: &Evt) -> String {
         let meta = EvtOpenPublisherMetadata(0, w(&e.provider).as_ptr(), null(), 0, 0);
         if meta != 0 {
             let mut used = 0;
-            EvtFormatMessage(meta, e.h, 0, 0, null(), EvtFormatMessageEvent, 0, null_mut(), &mut used);
+            EvtFormatMessage(
+                meta,
+                e.h,
+                0,
+                0,
+                null(),
+                EvtFormatMessageEvent,
+                0,
+                null_mut(),
+                &mut used,
+            );
             let mut b = vec![0u16; used as usize + 1];
-            let ok = used > 0 && EvtFormatMessage(meta, e.h, 0, 0, null(), EvtFormatMessageEvent, b.len() as u32, b.as_mut_ptr(), &mut used) != 0;
+            let ok = used > 0
+                && EvtFormatMessage(
+                    meta,
+                    e.h,
+                    0,
+                    0,
+                    null(),
+                    EvtFormatMessageEvent,
+                    b.len() as u32,
+                    b.as_mut_ptr(),
+                    &mut used,
+                ) != 0;
             EvtClose(meta);
             if ok {
                 return format!("{}\n\n{}", from_w(&b), e.xml);
@@ -206,7 +297,14 @@ fn load(h: HWND) {
     clear(ctl_h(1));
     set_text(ctl_h(2), "");
     EVENTS.set(Vec::new());
-    let q = unsafe { EvtQuery(0, w(log).as_ptr(), w(query()).as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection) };
+    let q = unsafe {
+        EvtQuery(
+            0,
+            w(log).as_ptr(),
+            w(query()).as_ptr(),
+            EvtQueryChannelPath | EvtQueryReverseDirection,
+        )
+    };
     if q == 0 {
         let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
         return os_error(h, log, code); // Security needs administrator
@@ -214,11 +312,19 @@ fn load(h: HWND) {
     let mut events = Vec::new();
     let mut batch = [0isize; 64];
     let mut n = 0;
-    while events.len() < COUNT && unsafe { EvtNext(q, batch.len() as u32, batch.as_mut_ptr(), 2000, 0, &mut n) } != 0 {
+    while events.len() < COUNT
+        && unsafe { EvtNext(q, batch.len() as u32, batch.as_mut_ptr(), 2000, 0, &mut n) } != 0
+    {
         for &eh in &batch[..n as usize] {
             let xml = render_xml(eh);
-            let provider = field(&xml, "Provider", Some("Name")).unwrap_or("").to_string();
-            events.push(Evt { h: eh, provider, xml });
+            let provider = field(&xml, "Provider", Some("Name"))
+                .unwrap_or("")
+                .to_string();
+            events.push(Evt {
+                h: eh,
+                provider,
+                xml,
+            });
         }
     }
     unsafe { EvtClose(q) };
@@ -229,22 +335,91 @@ fn load(h: HWND) {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            let combo = ctl(h, "COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32, 0, 1);
+            let combo = ctl(
+                h,
+                "COMBOBOX",
+                "",
+                WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
+                0,
+                1,
+            );
             for l in channels() {
                 send(combo, CB_ADDSTRING, 0, w(&l).as_ptr() as isize);
             }
-            let level = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, 4);
+            let level = ctl(
+                h,
+                "COMBOBOX",
+                "",
+                WS_TABSTOP | CBS_DROPDOWNLIST as u32,
+                0,
+                4,
+            );
             for (l, _) in levels() {
                 send(level, CB_ADDSTRING, 0, w(l).as_ptr() as isize);
             }
             send(level, CB_SETCURSEL, 0, 0);
-            let search = ctl(h, "EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 5);
-            send(search, EM_SETCUEBANNER, 1, w(t!("Поиск: источник, код, текст", "Search: source, id, text")).as_ptr() as isize);
+            let search = ctl(
+                h,
+                "EDIT",
+                "",
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                WS_EX_CLIENTEDGE,
+                5,
+            );
+            send(
+                search,
+                EM_SETCUEBANNER,
+                1,
+                w(t!(
+                    "Поиск: источник, код, текст",
+                    "Search: source, id, text"
+                ))
+                .as_ptr() as isize,
+            );
             send(combo, CB_SETCURSEL, 0, 0);
-            let list = list(h, 2, &[(t!("Уровень", "Level"), 130), (t!("Время", "Time"), 150), (t!("Источник", "Source"), 340), (t!("Код", "ID"), 70)]);
-            let text = ctl(h, "EDIT", "", WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 3);
-            CTL.set([combo as isize, list as isize, text as isize, level as isize, search as isize]);
-            menu(h, &[(t!("Действие", "Action"), &[(2, t!("Обновить\tF5", "Refresh\tF5")), (6, t!("Экспорт в .evtx…", "Export as .evtx…")), (7, t!("Очистить журнал…", "Clear log…")), (3, t!("Перезапустить от администратора", "Restart as administrator"))])]);
+            let list = list(
+                h,
+                2,
+                &[
+                    (t!("Уровень", "Level"), 130),
+                    (t!("Время", "Time"), 150),
+                    (t!("Источник", "Source"), 340),
+                    (t!("Код", "ID"), 70),
+                ],
+            );
+            let text = ctl(
+                h,
+                "EDIT",
+                "",
+                WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32,
+                WS_EX_CLIENTEDGE,
+                3,
+            );
+            CTL.set([
+                combo as isize,
+                list as isize,
+                text as isize,
+                level as isize,
+                search as isize,
+            ]);
+            menu(
+                h,
+                &[(
+                    t!("Действие", "Action"),
+                    &[
+                        (2, t!("Обновить\tF5", "Refresh\tF5")),
+                        (6, t!("Экспорт в .evtx…", "Export as .evtx…")),
+                        (7, t!("Очистить журнал…", "Clear log…")),
+                        (
+                            3,
+                            t!(
+                                "Перезапустить от администратора",
+                                "Restart as administrator"
+                            ),
+                        ),
+                    ],
+                )],
+            );
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
@@ -286,7 +461,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-events", t!("Просмотр событий", "Event Viewer"), 900, 620, proc, MAIN, 0);
+    let h = window(
+        "wintools-events",
+        t!("Просмотр событий", "Event Viewer"),
+        900,
+        620,
+        proc,
+        MAIN,
+        0,
+    );
     send(ctl_h(0), CB_SETCURSEL, 0, 0);
     load(h);
     crate::gui::run(h, &[(false, VK_F5, 2)]);
@@ -299,7 +482,10 @@ mod tests {
     #[test]
     fn reads_fields_from_event_xml() {
         let x = "<Event><System><Provider Name='Service Control Manager' Guid='{1}'/><EventID Qualifiers='1'>7036</EventID><Level>4</Level></System></Event>";
-        assert_eq!(field(x, "Provider", Some("Name")), Some("Service Control Manager"));
+        assert_eq!(
+            field(x, "Provider", Some("Name")),
+            Some("Service Control Manager")
+        );
         assert_eq!(field(x, "EventID", None), Some("7036"));
         assert_eq!(field(x, "Level", None), Some("4"));
         assert_eq!(field(x, "Task", None), None);

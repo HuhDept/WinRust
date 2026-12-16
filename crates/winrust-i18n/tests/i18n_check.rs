@@ -22,23 +22,40 @@ fn every_locale_matches_en_placeholders() {
         .collect();
     files.sort();
 
-    assert!(files.len() >= 10, "expected the extracted locale set, got {files:?}");
+    assert!(
+        files.len() >= 10,
+        "expected the extracted locale set, got {files:?}"
+    );
 
     let en_path = dir.join("en.toml");
     let en_text = std::fs::read_to_string(&en_path).expect("en.toml");
     let en = locale_entries(&en_text).expect("en.toml parses");
-    assert!(en.len() >= 100, "en.toml carries the installer strings, got {}", en.len());
+    assert!(
+        en.len() >= 100,
+        "en.toml carries the installer strings, got {}",
+        en.len()
+    );
     let en_meta = en_text.parse::<toml::Value>().expect("en.toml is toml");
     let meta = en_meta.get("meta").expect("en.toml has [meta]");
     assert_eq!(meta.get("code").and_then(|c| c.as_str()), Some("en"));
-    assert!(meta.get("name").and_then(|n| n.as_str()).is_some_and(|n| !n.is_empty()));
-    assert!(meta.get("native").and_then(|n| n.as_str()).is_some_and(|n| !n.is_empty()));
+    assert!(
+        meta.get("name")
+            .and_then(|n| n.as_str())
+            .is_some_and(|n| !n.is_empty())
+    );
+    assert!(
+        meta.get("native")
+            .and_then(|n| n.as_str())
+            .is_some_and(|n| !n.is_empty())
+    );
 
     let mut problems: Vec<String> = Vec::new();
     for path in &files {
         let stem = path.file_stem().unwrap().to_string_lossy().to_string();
         if sanitize_lang_code(&stem).is_none() {
-            problems.push(format!("{stem}.toml: file name is not a safe language code"));
+            problems.push(format!(
+                "{stem}.toml: file name is not a safe language code"
+            ));
             continue;
         }
         let text = match std::fs::read_to_string(path) {
@@ -64,7 +81,11 @@ fn every_locale_matches_en_placeholders() {
             }
         };
         for field in ["code", "name", "native"] {
-            if meta.get(field).and_then(|v| v.as_str()).is_none_or(str::is_empty) {
+            if meta
+                .get(field)
+                .and_then(|v| v.as_str())
+                .is_none_or(str::is_empty)
+            {
                 problems.push(format!("{stem}.toml: [meta].{field} missing or empty"));
             }
         }
@@ -94,7 +115,12 @@ fn every_locale_matches_en_placeholders() {
         }
         // every en key missing here is fine (the fallback serves it), but report the coverage
         let covered = en.keys().filter(|k| entries.contains_key(*k)).count();
-        println!("{stem}.toml: {} keys, coverage {}/{}", entries.len(), covered, en.len());
+        println!(
+            "{stem}.toml: {} keys, coverage {}/{}",
+            entries.len(),
+            covered,
+            en.len()
+        );
     }
 
     if !problems.is_empty() {
@@ -109,11 +135,18 @@ fn en_keys_are_unique_across_tables() {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for line in text.lines() {
         let line = line.trim();
-        if let Some(key) = line.strip_prefix('"').and_then(|rest| rest.split("\" = \"").next()) {
+        if let Some(key) = line
+            .strip_prefix('"')
+            .and_then(|rest| rest.split("\" = \"").next())
+        {
             *seen.entry(key.to_string()).or_default() += 1;
         }
     }
-    let dupes: Vec<String> = seen.into_iter().filter(|(_, n)| *n > 1).map(|(k, n)| format!("{k} x{n}")).collect();
+    let dupes: Vec<String> = seen
+        .into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(k, n)| format!("{k} x{n}"))
+        .collect();
     assert!(dupes.is_empty(), "duplicate keys in en.toml: {dupes:?}");
 }
 
@@ -130,10 +163,16 @@ fn placeholders_round_trip_through_interpolation() {
         }
         let args: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "<x>")).collect();
         let rendered = winrust_i18n::interpolate_for_tests(value, &args);
-        assert!(!rendered.contains('{'), "key {key:?} still has braces after interpolation: {rendered}");
+        assert!(
+            !rendered.contains('{'),
+            "key {key:?} still has braces after interpolation: {rendered}"
+        );
         checked += 1;
     }
     // the helper itself must interpolate, even when today's strings carry no placeholders
-    assert_eq!(winrust_i18n::interpolate_for_tests("{a}/{b}", &[("a", "1"), ("b", "2")]), "1/2");
+    assert_eq!(
+        winrust_i18n::interpolate_for_tests("{a}/{b}", &[("a", "1"), ("b", "2")]),
+        "1/2"
+    );
     println!("placeholder-carrying strings checked: {checked}");
 }

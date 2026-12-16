@@ -3,7 +3,11 @@
 use super::*;
 use windows_sys::Win32::{
     Foundation::SIZE,
-    Graphics::Dwm::{DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties},
+    Graphics::Dwm::{
+        DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY,
+        DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+        DwmUpdateThumbnailProperties,
+    },
 };
 
 /// Card size and spacing before scaling (sc()).
@@ -14,7 +18,14 @@ const TITLE: i32 = 28;
 
 /// `n` cards of `cw` x `ch` in rows that fit `aw` x `ah`: the rows are balanced, a short last row is centered, and the
 /// cards shrink (down to a third) when there are too many. Returns the card rects from (0,0) and the total width / height.
-pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (Vec<RECT>, i32, i32) {
+pub(crate) fn grid(
+    n: usize,
+    aw: i32,
+    ah: i32,
+    cw: i32,
+    ch: i32,
+    gap: i32,
+) -> (Vec<RECT>, i32, i32) {
     if n == 0 {
         return (vec![], 0, 0);
     }
@@ -35,7 +46,12 @@ pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (V
         let x0 = (tw - (count as i32 * (w + gap) - gap)) / 2;
         for c in 0..count {
             let (x, y) = (x0 + c as i32 * (w + gap), r as i32 * (h + gap));
-            out.push(RECT { left: x, top: y, right: x + w, bottom: y + h });
+            out.push(RECT {
+                left: x,
+                top: y,
+                right: x + w,
+                bottom: y + h,
+            });
         }
     }
     (out, tw, th)
@@ -44,16 +60,28 @@ pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (V
 /// The little × in a card's top right corner.
 pub(crate) fn close_rect(r: &RECT) -> RECT {
     let s = sc(TITLE) - sc(8);
-    RECT { left: r.right - s - sc(4), top: r.top + sc(4), right: r.right - sc(4), bottom: r.top + sc(4) + s }
+    RECT {
+        left: r.right - s - sc(4),
+        top: r.top + sc(4),
+        right: r.right - sc(4),
+        bottom: r.top + sc(4) + s,
+    }
 }
 
 /// Where the preview goes inside a card: under the title row.
 fn preview_area(r: &RECT) -> RECT {
-    RECT { left: r.left + sc(8), top: r.top + sc(TITLE), right: r.right - sc(8), bottom: r.bottom - sc(8) }
+    RECT {
+        left: r.left + sc(8),
+        top: r.top + sc(TITLE),
+        right: r.right - sc(8),
+        bottom: r.bottom - sc(8),
+    }
 }
 
 pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
-    rects.iter().position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+    rects
+        .iter()
+        .position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 
 thread_local! {
@@ -64,10 +92,20 @@ thread_local! {
 unsafe fn load_card_icon(w: HWND) -> HICON {
     let exe = exe_of(w);
     // Generic hosts represent many unrelated applications; preserve the window's icon.
-    let shell_icon = if exe.is_empty() || is_host(&exe) { null_mut() } else { item_icon(&exe, sc(48)) };
-    if !shell_icon.is_null() { return shell_icon; }
+    let shell_icon = if exe.is_empty() || is_host(&exe) {
+        null_mut()
+    } else {
+        item_icon(&exe, sc(48))
+    };
+    if !shell_icon.is_null() {
+        return shell_icon;
+    }
     let window_icon = icon_of(w);
-    if window_icon.is_null() { null_mut() } else { CopyIcon(window_icon) }
+    if window_icon.is_null() {
+        null_mut()
+    } else {
+        CopyIcon(window_icon)
+    }
 }
 
 pub(crate) struct Thumbnail {
@@ -77,48 +115,75 @@ pub(crate) struct Thumbnail {
 
 fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {
     let (w, h) = (area.right - area.left, area.bottom - area.top);
-    if w <= 0 || h <= 0 || src.cx <= 0 || src.cy <= 0 { return None; }
-    let k = (w as f32 / src.cx as f32).min(h as f32 / src.cy as f32).min(1.0);
-    let (dw, dh) = (((src.cx as f32 * k) as i32).max(1), ((src.cy as f32 * k) as i32).max(1));
+    if w <= 0 || h <= 0 || src.cx <= 0 || src.cy <= 0 {
+        return None;
+    }
+    let k = (w as f32 / src.cx as f32)
+        .min(h as f32 / src.cy as f32)
+        .min(1.0);
+    let (dw, dh) = (
+        ((src.cx as f32 * k) as i32).max(1),
+        ((src.cy as f32 * k) as i32).max(1),
+    );
     let (x, y) = (area.left + (w - dw) / 2, area.top + (h - dh) / 2);
-    Some(RECT { left: x, top: y, right: x + dw, bottom: y + dh })
+    Some(RECT {
+        left: x,
+        top: y,
+        right: x + dw,
+        bottom: y + dh,
+    })
 }
 
 /// DWM may draw a live or retained frame over a card. A successful registration alone does not mean a frame exists.
 pub(crate) unsafe fn register(host: HWND, wins: &[HWND], rects: &[RECT]) -> Vec<Option<Thumbnail>> {
     let icons = wins.iter().map(|&w| load_card_icon(w)).collect();
-    CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, icons); });
-    wins.iter().zip(rects).map(|(&w, r)| {
-        let mut affinity = WDA_NONE;
-        if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }
-        let mut id = 0isize;
-        if DwmRegisterThumbnail(host, w, &mut id) != 0 { return None; }
-        let mut src = SIZE { cx: 0, cy: 0 };
-        let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(preview_area(r), src)).flatten();
-        let Some(destination) = destination else {
-            DwmUnregisterThumbnail(id);
-            return None;
-        };
-        let p = DWM_THUMBNAIL_PROPERTIES {
-            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-            rcDestination: destination,
-            rcSource: zeroed(),
-            opacity: 255,
-            fVisible: 1,
-            fSourceClientAreaOnly: 0,
-        };
-        if DwmUpdateThumbnailProperties(id, &p) < 0 {
-            DwmUnregisterThumbnail(id);
-            None
-        } else {
-            Some(Thumbnail { id, destination })
-        }
-    }).collect()
+    CARD_ICONS.with_borrow_mut(|all| {
+        all.insert(host as usize, icons);
+    });
+    wins.iter()
+        .zip(rects)
+        .map(|(&w, r)| {
+            let mut affinity = WDA_NONE;
+            if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE {
+                return None;
+            }
+            let mut id = 0isize;
+            if DwmRegisterThumbnail(host, w, &mut id) != 0 {
+                return None;
+            }
+            let mut src = SIZE { cx: 0, cy: 0 };
+            let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0)
+                .then(|| fit_thumbnail(preview_area(r), src))
+                .flatten();
+            let Some(destination) = destination else {
+                DwmUnregisterThumbnail(id);
+                return None;
+            };
+            let p = DWM_THUMBNAIL_PROPERTIES {
+                dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: destination,
+                rcSource: zeroed(),
+                opacity: 255,
+                fVisible: 1,
+                fSourceClientAreaOnly: 0,
+            };
+            if DwmUpdateThumbnailProperties(id, &p) < 0 {
+                DwmUnregisterThumbnail(id);
+                None
+            } else {
+                Some(Thumbnail { id, destination })
+            }
+        })
+        .collect()
 }
 
 pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
     if let Some(icons) = CARD_ICONS.with_borrow_mut(|all| all.remove(&(host as usize))) {
-        for icon in icons { if !icon.is_null() { DestroyIcon(icon); } }
+        for icon in icons {
+            if !icon.is_null() {
+                DestroyIcon(icon);
+            }
+        }
     }
     ids.drain(..).flatten().for_each(|thumb| {
         DwmUnregisterThumbnail(thumb.id);
@@ -127,7 +192,14 @@ pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
 
 /// Paints the cards (background, title row with icon and close box, big icon where DWM shows no preview) of `host`.
 /// `sel` gets the accent ring; a separately hovered Alt+Tab card also shows its close box.
-pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>) {
+pub(crate) unsafe fn paint(
+    host: HWND,
+    wins: &[HWND],
+    rects: &[RECT],
+    ids: &[Option<Thumbnail>],
+    sel: Option<usize>,
+    hover: Option<usize>,
+) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
     let mut r: RECT = zeroed();
@@ -138,14 +210,44 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Opt
     };
     let mem = frame.dc();
     fill(mem, r, pal().line, sc(18));
-    fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    fill(
+        mem,
+        RECT {
+            left: 1,
+            top: 1,
+            right: r.right - 1,
+            bottom: r.bottom - 1,
+        },
+        pal().bg,
+        sc(18),
+    );
+    let f = CreateFontW(
+        -sc(12),
+        0,
+        0,
+        0,
+        400,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        wide(ui_face()).as_ptr(),
+    );
     let of = SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT as i32);
     for (k, (&w, c)) in wins.iter().zip(rects).enumerate() {
         let on = sel == Some(k);
         let pointed = hover == Some(k);
-        let inner = RECT { left: c.left + sc(2), top: c.top + sc(2), right: c.right - sc(2), bottom: c.bottom - sc(2) };
+        let inner = RECT {
+            left: c.left + sc(2),
+            top: c.top + sc(2),
+            right: c.right - sc(2),
+            bottom: c.bottom - sc(2),
+        };
         if on {
             fill(mem, *c, pal().accent, sc(12));
         } else if pointed {
@@ -154,24 +256,72 @@ pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Opt
         } else {
             frame.opaque(inner, sc(10));
         }
-        fill(mem, inner, if on { pal().active } else { pal().hover }, sc(10));
-        let ic = CARD_ICONS.with_borrow(|all| all.get(&(host as usize)).and_then(|icons| icons.get(k)).copied().unwrap_or(null_mut()));
-        let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
+        fill(
+            mem,
+            inner,
+            if on { pal().active } else { pal().hover },
+            sc(10),
+        );
+        let ic = CARD_ICONS.with_borrow(|all| {
+            all.get(&(host as usize))
+                .and_then(|icons| icons.get(k))
+                .copied()
+                .unwrap_or(null_mut())
+        });
+        let ic = if ic.is_null() {
+            LoadIconW(null_mut(), IDI_APPLICATION)
+        } else {
+            ic
+        };
         let t = sc(TITLE);
-        DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+        DrawIconEx(
+            mem,
+            c.left + sc(8),
+            c.top + (t - sc(16)) / 2,
+            ic,
+            sc(16),
+            sc(16),
+            0,
+            null_mut(),
+            DI_NORMAL,
+        );
         let mut b = [0u16; 256];
         let n = GetWindowTextW(w, b.as_mut_ptr(), 256).max(0) as usize;
         let x = close_rect(c);
-        text(mem, &String::from_utf16_lossy(&b[..n]), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+        text(
+            mem,
+            &String::from_utf16_lossy(&b[..n]),
+            RECT {
+                left: c.left + sc(30),
+                top: c.top,
+                right: x.left - sc(4),
+                bottom: c.top + t,
+            },
+            pal().text,
+            0,
+        );
         if on || pointed {
             text(mem, "\u{2715}", x, pal().text, DT_CENTER);
         }
         // Some windows register a thumbnail without supplying pixels. Paint the large icon anyway,
         // entirely under the destination so a frame, when available, covers it without a second icon showing.
-        let a = ids.get(k).and_then(Option::as_ref).map_or_else(|| preview_area(c), |thumb| thumb.destination);
+        let a = ids
+            .get(k)
+            .and_then(Option::as_ref)
+            .map_or_else(|| preview_area(c), |thumb| thumb.destination);
         let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
         if s > 0 {
-            DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+            DrawIconEx(
+                mem,
+                (a.left + a.right - s) / 2,
+                (a.top + a.bottom - s) / 2,
+                ic,
+                s,
+                s,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
         }
     }
     SelectObject(mem, of);
@@ -192,7 +342,15 @@ thread_local! {
 
 /// Shows the windows of app button `btn` as live previews above it. False when it has no windows (the caller shows the tip).
 pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
-    let wins: Vec<HWND> = BTNS.with_borrow(|b| b.get(btn as usize).map(|b| b.wins.clone()).unwrap_or_default()).into_iter().filter(|&w| IsWindow(w) != 0).collect();
+    let wins: Vec<HWND> = BTNS
+        .with_borrow(|b| {
+            b.get(btn as usize)
+                .map(|b| b.wins.clone())
+                .unwrap_or_default()
+        })
+        .into_iter()
+        .filter(|&w| IsWindow(w) != 0)
+        .collect();
     let pv = PVWND.get();
     if wins.is_empty() || pv.is_null() || btn <= 0 {
         return false;
@@ -207,19 +365,57 @@ pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
 unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
     let pad = sc(GAP);
     let (scw, sch) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    let (mut rects, tw, th) = grid(wins.len(), scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), sc(CARD_H), sc(GAP));
-    rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
+    let (mut rects, tw, th) = grid(
+        wins.len(),
+        scw - sc(16) - 2 * pad,
+        sch / 2,
+        sc(CARD_W),
+        sc(CARD_H),
+        sc(GAP),
+    );
+    rects.iter_mut().for_each(|r| {
+        *r = RECT {
+            left: r.left + pad,
+            top: r.top + pad,
+            right: r.right + pad,
+            bottom: r.bottom + pad,
+        }
+    });
     let (w, h) = (tw + 2 * pad, th + 2 * pad);
     let old = PV.take();
     let mut ids = old.2;
     unregister(pv, &mut ids);
-    SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
+    SetWindowRgn(
+        pv,
+        CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)),
+        1,
+    );
     if vert() {
         let y = (cx - h / 2).min(sch - h - sc(4)).max(sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(
+            pv,
+            HWND_TOPMOST,
+            side_x(w),
+            y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
     } else {
         let x = (cx - w / 2).min(scw - w - sc(4)).max(sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(
+            pv,
+            HWND_TOPMOST,
+            x,
+            if at_top() {
+                bar_h() - bar_off() + sc(6)
+            } else {
+                bar_top() + bar_off() - h - sc(6)
+            },
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
     }
     let ids = register(pv, &wins, &rects);
     PV.set((wins, rects, ids, None));
@@ -238,7 +434,12 @@ pub(crate) unsafe fn hide_preview() {
     PV_BTN.set(NONE);
 }
 
-pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn pv_proc(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
     match msg {
         WM_PAINT => PV.with_borrow(|(w, r, ids, sel)| paint(hwnd, w, r, ids, *sel, None)),
@@ -250,7 +451,11 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_LBUTTONUP | WM_MBUTTONUP => {
-            let Some((k, w, r)) = PV.with_borrow(|p| card_at(&p.1, x, y).map(|k| (k, p.0[k], p.1[k]))) else { return 0 };
+            let Some((k, w, r)) =
+                PV.with_borrow(|p| card_at(&p.1, x, y).map(|k| (k, p.0[k], p.1[k])))
+            else {
+                return 0;
+            };
             let c = close_rect(&r);
             if msg == WM_MBUTTONUP || (x >= c.left && x < c.right && y >= c.top && y < c.bottom) {
                 PostMessageW(w, WM_CLOSE, 0, 0);
@@ -261,7 +466,15 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 } else {
                     let mut wr: RECT = zeroed();
                     GetWindowRect(hwnd, &mut wr);
-                    layout(hwnd, rest, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+                    layout(
+                        hwnd,
+                        rest,
+                        if vert() {
+                            (wr.top + wr.bottom) / 2
+                        } else {
+                            (wr.left + wr.right) / 2
+                        },
+                    );
                 }
             } else {
                 hide_preview();
@@ -293,12 +506,23 @@ mod tests {
 
     #[test]
     fn native_frame_is_centered_and_can_hide_the_icon_underneath() {
-        let area = RECT { left: 10, top: 28, right: 210, bottom: 128 };
+        let area = RECT {
+            left: 10,
+            top: 28,
+            right: 210,
+            bottom: 128,
+        };
         let skinny = fit_thumbnail(area, SIZE { cx: 30, cy: 300 }).unwrap();
-        assert_eq!((skinny.left, skinny.top, skinny.right, skinny.bottom), (105, 28, 115, 128));
+        assert_eq!(
+            (skinny.left, skinny.top, skinny.right, skinny.bottom),
+            (105, 28, 115, 128)
+        );
         assert!(fit_thumbnail(area, SIZE { cx: 0, cy: 0 }).is_none());
         let small = fit_thumbnail(area, SIZE { cx: 20, cy: 20 }).unwrap();
-        assert_eq!((small.left, small.top, small.right, small.bottom), (100, 68, 120, 88));
+        assert_eq!(
+            (small.left, small.top, small.right, small.bottom),
+            (100, 68, 120, 88)
+        );
     }
 
     #[test]
@@ -308,7 +532,9 @@ mod tests {
             let host = 1usize as HWND;
             let icon = CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION));
             assert!(!icon.is_null());
-            CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, vec![icon]); });
+            CARD_ICONS.with_borrow_mut(|all| {
+                all.insert(host as usize, vec![icon]);
+            });
             unregister(host, &mut Vec::new());
             assert!(CARD_ICONS.with_borrow(|all| !all.contains_key(&(host as usize))));
             let mut info: ICONINFO = zeroed();

@@ -8,17 +8,19 @@
 use std::sync::{Arc, Mutex};
 
 use windows_sys::Win32::Foundation::COLORREF;
-use windows_sys::Win32::Graphics::GdiPlus::{
-    GpGraphics, GpPath, GpSolidFill, GpBrush, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreateSolidFill,
-    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipFillPath, GdipSetSmoothingMode,
-};
-use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DrawTextW, SetTextColor,
-    DeleteDC, DeleteObject, FillRect, GetStockObject, SelectObject, SetBkMode,
-    DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE, HBITMAP, HDC, HFONT, NULL_BRUSH, PS_SOLID, SRCCOPY, TRANSPARENT,
-};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Graphics::Gdi::{HBRUSH, FrameRect, HGDIOBJ, HPEN};
+use windows_sys::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush,
+    DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE, DeleteDC, DeleteObject, DrawTextW, FillRect,
+    GetStockObject, HBITMAP, HDC, HFONT, NULL_BRUSH, PS_SOLID, SRCCOPY, SelectObject, SetBkMode,
+    SetTextColor, TRANSPARENT,
+};
+use windows_sys::Win32::Graphics::Gdi::{FrameRect, HBRUSH, HGDIOBJ, HPEN};
+use windows_sys::Win32::Graphics::GdiPlus::{
+    GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreateSolidFill,
+    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipFillPath, GdipSetSmoothingMode,
+    GpBrush, GpGraphics, GpPath, GpSolidFill,
+};
 
 use crate::dpi::DpiScale;
 use crate::widgets::RectP;
@@ -94,11 +96,11 @@ impl OwnedFont {
                 0,
                 0,
                 0,
-                0,                       // DEFAULT_CHARSET
-                0,                       // OUT_DEFAULT_PRECIS
-                0,                       // CLIP_DEFAULT_PRECIS
-                4,                       // CLEARTYPE_QUALITY
-                0,                       // DEFAULT_PITCH
+                0, // DEFAULT_CHARSET
+                0, // OUT_DEFAULT_PRECIS
+                0, // CLIP_DEFAULT_PRECIS
+                4, // CLEARTYPE_QUALITY
+                0, // DEFAULT_PITCH
                 face.as_ptr(),
             );
             OwnedFont { handle: h }
@@ -132,7 +134,10 @@ impl Drop for FontSelection {
 }
 pub fn select_font(hdc: HDC, f: HFONT) -> FontSelection {
     unsafe {
-        FontSelection { hdc, prev: SelectObject(hdc, f as HGDIOBJ) }
+        FontSelection {
+            hdc,
+            prev: SelectObject(hdc, f as HGDIOBJ),
+        }
     }
 }
 
@@ -164,7 +169,10 @@ impl DpiFontCache {
     pub const CAP: usize = 16;
 
     pub fn new() -> DpiFontCache {
-        DpiFontCache { entries: Mutex::new(Vec::new()), custom_entries: Mutex::new(Vec::new()) }
+        DpiFontCache {
+            entries: Mutex::new(Vec::new()),
+            custom_entries: Mutex::new(Vec::new()),
+        }
     }
 
     fn lookup(&self, role: FontRole, scale: DpiScale) -> Arc<OwnedFont> {
@@ -187,7 +195,10 @@ impl DpiFontCache {
     /// A font by explicit (face, height, weight) — for the screens' text sizes beyond the fixed roles.
     pub fn custom(&self, hdc: HDC, face: &str, height_px: i32, weight: i32) -> FontSelection {
         let key = (face.to_string(), height_px, weight);
-        let mut guard = self.custom_entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self
+            .custom_entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let font = match guard.iter().position(|(k, _)| *k == key) {
             Some(i) => {
                 let entry = guard.remove(i);
@@ -197,7 +208,22 @@ impl DpiFontCache {
             None => {
                 let face_w = crate::text::WideStr::new(face);
                 let f = Arc::new(OwnedFont::from_handle_unchecked(unsafe {
-                    CreateFontW(-height_px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face_w.nul_ptr())
+                    CreateFontW(
+                        -height_px,
+                        0,
+                        0,
+                        0,
+                        weight,
+                        0,
+                        0,
+                        0,
+                        1,
+                        0,
+                        0,
+                        5,
+                        0,
+                        face_w.nul_ptr(),
+                    )
                 }));
                 guard.push((key, f.clone()));
                 if guard.len() > Self::CAP {
@@ -213,7 +239,12 @@ impl DpiFontCache {
     pub fn font_for<'a>(&'a self, hdc: HDC, role: FontRole, scale: DpiScale) -> SelectedFont<'a> {
         let font = self.lookup(role, scale);
         let previous = unsafe { SelectObject(hdc, font.handle()) };
-        SelectedFont { hdc, previous, _font: font, _cache: std::marker::PhantomData }
+        SelectedFont {
+            hdc,
+            previous,
+            _font: font,
+            _cache: std::marker::PhantomData,
+        }
     }
 }
 
@@ -238,7 +269,11 @@ impl DoubleBufferedDc {
     pub fn new(destination: HDC, rect: RectP, background: COLORREF) -> DoubleBufferedDc {
         unsafe {
             let memory = CreateCompatibleDC(destination);
-            let bitmap = CreateCompatibleBitmap(destination, (rect.right - rect.left).max(1), (rect.bottom - rect.top).max(1));
+            let bitmap = CreateCompatibleBitmap(
+                destination,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+            );
             let previous_bmp = SelectObject(memory, bitmap);
             let brush = CreateSolidBrush(background);
             let win_rect = windows_sys::Win32::Foundation::RECT {
@@ -250,7 +285,14 @@ impl DoubleBufferedDc {
             FillRect(memory, &win_rect, brush);
             DeleteObject(brush);
             SetBkMode(memory, TRANSPARENT as i32);
-            DoubleBufferedDc { memory, bitmap, previous_bmp, destination, rect, committed: false }
+            DoubleBufferedDc {
+                memory,
+                bitmap,
+                previous_bmp,
+                destination,
+                rect,
+                committed: false,
+            }
         }
     }
     /// The offscreen `HDC` to draw on; origin is the top-left of `rect`.
@@ -296,7 +338,9 @@ pub struct OwnedBrush {
 
 impl OwnedBrush {
     pub fn new(color: COLORREF) -> OwnedBrush {
-        OwnedBrush { handle: unsafe { CreateSolidBrush(color) } }
+        OwnedBrush {
+            handle: unsafe { CreateSolidBrush(color) },
+        }
     }
     pub fn handle(&self) -> HBRUSH {
         self.handle
@@ -327,7 +371,12 @@ impl OwnedPen {
             let handle = CreatePen(PS_SOLID, width, color);
             let previous = SelectObject(hdc, handle);
             let previous_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            OwnedPen { handle, previous, previous_brush, hdc }
+            OwnedPen {
+                handle,
+                previous,
+                previous_brush,
+                hdc,
+            }
         }
     }
 }
@@ -345,11 +394,26 @@ impl Drop for OwnedPen {
 /// Client rectangle of `hwnd` in device pixels.
 pub fn client_rect(hwnd: HWND) -> RectP {
     unsafe {
-        let mut r = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut r = windows_sys::Win32::Foundation::RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         if windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut r) != 0 {
-            RectP { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+            RectP {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            }
         } else {
-            RectP { left: 0, top: 0, right: 0, bottom: 0 }
+            RectP {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            }
         }
     }
 }
@@ -360,8 +424,6 @@ pub fn invalidate(hwnd: HWND) {
         windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
     }
 }
-
-
 
 // ---------- GDI+ helpers: the screens draw shapes through this RAII wrapper only ----------
 
@@ -437,7 +499,12 @@ impl Gfx {
         if line_argb != fill_argb {
             self.shape(r, rad, line_argb);
             self.shape(
-                RectP { left: r.left + 1, top: r.top + 1, right: r.right - 1, bottom: r.bottom - 1 },
+                RectP {
+                    left: r.left + 1,
+                    top: r.top + 1,
+                    right: r.right - 1,
+                    bottom: r.bottom - 1,
+                },
                 (rad - 1.0).max(0.0),
                 fill_argb,
             );
@@ -459,7 +526,12 @@ impl Drop for Gfx {
 pub fn fill_solid(hdc: HDC, r: RectP, color: u32) {
     unsafe {
         let brush = CreateSolidBrush(color);
-        let win = windows_sys::Win32::Foundation::RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let win = windows_sys::Win32::Foundation::RECT {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
         FillRect(hdc, &win, brush);
         DeleteObject(brush);
     }
@@ -469,7 +541,12 @@ pub fn fill_solid(hdc: HDC, r: RectP, color: u32) {
 pub fn frame_solid(hdc: HDC, r: RectP, color: u32) {
     unsafe {
         let brush = CreateSolidBrush(color);
-        let win = windows_sys::Win32::Foundation::RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let win = windows_sys::Win32::Foundation::RECT {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
         FrameRect(hdc, &win, brush);
         DeleteObject(brush);
     }
@@ -479,7 +556,22 @@ pub fn frame_solid(hdc: HDC, r: RectP, color: u32) {
 pub fn font_for(face: &str, height_px: i32, weight: i32) -> OwnedFont {
     let face_w = crate::text::WideStr::new(face);
     OwnedFont::from_handle_unchecked(unsafe {
-        CreateFontW(-height_px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face_w.nul_ptr())
+        CreateFontW(
+            -height_px,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            face_w.nul_ptr(),
+        )
     })
 }
 
@@ -487,7 +579,12 @@ pub fn font_for(face: &str, height_px: i32, weight: i32) -> OwnedFont {
 pub fn draw_text(hdc: HDC, r: RectP, text: &str, color: u32, flags: u32) {
     unsafe {
         let w = crate::text::WideStr::new(text);
-        let mut win = windows_sys::Win32::Foundation::RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        let mut win = windows_sys::Win32::Foundation::RECT {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
         SetTextColor(hdc, color);
         SetBkMode(hdc, TRANSPARENT as i32);
         DrawTextW(hdc, w.nul_ptr(), -1, &mut win, flags | DT_NOPREFIX);
@@ -498,8 +595,19 @@ pub fn draw_text(hdc: HDC, r: RectP, text: &str, color: u32, flags: u32) {
 pub fn text_width(hdc: HDC, text: &str) -> i32 {
     unsafe {
         let w = crate::text::WideStr::new(text);
-        let mut win = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        DrawTextW(hdc, w.nul_ptr(), -1, &mut win, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        let mut win = windows_sys::Win32::Foundation::RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        DrawTextW(
+            hdc,
+            w.nul_ptr(),
+            -1,
+            &mut win,
+            DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+        );
         win.right
     }
 }

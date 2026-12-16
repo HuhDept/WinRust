@@ -15,12 +15,18 @@ pub(crate) struct OptionalDwordBackup<'a> {
 }
 
 impl<'a> OptionalDwordBackup<'a> {
-    pub(crate) fn load(&self, read: impl Fn(Dword<'a>) -> Result<Option<u32>, String>) -> Result<Option<OriginalDword>, String> {
+    pub(crate) fn load(
+        &self,
+        read: impl Fn(Dword<'a>) -> Result<Option<u32>, String>,
+    ) -> Result<Option<OriginalDword>, String> {
         match (read(self.saved)?, read(self.absent)?) {
             (Some(old), None) => Ok(Some(OriginalDword::Present(old))),
             (None, Some(1)) => Ok(Some(OriginalDword::Absent)),
             (None, None) => Ok(None),
-            _ => Err(format!("{}: invalid snapshot for {}", self.saved.0, self.target.1)),
+            _ => Err(format!(
+                "{}: invalid snapshot for {}",
+                self.saved.0, self.target.1
+            )),
         }
     }
 
@@ -65,7 +71,9 @@ pub(crate) fn backup_and_set<'a>(
     read: impl Fn(Dword<'a>) -> Result<Option<u32>, String>,
     write: impl Fn(Dword<'a>, u32) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let Some(old) = read(setting)? else { return Ok(false) };
+    let Some(old) = read(setting)? else {
+        return Ok(false);
+    };
     if old == new {
         return Ok(false);
     }
@@ -82,7 +90,9 @@ pub(crate) fn restore<'a>(
     read: impl Fn(Dword<'a>) -> Result<Option<u32>, String>,
     write: impl Fn(Dword<'a>, u32) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let Some(old) = read(backup)? else { return Ok(false) };
+    let Some(old) = read(backup)? else {
+        return Ok(false);
+    };
     if read(setting)? != Some(old) {
         write(setting, old)?;
     }
@@ -117,11 +127,22 @@ mod tests {
         }
 
         fn apply(&self, new: u32) -> Result<bool, String> {
-            backup_and_set(START, BACKUP, new, |key| Ok(self.get(key)), |key, value| self.write(key, value))
+            backup_and_set(
+                START,
+                BACKUP,
+                new,
+                |key| Ok(self.get(key)),
+                |key, value| self.write(key, value),
+            )
         }
 
         fn undo(&self) -> Result<bool, String> {
-            restore(START, BACKUP, |key| Ok(self.get(key)), |key, value| self.write(key, value))
+            restore(
+                START,
+                BACKUP,
+                |key| Ok(self.get(key)),
+                |key, value| self.write(key, value),
+            )
         }
     }
 
@@ -136,13 +157,17 @@ mod tests {
     }
 
     fn restore_shell(reg: &Registry) -> Result<bool, String> {
-        SHELL.restore(|key| Ok(reg.get(key)), |key, value| reg.write(key, value), |key| {
-            if reg.write_error == Some(key) {
-                return Err("access denied".into());
-            }
-            reg.values.borrow_mut().remove(&key);
-            Ok(())
-        })
+        SHELL.restore(
+            |key| Ok(reg.get(key)),
+            |key, value| reg.write(key, value),
+            |key| {
+                if reg.write_error == Some(key) {
+                    return Err("access denied".into());
+                }
+                reg.values.borrow_mut().remove(&key);
+                Ok(())
+            },
+        )
     }
 
     #[test]
@@ -182,9 +207,20 @@ mod tests {
     #[test]
     fn unknown_or_inconsistent_registry_state_is_not_treated_as_absent() {
         let reg = Registry::default();
-        assert!(SHELL.capture(|key| {
-            if key == SHELL.target { Err("access denied".into()) } else { Ok(reg.get(key)) }
-        }, |key, value| reg.write(key, value)).is_err());
+        assert!(
+            SHELL
+                .capture(
+                    |key| {
+                        if key == SHELL.target {
+                            Err("access denied".into())
+                        } else {
+                            Ok(reg.get(key))
+                        }
+                    },
+                    |key, value| reg.write(key, value)
+                )
+                .is_err()
+        );
         assert!(reg.values.borrow().is_empty());
         reg.write(SHELL.target, 0).unwrap();
         reg.write(SHELL.saved, 1).unwrap();
@@ -195,7 +231,10 @@ mod tests {
 
     #[test]
     fn a_failed_delete_leaves_the_absence_marker_for_retry() {
-        let reg = Registry { write_error: Some(SHELL.target), ..Registry::default() };
+        let reg = Registry {
+            write_error: Some(SHELL.target),
+            ..Registry::default()
+        };
         reg.write(SHELL.absent, 1).unwrap();
         reg.values.borrow_mut().insert(SHELL.target, 0);
         assert!(restore_shell(&reg).is_err());
@@ -226,7 +265,10 @@ mod tests {
 
     #[test]
     fn a_failed_snapshot_prevents_the_system_write() {
-        let reg = Registry { write_error: Some(BACKUP), ..Registry::default() };
+        let reg = Registry {
+            write_error: Some(BACKUP),
+            ..Registry::default()
+        };
         reg.write(START, 3).unwrap();
         assert!(reg.apply(4).is_err());
         assert_eq!(reg.get(START), Some(3));
@@ -234,7 +276,10 @@ mod tests {
 
     #[test]
     fn a_failed_restore_leaves_the_backup_for_retry() {
-        let reg = Registry { write_error: Some(START), ..Registry::default() };
+        let reg = Registry {
+            write_error: Some(START),
+            ..Registry::default()
+        };
         reg.write(BACKUP, 3).unwrap();
         reg.values.borrow_mut().insert(START, 4);
         assert!(reg.undo().is_err());
@@ -244,7 +289,13 @@ mod tests {
     #[test]
     fn a_read_error_is_not_treated_as_a_missing_value() {
         let reg = Registry::default();
-        let result = backup_and_set(START, BACKUP, 4, |_| Err("access denied".into()), |key, value| reg.write(key, value));
+        let result = backup_and_set(
+            START,
+            BACKUP,
+            4,
+            |_| Err("access denied".into()),
+            |key, value| reg.write(key, value),
+        );
         assert!(result.is_err());
         assert!(reg.values.borrow().is_empty());
     }

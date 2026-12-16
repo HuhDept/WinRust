@@ -1,7 +1,18 @@
 //! A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar.
 //! shortcut: a video shows its thumbnail frame, it does not play; playing needs Media Foundation.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::Cell, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}, mpsc}};
+use std::{
+    cell::Cell,
+    fs,
+    os::windows::fs::MetadataExt,
+    path::{Path, PathBuf},
+    ptr,
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        mpsc,
+    },
+};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
@@ -28,11 +39,18 @@ thread_local! {
 
 /// The marker's presence turns the preview off.
 pub fn off_marker() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\no-hover-preview")
+    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
+        .join(r"rust-explorer\no-hover-preview")
 }
 
 fn is_media(p: &Path) -> bool {
-    super::is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts"].contains(&e.to_ascii_lowercase().as_str()))
+    super::is_pic(p)
+        || p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            [
+                "mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "mpg", "mpeg", "ts",
+            ]
+            .contains(&e.to_ascii_lowercase().as_str())
+        })
 }
 
 /// Only a file that is really here: reading a cloud-only one would download it (#134).
@@ -44,8 +62,16 @@ fn local_file(p: &Path) -> bool {
 /// Top left of a w x h popup at the pointer: below right of it, on the other side where the work area ends.
 fn place((x, y): (i32, i32), (w, h): (i32, i32), a: RECT) -> (i32, i32) {
     const GAP: i32 = 20;
-    let px = if x + GAP + w <= a.right { x + GAP } else { x - GAP - w };
-    let py = if y + GAP + h <= a.bottom { y + GAP } else { y - GAP - h };
+    let px = if x + GAP + w <= a.right {
+        x + GAP
+    } else {
+        x - GAP - w
+    };
+    let py = if y + GAP + h <= a.bottom {
+        y + GAP
+    } else {
+        y - GAP - h
+    };
     (px.max(a.left), py.max(a.top))
 }
 
@@ -88,12 +114,25 @@ unsafe fn follow() {
 
 unsafe fn ask(list: HWND) {
     let row = row_at(list);
-    if row < 0 || row == ROW.get() || off_marker().exists() || GetForegroundWindow() != GetAncestor(list, GA_ROOT) {
+    if row < 0
+        || row == ROW.get()
+        || off_marker().exists()
+        || GetForegroundWindow() != GetAncestor(list, GA_ROOT)
+    {
         return;
     }
-    let path = super::ST.with(|c| c.try_borrow().ok().and_then(|st| st.rows.get(row as usize).filter(|r| !r.hdr && !r.dir).map(|r| st.dir.join(&r.name))));
+    let path = super::ST.with(|c| {
+        c.try_borrow().ok().and_then(|st| {
+            st.rows
+                .get(row as usize)
+                .filter(|r| !r.hdr && !r.dir)
+                .map(|r| st.dir.join(&r.name))
+        })
+    });
     hide();
-    let Some(path) = path.filter(|p| is_media(p)) else { return };
+    let Some(path) = path.filter(|p| is_media(p)) else {
+        return;
+    };
     ROW.set(row);
     let (asked, to) = (ASKED.get(), list as usize);
     let tx = PREVIEW_TX.get_or_init(|| {
@@ -104,9 +143,11 @@ unsafe fn ask(list: HWND) {
                     continue;
                 }
                 if let Some(bmp) = super::sh::image(&path, SIZE)
-                    && (!should_decode(asked, &LATEST) || PostMessageW(to as HWND, WM_IMAGE, asked, bmp) == 0) {
-                        DeleteObject(bmp as _);
-                    }
+                    && (!should_decode(asked, &LATEST)
+                        || PostMessageW(to as HWND, WM_IMAGE, asked, bmp) == 0)
+                {
+                    DeleteObject(bmp as _);
+                }
             }
         });
         tx
@@ -125,7 +166,20 @@ unsafe fn show(list: HWND, bmp: isize) {
         wc.hInstance = inst;
         wc.lpszClassName = class.as_ptr();
         RegisterClassW(&wc);
-        let p = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, class.as_ptr(), ptr::null(), WS_POPUP | WS_BORDER, 0, 0, 1, 1, GetAncestor(list, GA_ROOT), ptr::null_mut(), inst, ptr::null());
+        let p = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+            class.as_ptr(),
+            ptr::null(),
+            WS_POPUP | WS_BORDER,
+            0,
+            0,
+            1,
+            1,
+            GetAncestor(list, GA_ROOT),
+            ptr::null_mut(),
+            inst,
+            ptr::null(),
+        );
         POPUP.set(p as isize);
     }
     let old = BMP.replace(bmp);
@@ -133,7 +187,15 @@ unsafe fn show(list: HWND, bmp: isize) {
         DeleteObject(old as _);
     }
     let popup = POPUP.get() as HWND;
-    SetWindowPos(popup, HWND_TOPMOST, 0, 0, bm.bmWidth + 2, bm.bmHeight + 2, SWP_NOMOVE | SWP_NOACTIVATE);
+    SetWindowPos(
+        popup,
+        HWND_TOPMOST,
+        0,
+        0,
+        bm.bmWidth + 2,
+        bm.bmHeight + 2,
+        SWP_NOMOVE | SWP_NOACTIVATE,
+    );
     ShowWindow(popup, SW_SHOWNOACTIVATE);
     InvalidateRect(popup, ptr::null(), 0);
     follow();
@@ -156,14 +218,26 @@ unsafe extern "system" fn popup_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
     0
 }
 
-unsafe extern "system" fn list_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+unsafe extern "system" fn list_proc(
+    h: HWND,
+    m: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
     match m {
         WM_MOUSEMOVE => {
             if ROW.get() >= 0 && row_at(h) != ROW.get() {
                 hide();
             }
             follow();
-            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_HOVER | TME_LEAVE, hwndTrack: h, dwHoverTime: 400 };
+            let mut t = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_HOVER | TME_LEAVE,
+                hwndTrack: h,
+                dwHoverTime: 400,
+            };
             TrackMouseEvent(&mut t);
         }
         // ours alone (TME_HOVER above): the list view selects the row under the pointer on WM_MOUSEHOVER once it has been
@@ -181,7 +255,8 @@ unsafe extern "system" fn list_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
             return 0;
         }
         // anything that moves or replaces the rows under the pointer
-        WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_KEYDOWN | WM_KILLFOCUS | LVM_SETITEMCOUNT => hide(),
+        WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL
+        | WM_KEYDOWN | WM_KILLFOCUS | LVM_SETITEMCOUNT => hide(),
         _ => {}
     }
     DefSubclassProc(h, m, wp, lp)
@@ -193,7 +268,12 @@ mod tests {
 
     #[test]
     fn popup_stays_in_the_work_area() {
-        let a = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
+        let a = RECT {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 800,
+        };
         assert_eq!(place((100, 100), (400, 300), a), (120, 120));
         assert_eq!(place((900, 700), (400, 300), a), (480, 380)); // flips to the other side of the pointer
         assert_eq!(place((10, 10), (2000, 2000), a), (0, 0));

@@ -19,7 +19,11 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub(crate) fn set_enabled(on: bool) {
-    let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
+    let _ = if on {
+        std::fs::remove_file(off_marker())
+    } else {
+        std::fs::write(off_marker(), "1")
+    };
     if !on {
         for &t in unsafe { tray() }.iter().skip(1) {
             unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors
@@ -32,7 +36,12 @@ fn bars() -> Vec<(HWND, [i32; 4])> {
 }
 
 fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
-    RECT { left, top, right, bottom }
+    RECT {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 /// Every monitor but the primary one.
@@ -58,12 +67,20 @@ fn height() -> i32 {
 
 /// The bar's rectangle on a monitor.
 fn bar_rect(m: [i32; 4], h: i32, top: bool) -> [i32; 4] {
-    if top { [m[0], m[1], m[2], m[1] + h] } else { [m[0], m[3] - h, m[2], m[3]] }
+    if top {
+        [m[0], m[1], m[2], m[1] + h]
+    } else {
+        [m[0], m[3] - h, m[2], m[3]]
+    }
 }
 
 /// What stays for maximized windows when the bar takes `strip` pixels.
 fn work(m: [i32; 4], strip: i32, top: bool) -> [i32; 4] {
-    if top { [m[0], m[1] + strip, m[2], m[3]] } else { [m[0], m[1], m[2], m[3] - strip] }
+    if top {
+        [m[0], m[1] + strip, m[2], m[3]]
+    } else {
+        [m[0], m[1], m[2], m[3] - strip]
+    }
 }
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
@@ -73,15 +90,54 @@ pub(crate) unsafe fn sync() {
         release();
         let hi = GetModuleHandleW(null());
         let class = wide("topbar_second");
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() });
-        let made = want.iter().map(|&m| (CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, m[0], m[1], 1, 1, null_mut(), null_mut(), hi, null()), m)).collect();
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: hi,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            lpszClassName: class.as_ptr(),
+            ..zeroed()
+        });
+        let made = want
+            .iter()
+            .map(|&m| {
+                (
+                    CreateWindowExW(
+                        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+                        class.as_ptr(),
+                        null(),
+                        WS_POPUP,
+                        m[0],
+                        m[1],
+                        1,
+                        1,
+                        null_mut(),
+                        null_mut(),
+                        hi,
+                        null(),
+                    ),
+                    m,
+                )
+            })
+            .collect();
         BARS.set(made);
     }
     for (w, m) in bars() {
         apply_opacity(w);
         let b = bar_rect(m, height(), at_top());
-        SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
-        set_work_area(rect(work(m, if i18n::style::autohide() { 0 } else { height() }, at_top())));
+        SetWindowPos(
+            w,
+            HWND_TOPMOST,
+            b[0],
+            b[1],
+            b[2] - b[0],
+            b[3] - b[1],
+            SWP_NOACTIVATE,
+        );
+        set_work_area(rect(work(
+            m,
+            if i18n::style::autohide() { 0 } else { height() },
+            at_top(),
+        )));
         InvalidateRect(w, null(), 0);
     }
     update(BAR.load(Relaxed) as HWND);
@@ -99,7 +155,11 @@ pub(crate) unsafe fn update(main: HWND) {
     for (w, m) in list {
         let shown = IsWindowVisible(w) != 0;
         let b = bar_rect(m, height(), at_top());
-        let edge = if at_top() { pt.y <= m[1] } else { pt.y >= m[3] - 1 };
+        let edge = if at_top() {
+            pt.y <= m[1]
+        } else {
+            pt.y >= m[3] - 1
+        };
         let over = pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]));
         let hides = match i18n::style::autohide_mode() {
             i18n::style::AutoHide::Always => true,
@@ -109,7 +169,15 @@ pub(crate) unsafe fn update(main: HWND) {
         let show = !covered.contains(&m) && (!hides || over || fly::any_open());
         if show != shown {
             if show {
-                SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                SetWindowPos(
+                    w,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
             } else {
                 ShowWindow(w, SW_HIDE);
             }
@@ -157,7 +225,10 @@ const TRAY_W: i32 = 28; // one tray cell, logical px
 /// topbar-tray-monitors.txt: one "left,top<TAB>icon key" line per icon kept on a monitor.
 fn kept(file: &str, monitor: [i32; 4]) -> Vec<String> {
     let id = format!("{},{}\t", monitor[0], monitor[1]);
-    file.lines().filter_map(|l| l.strip_prefix(&id)).map(str::to_string).collect()
+    file.lines()
+        .filter_map(|l| l.strip_prefix(&id))
+        .map(str::to_string)
+        .collect()
 }
 
 fn flipped(file: &str, monitor: [i32; 4], key: &str) -> String {
@@ -178,17 +249,27 @@ thread_local! {
 }
 
 fn kept_file() -> String {
-    KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone())
+    KEPT.with_borrow_mut(|k| {
+        k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default())
+            .clone()
+    })
 }
 
 fn monitor_of(hwnd: HWND) -> [i32; 4] {
-    bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1)
+    bars()
+        .into_iter()
+        .find(|b| b.0 == hwnd)
+        .map_or([0; 4], |b| b.1)
 }
 
 /// Indices into TAPPS of the running icons this bar shows.
 fn icons(hwnd: HWND) -> Vec<usize> {
     let keys = kept(&kept_file(), monitor_of(hwnd));
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
+    TAPPS.with_borrow(|t| {
+        (0..t.len())
+            .filter(|&i| !t[i].hidden && keys.contains(&t[i].key))
+            .collect()
+    })
 }
 
 /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide with `n` icons.
@@ -200,25 +281,55 @@ fn tray_icon_bounds(client: RECT, count: usize, slot: usize) -> RECT {
     let size = sc(16);
     let left = tray_x(client.right, count, slot + 1) + (sc(TRAY_W) - size) / 2;
     let top = client.bottom / 2 - size / 2;
-    RECT { left, top, right: left + size, bottom: top + size }
+    RECT {
+        left,
+        top,
+        right: left + size,
+        bottom: top + size,
+    }
 }
 
 pub(super) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
-    bars().into_iter().filter_map(|(window, _)| {
-        if IsWindowVisible(window) == 0 { return None; }
-        let shown = icons(window);
-        let slot = shown.iter().position(|&i| i == index)?;
-        let mut client = RECT::default();
-        (GetClientRect(window, &mut client) != 0)
-            .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
-    }).collect()
+    bars()
+        .into_iter()
+        .filter_map(|(window, _)| {
+            if IsWindowVisible(window) == 0 {
+                return None;
+            }
+            let shown = icons(window);
+            let slot = shown.iter().position(|&i| i == index)?;
+            let mut client = RECT::default();
+            (GetClientRect(window, &mut client) != 0)
+                .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
+        })
+        .collect()
 }
 
 unsafe fn choose(hwnd: HWND) {
     let monitor = monitor_of(hwnd);
     let keys = kept(&kept_file(), monitor);
-    let all: Vec<(String, String)> = TAPPS.with_borrow(|t| t.iter().filter(|x| !x.hidden).map(|x| (x.key.clone(), x.tip.lines().next().unwrap_or("").trim().to_string())).collect());
-    let items = all.iter().map(|(key, tip)| fly::MItem::new(if tip.is_empty() { key.clone() } else { tip.clone() }).on(keys.contains(key))).collect();
+    let all: Vec<(String, String)> = TAPPS.with_borrow(|t| {
+        t.iter()
+            .filter(|x| !x.hidden)
+            .map(|x| {
+                (
+                    x.key.clone(),
+                    x.tip.lines().next().unwrap_or("").trim().to_string(),
+                )
+            })
+            .collect()
+    });
+    let items = all
+        .iter()
+        .map(|(key, tip)| {
+            fly::MItem::new(if tip.is_empty() {
+                key.clone()
+            } else {
+                tip.clone()
+            })
+            .on(keys.contains(key))
+        })
+        .collect();
     let head = (null_mut(), "\u{E7F4}", t!("Значки на этом мониторе", "Icons on this monitor", ja: "このモニターのアイコン", pt: "Ícones neste monitor", zh: "此显示器上的图标", es: "Iconos en este monitor", de: "Symbole auf diesem Monitor", fr: "Icônes sur cet écran", tr: "Bu ekrandaki simgeler", tw: "此顯示器上的圖示").to_string(), t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıkla", tw: "按一下以顯示或隱藏").to_string());
     let mut b: RECT = zeroed();
     GetWindowRect(hwnd, &mut b);
@@ -242,14 +353,29 @@ unsafe fn shown(w: HWND) -> Vec<usize> {
     BTNS.with_borrow(|b| {
         let own = |i: &usize| b[*i].mon == m;
         // Start, then pins with no window here (their primary entry launches), then this monitor's buttons
-        let idle = |i: &usize| *i > 0 && b[*i].mon == 0 && b[*i].pin.is_some() && !b.iter().any(|o| o.mon == m && o.pin == b[*i].pin);
-        std::iter::once(0).chain((0..b.len()).filter(idle)).chain((0..b.len()).filter(own)).collect()
+        let idle = |i: &usize| {
+            *i > 0
+                && b[*i].mon == 0
+                && b[*i].pin.is_some()
+                && !b.iter().any(|o| o.mon == m && o.pin == b[*i].pin)
+        };
+        std::iter::once(0)
+            .chain((0..b.len()).filter(idle))
+            .chain((0..b.len()).filter(own))
+            .collect()
     })
 }
 
 unsafe fn geometry(width: i32, n: i32) -> (i32, i32, i32) {
     let tray = TAPPS.with_borrow(|t| t.len().min(8)) as i32 * sc(TRAY_W); // shortcut: room for 8 kept icons before they meet the buttons
-    let (x0, bw) = row(width, n, sc(4), sc(44), clock_w() + tray, i18n::style::align_left());
+    let (x0, bw) = row(
+        width,
+        n,
+        sc(4),
+        sc(44),
+        clock_w() + tray,
+        i18n::style::align_left(),
+    );
     (x0, bw, n)
 }
 
@@ -257,12 +383,19 @@ unsafe fn slots(width: i32, list: &[usize]) -> Vec<(i32, i32)> {
     let gap = sc(4);
     if !crate::uncombine() {
         let (x0, bw, _) = geometry(width, list.len() as i32);
-        return (0..list.len()).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect();
+        return (0..list.len())
+            .map(|slot| (x0 + slot as i32 * (bw + gap), bw))
+            .collect();
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
     let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
         list.iter()
-            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| !(own && b.mon == 0) && !b.wins.is_empty()))
+            .map(|&i| {
+                i > 0
+                    && btns
+                        .get(i)
+                        .is_some_and(|b| !(own && b.mon == 0) && !b.wins.is_empty())
+            })
             .collect()
     });
     let tray = TAPPS.with_borrow(|t| t.len().min(8)) as i32 * sc(TRAY_W);
@@ -273,7 +406,11 @@ unsafe fn slots(width: i32, list: &[usize]) -> Vec<(i32, i32)> {
     let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, sc(15), sc(44), sc(160));
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
-    let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
+    let mut cur = if i18n::style::align_left() {
+        gap
+    } else {
+        ((width - row_w) / 2).min(right_limit).max(gap)
+    };
     labeled
         .into_iter()
         .map(|on| {
@@ -298,7 +435,11 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
         return if k == 0 { CHEV } else { TAPP + k as i32 - 1 };
     }
     let list = shown(w);
-    slots(r.right, &list).iter().enumerate().find(|&(_, &(sx, sw))| x >= sx && x < sx + sw).map_or(NONE, |(idx, _)| list[idx] as i32)
+    slots(r.right, &list)
+        .iter()
+        .enumerate()
+        .find(|&(_, &(sx, sw))| x >= sx && x < sx + sw)
+        .map_or(NONE, |(idx, _)| list[idx] as i32)
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -315,12 +456,26 @@ unsafe fn paint(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
     fill(dc, cr, pal().bg, 0);
     let edge = if at_top() { cr.bottom - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+    fill(
+        dc,
+        RECT {
+            left: 0,
+            top: edge,
+            right: cr.right,
+            bottom: edge + 1,
+        },
+        pal().line,
+        0,
+    );
     let bg = background(bits, cr.right, cr.bottom);
 
     let (top, bot) = (sc(4), cr.bottom - sc(4));
     let mid = (top + bot) / 2;
-    let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
+    let hot = if HOT.get().0 == hwnd {
+        HOT.get().1
+    } else {
+        NONE
+    };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let slots = slots(cr.right, &list);
@@ -328,7 +483,12 @@ unsafe fn paint(hwnd: HWND) {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
             let (x, bw) = slots[slot];
-            let r = RECT { left: x, top, right: x + bw, bottom: bot };
+            let r = RECT {
+                left: x,
+                top,
+                right: x + bw,
+                bottom: bot,
+            };
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
             let labeled = crate::uncombine() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
@@ -345,8 +505,21 @@ unsafe fn paint(hwnd: HWND) {
             if i == 0 {
                 let (t, g, cx) = (sc(8), sc(1).max(1), (r.left + r.right) / 2);
                 for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-                    let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
-                    fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, pal().accent, sc(3));
+                    let (px, py) = (
+                        cx + if dx < 0 { -t - g } else { g },
+                        mid + if dy < 0 { -t - g } else { g },
+                    );
+                    fill(
+                        dc,
+                        RECT {
+                            left: px,
+                            top: py,
+                            right: px + t,
+                            bottom: py + t,
+                        },
+                        pal().accent,
+                        sc(3),
+                    );
                 }
                 continue;
             }
@@ -354,27 +527,96 @@ unsafe fn paint(hwnd: HWND) {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
                 None => b.icon,
             };
-            let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
+            let ic = if ic.is_null() {
+                b.wins.first().map_or(ic, |&w| icon_of(w))
+            } else {
+                ic
+            };
             if labeled {
-                let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
+                let isz = icon_px()
+                    .min(labeled_icon_cap())
+                    .min((bot - top - sc(8)).max(sc(12)));
                 let ix = x + sc(8);
                 if !ic.is_null() {
-                    DrawIconEx(dc, ix, mid - isz / 2 - sc(1), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                    DrawIconEx(
+                        dc,
+                        ix,
+                        mid - isz / 2 - sc(1),
+                        ic,
+                        isz,
+                        isz,
+                        0,
+                        null_mut(),
+                        DI_NORMAL,
+                    );
                 }
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, tc, DT_LEFT);
+                let tc = if act || att {
+                    pal().text
+                } else if min {
+                    mix(pal().dim, pal().text, 0.3)
+                } else {
+                    mix(pal().text, pal().dim, 0.15)
+                };
+                text(
+                    dc,
+                    &b.title,
+                    RECT {
+                        left: ix + isz + sc(6),
+                        top,
+                        right: x + bw - sc(8),
+                        bottom: bot - sc(2),
+                    },
+                    tc,
+                    DT_LEFT,
+                );
                 let pw = if act { sc(24) } else { sc(8) };
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, col, sc(3));
+                let col = if act || att {
+                    pal().accent
+                } else if min {
+                    mix(pal().dim, pal().bg, 0.45)
+                } else {
+                    pal().dim
+                };
+                fill(
+                    dc,
+                    RECT {
+                        left: x + (bw - pw) / 2,
+                        top: bot - sc(4),
+                        right: x + (bw + pw) / 2,
+                        bottom: bot - sc(1),
+                    },
+                    col,
+                    sc(3),
+                );
             } else {
                 let isz = icon_px().min(bw - sc(6));
                 if !ic.is_null() {
-                    DrawIconEx(dc, x + (bw - isz) / 2, mid - isz / 2 - sc(2), ic, isz, isz, 0, null_mut(), DI_NORMAL);
+                    DrawIconEx(
+                        dc,
+                        x + (bw - isz) / 2,
+                        mid - isz / 2 - sc(2),
+                        ic,
+                        isz,
+                        isz,
+                        0,
+                        null_mut(),
+                        DI_NORMAL,
+                    );
                 }
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };
-                    fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, if act || att { pal().accent } else { pal().dim }, sc(3));
+                    fill(
+                        dc,
+                        RECT {
+                            left: x + (bw - pw) / 2,
+                            top: bot - sc(4),
+                            right: x + (bw + pw) / 2,
+                            bottom: bot - sc(1),
+                        },
+                        if act || att { pal().accent } else { pal().dim },
+                        sc(3),
+                    );
                 }
             }
         }
@@ -383,12 +625,23 @@ unsafe fn paint(hwnd: HWND) {
     let kept = icons(hwnd);
     let cell = |k: usize| {
         let left = tray_x(cr.right, kept.len(), k);
-        RECT { left, top, right: left + sc(TRAY_W), bottom: bot }
+        RECT {
+            left,
+            top,
+            right: left + sc(TRAY_W),
+            bottom: bot,
+        }
     };
     if hot == CHEV {
         fill(dc, cell(0), pal().hover, sc(8));
     }
-    text(dc, if at_top() { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
+    text(
+        dc,
+        if at_top() { "⌄" } else { "⌃" },
+        cell(0),
+        pal().dim,
+        DT_CENTER,
+    );
     TAPPS.with_borrow(|t| {
         for (k, &i) in kept.iter().enumerate() {
             let r = cell(k + 1);
@@ -397,19 +650,52 @@ unsafe fn paint(hwnd: HWND) {
             }
             let bounds = tray_icon_bounds(cr, kept.len(), k);
             let size = bounds.right - bounds.left;
-            DrawIconEx(dc, bounds.left, bounds.top, t[i].icon, size, size, 0, null_mut(), DI_NORMAL);
+            DrawIconEx(
+                dc,
+                bounds.left,
+                bounds.top,
+                t[i].icon,
+                size,
+                size,
+                0,
+                null_mut(),
+                DI_NORMAL,
+            );
         }
     });
 
-    let cb = RECT { left: cr.right - clock_w(), top, right: cr.right - sc(6), bottom: bot };
+    let cb = RECT {
+        left: cr.right - clock_w(),
+        top,
+        right: cr.right - sc(6),
+        bottom: bot,
+    };
     if hot == CLOCK {
         fill(dc, cb, pal().hover, sc(8));
     }
     let (tm, dt) = clock_texts();
     SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { bottom: mid + sc(1), ..cb }, pal().text, DT_CENTER);
+    text(
+        dc,
+        &tm,
+        RECT {
+            bottom: mid + sc(1),
+            ..cb
+        },
+        pal().text,
+        DT_CENTER,
+    );
     SelectObject(dc, f_small);
-    text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    text(
+        dc,
+        &dt,
+        RECT {
+            top: mid - sc(1),
+            ..cb
+        },
+        mix(pal().dim, pal().text, 0.35),
+        DT_CENTER,
+    );
 
     present(hwnd, wdc, dc, bits, &bg, cr, alpha);
     SelectObject(dc, of);
@@ -433,9 +719,14 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         0 if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Start),
         1.. => {
-            let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
+            let mut wins = BTNS
+                .with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone()))
+                .unwrap_or_default();
             if crate::opt(crate::Opt::OwnMonitor) != 0 {
-                wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+                wins.retain(|&w| {
+                    MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)
+                        == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+                });
             }
             let at = wins.iter().position(|&w| w == GetForegroundWindow());
             match msg {
@@ -448,10 +739,14 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
                     SetForegroundWindow(w);
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
-                WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
+                WM_LBUTTONDOWN | WM_MBUTTONDOWN
+                    if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 =>
+                {
                     if msg == WM_LBUTTONDOWN {
                         let pin = BTNS.with_borrow(|b| b.get(i as usize).and_then(|b| b.pin));
-                        if let Some(l) = pin.and_then(|p| PINS.with_borrow(|v| v.get(p).map(|x| x.lnk.clone()))) {
+                        if let Some(l) =
+                            pin.and_then(|p| PINS.with_borrow(|v| v.get(p).map(|x| x.lnk.clone())))
+                        {
                             crate::open(&l);
                         }
                     }
@@ -471,7 +766,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return 1,
         WM_MOUSEMOVE => {
-            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
             TrackMouseEvent(&mut tme);
             let now = (hwnd, hit(hwnd, x));
             if HOT.replace(now) != now {
@@ -486,7 +786,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let k = (hit(hwnd, x) - TAPP) as usize;
             if let Some(&i) = icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
-                t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
+                t.into_iter()
+                    .for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
             }
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {

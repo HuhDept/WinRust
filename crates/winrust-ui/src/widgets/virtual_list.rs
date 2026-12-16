@@ -100,7 +100,12 @@ impl VirtualList {
             let top = origin.y + (i as i32) * pitch;
             paint_row(
                 index,
-                RectP { left: origin.x, top, right: origin.x + width, bottom: top + height },
+                RectP {
+                    left: origin.x,
+                    top,
+                    right: origin.x + width,
+                    bottom: top + height,
+                },
             );
         }
     }

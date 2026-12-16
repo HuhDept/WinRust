@@ -33,7 +33,12 @@ pub struct RectP {
 }
 
 impl RectP {
-    pub const EMPTY: RectP = RectP { left: 0, top: 0, right: 0, bottom: 0 };
+    pub const EMPTY: RectP = RectP {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
     pub fn width(&self) -> i32 {
         (self.right - self.left).max(0)
     }
@@ -107,8 +112,8 @@ pub fn is_activation_key(vk: u16) -> bool {
 mod draw {
     use windows_sys::Win32::Foundation::COLORREF;
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateSolidBrush, DeleteObject, DrawTextW, FillRect, SetBkMode, SetTextColor,
-        DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HDC, TRANSPARENT,
+        CreateSolidBrush, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+        DeleteObject, DrawTextW, FillRect, HDC, SetBkMode, SetTextColor, TRANSPARENT,
     };
 
     use super::RectP;
@@ -138,7 +143,11 @@ mod draw {
         let _pen = OwnedPen::select(hdc, width.max(1), color);
         unsafe {
             windows_sys::Win32::Graphics::Gdi::Rectangle(
-                hdc, rect.left, rect.top, rect.right, rect.bottom,
+                hdc,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
             );
         }
     }
@@ -164,12 +173,13 @@ mod draw {
         fill_rect(hdc, rect, bg);
         draw_text_rect(hdc, rect, s, color, TEXT_CENTER_ELLIPSIS);
     }
-
 }
 
 #[cfg(windows)]
-pub use draw::{draw_border, draw_text_rect, fill_and_center_text, fill_rect, TEXT_CENTER,
-    TEXT_CENTER_ELLIPSIS, TEXT_LEFT, TEXT_LEFT_ELLIPSIS};
+pub use draw::{
+    TEXT_CENTER, TEXT_CENTER_ELLIPSIS, TEXT_LEFT, TEXT_LEFT_ELLIPSIS, draw_border, draw_text_rect,
+    fill_and_center_text, fill_rect,
+};
 
 #[cfg(test)]
 mod tests {
@@ -177,7 +187,12 @@ mod tests {
 
     #[test]
     fn rect_contains_and_inset() {
-        let r = RectP { left: 10, top: 10, right: 110, bottom: 50 };
+        let r = RectP {
+            left: 10,
+            top: 10,
+            right: 110,
+            bottom: 50,
+        };
         assert!(r.contains(PtP { x: 10, y: 10 }));
         assert!(r.contains(PtP { x: 109, y: 49 }));
         assert!(!r.contains(PtP { x: 110, y: 49 }));

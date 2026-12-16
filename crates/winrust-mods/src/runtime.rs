@@ -2,7 +2,9 @@
 //! every host function re-checks the permission set, guest strings never exceed 4096 bytes, and
 //! three consecutive failures (trap or out-of-fuel) switch the mod off until the session ends.
 
-use crate::permissions::{PermissionSet, ModManifest, PERM_BAR_TEXT, PERM_CLIPBOARD, PERM_FOCUS, PERM_LOG};
+use crate::permissions::{
+    ModManifest, PERM_BAR_TEXT, PERM_CLIPBOARD, PERM_FOCUS, PERM_LOG, PermissionSet,
+};
 use std::sync::Arc;
 use wasmi::{Engine, Func, Linker, Module, Store, Val};
 
@@ -55,8 +57,6 @@ pub fn create_engine() -> Engine {
     Engine::new(&cfg)
 }
 
-
-
 pub struct WasmMod<B: HostBridge> {
     manifest: ModManifest,
     store: Store<Env<B>>,
@@ -73,11 +73,21 @@ struct Env<B: HostBridge> {
 }
 
 impl<B: HostBridge> wasmi::ResourceLimiter for Env<B> {
-    fn memory_growing(&mut self, _current: usize, desired: usize, _maximum: Option<usize>) -> Result<bool, wasmi::errors::MemoryError> {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        _maximum: Option<usize>,
+    ) -> Result<bool, wasmi::errors::MemoryError> {
         Ok(desired <= self.max_bytes) // the 4 MiB (manifest) wall
     }
 
-    fn table_growing(&mut self, _current: u32, _desired: u32, _maximum: Option<u32>) -> Result<bool, wasmi::errors::TableError> {
+    fn table_growing(
+        &mut self,
+        _current: u32,
+        _desired: u32,
+        _maximum: Option<u32>,
+    ) -> Result<bool, wasmi::errors::TableError> {
         Ok(true)
     }
 
@@ -93,54 +103,86 @@ impl<B: HostBridge> WasmMod<B> {
         let engine = create_engine();
         let module = Module::new(&engine, wasm).map_err(|e| format!("module: {e}"))?;
         let bridge = Arc::new(bridge);
-        let env = Env { bridge: bridge.clone(), perms, max_bytes: (manifest.max_memory_kb as usize) * 1024 };
+        let env = Env {
+            bridge: bridge.clone(),
+            perms,
+            max_bytes: (manifest.max_memory_kb as usize) * 1024,
+        };
         let mut store = Store::new(&engine, env);
         store.limiter(|ctx| ctx);
 
         let mut linker: Linker<Env<B>> = Linker::new(&engine);
-        linker.func_wrap("winrust", "log", |mut ctx: wasmi::Caller<'_, Env<B>>, level: i32, ptr: i32, len: i32| {
-            if !ctx.data().perms.allows(PERM_LOG) {
-                return;
-            }
-            let Some(msg) = guest_str(&mut ctx, ptr, len) else { return };
-            ctx.data().bridge.log(level.clamp(0, 3) as u8, &msg);
-        })
-        .map_err(|e| e.to_string())?;
-        linker.func_wrap("winrust", "set_bar_text", |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, len: i32| -> i32 {
-            if !ctx.data().perms.allows(PERM_BAR_TEXT) {
-                return -1;
-            }
-            let Some(text) = guest_str(&mut ctx, ptr, len) else { return -1 };
-            ctx.data().bridge.set_bar_text(&text)
-        })
-        .map_err(|e| e.to_string())?;
-        linker.func_wrap("winrust", "read_clipboard", |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, cap: i32| -> i64 {
-            if !ctx.data().perms.allows(PERM_CLIPBOARD) {
-                return -1;
-            }
-            let cap = (cap as u32).min(MAX_GUEST_STR / 2) as usize;
-            let Some(wasmi::Extern::Memory(mem)) = ctx.get_export("memory") else { return -1 };
-            let mut buf = vec![0u16; cap];
-            let n = ctx.data().bridge.read_clipboard(&mut buf);
-            if n <= 0 {
-                return n;
-            }
-            let n = (n as usize).min(cap);
-            let bytes: Vec<u8> = buf[..n].iter().flat_map(|u| u.to_le_bytes()).collect();
-            if mem.write(&mut ctx, ptr as usize, &bytes).is_err() {
-                return -1;
-            }
-            n as i64
-        })
-        .map_err(|e| e.to_string())?;
-        linker.func_wrap("winrust", "focus_window", |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, len: i32| -> i32 {
-            if !ctx.data().perms.allows(PERM_FOCUS) {
-                return -1;
-            }
-            let Some(title) = guest_str(&mut ctx, ptr, len) else { return -1 };
-            ctx.data().bridge.focus_window(&title)
-        })
-        .map_err(|e| e.to_string())?;
+        linker
+            .func_wrap(
+                "winrust",
+                "log",
+                |mut ctx: wasmi::Caller<'_, Env<B>>, level: i32, ptr: i32, len: i32| {
+                    if !ctx.data().perms.allows(PERM_LOG) {
+                        return;
+                    }
+                    let Some(msg) = guest_str(&mut ctx, ptr, len) else {
+                        return;
+                    };
+                    ctx.data().bridge.log(level.clamp(0, 3) as u8, &msg);
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        linker
+            .func_wrap(
+                "winrust",
+                "set_bar_text",
+                |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, len: i32| -> i32 {
+                    if !ctx.data().perms.allows(PERM_BAR_TEXT) {
+                        return -1;
+                    }
+                    let Some(text) = guest_str(&mut ctx, ptr, len) else {
+                        return -1;
+                    };
+                    ctx.data().bridge.set_bar_text(&text)
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        linker
+            .func_wrap(
+                "winrust",
+                "read_clipboard",
+                |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, cap: i32| -> i64 {
+                    if !ctx.data().perms.allows(PERM_CLIPBOARD) {
+                        return -1;
+                    }
+                    let cap = (cap as u32).min(MAX_GUEST_STR / 2) as usize;
+                    let Some(wasmi::Extern::Memory(mem)) = ctx.get_export("memory") else {
+                        return -1;
+                    };
+                    let mut buf = vec![0u16; cap];
+                    let n = ctx.data().bridge.read_clipboard(&mut buf);
+                    if n <= 0 {
+                        return n;
+                    }
+                    let n = (n as usize).min(cap);
+                    let bytes: Vec<u8> = buf[..n].iter().flat_map(|u| u.to_le_bytes()).collect();
+                    if mem.write(&mut ctx, ptr as usize, &bytes).is_err() {
+                        return -1;
+                    }
+                    n as i64
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        linker
+            .func_wrap(
+                "winrust",
+                "focus_window",
+                |mut ctx: wasmi::Caller<'_, Env<B>>, ptr: i32, len: i32| -> i32 {
+                    if !ctx.data().perms.allows(PERM_FOCUS) {
+                        return -1;
+                    }
+                    let Some(title) = guest_str(&mut ctx, ptr, len) else {
+                        return -1;
+                    };
+                    ctx.data().bridge.focus_window(&title)
+                },
+            )
+            .map_err(|e| e.to_string())?;
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(|e| format!("instantiate: {e}"))?
@@ -150,7 +192,13 @@ impl<B: HostBridge> WasmMod<B> {
             .get_func(&store, &manifest.entry)
             .ok_or_else(|| format!("entry function {} is missing", manifest.entry))?;
 
-        Ok(WasmMod { manifest, store, func, failures: 0, disabled: false })
+        Ok(WasmMod {
+            manifest,
+            store,
+            func,
+            failures: 0,
+            disabled: false,
+        })
     }
 
     #[must_use]
@@ -178,7 +226,9 @@ impl<B: HostBridge> WasmMod<B> {
         match call {
             Ok(()) => {
                 self.failures = 0;
-                let Val::I64(v) = results[0] else { return Ok(None) };
+                let Val::I64(v) = results[0] else {
+                    return Ok(None);
+                };
                 Ok(Some(v))
             }
             Err(err) => {
@@ -201,12 +251,18 @@ impl<B: HostBridge> WasmMod<B> {
 }
 
 /// Copies a UTF-8 string out of guest memory, never more than [`MAX_GUEST_STR`] bytes.
-fn guest_str<B: HostBridge>(ctx: &mut wasmi::Caller<'_, Env<B>>, ptr: i32, len: i32) -> Option<String> {
+fn guest_str<B: HostBridge>(
+    ctx: &mut wasmi::Caller<'_, Env<B>>,
+    ptr: i32,
+    len: i32,
+) -> Option<String> {
     if ptr < 0 || len <= 0 {
         return None;
     }
     let len = (len as u32).min(MAX_GUEST_STR) as usize;
-    let Some(wasmi::Extern::Memory(mem)) = ctx.get_export("memory") else { return None };
+    let Some(wasmi::Extern::Memory(mem)) = ctx.get_export("memory") else {
+        return None;
+    };
     let mut buf = vec![0u8; len];
     mem.read(ctx, ptr as usize, &mut buf).ok()?;
     let end = buf.iter().position(|b| *b == 0).unwrap_or(len);
@@ -266,7 +322,10 @@ mod tests {
     #[test]
     fn infinite_loop_dies_on_fuel_and_trips_the_wire() {
         let wasm = wat::parse_str(SPINNER).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: vec![] };
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: vec![],
+        };
         let mut m = WasmMod::new(manifest("spin", &[]), &wasm, bridge).expect("loads");
         for i in 0..3 {
             assert_eq!(m.call(&[]), Err(ModCallError::OutOfFuel), "call {i}");
@@ -278,7 +337,10 @@ mod tests {
     #[test]
     fn trap_counts_towards_the_tripwire() {
         let wasm = wat::parse_str(r#"(module (func (export "boom") unreachable))"#).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: vec![] };
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: vec![],
+        };
         let mut m = WasmMod::new(manifest("boom", &[]), &wasm, bridge).unwrap();
         for _ in 0..3 {
             assert!(matches!(m.call(&[]), Err(ModCallError::Trap(_))));
@@ -297,16 +359,27 @@ mod tests {
     #[test]
     fn read_clipboard_without_permission_returns_minus_one() {
         let wasm = wat::parse_str(CLIP).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: "hello".encode_utf16().collect() };
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: "hello".encode_utf16().collect(),
+        };
         let mut m = WasmMod::new(manifest("run", &[]), &wasm, bridge).expect("loads");
-        assert_eq!(m.call(&[]), Ok(Some(-1)), "no permission -> host returns -1");
+        assert_eq!(
+            m.call(&[]),
+            Ok(Some(-1)),
+            "no permission -> host returns -1"
+        );
     }
 
     #[test]
     fn read_clipboard_with_permission_copies() {
         let wasm = wat::parse_str(CLIP).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: "hi".encode_utf16().collect() };
-        let mut m = WasmMod::new(manifest("run", &["read_clipboard"]), &wasm, bridge).expect("loads");
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: "hi".encode_utf16().collect(),
+        };
+        let mut m =
+            WasmMod::new(manifest("run", &["read_clipboard"]), &wasm, bridge).expect("loads");
         assert_eq!(m.call(&[]), Ok(Some(2)));
     }
 
@@ -328,11 +401,22 @@ mod tests {
     #[test]
     fn allowed_calls_reach_the_bridge() {
         let wasm = wat::parse_str(GREETER).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: vec![] };
-        let mut m = WasmMod::new(manifest("run", &["log", "set_bar_text", "focus_window"]), &wasm, bridge).expect("loads");
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: vec![],
+        };
+        let mut m = WasmMod::new(
+            manifest("run", &["log", "set_bar_text", "focus_window"]),
+            &wasm,
+            bridge,
+        )
+        .expect("loads");
         assert_eq!(m.call(&[]), Ok(Some(42)));
         let ev = m.store.data().bridge.events.lock().unwrap();
-        assert!(ev.contains(&"1:hello shell".to_string()), "log event recorded: {ev:?}");
+        assert!(
+            ev.contains(&"1:hello shell".to_string()),
+            "log event recorded: {ev:?}"
+        );
         assert!(ev.contains(&"bar:hello".to_string()));
         assert!(ev.contains(&"focus:hello".to_string()));
     }
@@ -340,10 +424,23 @@ mod tests {
     #[test]
     fn denied_log_is_silent() {
         let wasm = wat::parse_str(GREETER).unwrap();
-        let bridge = TestBridge { events: Mutex::new(vec![]), clipboard: vec![] };
+        let bridge = TestBridge {
+            events: Mutex::new(vec![]),
+            clipboard: vec![],
+        };
         // no permissions at all: log must not reach the bridge
         let mut m = WasmMod::new(manifest("run", &[]), &wasm, bridge).expect("loads");
         let _ = m.call(&[]);
-        assert!(m.store.data().bridge.events.lock().unwrap().iter().all(|e| !e.starts_with("1:")), "no log events");
+        assert!(
+            m.store
+                .data()
+                .bridge
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|e| !e.starts_with("1:")),
+            "no log events"
+        );
     }
 }

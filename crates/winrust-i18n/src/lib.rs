@@ -157,7 +157,11 @@ impl LocaleCatalog {
                 }
             }
         }
-        LocaleCatalog { lang: lang.into(), entries, sources }
+        LocaleCatalog {
+            lang: lang.into(),
+            entries,
+            sources,
+        }
     }
 
     /// How many layers actually contributed (embedded en counts as one).
@@ -325,7 +329,11 @@ fn locale_meta(text: &str, fallback_code: &str) -> Option<LocaleMeta> {
     let value: toml::Value = text.parse().ok()?;
     let meta = value.get("meta")?;
     Some(LocaleMeta {
-        code: meta.get("code")?.as_str().map(str::to_string).unwrap_or_else(|| fallback_code.to_string()),
+        code: meta
+            .get("code")?
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| fallback_code.to_string()),
         name: meta.get("name")?.as_str().map(str::to_string)?,
         native: meta.get("native")?.as_str().map(str::to_string)?,
     })
@@ -341,7 +349,12 @@ pub fn discover_locales() -> Vec<LocaleMeta> {
             .flatten()
             .filter_map(|e| e.ok())
             .filter_map(|e| e.path().extension()?.to_str().map(str::to_string))
-            .zip(std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| e.ok()))
+            .zip(
+                std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.ok()),
+            )
             .filter_map(|(ext, e)| {
                 if ext != "toml" {
                     return None;
@@ -417,7 +430,11 @@ mod tests {
     #[test]
     fn four_level_fallback_in_order() {
         let dir = temp_dir("fallback");
-        write(&dir, "en.toml", "[strings]\ngreet = \"Hello\"\nby = \"Bye\"\n");
+        write(
+            &dir,
+            "en.toml",
+            "[strings]\ngreet = \"Hello\"\nby = \"Bye\"\n",
+        );
         write(&dir, "pt.toml", "[strings]\ngreet = \"Ola\"\n");
         write(&dir, "pt-BR.toml", "[strings]\ngreet = \"Oi\"\n");
         let cat = LocaleCatalog::load_from(Some(&dir), "pt-BR");
@@ -443,11 +460,10 @@ mod tests {
 
     #[test]
     fn interpolation_walks_placeholders() {
-        let out = interpolate("Installing {name} ({step}/{total})", &[
-            ("name", "Notepad"),
-            ("step", "2"),
-            ("total", "5"),
-        ]);
+        let out = interpolate(
+            "Installing {name} ({step}/{total})",
+            &[("name", "Notepad"), ("step", "2"), ("total", "5")],
+        );
         assert_eq!(out, "Installing Notepad (2/5)");
         let out = interpolate("{missing} stays", &[("other", "x")]);
         assert_eq!(out, "{missing} stays");
@@ -491,6 +507,10 @@ mod tests {
     #[test]
     fn discover_locales_includes_embedded_en() {
         let found = discover_locales();
-        assert!(found.iter().any(|m| m.code == "en" && m.native == "English"));
+        assert!(
+            found
+                .iter()
+                .any(|m| m.code == "en" && m.native == "English")
+        );
     }
 }

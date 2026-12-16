@@ -1,12 +1,12 @@
 //! A settings row with title, dim description and a trailing switch. `Space`/`Enter` toggle a
 //! focused row; locked rows (installed system components) never toggle.
 
-use crate::dpi::{DpiScale, LogicalRect, LogicalPx};
+use crate::dpi::{DpiScale, LogicalPx, LogicalRect};
 #[cfg(windows)]
 use crate::theme::ThemeTokens;
-use crate::widgets::{is_activation_key, PtP, WidgetState};
 #[cfg(windows)]
 use crate::widgets::draw as d;
+use crate::widgets::{PtP, WidgetState, is_activation_key};
 
 #[derive(Clone, Debug)]
 pub struct ToggleRow {
@@ -26,7 +26,12 @@ const SWITCH_W: f32 = 40.0;
 const SWITCH_H: f32 = 20.0;
 
 impl ToggleRow {
-    pub fn new(id: usize, rect: LogicalRect, title: impl Into<String>, desc: impl Into<String>) -> ToggleRow {
+    pub fn new(
+        id: usize,
+        rect: LogicalRect,
+        title: impl Into<String>,
+        desc: impl Into<String>,
+    ) -> ToggleRow {
         ToggleRow {
             id,
             rect,
@@ -89,9 +94,11 @@ impl ToggleRow {
         let h = scale.to_physical(LogicalPx(SWITCH_H)).0;
         crate::widgets::RectP {
             left: self.rect.to_physical(scale).right - w - 14,
-            top: (self.rect.to_physical(scale).top + self.rect.to_physical(scale).bottom) / 2 - h / 2,
+            top: (self.rect.to_physical(scale).top + self.rect.to_physical(scale).bottom) / 2
+                - h / 2,
             right: self.rect.to_physical(scale).right - 14,
-            bottom: (self.rect.to_physical(scale).top + self.rect.to_physical(scale).bottom) / 2 + h / 2,
+            bottom: (self.rect.to_physical(scale).top + self.rect.to_physical(scale).bottom) / 2
+                + h / 2,
         }
     }
 
@@ -101,7 +108,12 @@ impl ToggleRow {
     }
 
     #[cfg(windows)]
-    pub fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC, tokens: &ThemeTokens, scale: DpiScale) {
+    pub fn paint(
+        &self,
+        hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+        tokens: &ThemeTokens,
+        scale: DpiScale,
+    ) {
         let r = self.rect.to_physical(scale);
         if self.state.hover {
             d::fill_rect(hdc, r, tokens.hover);
@@ -112,8 +124,13 @@ impl ToggleRow {
             right: r.right - self.scale_switch_width(scale) - 20,
             bottom: (r.top + r.bottom) / 2,
         };
-        d::draw_text_rect(hdc, title_r, &self.title, if self.locked { tokens.dim } else { tokens.text },
-            d::TEXT_LEFT_ELLIPSIS);
+        d::draw_text_rect(
+            hdc,
+            title_r,
+            &self.title,
+            if self.locked { tokens.dim } else { tokens.text },
+            d::TEXT_LEFT_ELLIPSIS,
+        );
         let desc_r = crate::widgets::RectP {
             left: r.left + 16,
             top: (r.top + r.bottom) / 2,
@@ -129,7 +146,12 @@ impl ToggleRow {
             (tokens.bg, tokens.dim)
         };
         d::fill_rect(hdc, sw, knob_fill);
-        d::draw_border(hdc, sw, if self.locked { tokens.dim } else { tokens.line }, 1);
+        d::draw_border(
+            hdc,
+            sw,
+            if self.locked { tokens.dim } else { tokens.line },
+            1,
+        );
         let mark = if self.checked { "\u{2713}" } else { "" };
         d::draw_text_rect(hdc, sw, mark, knob_text, d::TEXT_CENTER_ELLIPSIS);
     }
@@ -140,8 +162,13 @@ mod tests {
     use super::*;
 
     fn row() -> ToggleRow {
-        ToggleRow::new(14, LogicalRect::new(0.0, 100.0, 600.0, 44.0), "Desktop icons", "Keep the old ones")
-            .with_state(false, false)
+        ToggleRow::new(
+            14,
+            LogicalRect::new(0.0, 100.0, 600.0, 44.0),
+            "Desktop icons",
+            "Keep the old ones",
+        )
+        .with_state(false, false)
     }
 
     #[test]

@@ -13,25 +13,27 @@
 //!   main window, posts `WM_QUIT`.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowLongPtrW,
-    LoadCursorW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, TranslateMessage,
-    GWLP_USERDATA, IDC_ARROW, MSG, SWP_NOZORDER, WNDCLASSEXW, WM_CHAR, WM_COMMAND, WM_DESTROY,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GWLP_USERDATA, GetMessageW,
+    GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
+    SWP_NOZORDER, SetWindowLongPtrW, TranslateMessage, WM_CHAR, WM_COMMAND, WM_DESTROY,
     WM_DPICHANGED, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_TIMER, WS_OVERLAPPEDWINDOW,
+    WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_TIMER, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
     WS_VISIBLE,
 };
 
-use crate::dpi::{handle_wm_dpichanged, DpiScale};
+use crate::dpi::{DpiScale, handle_wm_dpichanged};
 use crate::widgets::{MouseEv, PtP, RectP};
 
 /// A physical mouse position plus the modifiers Win32 reported.
@@ -181,7 +183,15 @@ unsafe extern "system" fn wndproc<H: WindowHandler>(
                 let scale = DpiScale::for_window(hwnd);
                 let client = crate::render::gdi::client_rect(hwnd);
                 if let Ok(mut handler) = state.handler.try_borrow_mut() {
-                    let _ = handler.handle(WindowEvent::Paint { dc, ps: &ps, scale, client }, hwnd);
+                    let _ = handler.handle(
+                        WindowEvent::Paint {
+                            dc,
+                            ps: &ps,
+                            scale,
+                            client,
+                        },
+                        hwnd,
+                    );
                 }
                 EndPaint(hwnd, &ps);
             }
@@ -203,54 +213,112 @@ unsafe extern "system" fn wndproc<H: WindowHandler>(
     }
 }
 
-fn build_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<WindowEvent<'static>> {
+fn build_event(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> Option<WindowEvent<'static>> {
     let scale = DpiScale::for_window(hwnd);
     let ev = match msg {
         WM_KEYDOWN => {
             let (ctrl, shift) = modifiers();
-            WindowEvent::KeyDown { vk: (wparam & 0xFFFF) as u16, ctrl, shift }
+            WindowEvent::KeyDown {
+                vk: (wparam & 0xFFFF) as u16,
+                ctrl,
+                shift,
+            }
         }
-        WM_CHAR => WindowEvent::Char { unit: (wparam & 0xFFFF) as u16 },
+        WM_CHAR => WindowEvent::Char {
+            unit: (wparam & 0xFFFF) as u16,
+        },
         WM_MOUSEMOVE => {
             let (ctrl, shift) = modifiers();
             WindowEvent::Mouse {
                 ev: MouseEv::Move,
-                info: MouseInfo { pos: PtP { x: x_from_lparam(lparam), y: y_from_lparam(lparam) }, ctrl, shift },
+                info: MouseInfo {
+                    pos: PtP {
+                        x: x_from_lparam(lparam),
+                        y: y_from_lparam(lparam),
+                    },
+                    ctrl,
+                    shift,
+                },
                 scale,
             }
         }
         WM_LBUTTONDOWN => WindowEvent::Mouse {
             ev: MouseEv::LeftDown,
-            info: MouseInfo { pos: PtP { x: x_from_lparam(lparam), y: y_from_lparam(lparam) }, ctrl: false, shift: false },
+            info: MouseInfo {
+                pos: PtP {
+                    x: x_from_lparam(lparam),
+                    y: y_from_lparam(lparam),
+                },
+                ctrl: false,
+                shift: false,
+            },
             scale,
         },
         WM_LBUTTONUP => WindowEvent::Mouse {
             ev: MouseEv::LeftUp,
-            info: MouseInfo { pos: PtP { x: x_from_lparam(lparam), y: y_from_lparam(lparam) }, ctrl: false, shift: false },
+            info: MouseInfo {
+                pos: PtP {
+                    x: x_from_lparam(lparam),
+                    y: y_from_lparam(lparam),
+                },
+                ctrl: false,
+                shift: false,
+            },
             scale,
         },
         WM_LBUTTONDBLCLK => WindowEvent::Mouse {
             ev: MouseEv::LeftDouble,
-            info: MouseInfo { pos: PtP { x: x_from_lparam(lparam), y: y_from_lparam(lparam) }, ctrl: false, shift: false },
+            info: MouseInfo {
+                pos: PtP {
+                    x: x_from_lparam(lparam),
+                    y: y_from_lparam(lparam),
+                },
+                ctrl: false,
+                shift: false,
+            },
             scale,
         },
         WM_MOUSEWHEEL => {
             let (ctrl, shift) = modifiers();
             WindowEvent::Mouse {
-                ev: MouseEv::Wheel { delta: ((wparam >> 16) & 0xFFFF) as u16 as i16 as i32 },
-                info: MouseInfo { pos: PtP { x: x_from_lparam(lparam), y: y_from_lparam(lparam) }, ctrl, shift },
+                ev: MouseEv::Wheel {
+                    delta: ((wparam >> 16) & 0xFFFF) as u16 as i16 as i32,
+                },
+                info: MouseInfo {
+                    pos: PtP {
+                        x: x_from_lparam(lparam),
+                        y: y_from_lparam(lparam),
+                    },
+                    ctrl,
+                    shift,
+                },
                 scale,
             }
         }
         WM_MOUSELEAVE => WindowEvent::Mouse {
             ev: MouseEv::Leave,
-            info: MouseInfo { pos: PtP { x: -1, y: -1 }, ctrl: false, shift: false },
+            info: MouseInfo {
+                pos: PtP { x: -1, y: -1 },
+                ctrl: false,
+                shift: false,
+            },
             scale,
         },
         WM_TIMER => WindowEvent::Timer { id: wparam },
-        WM_COMMAND => WindowEvent::Command { id: (wparam & 0xFFFF) },
+        WM_COMMAND => WindowEvent::Command {
+            id: (wparam & 0xFFFF),
+        },
         WM_DESTROY => WindowEvent::Destroy,
-        _ => WindowEvent::Other { msg, wparam, lparam },
+        _ => WindowEvent::Other {
+            msg,
+            wparam,
+            lparam,
+        },
     };
     Some(ev)
 }

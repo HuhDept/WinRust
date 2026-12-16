@@ -14,7 +14,11 @@ fn same(a: &GUID, b: &GUID) -> bool {
 pub fn size(bytes: u64) -> String {
     const GB: f64 = (1u64 << 30) as f64;
     let b = bytes as f64;
-    if b >= 1024.0 * GB { format!("{:.2} TB", b / (1024.0 * GB)) } else { format!("{:.1} GB", b / GB) }
+    if b >= 1024.0 * GB {
+        format!("{:.2} TB", b / (1024.0 * GB))
+    } else {
+        format!("{:.1} GB", b / GB)
+    }
 }
 
 /// "73%, on battery" / "100%, plugged in" / "No battery".
@@ -22,7 +26,11 @@ pub fn battery(on_ac: u8, flag: u8, percent: u8) -> String {
     if flag == 128 || flag == 255 || percent > 100 {
         return t!("Нет батареи", "No battery", ja: "バッテリーなし", pt: "Sem bateria", zh: "无电池", es: "Sin batería", de: "Kein Akku", fr: "Aucune batterie", tr: "Pil yok", tw: "無電池").into();
     }
-    let src = if on_ac == 1 { t!("от сети", "plugged in", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源") } else { t!("от батареи", "on battery", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池") };
+    let src = if on_ac == 1 {
+        t!("от сети", "plugged in", ja: "電源接続中", pt: "conectado à tomada", zh: "已接通电源", es: "enchufado", de: "am Netz", fr: "branché sur secteur", tr: "prize takılı", tw: "已接上電源")
+    } else {
+        t!("от батареи", "on battery", ja: "バッテリー駆動", pt: "na bateria", zh: "使用电池", es: "con batería", de: "im Akkubetrieb", fr: "sur batterie", tr: "pilden çalışıyor", tw: "使用電池")
+    };
     format!("{percent}%, {src}")
 }
 
@@ -40,12 +48,16 @@ pub fn drives() -> Vec<(char, u64, u64)> {
     (0..26u8)
         .filter(|i| mask >> i & 1 == 1)
         .filter_map(|i| {
-            let root: Vec<u16> = format!("{}:\\", (b'A' + i) as char).encode_utf16().chain([0]).collect();
+            let root: Vec<u16> = format!("{}:\\", (b'A' + i) as char)
+                .encode_utf16()
+                .chain([0])
+                .collect();
             if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
                 return None;
             }
             let (mut free, mut total, mut _all) = (0u64, 0u64, 0u64);
-            (unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, &mut _all) } != 0).then_some(((b'A' + i) as char, free, total))
+            (unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, &mut _all) } != 0)
+                .then_some(((b'A' + i) as char, free, total))
         })
         .collect()
 }
@@ -55,7 +67,18 @@ fn schemes() -> Vec<GUID> {
     for i in 0.. {
         let mut g: GUID = unsafe { std::mem::zeroed() };
         let mut n = size_of::<GUID>() as u32;
-        if unsafe { PowerEnumerate(null_mut(), null(), null(), ACCESS_SCHEME, i, &mut g as *mut GUID as *mut u8, &mut n) } != ERROR_SUCCESS {
+        if unsafe {
+            PowerEnumerate(
+                null_mut(),
+                null(),
+                null(),
+                ACCESS_SCHEME,
+                i,
+                &mut g as *mut GUID as *mut u8,
+                &mut n,
+            )
+        } != ERROR_SUCCESS
+        {
             break;
         }
         out.push(g);
@@ -80,10 +103,18 @@ fn name_of(g: &GUID) -> String {
         return "?".into();
     }
     let mut buf = vec![0u8; n as usize];
-    if unsafe { PowerReadFriendlyName(null_mut(), g, null(), null(), buf.as_mut_ptr(), &mut n) } != ERROR_SUCCESS {
+    if unsafe { PowerReadFriendlyName(null_mut(), g, null(), null(), buf.as_mut_ptr(), &mut n) }
+        != ERROR_SUCCESS
+    {
         return "?".into();
     }
-    let w: Vec<u16> = buf.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let w: Vec<u16> = buf
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&c| c != 0)
+        .collect();
     String::from_utf16_lossy(&w)
 }
 
@@ -111,10 +142,30 @@ pub enum Timeout {
     Sleep,
 }
 
-const VIDEO: GUID = GUID { data1: 0x7516b95f, data2: 0xf776, data3: 0x4464, data4: [0x8c, 0x53, 0x06, 0x16, 0x7f, 0x40, 0xcc, 0x99] };
-const VIDEO_IDLE: GUID = GUID { data1: 0x3c0bc021, data2: 0xc8a8, data3: 0x4e07, data4: [0xa9, 0x73, 0x6b, 0x14, 0xcb, 0xcb, 0x2b, 0x7e] };
-const SLEEP: GUID = GUID { data1: 0x238c9fa8, data2: 0x0aad, data3: 0x41ed, data4: [0x83, 0xf4, 0x97, 0xbe, 0x24, 0x2c, 0x8f, 0x20] };
-const SLEEP_IDLE: GUID = GUID { data1: 0x29f6c1db, data2: 0x86da, data3: 0x48c5, data4: [0x9f, 0xdb, 0xf2, 0xb6, 0x7b, 0x1f, 0x44, 0xda] };
+const VIDEO: GUID = GUID {
+    data1: 0x7516b95f,
+    data2: 0xf776,
+    data3: 0x4464,
+    data4: [0x8c, 0x53, 0x06, 0x16, 0x7f, 0x40, 0xcc, 0x99],
+};
+const VIDEO_IDLE: GUID = GUID {
+    data1: 0x3c0bc021,
+    data2: 0xc8a8,
+    data3: 0x4e07,
+    data4: [0xa9, 0x73, 0x6b, 0x14, 0xcb, 0xcb, 0x2b, 0x7e],
+};
+const SLEEP: GUID = GUID {
+    data1: 0x238c9fa8,
+    data2: 0x0aad,
+    data3: 0x41ed,
+    data4: [0x83, 0xf4, 0x97, 0xbe, 0x24, 0x2c, 0x8f, 0x20],
+};
+const SLEEP_IDLE: GUID = GUID {
+    data1: 0x29f6c1db,
+    data2: 0x86da,
+    data3: 0x48c5,
+    data4: [0x9f, 0xdb, 0xf2, 0xb6, 0x7b, 0x1f, 0x44, 0xda],
+};
 const STEPS: [u32; 10] = [60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 0];
 
 fn ids(t: Timeout) -> (&'static GUID, &'static GUID) {
@@ -127,7 +178,8 @@ fn ids(t: Timeout) -> (&'static GUID, &'static GUID) {
 pub fn timeout(t: Timeout) -> Option<u32> {
     let (g, (sub, set)) = (active()?, ids(t));
     let mut v = 0u32;
-    (unsafe { PowerReadACValueIndex(null_mut(), &g, sub, set, &mut v) } == ERROR_SUCCESS).then_some(v)
+    (unsafe { PowerReadACValueIndex(null_mut(), &g, sub, set, &mut v) } == ERROR_SUCCESS)
+        .then_some(v)
 }
 
 pub fn timeout_text(t: Timeout) -> String {
@@ -145,12 +197,17 @@ fn secs_text(s: u32) -> String {
 /// The timeouts to pick from and the index of the current one (None: an unusual value set elsewhere).
 pub fn timeouts(t: Timeout) -> (Vec<String>, Option<usize>) {
     let cur = timeout(t);
-    (STEPS.iter().map(|&s| secs_text(s)).collect(), STEPS.iter().position(|&s| Some(s) == cur))
+    (
+        STEPS.iter().map(|&s| secs_text(s)).collect(),
+        STEPS.iter().position(|&s| Some(s) == cur),
+    )
 }
 
 /// Sets the timeout to entry `i` of `timeouts()`, for mains and battery alike.
 pub fn set_timeout(t: Timeout, i: usize) {
-    let (Some(g), Some(&v)) = (active(), STEPS.get(i)) else { return };
+    let (Some(g), Some(&v)) = (active(), STEPS.get(i)) else {
+        return;
+    };
     let (sub, set) = ids(t);
     unsafe {
         PowerWriteACValueIndex(null_mut(), &g, sub, set, v);

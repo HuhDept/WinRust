@@ -12,7 +12,8 @@ impl Target {
     pub fn directory(path: &str) -> Option<Self> {
         let path = path.trim().trim_matches('"');
         let path = std::path::absolute(path).ok()?;
-        path.is_dir().then(|| Self::Directory(path.to_string_lossy().into_owned()))
+        path.is_dir()
+            .then(|| Self::Directory(path.to_string_lossy().into_owned()))
     }
 
     pub fn explorer_args(args: &str) -> Option<Self> {
@@ -23,7 +24,9 @@ impl Target {
         if let Some((verb, target)) = args.split_once(',') {
             if verb.eq_ignore_ascii_case("/select") {
                 let path = std::path::absolute(target.trim().trim_matches('"')).ok()?;
-                return path.is_file().then(|| Self::Select(path.to_string_lossy().into_owned()));
+                return path
+                    .is_file()
+                    .then(|| Self::Select(path.to_string_lossy().into_owned()));
             }
             if verb.eq_ignore_ascii_case("/e") || verb.eq_ignore_ascii_case("/n") {
                 return Self::directory(target);
@@ -48,7 +51,8 @@ impl Target {
 pub fn windows_explorer(exe: &str) -> bool {
     exe.eq_ignore_ascii_case("explorer")
         || exe.eq_ignore_ascii_case("explorer.exe")
-        || std::env::var("windir").is_ok_and(|dir| exe.eq_ignore_ascii_case(&format!(r"{dir}\explorer.exe")))
+        || std::env::var("windir")
+            .is_ok_and(|dir| exe.eq_ignore_ascii_case(&format!(r"{dir}\explorer.exe")))
 }
 
 #[cfg(test)]
@@ -59,9 +63,20 @@ mod tests {
     fn a_real_file_and_directory_are_supported_but_namespaces_stay_in_windows() {
         let dir = std::env::current_dir().unwrap();
         let file = dir.join("Cargo.toml");
-        assert_eq!(Target::explorer_args(&format!("/select,\"{}\"", file.display())), Some(Target::Select(file.to_string_lossy().into())));
-        assert_eq!(Target::explorer_args(&format!("/e,\"{}\"", dir.display())), Some(Target::Directory(dir.to_string_lossy().into())));
-        for address in ["shell:MyComputerFolder", "shell:ControlPanelFolder", "ms-settings:", "/factory,{1234} -Embedding"] {
+        assert_eq!(
+            Target::explorer_args(&format!("/select,\"{}\"", file.display())),
+            Some(Target::Select(file.to_string_lossy().into()))
+        );
+        assert_eq!(
+            Target::explorer_args(&format!("/e,\"{}\"", dir.display())),
+            Some(Target::Directory(dir.to_string_lossy().into()))
+        );
+        for address in [
+            "shell:MyComputerFolder",
+            "shell:ControlPanelFolder",
+            "ms-settings:",
+            "/factory,{1234} -Embedding",
+        ] {
             assert_eq!(Target::explorer_args(address), None);
         }
     }

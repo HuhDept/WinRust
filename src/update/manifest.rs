@@ -21,12 +21,18 @@ pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 
 /// `v0.5.4` -> [0, 5, 4]; compared lexicographically.
 pub(crate) fn ver(s: &str) -> Option<Vec<u64>> {
-    s.strip_prefix('v')?.split('.').map(|p| p.parse().ok()).collect()
+    s.strip_prefix('v')?
+        .split('.')
+        .map(|p| p.parse().ok())
+        .collect()
 }
 
 pub(crate) fn sha256_hex(data: &[u8]) -> String {
@@ -35,16 +41,25 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
 
 /// Signature first, then the contents: nothing from an unsigned file is looked at.
 pub(crate) fn verify(text: &[u8], sig_hex: &str, key_hex: &str) -> Result<Manifest, String> {
-    let key: [u8; 32] = unhex(key_hex.trim()).and_then(|k| k.try_into().ok()).ok_or("bad public key")?;
+    let key: [u8; 32] = unhex(key_hex.trim())
+        .and_then(|k| k.try_into().ok())
+        .ok_or("bad public key")?;
     let key = VerifyingKey::from_bytes(&key).map_err(|_| "bad public key")?;
-    let sig: [u8; 64] = unhex(sig_hex.trim()).and_then(|s| s.try_into().ok()).ok_or("bad signature format")?;
-    key.verify(text, &Signature::from_bytes(&sig)).map_err(|_| "signature does not match: the release was not signed by the owner")?;
+    let sig: [u8; 64] = unhex(sig_hex.trim())
+        .and_then(|s| s.try_into().ok())
+        .ok_or("bad signature format")?;
+    key.verify(text, &Signature::from_bytes(&sig))
+        .map_err(|_| "signature does not match: the release was not signed by the owner")?;
     parse(std::str::from_utf8(text).map_err(|_| "manifest is not UTF-8")?)
 }
 
 /// A name ends up in a path and a URL: plain file names only.
 fn safe_name(n: &str) -> bool {
-    n.to_ascii_lowercase().ends_with(".exe") && !n.contains("..") && !n.starts_with(' ') && n.chars().all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
+    n.to_ascii_lowercase().ends_with(".exe")
+        && !n.contains("..")
+        && !n.starts_with(' ')
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
 }
 
 fn parse(text: &str) -> Result<Manifest, String> {
@@ -52,16 +67,29 @@ fn parse(text: &str) -> Result<Manifest, String> {
     if lines.next() != Some("winrust-manifest 1") {
         return Err("not a WinRust manifest".into());
     }
-    let version = lines.next().and_then(|l| l.strip_prefix("version ")).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or("manifest has no version")?;
+    let version = lines
+        .next()
+        .and_then(|l| l.strip_prefix("version "))
+        .filter(|v| {
+            !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))
+        })
+        .ok_or("manifest has no version")?;
     let mut files = vec![];
     for l in lines {
-        let (sha, name) = l.split_once(' ').ok_or_else(|| format!("bad manifest line: {l}"))?;
+        let (sha, name) = l
+            .split_once(' ')
+            .ok_or_else(|| format!("bad manifest line: {l}"))?;
         if sha.len() != 64 || unhex(sha).is_none() || !safe_name(name) {
             return Err(format!("bad manifest line: {l}"));
         }
         files.push((sha.to_ascii_lowercase(), name.to_string()));
     }
-    Ok(Manifest { version: version.to_string(), files })
+    Ok(Manifest {
+        version: version.to_string(),
+        files,
+    })
 }
 
 #[cfg(test)]
@@ -71,7 +99,11 @@ mod tests {
 
     fn signed(text: &str) -> (Vec<u8>, String, String) {
         let k = SigningKey::from_bytes(&[7; 32]);
-        (text.as_bytes().to_vec(), hex(&k.sign(text.as_bytes()).to_bytes()), hex(k.verifying_key().as_bytes()))
+        (
+            text.as_bytes().to_vec(),
+            hex(&k.sign(text.as_bytes()).to_bytes()),
+            hex(k.verifying_key().as_bytes()),
+        )
     }
 
     const GOOD: &str = "winrust-manifest 1\nversion v0.5.4\n\
@@ -101,7 +133,10 @@ mod tests {
     #[test]
     fn unsafe_names_are_refused_even_when_signed() {
         for bad in [r"..\x.exe", "a/b.exe", "evil.dll", r"C:\x.exe"] {
-            let (t, s, k) = signed(&format!("winrust-manifest 1\nversion v1\n{} {bad}\n", "0".repeat(64)));
+            let (t, s, k) = signed(&format!(
+                "winrust-manifest 1\nversion v1\n{} {bad}\n",
+                "0".repeat(64)
+            ));
             assert!(verify(&t, &s, &k).is_err(), "{bad}");
         }
     }

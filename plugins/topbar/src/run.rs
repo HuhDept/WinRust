@@ -9,8 +9,16 @@ pub(crate) fn run_dialog() {
     std::thread::spawn(|| unsafe {
         let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
         if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
-            type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
-            std::mem::transmute::<unsafe extern "system" fn() -> isize, RunFileDlg>(f)(null_mut(), null_mut(), null(), null(), null(), 0);
+            type RunFileDlg =
+                unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, RunFileDlg>(f)(
+                null_mut(),
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                0,
+            );
         }
     });
 }
@@ -40,7 +48,13 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         let down0 = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;
         // without explorer nobody handles the volume keys, and Surface's power + volume-up arrives as an injected Win+PrtSc
         if !EXPLORER_UP.load(Relaxed) {
-            let vol = [(VK_VOLUME_UP, 0usize), (VK_VOLUME_DOWN, 1), (VK_VOLUME_MUTE, 2)].into_iter().find(|&(vk, _)| k.vkCode == vk as u32);
+            let vol = [
+                (VK_VOLUME_UP, 0usize),
+                (VK_VOLUME_DOWN, 1),
+                (VK_VOLUME_MUTE, 2),
+            ]
+            .into_iter()
+            .find(|&(vk, _)| k.vkCode == vk as u32);
             if let Some((_, v)) = vol {
                 if down0 {
                     PostMessageW(BAR.load(Relaxed) as HWND, VOLKEY, v, 0);
@@ -58,8 +72,15 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         if k.vkCode == b'T' as u32 && k.flags & LLKHF_INJECTED == 0 {
             let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
             if !down0 {
-                if TILE_KEY_DOWN.swap(false, Relaxed) { return 1; }
-            } else if held(VK_CONTROL) && held(VK_MENU) && !held(VK_SHIFT) && !held(VK_LWIN) && !held(VK_RWIN) {
+                if TILE_KEY_DOWN.swap(false, Relaxed) {
+                    return 1;
+                }
+            } else if held(VK_CONTROL)
+                && held(VK_MENU)
+                && !held(VK_SHIFT)
+                && !held(VK_LWIN)
+                && !held(VK_RWIN)
+            {
                 if !TILE_KEY_DOWN.swap(true, Relaxed) {
                     PostMessageW(BAR.load(Relaxed) as HWND, TILE_WINDOWS, 0, 0);
                 }
@@ -70,10 +91,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         let bar = BAR.load(Relaxed) as HWND;
         // Alt+Tab: our own switcher. Without explorer Windows only flips to the next window blindly, and a fullscreen
         // game often takes the focus straight back.
-        if k.vkCode == VK_TAB as u32 && k.flags & LLKHF_ALTDOWN != 0 && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
+        if k.vkCode == VK_TAB as u32
+            && k.flags & LLKHF_ALTDOWN != 0
+            && GetAsyncKeyState(VK_CONTROL as i32) >= 0
+        {
             if down {
                 SWITCHING.store(true, Relaxed);
-                PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
+                PostMessageW(
+                    bar,
+                    ALT_TAB,
+                    (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize,
+                    0,
+                );
             }
             return 1;
         }
@@ -84,12 +113,21 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             // the switcher owns these keys while open (they must not reach the app behind it, #92)
-            if matches!(k.vkCode as u16, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
+            if matches!(
+                k.vkCode as u16,
+                VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN
+            ) {
                 if down {
                     match k.vkCode as u16 {
-                        VK_LEFT | VK_UP => { PostMessageW(bar, ALT_TAB, 1, 0); }
-                        VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
-                        VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
+                        VK_LEFT | VK_UP => {
+                            PostMessageW(bar, ALT_TAB, 1, 0);
+                        }
+                        VK_RIGHT | VK_DOWN => {
+                            PostMessageW(bar, ALT_TAB, 0, 0);
+                        }
+                        VK_DELETE => {
+                            PostMessageW(bar, ALT_UP, 2, 0);
+                        }
                         _ => {
                             // Enter: switch now; the Alt release afterwards must not open the menu bar
                             SWITCHING.store(false, Relaxed);
@@ -124,8 +162,13 @@ pub(crate) fn subscribe_reshell() {
 
 /// Tell the shell whether the real Explorer is up: the FSM gates Win+V and the layout switcher on it.
 pub(crate) fn broadcast_explorer_state(up: bool) {
-    if let Some(c) = winrust_common::reshell_ipc::Client::connect(winrust_common::reshell_ipc::TOPIC_GLOBAL) {
-        c.broadcast_state(winrust_common::reshell_ipc::TOPIC_GLOBAL, if up { b"explorer=1" } else { b"explorer=0" });
+    if let Some(c) =
+        winrust_common::reshell_ipc::Client::connect(winrust_common::reshell_ipc::TOPIC_GLOBAL)
+    {
+        c.broadcast_state(
+            winrust_common::reshell_ipc::TOPIC_GLOBAL,
+            if up { b"explorer=1" } else { b"explorer=0" },
+        );
     }
 }
 
@@ -168,6 +211,5 @@ unsafe fn handle_shell_event(ev: winrust_common::reshell_ipc::ShellEvent) {
         SE::WindowMenu | SE::OpenFiles | SE::ShowDesktop | SE::DesktopSwitch(_) => {} // owned by the shell itself
     }
 }
-
 
 // ---------- drawing ----------

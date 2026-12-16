@@ -6,7 +6,8 @@ pub fn value(out: &str) -> Option<(&str, &str)> {
     out.lines().find_map(|l| {
         let mut f = l.strip_prefix("    ")?.splitn(3, "    ");
         let (_, ty) = (f.next()?, f.next()?);
-        ty.starts_with("REG_").then(|| (ty, f.next().unwrap_or("").trim_end()))
+        ty.starts_with("REG_")
+            .then(|| (ty, f.next().unwrap_or("").trim_end()))
     })
 }
 
@@ -18,7 +19,9 @@ pub fn exists(path: &str, name: Option<&str>) -> bool {
 
 /// A REG_DWORD read natively; None when missing or of another type.
 pub fn get_dword(path: &str, name: &str) -> Option<u32> {
-    raw(path, Some(name)).and_then(|(ty, b)| (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap())))
+    raw(path, Some(name)).and_then(|(ty, b)| {
+        (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap()))
+    })
 }
 
 fn w(s: &str) -> Vec<u16> {
@@ -28,7 +31,9 @@ fn w(s: &str) -> Vec<u16> {
 /// The names of a key's subkeys, read natively (empty when it has none or cannot be opened).
 pub fn subkeys(path: &str) -> Vec<String> {
     use windows_sys::Win32::System::Registry::*;
-    let Some((root, sub)) = split(path) else { return vec![] };
+    let Some((root, sub)) = split(path) else {
+        return vec![];
+    };
     let mut out = vec![];
     let mut name = [0u16; 256]; // key names are at most 255 characters
     unsafe {
@@ -38,7 +43,17 @@ pub fn subkeys(path: &str) -> Vec<String> {
         }
         for i in 0.. {
             let mut len = name.len() as u32;
-            if RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
+            if RegEnumKeyExW(
+                k,
+                i,
+                name.as_mut_ptr(),
+                &mut len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) != 0
+            {
                 break;
             }
             out.push(String::from_utf16_lossy(&name[..len as usize]));
@@ -65,15 +80,31 @@ fn split(path: &str) -> Option<(windows_sys::Win32::System::Registry::HKEY, Vec<
 /// Writes a REG_DWORD natively, creating the key when missing. true on success.
 pub fn set_dword(path: &str, name: &str, v: u32) -> bool {
     use windows_sys::Win32::System::Registry::*;
-    let Some((root, sub)) = split(path) else { return false };
+    let Some((root, sub)) = split(path) else {
+        return false;
+    };
     let b = v.to_le_bytes();
-    unsafe { RegSetKeyValueW(root, sub.as_ptr(), w(name).as_ptr(), REG_DWORD, b.as_ptr().cast(), 4) == 0 }
+    unsafe {
+        RegSetKeyValueW(
+            root,
+            sub.as_ptr(),
+            w(name).as_ptr(),
+            REG_DWORD,
+            b.as_ptr().cast(),
+            4,
+        ) == 0
+    }
 }
 
 /// Deletes a value natively. true when it is gone (also when it never existed).
 pub fn delete_value(path: &str, name: &str) -> bool {
-    use windows_sys::Win32::{Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND}, System::Registry::*};
-    let Some((root, sub)) = split(path) else { return false };
+    use windows_sys::Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND},
+        System::Registry::*,
+    };
+    let Some((root, sub)) = split(path) else {
+        return false;
+    };
     let rc = unsafe { RegDeleteKeyValueW(root, sub.as_ptr(), w(name).as_ptr()) };
     rc == 0 || rc == ERROR_FILE_NOT_FOUND || rc == ERROR_PATH_NOT_FOUND
 }
@@ -82,7 +113,9 @@ pub fn delete_value(path: &str, name: &str) -> bool {
 pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
     use windows_sys::Win32::{Foundation::ERROR_MORE_DATA, System::Registry::*};
     let mut v = vec![];
-    let Some((root, sub)) = split(path) else { return v };
+    let Some((root, sub)) = split(path) else {
+        return v;
+    };
     unsafe {
         let mut k = std::ptr::null_mut();
         if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut k) != 0 {
@@ -92,7 +125,16 @@ pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
         let mut i = 0;
         loop {
             let (mut nl, mut dl, mut ty) = (name.len() as u32, data.len() as u32, 0u32);
-            let rc = RegEnumValueW(k, i, name.as_mut_ptr(), &mut nl, std::ptr::null(), &mut ty, data.as_mut_ptr(), &mut dl);
+            let rc = RegEnumValueW(
+                k,
+                i,
+                name.as_mut_ptr(),
+                &mut nl,
+                std::ptr::null(),
+                &mut ty,
+                data.as_mut_ptr(),
+                &mut dl,
+            );
             if rc == ERROR_MORE_DATA {
                 data.resize(dl as usize + 2, 0); // a big value: grow and read this index again
                 continue;
@@ -100,7 +142,11 @@ pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
             if rc != 0 {
                 break; // ERROR_NO_MORE_ITEMS
             }
-            v.push((String::from_utf16_lossy(&name[..nl as usize]), ty, data[..dl as usize].to_vec()));
+            v.push((
+                String::from_utf16_lossy(&name[..nl as usize]),
+                ty,
+                data[..dl as usize].to_vec(),
+            ));
             i += 1;
         }
         RegCloseKey(k);
@@ -111,8 +157,15 @@ pub fn values(path: &str) -> Vec<(String, u32, Vec<u8>)> {
 /// REG_SZ / REG_EXPAND_SZ data as text (as stored: %VARS% not expanded); None for other types.
 pub fn text(ty: u32, b: &[u8]) -> Option<String> {
     (ty == 1 || ty == 2).then(|| {
-        let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-        String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
+        let u: Vec<u16> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        String::from_utf16_lossy(&u)
+            .trim_end_matches('\0')
+            .to_string()
     })
 }
 
@@ -139,11 +192,26 @@ fn raw(path: &str, name: Option<&str>) -> Option<(u32, Vec<u8>)> {
             Some(n) => {
                 let n = w(n);
                 let (mut ty, mut len) = (0u32, 0u32);
-                if RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, std::ptr::null_mut(), &mut len) != 0 {
+                if RegQueryValueExW(
+                    k,
+                    n.as_ptr(),
+                    std::ptr::null(),
+                    &mut ty,
+                    std::ptr::null_mut(),
+                    &mut len,
+                ) != 0
+                {
                     None
                 } else {
                     let mut b = vec![0u8; len as usize];
-                    let ok = RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, b.as_mut_ptr(), &mut len) == 0;
+                    let ok = RegQueryValueExW(
+                        k,
+                        n.as_ptr(),
+                        std::ptr::null(),
+                        &mut ty,
+                        b.as_mut_ptr(),
+                        &mut len,
+                    ) == 0;
                     b.truncate(len as usize);
                     ok.then_some((ty, b))
                 }
@@ -167,19 +235,30 @@ pub fn dword(out: &str) -> Option<u32> {
 pub const SID_ENV: &str = "WINRUST_SID";
 
 pub fn valid_sid(s: &str) -> bool {
-    s.starts_with("S-1-") && s.len() > 4 && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S')
+    s.starts_with("S-1-")
+        && s.len() > 4
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || c == '-' || c == 'S')
 }
 
 /// A reg.exe key argument aimed at the user `sid`: `HKCU\x` becomes `HKU\<sid>\x`. Anything else (HKLM, values, flags) is unchanged.
 pub fn for_user(arg: &str, sid: &str) -> String {
-    let rest = ["HKCU", "HKEY_CURRENT_USER"].iter().find_map(|p| arg.strip_prefix(p).filter(|r| r.is_empty() || r.starts_with('\\')));
+    let rest = ["HKCU", "HKEY_CURRENT_USER"].iter().find_map(|p| {
+        arg.strip_prefix(p)
+            .filter(|r| r.is_empty() || r.starts_with('\\'))
+    });
     rest.map_or_else(|| arg.to_string(), |r| format!("HKU\\{sid}{r}"))
 }
 
 /// `for_user` for the SID the installer passed in the environment; the arguments as they are when it passed none.
 pub fn user_args(args: &[&str]) -> Vec<String> {
     let sid = std::env::var(SID_ENV).ok().filter(|s| valid_sid(s));
-    args.iter().map(|a| sid.as_deref().map_or_else(|| a.to_string(), |s| for_user(a, s))).collect()
+    args.iter()
+        .map(|a| {
+            sid.as_deref()
+                .map_or_else(|| a.to_string(), |s| for_user(a, s))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -188,9 +267,18 @@ mod tests {
 
     #[test]
     fn aims_hkcu_at_the_given_user() {
-        assert_eq!(for_user(r"HKCU\Software\X", "S-1-5-21-1-2-3-1001"), r"HKU\S-1-5-21-1-2-3-1001\Software\X");
-        assert_eq!(for_user("HKEY_CURRENT_USER", "S-1-5-21-9"), r"HKU\S-1-5-21-9");
-        assert_eq!(for_user(r"HKLM\SOFTWARE\X", "S-1-5-21-9"), r"HKLM\SOFTWARE\X");
+        assert_eq!(
+            for_user(r"HKCU\Software\X", "S-1-5-21-1-2-3-1001"),
+            r"HKU\S-1-5-21-1-2-3-1001\Software\X"
+        );
+        assert_eq!(
+            for_user("HKEY_CURRENT_USER", "S-1-5-21-9"),
+            r"HKU\S-1-5-21-9"
+        );
+        assert_eq!(
+            for_user(r"HKLM\SOFTWARE\X", "S-1-5-21-9"),
+            r"HKLM\SOFTWARE\X"
+        );
         assert_eq!(for_user(r"HKCUX\a", "S-1-5-21-9"), r"HKCUX\a");
         assert_eq!(for_user("/v", "S-1-5-21-9"), "/v");
         assert!(valid_sid("S-1-5-21-1-2-3-1001") && !valid_sid("S-1-5-x; calc") && !valid_sid(""));
@@ -199,11 +287,27 @@ mod tests {
     #[test]
     fn reads_reg_query_output() {
         let key = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\REG_X\r\n";
-        assert_eq!(dword(&format!("{key}    AllowTelemetry    REG_DWORD    0x1a\r\n\r\n")), Some(26));
-        assert_eq!(value(&format!("{key}    Debugger    REG_SZ    \"C:\\Program Files\\x.exe\" /e\r\n")), Some(("REG_SZ", "\"C:\\Program Files\\x.exe\" /e")));
-        assert_eq!(value("    (Default)    REG_SZ    \r\n"), Some(("REG_SZ", "")));
+        assert_eq!(
+            dword(&format!(
+                "{key}    AllowTelemetry    REG_DWORD    0x1a\r\n\r\n"
+            )),
+            Some(26)
+        );
+        assert_eq!(
+            value(&format!(
+                "{key}    Debugger    REG_SZ    \"C:\\Program Files\\x.exe\" /e\r\n"
+            )),
+            Some(("REG_SZ", "\"C:\\Program Files\\x.exe\" /e"))
+        );
+        assert_eq!(
+            value("    (Default)    REG_SZ    \r\n"),
+            Some(("REG_SZ", ""))
+        );
         assert_eq!(dword("    V    REG_SZ    0x1\r\n"), None);
-        assert_eq!(value("ERROR: The system was unable to find the specified registry key or value."), None);
+        assert_eq!(
+            value("ERROR: The system was unable to find the specified registry key or value."),
+            None
+        );
     }
 
     #[test]
@@ -211,25 +315,56 @@ mod tests {
         let k = r"HKCU\Software\winrust-reg-test-5c1d";
         assert!(set_dword(k, "a", 7) && get_dword(k, "a") == Some(7));
         assert!(set_dword(k, "a", 0x8000_0001) && get_dword(k, "a") == Some(0x8000_0001));
-        assert_eq!(values(k), [("a".to_string(), 4, 0x8000_0001u32.to_le_bytes().to_vec())]);
+        assert_eq!(
+            values(k),
+            [("a".to_string(), 4, 0x8000_0001u32.to_le_bytes().to_vec())]
+        );
         assert!(delete_value(k, "a") && get_dword(k, "a").is_none());
         assert!(delete_value(k, "a"), "already gone counts as done");
-        unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, w(r"Software\winrust-reg-test-5c1d").as_ptr()) };
+        unsafe {
+            windows_sys::Win32::System::Registry::RegDeleteTreeW(
+                windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+                w(r"Software\winrust-reg-test-5c1d").as_ptr(),
+            )
+        };
         assert!(values(r"HKCU\Software\no-such-key-winrust").is_empty());
-        let sz: Vec<u8> = w(r"C:\x.exe /s").iter().flat_map(|c| c.to_le_bytes()).collect();
+        let sz: Vec<u8> = w(r"C:\x.exe /s")
+            .iter()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
         assert_eq!(text(1, &sz).as_deref(), Some(r"C:\x.exe /s"));
         assert_eq!(text(3, &[1, 2]), None);
-        assert!(values(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion").iter().any(|(n, t, _)| n == "ProductName" && *t == 1));
+        assert!(
+            values(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                .iter()
+                .any(|(n, t, _)| n == "ProductName" && *t == 1)
+        );
     }
 
     #[test]
     fn native_read() {
-        assert!(exists(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", Some("ProductName")));
+        assert!(exists(
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            Some("ProductName")
+        ));
         assert!(exists(r"HKLM\SOFTWARE\Microsoft", None));
         assert!(!exists(r"HKLM\SOFTWARE\no-such-key-winrust", None));
         assert!(!exists(r"BAD\x", None));
-        assert!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentMajorVersionNumber").is_some_and(|v| v >= 10));
-        assert_eq!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName"), None, "REG_SZ is not a DWORD");
+        assert!(
+            get_dword(
+                r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "CurrentMajorVersionNumber"
+            )
+            .is_some_and(|v| v >= 10)
+        );
+        assert_eq!(
+            get_dword(
+                r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "ProductName"
+            ),
+            None,
+            "REG_SZ is not a DWORD"
+        );
         assert!(subkeys(r"HKLM\SOFTWARE").iter().any(|k| k == "Microsoft"));
         assert!(subkeys(r"HKLM\SOFTWARE\no-such-key-winrust").is_empty());
     }
