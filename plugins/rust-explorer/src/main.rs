@@ -7,7 +7,7 @@
 // Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
 // Clipboard is the system one (Ctrl+C/X/V interoperate with Explorer). Also: Alt+Left/Right back/forward, Alt+Up up,
 // Alt+Enter properties, F5 refresh, Ctrl+H hidden files, click a column header to sort, right click on empty space = folder menu,
-// middle click on a folder = open it in a new tab.
+// middle click on a folder = open it in a new tab. Backtick in the file list opens Windows Terminal here.
 // shortcuts: std::fs listing (not FindFirstFileEx large fetch), icons are extension-based (exe/lnk/ico/url/scr
 // per file) and synchronous (thumbnails: one background thread, 96px, no disk cache), internal copy/cut clipboard, silent rename errors,
 // search blocks the UI while it waits for the service (no async), the service pipe is admin-only so run as admin,
@@ -581,6 +581,12 @@ fn code_label() -> &'static str { t!("Открыть в VS Code", "Open in VS Co
 fn open_term(dir: &Path) {
     // "-d ." and not the path: wt reads a ";" in it as the next command
     if let Some(exe) = wt() { let _ = std::process::Command::new(exe).args(["-d", "."]).current_dir(dir).spawn(); }
+}
+
+// Use the translated character: UK and US keyboards put backtick on different virtual keys.
+// Only the file list owns this shortcut. Address, search and rename edits keep normal typing.
+fn terminal_shortcut(msg: &MSG, list: HWND) -> bool {
+    msg.wParam == b'`' as usize && !list.is_null() && msg.hwnd == list
 }
 
 fn open_code(what: &Path) {
@@ -3439,6 +3445,16 @@ fn main() {
                 if msg.lParam & (1 << 30) == 0 { tab_close(browser); } // only the first key-down, never auto-repeat
                 continue;
             }
+            if msg.message == WM_CHAR && !browser.is_null() && terminal_shortcut(&msg, ST.with_borrow(|st| st.list))
+                && IsWindowEnabled(browser) != 0
+                && [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].into_iter().all(|vk| GetKeyState(vk as i32) >= 0)
+            {
+                if msg.lParam & (1 << 30) == 0 {
+                    let dir = cur_dir();
+                    if console_dir(&dir) { open_term(&dir); }
+                }
+                continue;
+            }
             if desk() && desk::context_key(&msg) { continue; }
             // Alt+Left / Right / Up / Enter arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
             if msg.message == WM_SYSKEYDOWN && !desk() {
@@ -3454,6 +3470,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminal_shortcut_only_takes_a_plain_backtick_in_the_file_list() {
+        let list = std::ptr::dangling_mut();
+        let mut msg = MSG { hwnd: list, message: WM_CHAR, wParam: b'`' as usize, ..Default::default() };
+        assert!(terminal_shortcut(&msg, list));
+        assert!(!terminal_shortcut(&msg, std::ptr::null_mut()));
+        msg.hwnd = std::ptr::null_mut();
+        assert!(!terminal_shortcut(&msg, list));
+        msg.hwnd = list;
+        for &c in b"~'a" {
+            msg.wParam = c as usize;
+            assert!(!terminal_shortcut(&msg, list));
+        }
+    }
+
     #[test]
     fn start_args_selects_files_and_folders_from_any_explorer_syntax() {
         let parse = |items: &[&str]| super::parse_start_target(items.iter().map(|s| s.to_string()));
