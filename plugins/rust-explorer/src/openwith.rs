@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::HWND as WHWND,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDataObject},
-        UI::Shell::{ASSOC_FILTER_RECOMMENDED, BHID_DataObject, Common::COMDLG_FILTERSPEC, FileOpenDialog, IAssocHandler, IFileOpenDialog, IShellItem, SHAssocEnumHandlers, SHCreateItemFromParsingName, SIGDN_FILESYSPATH},
+        UI::Shell::{ASSOC_FILTER, ASSOC_FILTER_NONE, ASSOC_FILTER_RECOMMENDED, BHID_DataObject, Common::COMDLG_FILTERSPEC, FileOpenDialog, IAssocHandler, IFileOpenDialog, IShellItem, SHAssocEnumHandlers, SHCreateItemFromParsingName, SIGDN_FILESYSPATH},
     },
     core::{HSTRING, PCWSTR, PWSTR},
 };
@@ -47,7 +47,7 @@ pub(super) fn fix_alpha(px: &mut [u32]) {
 }
 
 /// The icon at `loc` (path and index) as a small 32-bit bitmap for a menu item; null when there is none. The caller deletes it.
-unsafe fn icon_bitmap(file: &str, index: i32) -> HBITMAP {
+pub(super) unsafe fn icon_bitmap(file: &str, index: i32) -> HBITMAP {
     use windows_sys::Win32::{Graphics::Gdi::GetDC, UI::{Shell::ExtractIconExW, WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, GetSystemMetrics, SM_CXSMICON}}};
     let (mut large, mut small) = (ptr::null_mut(), ptr::null_mut());
     if ExtractIconExW(w(file).as_ptr(), index, &mut large, &mut small, 1) == 0 { return ptr::null_mut(); }
@@ -72,17 +72,29 @@ unsafe fn icon_bitmap(file: &str, index: i32) -> HBITMAP {
 }
 
 /// A string the shell allocated, as ours.
-unsafe fn take(p: PWSTR) -> String {
+pub(super) unsafe fn take(p: PWSTR) -> String {
     let s = p.to_string().unwrap_or_default();
     CoTaskMemFree(Some(p.0 as _));
     s
 }
 
-/// The programs registered for the file's type, without duplicates, in the order of the menu: (name, exe, icon file, icon index, handler).
-unsafe fn handlers(file: &Path) -> Vec<(String, Option<(String, i32)>, IAssocHandler)> {
+/// One program that can open the file: a handler Windows knows (Store apps too, run through `IAssocHandler`), or, with `program`, a
+/// desktop program from the Start menu (`exe` is its path; it gets the file as its argument).
+#[derive(Clone)]
+pub(super) struct App { pub name: String, pub exe: String, pub icon: Option<(String, i32)>, pub program: bool }
+
+/// `items` in the order of the menu, see `menu_order`; `key` gives the name and the exe of one.
+pub(super) fn ordered<T>(items: Vec<T>, key: impl Fn(&T) -> (&str, &str)) -> Vec<T> {
+    let keys: Vec<(String, String)> = items.iter().map(|i| { let (n, e) = key(i); (n.to_string(), e.to_string()) }).collect();
+    let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    menu_order(&keys).into_iter().filter_map(|i| items[i].take()).collect()
+}
+
+/// The handlers Windows has for the file's type (RECOMMENDED: the ones Explorer's own list shows; NONE: every app that can open it).
+pub(super) unsafe fn enum_handlers(file: &Path, filter: ASSOC_FILTER) -> Vec<(App, IAssocHandler)> {
     let Some(ext) = file.extension() else { return vec![] };
-    let Ok(list) = SHAssocEnumHandlers(&HSTRING::from(format!(".{}", ext.to_string_lossy())), ASSOC_FILTER_RECOMMENDED) else { return vec![] };
-    let mut all: Vec<(String, String, Option<(String, i32)>, IAssocHandler)> = vec![];
+    let Ok(list) = SHAssocEnumHandlers(&HSTRING::from(format!(".{}", ext.to_string_lossy())), filter) else { return vec![] };
+    let mut all = vec![];
     loop {
         let mut one: [Option<IAssocHandler>; 1] = [None];
         let mut got = 0u32;
@@ -92,15 +104,22 @@ unsafe fn handlers(file: &Path) -> Vec<(String, Option<(String, i32)>, IAssocHan
         let exe = h.GetName().map(|p| take(p)).unwrap_or_default();
         let (mut loc, mut index) = (PWSTR::null(), 0i32);
         let icon = match h.GetIconLocation(&mut loc, &mut index) { Ok(()) if !loc.is_null() => icon_file(&take(loc)).map(|f| (f.to_string(), index)), _ => None };
-        all.push((name, exe, icon, h));
+        all.push((App { name, exe, icon, program: false }, h));
     }
-    let keys: Vec<(String, String)> = all.iter().map(|a| (a.0.clone(), a.1.clone())).collect();
-    let mut all: Vec<Option<_>> = all.into_iter().map(Some).collect();
-    menu_order(&keys).into_iter().filter_map(|i| all[i].take()).map(|(name, _, icon, h)| (name, icon, h)).collect()
+    all
 }
 
+/// The programs registered for the file's type, without duplicates, in the order of the menu.
+unsafe fn handlers(file: &Path) -> Vec<(String, Option<(String, i32)>, IAssocHandler)> {
+    ordered(enum_handlers(file, ASSOC_FILTER_RECOMMENDED), |(a, _)| (&a.name, &a.exe)).into_iter().map(|(a, h)| (a.name, a.icon, h)).collect()
+}
+
+/// The handler object of `app` (found again by name and exe: the lists of the chooser carry only text).
+pub(super) unsafe fn find_handler(file: &Path, app: &App) -> Option<IAssocHandler> {
+    [ASSOC_FILTER_RECOMMENDED, ASSOC_FILTER_NONE].into_iter().find_map(|f| enum_handlers(file, f).into_iter().find(|(a, _)| a.name == app.name && a.exe.eq_ignore_ascii_case(&app.exe)).map(|(_, h)| h))
+}
 /// Runs `handler` on the file, as Explorer does for an entry of its "Open with" list.
-unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> windows::core::Result<()> {
+pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> windows::core::Result<()> {
     let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(file.as_os_str()), None)?;
     let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
     handler.Invoke(&data)
@@ -108,17 +127,25 @@ unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> windows::core::Re
 
 /// "Choose another app on this PC…": a program picked in a file dialog gets the file as its argument. A program that asks for more
 /// rights shows the usual UAC prompt (ShellExecute), nothing here elevates by itself.
-unsafe fn run_other(h: HWND, file: &Path) {
+pub(super) unsafe fn run_other(h: HWND, file: &Path) {
     let Ok(dialog) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) else { return };
     let (name, spec) = (HSTRING::from(t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)")), HSTRING::from("*.exe"));
     let _ = dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]);
     let _ = dialog.SetTitle(&HSTRING::from(t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式")));
     if dialog.Show(Some(WHWND(h))).is_err() { return; } // cancelled
     let Ok(exe) = dialog.GetResult().and_then(|r| r.GetDisplayName(SIGDN_FILESYSPATH)) else { return };
-    let exe = take(exe);
+    run_exe(h, &take(exe), file);
+}
+
+/// Starts the program `exe` with the file as its argument.
+pub(super) unsafe fn run_exe(h: HWND, exe: &str, file: &Path) {
     let (dir, args) = (file.parent().map_or(String::new(), |p| p.to_string_lossy().into_owned()), file_arg(&file.to_string_lossy()));
-    let r = ShellExecuteW(h, w("open").as_ptr(), w(&exe).as_ptr(), w(&args).as_ptr(), w(&dir).as_ptr(), SW_SHOWNORMAL) as usize;
-    if r <= 32 { warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", exe)); }
+    let r = ShellExecuteW(h, w("open").as_ptr(), w(exe).as_ptr(), w(&args).as_ptr(), w(&dir).as_ptr(), SW_SHOWNORMAL) as usize;
+    if r <= 32 { cant_start(h, exe); }
+}
+
+pub(super) fn cant_start(h: HWND, what: &str) {
+    warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", what));
 }
 
 /// "Open with…" for one file. Windows' picker first (it works when Explorer is the shell); without Explorer our own list at the pointer.
@@ -142,7 +169,7 @@ pub(super) fn open_with(h: HWND, file: &Path) {
         let id = menu::track_at(h, m, None);
         for b in bitmaps { DeleteObject(b as _); }
         match id {
-            MENU_OTHER => run_other(h, file),
+            MENU_OTHER => appchooser::choose(h, file),
             i if i >= 1 && (i as usize) <= found.len() => {
                 if let Err(e) = run_handler(&found[i as usize - 1].2, file) { warn(h, &e.message()); }
             }
