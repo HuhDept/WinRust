@@ -66,6 +66,13 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),
+        Op::BarHere => {
+            // the topbar reads the list once a second
+            if let (Some(key), Some(on)) = (display::selected_key(), bar_here_on()) {
+                let _ = winrust_common::bar_displays::set_hidden(&key, on);
+            }
+            bar_here_changed();
+        }
         Op::Hdr => {
             if let Some(on) = display::hdr() {
                 display::set_hdr(!on);
@@ -145,6 +152,9 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             if i == APPS_PAGE {
                 a.apps = None; // read the programs again
             }
+            if i == SECURITY_PAGE {
+                security::forget();
+            }
         });
         match i {
             NET_PAGE => {
@@ -156,6 +166,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
                 if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
                     ext::measure_temp(ping);
                 }
+                ext::measure_bin(ping);
             }
             _ => {}
         }
@@ -177,16 +188,18 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
         let say = |m: String| APP.with_borrow_mut(|a| a.msg = Some(m));
         match cmd {
             // destructive ones need a second click on the same row
-            Cmd::Uninstall(c) => {
+            Cmd::Uninstall(c, _) => {
                 if once_more(label) {
                     say(if ext::uninstall(&c) { tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", label) } else { tf!("Не удалось запустить удаление «{}»", "Could not start uninstalling \"{}\"", ja: "「{}」のアンインストールを開始できませんでした", pt: "Não foi possível iniciar a desinstalação de \"{}\"", zh: "无法开始卸载“{}”", es: "No se pudo iniciar la desinstalación de «{}»", de: "Deinstallation von „{}“ konnte nicht gestartet werden", fr: "Impossible de démarrer la désinstallation de « {} »", tr: "\"{}\" kaldırma işlemi başlatılamadı", tw: "無法開始解除安裝「{}」", label) });
                 }
             }
-            Cmd::BtUnpair(id) => {
+            Cmd::Restore(path) => {
                 if once_more(label) {
-                    bt::unpair(id, ping);
+                    security::restore(path);
                 }
             }
+            // never removes: a second click used to unpair the headset someone was trying to connect (#768)
+            Cmd::BtDevice(_) => bt::connect(label.to_string(), ping),
             c => {
                 APP.with_borrow_mut(|a| a.armed = None);
                 match c {
@@ -210,6 +223,16 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         if sys::pick_wallpaper(hwnd).is_ok() {
                             say(t!("Обои изменены", "Wallpaper changed", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更").into());
                         }
+                    }
+                    Cmd::Defender(args) => security::defender(args.iter().map(|a| a.to_string()).collect()),
+                    Cmd::ScanFolder => {
+                        if let Some(folder) = sys::pick_folder(hwnd) {
+                            security::defender(["-Scan", "-ScanType", "3", "-File"].iter().map(|a| a.to_string()).chain([folder]).collect());
+                        }
+                    }
+                    Cmd::Protection => {
+                        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+                        ShellExecuteW(hwnd, wide("open").as_ptr(), wide("windowsdefender://threatsettings").as_ptr(), null(), null(), SW_SHOWNORMAL);
                     }
                     Cmd::DefaultApps => {
                         use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -247,7 +270,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
-                    Cmd::Uninstall(_) | Cmd::BtUnpair(_) => {}
+                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) => {}
                 }
             }
         }
