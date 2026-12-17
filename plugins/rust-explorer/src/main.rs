@@ -44,6 +44,7 @@ mod desktop;
 mod listing;
 mod actions;
 mod menus;
+mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
 mod startup;
 mod navigate;
 mod finding;
