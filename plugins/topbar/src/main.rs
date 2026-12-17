@@ -75,6 +75,7 @@ mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod touchkb; // the touch keyboard button: toggle TabTip, else the on-screen keyboard
 use geometry::*;
 pub(crate) use options::*;
 use popups::*;

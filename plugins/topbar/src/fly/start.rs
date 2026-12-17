@@ -18,9 +18,7 @@ pub(super) unsafe fn open_store() -> bool {
 
 /// The touch keyboard (TabTip), else the classic on-screen keyboard. Windows opens it by itself only for the Explorer shell.
 pub fn touch_keyboard() {
-    let tip = std::env::var_os("CommonProgramFiles").map(|p| std::path::PathBuf::from(p).join(r"microsoft shared\ink\TabTip.exe"));
-    let exe = tip.filter(|p| p.is_file()).unwrap_or_else(|| "osk.exe".into());
-    let _ = std::process::Command::new(exe).spawn();
+    crate::touchkb::toggle();
 }
 
 /// The app list starts under the store banner, or in its place (#352); in the macOS style under the favourites and
