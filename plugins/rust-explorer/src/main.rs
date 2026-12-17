@@ -1508,15 +1508,22 @@ mod desk {
         unsafe { desk_alpha::request_render(list) };
     }
 
+    /// The saved positions, the cell they were laid out in, and that cell's grid when it is not the list's (for remap).
+    fn saved_layout(list: HWND, g: &Grid) -> (HashMap<String, (i32, i32)>, (i32, i32), Option<Grid>) {
+        let text = fs::read_to_string(pos_file()).unwrap_or_default();
+        let old = parse_saved(&text);
+        // laid out in another cell (spacing, desktop size, DPI; no cell line: the one older builds used)
+        let was = parse_cell(&text).unwrap_or_else(|| older_cell(&old, g.areas[0], legacy_desktop_cell()));
+        let from = (was != spacing(list)).then(|| Grid::of_cell(list, was));
+        (old, was, from)
+    }
+
     pub fn relayout(list: HWND) {
         let names = names();
         // not filled yet: saving now would wipe the saved positions
         if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
-        let text = fs::read_to_string(pos_file()).unwrap_or_default();
-        let (g, old) = (Grid::of(list), parse_saved(&text));
-        // laid out in another cell (spacing, desktop size, DPI; no cell line: the one older builds used)
-        let was = parse_cell(&text).unwrap_or_else(|| older_cell(&old, g.areas[0], legacy_desktop_cell()));
-        let from = (was != spacing(list)).then(|| Grid::of_cell(list, was));
+        let g = Grid::of(list);
+        let (old, _, from) = saved_layout(list, &g);
         let (cells, keep) = arrange(&g, from.as_ref(), &names, &old);
         for (i, c) in cells.into_iter().enumerate() { set_pos(list, i, g.at(c)); }
         if keep { save(list); }
@@ -1562,6 +1569,13 @@ mod desk {
     /// remapped and none of the saved ones lost its place. A screen not settled yet (boot) must not overwrite the saved
     /// layout (#288).
     fn arrange(g: &Grid, from: Option<&Grid>, names: &[String], old: &HashMap<String, (i32, i32)>) -> (Vec<(i32, i32)>, bool) {
+        let (cells, keep, _) = arrange_fit(g, from, names, old);
+        (cells, keep)
+    }
+
+    /// arrange, and whether the saved layout fits `g`: every saved icon has its cell. When it does not, the layout shown is
+    /// a temporary fit (a bigger size, a monitor unplugged) and the saved one stays for going back.
+    fn arrange_fit(g: &Grid, from: Option<&Grid>, names: &[String], old: &HashMap<String, (i32, i32)>) -> (Vec<(i32, i32)>, bool, bool) {
         let mut taken = HashSet::new();
         let mut cells = vec![(0, 0); names.len()];
         let mut later = vec![];
@@ -1579,7 +1593,25 @@ mod desk {
             taken.insert(c);
             cells[i] = c;
         }
-        (cells, keep)
+        (cells, keep, fresh)
+    }
+
+    /// The positions file after icons were moved while the layout is a temporary fit (arrange_fit: the saved layout does
+    /// not fit `g`): only the moved icons change. `now` holds every icon's cell in `g` after the move, `moved` the moved
+    /// icons and whether each got a free cell of its own. A moved icon is saved in the column and row its new cell has, in
+    /// the grid of the saved layout's cell `was` (`from`; None = `g` itself); every other icon keeps its saved entry, so
+    /// going back to the size it fits restores it; icons with no saved entry (placed on a free cell for now) stay unsaved.
+    fn saved_after_move(names: &[String], now: &[(i32, i32)], moved: &[(usize, bool)], old: &HashMap<String, (i32, i32)>,
+        was: (i32, i32), g: &Grid, from: Option<&Grid>) -> String {
+        let mut cells = old.clone();
+        for &(i, own) in moved {
+            let (Some(n), Some(&c)) = (names.get(i), now.get(i)) else { continue };
+            // no cell of its own (no free one was left): it keeps its saved entry, nothing on top of another icon is written
+            if own { cells.insert(n.clone(), from.map_or(c, |f| g.remap(f, c))); }
+        }
+        let (w, h) = was;
+        std::iter::once(format!("{CELL_LINE}\t{w}\t{h}\n"))
+            .chain(names.iter().filter_map(|n| cells.get(n).map(|(x, y)| format!("{x}\t{y}\t{n}\n")))).collect()
     }
 
     // ---------- moving icons ----------
@@ -1651,14 +1683,26 @@ mod desk {
         let n = put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
         let mut taken: HashSet<(i32, i32)> = (0..n).filter(|i| !sel.contains(i)).filter_map(|i| g.cell(pos(list, i))).collect();
         let (dx, dy) = (pt.x - from.0, pt.y - from.1);
+        let mut moved = vec![];
         for &i in &sel {
             let (x, y) = pos(list, i);
             // taken, or off every monitor: the nearest free cell
             let c = g.cell((x + dx, y + dy)).filter(|c| !taken.contains(c)).unwrap_or_else(|| g.free(&taken, Some(g.nearest((x + dx, y + dy)))));
+            moved.push((i, c, !taken.contains(&c) && g.cells.contains(&c))); // false: no free cell was left (free()'s fallback)
             taken.insert(c);
             set_pos(list, i, g.at(c));
         }
-        save(list);
+        // a layout that is a temporary fit (some saved icon has no cell in it) is not saved: only the moved icons are,
+        // mapped back to the saved layout's grid, so the other icons get their saved places back when they fit again
+        let names = names();
+        let (old, was, saved_from) = saved_layout(list, &g);
+        let (_, _, fits) = arrange_fit(&g, saved_from.as_ref(), &names, &old);
+        if fits { save(list); } else {
+            let mut now = vec![(0, 0); names.len()]; // only the moved icons' cells are read
+            for &(i, c, _) in &moved { if let Some(n) = now.get_mut(i) { *n = c; } }
+            let moved: Vec<(usize, bool)> = moved.iter().map(|&(i, _, own)| (i, own)).collect();
+            let _ = fs::write(pos_file(), saved_after_move(&names, &now, &moved, &old, was, &g, saved_from.as_ref()));
+        }
         unsafe { desk_alpha::request_render(list) };
         true
     }
@@ -1784,7 +1828,7 @@ mod desk {
 
     #[cfg(test)]
     mod tests {
-        use super::{Grid, arrange, parse_cell, parse_saved};
+        use super::{Grid, arrange, arrange_fit, parse_cell, parse_saved};
         use std::collections::{HashMap, HashSet};
 
         /// Two monitors as the desktop list sees them: a 3840 x 2160 primary at 150 % between a 12 px top margin and the
@@ -1871,6 +1915,34 @@ mod desk {
             let (cells, keep) = arrange(&tall, Some(&small), &names, &old);
             assert_eq!(cells, vec![(0, 0), (0, 200), (100, 0)]); // the third row is gone: the first free cell
             assert!(!keep, "an icon lost its place: the saved layout stays for when it fits again");
+        }
+
+        #[test]
+        fn a_move_in_a_temporary_fit_saves_only_the_moved_icons() {
+            // three rows of icons saved in short cells; in cells twice as tall the third row is gone (a temporary fit)
+            let small = Grid::new(&[(0, 0, 400, 400, 100, 100)]);
+            let tall = Grid::new(&[(0, 0, 400, 400, 100, 200)]);
+            let names: Vec<String> = ["i0", "i1", "i2", "new"].map(String::from).to_vec();
+            let old: HashMap<String, (i32, i32)> = names[..3].iter().cloned().zip([(0, 0), (0, 100), (0, 200)]).collect();
+            let (mut now, _, fits) = arrange_fit(&tall, Some(&small), &names, &old);
+            assert!(!fits);
+            assert_eq!(now, vec![(0, 0), (0, 200), (100, 0), (100, 200)]); // i2 and the new icon on free cells, for now
+            // i0 dragged to the fourth column, second row; i1 dragged with no free cell left (it stays where it is)
+            now[0] = (300, 200);
+            let text = super::saved_after_move(&names, &now, &[(0, true), (1, false)], &old, (100, 100), &tall, Some(&small));
+            let saved = parse_saved(&text);
+            assert_eq!(parse_cell(&text), Some((100, 100)), "the saved layout's cell stays");
+            assert_eq!(saved["i0"], (300, 100), "the moved icon: the same column and row in the saved layout's cells");
+            assert_eq!(saved["i1"], (0, 100), "no cell of its own: its saved place stays");
+            assert_eq!(saved["i2"], (0, 200), "not moved: its saved place stays (not the free cell it has for now)");
+            assert!(!saved.contains_key("new"), "an icon with no saved place is not saved where it sits for now");
+            // going back to the short cells: every icon in its saved place, the moved one where it was dropped
+            let (back, _, fits) = arrange_fit(&small, None, &names[..3], &saved);
+            assert_eq!(back, vec![(300, 100), (0, 100), (0, 200)]);
+            assert!(fits);
+            // the fixture at a new spacing fits: a move there saves the whole layout, as before
+            let (fx, fold) = fixture();
+            assert!(arrange_fit(&two_monitors(WIDE), Some(&two_monitors(NORMAL)), &fx, &fold).2);
         }
 
         #[test]
