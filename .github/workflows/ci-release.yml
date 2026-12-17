@@ -19,6 +19,16 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
+      - name: 'Payload stubs: plugin-launcher build.rs embeds payload/*.exe (clippy needs them present)'
+        run: |
+          New-Item -ItemType Directory -Force payload | Out-Null
+          Get-Content payload.txt | Where-Object { $_.Trim() -and -not $_.StartsWith('#') } | ForEach-Object {
+            $n = ($_ -split ' = ')[0].Trim()
+            if ($n) {
+              $p = Join-Path payload $n
+              if (-not (Test-Path $p)) { [IO.File]::WriteAllBytes($p, [byte[]](0,0,0,0)) }
+            }
+          }
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy (deny warnings + byte slices)
