@@ -473,6 +473,16 @@ pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, C
 pub(super) fn find_loose_exes(hw: HWND) {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     let gen_ = EXE_GEN.fetch_add(1, Relaxed) + 1;
+    if crate::opt(crate::Opt::StartAll) == 0 {
+        // like Windows' Start: apps only. A search for "proto" listed ProtonVPN.Client, ProtonVPNService, ProtonInstaller...:
+        // the helper programs every app folder has. Those found before the switch was turned on go too
+        let mut apps = APPS.lock().unwrap();
+        if apps.iter().any(|a| a.loose) {
+            apps.retain(|a| !a.loose);
+            APPS_GEN.fetch_add(1, Release);
+        }
+        return;
+    }
     if q.chars().count() < 2 {
         return;
     }
