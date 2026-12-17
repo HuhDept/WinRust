@@ -388,11 +388,23 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     }
 }
 
+/// One TAPPS index per process key, keeping the first: an app that re-adds its icon after a TaskbarCreated broadcast from
+/// a new window (Intel Graphics Software) must not show as several icons (#799).
+pub(crate) fn dedup_keys(t: &[TIcon], indices: impl IntoIterator<Item = usize>) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for i in indices {
+        if !out.iter().any(|&j| t[j].key.eq_ignore_ascii_case(&t[i].key)) {
+            out.push(i);
+        }
+    }
+    out
+}
+
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
 pub(crate) fn bar_idx() -> Vec<usize> {
     let shown = SHOWN.with_borrow(|s| s.clone());
     let all = i18n::style::tray_all();
-    TAPPS.with_borrow(|t| t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect())
+    TAPPS.with_borrow(|t| dedup_keys(t, t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i)))
 }
 
 /// Windows 11 keeps a "show on the taskbar" choice per icon (Settings, Personalization, Taskbar, other system tray icons):
@@ -429,9 +441,14 @@ pub(crate) fn tray_slot(k: usize, chevron: bool) -> usize {
 }
 
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
+fn over_indices(t: &[TIcon], bar: &[usize]) -> Vec<usize> {
+    let on_bar: Vec<&str> = bar.iter().filter_map(|&i| t.get(i)).map(|x| x.key.as_str()).collect();
+    dedup_keys(t, (0..t.len()).filter(|&i| !t[i].hidden && !on_bar.iter().any(|k| k.eq_ignore_ascii_case(&t[i].key))))
+}
+
 pub(crate) fn over_idx() -> Vec<usize> {
     let bar = bar_idx();
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect())
+    TAPPS.with_borrow(|t| over_indices(t, &bar))
 }
 
 /// Adds `key` to the shown list, or removes it when it is already there.
@@ -464,6 +481,17 @@ mod tests {
         assert_eq!(tray_slot(0, true), 1); // chevron first, icon after it
         assert_eq!(tray_slot(0, false), 0); // nothing hidden: the first kept icon starts at the edge
         assert_eq!(tray_slot(2, false), 2);
+    }
+
+    #[test]
+    fn duplicate_registrations_of_one_process_are_shown_once() {
+        let icon = |key: &str| TIcon { hwnd: null_mut(), uid: 0, guid: [0; 16], icon: null_mut(), cb: 0, ver: 0,
+            hidden: false, tip: String::new(), key: key.into() };
+        let t = vec![icon("intel.exe"), icon("other.exe"), icon("INTEL.exe"), icon("intel.exe"), TIcon { hidden: true, ..icon("intel.exe") }];
+        assert_eq!(dedup_keys(&t, 0..t.len()), [0, 1]);
+        assert_eq!(dedup_keys(&t, [3usize, 1, 2]), [3, 1]);
+        assert_eq!(over_indices(&t, &[]), [0, 1]);
+        assert_eq!(over_indices(&t, &[0]), [1], "keeping Intel on the bar must not leave its duplicate in the flyout");
     }
 
     #[test]

@@ -282,7 +282,7 @@ fn monitor_of(hwnd: HWND) -> [i32; 4] {
 /// Indices into TAPPS of the running icons this bar shows.
 fn icons(hwnd: HWND) -> Vec<usize> {
     let keys = kept(&kept_file(), monitor_of(hwnd));
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
+    TAPPS.with_borrow(|t| tray::dedup_keys(t, (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key))))
 }
 
 /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide with `n` icons.
