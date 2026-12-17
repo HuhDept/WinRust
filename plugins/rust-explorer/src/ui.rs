@@ -1,4 +1,4 @@
-﻿//! The look of the file manager window, in the same palette as topbar: the top part (tabs, back / forward / up / reload,
+//! The look of the file manager window, in the same palette as topbar: the top part (tabs, back / forward / up / reload,
 //! address pill) and the status line are painted by hand (double buffered, eased hover, click flash); the file list is the
 //! native list themed dark with taller rows. Its metrics follow the window DPI.
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -170,9 +170,17 @@ pub unsafe fn restyle(h: HWND) {
     let old_brush = BRUSH.replace(0);
     if old_brush != 0 { DeleteObject(old_brush as HGDIOBJ); }
     let (a, b) = FONTS.replace((0, 0)); // keep old fonts alive until the controls switch to their replacements
-    let (list, edit) = ST.with_borrow(|s| (s.list, s.edit));
+    let (list, glist, edit) = ST.with_borrow(|s| (s.main_list, s.glist, s.edit));
     if list.is_null() { EnumChildWindows(h, Some(each), 0); } // Recycle Bin owns its controls
-    else { style_browser_list(list, edit); }
+    else {
+        style_browser_list(list, edit);
+        if !glist.is_null() {
+            style_browser_list(glist, edit);
+            // a new style or DPI changes the row height (and the border's colour): re-fit the date group boxes
+            resize_group_images();
+            if ST.with_borrow(|s| s.grouped_icons) { thumb_spacing(glist); fit_group_metrics(glist); InvalidateRect(glist, ptr::null(), 0); }
+        }
+    }
     for f in [a, b].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
     }
@@ -211,17 +219,127 @@ fn style_list_with_font(list: HWND, body: isize) {
 pub const ROW_H: i32 = 36;
 
 /// Details rows get ROW_H tall through an empty 1 px wide state image list (a row is as tall as its tallest image).
-/// Off for the thumbnail view, where a state image would take room next to every thumbnail.
+/// The thumbnail view instead gets icon cells sized by `thumb_spacing`, which always leaves room for two lines.
 pub fn row_height(list: HWND, on: bool) {
     unsafe {
         let il = if on { ImageList_Create(1, sc(ROW_H), ILC_COLOR32, 1, 1) as isize } else { 0 };
         let old = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_STATE as usize, il);
         if old != 0 { ImageList_Destroy(old as _); }
+        if !on && !desk() { thumb_spacing(list); }
     }
+}
+
+/// Room per thumbnail across: the picture plus a margin, never narrower than a short name needs.
+fn thumb_cell_w() -> i32 { (thumb() + sc(24)).max(sc(88)) }
+
+/// Thumbnail cells of the grouped icon view: thumb() px for the picture plus `GROUP_HEAD_PAD` blank pixels above it
+/// for the date heading, and room for two lines of the list's current font, at any DPI.
+/// Labels are built on demand by `thumb_label` and cut to two lines, so the list never draws a selected item's
+/// label over the row below.
+pub(crate) unsafe fn thumb_spacing(list: HWND) {
+    let cx = thumb_cell_w();
+    let dc = GetDC(list);
+    let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
+    let mut tm: TEXTMETRICW = std::mem::zeroed();
+    GetTextMetricsW(dc, &mut tm);
+    SelectObject(dc, old);
+    ReleaseDC(list, dc);
+    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
+    ST.with(|c| {
+        if let Ok(mut st) = c.try_borrow_mut() {
+            // labels are refilled lazily when the list asks for a visible item; empty = not built yet
+            let n = st.rows.len();
+            st.labels.clear();
+            st.labels.resize(n, String::new());
+        }
+    });
+    // the grouped icon view's pictures carry extra top padding for its date heading rows
+    let pad = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.glist == list)) { sc(GROUP_HEAD_PAD) } else { 0 };
+    let cy = thumb() + pad + line_h * 2 + sc(6);
+    let want = ((cy as isize) << 16) | cx as isize;
+    if put(list, LVM_GETITEMSPACING, 0, 0) != want { put(list, LVM_SETICONSPACING, 0, want); }
+}
+
+/// Label under a thumbnail: `name` wrapped to at most two lines of the list font, with a trailing ellipsis when it
+/// does not fit. Called for visible items only.
+pub(crate) unsafe fn thumb_label(list: HWND, name: &str) -> String {
+    let cx = thumb_cell_w();
+    let dc = GetDC(list);
+    let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
+    let mut tm: TEXTMETRICW = std::mem::zeroed();
+    GetTextMetricsW(dc, &mut tm);
+    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
+    let (label, _) = fit_label(dc, name, cx - 4, line_h);
+    SelectObject(dc, old);
+    ReleaseDC(list, dc);
+    label
+}
+
+/// Rows `s` takes at `width`, wrapped by the list's own rule (DrawText with DT_WORDBREAK). DrawText does not split a
+/// word with no break in it: `label_width` tells whether such a line overflows the cell.
+unsafe fn label_lines(dc: HDC, s: &str, width: i32, line_h: i32) -> i32 {
+    let mut r = RECT { left: 0, top: 0, right: width.max(1), bottom: 0 };
+    DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    ((r.bottom - r.top + line_h / 2) / line_h).max(1)
+}
+
+/// Width `s` takes on a single line.
+unsafe fn label_width(dc: HDC, s: &str) -> i32 {
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    r.right - r.left
+}
+
+/// Longest prefix of `chars` whose width fits `width` (binary search: a prefix is never wider than a longer one).
+unsafe fn fit_prefix(dc: HDC, chars: &[char], width: i32, ellipsis: bool) -> usize {
+    let build = |k: usize| { let mut t: String = chars[..k].iter().collect(); if ellipsis { t.push('…'); } t };
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if label_width(dc, &build(mid)) <= width { lo = mid; } else { hi = mid - 1; }
+    }
+    lo
+}
+
+/// `(label under the thumbnail, takes two lines)`: `s` itself while it wraps into at most two lines, else its longest
+/// prefix that still fits with a trailing ellipsis. A single word wider than the cell is split over two lines with a
+/// hard line break (the list breaks only at spaces), with an ellipsis when even two lines are not enough.
+unsafe fn fit_label(dc: HDC, s: &str, width: i32, line_h: i32) -> (String, bool) {
+    let n = label_lines(dc, s, width, line_h);
+    if n == 1 {
+        if label_width(dc, s) <= width { return (s.to_string(), false); }
+        let chars: Vec<char> = s.chars().collect();
+        let k = fit_prefix(dc, &chars, width, false);
+        let rest = &chars[k..];
+        let mut t: String = chars[..k].iter().collect();
+        t.push('\n');
+        if label_width(dc, &rest.iter().collect::<String>()) <= width {
+            t.extend(rest);
+        } else {
+            let k2 = fit_prefix(dc, rest, width, true);
+            t.extend(&rest[..k2]);
+            t.push('…');
+        }
+        return (t, true);
+    }
+    if n <= 2 { return (s.to_string(), true); }
+    let chars: Vec<char> = s.chars().collect();
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let mut t: String = chars[..mid].iter().collect();
+        t.push('…');
+        if label_lines(dc, &t, width, line_h) <= 2 { lo = mid; } else { hi = mid - 1; }
+    }
+    let mut t: String = chars[..lo].iter().collect();
+    t.push('…');
+    (t, true)
 }
 
 thread_local! {
     static ROWHOT: Cell<isize> = const { Cell::new(-1) }; // list row under the pointer
+    static HDRHOT: Cell<isize> = const { Cell::new(-1) }; // date heading under the pointer in the grouped icon view
+    static HDR_H: Cell<i32> = const { Cell::new(0) }; // height of a system group heading band, learned from the layout
     static FONTS: Cell<(isize, isize)> = const { Cell::new((0, 0)) }; // (name, details) fonts of the list rows
     static EDIT_ROW: Cell<isize> = const { Cell::new(-1) }; // row currently being renamed inline
     static EDIT_RECT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // clamped rect for the rename EDIT control
@@ -236,11 +354,27 @@ pub(crate) fn stem_utf16_len(name: &str, is_dir: bool) -> usize {
     }
 }
 
+/// True when `name` cannot be a file name: \ / : * ? " < > | or a control character (a rename to it is refused with an explanation, #683).
+pub(crate) fn has_invalid_name_chars(name: &str) -> bool {
+    name.chars().any(|c| c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
+/// Preselect only the name stem of the label being renamed; the list view sets its own selection after
+/// LVN_BEGINLABELEDIT returns, so post EM_SETSEL instead of sending it now (#682).
+pub(crate) unsafe fn select_rename_stem(edit: HWND, is_dir: bool, name: &str) {
+    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
+}
+
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
-    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
-    if thumbs && !drives { return; }
+    if thumbs && !drives {
+        // the thumbnail view hands the list a shortened label: once the list has filled the box, put the whole name back
+        let full = Box::into_raw(Box::new((w(name), stem_utf16_len(name, is_dir))));
+        PostMessageW(edit, WM_LABEL_FULL, 0, full as isize);
+        return;
+    }
+    PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(list, LVM_GETITEMRECT, item, &mut r as *mut _ as isize) == 0 { return; }
     let cw0 = SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
@@ -324,7 +458,8 @@ fn items_text(k: usize) -> String {
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let cd = &*(lp as *const NMLVCUSTOMDRAW);
     let list = cd.nmcd.hdr.hwndFrom;
-    let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
+    let (drives, thumbs, grouped_icons) = ST.with(|c| c.try_borrow().map_or((false, true, false), |s| (this_pc(&s.dir) && !searching(), s.thumbs, s.grouped_icons && s.glist == list)));
+    if grouped_icons { return grouped_icons_draw(lp); } // the system list's date headings, repainted like the details ones
     if thumbs && !drives { return CDRF_DODEFAULT as isize; }
     let dc = cd.nmcd.hdc;
     let mut cr: RECT = std::mem::zeroed();
@@ -351,13 +486,17 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             let i = cd.nmcd.dwItemSpec;
             let row = ST.with(|c| {
-                let mut st = c.try_borrow_mut().ok()?;
-                let State { dir, rows, .. } = &mut *st;
-                let r = rows.get_mut(i)?;
-                if r.icon < 0 && !r.hdr { r.icon = icon_of(&dir.join(&r.name), r.dir); }
-                Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr))
+                let st = c.try_borrow().ok()?;
+                let r = st.rows.get(i)?;
+                let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
+                Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr, r.grp, fetch))
             });
-            let Some((name, is_dir, time, size, icon, hdr)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, is_dir, time, size, mut icon, hdr, grp, fetch)) = row else { return CDRF_DODEFAULT as isize };
+            if let Some((dir, fname, fdir)) = fetch {
+                icon = icon_of(&dir.join(&fname), fdir);
+                store_row_icon(&dir, i, &fname, fdir, icon);
+            }
+            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| st.dir.join(&name))) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let row_r = rc(0, r.top, cr.right, r.bottom);
@@ -365,13 +504,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             FillRect(dc, &row_r, b);
             DeleteObject(b);
             if hdr {
-                // a date heading: only its name, in the accent colour, never highlighted
-                let x0 = r.left;
-                SetBkMode(dc, TRANSPARENT as i32);
-                let of = SelectObject(dc, list_fonts().0 as HFONT);
-                text(dc, &name[1..], rc(x0 + sc(16), r.top + sc(8), cr.right, r.bottom), pal().accent, DT_LEFT);
-                fill(dc, rc(sc(16), r.bottom - 1, cr.right - sc(16), r.bottom), pal().line, 0);
-                SelectObject(dc, of);
+                // a date heading: a chevron (folded / unfolded) and its name in the accent colour, never highlighted
+                let folded = ST.with_borrow(|st| (st.collapsed >> (grp.clamp(0, 7) as u8)) & 1 != 0);
+                draw_group_heading(dc, rc(r.left, r.top, cr.right, r.bottom), &name[1..], folded, ROWHOT.get() == i as isize);
                 return CDRF_SKIPDEFAULT as isize;
             }
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32 & (LVIS_SELECTED | LVIS_DROPHILITED) != 0; // or a drag is over it
@@ -384,7 +519,11 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 _ if hot => mix(listbg(), pal().text, 0.055),
                 _ => listbg(),
             };
-            if bg != listbg() { fill(dc, pill, bg, sc(10)); }
+            if clip == clipcue::COPY {
+                // a copied file waiting to be pasted: a thin accent outline round the row
+                fill(dc, pill, mix(listbg(), pal().accent, 0.55), sc(10));
+                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), bg, sc(10) - 2);
+            } else if bg != listbg() { fill(dc, pill, bg, sc(10)); }
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             // columns from the header widths (left of the row = minus the horizontal scroll)
             let cw: Vec<i32> = (0..4).map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).collect();
@@ -392,7 +531,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
             let (mut iw, mut ih) = (0, 0);
             ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-            if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, ILD_TRANSPARENT); }
+            if icon >= 0 && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
+            else if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + sc(16), (r.top + r.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
@@ -423,6 +563,157 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         }
         _ => CDRF_DODEFAULT as isize,
     }
+}
+
+/// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. Resizing drops
+/// every picture: the rows are marked to be asked for again.
+unsafe fn resize_group_images() {
+    let himl = ST.with_borrow(|s| s.ghiml);
+    let (mut cx, mut cy) = (0, 0);
+    if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (thumb(), thumb() + sc(GROUP_HEAD_PAD)) { return; }
+    ImageList_SetIconSize(himl as _, thumb(), thumb() + sc(GROUP_HEAD_PAD));
+    reset_thumbs();
+    ST.with_borrow_mut(|s| s.rows.iter_mut().for_each(|r| r.thumb = -2));
+}
+
+/// Sizes the native group boxes so a heading row is one ROW_H tall in every state, folded or not, like the details
+/// view's rows. The control's heading band is shorter than ROW_H; the difference is added as a blank bottom border
+/// (`LVM_SETGROUPMETRICS`), which is the one group height knob the list view offers. It applies to every group, so an
+/// unfolded group simply gets that much blank space under its last row; the border draws no line.
+pub(crate) unsafe fn fit_group_metrics(list: HWND) {
+    let mut band = 0;
+    for b in 0..8usize {
+        let mut g: LVGROUP = std::mem::zeroed();
+        g.cbSize = size_of::<LVGROUP>() as u32;
+        g.mask = LVGF_ITEMS;
+        g.iGroupId = b as i32 + 1;
+        if SendMessageW(list, LVM_GETGROUPINFO, b + 1, &mut g as *mut _ as isize) < 0 || g.cItems == 0 { continue; }
+        let mut r: RECT = std::mem::zeroed();
+        if SendMessageW(list, LVM_GETGROUPRECT, b + 1, &mut r as *mut _ as isize) == 0 { continue; }
+        let mut ir = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+        if SendMessageW(list, LVM_GETITEMRECT, g.iFirstItem as usize, &mut ir as *mut _ as isize) != 0 && ir.top > r.top {
+            band = ir.top - r.top;
+            break;
+        }
+    }
+    if band <= 0 { band = HDR_H.get(); }
+    if band <= 0 { return; }
+    HDR_H.set(band);
+    let bg = listbg();
+    let mut gm: LVGROUPMETRICS = std::mem::zeroed();
+    gm.cbSize = size_of::<LVGROUPMETRICS>() as u32;
+    gm.mask = LVGMF_BORDERSIZE | LVGMF_BORDERCOLOR;
+    gm.Bottom = (sc(ROW_H) - band).max(0) as u32;
+    (gm.crLeft, gm.crTop, gm.crRight, gm.crBottom) = (bg, bg, bg, bg);
+    SendMessageW(list, LVM_SETGROUPMETRICS, 0, &gm as *const _ as isize);
+}
+
+/// The grouped icon view is the system list view with real groups; its date headings sit in a band at the top of each
+/// group. Returns each present heading as (bucket, heading row rect, folded), reading the real layout from the list.
+/// After `fit_group_metrics` every group, folded or not, is at least one ROW_H tall, so every heading row is ROW_H
+/// tall too (never past the next heading or the bottom of the view).
+unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> {
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(list, &mut cr);
+    let mut header_h = HDR_H.get();
+    let fallback = if header_h > 0 { header_h } else { sc(26) };
+    let mut found: Vec<(usize, i32, bool, i32)> = Vec::new(); // bucket, top, folded, band bottom
+    for b in 0..8usize {
+        let mut g: LVGROUP = std::mem::zeroed();
+        g.cbSize = size_of::<LVGROUP>() as u32;
+        g.mask = LVGF_STATE | LVGF_ITEMS;
+        g.stateMask = LVGS_COLLAPSED;
+        g.iGroupId = b as i32 + 1;
+        if SendMessageW(list, LVM_GETGROUPINFO, b + 1, &mut g as *mut _ as isize) < 0 { continue; }
+        let mut r: RECT = std::mem::zeroed();
+        if SendMessageW(list, LVM_GETGROUPRECT, b + 1, &mut r as *mut _ as isize) == 0 { continue; }
+        let folded = g.state & LVGS_COLLAPSED != 0;
+        let mut item_top = None;
+        if !folded && g.cItems > 0 {
+            // an unfolded group's first item sits right under its heading: the gap is the heading band
+            let mut ir = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+            if SendMessageW(list, LVM_GETITEMRECT, g.iFirstItem as usize, &mut ir as *mut _ as isize) != 0 && ir.bottom > ir.top && ir.top > r.top {
+                item_top = Some(ir.top);
+                header_h = ir.top - r.top;
+            }
+        }
+        let bottom = item_top.unwrap_or(r.top + fallback);
+        if bottom > r.top { found.push((b, r.top, folded, bottom)); }
+    }
+    if header_h <= 0 { header_h = sc(26); }
+    HDR_H.set(header_h);
+    heading_rows(found, cr.right, cr.bottom, sc(ROW_H))
+}
+
+/// Builds the heading rows from the groups' boxes: `found` holds (bucket, group top, folded, band bottom) in any order.
+/// Each row starts at its group's top and is one `row_h` tall, clamped by the next group and the view's bottom.
+fn heading_rows(mut found: Vec<(usize, i32, bool, i32)>, right: i32, client_bottom: i32, row_h: i32) -> Vec<(usize, RECT, bool)> {
+    found.sort_by_key(|f| f.1);
+    let mut out = Vec::with_capacity(found.len());
+    for i in 0..found.len() {
+        let (b, top, folded, natural) = found[i];
+        let limit = found.get(i + 1).map_or(client_bottom, |n| n.1).min(client_bottom);
+        let bottom = (top + row_h).min(limit).max(natural.min(limit));
+        if bottom > top { out.push((b, rc(0, top, right, bottom), folded)); }
+    }
+    out
+}
+
+/// Bucket of the date heading at client point (x, y) of the grouped icon list, if any.
+unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
+    icon_heading_bands(list).into_iter().find(|(_, band, _)| y >= band.top && y < band.bottom && x < band.right).map(|(b, _, _)| b)
+}
+
+/// Paints a date heading in one style for both views: a chevron (folded / unfolded), the title in the accent colour,
+/// a hairline underneath and the soft hover tint; the chevron and title sit exactly like the details view's rows.
+unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool) {
+    let bg = listbg();
+    let b = CreateSolidBrush(bg);
+    FillRect(dc, &area, b);
+    DeleteObject(b);
+    if hot { fill(dc, area, mix(bg, pal().text, 0.055), 0); }
+    SetBkMode(dc, TRANSPARENT as i32);
+    let x0 = area.left + sc(14);
+    let glyph = font(11, 400, winrust_common::style::icon_face()) as HFONT;
+    let ofg = SelectObject(dc, glyph);
+    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
+    SelectObject(dc, ofg);
+    DeleteObject(glyph);
+    let of = SelectObject(dc, list_fonts().0 as HFONT);
+    text(dc, title, rc(x0 + sc(20), area.top + sc(8), area.right, area.bottom), pal().accent, DT_LEFT);
+    SelectObject(dc, of);
+    fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
+}
+
+/// Custom draw of the grouped icon list: the list paints groups and items; its date headings are painted over in the
+/// same style as the details view's heading rows once the list is done.
+unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
+    let cd = &*(lp as *const NMLVCUSTOMDRAW);
+    match cd.nmcd.dwDrawStage {
+        CDDS_PREPAINT => CDRF_NOTIFYPOSTPAINT as isize,
+        CDDS_POSTPAINT => {
+            let (list, dc) = (cd.nmcd.hdr.hwndFrom, cd.nmcd.hdc);
+            let hot = HDRHOT.get();
+            for (b, band, folded) in icon_heading_bands(list) {
+                draw_group_heading(dc, band, bucket_name(b), folded, hot == b as isize);
+            }
+            CDRF_DODEFAULT as isize
+        }
+        _ => CDRF_DODEFAULT as isize,
+    }
+}
+
+/// An image-list icon at about 45 % strength over what is already painted (the row's background).
+unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32, w: i32, h: i32) {
+    let (mdc, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
+    let old = SelectObject(mdc, bmp);
+    BitBlt(mdc, 0, 0, w, h, dc, x, y, SRCCOPY);
+    ImageList_Draw(himl as _, icon, mdc, 0, 0, ILD_TRANSPARENT);
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 115, AlphaFormat: 0 };
+    AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, bf);
+    SelectObject(mdc, old);
+    DeleteObject(bmp);
+    DeleteDC(mdc);
 }
 
 /// Name column takes what the other three leave, so the list never needs a horizontal scrollbar.
@@ -470,20 +761,41 @@ unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id:
         if BRUSH.get() == 0 { BRUSH.set(CreateSolidBrush(pill()) as isize); }
         return BRUSH.get();
     }
+    if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
+        // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
+        let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+        if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) {
+            if let Some(b) = heading_at(h, x, y) {
+                if m == WM_LBUTTONDOWN { SetFocus(h); toggle_icon_group(h, b); }
+                return 0; // the second press of a double click must not fold it back
+            }
+        }
+    }
     if m == WM_MOUSEMOVE {
         // hover row for list_draw
         let mut ht: LVHITTESTINFO = std::mem::zeroed();
-        ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+        let (mx, my) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+        ht.pt = POINT { x: mx, y: my };
         let i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
         let old = ROWHOT.replace(i);
-        if old != i {
+        let mut moved = old != i;
+        if moved {
             redraw_row(h, old);
             redraw_row(h, i);
+        }
+        // date heading under the pointer in the grouped icon view (same soft highlight as the details headings)
+        let hb = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) { heading_at(h, mx, my).map_or(-1, |b| b as isize) } else { -1 };
+        if HDRHOT.replace(hb) != hb {
+            moved = true;
+            InvalidateRect(h, ptr::null(), 0);
+        }
+        if moved {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
         }
     } else if m == WM_MOUSELEAVE {
         redraw_row(h, ROWHOT.replace(-1));
+        if HDRHOT.replace(-1) != -1 { InvalidateRect(h, ptr::null(), 0); }
     } else if m == WM_SETFOCUS || m == WM_KILLFOCUS {
         InvalidateRect(h, ptr::null(), 0); // the selection is accent-coloured only while the list has the focus
     }
@@ -784,7 +1096,8 @@ pub unsafe fn paint_status(h: HWND) {
                 n += 1;
                 if !r.dir { bytes += r.size; }
             }
-            (s.rows.iter().filter(|r| !r.hdr).count(), n, bytes, this_pc(&s.dir) && !searching())
+            let total = s.rows.iter().filter(|r| !r.hdr).count() + s.hidden.iter().map(Vec::len).sum::<usize>();
+            (total, n, bytes, this_pc(&s.dir) && !searching())
         })
     });
     if let Some((n, sel, bytes, drives)) = snap {
@@ -916,9 +1229,44 @@ thread_local! {
     static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
     static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
+    static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
+    static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
 }
 
 const FIRST_PIN: usize = 2; // after the Quick access heading and Home
+
+fn is_pin(i: usize) -> bool {
+    (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
+}
+
+/// The rows were read again (another window changed the pins, a drive came or went): a drag's row index means nothing now.
+fn cancel_nav_drag() {
+    if NAVDRAG.take().is_some() {
+        NAVGAP.set(None);
+        unsafe { ReleaseCapture() };
+    }
+}
+
+/// `x` (client) is over the pane: a pin let go elsewhere goes back where it was.
+unsafe fn in_pane(h: HWND, x: i32) -> bool {
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr);
+    x >= 0 && x < cr.right
+}
+
+/// The gap between the pins nearest to height `y`: 0 above the first pin, PIN_COUNT below the last.
+fn pin_gap(y: i32) -> usize {
+    let mut top = sc(8) - NAVSCROLL.get();
+    NAV.with_borrow(|n| {
+        let mut gap = 0;
+        for (i, it) in n.iter().enumerate().take(FIRST_PIN + PIN_COUNT.get()) {
+            let hgt = nav_h(it);
+            if is_pin(i) && y >= top + hgt / 2 { gap += 1; }
+            top += hgt;
+        }
+        gap
+    })
+}
 
 fn pin_rows() -> Vec<NavItem> {
     KNOWN_FOLDERS.with(|cell| {
@@ -945,6 +1293,10 @@ pub fn save_pin(path: &Path, action: pins::Action) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::edit(path, action, cell.get_or_init(pins::known_folders)))
 }
 
+pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
+    KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
+}
+
 /// Update pins without rescanning the drives and portable devices.
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
@@ -958,6 +1310,7 @@ pub fn nav_refresh_pins() {
         true
     });
     if changed {
+        cancel_nav_drag();
         NAVHOT.set(-1);
         unsafe { nav_scroll(NAVWND.get() as HWND, 0); }
         nav_dirty();
@@ -967,7 +1320,7 @@ pub fn nav_refresh_pins() {
 /// Reads the drives again: one was plugged in or removed (#186).
 pub fn nav_refresh() {
     let h = NAVWND.get() as HWND;
-    if !h.is_null() { nav_init(h); nav_dirty(); }
+    if !h.is_null() { cancel_nav_drag(); nav_init(h); nav_dirty(); }
 }
 
 pub fn nav_window() -> isize { NAVWND.get() }
@@ -1043,7 +1396,7 @@ pub fn drive_rows() -> Vec<Row> {
     DRIVES.with_borrow(|drives| drives.iter().map(|d| {
         let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
         let icon = if unsafe { SHGetStockIconInfo(d.icon, SHGSI_SYSICONINDEX, &mut info) } >= 0 { info.iSysImageIndex } else { -1 };
-        Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon, thumb: -1, hdr: false }
+        Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon, thumb: -1, hdr: false, grp: -1 }
     }).collect())
 }
 
@@ -1101,15 +1454,18 @@ pub fn nav_dirty() {
 
 /// Chrome on top, the pane on the left (hidden when the window is narrow), the list takes the rest.
 pub unsafe fn layout_children(cw: i32, ch: i32) {
-    let (chrome, list) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut()), |s| (s.tab, s.list)));
+    let (chrome, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.tab, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;
     let (top, status) = (sc(CHROME_H), sc(STATUS_H));
     let nw = if cw > sc(760) { sc(NAV_W) } else { 0 };
     let h = (ch - top - status).max(0);
     MoveWindow(chrome, 0, 0, cw, top, 1);
     MoveWindow(nav, 0, top, nw, h, 1);
-    MoveWindow(list, nw, top, cw - nw, h, 1);
-    fit_columns(list);
+    if !main_list.is_null() {
+        MoveWindow(main_list, nw, top, cw - nw, h, 1);
+        fit_columns(main_list);
+    }
+    if !glist.is_null() { MoveWindow(glist, nw, top, cw - nw, h, 1); }
 }
 
 /// The pane's scroll offset after moving by `by` px: never past the first or the last item.
@@ -1156,7 +1512,11 @@ unsafe fn paint_nav(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder
     let cur = ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default();
-    let hot = NAVHOT.get();
+    let dragged = NAVDRAG.get().filter(|d| d.2).map(|d| d.0);
+    let hot = dragged.map_or(NAVHOT.get(), |d| d as i32); // the dragged pin stays lit
+    // where a dragged pin would land: a line in that gap
+    let gap = NAVGAP.get().filter(|_| dragged.is_some());
+    let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| it.path.as_os_str().len()).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
@@ -1189,6 +1549,8 @@ unsafe fn paint_nav(hwnd: HWND) {
                 let gb = |b: u64| b as f64 / 1_073_741_824.0;
                 text(dc, &tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", format!("{:.0}", gb(free)), format!("{:.0}", gb(total))), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
+            if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
+            if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
             y += hgt;
         }
     });
@@ -1214,10 +1576,47 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); }
+            // a pressed pin that moves past the drag distance is being dragged to another place in the list
+            if let Some((i, y0, moving)) = NAVDRAG.get() {
+                if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {
+                    NAVDRAG.set(Some((i, y0, true)));
+                    let gap = in_pane(h, (lp & 0xFFFF) as i16 as i32).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
+                    if NAVGAP.replace(gap) != gap || !moving { InvalidateRect(h, ptr::null(), 0); }
+                }
+            }
+        }
+        WM_LBUTTONUP => {
+            if let Some((i, _, moving)) = NAVDRAG.take() {
+                let gap = NAVGAP.take().filter(|_| in_pane(h, (lp & 0xFFFF) as i16 as i32));
+                ReleaseCapture();
+                InvalidateRect(h, ptr::null(), 0);
+                if !moving {
+                    // a click: the pin opens, as other rows do on the press
+                    if nav_hit(y) == Some(i) { PostMessageW(GetParent(h), WM_UI, 20, i as isize); }
+                } else if let (Some(gap), Some(path)) = (gap, nav_path(i)) {
+                    let (from, to) = (i - FIRST_PIN, pins::drop_place(i - FIRST_PIN, gap));
+                    if to != from { crate::move_pin(GetParent(h), &path, to); }
+                }
+            }
+        }
+        // the capture went elsewhere (Alt+Tab, a popup): the drag is called off
+        WM_CAPTURECHANGED if NAVDRAG.get().is_some() => {
+            NAVDRAG.set(None);
+            NAVGAP.set(None);
+            InvalidateRect(h, ptr::null(), 0);
         }
         WM_MOUSELEAVE => { NAVHOT.set(-1); InvalidateRect(h, ptr::null(), 0); }
         // one wheel notch (120) = two rows
-        WM_MOUSEWHEEL => nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120),
+        WM_MOUSEWHEEL => {
+            nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120);
+            if NAVDRAG.get().is_some_and(|d| d.2) {
+                // the rows moved under a dragged pin: its gap follows (the wheel gives screen coordinates)
+                let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y };
+                ScreenToClient(h, &mut pt);
+                NAVGAP.set(in_pane(h, pt.x).then(|| pin_gap(pt.y)));
+                InvalidateRect(h, ptr::null(), 0);
+            }
+        }
         WM_RBUTTONUP => {
             if let Some((i, path)) = nav_at(y).filter(|(_, p)| p.as_os_str() != MAPDRIVE) {
                 let mut at = POINT { x: (lp & 0xFFFF) as i16 as i32, y };
@@ -1229,7 +1628,13 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some(i) = nav_hit(y) {
                 PRESS.set((5000 + i as i32, now()));
                 InvalidateRect(h, ptr::null(), 0);
-                PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                if is_pin(i) && PIN_COUNT.get() > 1 {
+                    // a pin can be dragged to another place: it opens on the release unless it moved
+                    NAVDRAG.set(Some((i, y, false)));
+                    SetCapture(h);
+                } else {
+                    PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                }
             }
         }
         _ => return DefWindowProcW(h, m, wp, lp),
@@ -1251,7 +1656,7 @@ mod nav_tests {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::stem_utf16_len;
+    use super::{has_invalid_name_chars, stem_utf16_len};
 
     #[test]
     fn selects_stem_for_files_and_full_name_for_dirs_and_dotfiles() {
@@ -1261,5 +1666,171 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("README", false), 6);
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
+    }
+
+    #[test]
+    fn refuses_windows_reserved_name_characters() {
+        for bad in ["a\\b", "a/b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\tb", "a\u{1f}b"] {
+            assert!(has_invalid_name_chars(bad), "{bad:?}");
+        }
+        assert!(!has_invalid_name_chars("a file (copy) [1].txt"));
+        assert!(!has_invalid_name_chars("新建文档.txt"));
+        assert!(!has_invalid_name_chars(""));
+    }
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use super::*;
+
+    #[test]
+    fn heading_rows_are_one_height_folded_or_not() {
+        // after fit_group_metrics a folded group's box (native band + bottom border) is already one row tall
+        let rows = heading_rows(vec![(1, 0, true, 26), (0, 45, false, 71)], 800, 600, 45);
+        assert_eq!(rows.len(), 2);
+        assert!((rows[0].1.top, rows[0].1.bottom, rows[0].1.left, rows[0].1.right, rows[0].2) == (0, 45, 0, 800, true));
+        assert!((rows[1].1.top, rows[1].1.bottom, rows[1].2) == (45, 90, false));
+    }
+
+    #[test]
+    fn heading_rows_never_overlap_a_shorter_next_group() {
+        // a group sits closer than one row (e.g. a folded band without the bottom border): the row stops there
+        let rows = heading_rows(vec![(0, 0, false, 26), (2, 126, false, 152), (1, 100, true, 126)], 800, 600, 45);
+        assert_eq!((rows[0].1.top, rows[0].1.bottom), (0, 45));
+        assert_eq!((rows[1].1.top, rows[1].1.bottom), (100, 126));
+        assert_eq!((rows[2].1.top, rows[2].1.bottom), (126, 171));
+    }
+
+    #[test]
+    fn heading_rows_stay_inside_the_view() {
+        let rows = heading_rows(vec![(0, 0, true, 26)], 800, 30, 45);
+        assert_eq!((rows[0].1.top, rows[0].1.bottom), (0, 30));
+        assert!(heading_rows(vec![], 800, 600, 45).is_empty());
+    }
+
+    /// A reload of the grouped icon view keeps the scroll, and only the painted items ask for their pictures.
+    #[test]
+    fn grouped_icons_reload_in_place_and_load_pictures_lazily() {
+        thread_local!(static ASKED: Cell<usize> = const { Cell::new(0) });
+        unsafe extern "system" fn count(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            if m == WM_NOTIFY && (*(lp as *const NMHDR)).code == LVN_GETDISPINFOW && (*(lp as *const NMLVDISPINFOW)).item.mask & LVIF_IMAGE != 0 {
+                ASKED.set(ASKED.get() + 1);
+            }
+            DefWindowProcW(h, m, wp, lp)
+        }
+        unsafe {
+            init_scale();
+            let inst = GetModuleHandleW(ptr::null());
+            let cls = w("RustExplorerReloadTest");
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(count);
+            wc.hInstance = inst;
+            wc.lpszClassName = cls.as_ptr();
+            RegisterClassW(&wc);
+            let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
+            let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
+            SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
+            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: (i / 200) as i8 }).collect());
+            let paint = || {
+                let screen = GetDC(ptr::null_mut());
+                let dc = CreateCompatibleDC(screen);
+                let bmp = CreateCompatibleBitmap(screen, 800, 500);
+                let old = SelectObject(dc, bmp as _);
+                SendMessageW(list, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+                SelectObject(dc, old);
+                DeleteObject(bmp as _);
+                DeleteDC(dc);
+                ReleaseDC(ptr::null_mut(), screen);
+            };
+            let origin = || { let mut p = POINT { x: 0, y: 0 }; SendMessageW(list, LVM_GETORIGIN, 0, &mut p as *mut _ as isize); p.y };
+            fill_icon_groups(list, false);
+            paint();
+            let asked = ASKED.get();
+            assert!(asked > 0 && asked < 200, "{asked} pictures asked for, of 400");
+            SendMessageW(list, LVM_SCROLL, 0, 900);
+            let was = origin();
+            assert!(was > 0);
+            fill_icon_groups(list, true);
+            assert_eq!(origin(), was);
+            fill_icon_groups(list, false);
+            assert_eq!(origin(), 0);
+            DestroyWindow(h);
+            ImageList_Destroy(gl);
+            ST.with_borrow_mut(|st| st.rows.clear());
+        }
+    }
+
+    /// A real grouped SysListView32 laid out like the grouped icon view: LVM_SETGROUPMETRICS must give a folded
+    /// group the same heading row height as an unfolded one. Needs the common controls v6 manifest of the binary.
+    #[test]
+    fn group_metrics_make_folded_headings_as_tall_as_unfolded_ones() {
+        unsafe fn group(list: HWND, id: usize, state: u32, state_mask: u32) {
+            let mut g: LVGROUP = std::mem::zeroed();
+            g.cbSize = size_of::<LVGROUP>() as u32;
+            g.mask = LVGF_STATE;
+            g.iGroupId = id as i32;
+            g.stateMask = state_mask;
+            g.state = state;
+            SendMessageW(list, LVM_SETGROUPINFO, id, &g as *const _ as isize);
+        }
+        unsafe {
+            init_scale();
+            let inst = GetModuleHandleW(ptr::null());
+            let cls = w("RustExplorerHeadingTest");
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(DefWindowProcW);
+            wc.hInstance = inst;
+            wc.lpszClassName = cls.as_ptr();
+            RegisterClassW(&wc);
+            let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            assert!(!h.is_null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 860, 560, h, ptr::null_mut(), inst, ptr::null());
+            assert!(!list.is_null());
+            let f = font(14, 400, ui_face());
+            SendMessageW(list, WM_SETFONT, f as usize, 1);
+            for (i, title) in ["Today", "Yesterday", "Last week"].iter().enumerate() {
+                let mut text = w(title);
+                let mut g: LVGROUP = std::mem::zeroed();
+                g.cbSize = size_of::<LVGROUP>() as u32;
+                g.mask = LVGF_HEADER | LVGF_GROUPID | LVGF_STATE;
+                g.pszHeader = text.as_mut_ptr();
+                g.cchHeader = title.encode_utf16().count() as i32;
+                g.iGroupId = i as i32 + 1;
+                g.stateMask = LVGS_COLLAPSIBLE;
+                g.state = LVGS_COLLAPSIBLE;
+                SendMessageW(list, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
+            }
+            for i in 0..6usize {
+                let mut text = w(&format!("item {i}"));
+                let mut it: LVITEMW = std::mem::zeroed();
+                it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
+                it.iItem = i as i32;
+                it.pszText = text.as_mut_ptr();
+                it.iGroupId = (i / 2) as i32 + 1;
+                it.iImage = I_IMAGENONE;
+                SendMessageW(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+            }
+            SendMessageW(list, LVM_ENABLEGROUPVIEW, 1, 0);
+            fit_group_metrics(list);
+            let row = sc(ROW_H);
+            let open = icon_heading_bands(list);
+            assert_eq!(open.len(), 3);
+            for &(_, r, folded) in &open {
+                assert_eq!(r.bottom - r.top, row, "unfolded heading");
+                assert!(!folded);
+            }
+            group(list, 2, LVGS_COLLAPSIBLE | LVGS_COLLAPSED, LVGS_COLLAPSED);
+            let folded = icon_heading_bands(list);
+            assert_eq!(folded.len(), 3);
+            for &(_, r, _) in &folded {
+                assert_eq!(r.bottom - r.top, row, "folded heading");
+            }
+            assert!(folded[1].2, "second heading is the folded one");
+            assert_eq!((folded[1].1.top, folded[1].1.bottom), (open[1].1.top, open[1].1.bottom), "folded heading keeps its place and height");
+            // a click anywhere in the folded row folds/unfolds that group, not its neighbour
+            assert_eq!(heading_at(list, 10, folded[1].1.top + row / 2), Some(1));
+            DestroyWindow(h);
+        }
     }
 }

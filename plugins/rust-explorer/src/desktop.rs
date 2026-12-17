@@ -67,10 +67,27 @@ pub(super) fn desktop_menu_theme() -> PathBuf { icons_marker().with_file_name("d
 
 pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("desktop-scale.txt") }
 
+/// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
+pub(super) const DESKTOP_SIZES: [u32; 4] = [75, 85, 100, 125];
+
 pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|v| [75, 85, 100, 125].contains(v))
+        .filter(|v| DESKTOP_SIZES.contains(v))
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+}
+
+/// The next desktop size up or down from `size`, staying at the ends.
+pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
+    let i = DESKTOP_SIZES.iter().position(|&s| s == size).unwrap_or(2);
+    DESKTOP_SIZES[if bigger { (i + 1).min(DESKTOP_SIZES.len() - 1) } else { i.saturating_sub(1) }]
+}
+
+/// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
+pub(super) fn set_desktop_scale(size: u32) {
+    let k = desktop_scale_file();
+    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
+    let _ = fs::write(k, size.to_string());
+    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
 /// Fit one more usable row when the remaining desktop height is nearly a full icon cell.
@@ -191,7 +208,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "游標懸停預覽"), !preview::off_marker().exists());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目"), SHOW_HIDDEN.load(Relaxed));
-        menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組"), group_on());
+        menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組"), group_on(&cur_dir()));
         menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗"), single_marker().exists());
         menu::sep(m);
         menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理"), false);
@@ -208,7 +225,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         for (id, size) in [(40usize, 75), (41, 85), (42, 100), (43, 125)] {
             menu::item(sizes, id, "\u{E8A9}", &format!("{size}%"), desktop_scale() == size);
         }
-        menu::submenu(view, "\u{E8A9}", t!("Размер рабочего стола (значки и текст)", "Desktop size (icons and text)", ja: "デスクトップのサイズ (アイコンと文字)", pt: "Tamanho da área de trabalho (ícones e texto)", zh: "桌面大小（图标和文字）", es: "Tamaño del escritorio (iconos y texto)", de: "Desktopgröße (Symbole und Text)", fr: "Taille du bureau (icônes et texte)", tr: "Masaüstü boyutu (simge ve metin)", tw: "桌面大小（圖示與文字）"), sizes);
+        menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小"), sizes);
         let lbl = if desktop_scale() < 100 { t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示") } else { t!("Мелкие значки", "Small icons", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示") };
         menu::item(view, 12, "\u{E8A9}", lbl, false);
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示"), false);
@@ -238,26 +255,14 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         36 => return winrust_common::settings::open("ms-settings:personalization"),
         20..=23 => SORT_COL.store(id as usize - 20, Relaxed), // the reload below sorts again
         30 | 31 => SORT_ASC.store(id == 30, Relaxed),
-        13 => flip_marker(&group_marker()),
+        13 => set_group(&dir, !group_on(&dir)),
         14 => flip_marker(&mixed_marker()),
         15 => flip_marker(&preview::off_marker()),
         18 => open_term(&dir),
         19 => open_code(&dir),
         32 => flip_marker(&single_marker()),
-        40..=43 => { // keep saved icon positions, mapped to the new grid
-            let size = [75, 85, 100, 125][id as usize - 40];
-            let k = desktop_scale_file();
-            if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-            let _ = fs::write(k, size.to_string());
-            apply_icon_size(ST.with_borrow(|st| st.list));
-        }
-        12 => { // the grid changes with the size: icons are laid out again
-            let size = if desktop_scale() < 100 { 100 } else { 75 };
-            let k = desktop_scale_file();
-            if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-            let _ = fs::write(k, size.to_string());
-            apply_icon_size(ST.with_borrow(|st| st.list));
-        }
+        40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
+        12 => set_desktop_scale(if desktop_scale() < 100 { 100 } else { 75 }), // the grid changes with the size: icons are laid out again
         8..=11 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             if id != 11 { SORT_COL.store([0, 1, 3][id as usize - 8], Relaxed); SORT_ASC.store(true, Relaxed); }
             let _ = fs::remove_file(desk::pos_file());

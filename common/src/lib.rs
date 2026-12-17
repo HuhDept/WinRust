@@ -12,6 +12,7 @@ use std::{
 
 #[cfg(feature = "audio")]
 pub mod audio;
+pub mod bar_displays;
 pub mod desktop;
 pub mod eco;
 pub mod fg;
@@ -20,11 +21,14 @@ pub mod journal;
 pub mod launch;
 pub mod mem;
 pub mod mft;
+pub mod mft_runs;
 pub mod mods;
 pub mod place;
 pub mod power;
 pub mod proc;
 pub mod reg;
+pub mod content;
+pub mod extract;
 pub mod search;
 pub mod settings;
 pub mod style;

@@ -142,8 +142,12 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)
         // can end up at the other monitor's edge, which made the secondary bar think it had no windows (pins only).
-        let of = |w: HWND| unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) };
         let main = unsafe { mon_id(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)) };
+        // a display without a taskbar has no bar to show its windows: they go on the primary one
+        let of = |w: HWND| match unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) } {
+            m if m == main || second::has_bar(m) => m,
+            _ => main,
+        };
         (btns, primary) = by_monitor(btns, main, of);
     }
     PRIMARY_N.set(primary);
@@ -231,7 +235,7 @@ pub(super) fn refresh() {
 /// The buttons: on window events (win_event) and every few seconds as a safety net.
 pub(super) fn refresh_windows() {
     refresh_buttons();
-    BTNS.with_borrow(|b| b.iter().flat_map(|b| &b.wins).for_each(|&w| unsafe { hide_stub(w); fit_normal(w); fit_restored(w) }));
+    BTNS.with_borrow(|b| b.iter().flat_map(|b| &b.wins).for_each(|&w| unsafe { hide_stub(w); fit_normal(w); fit_restored(w); mac::fit_app(w) }));
 }
 
 /// Everything polled once a second: battery, volume, wifi, explorer, dead tray icons.
@@ -240,6 +244,8 @@ pub(super) fn refresh_status() {
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
     unsafe {
+        shelf::update(); // the notch's clock and apps
+        shelf::retop();
         let mut p: SYSTEM_POWER_STATUS = zeroed();
         let ok = GetSystemPowerStatus(&mut p) != 0 && p.BatteryFlag & 128 == 0 && p.BatteryLifePercent <= 100;
         BAT.set(if ok { (p.BatteryLifePercent as i32, p.ACLineStatus == 1) } else { (-1, false) });
@@ -273,15 +279,20 @@ pub(super) fn refresh_status() {
     }
     unsafe {
         // icons of apps that died without NIM_DELETE
-        TAPPS.with_borrow_mut(|t| {
+        let gone = TAPPS.with_borrow_mut(|t| {
+            let n = t.len();
             t.retain(|x| {
                 let alive = IsWindow(x.hwnd) != 0;
                 if !alive {
                     DestroyIcon(x.icon);
                 }
                 alive
-            })
+            });
+            t.len() != n
         });
+        if gone {
+            fly_refresh(); // the open overflow flyout kept drawing the dead icon until the pointer moved over it (#737)
+        }
         // explorer re-raises its own Shell_TrayWnd now and then; ours must stay in front so apps keep finding it first
         SetWindowPos(HOST.get(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
@@ -396,6 +407,22 @@ pub(super) fn drag_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_
 }
 
 pub(super) fn layout(w: i32) -> Layout {
+    if mac_dock() {
+        // the dock: apps from the left in even cells, the right group at the right end as in the other styles
+        let pad = mac::pad();
+        let g = mac::group_gap(); // the pieces of the right group stand apart
+        let clock = (w - pad - clock_w(), w - pad);
+        let bell = if mac::bell_w() > 0 { mac::bell_w() + g } else { 0 }; // the bell stands between them and the clock
+        let power = (clock.0 - g - bell - sc(32) * power_keys().len() as i32, clock.0 - g - bell);
+        let sys = (power.0 - sys_w(), power.0);
+        let wid = (sys.0 - g - widgets::width(), sys.0 - g);
+        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+        let bw = mac::cell();
+        let n = primary_n() as i32;
+        let a0 = mac::apps_x0();
+        let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
+        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, btn_x, btn_w: vec![bw; n as usize], edge: false };
+    }
     let gap = sc(4);
     let clock = (w - sc(6) - clock_w(), w - sc(6));
     let power = if power_keys().is_empty() {
@@ -432,6 +459,7 @@ pub(super) fn layout(w: i32) -> Layout {
         let right_limit = right_edge - row_w;
         let centered = (w - row_w) / 2;
         let x0 = if i18n::style::align_left() { left_min } else { centered }.min(right_limit).max(left_min);
+        let edge = x0 == left_min;
         let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
         let mut btn_x = Vec::with_capacity(labeled.len());
         let mut btn_w = Vec::with_capacity(labeled.len());
@@ -446,7 +474,7 @@ pub(super) fn layout(w: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x, btn_w };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x, btn_w, edge };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -466,7 +494,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new() }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
 pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
@@ -475,7 +503,31 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     // a side bar runs the same layout along its height
     let (x, l) = if vert() { (y, layout(r.bottom)) } else { (x, layout(r.right)) };
     let (sl, gear) = (i18n::style::start_left(), opt(Opt::NoGear) == 0);
-    if sl {
+    if mac_dock() {
+        let n = primary_n() as i32;
+        let (sx, sw, _) = mac::search();
+        let (tx, tw) = mac::taskview();
+        if x < l.start_x + l.bw {
+            return 0; // Start reaches to the bar's left end
+        }
+        if sw > 0 && x >= sx && x < sx + sw {
+            return SEARCH;
+        }
+        if tw > 0 && x >= tx && x < tx + tw {
+            return TASKVIEW;
+        }
+        let bx = mac::bell_x(&l);
+        if mac::bell_w() > 0 && x >= bx && x < bx + mac::bell_w() {
+            return BELL;
+        }
+        let a0 = mac::apps_x0();
+        if x >= a0 && x < a0 + (n - 1) * l.bw {
+            return 1 + (x - a0) / l.bw;
+        }
+        if x < l.apps.0 {
+            return NONE; // a divider's air
+        }
+    } else if sl {
         if x < l.start_x + l.bw {
             return 0; // Start reaches all the way to the screen corner
         }
@@ -485,6 +537,13 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     } else if gear && x < l.gear_x + sc(GEAR_X.1) {
         return GEAR;
     }
+    // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding
+    // before it when the row starts at the bar's start and the bar at the screen's edge: the corner pixel opens it (#675)
+    let corner = x >= 0 && !sl && !gear && l.edge && { // x < 0: a captured drag that left the bar, not the corner
+        let (bx, by) = bar_pos();
+        if vert() { by <= 0 } else { bx <= 0 }
+    };
+    let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
     if x >= l.clock.1 {
         return SHOWDESK;
     }
@@ -496,6 +555,10 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     if x >= l.sys.0 {
         let d = x - l.sys.0;
+        if mac_dock() {
+            let st = mac::status().0;
+            return if d < st.lang { LANG } else if d < st.cuts.0 { WIFI_I } else if d < st.cuts.1 || BAT.get().0 < 0 { VOL_I } else { BAT_I };
+        }
         let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
         return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < lw + ww + sc(SYS_VOL) { VOL_I } else if BAT.get().0 >= 0 { BAT_I } else { NONE };
     }
@@ -510,7 +573,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let lead_n = l.lead + i32::from(!sl);
         let d = x - l.x0;
         if d < 0 {
-            return NONE;
+            return if corner { first() } else { NONE };
         }
         let slot = d / (l.bw + l.gap);
         if slot < lead_n {
@@ -526,5 +589,5 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let (d, i) = (x - l.x0, (x - l.x0) / (l.bw + l.gap));
-    if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
+    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
 }
