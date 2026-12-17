@@ -53,7 +53,10 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         0x0003 => {
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
-            if w == GetForegroundWindow() { tray_foreground_changed(w, pid); }
+            if w == GetForegroundWindow() {
+                tray_foreground_changed(w, pid);
+                update_remote_fg(w);
+            }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             island::wake(); // back on top of the newly active app at once
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
