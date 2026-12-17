@@ -160,7 +160,12 @@ impl<B: HostBridge> WasmMod<B> {
                         return n;
                     }
                     let n = (n as usize).min(cap);
-                    let bytes: Vec<u8> = buf.get(..n).unwrap_or(&[]).iter().flat_map(|u| u.to_le_bytes()).collect();
+                    let bytes: Vec<u8> = buf
+                        .get(..n)
+                        .unwrap_or(&[])
+                        .iter()
+                        .flat_map(|u| u.to_le_bytes())
+                        .collect();
                     if mem.write(&mut ctx, ptr as usize, &bytes).is_err() {
                         return -1;
                     }
