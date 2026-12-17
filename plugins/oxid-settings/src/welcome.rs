@@ -71,7 +71,7 @@ impl Glass {
                 section(ui, t!("Внешний вид", "Look"), |ui| {
                     ui.spacing = 4.0;
                     SettingsRow::new(t!("Тема", "Appearance")).icon(Icon::Moon, Color::PURPLE).show(ui, |ui| {
-                        ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light"), t!("Тёмная", "Dark"), t!("Авто", "Auto")]).width(240.0));
+                        ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light"), t!("Тёмная", "Dark"), t!("Авто", "Auto")]).width(280.0));
                     });
                     ui.caption(t!("Режим «Авто» следует светлой или тёмной теме Windows.", "Auto follows the light or dark mode of Windows."));
                     ui.separator();
@@ -80,15 +80,15 @@ impl Glass {
                 section(ui, t!("Док", "Dock"), |ui| {
                     ui.spacing = 4.0;
                     SettingsRow::new(t!("Размер", "Size")).icon(Icon::Grid, Color::BLUE).show(ui, |ui| {
-                        ui.add(Segmented::new(&mut size, &[t!("Маленький", "Small"), t!("Средний", "Medium"), t!("Большой", "Large")]).width(240.0));
+                        ui.add(Segmented::new(&mut size, &[t!("Маленький", "Small"), t!("Средний", "Medium"), t!("Большой", "Large")]).width(280.0));
                     });
                     ui.separator();
                     SettingsRow::new(t!("Поиск", "Search")).icon(Icon::Search, Color::ORANGE).show(ui, |ui| {
-                        ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off"), t!("Значок", "Icon"), t!("Поле", "Pill")]).width(240.0));
+                        ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off"), t!("Значок", "Icon"), t!("Поле", "Pill")]).width(280.0));
                     });
                     ui.separator();
                     SettingsRow::new(t!("Развёрнутые окна", "Maximized windows")).icon(Icon::Window, Color::TEAL).show(ui, |ui| {
-                        ui.add(Segmented::new(&mut fill, &[t!("Над доком", "Above the dock"), t!("Весь экран", "Whole screen")]).width(240.0));
+                        ui.add(Segmented::new(&mut fill, &[t!("Над доком", "Above the dock"), t!("Весь экран", "Whole screen")]).width(280.0));
                     });
                     ui.caption(maximized(fill, float));
                 });

@@ -360,12 +360,12 @@ impl Glass {
                 0 => {
                     section(ui, t!("Материал", "Material"), |ui| {
                         ui.spacing = 4.0;
-                        SettingsRow::new(t!("Liquid Glass", "Liquid Glass")).icon(Icon::Drop, Color::TEAL).show(ui, |ui| {
+                        SettingsRow::new("Liquid Glass").icon(Icon::Drop, Color::TEAL).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.liquid));
                         });
                         ui.separator();
                         SettingsRow::new(t!("Тема", "Appearance")).icon(Icon::Moon, Color::PURPLE).show(ui, |ui| {
-                            ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light"), t!("Тёмная", "Dark"), t!("Авто", "Auto")]).width(220.0));
+                            ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light"), t!("Тёмная", "Dark"), t!("Авто", "Auto")]).width(250.0));
                         });
                         ui.separator();
                         SettingsRow::new(t!("Оттенок", "Tint")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
@@ -381,7 +381,7 @@ impl Glass {
                                 const EVERY: [u8; 5] = [0, 1, 2, 5, 10];
                                 let was = EVERY.iter().rposition(|&s| s <= cfg.look).unwrap_or(0);
                                 let mut pick = was;
-                                ui.add(Segmented::new(&mut pick, &[t!("Выкл", "Off"), t!("1 с", "1 s"), t!("2 с", "2 s"), t!("5 с", "5 s"), t!("10 с", "10 s")]).width(260.0));
+                                ui.add(Segmented::new(&mut pick, &[t!("Выкл", "Off"), t!("1 с", "1 s"), t!("2 с", "2 s"), t!("5 с", "5 s"), t!("10 с", "10 s")]).width(280.0));
                                 if pick != was {
                                     cfg.look = EVERY[pick];
                                 }
@@ -425,7 +425,7 @@ impl Glass {
                         ui.caption(if fill == 1 { t!("Развёрнутые окна занимают весь экран. Выбранные ниже приложения останавливаются над доком.", "Maximized apps take the whole screen. The apps switched on below keep the dock under them instead.") } else { t!("Развёрнутые окна останавливаются над доком. Выбранные ниже приложения занимают весь экран.", "Maximized apps stop above the dock. The apps switched on below take the whole screen instead.") });
                         ui.separator();
                         SettingsRow::new(t!("Док поверх полноэкранного окна", "Dock over a full-screen app")).icon(Icon::Eye, Color::TEAL).show(ui, |ui| {
-                            ui.add(Segmented::new(&mut float, &[t!("Выступ", "Notch"), t!("Скрыт", "Hides"), t!("Поверх", "Stays")]).width(270.0));
+                            ui.add(Segmented::new(&mut float, &[t!("Выступ", "Notch"), t!("Скрыт", "Hides"), t!("Поверх", "Stays")]).width(280.0));
                         });
                         ui.caption(match float {
                             0 => t!("Док сворачивается в компактный выступ у нижнего края с запущенными приложениями и часами. Наведите на него, чтобы поднять док.", "The dock folds into a small notch on the bottom edge with the running apps and the clock. It stands up when you point at it."),
@@ -446,7 +446,7 @@ impl Glass {
                     section(ui, t!("На доке", "On the dock"), |ui| {
                         ui.spacing = 4.0;
                         SettingsRow::new(t!("Поиск", "Search")).icon(Icon::Search, Color::ORANGE).show(ui, |ui| {
-                            ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off"), t!("Значок", "Icon"), t!("Поле", "Pill")]).width(220.0));
+                            ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off"), t!("Значок", "Icon"), t!("Поле", "Pill")]).width(240.0));
                         });
                         ui.separator();
                         SettingsRow::new(t!("Представление задач и рабочие столы", "Task View and desktops")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
