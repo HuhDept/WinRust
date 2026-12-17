@@ -4,7 +4,7 @@ use super::{Tree, WM_DONE, records};
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicU64, Ordering::Relaxed},
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
@@ -18,9 +18,31 @@ pub enum Reply {
 
 #[derive(Default)]
 struct State {
-    generation: AtomicU64,
-    percent: AtomicU32,
+    // One atomic word so an obsolete scan can never overwrite a newer scan's percentage.
+    progress: AtomicU64,
     result: Mutex<Option<Reply>>,
+}
+
+const PERCENT: u64 = 0xff;
+
+impl State {
+    fn generation(&self) -> u64 { self.progress.load(Relaxed) & !PERCENT }
+
+    // Requests and shutdown are issued only on the UI thread.
+    fn reset(&self) -> u64 {
+        let generation = self.generation().wrapping_add(PERCENT + 1);
+        self.progress.store(generation, Relaxed);
+        generation
+    }
+
+    fn report(&self, generation: u64, percent: u32) {
+        let old = self.progress.load(Relaxed);
+        let new = generation | u64::from(percent.min(100));
+        if old & !PERCENT == generation && old != new {
+            // The scanner is the only writer within a generation. A failed CAS means cancellation.
+            let _ = self.progress.compare_exchange(old, new, Relaxed, Relaxed);
+        }
+    }
 }
 
 pub struct Scanner {
@@ -37,7 +59,7 @@ impl Scanner {
         let (sender, jobs) = mpsc::channel::<(u64, char, bool)>();
         let worker = thread::spawn(move || {
             for (generation, drive, preview) in jobs {
-                let stale = || generation != shared.generation.load(Relaxed);
+                let stale = || generation != shared.generation();
                 if stale() {
                     continue;
                 }
@@ -51,11 +73,7 @@ impl Scanner {
                 let tree = records::scan(
                     drive,
                     stale,
-                    |n| {
-                        if !stale() {
-                            shared.percent.store(n, Relaxed);
-                        }
-                    },
+                    |n| shared.report(generation, n),
                     preview.then_some(|tree: Tree| {
                         if tree.size(super::ROOT) != 0 {
                             publish(Reply::Preview(tree));
@@ -73,8 +91,7 @@ impl Scanner {
     }
 
     pub fn request(&self, drive: char, preview: bool) {
-        let generation = self.state.generation.fetch_add(1, Relaxed) + 1;
-        self.state.percent.store(0, Relaxed);
+        let generation = self.state.reset();
         *self.state.result.lock().unwrap() = None;
         let _ = self.sender.as_ref().unwrap().send((generation, drive, preview));
     }
@@ -84,16 +101,34 @@ impl Scanner {
     }
 
     pub fn percent(&self) -> u32 {
-        self.state.percent.load(Relaxed)
+        (self.state.progress.load(Relaxed) & PERCENT) as u32
     }
 }
 
 impl Drop for Scanner {
     fn drop(&mut self) {
-        self.state.generation.fetch_add(1, Relaxed);
+        self.state.reset();
         self.sender.take();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_progress_cannot_replace_reset_or_new_progress() {
+        let s = State::default();
+        let first = s.reset();
+        s.report(first, 80);
+        let second = s.reset();
+        s.report(first, 99);
+        assert_eq!(s.progress.load(Relaxed), second);
+        s.report(second, 3);
+        s.report(first, 100);
+        assert_eq!(s.progress.load(Relaxed), second | 3);
     }
 }

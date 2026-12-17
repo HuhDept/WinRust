@@ -1,6 +1,6 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI).
-use std::{collections::HashMap, mem::size_of, ptr};
-use crate::{t, tf};
+use std::{collections::HashMap, mem::size_of, os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle}, ptr};
+use crate::{mft_runs, t, tf};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
 
 pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
@@ -45,25 +45,13 @@ pub fn data_runs(b: &[u8]) -> Option<Vec<(u64, u64)>> {
         if ty == 0x80 && rd(b, o + 8, 1)? != 0 && rd(b, o + 9, 1)? == 0 { break; }
         o += len;
     }
-    let (mut p, mut lcn, mut runs) = (o + rd(b, o + 0x20, 2)? as usize, 0i64, vec![]);
-    while let Some(&h) = b.get(p) {
-        if h == 0 { break; }
-        let (ln, on) = ((h & 15) as usize, (h >> 4) as usize);
-        if ln > 8 || on > 8 { return None; } // a damaged run list: the fields are at most 8 bytes
-        let clusters = rd(b, p + 1, ln)?;
-        let off = rd(b, p + 1 + ln, on)?;
-        let shift = 64 - 8 * on as u32;
-        let delta = if on == 0 { 0 } else { ((off << shift) as i64) >> shift };
-        lcn = lcn.checked_add(delta)?;
-        runs.push((if on == 0 { 0 } else { lcn as u64 }, clusters));
-        p += 1 + ln + on;
-    }
-    Some(runs)
+    let p = o + rd(b, o + 0x20, 2)? as usize;
+    mft_runs::decode(b.get(p..).unwrap_or_default())
 }
 
 /// Borrow the UTF-16LE name until the input buffer is reused. Disk can append it
 /// straight to a shared string, while rs-du still consumes owned records.
-pub struct Record<'a> {
+pub struct BorrowedRec<'a> {
     pub parent: u32,
     pub dir: bool,
     pub alloc: u64,
@@ -71,7 +59,7 @@ pub struct Record<'a> {
     name: &'a [u8],
 }
 
-impl Record<'_> {
+impl BorrowedRec<'_> {
     pub fn append_name(&self, out: &mut String) {
         let units = self.name.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes);
         // ASCII takes one byte per character without a temporary UTF-16 allocation.
@@ -92,7 +80,7 @@ impl Record<'_> {
 /// Parses one MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
 /// that did not fit in their base record (often $FILE_NAME or more $DATA); `merge` joins them. None for unused/garbage.
 /// NTFS returns records with the update-sequence fixups already applied via FSCTL_GET_NTFS_FILE_RECORD.
-pub fn parse_fixed(b: &[u8]) -> Option<(u64, Record<'_>)> {
+pub fn parse_fixed(b: &[u8]) -> Option<(u64, BorrowedRec<'_>)> {
     if b.get(..4)? != b"FILE" { return None; }
     let flags = rd(b, 0x16, 2)?;
     let base = rd(b, 0x20, 8)? & MASK;
@@ -123,7 +111,7 @@ pub fn parse_fixed(b: &[u8]) -> Option<(u64, Record<'_>)> {
         }
         o += len;
     }
-    Some((base, Record { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
+    Some((base, BorrowedRec { parent, name: name.unwrap_or_default(), dir: flags & 2 != 0, alloc, logical }))
 }
 
 pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
@@ -144,15 +132,27 @@ pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
     }
 }
 
-pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
+/// Open an NTFS volume for raw scanning or cached record queries. The caller owns
+/// the handle. Any error, including a failed geometry query, closes it here.
+pub fn open_volume(drive: char, access: u32) -> Result<(OwnedHandle, NTFS_VOLUME_DATA_BUFFER), String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
-    let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
+    let h = unsafe { CreateFileW(path.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
     if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", drive, unsafe { GetLastError() })); }
+    // SAFETY: CreateFileW returned a fresh, valid handle.
+    let volume = unsafe { OwnedHandle::from_raw_handle(h) };
     let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
     let mut n = 0u32;
     let ok = unsafe { DeviceIoControl(h, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
     if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", drive, unsafe { GetLastError() })); }
+    Ok((volume, vd))
+}
+
+pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
+    let (volume, vd) = open_volume(drive, GENERIC_READ)?;
+    let h = volume.as_raw_handle();
+    let mut n = 0u32;
     let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
+    if rs == 0 { return Err(t!("размер записи MFT равен нулю", "the MFT record size is zero").to_string()); }
     // Record 0 is $MFT itself: its data runs say where the whole table lives, then we read it in big chunks.
     let mut out = vec![0u8; 12 + rs];
     let inp = NTFS_FILE_RECORD_INPUT_BUFFER { FileReferenceNumber: 0 };
@@ -185,7 +185,6 @@ pub fn scan(drive: char) -> Result<HashMap<u32, Rec>, String> {
             len -= want as u64;
         }
     }
-    unsafe { CloseHandle(h) };
     recs.retain(|_, r| !r.name.is_empty()); // no $FILE_NAME anywhere (e.g. attribute list in a record we never saw)
     eprintln!("mft: {seen} slots read, {magic} with FILE magic, {} named", recs.len());
     Ok(recs)
@@ -234,7 +233,7 @@ mod tests {
     #[test]
     fn append_preserves_unicode_and_replaces_unpaired_surrogates() {
         let mut text = String::from("abc");
-        let r = Record { parent: ROOT, dir: false, alloc: 0, logical: 0, name: &[0x34, 0x6c, 0x3d, 0xd8, 0, 0xde, 0, 0xdc] };
+        let r = BorrowedRec { parent: ROOT, dir: false, alloc: 0, logical: 0, name: &[0x34, 0x6c, 0x3d, 0xd8, 0, 0xde, 0, 0xdc] };
         r.append_name(&mut text);
         assert_eq!(text, "abc水😀\u{fffd}");
     }

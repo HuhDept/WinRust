@@ -128,6 +128,8 @@ fn rescan(hwnd: HWND, drive: char) {
             a.hot = None;
             a.cells.clear();
         }
+        // Overlap volume setup with the theme, caption and title bar work.
+        a.scanner.get_or_insert_with(|| Scanner::new(hwnd)).request(drive, a.tree.is_none());
         let palette = a.loading.map_or_else(winrust_common::style::pal, |s| s.1);
         a.loading = Some((std::time::Instant::now(), palette));
         a.status = tf!("Чтение MFT диска {drive}: ...", "Reading the MFT of {drive}: ...", ja: "ドライブ {drive}: の MFT を読み込んでいます...", pt: "Lendo a MFT de {drive}: ...", zh: "正在读取 {drive}: 的 MFT…", es: "Leyendo la MFT de {drive}: ...", de: "MFT von {drive} wird gelesen: ...", fr: "Lecture de la MFT de {drive}…", tr: "{drive} sürücüsünün MFT'si okunuyor: ...", tw: "正在讀取 {drive}: 的 MFT…");
@@ -138,9 +140,6 @@ fn rescan(hwnd: HWND, drive: char) {
         SetTimer(hwnd, 1, 250, None);
         InvalidateRect(hwnd, null(), 0);
     }
-    APP.with_borrow_mut(|a| {
-        a.scanner.get_or_insert_with(|| Scanner::new(hwnd)).request(drive, a.tree.is_none());
-    });
 }
 
 /// A dark caption on the dark styles (#301).
@@ -256,6 +255,47 @@ fn up(hwnd: HWND) {
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }
 
+fn scan_reply(hwnd: HWND) -> LRESULT {
+    unsafe {
+        let Some(result) = APP.with_borrow(|a| a.scanner.as_ref()?.take()) else { return 0 };
+        let preview = matches!(result, Reply::Preview(_));
+        APP.with_borrow_mut(|a| {
+            match result {
+                Reply::Preview(tree) => {
+                    a.preview = Some(t!("Предпросмотр: неполные размеры файлов", "Preview: partial totals", ja: "プレビュー: ファイルサイズの一部", pt: "Prévia: tamanhos parciais", zh: "预览：部分文件大小", es: "Vista previa: tamaños parciales", de: "Vorschau: vorläufige Dateigrößen", fr: "Aperçu des tailles partielles", tr: "Önizleme: kısmi dosya boyutları", tw: "預覽：部分檔案大小"));
+                    a.tree = Some(tree);
+                }
+                Reply::Complete(result) => {
+                    a.loading = None;
+                    a.preview = None;
+                    match result {
+                        Ok(tree) => {
+                            a.cur = a.tree.as_ref().map_or(ROOT, |old| tree.restore(old, a.cur));
+                            a.tree = Some(tree);
+                            a.status.clear();
+                        }
+                        Err(e) => {
+                            a.tree = None;
+                            a.cur = ROOT;
+                            a.status = e;
+                        }
+                    }
+                }
+            }
+            a.items = None;
+            a.cells.clear();
+            a.hot = None;
+        });
+        InvalidateRect(hwnd, null(), 0);
+        if !preview {
+            KillTimer(hwnd, 1);
+            UpdateWindow(hwnd);
+            SetWindowTextW(hwnd, wide("WinRust Disk").as_ptr());
+        }
+        0
+    }
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
@@ -271,9 +311,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         match msg {
             WM_CREATE => {
-                title_bar(hwnd);
                 // Start the worker while Windows finishes creating and showing the window.
                 rescan(hwnd, APP.with_borrow(|a| a.drive));
+                title_bar(hwnd);
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
@@ -290,7 +330,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let caption = APP.with_borrow(|a| {
                     let elapsed = a.loading?.0.elapsed().as_secs_f32();
                     let percent = a.scanner.as_ref()?.percent();
-                    let mut text = format!("WinRust Disk — {}  {elapsed:.1} s", a.status);
+                    let seconds = t!("с", "s", ja: "秒", pt: "s", zh: "秒", es: "s", de: "s", fr: "s", tr: "sn", tw: "秒", ko: "초");
+                    let mut text = format!("WinRust Disk — {}  {elapsed:.1} {seconds}", a.status);
                     if percent != 0 {
                         text.push_str(&format!("  ·  {percent}%"));
                     }
@@ -301,44 +342,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 0
             }
-            WM_DONE => {
-                let Some(result) = APP.with_borrow(|a| a.scanner.as_ref()?.take()) else { return 0 };
-                let preview = matches!(result, Reply::Preview(_));
-                APP.with_borrow_mut(|a| {
-                    match result {
-                        Reply::Preview(tree) => {
-                            a.preview = Some(t!("Предпросмотр: неполные размеры файлов", "Preview: partial totals", ja: "プレビュー: ファイルサイズの一部", pt: "Prévia: tamanhos parciais", zh: "预览：部分文件大小", es: "Vista previa: tamaños parciales", de: "Vorschau: vorläufige Dateigrößen", fr: "Aperçu des tailles partielles", tr: "Önizleme: kısmi dosya boyutları", tw: "預覽：部分檔案大小"));
-                            a.tree = Some(tree);
-                        }
-                        Reply::Complete(result) => {
-                            a.loading = None;
-                            a.preview = None;
-                            match result {
-                                Ok(tree) => {
-                                    a.cur = a.tree.as_ref().map_or(ROOT, |old| tree.restore(old, a.cur));
-                                    a.tree = Some(tree);
-                                    a.status.clear();
-                                }
-                                Err(e) => {
-                                    a.tree = None;
-                                    a.cur = ROOT;
-                                    a.status = e;
-                                }
-                            }
-                        }
-                    }
-                    a.items = None;
-                    a.cells.clear();
-                    a.hot = None;
-                });
-                InvalidateRect(hwnd, null(), 0);
-                if !preview {
-                    KillTimer(hwnd, 1);
-                    UpdateWindow(hwnd);
-                    SetWindowTextW(hwnd, wide("WinRust Disk").as_ptr());
-                }
-                0
-            }
+            WM_DONE => scan_reply(hwnd),
             WM_MOUSEMOVE => {
                 let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
                 let changed = APP.with_borrow_mut(|a| {

@@ -1,7 +1,7 @@
 //! MFT slots are already numbered. Keep a dense table and one UTF-8 name buffer.
 //! Only the current directory needs a ranked list of children.
 use super::{MAX_CELLS, ROOT};
-use winrust_common::mft::Record;
+use winrust_common::mft::BorrowedRec;
 
 const NONE: u32 = u32::MAX; // slot 0 is $MFT, a real file
 const BAD_CLUS: u32 = 8;
@@ -21,10 +21,12 @@ pub struct Tree {
     nodes: Vec<Node>,
     names: String,
     first: Vec<u32>,
+    // Rare low-numbered extensions whose base lies beyond the preview.
+    deferred: std::collections::HashMap<u32, Node>,
 }
 
 fn out_of_memory() -> String {
-    std::io::Error::from(std::io::ErrorKind::OutOfMemory).to_string()
+    winrust_common::t!("Недостаточно памяти для карты диска", "Not enough memory for the disk map").to_string()
 }
 
 impl Tree {
@@ -35,6 +37,7 @@ impl Tree {
             nodes: self.nodes[..count].to_vec(),
             first: Vec::with_capacity(count),
             names: self.names.clone(),
+            deferred: Default::default(),
         };
         tree.finish()?;
         Ok(tree)
@@ -45,6 +48,7 @@ impl Tree {
     pub fn restore(&self, old: &Self, mut id: u32) -> u32 {
         let mut parts = Vec::new();
         while id != ROOT {
+            if parts.len() >= old.nodes.len() || id as usize >= old.nodes.len() { return ROOT; }
             parts.push(old.name(id));
             id = old.parent(id);
         }
@@ -70,17 +74,26 @@ impl Tree {
         first.try_reserve_exact(slots).map_err(|_| out_of_memory())?;
         let mut names = String::new();
         names.try_reserve_exact(slots.saturating_mul(32)).map_err(|_| out_of_memory())?;
-        Ok(Self { nodes, first, names })
+        Ok(Self { nodes, first, names, deferred: Default::default() })
     }
 
     pub fn ensure_slots(&mut self, n: usize) {
+        if n > PREVIEW_SLOTS && !self.deferred.is_empty() {
+            for (id, node) in self.deferred.drain() {
+                if id as usize >= self.nodes.len() { self.nodes.resize(id as usize + 1, Node::default()); }
+                self.nodes[id as usize] = node;
+            }
+        }
         if self.nodes.len() < n { self.nodes.resize(n, Node::default()); }
     }
 
-    pub fn insert(&mut self, id: u32, r: Record<'_>) -> Result<(), String> {
-        // An extension record can precede its base in a later batch.
-        self.ensure_slots(id as usize + 1);
-        let n = &mut self.nodes[id as usize];
+    pub fn insert(&mut self, id: u32, r: BorrowedRec<'_>) -> Result<(), String> {
+        let n = if self.nodes.len() == PREVIEW_SLOTS && id as usize >= PREVIEW_SLOTS {
+            self.deferred.entry(id).or_default()
+        } else {
+            self.ensure_slots(id as usize + 1);
+            &mut self.nodes[id as usize]
+        };
         if n.len == 0 {
             let pos = self.names.len();
             n.offset = u32::try_from(pos).map_err(|_| out_of_memory())?;
@@ -183,6 +196,37 @@ mod tests {
         let offset = t.names.len() as u32;
         t.names.push_str(name);
         t.nodes[id as usize] = Node { size, parent, offset, len: name.len() as u16, ..Default::default() };
+    }
+
+    #[test]
+    fn restoring_broken_parent_chains_returns_to_root() {
+        let mut t = Tree::new(20).unwrap();
+        add(&mut t, 7, 8, "a", 0);
+        add(&mut t, 8, 7, "b", 0);
+        assert_eq!(t.restore(&t, 7), ROOT);
+        assert_eq!(t.restore(&t, 99), ROOT);
+        t.nodes[8].parent = 99;
+        assert_eq!(t.restore(&t, 7), ROOT);
+    }
+
+    #[test]
+    fn low_extension_defers_a_distant_base_until_after_the_preview() {
+        let mut tree = Tree::new(PREVIEW_SLOTS * 3).unwrap();
+        let id = (PREVIEW_SLOTS * 2) as u32;
+        let mut bytes = [0u8; 64];
+        bytes[..4].copy_from_slice(b"FILE");
+        bytes[0x16] = 1;
+        bytes[0x20..0x24].copy_from_slice(&id.to_le_bytes());
+        for _ in 0..2 {
+            let (base, mut record) = winrust_common::mft::parse_fixed(&bytes).unwrap();
+            record.alloc = 512;
+            tree.insert(base as u32, record).unwrap();
+        }
+        assert_eq!(tree.nodes.len(), PREVIEW_SLOTS);
+        assert_eq!(tree.prefix(PREVIEW_SLOTS).unwrap().size(ROOT), 0);
+        tree.ensure_slots(PREVIEW_SLOTS + 1);
+        assert_eq!(tree.size(id), 1024);
+        assert!(tree.deferred.is_empty());
     }
 
     #[test]
