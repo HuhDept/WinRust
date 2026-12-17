@@ -35,7 +35,11 @@ pub(super) struct Look {
 
 impl From<&Theme> for Look {
     fn from(value: &Theme) -> Self {
-        Self { style: value.style, colors: value.colors, opacity: value.opacity }
+        Self {
+            style: value.style,
+            colors: value.colors,
+            opacity: value.opacity,
+        }
     }
 }
 
@@ -51,9 +55,16 @@ impl Selection {
             None // a process's existing preview override takes priority
         } else {
             let names = windows_looks();
-            if names.light.is_empty() || names.dark.is_empty() { None } else { find_pair(&names, &themes()) }
+            if names.light.is_empty() || names.dark.is_empty() {
+                None
+            } else {
+                find_pair(&names, &themes())
+            }
         };
-        Self { light: pair.is_some() && windows_is_light(), pair }
+        Self {
+            light: pair.is_some() && windows_is_light(),
+            pair,
+        }
     }
 
     fn active(&self) -> Option<Look> {
@@ -64,11 +75,14 @@ impl Selection {
 static STATE: LazyLock<Mutex<Selection>> = LazyLock::new(|| Mutex::new(Selection::read()));
 
 fn preference_file() -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("windows-looks.txt"))
+    std::env::var_os("ProgramData")
+        .map(|p| PathBuf::from(p).join("WinRust").join("windows-looks.txt"))
 }
 
 pub fn windows_looks() -> WindowsLooks {
-    let text = preference_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let text = preference_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default();
     WindowsLooks::parse(&text)
 }
 
@@ -78,7 +92,12 @@ fn find_pair(names: &WindowsLooks, themes: &[Theme]) -> Option<[Look; 2]> {
 }
 
 fn windows_is_light() -> bool {
-    crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme").unwrap_or(1) != 0
+    crate::reg::get_dword(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "AppsUseLightTheme",
+    )
+    .unwrap_or(1)
+        != 0
 }
 
 pub(super) fn active() -> Option<Look> {
@@ -101,15 +120,21 @@ pub(super) fn reload() -> bool {
 pub fn refresh_windows_look() -> bool {
     let mut state = STATE.lock().unwrap();
     let before = state.active();
-    if before.is_none() { return false; }
+    if before.is_none() {
+        return false;
+    }
     state.light = windows_is_light();
     state.active() != before
 }
 
 fn save(names: &WindowsLooks) -> io::Result<()> {
-    let file = preference_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
+    let file =
+        preference_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(file.parent().unwrap())?;
-    std::fs::write(file, format!("light={}\ndark={}\n", names.light, names.dark))
+    std::fs::write(
+        file,
+        format!("light={}\ndark={}\n", names.light, names.dark),
+    )
 }
 
 pub fn set_windows_looks(names: &WindowsLooks) -> io::Result<()> {
@@ -133,13 +158,41 @@ mod tests {
     #[test]
     fn switches_between_named_looks_and_requires_both_to_exist() {
         let themes = [
-            Theme { name: "Day = ivory".into(), style: Style::Road, colors: [1; 7], opacity: 100 },
-            Theme { name: "Night = ink".into(), style: Style::Dock, colors: [2; 7], opacity: 85 },
+            Theme {
+                name: "Day = ivory".into(),
+                style: Style::Road,
+                colors: [1; 7],
+                opacity: 100,
+            },
+            Theme {
+                name: "Night = ink".into(),
+                style: Style::Dock,
+                colors: [2; 7],
+                opacity: 85,
+            },
         ];
         let names = WindowsLooks::parse("light=Day = ivory\r\ndark=Night = ink\r\n");
         let pair = find_pair(&names, &themes).unwrap();
-        assert_eq!(Selection { pair: Some(pair), light: true }.active().unwrap().colors, [1; 7]);
-        assert_eq!(Selection { pair: Some(pair), light: false }.active().unwrap().opacity, 85);
+        assert_eq!(
+            Selection {
+                pair: Some(pair),
+                light: true
+            }
+            .active()
+            .unwrap()
+            .colors,
+            [1; 7]
+        );
+        assert_eq!(
+            Selection {
+                pair: Some(pair),
+                light: false
+            }
+            .active()
+            .unwrap()
+            .opacity,
+            85
+        );
         assert!(find_pair(&names, &themes[..1]).is_none());
         assert!(find_pair(&WindowsLooks::default(), &themes).is_none());
     }

@@ -4,10 +4,14 @@ use std::{
     path::PathBuf,
     sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, PostMessageW, RegisterWindowMessageW,
+};
 
 mod windows_looks;
-pub use windows_looks::{WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks};
+pub use windows_looks::{
+    WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Style {
@@ -23,7 +27,18 @@ pub enum Style {
     Win11Dark,
 }
 
-pub const ALL: [Style; 10] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark];
+pub const ALL: [Style; 10] = [
+    Style::Normal,
+    Style::Terminal,
+    Style::Dock,
+    Style::Tiling,
+    Style::Road,
+    Style::Ruby,
+    Style::Win98,
+    Style::Win7,
+    Style::Win11Light,
+    Style::Win11Dark,
+];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -42,7 +57,9 @@ impl Style {
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
     pub fn parse(s: &str) -> Style {
-        ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
+        ALL.into_iter()
+            .find(|v| v.name().eq_ignore_ascii_case(s.trim()))
+            .unwrap_or(Style::Normal)
     }
     /// Square corners everywhere.
     // only the terminal keeps the monospace, square look; tiling uses the same sans and rounded shapes as the rest
@@ -70,7 +87,9 @@ fn file() -> Option<PathBuf> {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 fn store(s: Style) {
@@ -90,13 +109,17 @@ pub fn reload() {
 fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
     // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
-    let name = std::env::var("WINRUST_STYLE").ok().or_else(|| file().and_then(|f| std::fs::read_to_string(f).ok()));
+    let name = std::env::var("WINRUST_STYLE")
+        .ok()
+        .or_else(|| file().and_then(|f| std::fs::read_to_string(f).ok()));
     store(Style::parse(&name.unwrap_or_default()));
 }
 
 /// The current style. The file is read again at most once a second, so a program that missed the broadcast still follows.
 pub fn style() -> Style {
-    if let Some(look) = windows_looks::active() { return look.style; }
+    if let Some(look) = windows_looks::active() {
+        return look.style;
+    }
     if CUR.load(Relaxed) == u8::MAX || now_ms().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
         reload_manual_style();
     }
@@ -134,7 +157,13 @@ pub enum AutoHide {
 /// Re-read once a second.
 pub fn autohide_mode() -> AutoHide {
     if now_ms().saturating_sub(HIDE_AT.load(Relaxed)) > 1000 {
-        HIDE.store(autohide_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse().ok()).unwrap_or(0), Relaxed);
+        HIDE.store(
+            autohide_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0),
+            Relaxed,
+        );
         HIDE_AT.store(now_ms(), Relaxed);
     }
     match HIDE.load(Relaxed) {
@@ -172,7 +201,12 @@ static LEFT_AT: AtomicU64 = AtomicU64::new(0);
 /// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
     if now_ms().saturating_sub(LEFT_AT.load(Relaxed)) > 1000 {
-        LEFT.store(left_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(!crate::win11(), |s| s.trim() == "1") as u8, Relaxed);
+        LEFT.store(
+            left_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map_or(!crate::win11(), |s| s.trim() == "1") as u8,
+            Relaxed,
+        );
         LEFT_AT.store(now_ms(), Relaxed);
     }
     LEFT.load(Relaxed) == 1
@@ -196,14 +230,23 @@ struct Flag {
 
 impl Flag {
     const fn new(file: &'static str) -> Flag {
-        Flag { file, val: AtomicU8::new(u8::MAX), at: AtomicU64::new(0) }
+        Flag {
+            file,
+            val: AtomicU8::new(u8::MAX),
+            at: AtomicU64::new(0),
+        }
     }
     fn path(&self) -> Option<PathBuf> {
         std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join(self.file))
     }
     fn get(&self, default: impl FnOnce() -> bool) -> bool {
-        if self.val.load(Relaxed) == u8::MAX || now_ms().saturating_sub(self.at.load(Relaxed)) > 1000 {
-            let on = self.path().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(default, |s| s.trim() == "1");
+        if self.val.load(Relaxed) == u8::MAX
+            || now_ms().saturating_sub(self.at.load(Relaxed)) > 1000
+        {
+            let on = self
+                .path()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map_or_else(default, |s| s.trim() == "1");
             self.val.store(on as u8, Relaxed);
             self.at.store(now_ms(), Relaxed);
         }
@@ -231,7 +274,13 @@ static TRAY_ALL: Flag = Flag::new("tray-all.txt");
 /// Every tray icon sits on the bar, none behind the arrow. Without a choice of ours: Windows 10's "Always show all icons"
 /// (Windows 11 dropped that switch; its per-icon choices seed the bar instead, see topbar's tray.rs).
 pub fn tray_all() -> bool {
-    TRAY_ALL.get(|| !crate::win11() && crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "EnableAutoTray") == Some(0))
+    TRAY_ALL.get(|| {
+        !crate::win11()
+            && crate::reg::get_dword(
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer",
+                "EnableAutoTray",
+            ) == Some(0)
+    })
 }
 
 pub fn set_tray_all(on: bool) {
@@ -248,7 +297,12 @@ static START_LEFT_AT: AtomicU64 = AtomicU64::new(0);
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
     if now_ms().saturating_sub(START_LEFT_AT.load(Relaxed)) > 1000 {
-        START_LEFT.store(start_left_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        START_LEFT.store(
+            start_left_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .is_some_and(|s| s.trim() == "1") as u8,
+            Relaxed,
+        );
         START_LEFT_AT.store(now_ms(), Relaxed);
     }
     START_LEFT.load(Relaxed) == 1
@@ -310,7 +364,9 @@ fn side_code(s: Side) -> u8 {
 /// The bar's edge (bottom unless %ProgramData%\WinRust\side.txt names another edge). Re-read once a second.
 pub fn side() -> Side {
     if now_ms().saturating_sub(SIDE_AT.load(Relaxed)) > 1000 {
-        let s = side_file().and_then(|f| std::fs::read_to_string(f).ok()).map_or(Side::Bottom, |s| Side::parse(&s));
+        let s = side_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map_or(Side::Bottom, |s| Side::parse(&s));
         SIDE.store(side_code(s), Relaxed);
         SIDE_AT.store(now_ms(), Relaxed);
     }
@@ -364,25 +420,105 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
 pub const PALS: [Pal; 10] = [
     // normal: graphite with the Apple system blue
-    Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
+    Pal {
+        bg: rgb(22, 22, 24),
+        line: rgb(46, 46, 50),
+        hover: rgb(36, 36, 40),
+        active: rgb(44, 44, 49),
+        accent: rgb(10, 132, 255),
+        text: rgb(245, 245, 247),
+        dim: rgb(142, 142, 147),
+    },
     // terminal: green on black
-    Pal { bg: rgb(8, 11, 9), line: rgb(30, 48, 35), hover: rgb(16, 28, 20), active: rgb(22, 38, 27), accent: rgb(74, 222, 128), text: rgb(204, 232, 212), dim: rgb(98, 132, 108) },
+    Pal {
+        bg: rgb(8, 11, 9),
+        line: rgb(30, 48, 35),
+        hover: rgb(16, 28, 20),
+        active: rgb(22, 38, 27),
+        accent: rgb(74, 222, 128),
+        text: rgb(204, 232, 212),
+        dim: rgb(98, 132, 108),
+    },
     // dock: midnight ink with indigo
-    Pal { bg: rgb(17, 18, 25), line: rgb(40, 42, 56), hover: rgb(29, 31, 42), active: rgb(37, 40, 54), accent: rgb(124, 134, 255), text: rgb(240, 241, 246), dim: rgb(138, 142, 160) },
+    Pal {
+        bg: rgb(17, 18, 25),
+        line: rgb(40, 42, 56),
+        hover: rgb(29, 31, 42),
+        active: rgb(37, 40, 54),
+        accent: rgb(124, 134, 255),
+        text: rgb(240, 241, 246),
+        dim: rgb(138, 142, 160),
+    },
     // tiling: dark with amber
-    Pal { bg: rgb(16, 17, 20), line: rgb(38, 40, 46), hover: rgb(27, 29, 34), active: rgb(35, 37, 43), accent: rgb(245, 182, 82), text: rgb(224, 226, 231), dim: rgb(120, 125, 138) },
+    Pal {
+        bg: rgb(16, 17, 20),
+        line: rgb(38, 40, 46),
+        hover: rgb(27, 29, 34),
+        active: rgb(35, 37, 43),
+        accent: rgb(245, 182, 82),
+        text: rgb(224, 226, 231),
+        dim: rgb(120, 125, 138),
+    },
     // white road: warm ivory with gold
-    Pal { bg: rgb(247, 245, 240), line: rgb(226, 220, 207), hover: rgb(238, 233, 222), active: rgb(232, 225, 210), accent: rgb(176, 134, 52), text: rgb(28, 26, 22), dim: rgb(124, 117, 104) },
+    Pal {
+        bg: rgb(247, 245, 240),
+        line: rgb(226, 220, 207),
+        hover: rgb(238, 233, 222),
+        active: rgb(232, 225, 210),
+        accent: rgb(176, 134, 52),
+        text: rgb(28, 26, 22),
+        dim: rgb(124, 117, 104),
+    },
     // ruby: deep garnet surfaces, a bright ruby accent, warm rose-white text
-    Pal { bg: rgb(26, 7, 13), line: rgb(72, 22, 36), hover: rgb(46, 13, 24), active: rgb(60, 17, 31), accent: rgb(232, 52, 84), text: rgb(252, 238, 241), dim: rgb(178, 126, 139) },
+    Pal {
+        bg: rgb(26, 7, 13),
+        line: rgb(72, 22, 36),
+        hover: rgb(46, 13, 24),
+        active: rgb(60, 17, 31),
+        accent: rgb(232, 52, 84),
+        text: rgb(252, 238, 241),
+        dim: rgb(178, 126, 139),
+    },
     // win98: button-face grey, navy title colour
-    Pal { bg: rgb(192, 192, 192), line: rgb(128, 128, 128), hover: rgb(212, 208, 200), active: rgb(160, 160, 160), accent: rgb(0, 0, 128), text: rgb(0, 0, 0), dim: rgb(64, 64, 64) },
+    Pal {
+        bg: rgb(192, 192, 192),
+        line: rgb(128, 128, 128),
+        hover: rgb(212, 208, 200),
+        active: rgb(160, 160, 160),
+        accent: rgb(0, 0, 128),
+        text: rgb(0, 0, 0),
+        dim: rgb(64, 64, 64),
+    },
     // win7: Aero glass blue
-    Pal { bg: rgb(31, 58, 96), line: rgb(72, 108, 154), hover: rgb(58, 92, 138), active: rgb(74, 112, 160), accent: rgb(120, 190, 255), text: rgb(255, 255, 255), dim: rgb(176, 198, 226) },
+    Pal {
+        bg: rgb(31, 58, 96),
+        line: rgb(72, 108, 154),
+        hover: rgb(58, 92, 138),
+        active: rgb(74, 112, 160),
+        accent: rgb(120, 190, 255),
+        text: rgb(255, 255, 255),
+        dim: rgb(176, 198, 226),
+    },
     // Windows 11 light: neutral surfaces, subtle borders, and the system blue accent
-    Pal { bg: rgb(243, 243, 243), line: rgb(229, 229, 229), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
+    Pal {
+        bg: rgb(243, 243, 243),
+        line: rgb(229, 229, 229),
+        hover: rgb(234, 234, 234),
+        active: rgb(214, 214, 214),
+        accent: rgb(0, 103, 192),
+        text: rgb(26, 26, 26),
+        dim: rgb(97, 97, 97),
+    },
     // Windows 11 dark: charcoal surfaces and the brighter dark-mode system accent
-    Pal { bg: rgb(32, 32, 32), line: rgb(59, 59, 59), hover: rgb(42, 42, 42), active: rgb(51, 51, 51), accent: rgb(96, 205, 255), text: rgb(255, 255, 255), dim: rgb(157, 157, 157) },
+    Pal {
+        bg: rgb(32, 32, 32),
+        line: rgb(59, 59, 59),
+        hover: rgb(42, 42, 42),
+        active: rgb(51, 51, 51),
+        accent: rgb(96, 205, 255),
+        text: rgb(255, 255, 255),
+        dim: rgb(157, 157, 157),
+    },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -392,9 +528,12 @@ pub const BAD: u32 = rgb(255, 69, 58);
 
 pub fn pal() -> &'static Pal {
     let base = &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)];
-    let Some(o) = custom_colors() else { return base };
+    let Some(o) = custom_colors() else {
+        return base;
+    };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
-    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 7], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
+    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 7], &'static Pal)>> =
+        std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;
     let mut v = CACHE.lock().unwrap();
     if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
@@ -414,12 +553,40 @@ fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
     let derive = o[0] != u32::MAX || o[5] != u32::MAX;
     Pal {
         bg,
-        line: get(1, if derive { mix(bg, text, 0.12) } else { base.line }),
-        hover: get(2, if derive { mix(bg, text, 0.07) } else { base.hover }),
-        active: get(3, if derive { mix(bg, text, 0.12) } else { base.active }),
+        line: get(
+            1,
+            if derive {
+                mix(bg, text, 0.12)
+            } else {
+                base.line
+            },
+        ),
+        hover: get(
+            2,
+            if derive {
+                mix(bg, text, 0.07)
+            } else {
+                base.hover
+            },
+        ),
+        active: get(
+            3,
+            if derive {
+                mix(bg, text, 0.12)
+            } else {
+                base.active
+            },
+        ),
         accent: get(4, base.accent),
         text,
-        dim: get(6, if derive { mix(bg, text, 0.55) } else { base.dim }),
+        dim: get(
+            6,
+            if derive {
+                mix(bg, text, 0.55)
+            } else {
+                base.dim
+            },
+        ),
     }
 }
 
@@ -434,7 +601,11 @@ static COLORS: std::sync::Mutex<[u32; 7]> = std::sync::Mutex::new([u32::MAX; 7])
 static COLORS_AT: AtomicU64 = AtomicU64::new(0);
 
 fn read_colors() -> [u32; 7] {
-    parse_colors(&colors_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default())
+    parse_colors(
+        &colors_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .unwrap_or_default(),
+    )
 }
 
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
@@ -442,7 +613,10 @@ fn parse_colors(text: &str) -> [u32; 7] {
     let mut o = [u32::MAX; 7];
     for l in text.split(['\n', ';']) {
         if let Some((k, v)) = l.split_once('=')
-            && let (Some(i), Ok(v)) = (COLOR_NAMES.iter().position(|n| *n == k.trim()), u32::from_str_radix(v.trim(), 16))
+            && let (Some(i), Ok(v)) = (
+                COLOR_NAMES.iter().position(|n| *n == k.trim()),
+                u32::from_str_radix(v.trim(), 16),
+            )
             && v <= 0xFFFFFF
         {
             o[i] = rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
@@ -452,13 +626,29 @@ fn parse_colors(text: &str) -> [u32; 7] {
 }
 
 fn colors_text(c: &[u32; 7], sep: &str) -> String {
-    c.iter().enumerate().filter(|(_, v)| **v != u32::MAX).map(|(i, v)| format!("{}={:02X}{:02X}{:02X}{sep}", COLOR_NAMES[i], v & 255, (v >> 8) & 255, (v >> 16) & 255)).collect()
+    c.iter()
+        .enumerate()
+        .filter(|(_, v)| **v != u32::MAX)
+        .map(|(i, v)| {
+            format!(
+                "{}={:02X}{:02X}{:02X}{sep}",
+                COLOR_NAMES[i],
+                v & 255,
+                (v >> 8) & 255,
+                (v >> 16) & 255
+            )
+        })
+        .collect()
 }
 
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
 pub fn custom_colors() -> Option<[u32; 7]> {
     if let Some(look) = windows_looks::active() {
-        return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
+        return look
+            .colors
+            .iter()
+            .any(|&v| v != u32::MAX)
+            .then_some(look.colors);
     }
     let mut c = COLORS.lock().unwrap();
     if now_ms().saturating_sub(COLORS_AT.load(Relaxed)) > 1000 {
@@ -486,7 +676,11 @@ fn save_colors(c: [u32; 7]) {
     let text = colors_text(&c, "\n");
     if let Some(f) = colors_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
-        let _ = if text.is_empty() { std::fs::remove_file(f) } else { std::fs::write(f, text) };
+        let _ = if text.is_empty() {
+            std::fs::remove_file(f)
+        } else {
+            std::fs::write(f, text)
+        };
     }
     *COLORS.lock().unwrap() = c;
     COLORS_AT.store(now_ms(), Relaxed);
@@ -494,7 +688,8 @@ fn save_colors(c: [u32; 7]) {
 }
 
 fn opacity_file() -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("bar-opacity.txt"))
+    std::env::var_os("ProgramData")
+        .map(|p| PathBuf::from(p).join("WinRust").join("bar-opacity.txt"))
 }
 
 static OPACITY: AtomicU8 = AtomicU8::new(100);
@@ -502,9 +697,14 @@ static OPACITY_AT: AtomicU64 = AtomicU64::new(0);
 
 /// How opaque the topbar is, percent (30..=100). Re-read once a second.
 pub fn bar_opacity() -> u8 {
-    if let Some(look) = windows_looks::active() { return look.opacity; }
+    if let Some(look) = windows_looks::active() {
+        return look.opacity;
+    }
     if now_ms().saturating_sub(OPACITY_AT.load(Relaxed)) > 1000 {
-        let v = opacity_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.clamp(30, 100));
+        let v = opacity_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .map_or(100, |v| v.clamp(30, 100));
         OPACITY.store(v, Relaxed);
         OPACITY_AT.store(now_ms(), Relaxed);
     }
@@ -534,19 +734,35 @@ pub struct Theme {
 
 impl Theme {
     fn line(&self) -> String {
-        format!("{}\t{}\t{}\t{}", self.name.replace(['\t', '\r', '\n'], " "), self.style.name(), self.opacity, colors_text(&self.colors, ";"))
+        format!(
+            "{}\t{}\t{}\t{}",
+            self.name.replace(['\t', '\r', '\n'], " "),
+            self.style.name(),
+            self.opacity,
+            colors_text(&self.colors, ";")
+        )
     }
     fn parse(l: &str) -> Option<Theme> {
         let mut f = l.trim_end_matches('\r').splitn(4, '\t');
         let name = f.next().filter(|n| !n.trim().is_empty())?.to_string();
         let style = Style::parse(f.next()?);
         let opacity = f.next()?.trim().parse::<u8>().ok()?.clamp(30, 100);
-        Some(Theme { name, style, colors: parse_colors(f.next().unwrap_or("")), opacity })
+        Some(Theme {
+            name,
+            style,
+            colors: parse_colors(f.next().unwrap_or("")),
+            opacity,
+        })
     }
     /// What is on screen now.
     pub fn current(name: &str) -> Theme {
         let colors = windows_looks::active().map_or_else(read_colors, |look| look.colors);
-        Theme { name: name.into(), style: style(), colors, opacity: bar_opacity() }
+        Theme {
+            name: name.into(),
+            style: style(),
+            colors,
+            opacity: bar_opacity(),
+        }
     }
     /// Switches every WinRust window to this look.
     pub fn apply(&self) {
@@ -562,13 +778,20 @@ fn themes_file() -> Option<PathBuf> {
 
 /// The saved templates, oldest first.
 pub fn themes() -> Vec<Theme> {
-    themes_file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default().lines().filter_map(Theme::parse).collect()
+    themes_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(Theme::parse)
+        .collect()
 }
 
 pub fn save_themes(t: &[Theme]) {
     if let Some(f) = themes_file() {
         let _ = std::fs::create_dir_all(f.parent().unwrap());
-        if std::fs::write(f, t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok() && windows_looks::reload() {
+        if std::fs::write(f, t.iter().map(|t| t.line() + "\n").collect::<String>()).is_ok()
+            && windows_looks::reload()
+        {
             broadcast();
         }
     }
@@ -584,17 +807,31 @@ pub fn reset_all() {
     TRAY_ALL.clear();
     set_start_left(false);
     set_alttab_per_monitor(false);
-    Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
+    Theme {
+        name: String::new(),
+        style: Style::Normal,
+        colors: [u32::MAX; 7],
+        opacity: 100,
+    }
+    .apply();
 }
 
 /// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
-    if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
+    if style().light() {
+        rgb(255, 255, 255)
+    } else {
+        mix(pal().bg, pal().text, 0.06)
+    }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || style() == Style::Ruby { rgb(255, 255, 255) } else { pal().bg }
+    if style().light() || style() == Style::Ruby {
+        rgb(255, 255, 255)
+    } else {
+        pal().bg
+    }
 }
 
 /// `a` moved toward `b` by `t` (0..1), per channel.
@@ -612,7 +849,11 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 /// # Safety
 /// `dc` must be a valid GDI device context and GDI+ must have been started
 /// (`GdiplusStartup`) by the program before the call.
-pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sys::Win32::Foundation::RECT, scale: f32) {
+pub unsafe fn backdrop(
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    r: windows_sys::Win32::Foundation::RECT,
+    scale: f32,
+) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let s = style();
     let ruby = s == Style::Ruby;
@@ -623,32 +864,64 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     if unsafe { GdipCreateFromHDC(dc, &mut g) } != 0 || g.is_null() {
         return;
     }
-    let argb = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    let argb = |c: u32, a: f32| {
+        ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24
+            | (c & 255) << 16
+            | (c & 0xFF00)
+            | (c >> 16 & 255)
+    };
     if ruby {
         // smooth: a vertical ruby gradient (lighter on top, near-black garnet below) and a soft gloss over the upper third
-        let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
+        let (x, y, w, h) = (
+            r.left,
+            r.top,
+            (r.right - r.left).max(1),
+            (r.bottom - r.top).max(1),
+        );
         unsafe {
             GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
             let mut br: *mut GpLineGradient = std::ptr::null_mut();
-            GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x, Y: y + h }, argb(mix(pal().bg, rgb(150, 18, 42), 0.62), 1.0), argb(mix(pal().bg, rgb(0, 0, 0), 0.25), 1.0), WrapModeTileFlipXY, &mut br);
+            GdipCreateLineBrushI(
+                &Point { X: x, Y: y },
+                &Point { X: x, Y: y + h },
+                argb(mix(pal().bg, rgb(150, 18, 42), 0.62), 1.0),
+                argb(mix(pal().bg, rgb(0, 0, 0), 0.25), 1.0),
+                WrapModeTileFlipXY,
+                &mut br,
+            );
             GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, h);
             GdipDeleteBrush(br as *mut GpBrush);
             let gh = (h / 3).max(1);
-            GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x, Y: y + gh }, argb(rgb(255, 255, 255), 0.09), argb(rgb(255, 255, 255), 0.0), WrapModeTileFlipXY, &mut br);
+            GdipCreateLineBrushI(
+                &Point { X: x, Y: y },
+                &Point { X: x, Y: y + gh },
+                argb(rgb(255, 255, 255), 0.09),
+                argb(rgb(255, 255, 255), 0.0),
+                WrapModeTileFlipXY,
+                &mut br,
+            );
             GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, gh);
             GdipDeleteBrush(br as *mut GpBrush);
             GdipDeleteGraphics(g);
         }
         return;
     }
-    let (x0, y0, w, h) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+    let (x0, y0, w, h) = (
+        r.left as f32,
+        r.top as f32,
+        (r.right - r.left) as f32,
+        (r.bottom - r.top) as f32,
+    );
     let s = 58.0 * scale.max(0.5);
     let (cols, rows) = ((w / s) as i32 + 2, (h / (s * 0.866)) as i32 + 2);
     // a lattice of equilateral-ish triangles; each vertex nudged by a hash so the facets look cut by hand
     let pt = |i: i32, j: i32| {
         let (hx, hy) = (hash(i, j, 1) - 0.5, hash(i, j, 2) - 0.5);
         let off = if j & 1 == 1 { s * 0.5 } else { 0.0 };
-        PointF { X: x0 + i as f32 * s - off + hx * s * 0.34, Y: y0 + j as f32 * s * 0.866 + hy * s * 0.3 - s * 0.4 }
+        PointF {
+            X: x0 + i as f32 * s - off + hx * s * 0.34,
+            Y: y0 + j as f32 * s * 0.866 + hy * s * 0.3 - s * 0.4,
+        }
     };
     let gold = pal().accent;
     unsafe {
@@ -659,15 +932,27 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         GdipCreatePen1(0, 1.0, UnitPixel, &mut pen);
         for j in 0..rows {
             for i in 0..cols {
-                let (a, b, c, d) = if j & 1 == 0 { (pt(i, j), pt(i + 1, j), pt(i, j + 1), pt(i + 1, j + 1)) } else { (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i + 2, j + 1)) };
+                let (a, b, c, d) = if j & 1 == 0 {
+                    (pt(i, j), pt(i + 1, j), pt(i, j + 1), pt(i + 1, j + 1))
+                } else {
+                    (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i + 2, j + 1))
+                };
                 for (k, tri) in [[a, b, c], [b, d, c]].iter().enumerate() {
                     let v = hash(i, j, 3 + k as u32);
                     // light from the top left: most facets near white, some a touch warmer or greyer
-                    let shade = if v < 0.5 { mix(pal().bg, rgb(255, 255, 255), 0.25 + v) } else { mix(pal().bg, rgb(226, 214, 190), (v - 0.5) * 0.45) };
+                    let shade = if v < 0.5 {
+                        mix(pal().bg, rgb(255, 255, 255), 0.25 + v)
+                    } else {
+                        mix(pal().bg, rgb(226, 214, 190), (v - 0.5) * 0.45)
+                    };
                     GdipSetSolidFillColor(br, argb(shade, 1.0));
                     GdipFillPolygon(g, br as *mut GpBrush, tri.as_ptr(), 3, FillModeAlternate);
                     // facet edges: a hairline of white; one triangle in nine traced in gold
-                    let (edge, wd) = if hash(i, j, 7 + k as u32) > 0.84 { (argb(gold, 0.6), 1.0 * scale) } else { (argb(rgb(255, 255, 255), 0.7), 0.6) };
+                    let (edge, wd) = if hash(i, j, 7 + k as u32) > 0.84 {
+                        (argb(gold, 0.6), 1.0 * scale)
+                    } else {
+                        (argb(rgb(255, 255, 255), 0.7), 0.6)
+                    };
                     GdipSetPenColor(pen, edge);
                     GdipSetPenWidth(pen, wd);
                     GdipDrawPolygon(g, pen, tri.as_ptr(), 3);
@@ -682,7 +967,9 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
 
 /// 0..1 from a lattice point (stable between paints).
 fn hash(i: i32, j: i32, salt: u32) -> f32 {
-    let mut x = (i as u32).wrapping_mul(0x9E37_79B1) ^ (j as u32).wrapping_mul(0x85EB_CA77) ^ salt.wrapping_mul(0xC2B2_AE3D);
+    let mut x = (i as u32).wrapping_mul(0x9E37_79B1)
+        ^ (j as u32).wrapping_mul(0x85EB_CA77)
+        ^ salt.wrapping_mul(0xC2B2_AE3D);
     x ^= x >> 15;
     x = x.wrapping_mul(0x2C1B_3C6D);
     x ^= x >> 12;
@@ -696,7 +983,13 @@ fn font_file(name: &str) -> bool {
 /// The proportional UI font: Windows 11's Segoe UI Variable where it is installed, else Segoe UI.
 pub fn sans_face() -> &'static str {
     static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    F.get_or_init(|| if font_file("SegUIVar.ttf") { "Segoe UI Variable Text" } else { "Segoe UI" })
+    F.get_or_init(|| {
+        if font_file("SegUIVar.ttf") {
+            "Segoe UI Variable Text"
+        } else {
+            "Segoe UI"
+        }
+    })
 }
 
 /// The UI font of the current style.
@@ -711,10 +1004,14 @@ pub fn ui_face() -> &'static str {
 /// The icon font: Segoe Fluent Icons (Windows 11, same code points) or Segoe MDL2 Assets.
 pub fn icon_face() -> &'static str {
     static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    F.get_or_init(|| if font_file("SegoeIcons.ttf") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" })
+    F.get_or_init(|| {
+        if font_file("SegoeIcons.ttf") {
+            "Segoe Fluent Icons"
+        } else {
+            "Segoe MDL2 Assets"
+        }
+    })
 }
-
-
 
 fn size_file() -> Option<PathBuf> {
     std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("bar-size.txt"))
@@ -726,7 +1023,11 @@ static SIZE_AT: AtomicU64 = AtomicU64::new(0);
 /// Height class of the topbar: 0 small, 1 normal (default), 2 large. Re-read once a second.
 pub fn bar_size() -> u8 {
     if now_ms().saturating_sub(SIZE_AT.load(Relaxed)) > 1000 {
-        let v = size_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| s.trim().parse::<u8>().ok()).filter(|v| *v <= 2).unwrap_or(1);
+        let v = size_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .filter(|v| *v <= 2)
+            .unwrap_or(1);
         SIZE.store(v, Relaxed);
         SIZE_AT.store(now_ms(), Relaxed);
     }
@@ -756,8 +1057,11 @@ fn valid_icon_size(v: u8) -> Option<u8> {
 /// Icon size as a percentage of the original, 60 by default. Re-read once a second.
 pub fn icon_size() -> u8 {
     if now_ms().saturating_sub(ICON_SIZE_AT.load(Relaxed)) > 1000 {
-        let v = icon_size_file().and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|s| s.trim().parse::<u8>().ok()).and_then(valid_icon_size).unwrap_or(60);
+        let v = icon_size_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .and_then(valid_icon_size)
+            .unwrap_or(60);
         ICON_SIZE.store(v, Relaxed);
         ICON_SIZE_AT.store(now_ms(), Relaxed);
     }
@@ -775,7 +1079,8 @@ pub fn set_icon_size(v: u8) {
 }
 
 fn mon_file() -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("alttab-monitor.txt"))
+    std::env::var_os("ProgramData")
+        .map(|p| PathBuf::from(p).join("WinRust").join("alttab-monitor.txt"))
 }
 
 static MON: AtomicU8 = AtomicU8::new(0);
@@ -784,7 +1089,12 @@ static MON_AT: AtomicU64 = AtomicU64::new(0);
 /// Alt+Tab lists only the windows of the monitor the active window is on (off unless the file says 1). Re-read once a second.
 pub fn alttab_per_monitor() -> bool {
     if now_ms().saturating_sub(MON_AT.load(Relaxed)) > 1000 {
-        MON.store(mon_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "1") as u8, Relaxed);
+        MON.store(
+            mon_file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .is_some_and(|s| s.trim() == "1") as u8,
+            Relaxed,
+        );
         MON_AT.store(now_ms(), Relaxed);
     }
     MON.load(Relaxed) == 1
@@ -840,10 +1150,18 @@ mod tests {
         let mut c = [u32::MAX; 7];
         c[0] = rgb(1, 2, 3);
         c[4] = rgb(250, 128, 0);
-        let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
+        let t = Theme {
+            name: "Ночь\tтест".into(),
+            style: Style::Ruby,
+            colors: c,
+            opacity: 70,
+        };
         let back = Theme::parse(&t.line()).unwrap();
         assert_eq!(back.name, "Ночь тест");
-        assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
+        assert_eq!(
+            (back.style, back.colors, back.opacity),
+            (Style::Ruby, c, 70)
+        );
         assert_eq!(Theme::parse("a\tnormal\t5\t").unwrap().opacity, 30);
         assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
         let mut one = [u32::MAX; 7];
@@ -853,8 +1171,13 @@ mod tests {
 
     #[test]
     fn side_parses_and_defaults_to_bottom() {
-        assert_eq!(Side::parse(" Left
-"), Side::Left);
+        assert_eq!(
+            Side::parse(
+                " Left
+"
+            ),
+            Side::Left
+        );
         assert_eq!(Side::parse("right"), Side::Right);
         assert_eq!(Side::parse("TOP"), Side::Top);
         assert_eq!(Side::Top.name(), "top");

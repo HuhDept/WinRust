@@ -15,10 +15,20 @@ use std::path::PathBuf;
 #[derive(Debug, PartialEq, Clone)]
 pub enum Mod {
     /// RegisterHotKey modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4, MOD_WIN 8), virtual key, command line.
-    Hotkey { mods: u32, vk: u32, cmd: String },
-    Command { name: String, cmd: String },
+    Hotkey {
+        mods: u32,
+        vk: u32,
+        cmd: String,
+    },
+    Command {
+        name: String,
+        cmd: String,
+    },
     /// Started once when the search card starts (at logon), and right after the mod is installed.
-    Startup { name: String, cmd: String },
+    Startup {
+        name: String,
+        cmd: String,
+    },
 }
 
 pub fn dir() -> Option<PathBuf> {
@@ -28,9 +38,19 @@ pub fn dir() -> Option<PathBuf> {
 /// Every mod line of every file, files in name order. Bad lines are skipped.
 pub fn load() -> Vec<Mod> {
     let Some(d) = dir() else { return vec![] };
-    let mut files: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(d)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")))
+        .collect();
     files.sort();
-    files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).flat_map(|t| parse(&t)).collect()
+    files
+        .iter()
+        .filter_map(|f| std::fs::read_to_string(f).ok())
+        .flat_map(|t| parse(&t))
+        .collect()
 }
 
 pub fn parse(text: &str) -> Vec<Mod> {
@@ -46,9 +66,19 @@ fn line(l: &str) -> Option<Mod> {
         return None;
     }
     match kind.to_ascii_lowercase().as_str() {
-        "hotkey" => combo(what).map(|(mods, vk)| Mod::Hotkey { mods, vk, cmd: cmd.into() }),
-        "command" => Some(Mod::Command { name: what.into(), cmd: cmd.into() }),
-        "startup" => Some(Mod::Startup { name: what.into(), cmd: cmd.into() }),
+        "hotkey" => combo(what).map(|(mods, vk)| Mod::Hotkey {
+            mods,
+            vk,
+            cmd: cmd.into(),
+        }),
+        "command" => Some(Mod::Command {
+            name: what.into(),
+            cmd: cmd.into(),
+        }),
+        "startup" => Some(Mod::Startup {
+            name: what.into(),
+            cmd: cmd.into(),
+        }),
         _ => None,
     }
 }
@@ -75,7 +105,11 @@ fn key(k: &str) -> Option<u32> {
     if b.len() == 1 && b[0].is_ascii_alphanumeric() {
         return Some(b[0].to_ascii_uppercase() as u32);
     }
-    if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n)) {
+    if let Some(n) = k
+        .strip_prefix('f')
+        .and_then(|n| n.parse::<u32>().ok())
+        .filter(|n| (1..=24).contains(n))
+    {
         return Some(0x6F + n);
     }
     Some(match k {
@@ -115,8 +149,18 @@ pub fn parse_index(text: &str) -> Vec<Entry> {
         .filter(|l| !l.trim_start().starts_with('#'))
         .filter_map(|l| {
             let mut p = l.splitn(4, '|').map(str::trim);
-            let (file, name, desc, author) = (p.next()?, p.next()?, p.next().unwrap_or(""), p.next().unwrap_or(""));
-            (safe_file(file) && !name.is_empty()).then(|| Entry { file: file.into(), name: name.into(), desc: desc.into(), author: author.into() })
+            let (file, name, desc, author) = (
+                p.next()?,
+                p.next()?,
+                p.next().unwrap_or(""),
+                p.next().unwrap_or(""),
+            );
+            (safe_file(file) && !name.is_empty()).then(|| Entry {
+                file: file.into(),
+                name: name.into(),
+                desc: desc.into(),
+                author: author.into(),
+            })
         })
         .collect()
 }
@@ -124,15 +168,28 @@ pub fn parse_index(text: &str) -> Vec<Entry> {
 /// A plain `name.txt` (command mod) or `name.rhai` (script mod): the file name from the catalog becomes a path, so no
 /// folders, no `..`.
 pub fn safe_file(f: &str) -> bool {
-    f.strip_suffix(".txt").or_else(|| f.strip_suffix(".rhai")).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    f.strip_suffix(".txt")
+        .or_else(|| f.strip_suffix(".rhai"))
+        .is_some_and(|n| {
+            !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
 }
 
 /// A text file over HTTPS with the curl.exe that ships with Windows 10 1803+ (no window, 15 s at most).
 pub fn fetch(url: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
-    let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
-    let o = std::process::Command::new(curl).args(["-fsSL", "--max-time", "15", "--proto", "=https", url]).creation_flags(0x0800_0000).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()))
+        .join(r"System32\curl.exe");
+    let o = std::process::Command::new(curl)
+        .args(["-fsSL", "--max-time", "15", "--proto", "=https", url])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 pub fn catalog() -> Option<Vec<Entry>> {
@@ -151,7 +208,9 @@ pub fn install(file: &str, text: &str) -> Result<Vec<Mod>, String> {
         return Err(format!("{file}: not a mod"));
     }
     let d = dir().ok_or("no APPDATA")?;
-    std::fs::create_dir_all(&d).and_then(|_| std::fs::write(d.join(file), text)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&d)
+        .and_then(|_| std::fs::write(d.join(file), text))
+        .map_err(|e| e.to_string())?;
     Ok(mods)
 }
 
@@ -166,22 +225,47 @@ mod tests {
 
     #[test]
     fn parses_lines() {
-        let m = parse("# comment\nhotkey Win+Shift+T = wt.exe\ncommand Restart Wi-Fi = netsh a = b\nhotkey T = x\nbogus line\ncommand = x\nstartup Tool = t.exe\n");
+        let m = parse(
+            "# comment\nhotkey Win+Shift+T = wt.exe\ncommand Restart Wi-Fi = netsh a = b\nhotkey T = x\nbogus line\ncommand = x\nstartup Tool = t.exe\n",
+        );
         assert_eq!(
             m,
             vec![
-                Mod::Hotkey { mods: 12, vk: b'T' as u32, cmd: "wt.exe".into() },
-                Mod::Command { name: "Restart Wi-Fi".into(), cmd: "netsh a = b".into() },
-                Mod::Startup { name: "Tool".into(), cmd: "t.exe".into() },
+                Mod::Hotkey {
+                    mods: 12,
+                    vk: b'T' as u32,
+                    cmd: "wt.exe".into()
+                },
+                Mod::Command {
+                    name: "Restart Wi-Fi".into(),
+                    cmd: "netsh a = b".into()
+                },
+                Mod::Startup {
+                    name: "Tool".into(),
+                    cmd: "t.exe".into()
+                },
             ]
         );
     }
 
     #[test]
     fn index_lines() {
-        let e = parse_index("# file | name | what\nterminal.txt | Terminal | Win+Shift+T | Lemxy\n../x.txt | Bad | x\nnet.txt|Net\nnoname.txt |\n");
-        let ent = |f: &str, n: &str, d: &str, a: &str| Entry { file: f.into(), name: n.into(), desc: d.into(), author: a.into() };
-        assert_eq!(e, vec![ent("terminal.txt", "Terminal", "Win+Shift+T", "Lemxy"), ent("net.txt", "Net", "", "")]);
+        let e = parse_index(
+            "# file | name | what\nterminal.txt | Terminal | Win+Shift+T | Lemxy\n../x.txt | Bad | x\nnet.txt|Net\nnoname.txt |\n",
+        );
+        let ent = |f: &str, n: &str, d: &str, a: &str| Entry {
+            file: f.into(),
+            name: n.into(),
+            desc: d.into(),
+            author: a.into(),
+        };
+        assert_eq!(
+            e,
+            vec![
+                ent("terminal.txt", "Terminal", "Win+Shift+T", "Lemxy"),
+                ent("net.txt", "Net", "", "")
+            ]
+        );
         assert!(!safe_file("a/b.txt") && !safe_file(".txt") && !safe_file("a.exe"));
         assert!(safe_file("date-stamp.rhai") && !safe_file(".rhai"));
     }
@@ -191,13 +275,28 @@ mod tests {
     fn repo_catalog_matches_files() {
         let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../mods");
         let idx = parse_index(&std::fs::read_to_string(d.join("index.txt")).unwrap());
-        let mut files: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| (n.ends_with(".txt") || n.ends_with(".rhai")) && n != "index.txt" && n != "verified.txt").collect();
+        let mut files: Vec<String> = std::fs::read_dir(&d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| {
+                (n.ends_with(".txt") || n.ends_with(".rhai"))
+                    && n != "index.txt"
+                    && n != "verified.txt"
+            })
+            .collect();
         files.sort();
         let mut listed: Vec<String> = idx.iter().map(|e| e.file.clone()).collect();
         listed.sort();
-        assert_eq!(files, listed, "mods/index.txt must list exactly the mod files");
+        assert_eq!(
+            files, listed,
+            "mods/index.txt must list exactly the mod files"
+        );
         for f in files.iter().filter(|f| f.ends_with(".txt")) {
-            assert!(!parse(&std::fs::read_to_string(d.join(f)).unwrap()).is_empty(), "{f} has no hotkey / command / startup line");
+            assert!(
+                !parse(&std::fs::read_to_string(d.join(f)).unwrap()).is_empty(),
+                "{f} has no hotkey / command / startup line"
+            );
         }
     }
 

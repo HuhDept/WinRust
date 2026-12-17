@@ -73,7 +73,13 @@ fn label(dc: HDC, s: &str, mut r: RECT, colour: u32, format: u32) {
     unsafe {
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, colour);
-        DrawTextW(dc, w(s).as_ptr(), -1, &mut r, format | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(
+            dc,
+            w(s).as_ptr(),
+            -1,
+            &mut r,
+            format | DT_SINGLELINE | DT_VCENTER,
+        );
     }
 }
 
@@ -106,7 +112,12 @@ pub fn colour(edit: HWND) {
     f.crTextColor = p.text;
     let dirty = send(edit, EM_GETMODIFY, 0, 0);
     for scope in [SCF_DEFAULT, SCF_ALL] {
-        send(edit, EM_SETCHARFORMAT, scope as usize, &f as *const _ as isize);
+        send(
+            edit,
+            EM_SETCHARFORMAT,
+            scope as usize,
+            &f as *const _ as isize,
+        );
     }
     send(edit, EM_SETMODIFY, dirty as usize, 0);
 }
@@ -158,7 +169,11 @@ fn apply(main: HWND) {
     let dark = !style::style().light() as i32;
     unsafe {
         // 20 dark title bar, 35 caption colour, 36 caption text (the last two are Windows 11 only, ignored elsewhere)
-        let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() { p.bg } else { strip() };
+        let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() {
+            p.bg
+        } else {
+            strip()
+        };
         for (attr, value) in [(20, dark as u32), (35, caption), (36, p.text)] {
             DwmSetWindowAttribute(main, attr, (&value as *const u32).cast(), 4);
         }
@@ -172,7 +187,12 @@ fn apply(main: HWND) {
             SetMenuInfo(bar, &mi);
             DrawMenuBar(main);
         }
-        RedrawWindow(main, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+        RedrawWindow(
+            main,
+            null(),
+            null_mut(),
+            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME,
+        );
     }
 }
 
@@ -181,7 +201,10 @@ fn restyle(main: HWND) {
     let old = FONT.get();
     if old != 0 {
         FONT.set(0);
-        let f = Fonts { old, new: ui_font() as isize };
+        let f = Fonts {
+            old,
+            new: ui_font() as isize,
+        };
         unsafe {
             EnumChildWindows(main, Some(swap_font), &f as *const Fonts as isize);
             DeleteObject(old as HFONT);
@@ -192,22 +215,38 @@ fn restyle(main: HWND) {
 
 fn draw_menu(d: &DRAWITEMSTRUCT) {
     let p = pal();
-    let text = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
+    let text = MENU
+        .with_borrow(|m| m.get(d.itemData).cloned())
+        .unwrap_or_default();
     let hot = d.itemState & (ODS_SELECTED | ODS_HOTLIGHT) != 0;
     fill(d.hDC, &d.rcItem, if hot { p.hover } else { p.bg });
     if text.is_empty() {
         let mid = (d.rcItem.top + d.rcItem.bottom) / 2;
-        return fill(d.hDC, &RECT { top: mid, bottom: mid + 1, ..d.rcItem }, p.line);
+        return fill(
+            d.hDC,
+            &RECT {
+                top: mid,
+                bottom: mid + 1,
+                ..d.rcItem
+            },
+            p.line,
+        );
     }
     let (name, key) = text.split_once('\t').unwrap_or((&text, ""));
-    let r = RECT { left: d.rcItem.left + px(8), right: d.rcItem.right - px(8), ..d.rcItem };
+    let r = RECT {
+        left: d.rcItem.left + px(8),
+        right: d.rcItem.right - px(8),
+        ..d.rcItem
+    };
     unsafe { SelectObject(d.hDC, ui_font()) };
     label(d.hDC, name, r, p.text, DT_LEFT);
     label(d.hDC, key, r, p.dim, DT_RIGHT);
 }
 
 fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
-    let text = MENU.with_borrow(|v| v.get(m.itemData).cloned()).unwrap_or_default();
+    let text = MENU
+        .with_borrow(|v| v.get(m.itemData).cloned())
+        .unwrap_or_default();
     let u: Vec<u16> = text.replace('\t', "    ").encode_utf16().collect();
     let mut size = SIZE { cx: 0, cy: 0 };
     unsafe {
@@ -218,7 +257,11 @@ fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
         ReleaseDC(h, dc);
     }
     m.itemWidth = (size.cx + px(16)) as u32;
-    m.itemHeight = if text.is_empty() { px(9) } else { size.cy + px(8) } as u32;
+    m.itemHeight = if text.is_empty() {
+        px(9)
+    } else {
+        size.cy + px(8)
+    } as u32;
 }
 
 /// Push buttons are drawn whole; other custom-draw notifications are left to the control.
@@ -244,18 +287,64 @@ fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             fill(c.hdc, &c.rc, s);
             // the active tab runs on into the window below it
             if active {
-                draw::round(c.hdc, &RECT { bottom: c.rc.bottom + radius, ..c.rc }, radius, p.bg, None);
+                draw::round(
+                    c.hdc,
+                    &RECT {
+                        bottom: c.rc.bottom + radius,
+                        ..c.rc
+                    },
+                    radius,
+                    p.bg,
+                    None,
+                );
             } else if level > 0.0 {
-                draw::round(c.hdc, &RECT { bottom: c.rc.bottom - px(4), ..c.rc }, radius, mix(s, p.bg, level * 0.8), None);
+                draw::round(
+                    c.hdc,
+                    &RECT {
+                        bottom: c.rc.bottom - px(4),
+                        ..c.rc
+                    },
+                    radius,
+                    mix(s, p.bg, level * 0.8),
+                    None,
+                );
             }
-            let ink = if active { p.text } else { mix(p.dim, p.text, level) };
-            label(c.hdc, &caption, RECT { left: c.rc.left + px(12), right: c.rc.right - px(30), ..c.rc }, ink, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+            let ink = if active {
+                p.text
+            } else {
+                mix(p.dim, p.text, level)
+            };
+            label(
+                c.hdc,
+                &caption,
+                RECT {
+                    left: c.rc.left + px(12),
+                    right: c.rc.right - px(30),
+                    ..c.rc
+                },
+                ink,
+                DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS,
+            );
             if active || level > 0.0 {
-                draw::glyph(c.hdc, "\u{E8BB}", RECT { left: c.rc.right - px(30), right: c.rc.right - px(8), ..c.rc }, p.dim, 7);
+                draw::glyph(
+                    c.hdc,
+                    "\u{E8BB}",
+                    RECT {
+                        left: c.rc.right - px(30),
+                        right: c.rc.right - px(8),
+                        ..c.rc
+                    },
+                    p.dim,
+                    7,
+                );
             }
         }
         KIND_FLAT | KIND_FLAT_STRIP => {
-            let base = if kind == KIND_FLAT_STRIP { strip() } else { p.bg };
+            let base = if kind == KIND_FLAT_STRIP {
+                strip()
+            } else {
+                p.bg
+            };
             fill(c.hdc, &c.rc, base);
             let t = if pressed { 1.0 } else { level };
             if t > 0.0 {
@@ -266,18 +355,51 @@ fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
         KIND_ACCENT => {
             fill(c.hdc, &c.rc, p.bg);
             let ink = draw::on(p.accent);
-            draw::round(c.hdc, &c.rc, radius, mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
+            draw::round(
+                c.hdc,
+                &c.rc,
+                radius,
+                mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }),
+                None,
+            );
             label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
         }
         _ => {
-            let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
-            let back = if pressed { p.active } else { mix(p.bg, p.active, level) };
-            let border = if level > 0.0 { mix(border, p.accent, level * 0.6) } else { border };
+            let border = if c.uItemState & CDIS_FOCUS != 0 {
+                p.accent
+            } else {
+                p.line
+            };
+            let back = if pressed {
+                p.active
+            } else {
+                mix(p.bg, p.active, level)
+            };
+            let border = if level > 0.0 {
+                mix(border, p.accent, level * 0.6)
+            } else {
+                border
+            };
             fill(c.hdc, &c.rc, p.bg);
             draw::round(c.hdc, &c.rc, radius, back, Some(border));
-            label(c.hdc, &caption, c.rc, p.text, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            label(
+                c.hdc,
+                &caption,
+                c.rc,
+                p.text,
+                DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS,
+            );
             if active {
-                fill(c.hdc, &RECT { left: c.rc.left + px(8), right: c.rc.right - px(8), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) }, p.accent);
+                fill(
+                    c.hdc,
+                    &RECT {
+                        left: c.rc.left + px(8),
+                        right: c.rc.right - px(8),
+                        top: c.rc.bottom - px(3),
+                        bottom: c.rc.bottom - px(1),
+                    },
+                    p.accent,
+                );
             }
         }
     }
@@ -285,7 +407,14 @@ fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
 }
 
 /// On the list view: its header reports custom draw to the list, not to the main window.
-unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+unsafe extern "system" fn header_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
     if msg == WM_NOTIFY && unsafe { (*(lp as *const NMHDR)).code } == NM_CUSTOMDRAW {
         let c = unsafe { &*(lp as *const NMCUSTOMDRAW) };
         match c.dwDrawStage {
@@ -298,7 +427,12 @@ unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
                 unsafe { GetClientRect(c.hdr.hwndFrom, &mut r) };
                 for i in 0..send(c.hdr.hwndFrom, HDM_GETITEMCOUNT, 0, 0) {
                     let mut item: RECT = unsafe { std::mem::zeroed() };
-                    send(c.hdr.hwndFrom, HDM_GETITEMRECT, i as usize, &mut item as *mut _ as isize);
+                    send(
+                        c.hdr.hwndFrom,
+                        HDM_GETITEMRECT,
+                        i as usize,
+                        &mut item as *mut _ as isize,
+                    );
                     r.left = r.left.max(item.right);
                 }
                 if r.left < r.right {
@@ -312,11 +446,39 @@ unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
                 it.mask = HDI_TEXT;
                 it.pszText = b.as_mut_ptr();
                 it.cchTextMax = 128;
-                send(c.hdr.hwndFrom, HDM_GETITEMW, c.dwItemSpec, &mut it as *mut _ as isize);
+                send(
+                    c.hdr.hwndFrom,
+                    HDM_GETITEMW,
+                    c.dwItemSpec,
+                    &mut it as *mut _ as isize,
+                );
                 fill(c.hdc, &c.rc, p.bg);
-                fill(c.hdc, &RECT { left: c.rc.right - 1, ..c.rc }, p.line);
-                fill(c.hdc, &RECT { top: c.rc.bottom - 1, ..c.rc }, p.line);
-                label(c.hdc, &from_w(&b), RECT { left: c.rc.left + px(6), ..c.rc }, p.dim, DT_LEFT | DT_END_ELLIPSIS);
+                fill(
+                    c.hdc,
+                    &RECT {
+                        left: c.rc.right - 1,
+                        ..c.rc
+                    },
+                    p.line,
+                );
+                fill(
+                    c.hdc,
+                    &RECT {
+                        top: c.rc.bottom - 1,
+                        ..c.rc
+                    },
+                    p.line,
+                );
+                label(
+                    c.hdc,
+                    &from_w(&b),
+                    RECT {
+                        left: c.rc.left + px(6),
+                        ..c.rc
+                    },
+                    p.dim,
+                    DT_LEFT | DT_END_ELLIPSIS,
+                );
                 return CDRF_SKIPDEFAULT as LRESULT;
             }
             _ => {}
@@ -325,7 +487,14 @@ unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
     unsafe { DefSubclassProc(h, msg, wp, lp) }
 }
 
-unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+unsafe extern "system" fn window_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
     if msg == style::msg() {
         restyle(h);
         return 0;

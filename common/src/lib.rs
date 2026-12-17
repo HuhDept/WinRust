@@ -27,19 +27,24 @@ pub mod reg;
 pub mod search;
 pub mod settings;
 pub mod style;
-pub mod tables;
 pub mod svc;
+pub mod tables;
 pub mod wallpaper;
 
 /// Console programs print the UI language, and Rust writes UTF-8: a console decodes those bytes with its output code page,
 /// which is 936 on a Chinese Windows, so every non-ASCII line would come out as noise. Switch this window's output code
 /// page to UTF-8. A pipe or a file is left alone: another program reads those bytes as UTF-8 anyway (rtaskmgr reads rs-du).
 pub fn utf8_console() {
-    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, SetConsoleOutputCP, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::System::Console::{
+        GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleOutputCP,
+    };
     unsafe {
         let h = GetStdHandle(STD_OUTPUT_HANDLE);
         let mut mode = 0u32;
-        if !h.is_null() && h != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE && GetConsoleMode(h, &mut mode) != 0 {
+        if !h.is_null()
+            && h != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE
+            && GetConsoleMode(h, &mut mode) != 0
+        {
             SetConsoleOutputCP(65001);
         }
     }
@@ -51,41 +56,64 @@ pub fn utf8_console() {
 pub fn wlan_api() -> bool {
     static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OK.get_or_init(|| {
-        use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+        use windows_sys::Win32::System::LibraryLoader::{
+            LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+        };
         let name: Vec<u16> = "wlanapi.dll".encode_utf16().chain([0]).collect();
-        !unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_null() // stays loaded for the delay-load stubs
+        !unsafe {
+            LoadLibraryExW(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+        }
+        .is_null() // stays loaded for the delay-load stubs
     })
 }
 
 /// The installed rust-explorer.
 pub fn file_manager() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(|pf| PathBuf::from(pf).join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file())
+    std::env::var_os("ProgramFiles")
+        .map(|pf| PathBuf::from(pf).join(r"rust-explorer\rust-explorer.exe"))
+        .filter(|p| p.is_file())
 }
 
 /// Redirect Windows Explorer entry points only while the replacement is enabled.
 pub fn replacement_file_manager() -> Option<PathBuf> {
-    (reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)).then(file_manager).flatten()
+    (reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1))
+        .then(file_manager)
+        .flatten()
 }
 
 /// "Show in folder": opens `path`'s folder with the file selected in the installed rust-explorer, else in Windows Explorer.
 pub fn reveal(path: &str) {
     use std::{os::windows::process::CommandExt, process::Command};
     let _ = match file_manager() {
-        Some(rx) => Command::new(rx).raw_arg(format!("/select,\"{path}\"")).spawn(),
-        None => Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn(),
+        Some(rx) => Command::new(rx)
+            .raw_arg(format!("/select,\"{path}\""))
+            .spawn(),
+        None => Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{path}\""))
+            .spawn(),
     };
 }
 
 pub const THIS_PC: &str = "shell:MyComputerFolder";
 
 pub fn is_this_pc_address(address: &str) -> bool {
-    [THIS_PC, "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"]
-        .iter().any(|known| address.eq_ignore_ascii_case(known))
+    [
+        THIS_PC,
+        "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+        "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+    ]
+    .iter()
+    .any(|known| address.eq_ignore_ascii_case(known))
 }
 
 /// Open the supported This PC address in the active replacement; leave other addresses alone.
 pub fn open_this_pc(address: &str) -> bool {
-    is_this_pc_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[THIS_PC]))
+    is_this_pc_address(address)
+        && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[THIS_PC]))
 }
 
 /// The UI languages. The Windows display language by default (English if untranslated); the choice lives in %ProgramData%\WinRust\lang.txt.
@@ -142,12 +170,17 @@ impl Lang {
         }
     }
     pub fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko"][self as usize]
+        [
+            "en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko",
+        ][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`; `zh-CN` and `zh_CN` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.trim().to_ascii_lowercase().replace('_', "-");
-        if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
+        if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"]
+            .iter()
+            .any(|p| s.starts_with(p))
+        {
             return Lang::ZhTw;
         }
         match s.get(..2) {
@@ -192,7 +225,9 @@ pub fn lang() -> Lang {
         10 => Lang::ZhTw,
         11 => Lang::Ko,
         _ => {
-            let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
+            let l = file()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
             LANG_AT.store(now_ms(), Relaxed);
             l
@@ -243,13 +278,22 @@ fn langid_maps_to_ui_language() {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The Windows build number (19045 = Windows 10 22H2, 22000 and up = Windows 11), read once. 0 if the registry will not say.
 pub fn windows_build() -> u32 {
     static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *BUILD.get_or_init(|| reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.trim().parse().ok()).unwrap_or(0))
+    *BUILD.get_or_init(|| {
+        reg::get_text(
+            r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuildNumber",
+        )
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
+    })
 }
 
 /// Windows 11 or later: the taskbar moved its buttons to the middle there.
@@ -283,7 +327,14 @@ pub fn set_lang(l: Lang) -> bool {
         None => false,
     };
     if ok {
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST, style::msg(), 0, 0) };
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
+                style::msg(),
+                0,
+                0,
+            )
+        };
     }
     ok
 }
@@ -292,7 +343,11 @@ pub fn set_lang(l: Lang) -> bool {
 #[macro_export]
 macro_rules! lang {
     () => {
-        if cfg!(test) { $crate::Lang::Ru } else { $crate::lang() }
+        if cfg!(test) {
+            $crate::Lang::Ru
+        } else {
+            $crate::lang()
+        }
     };
 }
 
@@ -308,7 +363,14 @@ macro_rules! en {
 #[macro_export]
 macro_rules! dot {
     () => {
-        matches!($crate::lang!(), $crate::Lang::En | $crate::Lang::Ja | $crate::Lang::Zh | $crate::Lang::ZhTw | $crate::Lang::Ko)
+        matches!(
+            $crate::lang!(),
+            $crate::Lang::En
+                | $crate::Lang::Ja
+                | $crate::Lang::Zh
+                | $crate::Lang::ZhTw
+                | $crate::Lang::Ko
+        )
     };
 }
 
@@ -358,16 +420,36 @@ macro_rules! tf {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __lang {
-    (ja) => { $crate::Lang::Ja };
-    (pt) => { $crate::Lang::Pt };
-    (zh) => { $crate::Lang::Zh };
-    (cs) => { $crate::Lang::Cs };
-    (tw) => { $crate::Lang::ZhTw };
-    (ko) => { $crate::Lang::Ko };
-    (tr) => { $crate::Lang::Tr };
-    (fr) => { $crate::Lang::Fr };
-    (de) => { $crate::Lang::De };
-    (es) => { $crate::Lang::Es };
+    (ja) => {
+        $crate::Lang::Ja
+    };
+    (pt) => {
+        $crate::Lang::Pt
+    };
+    (zh) => {
+        $crate::Lang::Zh
+    };
+    (cs) => {
+        $crate::Lang::Cs
+    };
+    (tw) => {
+        $crate::Lang::ZhTw
+    };
+    (ko) => {
+        $crate::Lang::Ko
+    };
+    (tr) => {
+        $crate::Lang::Tr
+    };
+    (fr) => {
+        $crate::Lang::Fr
+    };
+    (de) => {
+        $crate::Lang::De
+    };
+    (es) => {
+        $crate::Lang::Es
+    };
 }
 
 #[cfg(test)]
@@ -377,7 +459,10 @@ mod tests {
         assert_eq!(t!("да", "yes"), "да");
         assert_eq!(tf!("{} шт", "{} pcs", 3), "3 шт");
         assert_eq!(t!("да", "yes", ja: "はい", pt: "sim", zh: "是"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", 3), "3 шт");
+        assert_eq!(
+            tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", 3),
+            "3 шт"
+        );
     }
 
     #[test]

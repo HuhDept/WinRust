@@ -43,7 +43,13 @@ pub fn split_open(args: &[String]) -> (String, Option<String>) {
 /// One history line; tabs and newlines in the texts become spaces.
 pub fn line(time: &str, title: &str, text: &str, open: Option<&str>) -> String {
     let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
-    format!("{}\t{}\t{}\t{}\n", clean(time), clean(title), clean(text), clean(open.unwrap_or("")))
+    format!(
+        "{}\t{}\t{}\t{}\n",
+        clean(time),
+        clean(title),
+        clean(text),
+        clean(open.unwrap_or(""))
+    )
 }
 
 fn local() -> SYSTEMTIME {
@@ -53,7 +59,10 @@ fn local() -> SYSTEMTIME {
 }
 
 fn stamp(t: &SYSTEMTIME) -> String {
-    format!("{}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
 }
 
 fn now() -> String {
@@ -65,14 +74,26 @@ fn yesterday() -> String {
     unsafe {
         SystemTimeToFileTime(&local(), &mut ft);
         let day = ((ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64) - 864_000_000_000;
-        ft = FILETIME { dwLowDateTime: day as u32, dwHighDateTime: (day >> 32) as u32 };
+        ft = FILETIME {
+            dwLowDateTime: day as u32,
+            dwHighDateTime: (day >> 32) as u32,
+        };
         FileTimeToSystemTime(&ft, &mut st);
     }
     stamp(&st).chars().take(10).collect()
 }
 
 fn open_target(h: HWND, target: &str) {
-    unsafe { ShellExecuteW(h, w("open").as_ptr(), w(target).as_ptr(), null(), null(), SW_SHOW) };
+    unsafe {
+        ShellExecuteW(
+            h,
+            w("open").as_ptr(),
+            w(target).as_ptr(),
+            null(),
+            null(),
+            SW_SHOW,
+        )
+    };
 }
 
 // ---------------------------------------------------------------- the card in the corner
@@ -125,7 +146,11 @@ struct Card {
 thread_local!(static CARD: RefCell<Option<Card>> = const { RefCell::new(None) });
 
 fn fonts() -> (Font, Font, Font) {
-    (Font::new("Segoe UI", 11, 600), Font::new("Segoe UI", 10, 400), Font::new("Segoe UI", 9, 400))
+    (
+        Font::new("Segoe UI", 11, 600),
+        Font::new("Segoe UI", 10, 400),
+        Font::new("Segoe UI", 9, 400),
+    )
 }
 
 fn geometry(body: &str, button: bool) -> Geo {
@@ -133,18 +158,48 @@ fn geometry(body: &str, button: bool) -> Geo {
     let (tf, bf, _) = fonts();
     let dc = unsafe { GetDC(null_mut()) };
     let th = draw::height(dc, "Ag", cx - 2 * pad, &tf, DT_SINGLELINE);
-    let bh = if body.is_empty() { 0 } else { draw::height(dc, body, cx - 2 * pad, &bf, DT_WORDBREAK | DT_EDITCONTROL).min(px(84)) };
+    let bh = if body.is_empty() {
+        0
+    } else {
+        draw::height(dc, body, cx - 2 * pad, &bf, DT_WORDBREAK | DT_EDITCONTROL).min(px(84))
+    };
     unsafe { ReleaseDC(null_mut(), dc) };
-    let close = RECT { left: cx - px(42), top: px(8), right: cx - px(8), bottom: px(40) };
-    let title = RECT { left: pad, top: px(46), right: cx - pad, bottom: px(46) + th };
-    let body = RECT { left: pad, top: title.bottom + px(4), right: cx - pad, bottom: title.bottom + px(4) + bh };
+    let close = RECT {
+        left: cx - px(42),
+        top: px(8),
+        right: cx - px(8),
+        bottom: px(40),
+    };
+    let title = RECT {
+        left: pad,
+        top: px(46),
+        right: cx - pad,
+        bottom: px(46) + th,
+    };
+    let body = RECT {
+        left: pad,
+        top: title.bottom + px(4),
+        right: cx - pad,
+        bottom: title.bottom + px(4) + bh,
+    };
     let mut bottom = body.bottom + px(18);
     let button = button.then(|| {
-        let r = RECT { left: pad, top: bottom - px(4), right: cx - pad, bottom: bottom + px(30) };
+        let r = RECT {
+            left: pad,
+            top: bottom - px(4),
+            right: cx - pad,
+            bottom: bottom + px(30),
+        };
         bottom = r.bottom + px(18);
         r
     });
-    Geo { close, title, body, button, height: bottom + px(3) }
+    Geo {
+        close,
+        title,
+        body,
+        button,
+        height: bottom + px(3),
+    }
 }
 
 fn paint_card(dc: HDC, r: RECT, c: &Card) {
@@ -153,37 +208,109 @@ fn paint_card(dc: HDC, r: RECT, c: &Card) {
     let back = draw::card();
     draw::fill(dc, &r, back);
     if !c.rounded {
-        draw::fill(dc, &RECT { right: r.left + 1, ..r }, p.line);
-        draw::fill(dc, &RECT { left: r.right - 1, ..r }, p.line);
-        draw::fill(dc, &RECT { bottom: r.top + 1, ..r }, p.line);
+        draw::fill(
+            dc,
+            &RECT {
+                right: r.left + 1,
+                ..r
+            },
+            p.line,
+        );
+        draw::fill(
+            dc,
+            &RECT {
+                left: r.right - 1,
+                ..r
+            },
+            p.line,
+        );
+        draw::fill(
+            dc,
+            &RECT {
+                bottom: r.top + 1,
+                ..r
+            },
+            p.line,
+        );
     }
     draw::icon(dc, px(18), px(16), px(16));
-    draw::text(dc, "WinRust", RECT { left: px(42), top: px(12), right: px(260), bottom: px(36) }, p.dim, &sf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw::text(
+        dc,
+        "WinRust",
+        RECT {
+            left: px(42),
+            top: px(12),
+            right: px(260),
+            bottom: px(36),
+        },
+        p.dim,
+        &sf,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    );
     if c.hover {
         if c.hot == Hot::Close {
             draw::round(dc, &c.geo.close, px(10), anim::mix(back, p.text, 0.1), None);
         }
         draw::glyph(dc, "\u{E8BB}", c.geo.close, p.dim, 8);
     }
-    draw::text(dc, &c.title, c.geo.title, p.text, &tf, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    draw::text(dc, &c.body, c.geo.body, anim::mix(p.text, back, 0.25), &bf, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+    draw::text(
+        dc,
+        &c.title,
+        c.geo.title,
+        p.text,
+        &tf,
+        DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
+    );
+    draw::text(
+        dc,
+        &c.body,
+        c.geo.body,
+        anim::mix(p.text, back, 0.25),
+        &bf,
+        DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
+    );
     if let Some(b) = c.geo.button {
         let ink = draw::on(p.accent);
-        let fill = if c.hot == Hot::Button { anim::mix(p.accent, ink, 0.14) } else { p.accent };
+        let fill = if c.hot == Hot::Button {
+            anim::mix(p.accent, ink, 0.14)
+        } else {
+            p.accent
+        };
         draw::round(dc, &b, px(10), fill, None);
-        draw::text(dc, t!("Открыть", "Open"), b, ink, &Font::new("Segoe UI", 10, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::text(
+            dc,
+            t!("Открыть", "Open"),
+            b,
+            ink,
+            &Font::new("Segoe UI", 10, 600),
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
     }
     // the time left, shrinking; it waits while the pointer is over the card
-    let bar = RECT { top: r.bottom - px(3), ..r };
+    let bar = RECT {
+        top: r.bottom - px(3),
+        ..r
+    };
     draw::fill(dc, &bar, anim::mix(back, p.accent, 0.18));
     let left = (1.0 - c.shown / LIFE_MS).clamp(0.0, 1.0);
-    draw::fill(dc, &RECT { right: r.left + ((r.right - r.left) as f32 * left) as i32, ..bar }, p.accent);
+    draw::fill(
+        dc,
+        &RECT {
+            right: r.left + ((r.right - r.left) as f32 * left) as i32,
+            ..bar
+        },
+        p.accent,
+    );
 }
 
 fn set_layered(h: HWND, on: bool, alpha: u8) {
     unsafe {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let ex = if on { ex | WS_EX_LAYERED as isize } else { ex & !(WS_EX_LAYERED as isize) };
+        let ex = if on {
+            ex | WS_EX_LAYERED as isize
+        } else {
+            ex & !(WS_EX_LAYERED as isize)
+        };
         SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
         if on {
             SetLayeredWindowAttributes(h, 0, alpha, LWA_ALPHA);
@@ -206,11 +333,24 @@ fn leave(h: HWND) {
 }
 
 fn tick(h: HWND) {
-    let Some((phase, since, last, x, y, hover)) = CARD.with_borrow(|c| c.as_ref().map(|c| (c.phase, c.since, c.last, c.x, c.y, c.hover))) else { return };
+    let Some((phase, since, last, x, y, hover)) = CARD.with_borrow(|c| {
+        c.as_ref()
+            .map(|c| (c.phase, c.since, c.last, c.x, c.y, c.hover))
+    }) else {
+        return;
+    };
     let ms = since.elapsed().as_secs_f32() * 1000.0;
     let moving = anim::enabled();
     let place = |dx: f32, alpha: f32| unsafe {
-        SetWindowPos(h, null_mut(), x + (dx * px(1) as f32) as i32, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(
+            h,
+            null_mut(),
+            x + (dx * px(1) as f32) as i32,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
         SetLayeredWindowAttributes(h, 0, (alpha.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
     };
     match phase {
@@ -229,14 +369,29 @@ fn tick(h: HWND) {
             }
         }
         Phase::Shown => {
-            let dt = if hover { 0.0 } else { last.elapsed().as_secs_f32() * 1000.0 };
+            let dt = if hover {
+                0.0
+            } else {
+                last.elapsed().as_secs_f32() * 1000.0
+            };
             let done = CARD.with_borrow_mut(|c| {
                 let c = c.as_mut().unwrap();
                 (c.shown, c.last) = (c.shown + dt, Instant::now());
                 c.shown >= LIFE_MS
             });
             let (cx, cy) = client(h);
-            unsafe { InvalidateRect(h, &RECT { left: 0, top: cy - px(3), right: cx, bottom: cy }, 0) };
+            unsafe {
+                InvalidateRect(
+                    h,
+                    &RECT {
+                        left: 0,
+                        top: cy - px(3),
+                        right: cx,
+                        bottom: cy,
+                    },
+                    0,
+                )
+            };
             if done {
                 leave(h);
             }
@@ -264,7 +419,10 @@ fn hit(c: &Card, at: (i32, i32)) -> Hot {
 unsafe extern "system" fn toast_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_ERASEBKGND => return 1,
-        WM_PAINT => draw::paint(h, |dc, r| CARD.with_borrow(|c| c.as_ref().map(|c| paint_card(dc, r, c))).unwrap_or(())),
+        WM_PAINT => draw::paint(h, |dc, r| {
+            CARD.with_borrow(|c| c.as_ref().map(|c| paint_card(dc, r, c)))
+                .unwrap_or(())
+        }),
         WM_TIMER => tick(h),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         WM_MOUSEMOVE => {
@@ -295,11 +453,17 @@ unsafe extern "system" fn toast_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             unsafe { InvalidateRect(h, null(), 0) };
         }
         WM_LBUTTONUP => {
-            let Some((hot, open)) = CARD.with_borrow(|c| c.as_ref().map(|c| (hit(c, draw::point(lp)), c.open.clone()))) else { return 0 };
+            let Some((hot, open)) = CARD.with_borrow(|c| {
+                c.as_ref()
+                    .map(|c| (hit(c, draw::point(lp)), c.open.clone()))
+            }) else {
+                return 0;
+            };
             if hot != Hot::Close
-                && let Some(o) = open {
-                    open_target(h, &o);
-                }
+                && let Some(o) = open
+            {
+                open_target(h, &o);
+            }
             leave(h);
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
@@ -323,7 +487,15 @@ fn toast(title: &str, body: &str, open: Option<String>) {
         highest = Some(highest.map_or(r.top, |t| t.min(r.top)));
     }
     let geo = geometry(body, open.is_some());
-    let h = window("wintools-toast", title, WIDTH, 100, toast_proc, WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED);
+    let h = window(
+        "wintools-toast",
+        title,
+        WIDTH,
+        100,
+        toast_proc,
+        WS_POPUP,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+    );
     let p = pal();
     let rounded = unsafe {
         let (round, border) = (2u32, p.line);
@@ -339,10 +511,32 @@ fn toast(title: &str, body: &str, open: Option<String>) {
         y = area.bottom - gap - geo.height;
     }
     let now = Instant::now();
-    CARD.set(Some(Card { title: title.into(), body: body.into(), open, geo, phase: Phase::In, since: now, last: now, shown: 0.0, x, y, hover: false, hot: Hot::None, rounded }));
+    CARD.set(Some(Card {
+        title: title.into(),
+        body: body.into(),
+        open,
+        geo,
+        phase: Phase::In,
+        since: now,
+        last: now,
+        shown: 0.0,
+        x,
+        y,
+        hover: false,
+        hot: Hot::None,
+        rounded,
+    }));
     unsafe {
         SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
-        SetWindowPos(h, HWND_TOPMOST, x + px(56), y, px(WIDTH), geo.height, SWP_NOACTIVATE);
+        SetWindowPos(
+            h,
+            HWND_TOPMOST,
+            x + px(56),
+            y,
+            px(WIDTH),
+            geo.height,
+            SWP_NOACTIVATE,
+        );
         ShowWindow(h, SW_SHOWNOACTIVATE);
         SetTimer(h, 1, 15, None);
         let mut m: MSG = std::mem::zeroed();
@@ -357,7 +551,12 @@ fn toast(title: &str, body: &str, open: Option<String>) {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Day(String),
-    Note { time: String, title: String, text: String, open: String },
+    Note {
+        time: String,
+        title: String,
+        text: String,
+        open: String,
+    },
 }
 
 /// "2026-12-14" -> Today / Yesterday / 14.12.2026.
@@ -387,8 +586,17 @@ pub fn entries(all: &str, today: &str, yesterday: &str) -> Vec<Entry> {
             day = Some(date);
             out.push(Entry::Day(date_label(date, today, yesterday)));
         }
-        let (title, text, open) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or(""));
-        out.push(Entry::Note { time: time.get(11..).unwrap_or(time).into(), title: title.into(), text: text.into(), open: open.into() });
+        let (title, text, open) = (
+            f.next().unwrap_or(""),
+            f.next().unwrap_or(""),
+            f.next().unwrap_or(""),
+        );
+        out.push(Entry::Note {
+            time: time.get(11..).unwrap_or(time).into(),
+            title: title.into(),
+            text: text.into(),
+            open: open.into(),
+        });
     }
     out
 }
@@ -408,9 +616,24 @@ fn controls(h: HWND) -> (RECT, RECT, RECT) {
     let (cx, _) = client(h);
     // a row under the title: the switch on the left, clearing on the right
     let (top, bottom) = (px(68), px(100));
-    let clear = RECT { left: cx - px(20) - px(118), top, right: cx - px(20), bottom };
-    let pill = RECT { left: px(24) + px(122), top: top + px(6), right: px(24) + px(162), bottom: bottom - px(6) };
-    let area = RECT { left: px(16), top, right: pill.right + px(4), bottom };
+    let clear = RECT {
+        left: cx - px(20) - px(118),
+        top,
+        right: cx - px(20),
+        bottom,
+    };
+    let pill = RECT {
+        left: px(24) + px(122),
+        top: top + px(6),
+        right: px(24) + px(162),
+        bottom: bottom - px(6),
+    };
+    let area = RECT {
+        left: px(16),
+        top,
+        right: pill.right + px(4),
+        bottom,
+    };
     (area, pill, clear)
 }
 
@@ -420,54 +643,218 @@ fn paint_centre(h: HWND, dc: HDC, r: RECT) {
     draw::fill(dc, &r, p.bg);
     let title = Font::new("Segoe UI", 18, 600);
     let ui = Font::new("Segoe UI", 10, 400);
-    draw::text(dc, t!("Уведомления", "Notifications"), RECT { left: px(24), top: px(14), right: r.right - px(24), bottom: px(62) }, p.text, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    draw::text(dc, t!("Не беспокоить", "Do not disturb"), RECT { left: px(24), right: pill.left - px(10), ..area }, p.text, &ui, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw::text(
+        dc,
+        t!("Уведомления", "Notifications"),
+        RECT {
+            left: px(24),
+            top: px(14),
+            right: r.right - px(24),
+            bottom: px(62),
+        },
+        p.text,
+        &title,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
+    draw::text(
+        dc,
+        t!("Не беспокоить", "Do not disturb"),
+        RECT {
+            left: px(24),
+            right: pill.left - px(10),
+            ..area
+        },
+        p.text,
+        &ui,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    );
     let k = KNOB.get();
     let mix = anim::mix;
     let tall = pill.bottom - pill.top;
-    draw::round(dc, &pill, tall, mix(p.bg, p.accent, k), Some(mix(p.dim, p.accent, k)));
+    draw::round(
+        dc,
+        &pill,
+        tall,
+        mix(p.bg, p.accent, k),
+        Some(mix(p.dim, p.accent, k)),
+    );
     let d = tall - px(8) + if HOT.get() == 1 { px(2) } else { 0 };
     let kx = pill.left + px(4) + (((pill.right - pill.left) - px(8) - d) as f32 * k) as i32;
     let ky = (pill.top + pill.bottom - d) / 2;
-    draw::round(dc, &RECT { left: kx, top: ky, right: kx + d, bottom: ky + d }, d, mix(p.dim, draw::on(p.accent), k), None);
+    draw::round(
+        dc,
+        &RECT {
+            left: kx,
+            top: ky,
+            right: kx + d,
+            bottom: ky + d,
+        },
+        d,
+        mix(p.dim, draw::on(p.accent), k),
+        None,
+    );
     if HOT.get() == 2 {
         draw::round(dc, &clear, px(12), p.hover, None);
     }
-    draw::text(dc, t!("Очистить всё", "Clear all"), clear, p.text, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    draw::text(
+        dc,
+        t!("Очистить всё", "Clear all"),
+        clear,
+        p.text,
+        &ui,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
     if ENTRIES.with_borrow(Vec::is_empty) {
         let mid = (px(HEAD) + r.bottom) / 2;
-        draw::glyph(dc, "\u{EA8F}", RECT { top: mid - px(90), bottom: mid - px(20), ..r }, mix(p.dim, p.bg, 0.3), 32);
-        draw::text(dc, t!("Уведомлений нет", "No notifications"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &Font::new("Segoe UI", 13, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        let sub = t!("Здесь появятся уведомления WinRust", "WinRust notifications will appear here");
-        draw::text(dc, sub, RECT { top: mid + px(20), bottom: mid + px(44), ..r }, p.dim, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::glyph(
+            dc,
+            "\u{EA8F}",
+            RECT {
+                top: mid - px(90),
+                bottom: mid - px(20),
+                ..r
+            },
+            mix(p.dim, p.bg, 0.3),
+            32,
+        );
+        draw::text(
+            dc,
+            t!("Уведомлений нет", "No notifications"),
+            RECT {
+                top: mid - px(10),
+                bottom: mid + px(18),
+                ..r
+            },
+            p.text,
+            &Font::new("Segoe UI", 13, 600),
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+        let sub = t!(
+            "Здесь появятся уведомления WinRust",
+            "WinRust notifications will appear here"
+        );
+        draw::text(
+            dc,
+            sub,
+            RECT {
+                top: mid + px(20),
+                bottom: mid + px(44),
+                ..r
+            },
+            p.dim,
+            &ui,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
     }
 }
 
 fn draw_entry(d: &DRAWITEMSTRUCT) {
-    let Some(e) = ENTRIES.with_borrow(|v| v.get(d.itemID as usize).cloned()) else { return };
+    let Some(e) = ENTRIES.with_borrow(|v| v.get(d.itemID as usize).cloned()) else {
+        return;
+    };
     let selected = d.itemState & ODS_SELECTED != 0;
     draw::buffered(d.hDC, d.rcItem, |dc, r| {
         let p = pal();
         draw::fill(dc, &r, p.bg);
         match e {
-            Entry::Day(s) => draw::text(dc, &s, RECT { left: r.left + px(6), top: r.top + px(12), ..r }, p.dim, &Font::new("Segoe UI", 10, 600), DT_LEFT | DT_VCENTER | DT_SINGLELINE),
-            Entry::Note { time, title, text, open } => {
-                let card = RECT { top: r.top + px(4), bottom: r.bottom - px(4), right: r.right - px(4), ..r };
-                draw::round(dc, &card, px(16), draw::card(), Some(if selected { p.accent } else { p.line }));
+            Entry::Day(s) => draw::text(
+                dc,
+                &s,
+                RECT {
+                    left: r.left + px(6),
+                    top: r.top + px(12),
+                    ..r
+                },
+                p.dim,
+                &Font::new("Segoe UI", 10, 600),
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            ),
+            Entry::Note {
+                time,
+                title,
+                text,
+                open,
+            } => {
+                let card = RECT {
+                    top: r.top + px(4),
+                    bottom: r.bottom - px(4),
+                    right: r.right - px(4),
+                    ..r
+                };
+                draw::round(
+                    dc,
+                    &card,
+                    px(16),
+                    draw::card(),
+                    Some(if selected { p.accent } else { p.line }),
+                );
                 draw::icon(dc, card.left + px(16), card.top + px(16), px(32));
                 let small = Font::new("Segoe UI", 9, 400);
                 let tw = draw::width(dc, &time, &small);
-                let row = RECT { top: card.top + px(12), bottom: card.top + px(36), ..card };
-                draw::text(dc, &time, RECT { left: card.right - px(16) - tw, right: card.right - px(16), ..row }, p.dim, &small, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                let row = RECT {
+                    top: card.top + px(12),
+                    bottom: card.top + px(36),
+                    ..card
+                };
+                draw::text(
+                    dc,
+                    &time,
+                    RECT {
+                        left: card.right - px(16) - tw,
+                        right: card.right - px(16),
+                        ..row
+                    },
+                    p.dim,
+                    &small,
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                );
                 let x = card.left + px(62);
-                let head = RECT { left: x, right: card.right - px(28) - tw, ..row };
-                draw::text(dc, &title, head, p.text, &Font::new("Segoe UI", 10, 600), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                let right = if open.is_empty() { card.right - px(16) } else { card.right - px(42) };
-                let body = RECT { left: x, top: card.top + px(38), right, bottom: card.bottom - px(10) };
-                draw::text(dc, &text, body, anim::mix(p.text, p.bg, 0.3), &Font::new("Segoe UI", 10, 400), DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+                let head = RECT {
+                    left: x,
+                    right: card.right - px(28) - tw,
+                    ..row
+                };
+                draw::text(
+                    dc,
+                    &title,
+                    head,
+                    p.text,
+                    &Font::new("Segoe UI", 10, 600),
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                );
+                let right = if open.is_empty() {
+                    card.right - px(16)
+                } else {
+                    card.right - px(42)
+                };
+                let body = RECT {
+                    left: x,
+                    top: card.top + px(38),
+                    right,
+                    bottom: card.bottom - px(10),
+                };
+                draw::text(
+                    dc,
+                    &text,
+                    body,
+                    anim::mix(p.text, p.bg, 0.3),
+                    &Font::new("Segoe UI", 10, 400),
+                    DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS,
+                );
                 if !open.is_empty() {
                     // double click opens it
-                    draw::glyph(dc, "\u{E8A7}", RECT { left: card.right - px(38), top: card.bottom - px(34), right: card.right - px(12), bottom: card.bottom - px(10) }, p.dim, 9);
+                    draw::glyph(
+                        dc,
+                        "\u{E8A7}",
+                        RECT {
+                            left: card.right - px(38),
+                            top: card.bottom - px(34),
+                            right: card.right - px(12),
+                            bottom: card.bottom - px(10),
+                        },
+                        p.dim,
+                        9,
+                    );
                 }
             }
         }
@@ -475,7 +862,9 @@ fn draw_entry(d: &DRAWITEMSTRUCT) {
 }
 
 fn load(h: HWND) {
-    let all = history().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let all = history()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
     let today = now().chars().take(10).collect::<String>();
     ENTRIES.set(entries(&all, &today, &yesterday()));
     let list = LIST.get() as HWND;
@@ -486,7 +875,14 @@ fn load(h: HWND) {
     }
     send(list, WM_SETREDRAW, 1, 0);
     unsafe {
-        ShowWindow(list, if ENTRIES.with_borrow(Vec::is_empty) { SW_HIDE } else { SW_SHOW });
+        ShowWindow(
+            list,
+            if ENTRIES.with_borrow(Vec::is_empty) {
+                SW_HIDE
+            } else {
+                SW_SHOW
+            },
+        );
         InvalidateRect(list, null(), 1);
         InvalidateRect(h, null(), 0);
     }
@@ -508,7 +904,11 @@ fn knob_step(h: HWND) {
     let target = if quiet() { 1.0 } else { 0.0 };
     let step = if anim::enabled() { 15.0 / 160.0 } else { 1.0 };
     let k = KNOB.get();
-    let k = if target > k { (k + step).min(target) } else { (k - step).max(target) };
+    let k = if target > k {
+        (k + step).min(target)
+    } else {
+        (k - step).max(target)
+    };
     KNOB.set(k);
     let (area, ..) = controls(h);
     unsafe {
@@ -522,20 +922,28 @@ fn knob_step(h: HWND) {
 unsafe extern "system" fn centre_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            let style = WS_VSCROLL | (LBS_OWNERDRAWVARIABLE | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY) as u32;
+            let style =
+                WS_VSCROLL | (LBS_OWNERDRAWVARIABLE | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY) as u32;
             LIST.set(ctl(h, "LISTBOX", "", style, 0, LIST_ID) as isize);
             KNOB.set(if quiet() { 1.0 } else { 0.0 });
             load(h);
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            place(LIST.get() as HWND, px(16), px(HEAD), cx - px(24), cy - px(HEAD) - px(12));
+            place(
+                LIST.get() as HWND,
+                px(16),
+                px(HEAD),
+                cx - px(24),
+                cy - px(HEAD) - px(12),
+            );
             unsafe { InvalidateRect(h, null(), 0) };
         }
         WM_PAINT => draw::paint(h, |dc, r| paint_centre(h, dc, r)),
         WM_MEASUREITEM => {
             let m = unsafe { &mut *(lp as *mut MEASUREITEMSTRUCT) };
-            let day = ENTRIES.with_borrow(|e| matches!(e.get(m.itemID as usize), Some(Entry::Day(_))));
+            let day =
+                ENTRIES.with_borrow(|e| matches!(e.get(m.itemID as usize), Some(Entry::Day(_))));
             m.itemHeight = px(if day { 38 } else { 96 }) as u32;
             return 1;
         }
@@ -548,7 +956,13 @@ unsafe extern "system" fn centre_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_MOUSEMOVE => {
             let at = draw::point(lp);
             let (area, _, clear) = controls(h);
-            let hot = if draw::inside(&area, at) { 1 } else if draw::inside(&clear, at) { 2 } else { 0 };
+            let hot = if draw::inside(&area, at) {
+                1
+            } else if draw::inside(&clear, at) {
+                2
+            } else {
+                0
+            };
             if hot != 0 {
                 draw::hand();
             }
@@ -564,7 +978,12 @@ unsafe extern "system" fn centre_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_LBUTTONUP => match HOT.get() {
             1 => toggle_quiet(h),
-            2 if !ENTRIES.with_borrow(Vec::is_empty) && confirm(h, t!("Удалить все уведомления?", "Delete all notifications?")) => {
+            2 if !ENTRIES.with_borrow(Vec::is_empty)
+                && confirm(
+                    h,
+                    t!("Удалить все уведомления?", "Delete all notifications?"),
+                ) =>
+            {
                 if let Some(p) = history() {
                     let _ = std::fs::remove_file(p);
                 }
@@ -590,13 +1009,25 @@ unsafe extern "system" fn centre_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 pub fn run(args: &[String]) {
     let Some(title) = args.first() else {
-        let h = window("wintools-notify", t!("Уведомления", "Notifications"), 520, 660, centre_proc, MAIN, 0);
+        let h = window(
+            "wintools-notify",
+            t!("Уведомления", "Notifications"),
+            520,
+            660,
+            centre_proc,
+            MAIN,
+            0,
+        );
         return crate::gui::run(h, &[]);
     };
     let (body, open) = split_open(&args[1..]);
     if let Some(p) = history() {
         let _ = p.parent().map(std::fs::create_dir_all);
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+        {
             let _ = f.write_all(line(&now(), title, &body, open.as_deref()).as_bytes());
         }
     }
@@ -613,19 +1044,34 @@ mod tests {
     fn a_history_line_stays_one_line() {
         assert_eq!(line("t", "a\tb", "c\r\nd", None), "t\ta b\tc  d\t\n");
         let args = |a: &[&str]| split_open(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(args(&["a", "b", "--open", "c:/x"]), ("a b".into(), Some("c:/x".into())));
+        assert_eq!(
+            args(&["a", "b", "--open", "c:/x"]),
+            ("a b".into(), Some("c:/x".into()))
+        );
         assert_eq!(args(&["a", "--open"]), ("a".into(), None));
     }
 
     #[test]
     fn groups_by_day_newest_first() {
-        let all = "2026-12-12 10:00\tOld\tx\n2026-12-13 09:00\tY\ty\tC:\\a\n2026-12-14 08:00\tNew\tz\t\n";
+        let all =
+            "2026-12-12 10:00\tOld\tx\n2026-12-13 09:00\tY\ty\tC:\\a\n2026-12-14 08:00\tNew\tz\t\n";
         let e = entries(all, "2026-12-14", "2026-12-13");
-        let note = |t: &str, ti: &str, x: &str, o: &str| Entry::Note { time: t.into(), title: ti.into(), text: x.into(), open: o.into() };
-        assert_eq!(e, [
-            Entry::Day("Сегодня".into()), note("08:00", "New", "z", ""),
-            Entry::Day("Вчера".into()), note("09:00", "Y", "y", "C:\\a"),
-            Entry::Day("12.12.2026".into()), note("10:00", "Old", "x", ""),
-        ]);
+        let note = |t: &str, ti: &str, x: &str, o: &str| Entry::Note {
+            time: t.into(),
+            title: ti.into(),
+            text: x.into(),
+            open: o.into(),
+        };
+        assert_eq!(
+            e,
+            [
+                Entry::Day("Сегодня".into()),
+                note("08:00", "New", "z", ""),
+                Entry::Day("Вчера".into()),
+                note("09:00", "Y", "y", "C:\\a"),
+                Entry::Day("12.12.2026".into()),
+                note("10:00", "Old", "x", ""),
+            ]
+        );
     }
 }

@@ -22,11 +22,18 @@ static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor
 /// Percent busy between two (idle, total) readings.
 fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
     let (idle, total) = (now.0.saturating_sub(was.0), now.1.saturating_sub(was.1));
-    if total == 0 { 0 } else { (total.saturating_sub(idle) * 100).div_ceil(total) }
+    if total == 0 {
+        0
+    } else {
+        (total.saturating_sub(idle) * 100).div_ceil(total)
+    }
 }
 
 fn own() -> Vec<String> {
-    use windows_sys::Win32::System::{SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}, Threading::GetSystemTimes};
+    use windows_sys::Win32::System::{
+        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        Threading::GetSystemTimes,
+    };
     let mut v = Vec::new();
     if crate::opt(Opt::CpuWidget) != 0 {
         let mut t: [FILETIME; 3] = unsafe { zeroed() };
@@ -76,7 +83,12 @@ fn poll_mods() -> bool {
 
 /// At most 6 widgets of at most 40 characters: a mod must not push the tray off the bar.
 fn parse(s: &str) -> Vec<String> {
-    s.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(40).collect()).take(6).collect()
+    s.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.chars().take(40).collect())
+        .take(6)
+        .collect()
 }
 
 const PAD: i32 = 10; // inside a pill, each side
@@ -123,7 +135,11 @@ pub(crate) fn width() -> i32 {
     unsafe {
         let [_, f_small, _, _] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
-        let w: i32 = slots(dc, f_small, &t).iter().map(|w| w + sc(GAP)).sum::<i32>() + sc(GAP);
+        let w: i32 = slots(dc, f_small, &t)
+            .iter()
+            .map(|w| w + sc(GAP))
+            .sum::<i32>()
+            + sc(GAP);
         DeleteDC(dc);
         w
     }
@@ -140,9 +156,30 @@ pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
     let (pt, pb) = (top + sc(4), bot - sc(4));
     for (i, s) in t.iter().enumerate() {
         let w = ws.get(i).copied().unwrap_or(0);
-        fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));
+        fill(
+            dc,
+            RECT {
+                left: x,
+                top: pt,
+                right: x + w,
+                bottom: pb,
+            },
+            mix(pal().bg, pal().hover, 0.8),
+            sc(8),
+        );
         SelectObject(dc, f_small);
-        text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
+        text(
+            dc,
+            s,
+            RECT {
+                left: x,
+                top: pt,
+                right: x + w,
+                bottom: pb,
+            },
+            pal().text,
+            DT_CENTER,
+        );
         x += w + sc(GAP);
     }
 }
@@ -157,7 +194,10 @@ mod tests {
 
     #[test]
     fn caps() {
-        let many = (0..9).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
+        let many = (0..9)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
         assert_eq!(super::parse(&many).len(), 6);
         assert_eq!(super::parse(&"x".repeat(80))[0].chars().count(), 40);
         assert_eq!(super::parse("\n  \nCPU 5%\n"), vec!["CPU 5%"]);

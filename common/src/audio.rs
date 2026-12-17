@@ -5,8 +5,8 @@ use windows::{
     Win32::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Media::Audio::{
-            DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator,
-            MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
+            DEVICE_STATE_ACTIVE, EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
+            eCapture, eCommunications, eConsole, eMultimedia, eRender,
         },
         System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree, STGM_READ},
     },
@@ -18,7 +18,11 @@ fn enumerator() -> Option<IMMDeviceEnumerator> {
 }
 
 pub fn default_device(mic: bool) -> Option<IMMDevice> {
-    unsafe { enumerator()?.GetDefaultAudioEndpoint(if mic { eCapture } else { eRender }, eConsole).ok() }
+    unsafe {
+        enumerator()?
+            .GetDefaultAudioEndpoint(if mic { eCapture } else { eRender }, eConsole)
+            .ok()
+    }
 }
 
 pub struct Dev {
@@ -38,7 +42,12 @@ pub fn dev_id(d: &IMMDevice) -> Option<String> {
 
 pub fn dev_name(d: &IMMDevice) -> String {
     unsafe {
-        let name = d.OpenPropertyStore(STGM_READ).ok().and_then(|s| s.GetValue(&PKEY_Device_FriendlyName).ok()).map(|v| v.to_string()).filter(|s| !s.is_empty());
+        let name = d
+            .OpenPropertyStore(STGM_READ)
+            .ok()
+            .and_then(|s| s.GetValue(&PKEY_Device_FriendlyName).ok())
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty());
         name.unwrap_or_else(|| dev_id(d).unwrap_or_default())
     }
 }
@@ -48,8 +57,19 @@ pub fn devices(mic: bool) -> Vec<Dev> {
     let Some(e) = enumerator() else { return vec![] };
     let flow: EDataFlow = if mic { eCapture } else { eRender };
     let cur = unsafe { e.GetDefaultAudioEndpoint(flow, eConsole).ok() }.and_then(|d| dev_id(&d));
-    let Ok(col) = (unsafe { e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }) else { return vec![] };
-    (0..unsafe { col.GetCount() }.unwrap_or(0)).filter_map(|i| unsafe { col.Item(i).ok() }).filter_map(|d| dev_id(&d).map(|id| Dev { default: Some(&id) == cur.as_ref(), name: dev_name(&d), id })).collect()
+    let Ok(col) = (unsafe { e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }) else {
+        return vec![];
+    };
+    (0..unsafe { col.GetCount() }.unwrap_or(0))
+        .filter_map(|i| unsafe { col.Item(i).ok() })
+        .filter_map(|d| {
+            dev_id(&d).map(|id| Dev {
+                default: Some(&id) == cur.as_ref(),
+                name: dev_name(&d),
+                id,
+            })
+        })
+        .collect()
 }
 
 /// The default device's name ("—" without one).
@@ -70,8 +90,10 @@ unsafe trait IPolicyConfig: windows::core::IUnknown {
     fn SetProcessingPeriod(&self, dev: PCWSTR, a: *mut i64) -> HRESULT;
     fn GetShareMode(&self, dev: PCWSTR, m: *mut c_void) -> HRESULT;
     fn SetShareMode(&self, dev: PCWSTR, m: *mut c_void) -> HRESULT;
-    fn GetPropertyValue(&self, dev: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void) -> HRESULT;
-    fn SetPropertyValue(&self, dev: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void) -> HRESULT;
+    fn GetPropertyValue(&self, dev: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void)
+    -> HRESULT;
+    fn SetPropertyValue(&self, dev: PCWSTR, fx: i32, key: *const c_void, v: *mut c_void)
+    -> HRESULT;
     fn SetDefaultEndpoint(&self, dev: PCWSTR, role: i32) -> HRESULT;
     fn SetEndpointVisibility(&self, dev: PCWSTR, visible: i32) -> HRESULT;
 }
@@ -81,8 +103,13 @@ const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63
 /// Makes `id` (from `devices`) the default for every role (apps, media, calls).
 pub fn set_default(id: &str) -> bool {
     unsafe {
-        let Ok(pc) = CoCreateInstance::<_, IPolicyConfig>(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) else { return false };
+        let Ok(pc) = CoCreateInstance::<_, IPolicyConfig>(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)
+        else {
+            return false;
+        };
         let w: Vec<u16> = id.encode_utf16().chain([0]).collect();
-        [eConsole, eMultimedia, eCommunications].iter().all(|r| pc.SetDefaultEndpoint(PCWSTR(w.as_ptr()), r.0).is_ok())
+        [eConsole, eMultimedia, eCommunications]
+            .iter()
+            .all(|r| pc.SetDefaultEndpoint(PCWSTR(w.as_ptr()), r.0).is_ok())
     }
 }

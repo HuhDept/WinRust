@@ -18,12 +18,17 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::GetDpiForSystem,
         Input::KeyboardAndMouse::*,
-        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, FOF_ALLOWUNDO, FO_DELETE, HDROP, SHFileOperationW, SHFILEOPSTRUCTW},
+        Shell::{
+            DragAcceptFiles, DragFinish, DragQueryFileW, FO_DELETE, FOF_ALLOWUNDO, HDROP,
+            SHFILEOPSTRUCTW, SHFileOperationW,
+        },
         WindowsAndMessaging::*,
     },
 };
 
-pub const EXTS: [&str; 11] = ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"];
+pub const EXTS: [&str; 11] = [
+    "jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif",
+];
 const WM_IMG: u32 = WM_APP + 1; // lparam = Box<(u32, Result<Img, String>)>
 const BG: [u8; 3] = [24, 22, 22]; // BGR of rgb(22, 22, 24), the shared graphite
 
@@ -49,17 +54,28 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn is_pic(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn open(hwnd: HWND, path: &Path) {
     let Some(dir) = path.parent() else { return };
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)).collect();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| is_pic(p))
+        .collect();
     files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
-    let idx = files.iter().position(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())).unwrap_or_else(|| {
-        files.insert(0, path.to_path_buf());
-        0
-    });
+    let idx = files
+        .iter()
+        .position(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
+        .unwrap_or_else(|| {
+            files.insert(0, path.to_path_buf());
+            0
+        });
     APP.with_borrow_mut(|a| (a.files, a.idx) = (files, idx));
     load(hwnd);
 }
@@ -78,7 +94,14 @@ fn load(hwnd: HWND) {
     std::thread::spawn(move || {
         decode::com_init();
         let r = decode::decode(&path.to_string_lossy(), BG).map_err(|e| e.message());
-        unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
+        unsafe {
+            PostMessageW(
+                h as HWND,
+                WM_IMG,
+                0,
+                Box::into_raw(Box::new((g, r))) as isize,
+            )
+        };
     });
     unsafe { InvalidateRect(hwnd, null(), 0) };
     title(hwnd);
@@ -87,7 +110,9 @@ fn load(hwnd: HWND) {
 fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
     let moved = APP.with_borrow_mut(|a| {
         let n = to(a.idx, a.files.len());
-        (!a.files.is_empty() && n != a.idx).then(|| a.idx = n).is_some()
+        (!a.files.is_empty() && n != a.idx)
+            .then(|| a.idx = n)
+            .is_some()
     });
     if moved {
         load(hwnd);
@@ -97,8 +122,14 @@ fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
 /// (scale, x, y) of the picture inside a client area of cw x ch.
 fn view(a: &App, cw: f64, ch: f64) -> Option<(f64, f64, f64)> {
     let i = a.img.as_ref()?;
-    let z = a.zoom.unwrap_or_else(|| (cw / i.w as f64).min(ch / i.h as f64).min(1.0));
-    Some((z, (cw - i.w as f64 * z) / 2.0 + a.off.0, (ch - i.h as f64 * z) / 2.0 + a.off.1))
+    let z = a
+        .zoom
+        .unwrap_or_else(|| (cw / i.w as f64).min(ch / i.h as f64).min(1.0));
+    Some((
+        z,
+        (cw - i.w as f64 * z) / 2.0 + a.off.0,
+        (ch - i.h as f64 * z) / 2.0 + a.off.1,
+    ))
 }
 
 /// File, place in the folder, size and the zoom it is shown at.
@@ -167,11 +198,14 @@ unsafe fn paint(hwnd: HWND) {
 
 /// Moves the current file to the Recycle Bin (Explorer asks first) and shows the next picture.
 fn delete_current(hwnd: HWND) {
-    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else {
+        return;
+    };
     let mut from = wide(&p.to_string_lossy());
     from.push(0); // the list ends with a double NUL
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
-    (op.hwnd, op.wFunc, op.pFrom, op.fFlags) = (hwnd, FO_DELETE, from.as_ptr(), FOF_ALLOWUNDO as u16);
+    (op.hwnd, op.wFunc, op.pFrom, op.fFlags) =
+        (hwnd, FO_DELETE, from.as_ptr(), FOF_ALLOWUNDO as u16);
     if unsafe { SHFileOperationW(&mut op) } == 0 && op.fAnyOperationsAborted == 0 {
         APP.with_borrow_mut(|a| {
             a.files.remove(a.idx);
@@ -192,7 +226,22 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         match msg {
             WM_CREATE => {
                 let dpi = GetDpiForSystem() as i32;
-                let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                let f = CreateFontW(
+                    -(18 * dpi / 96),
+                    0,
+                    0,
+                    0,
+                    400,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    5,
+                    0,
+                    wide(winrust_common::style::sans_face()).as_ptr(),
+                );
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
                 DragAcceptFiles(hwnd, 1);
                 0
@@ -228,16 +277,26 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_MOUSEWHEEL => {
-                let mut p = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16) as i16 as i32 };
+                let mut p = POINT {
+                    x: (lp & 0xFFFF) as i16 as i32,
+                    y: (lp >> 16) as i16 as i32,
+                };
                 ScreenToClient(hwnd, &mut p);
                 let (cw, ch) = client();
-                let k = if (wp >> 16) as i16 > 0 { 1.15 } else { 1.0 / 1.15 };
+                let k = if (wp >> 16) as i16 > 0 {
+                    1.15
+                } else {
+                    1.0 / 1.15
+                };
                 APP.with_borrow_mut(|a| {
                     if let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) {
                         let z2 = (z * k).clamp(0.02, 32.0);
                         // keep the image point under the cursor where it is
                         let (u, v) = ((p.x as f64 - x) / z, (p.y as f64 - y) / z);
-                        a.off = (p.x as f64 - u * z2 - (cw - i.w as f64 * z2) / 2.0, p.y as f64 - v * z2 - (ch - i.h as f64 * z2) / 2.0);
+                        a.off = (
+                            p.x as f64 - u * z2 - (cw - i.w as f64 * z2) / 2.0,
+                            p.y as f64 - v * z2 - (ch - i.h as f64 * z2) / 2.0,
+                        );
                         a.zoom = Some(z2);
                     }
                 });
@@ -247,7 +306,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_LBUTTONDOWN => {
                 SetCapture(hwnd);
-                APP.with_borrow_mut(|a| a.drag = Some(((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32)));
+                APP.with_borrow_mut(|a| {
+                    a.drag = Some(((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32))
+                });
                 0
             }
             WM_MOUSEMOVE => {
@@ -269,7 +330,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_LBUTTONDBLCLK => {
-                APP.with_borrow_mut(|a| (a.zoom, a.off) = (a.zoom.is_none().then_some(1.0), (0.0, 0.0)));
+                APP.with_borrow_mut(|a| {
+                    (a.zoom, a.off) = (a.zoom.is_none().then_some(1.0), (0.0, 0.0))
+                });
                 InvalidateRect(hwnd, null(), 0);
                 title(hwnd);
                 0
@@ -279,7 +342,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     VK_ESCAPE => {
                         DestroyWindow(hwnd);
                     }
-                    VK_RIGHT | VK_SPACE | VK_NEXT => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
+                    VK_RIGHT | VK_SPACE | VK_NEXT => {
+                        go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1)))
+                    }
                     VK_LEFT | VK_BACK | VK_PRIOR => go(hwnd, |i, _| i.saturating_sub(1)),
                     VK_HOME => go(hwnd, |_, _| 0),
                     VK_END => go(hwnd, |_, n| n.saturating_sub(1)),
@@ -297,7 +362,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         title(hwnd);
                     }
                     k if k == b'1' as u16 || k == b'F' as u16 || k == b'0' as u16 => {
-                        APP.with_borrow_mut(|a| (a.zoom, a.off) = (if k == b'1' as u16 { Some(1.0) } else { None }, (0.0, 0.0)));
+                        APP.with_borrow_mut(|a| {
+                            (a.zoom, a.off) =
+                                (if k == b'1' as u16 { Some(1.0) } else { None }, (0.0, 0.0))
+                        });
                         InvalidateRect(hwnd, null(), 0);
                         title(hwnd);
                     }
@@ -319,7 +387,18 @@ fn main() {
         decode::com_init();
         SetProcessDPIAware();
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
-        let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
+        let wc = WNDCLASSW {
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: inst,
+            hIcon: null_mut(),
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hbrBackground: null_mut(),
+            lpszMenuName: null(),
+            lpszClassName: class.as_ptr(),
+        };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800, null_mut(), null_mut(), inst, null());
         if let Some(p) = std::env::args_os().nth(1) {

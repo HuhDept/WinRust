@@ -51,7 +51,11 @@ impl IconCache {
     pub const CAP: usize = 64;
 
     pub fn new() -> IconCache {
-        IconCache { entries: Mutex::new(Vec::new()), generations: Mutex::new(Vec::new()), cap: Self::CAP }
+        IconCache {
+            entries: Mutex::new(Vec::new()),
+            generations: Mutex::new(Vec::new()),
+            cap: Self::CAP,
+        }
     }
 
     pub fn set_cap(&mut self, cap: usize) {
@@ -95,7 +99,10 @@ impl IconCache {
 
     /// Drop every entry (theme switch), keeping generations.
     pub fn clear(&mut self) {
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 }
 

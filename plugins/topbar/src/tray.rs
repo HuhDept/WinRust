@@ -15,7 +15,11 @@ pub(crate) unsafe fn find_other(class: &str) -> HWND {
 /// Explorer's taskbars: the primary first (may be null), then one per other monitor. All of them: a second monitor's taskbar
 /// left visible made every tick re-hide the others, which explorer then showed again (5 Hz flicker, #252).
 pub(crate) unsafe fn tray() -> Vec<HWND> {
-    let (c, mut h, mut v) = (wide("Shell_SecondaryTrayWnd"), null_mut(), vec![find_other("Shell_TrayWnd")]);
+    let (c, mut h, mut v) = (
+        wide("Shell_SecondaryTrayWnd"),
+        null_mut(),
+        vec![find_other("Shell_TrayWnd")],
+    );
     loop {
         h = FindWindowExW(null_mut(), h, c.as_ptr(), null());
         if h.is_null() {
@@ -29,18 +33,31 @@ pub(crate) unsafe fn tray() -> Vec<HWND> {
 
 /// Tells every app to re-register its tray icon with whichever Shell_TrayWnd is found first.
 pub(crate) unsafe fn announce() {
-    PostMessageW(HWND_BROADCAST, RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), 0, 0);
+    PostMessageW(
+        HWND_BROADCAST,
+        RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+        0,
+        0,
+    );
 }
 
 pub(crate) fn hide_onedrive() -> bool {
     // topbar.cfg sits next to the exe (the launcher writes it); no file or no line = OneDrive hidden
-    std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.with_file_name("topbar.cfg")).ok()).is_none_or(|c| !c.contains("hide_onedrive=0"))
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::read_to_string(e.with_file_name("topbar.cfg")).ok())
+        .is_none_or(|c| !c.contains("hide_onedrive=0"))
 }
 
 /// Explorer's volume, network and power icons ({7820AE73/74/75-23E3-4229-82C1-E41CB67D5B9C}): the bar draws those itself.
 /// Its other icons (printer queue, Safely Remove Hardware, microphone in use) stay (#127).
 fn own_icon(guid: &[u8; 16]) -> bool {
-    matches!(guid[0], 0x73..=0x75) && guid[1..] == [0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]
+    matches!(guid[0], 0x73..=0x75)
+        && guid[1..]
+            == [
+                0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B,
+                0x9C,
+            ]
 }
 
 /// WM_COPYDATA (dwData 1) from Shell_NotifyIcon: u32 magic, u32 NIM_*, then the platform-neutral NOTIFYICONDATA
@@ -56,9 +73,15 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) {
     let u = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
     let (op, flags, uid) = (u(4), u(20), u(16));
     let h = u(12) as i32 as isize as HWND;
-    let guid: [u8; 16] = if flags & 0x20 != 0 { d[944..960].try_into().unwrap() } else { [0; 16] };
+    let guid: [u8; 16] = if flags & 0x20 != 0 {
+        d[944..960].try_into().unwrap()
+    } else {
+        [0; 16]
+    };
     TAPPS.with_borrow_mut(|t| {
-        let pos = t.iter().position(|x| x.hwnd == h && x.uid == uid && x.guid == guid);
+        let pos = t
+            .iter()
+            .position(|x| x.hwnd == h && x.uid == uid && x.guid == guid);
         match (op, pos) {
             (2, Some(i)) => {
                 DestroyIcon(t.remove(i).icon);
@@ -71,10 +94,23 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) {
                     None => {
                         let exe = exe_of(h);
                         let n = exe.rsplit('\\').next().unwrap_or("");
-                        if (n == "explorer.exe" && own_icon(&guid)) || n == "topbar.exe" || (n == "onedrive.exe" && hide_onedrive()) {
+                        if (n == "explorer.exe" && own_icon(&guid))
+                            || n == "topbar.exe"
+                            || (n == "onedrive.exe" && hide_onedrive())
+                        {
                             return; // the system's own icons are drawn by the bar itself
                         }
-                        t.push(TIcon { hwnd: h, uid, guid, icon: null_mut(), cb: 0, ver: 0, hidden: false, tip: String::new(), key: n.to_string() });
+                        t.push(TIcon {
+                            hwnd: h,
+                            uid,
+                            guid,
+                            icon: null_mut(),
+                            cb: 0,
+                            ver: 0,
+                            hidden: false,
+                            tip: String::new(),
+                            key: n.to_string(),
+                        });
                         t.len() - 1
                     }
                 };
@@ -92,7 +128,13 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) {
                     }
                 }
                 if flags & 4 != 0 {
-                    let w: Vec<u16> = d[32..288].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                    let w: Vec<u16> = d[32..288]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .take_while(|&c| c != 0)
+                        .collect();
                     x.tip = String::from_utf16_lossy(&w);
                 }
                 if flags & 8 != 0 && u(292) & 1 != 0 {
@@ -108,7 +150,14 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) {
 /// Op 1 wants the icon's left / top, op 2 its width / height, packed in one LRESULT.
 fn icon_query(d: &[u8]) -> Option<(u32, isize, u32, [u8; 16])> {
     let u = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
-    (d.len() >= 40).then(|| (u(4), u(16) as i32 as isize, u(20), d[24..40].try_into().unwrap()))
+    (d.len() >= 40).then(|| {
+        (
+            u(4),
+            u(16) as i32 as isize,
+            u(20),
+            d[24..40].try_into().unwrap(),
+        )
+    })
 }
 
 pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
@@ -119,14 +168,24 @@ pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
     } else {
         (along + offset, client.bottom / 2 - size / 2)
     };
-    RECT { left, top, right: left + size, bottom: top + size }
+    RECT {
+        left,
+        top,
+        right: left + size,
+        bottom: top + size,
+    }
 }
 
 pub(super) fn overflow_icon_bounds(slot: usize, cols: usize) -> RECT {
     let size = sc(16);
     let left = sc(8) + (slot % cols) as i32 * sc(FCELL) + sc(19) - size / 2;
     let top = sc(8) + (slot / cols) as i32 * sc(FCELL) + sc(18) - size / 2;
-    RECT { left, top, right: left + size, bottom: top + size }
+    RECT {
+        left,
+        top,
+        right: left + size,
+        bottom: top + size,
+    }
 }
 
 unsafe fn client_bounds(window: HWND) -> Option<RECT> {
@@ -138,8 +197,10 @@ unsafe fn screen_bounds(window: HWND, rect: RECT) -> Option<RECT> {
     let mut origin = POINT::default();
     let moved = ClientToScreen(window, &mut origin);
     (moved != 0).then_some(RECT {
-        left: rect.left + origin.x, top: rect.top + origin.y,
-        right: rect.right + origin.x, bottom: rect.bottom + origin.y,
+        left: rect.left + origin.x,
+        top: rect.top + origin.y,
+        right: rect.right + origin.x,
+        bottom: rect.bottom + origin.y,
     })
 }
 
@@ -155,30 +216,43 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let fly = TRAYFLY.get();
     let overflow = if slot.is_none() && IsWindowVisible(fly) != 0 {
         let icons = over_idx();
-        icons.iter().position(|&i| i == index)
+        icons
+            .iter()
+            .position(|&i| i == index)
             .and_then(|i| screen_bounds(fly, overflow_icon_bounds(i, icons.len().min(6))))
-    } else { None };
+    } else {
+        None
+    };
 
     let primary = if slot.is_some() { main } else { overflow };
-    let mut secondary = second::tray_icon_rects(index).into_iter()
+    let mut secondary = second::tray_icon_rects(index)
+        .into_iter()
         .filter_map(|(window, rect)| screen_bounds(window, rect));
     let first = primary.or_else(|| secondary.next());
     // An icon can be pinned to several monitors. Under the pointer, prefer that copy.
     let (x, y) = cursor();
-    first.into_iter().chain(secondary).find(|r| {
-        x >= r.left && x < r.right && y >= r.top && y < r.bottom
-    }).or(first).or(main) // an icon in a collapsed overflow falls back to the chevron
+    first
+        .into_iter()
+        .chain(secondary)
+        .find(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+        .or(first)
+        .or(main) // an icon in a collapsed overflow falls back to the chevron
 }
 
 /// Tauri and other trays use the drawn rectangle to anchor menus (#316).
 /// An unrecognized icon can still be resolved by the real Explorer taskbar.
 unsafe fn icon_rect(d: &[u8]) -> Option<LRESULT> {
     let (op, h, uid, guid) = icon_query(d)?;
-    let index = TAPPS.with_borrow(|t| t.iter().position(|x| !x.hidden && if guid != [0; 16] {
-        x.guid == guid
-    } else {
-        x.hwnd as isize == h && x.uid == uid
-    }))?;
+    let index = TAPPS.with_borrow(|t| {
+        t.iter().position(|x| {
+            !x.hidden
+                && if guid != [0; 16] {
+                    x.guid == guid
+                } else {
+                    x.hwnd as isize == h && x.uid == uid
+                }
+        })
+    })?;
     let rect = drawn_icon_bounds(index)?;
     let (a, b) = match op {
         1 => (rect.left, rect.top),
@@ -202,7 +276,12 @@ fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl Fn(HWND) ->
     true
 }
 
-pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn tray_proc(
+    hwnd: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+) -> LRESULT {
     if msg != 0 && msg == SH_MSG.get() {
         // ITaskbarList on the task band we named in TaskbandHWND. Tauri's skipTaskbar works this way, and Tauri sends it again
         // when the bar announces itself (TaskbarCreated), so a restarted bar learns it too.
@@ -221,14 +300,25 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             second::invalidate(); // the icons kept on the other monitors' bars
             return 1;
         }
-        if c.dw == 3 && c.cb >= 40 && !c.p.is_null()
-            && let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize)) {
-                return r;
-            }
+        if c.dw == 3
+            && c.cb >= 40
+            && !c.p.is_null()
+            && let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize))
+        {
+            return r;
+        }
         // SHAppBarMessage (our own bar's work-area reservation, ABM_SETSTATE...) also goes to "Shell_TrayWnd": hand it to explorer's
         // with a timeout: a hung explorer must not freeze the bar
         let mut r = 0usize;
-        SendMessageTimeoutW(find_other("Shell_TrayWnd"), msg, wp, lp, SMTO_ABORTIFHUNG, 2000, &mut r);
+        SendMessageTimeoutW(
+            find_other("Shell_TrayWnd"),
+            msg,
+            wp,
+            lp,
+            SMTO_ABORTIFHUNG,
+            2000,
+            &mut r,
+        );
         return r as LRESULT;
     }
     DefWindowProcW(hwnd, msg, wp, lp)
@@ -251,7 +341,12 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     GetCursorPos(&mut pt);
     let post = |ev: u32| {
         if ver >= 4 {
-            PostMessageW(hwnd, cb, ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize, (ev | (uid & 0xffff) << 16) as isize);
+            PostMessageW(
+                hwnd,
+                cb,
+                ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize,
+                (ev | (uid & 0xffff) << 16) as isize,
+            );
         } else {
             PostMessageW(hwnd, cb, uid as usize, ev as isize);
         }
@@ -259,20 +354,32 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     // what Explorer sends: the raw button messages always, plus NIN_SELECT / WM_CONTEXTMENU for version 4. Many apps open
     // only on the button-up or the double click (Steam), so NIN_SELECT alone left them dead (#115).
     let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
-    let prev = if left { LAST_CLICK.replace((hwnd as usize, uid, now)) } else { (0, 0, 0) };
-    let double = left && (prev.0, prev.1) == (hwnd as usize, uid) && now.wrapping_sub(prev.2) <= GetDoubleClickTime();
+    let prev = if left {
+        LAST_CLICK.replace((hwnd as usize, uid, now))
+    } else {
+        (0, 0, 0)
+    };
+    let double = left
+        && (prev.0, prev.1) == (hwnd as usize, uid)
+        && now.wrapping_sub(prev.2) <= GetDoubleClickTime();
     if double {
         LAST_CLICK.set((0, 0, 0)); // a third click starts a new pair
     }
     match (left, ver >= 4) {
         (true, v4) => {
             [WM_LBUTTONDOWN, WM_LBUTTONUP].into_iter().for_each(post);
-            if v4 { post(0x400); } // NIN_SELECT
-            if double { post(WM_LBUTTONDBLCLK); }
+            if v4 {
+                post(0x400);
+            } // NIN_SELECT
+            if double {
+                post(WM_LBUTTONDBLCLK);
+            }
         }
         (false, v4) => {
             [WM_RBUTTONDOWN, WM_RBUTTONUP].into_iter().for_each(post);
-            if v4 { post(WM_CONTEXTMENU); }
+            if v4 {
+                post(WM_CONTEXTMENU);
+            }
         }
     }
 }
@@ -281,7 +388,15 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
 pub(crate) fn bar_idx() -> Vec<usize> {
     let shown = SHOWN.with_borrow(|s| s.clone());
     let all = i18n::style::tray_all();
-    TAPPS.with_borrow(|t| t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect())
+    TAPPS.with_borrow(|t| {
+        t.iter()
+            .enumerate()
+            .filter(|(_, x)| {
+                !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))
+            })
+            .map(|(i, _)| i)
+            .collect()
+    })
 }
 
 /// Windows 11 keeps a "show on the taskbar" choice per icon (Settings, Personalization, Taskbar, other system tray icons):
@@ -310,7 +425,11 @@ pub(crate) fn tray_count() -> usize {
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
 pub(crate) fn over_idx() -> Vec<usize> {
     let bar = bar_idx();
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect())
+    TAPPS.with_borrow(|t| {
+        (0..t.len())
+            .filter(|i| !t[*i].hidden && !bar.contains(i))
+            .collect()
+    })
 }
 
 /// Adds `key` to the shown list, or removes it when it is already there.
@@ -328,7 +447,9 @@ pub(crate) fn reset_shown() {
 }
 
 pub(crate) fn toggle_shown(key: &str) {
-    let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_else(|| TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect()));
+    let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_else(|| {
+        TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect())
+    });
     flip_shown(&mut cur, key);
     let _ = std::fs::write(appdata_file("topbar-tray.txt"), cur.join("\n"));
     SHOWN.set(Some(cur));
@@ -352,7 +473,10 @@ mod tests {
     #[test]
     fn reads_an_icon_rect_query() {
         // captured from Windows 11 26300
-        let mut d = vec![0x23, 0x34, 0x75, 0x34, 2, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x02, 0x36, 0, 7, 0, 0, 0];
+        let mut d = vec![
+            0x23, 0x34, 0x75, 0x34, 2, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x02, 0x36, 0, 7,
+            0, 0, 0,
+        ];
         assert!(icon_query(&d).is_none());
         d.resize(40, 0);
         assert_eq!(icon_query(&d), Some((2, 0x360210, 7, [0; 16])));
@@ -374,22 +498,48 @@ mod tests {
     fn icon_query_uses_the_drawn_slot_in_the_bar_or_overflow() {
         unsafe {
             let make_window = |x, y| {
-                CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
-                    WS_POPUP | WS_VISIBLE, x, y, 1000, 85, null_mut(), null_mut(), GetModuleHandleW(null()), null())
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE,
+                    wide("STATIC").as_ptr(),
+                    null(),
+                    WS_POPUP | WS_VISIBLE,
+                    x,
+                    y,
+                    1000,
+                    85,
+                    null_mut(),
+                    null_mut(),
+                    GetModuleHandleW(null()),
+                    null(),
+                )
             };
             let bar = make_window(-28000, -26000);
             let overflow = make_window(-28000, -25000);
             assert!(!bar.is_null() && !overflow.is_null());
             let prior_bar = BAR.swap(bar as isize, Relaxed);
             let prior_fly = TRAYFLY.replace(overflow);
-            TAPPS.set(vec![TIcon { hwnd: bar, uid: 7, guid: [0; 16], icon: null_mut(), cb: 0, ver: 0,
-                hidden: false, tip: String::new(), key: "fixture".into() }]);
+            TAPPS.set(vec![TIcon {
+                hwnd: bar,
+                uid: 7,
+                guid: [0; 16],
+                icon: null_mut(),
+                cb: 0,
+                ver: 0,
+                hidden: false,
+                tip: String::new(),
+                key: "fixture".into(),
+            }]);
             let query = |op: u32| {
                 let mut data = [0; 40];
                 data[4..8].copy_from_slice(&op.to_le_bytes());
                 data[16..20].copy_from_slice(&(bar as isize as i32).to_le_bytes());
                 data[20..24].copy_from_slice(&7u32.to_le_bytes());
-                icon_rect(&data).map(|value| ((value as u16 as i16) as i32, ((value >> 16) as u16 as i16) as i32))
+                icon_rect(&data).map(|value| {
+                    (
+                        (value as u16 as i16) as i32,
+                        ((value >> 16) as u16 as i16) as i32,
+                    )
+                })
             };
             SHOWN.set(Some(vec!["fixture".into()]));
             let client = client_bounds(bar).unwrap();
@@ -397,7 +547,10 @@ mod tests {
             let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24));
             let expected = screen_bounds(bar, pinned).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));
-            assert_eq!(query(2), Some((pinned.right - pinned.left, pinned.bottom - pinned.top)));
+            assert_eq!(
+                query(2),
+                Some((pinned.right - pinned.left, pinned.bottom - pinned.top))
+            );
             SHOWN.set(None);
             let expected = screen_bounds(overflow, overflow_icon_bounds(0, 1)).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));

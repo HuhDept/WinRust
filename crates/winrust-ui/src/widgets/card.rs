@@ -4,9 +4,9 @@
 use crate::dpi::{DpiScale, LogicalRect};
 #[cfg(windows)]
 use crate::theme::ThemeTokens;
-use crate::widgets::{is_activation_key, PtP, WidgetState};
 #[cfg(windows)]
 use crate::widgets::draw as d;
+use crate::widgets::{PtP, WidgetState, is_activation_key};
 
 #[derive(Clone, Debug)]
 pub struct ModeCard {
@@ -19,7 +19,12 @@ pub struct ModeCard {
 }
 
 impl ModeCard {
-    pub fn new(id: usize, rect: LogicalRect, title: impl Into<String>, desc: impl Into<String>) -> ModeCard {
+    pub fn new(
+        id: usize,
+        rect: LogicalRect,
+        title: impl Into<String>,
+        desc: impl Into<String>,
+    ) -> ModeCard {
         ModeCard {
             id,
             rect,
@@ -61,20 +66,50 @@ impl ModeCard {
     }
 
     #[cfg(windows)]
-    pub fn paint(&self, hdc: windows_sys::Win32::Graphics::Gdi::HDC, tokens: &ThemeTokens, scale: DpiScale) {
+    pub fn paint(
+        &self,
+        hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+        tokens: &ThemeTokens,
+        scale: DpiScale,
+    ) {
         let r = self.rect.to_physical(scale);
-        let bg = if self.state.hover || self.state.focused { tokens.hover } else { tokens.bg };
+        let bg = if self.state.hover || self.state.focused {
+            tokens.hover
+        } else {
+            tokens.bg
+        };
         d::fill_rect(hdc, r, bg);
         // accent edge for the selected card
         let edge_w = if self.selected { 3 } else { 1 };
-        d::draw_border(hdc, r, if self.selected { tokens.accent } else { tokens.line }, edge_w);
+        d::draw_border(
+            hdc,
+            r,
+            if self.selected {
+                tokens.accent
+            } else {
+                tokens.line
+            },
+            edge_w,
+        );
         let title_r = r.inset(16, 12);
-        d::draw_text_rect(hdc, title_r, &self.title, tokens.text, d::TEXT_LEFT_ELLIPSIS);
+        d::draw_text_rect(
+            hdc,
+            title_r,
+            &self.title,
+            tokens.text,
+            d::TEXT_LEFT_ELLIPSIS,
+        );
         let desc_r = desc_rect(r);
         d::draw_text_rect(hdc, desc_r, &self.desc, tokens.dim, d::TEXT_LEFT_ELLIPSIS);
         if self.selected {
             let tick_r = tick_rect(r);
-            d::draw_text_rect(hdc, tick_r, "\u{2713}", tokens.accent, d::TEXT_CENTER_ELLIPSIS);
+            d::draw_text_rect(
+                hdc,
+                tick_r,
+                "\u{2713}",
+                tokens.accent,
+                d::TEXT_CENTER_ELLIPSIS,
+            );
         }
     }
 }
@@ -91,7 +126,12 @@ fn desc_rect(r: crate::widgets::RectP) -> crate::widgets::RectP {
 
 #[cfg(windows)]
 fn tick_rect(r: crate::widgets::RectP) -> crate::widgets::RectP {
-    crate::widgets::RectP { left: r.right - 34, top: r.top + 8, right: r.right - 10, bottom: r.bottom - 8 }
+    crate::widgets::RectP {
+        left: r.right - 34,
+        top: r.top + 8,
+        right: r.right - 10,
+        bottom: r.bottom - 8,
+    }
 }
 
 #[cfg(test)]
@@ -99,7 +139,12 @@ mod tests {
     use super::*;
 
     fn card() -> ModeCard {
-        ModeCard::new(12, LogicalRect::new(0.0, 0.0, 200.0, 80.0), "Express", "Recommended")
+        ModeCard::new(
+            12,
+            LogicalRect::new(0.0, 0.0, 200.0, 80.0),
+            "Express",
+            "Recommended",
+        )
     }
 
     #[test]

@@ -4,7 +4,9 @@ use std::sync::Mutex;
 use windows::{
     Networking::{
         Connectivity::NetworkInformation,
-        NetworkOperators::{NetworkOperatorTetheringManager, TetheringOperationStatus, TetheringOperationalState},
+        NetworkOperators::{
+            NetworkOperatorTetheringManager, TetheringOperationStatus, TetheringOperationalState,
+        },
     },
     core::HSTRING,
 };
@@ -17,30 +19,54 @@ pub struct State {
     pub note: String, // why the last change failed
 }
 
-static STATE: Mutex<State> = Mutex::new(State { on: None, ssid: String::new(), pass: String::new(), note: String::new() });
+static STATE: Mutex<State> = Mutex::new(State {
+    on: None,
+    ssid: String::new(),
+    pass: String::new(),
+    note: String::new(),
+});
 
 pub fn state() -> State {
     STATE.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
 fn manager() -> Option<NetworkOperatorTetheringManager> {
-    unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        );
+    }
     let p = NetworkInformation::GetInternetConnectionProfile().ok()?;
     NetworkOperatorTetheringManager::CreateFromConnectionProfile(&p).ok()
 }
 
 fn read(note: String) {
     let m = manager();
-    let on = m.as_ref().and_then(|m| m.TetheringOperationalState().ok()).and_then(|s| match s {
-        TetheringOperationalState::On | TetheringOperationalState::InTransition => Some(true),
-        TetheringOperationalState::Off => Some(false),
-        _ => None,
+    let on = m
+        .as_ref()
+        .and_then(|m| m.TetheringOperationalState().ok())
+        .and_then(|s| match s {
+            TetheringOperationalState::On | TetheringOperationalState::InTransition => Some(true),
+            TetheringOperationalState::Off => Some(false),
+            _ => None,
+        });
+    let cfg = m
+        .as_ref()
+        .and_then(|m| m.GetCurrentAccessPointConfiguration().ok());
+    let get = |f: &dyn Fn() -> windows::core::Result<HSTRING>| {
+        f().map(|s| s.to_string()).unwrap_or_default()
+    };
+    let (ssid, pass) = cfg.map_or_else(Default::default, |c| {
+        (get(&|| c.Ssid()), get(&|| c.Passphrase()))
     });
-    let cfg = m.as_ref().and_then(|m| m.GetCurrentAccessPointConfiguration().ok());
-    let get = |f: &dyn Fn() -> windows::core::Result<HSTRING>| f().map(|s| s.to_string()).unwrap_or_default();
-    let (ssid, pass) = cfg.map_or_else(Default::default, |c| (get(&|| c.Ssid()), get(&|| c.Passphrase())));
     if let Ok(mut s) = STATE.lock() {
-        *s = State { on, ssid, pass, note };
+        *s = State {
+            on,
+            ssid,
+            pass,
+            note,
+        };
     }
 }
 
@@ -105,6 +131,11 @@ mod tests {
     #[test]
     fn limits() {
         assert!(valid_ssid("Мой ПК") && !valid_ssid("  ") && !valid_ssid(&"x".repeat(33)));
-        assert!(valid_pass("12345678") && !valid_pass("1234567") && !valid_pass(&"x".repeat(64)) && !valid_pass("пароль12"));
+        assert!(
+            valid_pass("12345678")
+                && !valid_pass("1234567")
+                && !valid_pass(&"x".repeat(64))
+                && !valid_pass("пароль12")
+        );
     }
 }

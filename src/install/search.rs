@@ -18,12 +18,27 @@ pub(crate) fn journal() -> Result<Journal, String> {
         if run("reg", &["query", STATE]).is_err() && !prog_dir().join("rs.exe").is_file() {
             return vec![]; // never installed
         }
-        let ws = svc_mode(reg_dword(STATE, "WSearchStart"), reg_dword(STATE, "WSearchDelayed")).unwrap_or("delayed-auto");
+        let ws = svc_mode(
+            reg_dword(STATE, "WSearchStart"),
+            reg_dword(STATE, "WSearchDelayed"),
+        )
+        .unwrap_or("delayed-auto");
         let sb = reg_dword(STATE, "SearchboxMode").unwrap_or(2);
         vec![
-            Entry::Svc { name: "WSearch".into(), mode: ws.into() },
-            Entry::Reg { key: SH_KEY.into(), name: "Debugger".into(), old: None },
-            Entry::Reg { key: SB_KEY.into(), name: "SearchboxTaskbarMode".into(), old: Some(("REG_DWORD".into(), sb.to_string())) },
+            Entry::Svc {
+                name: "WSearch".into(),
+                mode: ws.into(),
+            },
+            Entry::Reg {
+                key: SH_KEY.into(),
+                name: "Debugger".into(),
+                old: None,
+            },
+            Entry::Reg {
+                key: SB_KEY.into(),
+                name: "SearchboxTaskbarMode".into(),
+                old: Some(("REG_DWORD".into(), sb.to_string())),
+            },
         ]
     })?;
     let _ = run("reg", &["delete", STATE, "/f"]);
@@ -43,7 +58,16 @@ pub(crate) fn install() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
         if logon_task("rs-launcher", &dst) {
-            let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
+            let _ = run(
+                "reg",
+                &[
+                    "delete",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "rs-launcher",
+                    "/f",
+                ],
+            );
         } else {
             run(dst.to_str().unwrap(), &["--autostart"])?; // fallback: Run key
         }
@@ -60,7 +84,10 @@ pub(crate) fn install() -> Result<(), String> {
         j.set_reg(SH_KEY, "Debugger", "REG_SZ", "cmd.exe /c exit")?;
         let _ = run("taskkill", &["/f", "/im", "SearchHost.exe"]);
         // cosmetic, and UCPD may deny it (#299)
-        soft("SearchboxTaskbarMode", j.set_reg(SB_KEY, "SearchboxTaskbarMode", "REG_DWORD", "0"));
+        soft(
+            "SearchboxTaskbarMode",
+            j.set_reg(SB_KEY, "SearchboxTaskbarMode", "REG_DWORD", "0"),
+        );
         Ok(())
     })
 }
@@ -69,14 +96,27 @@ pub(crate) fn uninstall() -> Result<(), String> {
     // Restore Windows Search before removing the launcher. An error leaves the plugin available for a retry.
     journal()?.undo()?;
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
-    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
+    let _ = run(
+        "reg",
+        &[
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "rs-launcher",
+            "/f",
+        ],
+    );
     let _ = run("schtasks", &["/delete", "/tn", "rs-launcher", "/f"]);
     let k = svc_key("WSearch");
-    if svc_mode(reg_dword(&k, "Start"), reg_dword(&k, "DelayedAutostart")).is_some_and(|m| m.ends_with("auto")) {
+    if svc_mode(reg_dword(&k, "Start"), reg_dword(&k, "DelayedAutostart"))
+        .is_some_and(|m| m.ends_with("auto"))
+    {
         let _ = run("sc.exe", &["start", "WSearch"]);
     }
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
-    let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
+    let files = with_payload(&["rs.exe"], |src| {
+        run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"])
+    });
     let _ = fs::remove_dir_all(prog_dir());
     files
 }

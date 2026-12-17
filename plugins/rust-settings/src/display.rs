@@ -32,7 +32,10 @@ fn attached() -> Vec<(Name, bool)> {
             break;
         }
         if dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP != 0 {
-            out.push((dd.DeviceName, dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0));
+            out.push((
+                dd.DeviceName,
+                dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0,
+            ));
         }
     }
     out
@@ -55,26 +58,43 @@ fn dev_ptr(n: &Option<Name>) -> *const u16 {
 }
 
 fn name_text(n: &[u16]) -> String {
-    String::from_utf16_lossy(n).trim_end_matches('\0').to_string()
+    String::from_utf16_lossy(n)
+        .trim_end_matches('\0')
+        .to_string()
 }
 
 /// (number of the selected display, how many there are, its name, is it the main one)
 pub fn monitor_info() -> Option<(usize, usize, String, bool)> {
     let total = attached().len();
     let (name, primary) = selected()?;
-    let label = selected_path().and_then(|p| friendly_name(&p)).unwrap_or_default();
+    let label = selected_path()
+        .and_then(|p| friendly_name(&p))
+        .unwrap_or_default();
     // no EDID name (a laptop's own panel often has none): a plain name instead of "\\.\DISPLAY1"
-    let fallback = || if primary && total == 1 { winrust_common::t!("Встроенный экран", "Built-in display", ja: "内蔵ディスプレイ", pt: "Tela integrada", zh: "内置显示器", es: "Pantalla integrada", de: "Integrierter Bildschirm", fr: "Écran intégré", tr: "Yerleşik ekran", tw: "內建顯示器").to_string() } else { winrust_common::tf!("Дисплей {}", "Display {}", ja: "ディスプレイ {}", pt: "Tela {}", zh: "显示器 {}", es: "Pantalla {}", de: "Bildschirm {}", fr: "Écran {}", tr: "Ekran {}", tw: "顯示器 {}", name_text(&name).trim_start_matches(r"\\.\DISPLAY")) };
-    Some((SEL.get() % total.max(1) + 1, total, if label.is_empty() { fallback() } else { label }, primary))
+    let fallback = || {
+        if primary && total == 1 {
+            winrust_common::t!("Встроенный экран", "Built-in display", ja: "内蔵ディスプレイ", pt: "Tela integrada", zh: "内置显示器", es: "Pantalla integrada", de: "Integrierter Bildschirm", fr: "Écran intégré", tr: "Yerleşik ekran", tw: "內建顯示器").to_string()
+        } else {
+            winrust_common::tf!("Дисплей {}", "Display {}", ja: "ディスプレイ {}", pt: "Tela {}", zh: "显示器 {}", es: "Pantalla {}", de: "Bildschirm {}", fr: "Écran {}", tr: "Ekran {}", tw: "顯示器 {}", name_text(&name).trim_start_matches(r"\\.\DISPLAY"))
+        }
+    };
+    Some((
+        SEL.get() % total.max(1) + 1,
+        total,
+        if label.is_empty() { fallback() } else { label },
+        primary,
+    ))
 }
 
 /// "1 · DELL U2720Q" for each attached display, for a picker.
 pub fn monitor_names() -> Vec<String> {
     let keep = SEL.get();
-    let v = (0..attached().len()).map(|i| {
-        SEL.set(i);
-        monitor_info().map_or(format!("{}", i + 1), |m| format!("{} · {}", i + 1, m.2))
-    }).collect();
+    let v = (0..attached().len())
+        .map(|i| {
+            SEL.set(i);
+            monitor_info().map_or(format!("{}", i + 1), |m| format!("{} · {}", i + 1, m.2))
+        })
+        .collect();
     SEL.set(keep);
     v
 }
@@ -95,13 +115,18 @@ fn blank() -> DEVMODEW {
 }
 
 fn mode_of(d: &DEVMODEW) -> Mode {
-    Mode { w: d.dmPelsWidth, h: d.dmPelsHeight, hz: d.dmDisplayFrequency }
+    Mode {
+        w: d.dmPelsWidth,
+        h: d.dmPelsHeight,
+        hz: d.dmDisplayFrequency,
+    }
 }
 
 /// The selected display's current settings, with its position.
 fn current_dm() -> Option<DEVMODEW> {
     let mut d = blank();
-    (unsafe { EnumDisplaySettingsW(dev_ptr(&dev()), ENUM_CURRENT_SETTINGS, &mut d) } != 0).then_some(d)
+    (unsafe { EnumDisplaySettingsW(dev_ptr(&dev()), ENUM_CURRENT_SETTINGS, &mut d) } != 0)
+        .then_some(d)
 }
 
 pub fn current() -> Option<Mode> {
@@ -126,11 +151,19 @@ pub fn modes() -> Vec<Mode> {
 
 /// The wanted rate when the resolution has it, else its highest.
 fn pick_hz(avail: &[u32], want: u32) -> u32 {
-    if avail.contains(&want) { want } else { avail.iter().copied().max().unwrap_or(want) }
+    if avail.contains(&want) {
+        want
+    } else {
+        avail.iter().copied().max().unwrap_or(want)
+    }
 }
 
 fn rates(modes: &[Mode], w: u32, h: u32) -> Vec<u32> {
-    let mut v: Vec<u32> = modes.iter().filter(|m| (m.w, m.h) == (w, h)).map(|m| m.hz).collect();
+    let mut v: Vec<u32> = modes
+        .iter()
+        .filter(|m| (m.w, m.h) == (w, h))
+        .map(|m| m.hz)
+        .collect();
     v.sort_unstable();
     v
 }
@@ -145,7 +178,11 @@ pub fn resolutions(modes: &[Mode]) -> Vec<(u32, u32)> {
 
 /// The mode for resolution `w` x `h`, keeping the current refresh rate when it exists there (else its highest).
 pub fn with_res(modes: &[Mode], cur: Mode, w: u32, h: u32) -> Mode {
-    Mode { w, h, hz: pick_hz(&rates(modes, w, h), cur.hz) }
+    Mode {
+        w,
+        h,
+        hz: pick_hz(&rates(modes, w, h), cur.hz),
+    }
 }
 
 /// The refresh rates of the current resolution, lowest first.
@@ -160,7 +197,9 @@ pub fn orientation() -> Option<u32> {
 
 /// Turns the display to orientation `o` (0..3, see `orientation`); `save` as in `apply`.
 pub fn set_orientation(o: u32, save: bool) -> bool {
-    let Some(mut d) = current_dm() else { return false };
+    let Some(mut d) = current_dm() else {
+        return false;
+    };
     if (unsafe { d.Anonymous1.Anonymous2.dmDisplayOrientation } ^ o) & 1 == 1 {
         (d.dmPelsWidth, d.dmPelsHeight) = (d.dmPelsHeight, d.dmPelsWidth); // landscape <-> portrait swaps width and height
     }
@@ -174,7 +213,17 @@ fn change(d: &DEVMODEW, save: bool) -> bool {
     let name = dev_ptr(&dev());
     unsafe {
         ChangeDisplaySettingsExW(name, d, null_mut(), CDS_TEST, null()) == DISP_CHANGE_SUCCESSFUL
-            && ChangeDisplaySettingsExW(name, d, null_mut(), if save { CDS_UPDATEREGISTRY } else { CDS_FULLSCREEN }, null()) == DISP_CHANGE_SUCCESSFUL
+            && ChangeDisplaySettingsExW(
+                name,
+                d,
+                null_mut(),
+                if save {
+                    CDS_UPDATEREGISTRY
+                } else {
+                    CDS_FULLSCREEN
+                },
+                null(),
+            ) == DISP_CHANGE_SUCCESSFUL
     }
 }
 
@@ -184,8 +233,20 @@ pub fn apply(m: Mode, save: bool) -> bool {
     if save {
         PREV_TOPO.set(None);
     }
-    let Some(mut d) = current_dm() else { return false };
-    (d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency, d.dmFields) = (m.w, m.h, m.hz, DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_DISPLAYORIENTATION | DM_POSITION);
+    let Some(mut d) = current_dm() else {
+        return false;
+    };
+    (
+        d.dmPelsWidth,
+        d.dmPelsHeight,
+        d.dmDisplayFrequency,
+        d.dmFields,
+    ) = (
+        m.w,
+        m.h,
+        m.hz,
+        DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_DISPLAYORIENTATION | DM_POSITION,
+    );
     change(&d, save)
 }
 
@@ -199,16 +260,24 @@ pub fn revert() {
 
 /// Makes the selected display the main one: the others move so that it sits at (0, 0), as Windows' own Settings does.
 pub fn make_primary() -> bool {
-    let Some((name, primary)) = selected() else { return false };
+    let Some((name, primary)) = selected() else {
+        return false;
+    };
     if primary {
         return false;
     }
     let get = |n: &Name| {
         let mut d = blank();
-        (unsafe { EnumDisplaySettingsW(n.as_ptr(), ENUM_CURRENT_SETTINGS, &mut d) } != 0).then_some(d)
+        (unsafe { EnumDisplaySettingsW(n.as_ptr(), ENUM_CURRENT_SETTINGS, &mut d) } != 0)
+            .then_some(d)
     };
     let Some(me) = get(&name) else { return false };
-    let (ox, oy) = unsafe { (me.Anonymous1.Anonymous2.dmPosition.x, me.Anonymous1.Anonymous2.dmPosition.y) };
+    let (ox, oy) = unsafe {
+        (
+            me.Anonymous1.Anonymous2.dmPosition.x,
+            me.Anonymous1.Anonymous2.dmPosition.y,
+        )
+    };
     // moves that Windows refuses are found out first: queued (CDS_NORESET) changes cannot be taken back
     let mut moves = vec![];
     for (n, _) in attached() {
@@ -219,7 +288,9 @@ pub fn make_primary() -> bool {
         }
         d.dmFields = DM_POSITION;
         let flags = CDS_UPDATEREGISTRY | CDS_NORESET | if n == name { CDS_SET_PRIMARY } else { 0 };
-        if unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) } != DISP_CHANGE_SUCCESSFUL {
+        if unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) }
+            != DISP_CHANGE_SUCCESSFUL
+        {
             return false;
         }
         moves.push((n, d, flags));
@@ -227,7 +298,9 @@ pub fn make_primary() -> bool {
     for (n, d, flags) in &moves {
         unsafe { ChangeDisplaySettingsExW(n.as_ptr(), d, null_mut(), *flags, null()) };
     }
-    unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL }
+    unsafe {
+        ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL
+    }
 }
 
 // ---- scale and HDR of the selected display (DisplayConfig) ----
@@ -237,9 +310,23 @@ use windows_sys::Win32::Devices::Display::*;
 
 const SCALES: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
-fn header(ty: i32, size: usize, p: &DISPLAYCONFIG_PATH_INFO, target: bool) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
-    let (adapter, id) = if target { (p.targetInfo.adapterId, p.targetInfo.id) } else { (p.sourceInfo.adapterId, p.sourceInfo.id) };
-    DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: ty, size: size as u32, adapterId: adapter, id }
+fn header(
+    ty: i32,
+    size: usize,
+    p: &DISPLAYCONFIG_PATH_INFO,
+    target: bool,
+) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
+    let (adapter, id) = if target {
+        (p.targetInfo.adapterId, p.targetInfo.id)
+    } else {
+        (p.sourceInfo.adapterId, p.sourceInfo.id)
+    };
+    DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: ty,
+        size: size as u32,
+        adapterId: adapter,
+        id,
+    }
 }
 
 /// The active DisplayConfig paths.
@@ -257,8 +344,20 @@ fn paths_of(flags: u32) -> Option<(Vec<DISPLAYCONFIG_PATH_INFO>, i32)> {
         let mut paths = vec![std::mem::zeroed::<DISPLAYCONFIG_PATH_INFO>(); np as usize];
         let mut modes = vec![std::mem::zeroed::<DISPLAYCONFIG_MODE_INFO>(); nm as usize];
         let mut topo: DISPLAYCONFIG_TOPOLOGY_ID = 0;
-        let topo_ptr = if flags == QDC_DATABASE_CURRENT { &mut topo as *mut _ } else { null_mut() };
-        if QueryDisplayConfig(flags, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), topo_ptr) != 0 {
+        let topo_ptr = if flags == QDC_DATABASE_CURRENT {
+            &mut topo as *mut _
+        } else {
+            null_mut()
+        };
+        if QueryDisplayConfig(
+            flags,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            topo_ptr,
+        ) != 0
+        {
             return None;
         }
         paths.truncate(np as usize);
@@ -271,7 +370,12 @@ fn selected_path() -> Option<DISPLAYCONFIG_PATH_INFO> {
     let want = selected()?.0;
     active_paths().into_iter().find(|p| unsafe {
         let mut n: DISPLAYCONFIG_SOURCE_DEVICE_NAME = std::mem::zeroed();
-        n.header = header(DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(), p, false);
+        n.header = header(
+            DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+            size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(),
+            p,
+            false,
+        );
         DisplayConfigGetDeviceInfo(&mut n.header) == 0 && n.viewGdiDeviceName == want
     })
 }
@@ -291,8 +395,15 @@ struct TargetName {
 /// The monitor's own name from its EDID ("DELL U2720Q"), if it has one.
 fn friendly_name(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
     let mut t: TargetName = unsafe { std::mem::zeroed() };
-    t.h = header(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, size_of::<TargetName>(), p, true);
-    (unsafe { DisplayConfigGetDeviceInfo(&mut t.h) } == 0).then(|| name_text(&t.friendly)).filter(|s| !s.is_empty())
+    t.h = header(
+        DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+        size_of::<TargetName>(),
+        p,
+        true,
+    );
+    (unsafe { DisplayConfigGetDeviceInfo(&mut t.h) } == 0)
+        .then(|| name_text(&t.friendly))
+        .filter(|s| !s.is_empty())
 }
 
 /// How the displays work together: the four modes of Win+P.
@@ -305,7 +416,12 @@ pub enum Topo {
 }
 
 impl Topo {
-    pub const ALL: [Topo; 4] = [Topo::Extend, Topo::Duplicate, Topo::PcOnly, Topo::SecondOnly];
+    pub const ALL: [Topo; 4] = [
+        Topo::Extend,
+        Topo::Duplicate,
+        Topo::PcOnly,
+        Topo::SecondOnly,
+    ];
     /// DISPLAYCONFIG_TOPOLOGY_* (also the SDC_TOPOLOGY_* flag value).
     fn id(self) -> i32 {
         match self {
@@ -326,8 +442,20 @@ pub fn topology() -> Option<Topo> {
 
 /// How many screens are plugged in and usable, whether or not they are switched on now.
 pub fn connected() -> usize {
-    let Some((paths, _)) = paths_of(QDC_ALL_PATHS) else { return 0 };
-    let mut ids: Vec<(u32, i32, u32)> = paths.iter().filter(|p| p.targetInfo.targetAvailable != 0).map(|p| (p.targetInfo.adapterId.LowPart, p.targetInfo.adapterId.HighPart, p.targetInfo.id)).collect();
+    let Some((paths, _)) = paths_of(QDC_ALL_PATHS) else {
+        return 0;
+    };
+    let mut ids: Vec<(u32, i32, u32)> = paths
+        .iter()
+        .filter(|p| p.targetInfo.targetAvailable != 0)
+        .map(|p| {
+            (
+                p.targetInfo.adapterId.LowPart,
+                p.targetInfo.adapterId.HighPart,
+                p.targetInfo.id,
+            )
+        })
+        .collect();
     ids.sort_unstable();
     ids.dedup();
     ids.len()
@@ -340,7 +468,9 @@ fn set_topology(id: i32) -> bool {
 /// Switches to screen mode `t`. The old mode is kept so that `revert()` can go back: the caller asks the user to confirm,
 /// as with a resolution.
 pub fn set_topology_to(t: Topo) -> bool {
-    let (Some(cur), true) = (topology(), connected() > 1) else { return false };
+    let (Some(cur), true) = (topology(), connected() > 1) else {
+        return false;
+    };
     if cur == t {
         return false;
     }
@@ -367,7 +497,12 @@ struct DpiSet {
 
 /// (minimum, current, maximum) step relative to the recommended scale.
 fn dpi_steps(p: &DISPLAYCONFIG_PATH_INFO) -> Option<(i32, i32, i32)> {
-    let mut g = DpiGet { h: header(-3, size_of::<DpiGet>(), p, false), min: 0, cur: 0, max: 0 };
+    let mut g = DpiGet {
+        h: header(-3, size_of::<DpiGet>(), p, false),
+        min: 0,
+        cur: 0,
+        max: 0,
+    };
     (unsafe { DisplayConfigGetDeviceInfo(&mut g.h) } == 0).then_some((g.min, g.cur, g.max))
 }
 
@@ -375,7 +510,6 @@ fn dpi_steps(p: &DISPLAYCONFIG_PATH_INFO) -> Option<(i32, i32, i32)> {
 fn percent(min: i32, rel: i32) -> Option<u32> {
     SCALES.get(usize::try_from(rel - min).ok()?).copied()
 }
-
 
 /// Scale of the selected display in percent.
 pub fn scale() -> Option<u32> {
@@ -386,14 +520,24 @@ pub fn scale() -> Option<u32> {
 /// The scales the selected display offers in percent, and the index of the current one.
 pub fn scales() -> Option<(Vec<u32>, usize)> {
     let (min, cur, max) = dpi_steps(&selected_path()?)?;
-    Some(((min..=max).filter_map(|r| percent(min, r)).collect(), (cur - min).max(0) as usize))
+    Some((
+        (min..=max).filter_map(|r| percent(min, r)).collect(),
+        (cur - min).max(0) as usize,
+    ))
 }
 
 /// Sets the scale to entry `i` of `scales()`. Windows applies it to open windows by itself.
 pub fn set_scale_index(i: usize) -> bool {
-    let Some(p) = selected_path() else { return false };
-    let Some((min, _, max)) = dpi_steps(&p) else { return false };
-    let s = DpiSet { h: header(-4, size_of::<DpiSet>(), &p, false), rel: (min + i as i32).min(max) };
+    let Some(p) = selected_path() else {
+        return false;
+    };
+    let Some((min, _, max)) = dpi_steps(&p) else {
+        return false;
+    };
+    let s = DpiSet {
+        h: header(-4, size_of::<DpiSet>(), &p, false),
+        rel: (min + i as i32).min(max),
+    };
     unsafe { DisplayConfigSetDeviceInfo(&s.h) == 0 }
 }
 
@@ -414,7 +558,17 @@ struct ColorSet {
 /// HDR of the selected display: None = it cannot do HDR (or advanced color is forced off), else on or off.
 pub fn hdr() -> Option<bool> {
     let p = selected_path()?;
-    let mut g = ColorGet { h: header(DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, size_of::<ColorGet>(), &p, true), value: 0, encoding: 0, bits: 0 };
+    let mut g = ColorGet {
+        h: header(
+            DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+            size_of::<ColorGet>(),
+            &p,
+            true,
+        ),
+        value: 0,
+        encoding: 0,
+        bits: 0,
+    };
     if unsafe { DisplayConfigGetDeviceInfo(&mut g.h) } != 0 {
         return None;
     }
@@ -426,8 +580,18 @@ fn hdr_state(value: u32) -> Option<bool> {
 }
 
 pub fn set_hdr(on: bool) -> bool {
-    let Some(p) = selected_path() else { return false };
-    let s = ColorSet { h: header(DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, size_of::<ColorSet>(), &p, true), enable: on as u32 };
+    let Some(p) = selected_path() else {
+        return false;
+    };
+    let s = ColorSet {
+        h: header(
+            DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE,
+            size_of::<ColorSet>(),
+            &p,
+            true,
+        ),
+        enable: on as u32,
+    };
     unsafe { DisplayConfigSetDeviceInfo(&s.h) == 0 }
 }
 
@@ -463,19 +627,41 @@ mod tests {
     #[test]
     #[ignore = "reads this machine's display; run with --ignored --nocapture"]
     fn live_primary_display() {
-        println!("scale {:?}, hdr {:?}, monitor {:?}, topology {:?}, connected {}", scale(), hdr(), monitor_info(), topology(), connected());
+        println!(
+            "scale {:?}, hdr {:?}, monitor {:?}, topology {:?}, connected {}",
+            scale(),
+            hdr(),
+            monitor_info(),
+            topology(),
+            connected()
+        );
     }
 
     const fn m(w: u32, h: u32, hz: u32) -> Mode {
         Mode { w, h, hz }
     }
-    const ALL: [Mode; 5] = [m(1920, 1080, 60), m(1920, 1080, 144), m(1280, 720, 60), m(2560, 1440, 60), m(2560, 1440, 120)];
+    const ALL: [Mode; 5] = [
+        m(1920, 1080, 60),
+        m(1920, 1080, 144),
+        m(1280, 720, 60),
+        m(2560, 1440, 60),
+        m(2560, 1440, 120),
+    ];
 
     #[test]
     fn resolutions_largest_first_keeping_the_rate() {
-        assert_eq!(resolutions(&ALL), vec![(2560, 1440), (1920, 1080), (1280, 720)]);
-        assert_eq!(with_res(&ALL, m(2560, 1440, 120), 1920, 1080), m(1920, 1080, 144)); // no 120 Hz at 1080p: its highest
-        assert_eq!(with_res(&ALL, m(1920, 1080, 60), 2560, 1440), m(2560, 1440, 60));
+        assert_eq!(
+            resolutions(&ALL),
+            vec![(2560, 1440), (1920, 1080), (1280, 720)]
+        );
+        assert_eq!(
+            with_res(&ALL, m(2560, 1440, 120), 1920, 1080),
+            m(1920, 1080, 144)
+        ); // no 120 Hz at 1080p: its highest
+        assert_eq!(
+            with_res(&ALL, m(1920, 1080, 60), 2560, 1440),
+            m(2560, 1440, 60)
+        );
         assert!(resolutions(&[]).is_empty());
     }
 
@@ -504,10 +690,18 @@ pub fn layout() -> Vec<Mon> {
         .into_iter()
         .filter_map(|(n, primary)| {
             let mut d = blank();
-            (unsafe { EnumDisplaySettingsW(n.as_ptr(), ENUM_CURRENT_SETTINGS, &mut d) } != 0).then(|| {
-                let p = unsafe { d.Anonymous1.Anonymous2.dmPosition };
-                Mon { x: p.x, y: p.y, w: d.dmPelsWidth as i32, h: d.dmPelsHeight as i32, primary }
-            })
+            (unsafe { EnumDisplaySettingsW(n.as_ptr(), ENUM_CURRENT_SETTINGS, &mut d) } != 0).then(
+                || {
+                    let p = unsafe { d.Anonymous1.Anonymous2.dmPosition };
+                    Mon {
+                        x: p.x,
+                        y: p.y,
+                        w: d.dmPelsWidth as i32,
+                        h: d.dmPelsHeight as i32,
+                        primary,
+                    }
+                },
+            )
         })
         .collect()
 }
@@ -523,7 +717,12 @@ pub fn snap(x: i32, y: i32, w: i32, h: i32, others: &[Mon]) -> (i32, i32) {
     for o in others {
         let along_y = y.clamp(o.y - h + 1, o.y + o.h - 1);
         let along_x = x.clamp(o.x - w + 1, o.x + o.w - 1);
-        for c in [(o.x + o.w, along_y), (o.x - w, along_y), (along_x, o.y + o.h), (along_x, o.y - h)] {
+        for c in [
+            (o.x + o.w, along_y),
+            (o.x - w, along_y),
+            (along_x, o.y + o.h),
+            (along_x, o.y - h),
+        ] {
             if others.iter().any(|m| overlaps((c.0, c.1, w, h), m)) {
                 continue;
             }
@@ -545,7 +744,9 @@ pub fn move_monitor(i: usize, x: i32, y: i32) -> bool {
         return false;
     }
     (mons[i].x, mons[i].y) = (x, y);
-    let Some(p) = mons.iter().find(|m| m.primary).copied() else { return false };
+    let Some(p) = mons.iter().find(|m| m.primary).copied() else {
+        return false;
+    };
     let mut moves = vec![];
     for ((n, _), m) in att.iter().zip(&mons) {
         let mut d = blank();
@@ -555,15 +756,27 @@ pub fn move_monitor(i: usize, x: i32, y: i32) -> bool {
         d.Anonymous1.Anonymous2.dmPosition.x = m.x - p.x;
         d.Anonymous1.Anonymous2.dmPosition.y = m.y - p.y;
         d.dmFields = DM_POSITION;
-        if unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) } != DISP_CHANGE_SUCCESSFUL {
+        if unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) }
+            != DISP_CHANGE_SUCCESSFUL
+        {
             return false;
         }
         moves.push((*n, d, m.primary));
     }
     for (n, d, primary) in &moves {
-        unsafe { ChangeDisplaySettingsExW(n.as_ptr(), d, null_mut(), CDS_UPDATEREGISTRY | CDS_NORESET | if *primary { CDS_SET_PRIMARY } else { 0 }, null()) };
+        unsafe {
+            ChangeDisplaySettingsExW(
+                n.as_ptr(),
+                d,
+                null_mut(),
+                CDS_UPDATEREGISTRY | CDS_NORESET | if *primary { CDS_SET_PRIMARY } else { 0 },
+                null(),
+            )
+        };
     }
-    unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL }
+    unsafe {
+        ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL
+    }
 }
 
 #[cfg(test)]
@@ -571,7 +784,13 @@ mod arrange_tests {
     use super::*;
 
     fn m(x: i32, y: i32, w: i32, h: i32) -> Mon {
-        Mon { x, y, w, h, primary: false }
+        Mon {
+            x,
+            y,
+            w,
+            h,
+            primary: false,
+        }
     }
 
     #[test]

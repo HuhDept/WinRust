@@ -63,7 +63,12 @@ pub struct LogicalRect {
 
 impl LogicalRect {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
-        LogicalRect { x: LogicalPx(x), y: LogicalPx(y), w: LogicalPx(w), h: LogicalPx(h) }
+        LogicalRect {
+            x: LogicalPx(x),
+            y: LogicalPx(y),
+            w: LogicalPx(w),
+            h: LogicalPx(h),
+        }
     }
     pub fn right(&self) -> LogicalPx {
         self.x + self.w
@@ -129,7 +134,7 @@ impl DpiScale {
     /// The scale of the monitor containing a physical point.
     #[cfg(windows)]
     pub fn for_point(p: crate::widgets::PtP) -> DpiScale {
-        use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
+        use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
         use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
         let pt = windows_sys::Win32::Foundation::POINT { x: p.x, y: p.y };
         unsafe {
@@ -153,8 +158,8 @@ impl DpiScale {
 #[cfg(windows)]
 pub fn init_process_dpi_awareness() -> bool {
     use windows_sys::Win32::UI::HiDpi::{
-        SetProcessDpiAwareness, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-        PROCESS_PER_MONITOR_DPI_AWARE,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, PROCESS_PER_MONITOR_DPI_AWARE,
+        SetProcessDpiAwareness, SetProcessDpiAwarenessContext,
     };
     unsafe {
         if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0 {
@@ -209,7 +214,10 @@ mod tests {
         assert_eq!(phys, PhysicalPx(15));
         let log = s.to_logical(phys);
         assert!((log.0 - 10.0).abs() < 1e-4);
-        assert_eq!(DpiScale::STANDARD.to_physical(LogicalPx(7.5)), PhysicalPx(8));
+        assert_eq!(
+            DpiScale::STANDARD.to_physical(LogicalPx(7.5)),
+            PhysicalPx(8)
+        );
     }
 
     #[test]

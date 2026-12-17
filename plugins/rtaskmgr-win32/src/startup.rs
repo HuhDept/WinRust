@@ -19,13 +19,40 @@ struct Source {
     approved: &'static str,
 }
 
-static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| [
-    Source { label: t!("Реестр, текущий пользователь", "Registry, current user", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户", es: "Registro, usuario actual", de: "Registrierung, aktueller Benutzer", fr: "Registre, utilisateur actuel", tr: "Kayıt defteri, mevcut kullanıcı", tw: "登錄檔，目前使用者"), hklm: false, run: Some(RUN), approved: "Run" },
-    Source { label: t!("Реестр, все пользователи", "Registry, all users", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户", es: "Registro, todos los usuarios", de: "Registrierung, alle Benutzer", fr: "Registre, tous les utilisateurs", tr: "Kayıt defteri, tüm kullanıcılar", tw: "登錄檔，所有使用者"), hklm: true, run: Some(RUN), approved: "Run" },
-    Source { label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）", es: "Registro, todos los usuarios (32 bits)", de: "Registrierung, alle Benutzer (32 Bit)", fr: "Registre, tous les utilisateurs (32 bits)", tr: "Kayıt defteri, tüm kullanıcılar (32 bit)", tw: "登錄檔，所有使用者（32 位元）"), hklm: true, run: Some(RUN32), approved: "Run32" },
-    Source { label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）", es: "Carpeta Inicio (usuario)", de: "Autostart-Ordner (Benutzer)", fr: "Dossier de démarrage (utilisateur)", tr: "Başlangıç klasörü (kullanıcı)", tw: "啟動資料夾（目前使用者）"), hklm: false, run: None, approved: "StartupFolder" },
-    Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）"), hklm: true, run: None, approved: "StartupFolder" },
-]);
+static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| {
+    [
+        Source {
+            label: t!("Реестр, текущий пользователь", "Registry, current user", ja: "レジストリ (現在のユーザー)", pt: "Registro, usuário atual", zh: "注册表，当前用户", es: "Registro, usuario actual", de: "Registrierung, aktueller Benutzer", fr: "Registre, utilisateur actuel", tr: "Kayıt defteri, mevcut kullanıcı", tw: "登錄檔，目前使用者"),
+            hklm: false,
+            run: Some(RUN),
+            approved: "Run",
+        },
+        Source {
+            label: t!("Реестр, все пользователи", "Registry, all users", ja: "レジストリ (全ユーザー)", pt: "Registro, todos os usuários", zh: "注册表，所有用户", es: "Registro, todos los usuarios", de: "Registrierung, alle Benutzer", fr: "Registre, tous les utilisateurs", tr: "Kayıt defteri, tüm kullanıcılar", tw: "登錄檔，所有使用者"),
+            hklm: true,
+            run: Some(RUN),
+            approved: "Run",
+        },
+        Source {
+            label: t!("Реестр, все пользователи (32-бит)", "Registry, all users (32-bit)", ja: "レジストリ (全ユーザー、32 ビット)", pt: "Registro, todos os usuários (32 bits)", zh: "注册表，所有用户（32 位）", es: "Registro, todos los usuarios (32 bits)", de: "Registrierung, alle Benutzer (32 Bit)", fr: "Registre, tous les utilisateurs (32 bits)", tr: "Kayıt defteri, tüm kullanıcılar (32 bit)", tw: "登錄檔，所有使用者（32 位元）"),
+            hklm: true,
+            run: Some(RUN32),
+            approved: "Run32",
+        },
+        Source {
+            label: t!("Папка автозагрузки (пользователь)", "Startup folder (user)", ja: "スタートアップ フォルダー (ユーザー)", pt: "Pasta Inicializar (usuário)", zh: "启动文件夹（当前用户）", es: "Carpeta Inicio (usuario)", de: "Autostart-Ordner (Benutzer)", fr: "Dossier de démarrage (utilisateur)", tr: "Başlangıç klasörü (kullanıcı)", tw: "啟動資料夾（目前使用者）"),
+            hklm: false,
+            run: None,
+            approved: "StartupFolder",
+        },
+        Source {
+            label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）"),
+            hklm: true,
+            run: None,
+            approved: "StartupFolder",
+        },
+    ]
+});
 
 pub struct Item {
     pub name: String, // имя значения реестра или имя файла; путь задачи; имя службы
@@ -42,8 +69,12 @@ pub const SERVICE: usize = 6;
 impl Item {
     pub fn source_label(&self) -> &'static str {
         match self.source {
-            TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）"),
-            SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）"),
+            TASK => {
+                t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）")
+            }
+            SERVICE => {
+                t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）")
+            }
             i => SOURCES[i].label,
         }
     }
@@ -66,7 +97,11 @@ fn w(s: &str) -> Vec<u16> {
 }
 
 fn root(hklm: bool) -> HKEY {
-    if hklm { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER }
+    if hklm {
+        HKEY_LOCAL_MACHINE
+    } else {
+        HKEY_CURRENT_USER
+    }
 }
 
 fn open(r: HKEY, path: &str, access: u32) -> Option<HKEY> {
@@ -75,26 +110,49 @@ fn open(r: HKEY, path: &str, access: u32) -> Option<HKEY> {
 }
 
 fn from_utf16_bytes(b: &[u8]) -> String {
-    let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
+    let u: Vec<u16> = b
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    String::from_utf16_lossy(&u)
+        .trim_end_matches('\0')
+        .to_string()
 }
 
 /// Строковые значения ключа: (имя, данные).
 fn string_values(r: HKEY, path: &str) -> Vec<(String, String)> {
     let mut out = vec![];
-    let Some(k) = open(r, path, KEY_READ) else { return out };
+    let Some(k) = open(r, path, KEY_READ) else {
+        return out;
+    };
     for i in 0.. {
         let mut name = vec![0u16; 16384];
         let mut nlen = name.len() as u32;
         let mut data = vec![0u8; 32768];
         let mut dlen = data.len() as u32;
         let mut ty = 0u32;
-        let rc = unsafe { RegEnumValueW(k, i, name.as_mut_ptr(), &mut nlen, null_mut(), &mut ty, data.as_mut_ptr(), &mut dlen) };
+        let rc = unsafe {
+            RegEnumValueW(
+                k,
+                i,
+                name.as_mut_ptr(),
+                &mut nlen,
+                null_mut(),
+                &mut ty,
+                data.as_mut_ptr(),
+                &mut dlen,
+            )
+        };
         if rc != 0 {
             break; // ERROR_NO_MORE_ITEMS или ошибка — дальше читать нечего
         }
         if ty == REG_SZ || ty == REG_EXPAND_SZ {
-            out.push((String::from_utf16_lossy(&name[..nlen as usize]), from_utf16_bytes(&data[..dlen as usize])));
+            out.push((
+                String::from_utf16_lossy(&name[..nlen as usize]),
+                from_utf16_bytes(&data[..dlen as usize]),
+            ));
         }
     }
     unsafe { RegCloseKey(k) };
@@ -103,10 +161,21 @@ fn string_values(r: HKEY, path: &str) -> Vec<(String, String)> {
 
 /// Включён ли элемент: в StartupApproved выключенному соответствует нечётный первый байт (0x03).
 fn approved_enabled(hklm: bool, kind: &str, name: &str) -> bool {
-    let Some(k) = open(root(hklm), &format!(r"{APPROVED}\{kind}"), KEY_READ) else { return true };
+    let Some(k) = open(root(hklm), &format!(r"{APPROVED}\{kind}"), KEY_READ) else {
+        return true;
+    };
     let mut buf = [0u8; 12];
     let mut len = buf.len() as u32;
-    let rc = unsafe { RegQueryValueExW(k, w(name).as_ptr(), null_mut(), null_mut(), buf.as_mut_ptr(), &mut len) };
+    let rc = unsafe {
+        RegQueryValueExW(
+            k,
+            w(name).as_ptr(),
+            null_mut(),
+            null_mut(),
+            buf.as_mut_ptr(),
+            &mut len,
+        )
+    };
     unsafe { RegCloseKey(k) };
     let flag = (rc == 0 && len != 0).then_some(buf[0]);
     approval_flag_enabled(flag)
@@ -118,7 +187,8 @@ fn approval_flag_enabled(flag: Option<u8>) -> bool {
 
 fn startup_dir(hklm: bool) -> Option<PathBuf> {
     let var = if hklm { "ProgramData" } else { "APPDATA" };
-    std::env::var_os(var).map(|p| PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs\Startup"))
+    std::env::var_os(var)
+        .map(|p| PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs\Startup"))
 }
 
 pub fn list() -> Vec<Item> {
@@ -129,18 +199,30 @@ pub fn list() -> Vec<Item> {
             Some(path) => {
                 for (name, command) in string_values(root(s.hklm), path) {
                     let enabled = approved_enabled(s.hklm, s.approved, &name);
-                    out.push(Item { name, command, source: i, enabled });
+                    out.push(Item {
+                        name,
+                        command,
+                        source: i,
+                        enabled,
+                    });
                 }
             }
             None => {
-                let Some(d) = startup_dir(s.hklm) else { continue };
+                let Some(d) = startup_dir(s.hklm) else {
+                    continue;
+                };
                 for e in fs::read_dir(d).into_iter().flatten().flatten() {
                     let name = e.file_name().to_string_lossy().into_owned();
                     if name.eq_ignore_ascii_case("desktop.ini") {
                         continue;
                     }
                     let enabled = approved_enabled(s.hklm, s.approved, &name);
-                    out.push(Item { name, command: e.path().display().to_string(), source: i, enabled });
+                    out.push(Item {
+                        name,
+                        command: e.path().display().to_string(),
+                        source: i,
+                        enabled,
+                    });
                 }
             }
         }
@@ -161,9 +243,27 @@ fn approved_value(enabled: bool, filetime: u64) -> [u8; 12] {
 /// Err(код Win32) — например 5 (нет прав) для HKLM без администратора.
 pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
     match it.source {
-        TASK => return cmd_ok("schtasks.exe", &["/change", "/tn", &it.name, if on { "/enable" } else { "/disable" }]),
+        TASK => {
+            return cmd_ok(
+                "schtasks.exe",
+                &[
+                    "/change",
+                    "/tn",
+                    &it.name,
+                    if on { "/enable" } else { "/disable" },
+                ],
+            );
+        }
         SERVICE => {
-            cmd_ok("sc.exe", &["config", &it.name, "start=", if on { "auto" } else { "demand" }])?;
+            cmd_ok(
+                "sc.exe",
+                &[
+                    "config",
+                    &it.name,
+                    "start=",
+                    if on { "auto" } else { "demand" },
+                ],
+            )?;
             // отключённая здесь служба остаётся в списке: иначе её не включить обратно
             if let Some(k) = create(HKEY_LOCAL_MACHINE, SVC_OFF) {
                 unsafe {
@@ -171,7 +271,14 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
                         RegDeleteValueW(k, w(&it.name).as_ptr());
                     } else {
                         let one = 1u32;
-                        RegSetValueExW(k, w(&it.name).as_ptr(), 0, REG_DWORD, &one as *const u32 as *const u8, 4);
+                        RegSetValueExW(
+                            k,
+                            w(&it.name).as_ptr(),
+                            0,
+                            REG_DWORD,
+                            &one as *const u32 as *const u8,
+                            4,
+                        );
                     }
                     RegCloseKey(k);
                 }
@@ -183,16 +290,38 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
     let s = &SOURCES[it.source];
     let mut ft = unsafe { std::mem::zeroed() };
     unsafe { GetSystemTimeAsFileTime(&mut ft) };
-    let value = approved_value(on, (ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64);
+    let value = approved_value(
+        on,
+        (ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64,
+    );
     let mut k: HKEY = null_mut();
     let path = w(&format!(r"{APPROVED}\{}", s.approved));
     let rc = unsafe {
-        RegCreateKeyExW(root(s.hklm), path.as_ptr(), 0, null_mut(), 0, KEY_SET_VALUE, null_mut(), &mut k, null_mut())
+        RegCreateKeyExW(
+            root(s.hklm),
+            path.as_ptr(),
+            0,
+            null_mut(),
+            0,
+            KEY_SET_VALUE,
+            null_mut(),
+            &mut k,
+            null_mut(),
+        )
     };
     if rc != 0 {
         return Err(rc as u32);
     }
-    let rc = unsafe { RegSetValueExW(k, w(&it.name).as_ptr(), 0, REG_BINARY, value.as_ptr(), value.len() as u32) };
+    let rc = unsafe {
+        RegSetValueExW(
+            k,
+            w(&it.name).as_ptr(),
+            0,
+            REG_BINARY,
+            value.as_ptr(),
+            value.len() as u32,
+        )
+    };
     unsafe { RegCloseKey(k) };
     if rc == 0 { Ok(()) } else { Err(rc as u32) }
 }
@@ -202,7 +331,11 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
 /// Код 5 (нет прав), если команда не удалась: schtasks и sc без администратора отказывают именно так.
 fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
     use std::os::windows::process::CommandExt;
-    match std::process::Command::new(prog).args(args).creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/).output() {
+    match std::process::Command::new(prog)
+        .args(args)
+        .creation_flags(0x0800_0000 /*CREATE_NO_WINDOW*/)
+        .output()
+    {
         Ok(o) if o.status.success() => Ok(()),
         Ok(_) => Err(5),
         Err(e) => Err(e.raw_os_error().unwrap_or(1) as u32),
@@ -210,7 +343,11 @@ fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
 }
 
 fn xml_unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 /// Текст первого элемента `<tag>` внутри `xml`.
@@ -229,10 +366,23 @@ pub fn parse_task(xml: &str) -> Option<(String, bool)> {
     }
     let exec = tag(xml, "Exec")?;
     let cmd = xml_unescape(tag(exec, "Command")?.trim());
-    let args = tag(exec, "Arguments").map(|a| xml_unescape(a.trim())).unwrap_or_default();
-    let quoted = if cmd.contains(' ') && !cmd.starts_with('"') { format!("\"{cmd}\"") } else { cmd };
+    let args = tag(exec, "Arguments")
+        .map(|a| xml_unescape(a.trim()))
+        .unwrap_or_default();
+    let quoted = if cmd.contains(' ') && !cmd.starts_with('"') {
+        format!("\"{cmd}\"")
+    } else {
+        cmd
+    };
     let enabled = !tag(xml, "Settings").is_some_and(|s| s.contains("<Enabled>false</Enabled>"));
-    Some((if args.is_empty() { quoted } else { format!("{quoted} {args}") }, enabled))
+    Some((
+        if args.is_empty() {
+            quoted
+        } else {
+            format!("{quoted} {args}")
+        },
+        enabled,
+    ))
 }
 
 fn decode_task_file(b: &[u8]) -> String {
@@ -245,7 +395,11 @@ fn decode_task_file(b: &[u8]) -> String {
 
 /// Файлы задач лежат в System32\Tasks (читает только администратор); папка \Microsoft — сама Windows, её не показываем.
 fn tasks() -> Vec<Item> {
-    let Some(root) = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(r"System32\Tasks")) else { return vec![] };
+    let Some(root) =
+        std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(r"System32\Tasks"))
+    else {
+        return vec![];
+    };
     let mut out = vec![];
     let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
@@ -255,9 +409,20 @@ fn tasks() -> Vec<Item> {
                 if dir != root || !e.file_name().eq_ignore_ascii_case("Microsoft") {
                     stack.push(p);
                 }
-            } else if let Some((command, enabled)) = fs::read(&p).ok().and_then(|b| parse_task(&decode_task_file(&b))) {
-                let rel = p.strip_prefix(&root).map(|r| format!("\\{}", r.display())).unwrap_or_default();
-                out.push(Item { name: rel, command, source: TASK, enabled });
+            } else if let Some((command, enabled)) = fs::read(&p)
+                .ok()
+                .and_then(|b| parse_task(&decode_task_file(&b)))
+            {
+                let rel = p
+                    .strip_prefix(&root)
+                    .map(|r| format!("\\{}", r.display()))
+                    .unwrap_or_default();
+                out.push(Item {
+                    name: rel,
+                    command,
+                    source: TASK,
+                    enabled,
+                });
             }
         }
     }
@@ -272,14 +437,36 @@ const SVC_OFF: &str = r"SOFTWARE\WinRust\rtaskmgr\StartupSvc";
 
 fn create(r: HKEY, path: &str) -> Option<HKEY> {
     let mut k: HKEY = null_mut();
-    (unsafe { RegCreateKeyExW(r, w(path).as_ptr(), 0, null_mut(), 0, KEY_SET_VALUE, null_mut(), &mut k, null_mut()) } == 0).then_some(k)
+    (unsafe {
+        RegCreateKeyExW(
+            r,
+            w(path).as_ptr(),
+            0,
+            null_mut(),
+            0,
+            KEY_SET_VALUE,
+            null_mut(),
+            &mut k,
+            null_mut(),
+        )
+    } == 0)
+        .then_some(k)
 }
 
 fn dword(k: HKEY, name: &str) -> Option<u32> {
     let mut v = 0u32;
     let mut len = 4u32;
     let mut ty = 0u32;
-    let rc = unsafe { RegQueryValueExW(k, w(name).as_ptr(), null_mut(), &mut ty, &mut v as *mut u32 as *mut u8, &mut len) };
+    let rc = unsafe {
+        RegQueryValueExW(
+            k,
+            w(name).as_ptr(),
+            null_mut(),
+            &mut ty,
+            &mut v as *mut u32 as *mut u8,
+            &mut len,
+        )
+    };
     (rc == 0 && ty == REG_DWORD).then_some(v)
 }
 
@@ -287,17 +474,41 @@ fn sz(k: HKEY, name: &str) -> Option<String> {
     let mut buf = vec![0u8; 4096];
     let mut len = buf.len() as u32;
     let mut ty = 0u32;
-    let rc = unsafe { RegQueryValueExW(k, w(name).as_ptr(), null_mut(), &mut ty, buf.as_mut_ptr(), &mut len) };
-    (rc == 0 && (ty == REG_SZ || ty == REG_EXPAND_SZ)).then(|| from_utf16_bytes(&buf[..len as usize]))
+    let rc = unsafe {
+        RegQueryValueExW(
+            k,
+            w(name).as_ptr(),
+            null_mut(),
+            &mut ty,
+            buf.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    (rc == 0 && (ty == REG_SZ || ty == REG_EXPAND_SZ))
+        .then(|| from_utf16_bytes(&buf[..len as usize]))
 }
 
 fn subkeys(r: HKEY, path: &str) -> Vec<String> {
-    let Some(k) = open(r, path, KEY_READ) else { return vec![] };
+    let Some(k) = open(r, path, KEY_READ) else {
+        return vec![];
+    };
     let mut out = vec![];
     for i in 0.. {
         let mut name = [0u16; 256];
         let mut n = name.len() as u32;
-        if unsafe { RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut n, null_mut(), null_mut(), null_mut(), null_mut()) } != 0 {
+        if unsafe {
+            RegEnumKeyExW(
+                k,
+                i,
+                name.as_mut_ptr(),
+                &mut n,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        } != 0
+        {
             break;
         }
         out.push(String::from_utf16_lossy(&name[..n as usize]));
@@ -312,7 +523,19 @@ fn value_names(k: HKEY) -> Vec<String> {
     for i in 0.. {
         let mut name = [0u16; 512];
         let mut n = name.len() as u32;
-        if unsafe { RegEnumValueW(k, i, name.as_mut_ptr(), &mut n, null_mut(), null_mut(), null_mut(), null_mut()) } != 0 {
+        if unsafe {
+            RegEnumValueW(
+                k,
+                i,
+                name.as_mut_ptr(),
+                &mut n,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        } != 0
+        {
             break;
         }
         out.push(String::from_utf16_lossy(&name[..n as usize]));
@@ -323,7 +546,12 @@ fn value_names(k: HKEY) -> Vec<String> {
 /// Сторонняя ли служба: программа не из папки Windows и не svchost.
 pub fn third_party_image(image: &str) -> bool {
     let i = image.to_lowercase();
-    !(i.is_empty() || i.contains("\\windows\\") || i.starts_with("system32") || i.starts_with("\\systemroot") || i.starts_with("%systemroot%") || i.contains("svchost.exe"))
+    !(i.is_empty()
+        || i.contains("\\windows\\")
+        || i.starts_with("system32")
+        || i.starts_with("\\systemroot")
+        || i.starts_with("%systemroot%")
+        || i.contains("svchost.exe"))
 }
 
 fn services() -> Vec<Item> {
@@ -334,14 +562,32 @@ fn services() -> Vec<Item> {
     });
     let mut out = vec![];
     for name in subkeys(HKEY_LOCAL_MACHINE, SERVICES_KEY) {
-        let Some(k) = open(HKEY_LOCAL_MACHINE, &format!(r"{SERVICES_KEY}\{name}"), KEY_READ) else { continue };
-        let (start, ty, image) = (dword(k, "Start"), dword(k, "Type").unwrap_or(0), sz(k, "ImagePath").unwrap_or_default());
+        let Some(k) = open(
+            HKEY_LOCAL_MACHINE,
+            &format!(r"{SERVICES_KEY}\{name}"),
+            KEY_READ,
+        ) else {
+            continue;
+        };
+        let (start, ty, image) = (
+            dword(k, "Start"),
+            dword(k, "Type").unwrap_or(0),
+            sz(k, "ImagePath").unwrap_or_default(),
+        );
         unsafe { RegCloseKey(k) };
         let mine = ours.iter().any(|o| o.eq_ignore_ascii_case(&name));
-        if ty & 0x30 == 0 || !third_party_image(&image) || !(start == Some(2) || mine && start == Some(3)) {
+        if ty & 0x30 == 0
+            || !third_party_image(&image)
+            || !(start == Some(2) || mine && start == Some(3))
+        {
             continue;
         }
-        out.push(Item { name, command: image, source: SERVICE, enabled: start == Some(2) });
+        out.push(Item {
+            name,
+            command: image,
+            source: SERVICE,
+            enabled: start == Some(2),
+        });
     }
     out
 }
@@ -371,15 +617,25 @@ pub fn parse_boot_log(xml: &str) -> BootLog {
         let num = |n: &str| data_field(ev, n).and_then(|v| v.trim().parse::<u32>().ok());
         match id {
             Some(100) => {
-                let date = ev.split("SystemTime='").nth(1).map(|s| s.chars().take(16).collect::<String>().replace('T', " ")).unwrap_or_default();
+                let date = ev
+                    .split("SystemTime='")
+                    .nth(1)
+                    .map(|s| s.chars().take(16).collect::<String>().replace('T', " "))
+                    .unwrap_or_default();
                 if let Some(b) = num("BootTime") {
-                    log.boots.push((date, b, num("MainPathBootTime").unwrap_or(0)));
+                    log.boots
+                        .push((date, b, num("MainPathBootTime").unwrap_or(0)));
                 }
             }
             Some(101 | 103) => {
-                let (Some(name), Some(deg)) = (data_field(ev, "Name"), num("DegradationTime")) else { continue };
+                let (Some(name), Some(deg)) = (data_field(ev, "Name"), num("DegradationTime"))
+                else {
+                    continue;
+                };
                 let name = xml_unescape(name).to_lowercase();
-                let friendly = data_field(ev, "FriendlyName").map(xml_unescape).unwrap_or_default();
+                let friendly = data_field(ev, "FriendlyName")
+                    .map(xml_unescape)
+                    .unwrap_or_default();
                 match log.slow.iter_mut().find(|s| s.0 == name) {
                     Some(s) => s.2 = s.2.max(deg),
                     None => log.slow.push((name, friendly, deg)),
@@ -395,7 +651,13 @@ pub fn parse_boot_log(xml: &str) -> BootLog {
 /// Читается один раз за запуск программы: записи меняются только с новой загрузкой Windows.
 pub fn boot_log() -> &'static BootLog {
     static LOG: std::sync::OnceLock<BootLog> = std::sync::OnceLock::new();
-    LOG.get_or_init(|| parse_boot_log(&events_xml("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[(EventID=100 or EventID=101 or EventID=103)]]", 200)))
+    LOG.get_or_init(|| {
+        parse_boot_log(&events_xml(
+            "Microsoft-Windows-Diagnostics-Performance/Operational",
+            "*[System[(EventID=100 or EventID=101 or EventID=103)]]",
+            200,
+        ))
+    })
 }
 
 /// The newest `max` events of a channel as XML, one `<Event>` after another (what `wevtutil qe /f:xml /rd:true` prints).
@@ -404,7 +666,12 @@ fn events_xml(channel: &str, query: &str, max: usize) -> String {
     let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let mut out = String::new();
     unsafe {
-        let q = EvtQuery(0, w(channel).as_ptr(), w(query).as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+        let q = EvtQuery(
+            0,
+            w(channel).as_ptr(),
+            w(query).as_ptr(),
+            EvtQueryChannelPath | EvtQueryReverseDirection,
+        );
         if q == 0 {
             return out; // no such channel, or no right to read it
         }
@@ -413,14 +680,40 @@ fn events_xml(channel: &str, query: &str, max: usize) -> String {
         while left > 0 {
             let mut evs = [0isize; 32];
             let mut n = 0u32;
-            if EvtNext(q, evs.len().min(left) as u32, evs.as_mut_ptr(), 2000, 0, &mut n) == 0 {
+            if EvtNext(
+                q,
+                evs.len().min(left) as u32,
+                evs.as_mut_ptr(),
+                2000,
+                0,
+                &mut n,
+            ) == 0
+            {
                 break; // ERROR_NO_MORE_ITEMS
             }
             for &e in &evs[..n as usize] {
                 let (mut used, mut props) = (0u32, 0u32);
-                if EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr().cast(), &mut used, &mut props) == 0 {
+                if EvtRender(
+                    0,
+                    e,
+                    EvtRenderEventXml,
+                    (buf.len() * 2) as u32,
+                    buf.as_mut_ptr().cast(),
+                    &mut used,
+                    &mut props,
+                ) == 0
+                {
                     buf.resize(used as usize / 2 + 1, 0); // too small: grow once and render again
-                    if EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr().cast(), &mut used, &mut props) == 0 {
+                    if EvtRender(
+                        0,
+                        e,
+                        EvtRenderEventXml,
+                        (buf.len() * 2) as u32,
+                        buf.as_mut_ptr().cast(),
+                        &mut used,
+                        &mut props,
+                    ) == 0
+                    {
                         used = 0;
                     }
                 }
@@ -437,22 +730,42 @@ fn events_xml(channel: &str, query: &str, max: usize) -> String {
 
 /// Насколько элемент автозагрузки замедлил загрузку (по журналу), мс.
 pub fn boot_impact(it: &Item, log: &BootLog) -> Option<u32> {
-    let key = if it.source == SERVICE { it.name.to_lowercase() } else { it.exe_name()? };
+    let key = if it.source == SERVICE {
+        it.name.to_lowercase()
+    } else {
+        it.exe_name()?
+    };
     log.slow.iter().find(|s| s.0 == key).map(|s| s.2)
 }
 
 const SELF_NAME: &str = "RTaskMgr";
 
 pub fn self_autostart() -> bool {
-    string_values(HKEY_CURRENT_USER, RUN).iter().any(|(n, _)| n == SELF_NAME)
+    string_values(HKEY_CURRENT_USER, RUN)
+        .iter()
+        .any(|(n, _)| n == SELF_NAME)
 }
 
 /// Добавляет/убирает саму программу в автозагрузке текущего пользователя (запуск сразу в трей).
 pub fn set_self_autostart(on: bool, exe: &str) -> bool {
-    let Some(k) = open(HKEY_CURRENT_USER, RUN, KEY_SET_VALUE) else { return false };
+    let Some(k) = open(HKEY_CURRENT_USER, RUN, KEY_SET_VALUE) else {
+        return false;
+    };
     let rc = if on {
-        let v: Vec<u16> = format!("\"{exe}\" --tray").encode_utf16().chain(Some(0)).collect();
-        unsafe { RegSetValueExW(k, w(SELF_NAME).as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32) }
+        let v: Vec<u16> = format!("\"{exe}\" --tray")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            RegSetValueExW(
+                k,
+                w(SELF_NAME).as_ptr(),
+                0,
+                REG_SZ,
+                v.as_ptr() as *const u8,
+                (v.len() * 2) as u32,
+            )
+        }
     } else {
         unsafe { RegDeleteValueW(k, w(SELF_NAME).as_ptr()) }
     };
@@ -490,9 +803,26 @@ mod tests {
     fn task_xml() {
         let xml = r#"<?xml version="1.0" encoding="UTF-16"?><Task><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
             <Settings><Enabled>false</Enabled></Settings><Actions Context="Author"><Exec><Command>C:\Program Files\App\up.exe</Command><Arguments>/silent &amp; /x</Arguments></Exec></Actions></Task>"#;
-        assert_eq!(parse_task(xml), Some((r#""C:\Program Files\App\up.exe" /silent & /x"#.to_string(), false)));
-        assert_eq!(parse_task(&xml.replace("LogonTrigger", "TimeTrigger")), None, "по расписанию — не автозагрузка");
-        assert!(parse_task(&xml.replace("<Settings><Enabled>false</Enabled></Settings>", "<Settings></Settings>")).unwrap().1);
+        assert_eq!(
+            parse_task(xml),
+            Some((
+                r#""C:\Program Files\App\up.exe" /silent & /x"#.to_string(),
+                false
+            ))
+        );
+        assert_eq!(
+            parse_task(&xml.replace("LogonTrigger", "TimeTrigger")),
+            None,
+            "по расписанию — не автозагрузка"
+        );
+        assert!(
+            parse_task(&xml.replace(
+                "<Settings><Enabled>false</Enabled></Settings>",
+                "<Settings></Settings>"
+            ))
+            .unwrap()
+            .1
+        );
         let mut bytes = vec![0xFF, 0xFE];
         bytes.extend("<a>й</a>".encode_utf16().flat_map(|c| c.to_le_bytes()));
         assert_eq!(decode_task_file(&bytes), "<a>й</a>");
@@ -500,8 +830,12 @@ mod tests {
 
     #[test]
     fn service_images() {
-        assert!(third_party_image(r#""C:\Program Files\Steam\steamservice.exe" /RunAsService"#));
-        assert!(!third_party_image(r"C:\WINDOWS\system32\svchost.exe -k netsvcs"));
+        assert!(third_party_image(
+            r#""C:\Program Files\Steam\steamservice.exe" /RunAsService"#
+        ));
+        assert!(!third_party_image(
+            r"C:\WINDOWS\system32\svchost.exe -k netsvcs"
+        ));
         assert!(!third_party_image(r"system32\DRIVERS\x.sys"));
         assert!(!third_party_image(r"\SystemRoot\System32\drivers\y.sys"));
         assert!(!third_party_image(""));
@@ -514,9 +848,31 @@ mod tests {
             <Event xmlns='x'><System><EventID>101</EventID></System><EventData><Data Name='Name'>onedrive.exe</Data><Data Name='DegradationTime'>900</Data></EventData></Event>\
             <Event xmlns='x'><System><EventID>103</EventID></System><EventData><Data Name='Name'>Steam Client Service</Data><Data Name='FriendlyName'>Steam</Data><Data Name='DegradationTime'>3000</Data></EventData></Event></Events>";
         let log = parse_boot_log(xml);
-        assert_eq!(log.boots, vec![("2026-11-20 08:15".to_string(), 41234, 15000)]);
-        assert_eq!(log.slow, vec![("steam client service".to_string(), "Steam".to_string(), 3000), ("onedrive.exe".to_string(), "Microsoft OneDrive".to_string(), 2100)]);
-        let it = Item { name: "OneDrive".into(), command: r#""C:\Users\a\OneDrive.exe" /background"#.into(), source: 0, enabled: true };
+        assert_eq!(
+            log.boots,
+            vec![("2026-11-20 08:15".to_string(), 41234, 15000)]
+        );
+        assert_eq!(
+            log.slow,
+            vec![
+                (
+                    "steam client service".to_string(),
+                    "Steam".to_string(),
+                    3000
+                ),
+                (
+                    "onedrive.exe".to_string(),
+                    "Microsoft OneDrive".to_string(),
+                    2100
+                )
+            ]
+        );
+        let it = Item {
+            name: "OneDrive".into(),
+            command: r#""C:\Users\a\OneDrive.exe" /background"#.into(),
+            source: 0,
+            enabled: true,
+        };
         assert_eq!(boot_impact(&it, &log), Some(2100));
         assert_eq!(parse_boot_log(""), BootLog::default());
     }

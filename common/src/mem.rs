@@ -5,7 +5,10 @@
 use std::{ffi::c_void, path::PathBuf, thread, time::Duration};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, LUID},
-    Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES},
+    Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+    },
     System::{
         SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{GetCurrentProcess, OpenProcessToken},
@@ -49,12 +52,23 @@ fn enable_privilege(name: &str) -> bool {
             return false;
         }
         let w: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-        let mut luid = LUID { LowPart: 0, HighPart: 0 };
+        let mut luid = LUID {
+            LowPart: 0,
+            HighPart: 0,
+        };
         let mut ok = LookupPrivilegeValueW(std::ptr::null(), w.as_ptr(), &mut luid) != 0;
         if ok {
-            let tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [windows_sys::Win32::Security::LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }] };
+            let tp = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [windows_sys::Win32::Security::LUID_AND_ATTRIBUTES {
+                    Luid: luid,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
             // succeeds without the privilege too; GetLastError would say ERROR_NOT_ALL_ASSIGNED
-            ok = AdjustTokenPrivileges(tok, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0 && windows_sys::Win32::Foundation::GetLastError() == 0;
+            ok = AdjustTokenPrivileges(tok, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut())
+                != 0
+                && windows_sys::Win32::Foundation::GetLastError() == 0;
         }
         CloseHandle(tok);
         ok
@@ -67,8 +81,18 @@ pub fn lists() -> Option<Lists> {
         return None;
     }
     let mut m = MemoryLists::default();
-    let st = unsafe { NtQuerySystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &mut m as *mut _ as *mut c_void, size_of::<MemoryLists>() as u32, std::ptr::null_mut()) };
-    (st >= 0).then(|| Lists { free: (m.zero + m.free) as u64 * PAGE, standby: m.standby_by_priority.iter().sum::<usize>() as u64 * PAGE })
+    let st = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            &mut m as *mut _ as *mut c_void,
+            size_of::<MemoryLists>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    (st >= 0).then(|| Lists {
+        free: (m.zero + m.free) as u64 * PAGE,
+        standby: m.standby_by_priority.iter().sum::<usize>() as u64 * PAGE,
+    })
 }
 
 /// Drops the standby list (cached file data nobody holds). Err(NTSTATUS) without administrator rights.
@@ -77,7 +101,13 @@ pub fn purge_standby() -> Result<(), i32> {
         return Err(0xC000_0061u32 as i32); // STATUS_PRIVILEGE_NOT_HELD
     }
     let cmd = MEMORY_PURGE_STANDBY_LIST;
-    let st = unsafe { NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, &cmd as *const u32 as *const c_void, 4) };
+    let st = unsafe {
+        NtSetSystemInformation(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            &cmd as *const u32 as *const c_void,
+            4,
+        )
+    };
     if st >= 0 { Ok(()) } else { Err(st) }
 }
 
@@ -125,10 +155,43 @@ mod tests {
     #[test]
     fn purge_rule() {
         let gb = 1u64 << 30;
-        assert!(should_purge(Lists { free: 100 << 20, standby: 4 * gb }, 16 * gb));
-        assert!(!should_purge(Lists { free: 2 * gb, standby: 4 * gb }, 16 * gb), "enough free memory");
-        assert!(!should_purge(Lists { free: 100 << 20, standby: 500 << 20 }, 16 * gb), "nothing worth dropping");
-        assert!(should_purge(Lists { free: gb, standby: 8 * gb }, 64 * gb), "5% of 64 GB is 3.2 GB");
+        assert!(should_purge(
+            Lists {
+                free: 100 << 20,
+                standby: 4 * gb
+            },
+            16 * gb
+        ));
+        assert!(
+            !should_purge(
+                Lists {
+                    free: 2 * gb,
+                    standby: 4 * gb
+                },
+                16 * gb
+            ),
+            "enough free memory"
+        );
+        assert!(
+            !should_purge(
+                Lists {
+                    free: 100 << 20,
+                    standby: 500 << 20
+                },
+                16 * gb
+            ),
+            "nothing worth dropping"
+        );
+        assert!(
+            should_purge(
+                Lists {
+                    free: gb,
+                    standby: 8 * gb
+                },
+                64 * gb
+            ),
+            "5% of 64 GB is 3.2 GB"
+        );
     }
 
     #[test]

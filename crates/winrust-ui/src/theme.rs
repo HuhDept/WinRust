@@ -10,7 +10,11 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 
 /// The channel values of a `COLORREF`, as `(r, g, b)`.
 pub const fn rgb_parts(c: u32) -> (u8, u8, u8) {
-    ((c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8)
+    (
+        (c & 0xFF) as u8,
+        ((c >> 8) & 0xFF) as u8,
+        ((c >> 16) & 0xFF) as u8,
+    )
 }
 
 /// Status colours shared by every theme (Apple's dark-mode system green, yellow, red).
@@ -27,7 +31,12 @@ pub enum ThemeId {
     Win98,
 }
 
-pub const ALL_THEMES: [ThemeId; 4] = [ThemeId::Ruby, ThemeId::Terminal, ThemeId::FloatingDock, ThemeId::Win98];
+pub const ALL_THEMES: [ThemeId; 4] = [
+    ThemeId::Ruby,
+    ThemeId::Terminal,
+    ThemeId::FloatingDock,
+    ThemeId::Win98,
+];
 
 impl ThemeId {
     /// The canonical config name.
@@ -124,7 +133,8 @@ impl ThemeTokens {
         let t = t.clamp(0.0, 1.0);
         let (ar, ag, ab) = rgb_parts(a);
         let (br, bg_, bb) = rgb_parts(b);
-        let f = |x: u8, y: u8| -> u32 { (x as f32 + (y as f32 - x as f32) * t).round() as u32 & 0xFF };
+        let f =
+            |x: u8, y: u8| -> u32 { (x as f32 + (y as f32 - x as f32) * t).round() as u32 & 0xFF };
         rgb(f(ar, br) as u8, f(ag, bg_) as u8, f(ab, bb) as u8)
     }
 }
@@ -154,7 +164,13 @@ mod tests {
         let mid = ThemeTokens::mix(rgb(0, 0, 0), rgb(255, 255, 255), 0.5);
         let (r, g, b) = rgb_parts(mid);
         assert_eq!((r, g, b), (128, 128, 128));
-        assert_eq!(ThemeTokens::mix(rgb(1, 2, 3), rgb(250, 250, 250), 0.0), rgb(1, 2, 3));
-        assert_eq!(ThemeTokens::mix(rgb(1, 2, 3), rgb(250, 250, 250), 2.0), rgb(250, 250, 250));
+        assert_eq!(
+            ThemeTokens::mix(rgb(1, 2, 3), rgb(250, 250, 250), 0.0),
+            rgb(1, 2, 3)
+        );
+        assert_eq!(
+            ThemeTokens::mix(rgb(1, 2, 3), rgb(250, 250, 250), 2.0),
+            rgb(250, 250, 250)
+        );
     }
 }

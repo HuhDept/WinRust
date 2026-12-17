@@ -10,7 +10,9 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     NetworkManagement::Rras::*,
-    Networking::WinInet::{INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED, InternetSetOptionW},
+    Networking::WinInet::{
+        INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED, InternetSetOptionW,
+    },
     System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
 };
 
@@ -32,12 +34,20 @@ pub fn pac_text() -> String {
 
 /// A proxy address as WinINet takes it: `host:port` or `http=h:p;https=h:p`. Empty clears it.
 pub fn valid_proxy(s: &str) -> bool {
-    s.len() <= 200 && !s.chars().any(|c| c.is_control() || c == ' ' || c == '"' || c == '<' || c == '>')
+    s.len() <= 200
+        && !s
+            .chars()
+            .any(|c| c.is_control() || c == ' ' || c == '"' || c == '<' || c == '>')
 }
 
 /// A script address for automatic configuration: http(s) or file URL.
 pub fn valid_pac(s: &str) -> bool {
-    s.is_empty() || (s.len() <= 400 && ["http://", "https://", "file://"].iter().any(|p| s.to_ascii_lowercase().starts_with(p)) && !s.chars().any(|c| c.is_control() || c == ' '))
+    s.is_empty()
+        || (s.len() <= 400
+            && ["http://", "https://", "file://"]
+                .iter()
+                .any(|p| s.to_ascii_lowercase().starts_with(p))
+            && !s.chars().any(|c| c.is_control() || c == ' '))
 }
 
 /// Saves the proxy address (or the script address) and tells running programs to read the settings again.
@@ -67,7 +77,8 @@ pub struct Vpn {
 }
 
 fn user_pbk() -> Option<String> {
-    let p = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk");
+    let p = std::path::PathBuf::from(std::env::var_os("APPDATA")?)
+        .join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk");
     p.is_file().then(|| p.to_string_lossy().into_owned())
 }
 
@@ -80,13 +91,17 @@ fn entries(pbk: Option<&str>) -> Vec<String> {
     let mut rc = unsafe { RasEnumEntriesW(null(), ptr(&w), v.as_mut_ptr(), &mut cb, &mut n) };
     if rc == ERROR_BUFFER_TOO_SMALL {
         v = vec![unsafe { std::mem::zeroed() }; cb as usize / size_of::<RASENTRYNAMEW>() + 1];
-        v.iter_mut().for_each(|e| e.dwSize = size_of::<RASENTRYNAMEW>() as u32);
+        v.iter_mut()
+            .for_each(|e| e.dwSize = size_of::<RASENTRYNAMEW>() as u32);
         rc = unsafe { RasEnumEntriesW(null(), ptr(&w), v.as_mut_ptr(), &mut cb, &mut n) };
     }
     if rc != 0 {
         return vec![];
     }
-    v.iter().take(n as usize).map(|e| utf16(&e.szEntryName)).collect()
+    v.iter()
+        .take(n as usize)
+        .map(|e| utf16(&e.szEntryName))
+        .collect()
 }
 
 fn active() -> Vec<(String, HRASCONN)> {
@@ -96,23 +111,34 @@ fn active() -> Vec<(String, HRASCONN)> {
     let mut rc = unsafe { RasEnumConnectionsW(v.as_mut_ptr(), &mut cb, &mut n) };
     if rc == ERROR_BUFFER_TOO_SMALL {
         v = vec![unsafe { std::mem::zeroed() }; cb as usize / size_of::<RASCONNW>() + 1];
-        v.iter_mut().for_each(|e| e.dwSize = size_of::<RASCONNW>() as u32);
+        v.iter_mut()
+            .for_each(|e| e.dwSize = size_of::<RASCONNW>() as u32);
         rc = unsafe { RasEnumConnectionsW(v.as_mut_ptr(), &mut cb, &mut n) };
     }
     if rc != 0 {
         return vec![];
     }
-    v.iter().take(n as usize).map(|c| (utf16(&c.szEntryName), c.hrasconn)).collect()
+    v.iter()
+        .take(n as usize)
+        .map(|c| (utf16(&c.szEntryName), c.hrasconn))
+        .collect()
 }
 
 /// The VPN profiles of this PC (Settings' VPN list and the classic ones) and whether each is connected.
 pub fn vpns() -> Vec<Vpn> {
     let on = active();
     let mut out: Vec<Vpn> = vec![];
-    for (pbk, names) in [(None, entries(None)), (user_pbk(), user_pbk().map_or(vec![], |p| entries(Some(&p))))] {
+    for (pbk, names) in [
+        (None, entries(None)),
+        (user_pbk(), user_pbk().map_or(vec![], |p| entries(Some(&p)))),
+    ] {
         for name in names {
             if !out.iter().any(|v| v.name == name) {
-                out.push(Vpn { on: on.iter().any(|c| c.0 == name), name, pbk: pbk.clone() });
+                out.push(Vpn {
+                    on: on.iter().any(|c| c.0 == name),
+                    name,
+                    pbk: pbk.clone(),
+                });
             }
         }
     }
@@ -152,7 +178,11 @@ pub fn dial(name: &str, pbk: Option<&str>) -> Result<(), String> {
             if !h.is_null() {
                 RasHangUpW(h);
             }
-            return Err(if rc == ERROR_AUTHENTICATION_FAILURE || saved == 0 { t!("Нет сохранённого пароля: введите его один раз в параметрах VPN Windows", "No saved password: enter it once in Windows' VPN settings", ja: "保存されたパスワードがありません。Windows の VPN 設定で一度入力してください", pt: "Nenhuma senha salva: digite-a uma vez nas configurações de VPN do Windows", zh: "没有保存的密码：请先在 Windows 的 VPN 设置中输入一次", es: "No hay contraseña guardada: introdúcela una vez en la configuración de VPN de Windows", de: "Kein gespeichertes Kennwort: Geben Sie es einmal in den VPN-Einstellungen von Windows ein", fr: "Aucun mot de passe enregistré : saisissez-le une fois dans les paramètres VPN de Windows", tr: "Kayıtlı parola yok: Windows VPN ayarlarından bir kez gir", tw: "沒有已儲存的密碼：請先在 Windows VPN 設定中輸入一次").into() } else { ras_error(rc) });
+            return Err(if rc == ERROR_AUTHENTICATION_FAILURE || saved == 0 {
+                t!("Нет сохранённого пароля: введите его один раз в параметрах VPN Windows", "No saved password: enter it once in Windows' VPN settings", ja: "保存されたパスワードがありません。Windows の VPN 設定で一度入力してください", pt: "Nenhuma senha salva: digite-a uma vez nas configurações de VPN do Windows", zh: "没有保存的密码：请先在 Windows 的 VPN 设置中输入一次", es: "No hay contraseña guardada: introdúcela una vez en la configuración de VPN de Windows", de: "Kein gespeichertes Kennwort: Geben Sie es einmal in den VPN-Einstellungen von Windows ein", fr: "Aucun mot de passe enregistré : saisissez-le une fois dans les paramètres VPN de Windows", tr: "Kayıtlı parola yok: Windows VPN ayarlarından bir kez gir", tw: "沒有已儲存的密碼：請先在 Windows VPN 設定中輸入一次").into()
+            } else {
+                ras_error(rc)
+            });
         }
         Ok(())
     }
@@ -160,7 +190,9 @@ pub fn dial(name: &str, pbk: Option<&str>) -> Result<(), String> {
 
 /// Hangs up the connection of that profile.
 pub fn hang_up(name: &str) -> bool {
-    let Some((_, h)) = active().into_iter().find(|c| c.0 == name) else { return false };
+    let Some((_, h)) = active().into_iter().find(|c| c.0 == name) else {
+        return false;
+    };
     unsafe { RasHangUpW(h) == 0 }
 }
 
@@ -170,7 +202,10 @@ pub fn hang_up(name: &str) -> bool {
 pub static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);
 
 fn old_enough(m: &std::fs::Metadata, min_age: Duration) -> bool {
-    m.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|a| a >= min_age)
+    m.modified()
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .is_some_and(|a| a >= min_age)
 }
 
 fn reparse(m: &std::fs::Metadata) -> bool {
@@ -182,9 +217,13 @@ fn reparse(m: &std::fs::Metadata) -> bool {
 /// left alone. Returns (bytes freed, files deleted).
 pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
     let (mut bytes, mut files) = (0u64, 0u32);
-    let Ok(rd) = std::fs::read_dir(dir) else { return (0, 0) };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
     for e in rd.flatten() {
-        let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
+        let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+            continue;
+        };
         if reparse(&m) {
             continue;
         }
@@ -201,11 +240,21 @@ pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
 
 /// Bytes of the files under `dir` that `clean_dir` could delete.
 pub fn dir_bytes(dir: &Path, min_age: Duration) -> u64 {
-    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
     rd.flatten()
         .filter_map(|e| Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?)))
         .filter(|(_, m)| !reparse(m))
-        .map(|(p, m)| if m.is_dir() { dir_bytes(&p, min_age) } else if old_enough(&m, min_age) { m.len() } else { 0 })
+        .map(|(p, m)| {
+            if m.is_dir() {
+                dir_bytes(&p, min_age)
+            } else if old_enough(&m, min_age) {
+                m.len()
+            } else {
+                0
+            }
+        })
         .sum()
 }
 
@@ -228,7 +277,9 @@ pub fn clean_temp(done: impl FnOnce(String) + Send + 'static) {
     std::thread::spawn(move || {
         let (b, n) = clean_dir(&temp_dir(), TEMP_AGE);
         TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
-        done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", n, crate::power::size(b)));
+        done(
+            tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", n, crate::power::size(b)),
+        );
     });
 }
 
@@ -244,7 +295,11 @@ pub fn bin_bytes() -> u64 {
     use windows_sys::Win32::UI::Shell::*;
     let mut i: SHQUERYRBINFO = unsafe { std::mem::zeroed() };
     i.cbSize = size_of::<SHQUERYRBINFO>() as u32;
-    if unsafe { SHQueryRecycleBinW(null(), &mut i) } == 0 { i.i64Size.max(0) as u64 } else { 0 }
+    if unsafe { SHQueryRecycleBinW(null(), &mut i) } == 0 {
+        i.i64Size.max(0) as u64
+    } else {
+        0
+    }
 }
 
 /// Empties the recycle bin; Windows asks for the confirmation itself. Returns false when it was refused or cancelled.
@@ -279,9 +334,16 @@ pub fn set_night(k: u32) {
     sys::set_hkcu_dword(NIGHT, "Kelvin", k);
     if k > 0 {
         if let Ok(exe) = std::env::current_exe() {
-            sys::set_hkcu_string(RUN, "WinRustNightLight", &format!("\"{}\" --nightlight", exe.display()));
+            sys::set_hkcu_string(
+                RUN,
+                "WinRustNightLight",
+                &format!("\"{}\" --nightlight", exe.display()),
+            );
             use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new(exe).arg("--nightlight").creation_flags(0x0800_0000).spawn();
+            let _ = std::process::Command::new(exe)
+                .arg("--nightlight")
+                .creation_flags(0x0800_0000)
+                .spawn();
         }
     } else {
         sys::set_hkcu_string(RUN, "WinRustNightLight", "");
@@ -291,9 +353,23 @@ pub fn set_night(k: u32) {
 /// Red, green and blue gains (0..=1) of a colour temperature (Tanner Helland's approximation, relative to a 6500 K screen).
 pub fn gains(kelvin: u32) -> [f32; 3] {
     let t = kelvin.clamp(1000, 6500) as f32 / 100.0;
-    let r = if t <= 66.0 { 255.0 } else { 329.698_73 * (t - 60.0).powf(-0.133_204_76) };
-    let g = if t <= 66.0 { 99.470_8 * t.ln() - 161.119_57 } else { 288.122_17 * (t - 60.0).powf(-0.075_514_85) };
-    let b = if t >= 66.0 { 255.0 } else if t <= 19.0 { 0.0 } else { 138.517_73 * (t - 10.0).ln() - 305.044_8 };
+    let r = if t <= 66.0 {
+        255.0
+    } else {
+        329.698_73 * (t - 60.0).powf(-0.133_204_76)
+    };
+    let g = if t <= 66.0 {
+        99.470_8 * t.ln() - 161.119_57
+    } else {
+        288.122_17 * (t - 60.0).powf(-0.075_514_85)
+    };
+    let b = if t >= 66.0 {
+        255.0
+    } else if t <= 19.0 {
+        0.0
+    } else {
+        138.517_73 * (t - 10.0).ln() - 305.044_8
+    };
     [r, g, b].map(|c| (c / 255.0).clamp(0.0, 1.0))
 }
 
@@ -321,7 +397,12 @@ fn apply_ramp(k: u32) {
             continue;
         }
         unsafe {
-            let dc = CreateDCW(wide("DISPLAY").as_ptr(), dd.DeviceName.as_ptr(), null(), null());
+            let dc = CreateDCW(
+                wide("DISPLAY").as_ptr(),
+                dd.DeviceName.as_ptr(),
+                null(),
+                null(),
+            );
             if !dc.is_null() {
                 SetDeviceGammaRamp(dc, r.as_ptr() as _);
                 DeleteDC(dc);
@@ -366,16 +447,36 @@ pub fn programs() -> Vec<App> {
     let base = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
     let wow = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
     let mut out: Vec<App> = vec![];
-    for (root, path) in [(HKEY_LOCAL_MACHINE, base), (HKEY_LOCAL_MACHINE, wow), (HKEY_CURRENT_USER, base)] {
+    for (root, path) in [
+        (HKEY_LOCAL_MACHINE, base),
+        (HKEY_LOCAL_MACHINE, wow),
+        (HKEY_CURRENT_USER, base),
+    ] {
         for sub in sys::subkeys(root, path) {
             let key = format!(r"{path}\{sub}");
-            let Some(name) = sys::string_long(root, &key, "DisplayName").filter(|n| !n.trim().is_empty()) else { continue };
-            let Some(cmd) = sys::string_long(root, &key, "UninstallString").filter(|c| !c.trim().is_empty()) else { continue };
-            if sys::dword(root, &key, "SystemComponent") == Some(1) || sys::string_long(root, &key, "ParentKeyName").is_some() {
+            let Some(name) =
+                sys::string_long(root, &key, "DisplayName").filter(|n| !n.trim().is_empty())
+            else {
+                continue;
+            };
+            let Some(cmd) =
+                sys::string_long(root, &key, "UninstallString").filter(|c| !c.trim().is_empty())
+            else {
+                continue;
+            };
+            if sys::dword(root, &key, "SystemComponent") == Some(1)
+                || sys::string_long(root, &key, "ParentKeyName").is_some()
+            {
                 continue;
             }
             if !out.iter().any(|a| a.name == name) {
-                out.push(App { date: sys::string(root, &key, "InstallDate").unwrap_or_default(), kb: sys::dword(root, &key, "EstimatedSize").unwrap_or(0), version: sys::string_long(root, &key, "DisplayVersion").unwrap_or_default(), name, uninstall: cmd });
+                out.push(App {
+                    date: sys::string(root, &key, "InstallDate").unwrap_or_default(),
+                    kb: sys::dword(root, &key, "EstimatedSize").unwrap_or(0),
+                    version: sys::string_long(root, &key, "DisplayVersion").unwrap_or_default(),
+                    name,
+                    uninstall: cmd,
+                });
             }
         }
     }
@@ -391,7 +492,19 @@ pub fn uninstall(cmd: &str) -> bool {
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut line = wide(cmd);
-        if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &si, &mut pi) == 0 {
+        if CreateProcessW(
+            null(),
+            line.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            0,
+            null(),
+            null(),
+            &si,
+            &mut pi,
+        ) == 0
+        {
             return false;
         }
         CloseHandle(pi.hThread);
@@ -406,7 +519,9 @@ mod tests {
 
     #[test]
     fn proxy_and_pac_addresses_are_checked() {
-        assert!(valid_proxy("") && valid_proxy("proxy.corp:8080") && valid_proxy("http=a:1;https=b:2"));
+        assert!(
+            valid_proxy("") && valid_proxy("proxy.corp:8080") && valid_proxy("http=a:1;https=b:2")
+        );
         assert!(!valid_proxy("a b") && !valid_proxy("a\"b"));
         assert!(valid_pac("") && valid_pac("http://x/proxy.pac") && valid_pac("FILE://C:/p.pac"));
         assert!(!valid_pac("ftp://x") && !valid_pac("proxy.pac"));

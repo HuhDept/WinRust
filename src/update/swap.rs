@@ -1,7 +1,10 @@
 //! Replaces installed exes with a downloaded one, all targets or none. A running exe cannot be overwritten but can be
 //! renamed: the old one becomes `<name>.old` (deleted by the next run). The new file is staged as `<name>.new` first and
 //! moved in with one rename, so a power cut never leaves a half-written exe. Also a test target (std only).
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn with_ext(p: &Path, ext: &str) -> PathBuf {
     PathBuf::from(format!("{}.{ext}", p.display()))
@@ -14,7 +17,9 @@ fn aside(dst: &Path) -> PathBuf {
     if !old.exists() {
         return old;
     }
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     with_ext(dst, &format!("old{t}"))
 }
 
@@ -23,7 +28,9 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
     for t in targets {
         let stage = with_ext(t, "new");
         if let Err(e) = fs::copy(new, &stage) {
-            targets.iter().for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));
+            targets
+                .iter()
+                .for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));
             return Err(err(t, e));
         }
     }
@@ -42,7 +49,9 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
                 for (d, o) in done.iter().rev() {
                     let _ = fs::rename(o, d);
                 }
-                targets.iter().for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));
+                targets
+                    .iter()
+                    .for_each(|t| drop(fs::remove_file(with_ext(t, "new"))));
                 return Err(e);
             }
         }
@@ -69,7 +78,13 @@ mod tests {
         fs::write(&b, "old").unwrap();
         fs::write(&n, "new").unwrap();
         swap_all(&n, &[a.clone(), b.clone()]).unwrap();
-        assert_eq!((fs::read_to_string(&a).unwrap(), fs::read_to_string(&b).unwrap()), ("new".into(), "new".into()));
+        assert_eq!(
+            (
+                fs::read_to_string(&a).unwrap(),
+                fs::read_to_string(&b).unwrap()
+            ),
+            ("new".into(), "new".into())
+        );
         assert_eq!(fs::read_to_string(d.join("a.exe.old")).unwrap(), "old");
         assert!(!d.join("a.exe.new").exists());
     }

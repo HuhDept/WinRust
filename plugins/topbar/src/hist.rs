@@ -37,7 +37,13 @@ fn format(name: &str) -> u32 {
 
 /// WM_CLIPBOARDUPDATE: keeps the new text, unless the copying app asked clipboard history not to keep it.
 pub unsafe fn on_update(bar: HWND) {
-    let private = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
+    let private = [
+        "ExcludeClipboardContentFromMonitorProcessing",
+        "CanIncludeInClipboardHistory",
+        "Clipboard Viewer Ignore",
+    ]
+    .iter()
+    .any(|f| IsClipboardFormatAvailable(format(f)) != 0);
     if private || IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 || OpenClipboard(bar) == 0 {
         return;
     }
@@ -46,7 +52,9 @@ pub unsafe fn on_update(bar: HWND) {
     if !h.is_null() {
         let p = GlobalLock(h as _) as *const u16;
         if !p.is_null() {
-            let n = (0..GlobalSize(h as _) / 2).take_while(|&i| *p.add(i) != 0).count();
+            let n = (0..GlobalSize(h as _) / 2)
+                .take_while(|&i| *p.add(i) != 0)
+                .count();
             s = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
             GlobalUnlock(h as _);
         }
@@ -82,7 +90,11 @@ unsafe fn set_text(bar: HWND, s: &str) -> bool {
 /// One line of the menu: the text on one line, cut to a readable length.
 fn label(s: &str) -> String {
     let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.chars().count() > 60 { format!("{}…", one.chars().take(60).collect::<String>()) } else { one }
+    if one.chars().count() > 60 {
+        format!("{}…", one.chars().take(60).collect::<String>())
+    } else {
+        one
+    }
 }
 
 /// Win+V: the history as a menu at the middle of the bar; the pick is pasted into the window that was in front.
@@ -90,10 +102,13 @@ pub unsafe fn show(bar: HWND, cx: i32) {
     let target = GetForegroundWindow();
     let v = HIST.with_borrow(|v| v.clone());
     if v.is_empty() {
-        let items = vec![crate::fly::MItem::new(winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本", es: "El historial del portapapeles está vacío: copia algún texto", de: "Der Zwischenablageverlauf ist leer: Kopieren Sie etwas Text", fr: "L’historique du presse-papiers est vide : copiez du texte", tr: "Pano geçmişi boş: bir şeyler kopyala", tw: "剪貼簿歷程記錄是空的：請複製一些文字"))];
+        let items = vec![crate::fly::MItem::new(
+            winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本", es: "El historial del portapapeles está vacío: copia algún texto", de: "Der Zwischenablageverlauf ist leer: Kopieren Sie etwas Text", fr: "L’historique du presse-papiers est vide : copiez du texte", tr: "Pano geçmişi boş: bir şeyler kopyala", tw: "剪貼簿歷程記錄是空的：請複製一些文字"),
+        )];
         return crate::fly::menu(cx, None, items, |_| {});
     }
-    let mut items: Vec<crate::fly::MItem> = v.iter().map(|s| crate::fly::MItem::new(label(s))).collect();
+    let mut items: Vec<crate::fly::MItem> =
+        v.iter().map(|s| crate::fly::MItem::new(label(s))).collect();
     items.push(crate::fly::MItem::new(winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除")).sep());
     let bar = bar as usize;
     crate::fly::menu(cx, None, items, move |i| {

@@ -29,7 +29,10 @@ pub fn pipe_name(d: char) -> String {
 /// Letters of all mounted drives. Cheap: no volume is touched, so sleeping disks stay asleep.
 pub fn drive_letters() -> Vec<char> {
     let mask = unsafe { GetLogicalDrives() };
-    (0..26).filter(|i| mask & (1 << i) != 0).map(|i| (b'A' + i as u8) as char).collect()
+    (0..26)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| (b'A' + i as u8) as char)
+        .collect()
 }
 
 /// Asks drive `d`'s service. None = no service for that drive (pipe missing).
@@ -40,7 +43,9 @@ pub fn ask(d: char, q: &str) -> Option<io::Result<String>> {
         match OpenOptions::new().read(true).write(true).open(&name) {
             Ok(p) => break p,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempt < PIPE_RETRY_ATTEMPTS => {
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempt < PIPE_RETRY_ATTEMPTS =>
+            {
                 attempt += 1;
                 thread::sleep(PIPE_RETRY_DELAY);
             }
@@ -67,13 +72,14 @@ fn has_word_start(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return false;
     }
-    haystack
-        .match_indices(needle)
-        .any(|(idx, _)| {
-            haystack
-                .split_at_checked(idx)
-                .is_none_or(|(before, _)| before.chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+    haystack.match_indices(needle).any(|(idx, _)| {
+        haystack.split_at_checked(idx).is_none_or(|(before, _)| {
+            before
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
         })
+    })
 }
 
 fn strip_app_ext(file: &str) -> &str {
@@ -130,7 +136,12 @@ pub fn ask_all(q: &str) -> Vec<String> {
     let mut out: Vec<String> = drive_letters()
         .into_iter()
         .filter_map(|d| ask(d, q)?.ok())
-        .flat_map(|s| s.lines().filter(|l| !l.is_empty() && !l.starts_with("... ")).map(String::from).collect::<Vec<_>>())
+        .flat_map(|s| {
+            s.lines()
+                .filter(|l| !l.is_empty() && !l.starts_with("... "))
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
         .collect();
     sort_paths(&mut out, q);
     out
@@ -145,16 +156,26 @@ mod tests {
         let mut paths = vec![
             r"A:\Games\wallpaper_engine\bin\edgewallpaper64.exe".to_string(),
             r"A:\Tools\selenium\webdriver\edge".to_string(),
-            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\knowledge-notes.pdf.lnk".to_string(),
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\knowledge-notes.pdf.lnk"
+                .to_string(),
             r"C:\Users\Alice\Desktop\Microsoft Edge.lnk".to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk".to_string(),
         ];
         sort_paths(&mut paths, "edge");
-        assert_eq!(paths[0], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk");
+        assert_eq!(
+            paths[0],
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk"
+        );
         assert_eq!(paths[1], r"C:\Users\Alice\Desktop\Microsoft Edge.lnk");
-        assert_eq!(paths[2], r"A:\Games\wallpaper_engine\bin\edgewallpaper64.exe");
+        assert_eq!(
+            paths[2],
+            r"A:\Games\wallpaper_engine\bin\edgewallpaper64.exe"
+        );
         assert_eq!(paths[3], r"A:\Tools\selenium\webdriver\edge");
-        assert_eq!(paths[4], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\knowledge-notes.pdf.lnk");
+        assert_eq!(
+            paths[4],
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\knowledge-notes.pdf.lnk"
+        );
     }
 
     #[test]
@@ -167,11 +188,20 @@ mod tests {
             r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk".to_string(),
         ];
         sort_paths(&mut paths, "code");
-        assert_eq!(paths[0], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk");
+        assert_eq!(
+            paths[0],
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk"
+        );
         assert_eq!(paths[1], r"C:\Users\Alice\Desktop\Code.lnk");
-        assert_eq!(paths[2], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper Auto Start.lnk");
+        assert_eq!(
+            paths[2],
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper Auto Start.lnk"
+        );
         assert_eq!(paths[3], r"D:\Tools\code.exe");
-        assert_eq!(paths[4], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\my code.lnk");
+        assert_eq!(
+            paths[4],
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\my code.lnk"
+        );
     }
 
     #[test]
@@ -181,20 +211,27 @@ mod tests {
             r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk".to_string(),
         ];
         sort_paths(&mut code_paths, "code");
-        assert_eq!(code_paths[0], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk");
+        assert_eq!(
+            code_paths[0],
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code.lnk"
+        );
 
         let mut edge_paths = vec![
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Knowledge Base.lnk".to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk".to_string(),
         ];
         sort_paths(&mut edge_paths, "edge");
-        assert_eq!(edge_paths[0], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk");
+        assert_eq!(
+            edge_paths[0],
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk"
+        );
     }
 
     #[test]
     fn junk_paths_rank_last_within_tier() {
         let mut exes = vec![
-            r"C:\Windows\WinSxS\amd64_microsoft-windows-notepad_31bf3856ad364e35\notepad.exe".to_string(),
+            r"C:\Windows\WinSxS\amd64_microsoft-windows-notepad_31bf3856ad364e35\notepad.exe"
+                .to_string(),
             r"C:\Windows\System32\notepad.exe".to_string(),
         ];
         sort_paths(&mut exes, "notepad");
@@ -222,13 +259,21 @@ mod tests {
     fn multi_term_and_unicode_safe() {
         let mut paths = vec![
             r"C:\Users\Alice\Desktop\文档 edge 笔记.txt".to_string(),
-            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\测试应用.lnk".to_string(),
-            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge Beta.lnk".to_string(),
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\测试应用.lnk"
+                .to_string(),
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge Beta.lnk"
+                .to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk".to_string(),
         ];
         sort_paths(&mut paths, "  Microsoft   Edge ");
-        assert_eq!(paths[0], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk");
-        assert_eq!(paths[1], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge Beta.lnk");
+        assert_eq!(
+            paths[0],
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk"
+        );
+        assert_eq!(
+            paths[1],
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge Beta.lnk"
+        );
 
         let mut cn = vec![
             r"D:\docs\关于文档edge说明.txt".to_string(),

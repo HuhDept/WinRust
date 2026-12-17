@@ -14,7 +14,10 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     Storage::Xps::*,
     System::LibraryLoader::LoadLibraryW,
-    UI::{Controls::Dialogs::*, Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP}},
+    UI::{
+        Controls::Dialogs::*,
+        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
+    },
 };
 use winrust_common::{style::pal, t, tf};
 
@@ -35,7 +38,14 @@ fn ansi_to_string(b: &[u8]) -> String {
         return String::new();
     }
     unsafe {
-        let n = MultiByteToWideChar(CP_ACP, 0, b.as_ptr(), b.len() as i32, std::ptr::null_mut(), 0);
+        let n = MultiByteToWideChar(
+            CP_ACP,
+            0,
+            b.as_ptr(),
+            b.len() as i32,
+            std::ptr::null_mut(),
+            0,
+        );
         let mut u = vec![0u16; n.max(0) as usize];
         MultiByteToWideChar(CP_ACP, 0, b.as_ptr(), b.len() as i32, u.as_mut_ptr(), n);
         String::from_utf16_lossy(&u)
@@ -49,7 +59,18 @@ fn string_to_ansi(s: &str) -> Option<Vec<u8>> {
     }
     let u: Vec<u16> = s.encode_utf16().collect();
     let mut b = vec![0u8; u.len() * 4];
-    let n = unsafe { WideCharToMultiByte(CP_ACP, 0, u.as_ptr(), u.len() as i32, b.as_mut_ptr(), b.len() as i32, std::ptr::null(), std::ptr::null_mut()) };
+    let n = unsafe {
+        WideCharToMultiByte(
+            CP_ACP,
+            0,
+            u.as_ptr(),
+            u.len() as i32,
+            b.as_mut_ptr(),
+            b.len() as i32,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+        )
+    };
     b.truncate(n.max(0) as usize);
     // a UTF-8 system code page forbids the used-default flag, so compare the way back instead
     (n > 0 && ansi_to_string(&b) == s).then_some(b)
@@ -58,7 +79,12 @@ fn string_to_ansi(s: &str) -> Option<Vec<u8>> {
 /// None = not a text file.
 pub fn decode(b: &[u8]) -> Option<(String, Enc)> {
     let utf16 = |b: &[u8], f: fn([u8; 2]) -> u16| {
-        b.len().is_multiple_of(2).then(|| String::from_utf16(&b.chunks(2).map(|c| f([c[0], c[1]])).collect::<Vec<_>>()).ok()).flatten()
+        b.len()
+            .is_multiple_of(2)
+            .then(|| {
+                String::from_utf16(&b.chunks(2).map(|c| f([c[0], c[1]])).collect::<Vec<_>>()).ok()
+            })
+            .flatten()
     };
     let r = match b {
         [0xEF, 0xBB, 0xBF, rest @ ..] => (String::from_utf8(rest.to_vec()).ok()?, Enc::Utf8Bom),
@@ -76,8 +102,14 @@ pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
     Some(match e {
         Enc::Utf8 => s.as_bytes().to_vec(),
         Enc::Utf8Bom => [&[0xEF, 0xBB, 0xBF], s.as_bytes()].concat(),
-        Enc::Utf16Le => [0xFF, 0xFE].into_iter().chain(s.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
-        Enc::Utf16Be => [0xFE, 0xFF].into_iter().chain(s.encode_utf16().flat_map(u16::to_be_bytes)).collect(),
+        Enc::Utf16Le => [0xFF, 0xFE]
+            .into_iter()
+            .chain(s.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect(),
+        Enc::Utf16Be => [0xFE, 0xFF]
+            .into_iter()
+            .chain(s.encode_utf16().flat_map(u16::to_be_bytes))
+            .collect(),
         Enc::Ansi => string_to_ansi(s)?,
     })
 }
@@ -89,7 +121,13 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     let t: Vec<char> = text.chars().collect();
     let (mut out, mut i, mut count) = (String::new(), 0, 0);
     while i < t.len() {
-        if !n.is_empty() && t.len() - i >= n.len() && t[i..i + n.len()].iter().map(|&c| low(c)).eq(n.iter().copied()) {
+        if !n.is_empty()
+            && t.len() - i >= n.len()
+            && t[i..i + n.len()]
+                .iter()
+                .map(|&c| low(c))
+                .eq(n.iter().copied())
+        {
             out.push_str(with);
             i += n.len();
             count += 1;
@@ -148,26 +186,41 @@ fn modified(e: HWND) -> bool {
 }
 
 fn name(d: &Doc) -> String {
-    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled").into(), |n| n.to_string_lossy().into_owned())
+    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(
+        || t!("Без имени", "Untitled").into(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 fn titles() {
     let docs = DOCS.with_borrow(Clone::clone);
     for d in &docs {
-        let label = format!("{}{}", if modified(d.edit as HWND) { "● " } else { "" }, name(d));
+        let label = format!(
+            "{}{}",
+            if modified(d.edit as HWND) { "● " } else { "" },
+            name(d)
+        );
         if text(d.tab as HWND) != label {
             set_text(d.tab as HWND, &label);
         }
     }
     let d = doc();
-    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad"));
+    let title = format!(
+        "{}{} — {}",
+        if modified(d.edit as HWND) { "*" } else { "" },
+        name(&d),
+        t!("Блокнот", "Notepad")
+    );
     set_text(main_h(), &title);
     status_redraw();
 }
 
 fn apply_font(e: HWND) {
     let f = FACE.with_borrow(|f| *f);
-    let font = f.map_or_else(|| crate::gui::font("Consolas", 11), |lf| unsafe { CreateFontIndirectW(&lf) });
+    let font = f.map_or_else(
+        || crate::gui::font("Consolas", 11),
+        |lf| unsafe { CreateFontIndirectW(&lf) },
+    );
     let dirty = send(e, EM_GETMODIFY, 0, 0);
     send(e, WM_SETFONT, font as usize, 1);
     send(e, EM_SETMODIFY, dirty as usize, 0);
@@ -188,12 +241,36 @@ fn layout() {
     let plus = px(36);
     let width = ((cx - plus - px(16)) / docs.len().max(1) as i32).min(px(220));
     for (i, d) in docs.iter().enumerate() {
-        place(d.tab as HWND, px(8) + i as i32 * width, px(8), width - px(2), strip - px(8));
-        place(d.edit as HWND, 0, strip + row + 1, cx, cy - strip - row - 1 - status);
+        place(
+            d.tab as HWND,
+            px(8) + i as i32 * width,
+            px(8),
+            width - px(2),
+            strip - px(8),
+        );
+        place(
+            d.edit as HWND,
+            0,
+            strip + row + 1,
+            cx,
+            cy - strip - row - 1 - status,
+        );
     }
-    place(unsafe { GetDlgItem(h, 90) }, px(10) + docs.len() as i32 * width, px(10), plus - px(4), strip - px(14));
+    place(
+        unsafe { GetDlgItem(h, 90) },
+        px(10) + docs.len() as i32 * width,
+        px(10),
+        plus - px(4),
+        strip - px(14),
+    );
     for i in 0..3 {
-        place(unsafe { GetDlgItem(h, (MENUS + i) as i32) }, px(6) + i as i32 * px(72), strip + px(3), px(68), row - px(6));
+        place(
+            unsafe { GetDlgItem(h, (MENUS + i) as i32) },
+            px(6) + i as i32 * px(72),
+            strip + px(3),
+            px(68),
+            row - px(6),
+        );
     }
     unsafe { InvalidateRect(h, std::ptr::null(), 0) };
 }
@@ -205,7 +282,15 @@ fn drop_menu(i: usize) {
         GetWindowRect(GetDlgItem(h, (MENUS + i) as i32), &mut r);
         let sub = GetSubMenu(BAR.get() as HMENU, i as i32);
         theme::menu_bg(sub);
-        TrackPopupMenu(sub, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
+        TrackPopupMenu(
+            sub,
+            TPM_LEFTALIGN | TPM_TOPALIGN,
+            r.left,
+            r.bottom + px(2),
+            0,
+            h,
+            std::ptr::null(),
+        );
     }
 }
 
@@ -228,13 +313,30 @@ fn status_parts() -> Option<[String; 5]> {
         Enc::Ansi => "ANSI",
     };
     let eol = if d.lf { "Unix (LF)" } else { "Windows (CRLF)" };
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    Some([
+        tf!("Стр {}, стлб {}", "Ln {}, Col {}", line + 1, col + 1),
+        tf!("Символов: {n}", "{n} characters"),
+        format!("{}%", ZOOM.get()),
+        eol.into(),
+        enc.into(),
+    ])
 }
 
 fn status_redraw() {
     let h = main_h();
     let (cx, cy) = client(h);
-    unsafe { InvalidateRect(h, &RECT { left: 0, top: cy - px(STATUS), right: cx, bottom: cy }, 0) };
+    unsafe {
+        InvalidateRect(
+            h,
+            &RECT {
+                left: 0,
+                top: cy - px(STATUS),
+                right: cx,
+                bottom: cy,
+            },
+            0,
+        )
+    };
 }
 
 fn paint(h: HWND) {
@@ -242,27 +344,85 @@ fn paint(h: HWND) {
     draw::paint(h, |dc, r| {
         let p = pal();
         draw::fill(dc, &r, p.bg);
-        draw::fill(dc, &RECT { bottom: px(STRIP), ..r }, theme::strip());
+        draw::fill(
+            dc,
+            &RECT {
+                bottom: px(STRIP),
+                ..r
+            },
+            theme::strip(),
+        );
         let y = px(STRIP) + px(ROW);
-        draw::fill(dc, &RECT { top: y, bottom: y + 1, ..r }, p.line);
-        let s = RECT { top: r.bottom - px(STATUS), ..r };
-        draw::fill(dc, &RECT { bottom: s.top + 1, ..s }, p.line);
-        let Some([pos, count, zoom, eol, enc]) = parts else { return };
+        draw::fill(
+            dc,
+            &RECT {
+                top: y,
+                bottom: y + 1,
+                ..r
+            },
+            p.line,
+        );
+        let s = RECT {
+            top: r.bottom - px(STATUS),
+            ..r
+        };
+        draw::fill(
+            dc,
+            &RECT {
+                bottom: s.top + 1,
+                ..s
+            },
+            p.line,
+        );
+        let Some([pos, count, zoom, eol, enc]) = parts else {
+            return;
+        };
         let f = Font::new("Segoe UI", 9, 400);
         let one = DT_SINGLELINE | DT_VCENTER;
         let mut x = px(16);
         for part in [pos, count] {
             let w = draw::width(dc, &part, &f);
-            draw::text(dc, &part, RECT { left: x, right: x + w + px(2), ..s }, p.dim, &f, DT_LEFT | one);
+            draw::text(
+                dc,
+                &part,
+                RECT {
+                    left: x,
+                    right: x + w + px(2),
+                    ..s
+                },
+                p.dim,
+                &f,
+                DT_LEFT | one,
+            );
             x += w + px(32);
         }
         let mut x = s.right - px(16);
         for (i, part) in [enc, eol, zoom].iter().enumerate() {
             let w = draw::width(dc, part, &f);
-            draw::text(dc, part, RECT { left: x - w - px(2), right: x, ..s }, p.dim, &f, DT_RIGHT | one);
+            draw::text(
+                dc,
+                part,
+                RECT {
+                    left: x - w - px(2),
+                    right: x,
+                    ..s
+                },
+                p.dim,
+                &f,
+                DT_RIGHT | one,
+            );
             x -= w + px(16);
             if i < 2 {
-                draw::fill(dc, &RECT { left: x, right: x + 1, top: s.top + px(8), bottom: s.bottom - px(7) }, p.line);
+                draw::fill(
+                    dc,
+                    &RECT {
+                        left: x,
+                        right: x + 1,
+                        top: s.top + px(8),
+                        bottom: s.bottom - px(7),
+                    },
+                    p.line,
+                );
                 x -= px(16);
             }
         }
@@ -274,7 +434,11 @@ fn switch(i: usize) {
     for (k, d) in DOCS.with_borrow(Clone::clone).iter().enumerate() {
         unsafe {
             ShowWindow(d.edit as HWND, if k == i { SW_SHOW } else { SW_HIDE });
-            SetPropW(d.tab as HWND, w("wr-active").as_ptr(), (k == i) as usize as HANDLE);
+            SetPropW(
+                d.tab as HWND,
+                w("wr-active").as_ptr(),
+                (k == i) as usize as HANDLE,
+            );
             InvalidateRect(d.tab as HWND, std::ptr::null(), 0);
         }
     }
@@ -284,18 +448,45 @@ fn switch(i: usize) {
 
 fn new_tab() {
     let h = main_h();
-    let e = ctl(h, "RICHEDIT50W", "", WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN) as u32, 0, 1);
+    let e = ctl(
+        h,
+        "RICHEDIT50W",
+        "",
+        WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN) as u32,
+        0,
+        1,
+    );
     send(e, EM_SETTEXTMODE, TM_PLAINTEXT as usize, 0);
     send(e, EM_EXLIMITTEXT, 0, 0x7FFF_FFFE);
     send(e, EM_SETUNDOLIMIT, 1000, 0);
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
-    send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
+    send(
+        e,
+        0xD3, /* EM_SETMARGINS */
+        3,
+        (px(14) | px(14) << 16) as isize,
+    );
     crate::theme::colour(e);
     apply_font(e);
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
-    let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let tab = ctl(
+        h,
+        "BUTTON",
+        "",
+        BS_PUSHBUTTON as u32,
+        0,
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    );
     set_kind(tab, KIND_TAB);
-    DOCS.with_borrow_mut(|d| d.push(Doc { edit: e as isize, tab: tab as isize, path: None, enc: Enc::Utf8, lf: false }));
+    DOCS.with_borrow_mut(|d| {
+        d.push(Doc {
+            edit: e as isize,
+            tab: tab as isize,
+            path: None,
+            enc: Enc::Utf8,
+            lf: false,
+        })
+    });
     layout();
     switch(DOCS.with_borrow(Vec::len) - 1);
 }
@@ -305,7 +496,11 @@ fn may_discard() -> bool {
     if !modified(edit()) {
         return true;
     }
-    let ask = tf!("Сохранить изменения в «{}»?", "Save changes to '{}'?", name(&doc()));
+    let ask = tf!(
+        "Сохранить изменения в «{}»?",
+        "Save changes to '{}'?",
+        name(&doc())
+    );
     match msg_box(main_h(), &ask, MB_YESNOCANCEL | MB_ICONQUESTION) {
         IDYES => save(false),
         IDNO => true,
@@ -347,18 +542,31 @@ fn save(ask: bool) -> bool {
     let main = main_h();
     let mut d = doc();
     if ask || d.path.is_none() {
-        let initial = d.path.as_ref().map_or(String::new(), |p| p.display().to_string());
-        let Some(p) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else { return false };
+        let initial = d
+            .path
+            .as_ref()
+            .map_or(String::new(), |p| p.display().to_string());
+        let Some(p) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else {
+            return false;
+        };
         d.path = Some(p);
     }
-    let mut s = text(d.edit as HWND).replace("\r\n", "\n").replace('\r', "\n");
+    let mut s = text(d.edit as HWND)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
     if !d.lf {
         s = s.replace('\n', "\r\n");
     }
     let bytes = match encode(&s, d.enc) {
         Some(b) => b,
         None => {
-            if !confirm(main, t!("Часть символов не помещается в кодировку ANSI. Сохранить в UTF-8?", "Some characters do not fit the ANSI code page. Save as UTF-8?")) {
+            if !confirm(
+                main,
+                t!(
+                    "Часть символов не помещается в кодировку ANSI. Сохранить в UTF-8?",
+                    "Some characters do not fit the ANSI code page. Save as UTF-8?"
+                ),
+            ) {
                 return false;
             }
             d.enc = Enc::Utf8;
@@ -383,13 +591,26 @@ fn open(p: PathBuf) {
     if let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.path.as_ref() == Some(&p))) {
         return switch(i);
     }
-    let read = std::fs::metadata(&p).and_then(|m| if m.len() > MAX { Err(std::io::Error::other("> 50 MB")) } else { std::fs::read(&p) });
+    let read = std::fs::metadata(&p).and_then(|m| {
+        if m.len() > MAX {
+            Err(std::io::Error::other("> 50 MB"))
+        } else {
+            std::fs::read(&p)
+        }
+    });
     let bytes = match read {
         Ok(b) => b,
         Err(e) => return info(main, &format!("{}: {e}", p.display())),
     };
     let Some((s, enc)) = decode(&bytes) else {
-        return info(main, &tf!("{}: это не текстовый файл", "{}: not a text file", p.display()));
+        return info(
+            main,
+            &tf!(
+                "{}: это не текстовый файл",
+                "{}: not a text file",
+                p.display()
+            ),
+        );
     };
     let d = doc();
     if d.path.is_some() || modified(d.edit as HWND) || !text(d.edit as HWND).is_empty() {
@@ -418,9 +639,18 @@ fn find_next() -> bool {
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
     for from in [sel.cpMax, 0] {
         let mut f: FINDTEXTEXW = unsafe { std::mem::zeroed() };
-        f.chrg = CHARRANGE { cpMin: from, cpMax: -1 };
+        f.chrg = CHARRANGE {
+            cpMin: from,
+            cpMax: -1,
+        };
         f.lpstrText = needle.as_ptr();
-        if send(e, EM_FINDTEXTEXW, FR_DOWN as usize, &mut f as *mut _ as isize) >= 0 {
+        if send(
+            e,
+            EM_FINDTEXTEXW,
+            FR_DOWN as usize,
+            &mut f as *mut _ as isize,
+        ) >= 0
+        {
             send(e, EM_EXSETSEL, 0, &f.chrgText as *const _ as isize);
             send(e, EM_SCROLLCARET, 0, 0);
             unsafe { SetFocus(e) };
@@ -432,7 +662,9 @@ fn find_next() -> bool {
 
 fn ask_find() -> bool {
     let last = FIND.with_borrow(|f| f.0.clone());
-    let Some(s) = prompt(main_h(), t!("Найти", "Find"), &last) else { return false };
+    let Some(s) = prompt(main_h(), t!("Найти", "Find"), &last) else {
+        return false;
+    };
     FIND.with_borrow_mut(|f| f.0 = s);
     true
 }
@@ -442,7 +674,9 @@ fn replace() {
         return;
     }
     let last = FIND.with_borrow(|f| f.1.clone());
-    let Some(with) = prompt(main_h(), t!("Заменить на", "Replace with"), &last) else { return };
+    let Some(with) = prompt(main_h(), t!("Заменить на", "Replace with"), &last) else {
+        return;
+    };
     FIND.with_borrow_mut(|f| f.1 = with.clone());
     let e = edit();
     let old = text(e).replace("\r\n", "\n").replace('\r', "\n");
@@ -450,7 +684,10 @@ fn replace() {
     if n == 0 {
         return info(main_h(), t!("Не найдено", "Not found"));
     }
-    if confirm(main_h(), &tf!("Заменить совпадений: {n}?", "Replace {n} matches?")) {
+    if confirm(
+        main_h(),
+        &tf!("Заменить совпадений: {n}?", "Replace {n} matches?"),
+    ) {
         // one replacement of everything, so one Ctrl+Z takes it all back
         send(e, EM_SETSEL, 0, -1);
         send(e, EM_REPLACESEL, 1, w(&new).as_ptr() as isize);
@@ -461,7 +698,13 @@ fn replace() {
 fn choose_font() {
     let mut lf: LOGFONTW = FACE.with_borrow(|f| *f).unwrap_or_else(|| {
         let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
-        unsafe { GetObjectW(crate::gui::font("Consolas", 11), size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()) };
+        unsafe {
+            GetObjectW(
+                crate::gui::font("Consolas", 11),
+                size_of::<LOGFONTW>() as i32,
+                (&mut lf as *mut LOGFONTW).cast(),
+            )
+        };
         lf
     });
     let mut c: CHOOSEFONTW = unsafe { std::mem::zeroed() };
@@ -478,7 +721,11 @@ fn choose_font() {
 }
 
 fn zoom(step: i32) {
-    ZOOM.set(if step == 0 { 100 } else { (ZOOM.get() as i32 + step).clamp(20, 500) as u32 });
+    ZOOM.set(if step == 0 {
+        100
+    } else {
+        (ZOOM.get() as i32 + step).clamp(20, 500) as u32
+    });
     for d in DOCS.with_borrow(Clone::clone) {
         send(d.edit as HWND, EM_SETZOOM, ZOOM.get() as usize, 100);
     }
@@ -501,9 +748,17 @@ fn print() {
         di.cbSize = size_of::<DOCINFOW>() as i32;
         di.lpszDocName = title.as_ptr();
         // rich edit measures pages in twips (1/1440 inch)
-        let twips = |index, dpi_index| GetDeviceCaps(dc, index as i32) * 1440 / GetDeviceCaps(dc, dpi_index as i32).max(1);
-        let (width, height, margin) = (twips(HORZRES, LOGPIXELSX), twips(VERTRES, LOGPIXELSY), 1134);
-        let area = RECT { left: margin, top: margin, right: width - margin, bottom: height - margin };
+        let twips = |index, dpi_index| {
+            GetDeviceCaps(dc, index as i32) * 1440 / GetDeviceCaps(dc, dpi_index as i32).max(1)
+        };
+        let (width, height, margin) =
+            (twips(HORZRES, LOGPIXELSX), twips(VERTRES, LOGPIXELSY), 1134);
+        let area = RECT {
+            left: margin,
+            top: margin,
+            right: width - margin,
+            bottom: height - margin,
+        };
         let mut len_q: GETTEXTLENGTHEX = std::mem::zeroed();
         len_q.flags = GTL_NUMCHARS | GTL_PRECISE;
         len_q.codepage = 1200;
@@ -514,7 +769,10 @@ fn print() {
                 StartPage(dc);
                 let mut f: FORMATRANGE = std::mem::zeroed();
                 (f.hdc, f.hdcTarget, f.rc, f.rcPage) = (dc, dc, area, area);
-                f.chrg = CHARRANGE { cpMin: at, cpMax: -1 };
+                f.chrg = CHARRANGE {
+                    cpMin: at,
+                    cpMax: -1,
+                };
                 let next = send(e, EM_FORMATRANGE, 1, &f as *const _ as isize) as i32;
                 EndPage(dc);
                 if next <= at {
@@ -582,20 +840,63 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     match msg {
         WM_CREATE => {
             MAIN_H.set(h as isize);
-            set_kind(ctl(h, "BUTTON", "+", BS_PUSHBUTTON as u32, 0, 90), KIND_FLAT_STRIP);
+            set_kind(
+                ctl(h, "BUTTON", "+", BS_PUSHBUTTON as u32, 0, 90),
+                KIND_FLAT_STRIP,
+            );
             unsafe { SetPropW(h, w("wr-strip").as_ptr(), 1 as HANDLE) };
-            menu(h, &[
-                (t!("Файл", "File"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S")), (4, t!("Сохранить как…", "Save as…")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W")), (5, t!("Выход", "Exit"))]),
-                (t!("Правка", "Edit"), &[(11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z")), (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y")), (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A"))]),
-                (t!("Вид", "View"), &[(14, t!("Шрифт…", "Font…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0"))]),
-            ]);
+            menu(
+                h,
+                &[
+                    (
+                        t!("Файл", "File"),
+                        &[
+                            (1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N")),
+                            (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O")),
+                            (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S")),
+                            (4, t!("Сохранить как…", "Save as…")),
+                            (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P")),
+                            (0, ""),
+                            (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W")),
+                            (5, t!("Выход", "Exit")),
+                        ],
+                    ),
+                    (
+                        t!("Правка", "Edit"),
+                        &[
+                            (11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z")),
+                            (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y")),
+                            (0, ""),
+                            (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F")),
+                            (7, t!("Найти далее\tF3", "Find next\tF3")),
+                            (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H")),
+                            (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A")),
+                        ],
+                    ),
+                    (
+                        t!("Вид", "View"),
+                        &[
+                            (14, t!("Шрифт…", "Font…")),
+                            (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++")),
+                            (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-")),
+                            (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0")),
+                        ],
+                    ),
+                ],
+            );
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
                 BAR.set(GetMenu(h) as isize);
                 SetMenu(h, std::ptr::null_mut());
             }
-            for (i, name) in [t!("Файл", "File"), t!("Правка", "Edit"), t!("Вид", "View")].into_iter().enumerate() {
-                set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
+            for (i, name) in [t!("Файл", "File"), t!("Правка", "Edit"), t!("Вид", "View")]
+                .into_iter()
+                .enumerate()
+            {
+                set_kind(
+                    ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i),
+                    KIND_FLAT,
+                );
             }
             unsafe { DragAcceptFiles(h, 1) };
         }
@@ -614,18 +915,19 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
                 drop_menu(id - MENUS);
             } else if code == BN_CLICKED
-                && let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
-                    // the cross at the tab's right end closes it
-                    let mut at = POINT { x: 0, y: 0 };
-                    unsafe {
-                        GetCursorPos(&mut at);
-                        ScreenToClient(lp as HWND, &mut at);
-                    }
-                    switch(i);
-                    if at.x > client(lp as HWND).0 - px(30) {
-                        close_tab();
-                    }
+                && let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp))
+            {
+                // the cross at the tab's right end closes it
+                let mut at = POINT { x: 0, y: 0 };
+                unsafe {
+                    GetCursorPos(&mut at);
+                    ScreenToClient(lp as HWND, &mut at);
                 }
+                switch(i);
+                if at.x > client(lp as HWND).0 - px(30) {
+                    close_tab();
+                }
+            }
         }
         WM_COMMAND => command(wp & 0xffff),
         WM_DROPFILES => {
@@ -642,7 +944,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             files.into_iter().for_each(open);
         }
         WM_CLOSE => close_all(),
-        WM_QUERYENDSESSION => return DOCS.with_borrow(|d| d.clone()).iter().all(|d| !modified(d.edit as HWND)) as LRESULT,
+        WM_QUERYENDSESSION => {
+            return DOCS
+                .with_borrow(|d| d.clone())
+                .iter()
+                .all(|d| !modified(d.edit as HWND)) as LRESULT;
+        }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
@@ -663,10 +970,25 @@ pub fn run(path: Option<PathBuf>) {
         }
     }
     let ctrl = |k: u16, id| (true, k, id);
-    crate::gui::run(h, &[
-        ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
-        ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
-    ]);
+    crate::gui::run(
+        h,
+        &[
+            ctrl(b'N' as u16, 1),
+            ctrl(b'O' as u16, 2),
+            ctrl(b'S' as u16, 3),
+            ctrl(b'F' as u16, 6),
+            (false, VK_F3, 7),
+            ctrl(b'A' as u16, 8),
+            ctrl(b'P' as u16, 9),
+            ctrl(b'W' as u16, 10),
+            ctrl(b'H' as u16, 13),
+            ctrl(b'Y' as u16, 12),
+            ctrl(VK_OEM_PLUS, 15),
+            ctrl(VK_OEM_MINUS, 16),
+            ctrl(b'0' as u16, 17),
+            ctrl(VK_TAB, 18),
+        ],
+    );
 }
 
 #[cfg(test)]
@@ -684,7 +1006,10 @@ mod tests {
 
     #[test]
     fn replaces_every_match_in_any_case() {
-        assert_eq!(replace_all("Да да дА!", "да", "нет"), ("нет нет нет!".to_string(), 3));
+        assert_eq!(
+            replace_all("Да да дА!", "да", "нет"),
+            ("нет нет нет!".to_string(), 3)
+        );
         assert_eq!(replace_all("aaa", "aa", "b"), ("ba".to_string(), 1));
         assert_eq!(replace_all("abc", "", "x"), ("abc".to_string(), 0));
     }

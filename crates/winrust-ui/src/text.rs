@@ -37,7 +37,9 @@ impl<const N: usize> WideStackStr<N> {
     /// The NUL-terminated UTF-16 buffer, ready for a `PCWSTR` parameter.
     pub fn as_wide(&self) -> &[u16] {
         // the trailing NUL belongs to the buffer, not the text; handed out as units only
-        self.units.get(..self.units.len().saturating_sub(1)).unwrap_or(&[])
+        self.units
+            .get(..self.units.len().saturating_sub(1))
+            .unwrap_or(&[])
     }
     /// Pointer for raw FFI calls (valid until this value is dropped or mutated).
     pub fn as_ptr(&self) -> *const u16 {
@@ -69,7 +71,9 @@ impl<const N: usize> From<&str> for WideStackStr<N> {
 
 impl<const N: usize> Clone for WideStackStr<N> {
     fn clone(&self) -> Self {
-        WideStackStr { units: self.units.clone() }
+        WideStackStr {
+            units: self.units.clone(),
+        }
     }
 }
 
@@ -161,7 +165,10 @@ mod tests {
 
     #[test]
     fn elide_middle_keeps_ends() {
-        assert_eq!(elide_middle("C:\\very\\long\\path\\payload.txt", 12), "C:\\ve…ad.txt");
+        assert_eq!(
+            elide_middle("C:\\very\\long\\path\\payload.txt", 12),
+            "C:\\ve…ad.txt"
+        );
         assert_eq!(elide_middle("short", 10), "short");
         assert_eq!(elide_middle("abcdef", 1), "…");
         assert_eq!(elide_middle("abcdef", 0), "");

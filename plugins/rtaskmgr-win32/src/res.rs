@@ -2,7 +2,7 @@
 use std::{
     collections::HashMap,
     ptr::{null, null_mut},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
 };
 use winapi::um::{
     shellapi::ExtractIconExW,
@@ -36,7 +36,10 @@ unsafe fn version_string(buf: &[u8], lang: &str, key: &str) -> Option<String> {
         return None;
     }
     let s = unsafe { std::slice::from_raw_parts(p as *const u16, len as usize) };
-    let s = String::from_utf16_lossy(s).trim_end_matches('\0').trim().to_string();
+    let s = String::from_utf16_lossy(s)
+        .trim_end_matches('\0')
+        .trim()
+        .to_string();
     (!s.is_empty()).then_some(s)
 }
 
@@ -57,7 +60,9 @@ fn load(path: &str) -> Res {
                 let (mut p, mut len) = (null_mut(), 0u32);
                 let q = wide(r"\VarFileInfo\Translation");
                 let mut langs: Vec<String> = vec![];
-                if VerQueryValueW(buf.as_ptr() as *const _, q.as_ptr(), &mut p, &mut len) != 0 && len >= 4 {
+                if VerQueryValueW(buf.as_ptr() as *const _, q.as_ptr(), &mut p, &mut len) != 0
+                    && len >= 4
+                {
                     let pairs = std::slice::from_raw_parts(p as *const u16, (len / 2) as usize);
                     for c in pairs.as_chunks::<2>().0 {
                         langs.push(format!("{:04x}{:04x}", c[0], c[1]));
@@ -104,15 +109,25 @@ impl ResCache {
         let generic_icon = unsafe {
             let mut small = null_mut();
             let w = wide("shell32.dll");
-            if ExtractIconExW(w.as_ptr(), 2, null_mut(), &mut small, 1) > 0 { small as isize } else { 0 } // значок 2 — «приложение»
+            if ExtractIconExW(w.as_ptr(), 2, null_mut(), &mut small, 1) > 0 {
+                small as isize
+            } else {
+                0
+            } // значок 2 — «приложение»
         };
-        Self { map, tx, generic_icon }
+        Self {
+            map,
+            tx,
+            generic_icon,
+        }
     }
 
     /// Готовые данные или None (и запрос в очередь, если ещё не запрашивали).
     pub fn get(&self, path: &str) -> Option<Res> {
         let key = path.to_lowercase();
-        let Ok(mut g) = self.map.lock() else { return None };
+        let Ok(mut g) = self.map.lock() else {
+            return None;
+        };
         match g.get(&key) {
             Some(v) => v.clone(),
             None => {

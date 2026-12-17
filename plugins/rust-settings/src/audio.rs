@@ -2,15 +2,18 @@
 //! default one, and the volume of every app that plays sound. Every call asks for the default device again, so a device change
 //! in Windows is followed. All calls come from the UI thread, which initializes COM in `init`.
 use std::ptr::null;
-pub use winrust_common::audio::{default_name, devices, set_default};
-use winrust_common::audio::default_device;
 use windows::{
     Win32::{
-        Media::Audio::{Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, ISimpleAudioVolume},
+        Media::Audio::{
+            Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2,
+            ISimpleAudioVolume,
+        },
         System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoInitializeEx},
     },
     core::Interface,
 };
+use winrust_common::audio::default_device;
+pub use winrust_common::audio::{default_name, devices, set_default};
 
 pub fn init() {
     unsafe {
@@ -28,16 +31,29 @@ pub enum Src {
 }
 
 fn endpoint(mic: bool) -> Option<IAudioEndpointVolume> {
-    unsafe { default_device(mic)?.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok() }
+    unsafe {
+        default_device(mic)?
+            .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .ok()
+    }
 }
 
 // ---- apps ----
 
 fn sessions() -> Vec<IAudioSessionControl2> {
     unsafe {
-        let Some(m) = default_device(false).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()) else { return vec![] };
-        let Ok(list) = m.GetSessionEnumerator() else { return vec![] };
-        (0..list.GetCount().unwrap_or(0)).filter_map(|i| list.GetSession(i).ok()).filter_map(|s| s.cast::<IAudioSessionControl2>().ok()).collect()
+        let Some(m) = default_device(false)
+            .and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok())
+        else {
+            return vec![];
+        };
+        let Ok(list) = m.GetSessionEnumerator() else {
+            return vec![];
+        };
+        (0..list.GetCount().unwrap_or(0))
+            .filter_map(|i| list.GetSession(i).ok())
+            .filter_map(|s| s.cast::<IAudioSessionControl2>().ok())
+            .collect()
     }
 }
 
@@ -54,7 +70,13 @@ fn proc_name(pid: u32) -> Option<String> {
         let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) != 0;
         CloseHandle(h);
         let path = String::from_utf16_lossy(&buf[..n as usize]);
-        ok.then(|| path.rsplit('\\').next().unwrap_or(&path).trim_end_matches(".exe").to_string())
+        ok.then(|| {
+            path.rsplit('\\')
+                .next()
+                .unwrap_or(&path)
+                .trim_end_matches(".exe")
+                .to_string()
+        })
     }
 }
 
@@ -68,7 +90,11 @@ pub fn apps() -> Vec<(u32, String)> {
         if out.iter().any(|o| o.0 == pid) {
             continue;
         }
-        let name = if pid == 0 { t!("Системные звуки", "System sounds", ja: "システム サウンド", pt: "Sons do sistema", zh: "系统声音", es: "Sonidos del sistema", de: "Systemklänge", fr: "Sons système", tr: "Sistem sesleri", tw: "系統音效").to_string() } else { proc_name(pid).unwrap_or_else(|| format!("PID {pid}")) };
+        let name = if pid == 0 {
+            t!("Системные звуки", "System sounds", ja: "システム サウンド", pt: "Sons do sistema", zh: "系统声音", es: "Sonidos del sistema", de: "Systemklänge", fr: "Sons système", tr: "Sistem sesleri", tw: "系統音效").to_string()
+        } else {
+            proc_name(pid).unwrap_or_else(|| format!("PID {pid}"))
+        };
         out.push((pid, name));
     }
     out.sort_by_key(|a| a.1.to_lowercase());
@@ -80,7 +106,11 @@ fn app_volumes(pid: u32) -> Vec<ISimpleAudioVolume> {
         .into_iter()
         .filter(|s| {
             let sys = unsafe { s.IsSystemSoundsSession() }.0 == 0;
-            if pid == 0 { sys } else { !sys && unsafe { s.GetProcessId() }.ok() == Some(pid) }
+            if pid == 0 {
+                sys
+            } else {
+                !sys && unsafe { s.GetProcessId() }.ok() == Some(pid)
+            }
         })
         .filter_map(|s| s.cast::<ISimpleAudioVolume>().ok())
         .collect()
@@ -107,7 +137,9 @@ pub fn set_volume(src: Src, v: f32) {
                     let _ = e.SetMasterVolumeLevelScalar(v, null());
                 }
             }
-            Src::App(pid) => app_volumes(pid).iter().for_each(|a| drop(a.SetMasterVolume(v, null()))),
+            Src::App(pid) => app_volumes(pid)
+                .iter()
+                .for_each(|a| drop(a.SetMasterVolume(v, null()))),
         }
     }
 }
