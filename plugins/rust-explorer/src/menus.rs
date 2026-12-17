@@ -122,6 +122,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         if single && paths[0].is_file() {
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…"));
         }
+        reuse(MENU_OPEN_FILE_LOCATION, "\u{E838}");
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper"));
@@ -144,13 +145,53 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
     }
 }
 
+/// The file a .lnk shortcut points at, or None when it has no file target.
+fn lnk_target(path: &Path) -> Option<PathBuf> {
+    unsafe {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::{Interface, PCWSTR};
+        use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM};
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+        use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let pf: IPersistFile = sl.cast().ok()?;
+        let name: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        pf.Load(PCWSTR(name.as_ptr()), STGM(0)).ok()?;
+        let mut buf = [0u16; 260];
+        let mut fd: WIN32_FIND_DATAW = std::mem::zeroed();
+        sl.GetPath(&mut buf, &mut fd, 0).ok()?;
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+    }
+}
+
+/// The item "Open file location" should reveal, or None when the command should stay hidden.
+/// `resolved_target` is the shortcut's target when it was resolved and exists.
+pub(super) fn open_file_location_target(path: &Path, is_dir: bool, current_dir: &Path, resolved_target: Option<&Path>) -> Option<PathBuf> {
+    if is_dir { return None; }
+    let is_shortcut = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+    if is_shortcut {
+        return Some(resolved_target.unwrap_or(path).to_path_buf());
+    }
+    let parent = path.parent()?;
+    if parent.as_os_str().eq_ignore_ascii_case(current_dir.as_os_str()) { None } else { Some(path.to_path_buf()) }
+}
+
 /// The menu for the selection: the short one first, the shell's own behind "Show more options".
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths); }
+    let open_location = match paths {
+        [p] => {
+            let resolved = if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { lnk_target(p).filter(|t| t.exists()) } else { None };
+            open_file_location_target(p, p.is_dir(), dir, resolved.as_deref())
+        }
+        _ => None,
+    };
     let mut extra = vec![
         (MENU_CMD, t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元")),
         (MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP")),
     ];
+    if open_location.is_some() { extra.insert(0, (MENU_OPEN_FILE_LOCATION, t!("Расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", ko: "파일 위치 열기"))); }
     if code().is_some() && paths.len() == 1 { extra.insert(1, (MENU_CODE, code_label())); }
     if wt().is_some() { extra.insert(1, (MENU_TERM, term_label())); }
     let here = match paths { [p] if p.is_dir() => p.as_path(), _ => dir };
@@ -189,6 +230,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&paths[0].to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) };
             sh::keep_on_screen(before);
         }
+        Ok(sh::MenuChoice::Custom(MENU_OPEN_FILE_LOCATION)) => if let Some(p) = open_location { shell_select(h as isize, p); },
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) => {
@@ -257,5 +299,46 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, at: POINT) {
             if picked == MENU_PIN as i32 { edit_pin(h, &path, pins::Action::Unpin); }
         },
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_file_location_target;
+    use std::path::Path;
+
+    #[test]
+    fn open_file_location_hides_folders() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs"), true, Path::new(r"C:\Docs"), None), None);
+    }
+
+    #[test]
+    fn open_file_location_hides_file_in_current_folder() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs\file.txt"), false, Path::new(r"C:\Docs"), None), None);
+    }
+
+    #[test]
+    fn open_file_location_shows_file_from_other_folder() {
+        assert_eq!(open_file_location_target(Path::new(r"D:\Other\file.txt"), false, Path::new(r"C:\Docs"), None), Some(Path::new(r"D:\Other\file.txt").to_path_buf()));
+    }
+
+    #[test]
+    fn open_file_location_ignores_case_for_current_folder() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs\file.txt"), false, Path::new(r"c:\docs"), None), None);
+    }
+
+    #[test]
+    fn open_file_location_shortcut_uses_resolved_target() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs\app.lnk"), false, Path::new(r"C:\Docs"), Some(Path::new(r"D:\Apps\app.exe"))), Some(Path::new(r"D:\Apps\app.exe").to_path_buf()));
+    }
+
+    #[test]
+    fn open_file_location_shortcut_falls_back_to_own_folder() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs\app.lnk"), false, Path::new(r"C:\Docs"), None), Some(Path::new(r"C:\Docs\app.lnk").to_path_buf()));
+    }
+
+    #[test]
+    fn open_file_location_shortcut_is_shown_even_in_current_folder() {
+        assert_eq!(open_file_location_target(Path::new(r"C:\Docs\app.LNK"), false, Path::new(r"C:\Docs"), Some(Path::new(r"C:\Docs\app.exe"))), Some(Path::new(r"C:\Docs\app.exe").to_path_buf()));
     }
 }
