@@ -372,21 +372,12 @@ pub(super) fn vol_tip() -> String {
 }
 
 /// Fullscreen / presentation states where raising a desktop-band TOPMOST tooltip would knock an exclusive-fullscreen game out (#723).
-pub(super) fn tip_blocked(fullscreen_flag: bool, fullscreen_primary: bool, quns: Option<i32>) -> bool {
-    fullscreen_flag || fullscreen_primary || matches!(quns, Some(2..=4)) // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
-}
-
 unsafe fn tip_suppressed() -> bool {
-    if tip_blocked(FULLSCREEN.load(Relaxed), false, None) {
+    if FULLSCREEN.load(Relaxed) {
         return true;
     }
     let bar = BAR.load(Relaxed) as HWND;
-    if !bar.is_null() && tip_blocked(false, fullscreen_now(bar), None) {
-        return true;
-    }
-    let mut quns = 0;
-    let quns = (windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0).then_some(quns);
-    tip_blocked(false, false, quns)
+    (!bar.is_null() && fullscreen_now(bar)) || quns_fullscreen()
 }
 
 /// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`. Returns false when suppressed or empty.
@@ -443,24 +434,5 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
     let tw = TIPWND.get();
     if !tw.is_null() {
         ShowWindow(tw, SW_HIDE);
-    }
-}
-
-#[cfg(test)]
-mod tip_guard_tests {
-    use super::tip_blocked;
-
-    #[test]
-    fn suppresses_tips_in_fullscreen_and_presentation_states() {
-        assert!(!tip_blocked(false, false, None));
-        assert!(!tip_blocked(false, false, Some(1))); // QUNS_NOT_PRESENT
-        assert!(tip_blocked(false, false, Some(2)));  // QUNS_BUSY
-        assert!(tip_blocked(false, false, Some(3)));  // QUNS_RUNNING_D3D_FULL_SCREEN
-        assert!(tip_blocked(false, false, Some(4)));  // QUNS_PRESENTATION_MODE
-        assert!(!tip_blocked(false, false, Some(5))); // QUNS_ACCEPTS_NOTIFICATIONS
-        assert!(!tip_blocked(false, false, Some(6))); // QUNS_QUIET_TIME
-        assert!(!tip_blocked(false, false, Some(7))); // QUNS_APP
-        assert!(tip_blocked(true, false, Some(5)));
-        assert!(tip_blocked(false, true, Some(5)));
     }
 }
