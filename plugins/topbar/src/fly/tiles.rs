@@ -18,6 +18,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
 pub(super) struct TileCaps {
     pub wifi: bool,
     pub bluetooth: bool,
+    pub airplane: bool,
     pub hotspot: bool,
 }
 
@@ -25,6 +26,7 @@ pub(super) fn tile_caps() -> TileCaps {
     TileCaps {
         wifi: crate::quick::has_wifi(),
         bluetooth: crate::quick::has_bluetooth(),
+        airplane: crate::quick::has_airplane(),
         hotspot: crate::quick::has_hotspot(),
     }
 }
@@ -34,6 +36,7 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
     order.into_iter().filter(|&id| match id {
         0 => caps.wifi,
         1 => caps.bluetooth,
+        2 => caps.airplane,
         6 => caps.hotspot,
         _ => true,
     }).collect()
