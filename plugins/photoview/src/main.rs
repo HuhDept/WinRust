@@ -6,6 +6,20 @@
 mod cache;
 mod decode;
 mod loader;
+mod snapshot;
+
+struct Apartment(bool);
+impl Apartment {
+    fn new(mode: windows::Win32::System::Com::COINIT) -> Self {
+        Self(unsafe { windows::Win32::System::Com::CoInitializeEx(None, mode).is_ok() })
+    }
+    fn worker() -> Self { Self::new(windows::Win32::System::Com::COINIT_MULTITHREADED) }
+}
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize() }; }
+    }
+}
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -16,7 +30,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        HiDpi::GetDpiForSystem,
+        HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow},
         Input::KeyboardAndMouse::*,
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, FOF_ALLOWUNDO, FO_DELETE, HDROP, SHFileOperationW, SHFILEOPSTRUCTW},
         WindowsAndMessaging::*,
@@ -37,6 +51,7 @@ struct App {
     img_gen: u32,
     loader: Option<loader::Loader>,
     note: String,
+    font: Option<(u32, HFONT)>,
     zoom: Option<f64>, // None = fit
     off: (f64, f64),
     drag: Option<(i32, i32)>,
@@ -48,18 +63,25 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn is_pic(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    p.extension().is_some_and(|ext| EXTS.iter().any(|kind| ext.eq_ignore_ascii_case(kind)))
 }
 
-fn open(hwnd: HWND, path: &Path) {
+fn start(path: &Path, width: i32, height: i32) {
+    let loader = loader::Loader::new(null_mut());
+    let mut rc = RECT::default();
+    unsafe { AdjustWindowRectExForDpi(&mut rc, WS_OVERLAPPEDWINDOW, 0, 0, GetDpiForSystem()); }
+    loader.load(path.to_path_buf(), (width - rc.right + rc.left, height - rc.bottom + rc.top));
+    APP.with_borrow_mut(|a| a.loader = Some(loader));
+    album(path);
+}
+
+fn album(path: &Path) {
     let Some(dir) = path.parent() else { return };
-    // Start the requested decode before sorting siblings in a large directory.
-    if hwnd.is_null() {
-        APP.with_borrow_mut(|a| a.files.push(path.to_path_buf()));
-        load(hwnd);
-    }
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)).collect();
-    files.sort_by_cached_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    // Filter and sort just the names. The common directory is irrelevant to both operations.
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+        .map(|e| PathBuf::from(e.file_name())).filter(|name| is_pic(name)).collect();
+    files.sort_by_cached_key(|name| name.to_string_lossy().to_lowercase());
+    for name in &mut files { *name = dir.join(&*name); }
     let idx = files.iter().position(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())).unwrap_or_else(|| {
         files.insert(0, path.to_path_buf());
         0
@@ -68,20 +90,11 @@ fn open(hwnd: HWND, path: &Path) {
         a.backwards = idx + 1 == files.len();
         (a.files, a.idx) = (files, idx);
     });
-    if !hwnd.is_null() { load(hwnd); }
 }
 
 fn load(hwnd: HWND) {
     let mut rc = RECT::default();
-    if hwnd.is_null() {
-        // Overlap the first decode with window creation. Paint still uses the actual client size.
-        unsafe { AdjustWindowRectEx(&mut rc, WS_OVERLAPPEDWINDOW, 0, 0) };
-        let p = winrust_common::place::centered(1280, 800);
-        rc.right = p.w - (rc.right - rc.left);
-        rc.bottom = p.h - (rc.bottom - rc.top);
-    } else {
-        unsafe { GetClientRect(hwnd, &mut rc) };
-    }
+    unsafe { GetClientRect(hwnd, &mut rc) };
     APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
         a.note.clear();
@@ -93,9 +106,13 @@ fn load(hwnd: HWND) {
             a.loader = None;
         }
     });
-    if !hwnd.is_null() {
-        unsafe { InvalidateRect(hwnd, null(), 0) };
+    // Present the new frame and caption together. Do not flash an empty
+    // client between two cached images. A slow decode gets a loading message.
+    if APP.with_borrow(|a| a.files.is_empty()) {
+        unsafe { InvalidateRect(hwnd, null(), 0); }
         title(hwnd);
+    } else {
+        unsafe { SetTimer(hwnd, 1, 150, None); }
     }
 }
 
@@ -152,7 +169,7 @@ unsafe fn paint(hwnd: HWND) {
         APP.with_borrow_mut(|a| {
             if let Some((z, x, y)) = view(a, cw as f64, ch as f64) {
                 let Some(i) = a.img.as_mut() else { return };
-                let (dw, dh) = ((i.w as f64 * z).round().max(1.) as i32, (i.h as f64 * z).round().max(1.) as i32);
+                let (dw, dh) = decode::fitted(i.w, i.h, z);
                 let (pixels, bits) = i.for_size(dw, dh);
                 // Retain the generation-keyed cache for resizes and full-resolution fallback.
                 if bits == 32 && (dw < pixels.w || dh < pixels.h) && a.small.get(a.img_gen, dw, dh).is_none() {
@@ -167,6 +184,7 @@ unsafe fn paint(hwnd: HWND) {
                 let mut bi: BITMAPINFO = std::mem::zeroed();
                 bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: bits, biCompression: BI_RGB, ..std::mem::zeroed() };
                 SetStretchBltMode(dc, if sw > dw || sh > dh { HALFTONE } else { COLORONCOLOR } as _);
+                if sw > dw || sh > dh { SetBrushOrgEx(dc, 0, 0, null_mut()); }
                 StretchDIBits(dc, x as i32, y as i32, dw, dh, 0, 0, sw, sh, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
                 // Paint only the exposed margins. The decoded DIB already buffers the entire image.
                 ExcludeClipRect(dc, x as i32, y as i32, x as i32 + dw, y as i32 + dh);
@@ -176,8 +194,16 @@ unsafe fn paint(hwnd: HWND) {
                 if !a.files.is_empty() && a.note.is_empty() {
                     return;
                 }
-                let dpi = GetDpiForSystem() as i32;
-                let font = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                let dpi = GetDpiForWindow(hwnd);
+                let font = match a.font {
+                    Some((d, f)) if d == dpi => f,
+                    _ => {
+                        if let Some((_, f)) = a.font.take() { DeleteObject(f); }
+                        let f = CreateFontW(-(18 * dpi as i32 / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                        if !f.is_null() { a.font = Some((dpi, f)); }
+                        f
+                    }
+                };
                 let old = SelectObject(dc, font);
                 SetBkMode(dc, TRANSPARENT as _);
                 SetTextColor(dc, 0x93_8e_8e);
@@ -185,7 +211,6 @@ unsafe fn paint(hwnd: HWND) {
                 let t = wide(if a.files.is_empty() { winrust_common::t!("Откройте фото этой программой или перетащите его сюда", "Open a picture with this program, or drop one here", ja: "このプログラムで画像を開くか、ここにドロップしてください", pt: "Abra uma imagem com este programa ou solte uma aqui", zh: "用它打开一张图片，或把图片拖到这里", es: "Abre una imagen con este programa o suéltala aquí", de: "Öffnen Sie ein Bild mit diesem Programm oder ziehen Sie eines hierher", fr: "Ouvrez une image avec ce programme ou déposez-la ici", tr: "Bu programla bir resim aç veya buraya sürükle", tw: "使用此程式開啟圖片，或將圖片拖曳至此") } else { &a.note });
                 DrawTextW(dc, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 SelectObject(dc, old);
-                DeleteObject(font);
             }
         });
         DeleteObject(b as _);
@@ -195,7 +220,6 @@ unsafe fn paint(hwnd: HWND) {
 
 /// Moves the current file to the Recycle Bin (Explorer asks first) and shows the next picture.
 fn delete_current(hwnd: HWND) {
-    let _com = decode::com_init();
     let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
     let mut from = wide(&p.to_string_lossy());
     from.push(0); // the list ends with a double NUL
@@ -220,9 +244,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         match msg {
             WM_CREATE => {
                 DragAcceptFiles(hwnd, 1);
+                SetTimer(hwnd, 1, 150, None);
                 APP.with_borrow(|a| {
                     if let Some(loader) = &a.loader {
-                        loader.attach(hwnd);
+                        let next = if a.backwards { a.idx.checked_sub(1) } else { Some(a.idx + 1) };
+                        let (w, h) = client();
+                        loader.attach(hwnd, next.and_then(|n| a.files.get(n)).cloned(), (w as i32, h as i32));
                     }
                 });
                 0
@@ -242,11 +269,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let mut buf = [0u16; 1024];
                 let n = DragQueryFileW(d, 0, buf.as_mut_ptr(), buf.len() as u32) as usize;
                 DragFinish(d);
-                open(hwnd, Path::new(&String::from_utf16_lossy(&buf[..n])));
+                album(Path::new(&String::from_utf16_lossy(&buf[..n])));
+                load(hwnd);
+                0
+            }
+            WM_TIMER if wp == 1 => {
+                KillTimer(hwnd, 1);
+                APP.with_borrow_mut(|a| {
+                    if a.img.is_none() && !a.files.is_empty() && a.note.is_empty() {
+                        a.note = winrust_common::t!("Загрузка…", "Loading…").into();
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                });
+                title(hwnd);
                 0
             }
             WM_IMG => {
                 if let Some(r) = APP.with_borrow(|a| a.loader.as_ref()?.take()) {
+                    KillTimer(hwnd, 1);
                     APP.with_borrow_mut(|a| match r {
                         Ok(i) => {
                             a.img_gen = a.img_gen.wrapping_add(1);
@@ -261,6 +301,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
+                    // Present the newly decoded frame before updating the non-client title.
+                    UpdateWindow(hwnd);
                     title(hwnd);
                 }
                 0
@@ -321,7 +363,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     VK_LEFT | VK_BACK | VK_PRIOR => go(hwnd, |i, _| i.saturating_sub(1)),
                     VK_HOME => go(hwnd, |_, _| 0),
                     VK_END => go(hwnd, |_, n| n.saturating_sub(1)),
-                    VK_DELETE => delete_current(hwnd),
+                    VK_DELETE if APP.with_borrow(|a| a.img.is_some()) => delete_current(hwnd),
                     0x52 => {
                         // R: a quarter turn right (Shift: left); the view fits again
                         let cw = GetKeyState(VK_SHIFT as i32) >= 0;
@@ -347,7 +389,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_DESTROY => {
                 APP.with_borrow_mut(|a| {
-                    a.loader = None;
+                    if let Some(loader) = &a.loader { loader.close(); }
+                    if let Some((_, font)) = a.font.take() { DeleteObject(font); }
                     a.img = None;
                 });
                 PostQuitMessage(0);
@@ -358,16 +401,23 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+#[test]
+fn album_extensions_are_case_insensitive_and_only_match_the_last_component() {
+    for path in ["01.JpG", "holiday.HEIC", "水.png"] { assert!(is_pic(Path::new(path))); }
+    for path in [".jpg", "a.jpg.tmp", r"C:\photos.jpg\notes"] { assert!(!is_pic(Path::new(path))); }
+}
+
 fn main() {
     unsafe {
         SetProcessDPIAware();
-        if let Some(p) = std::env::args_os().nth(1) {
-            open(null_mut(), Path::new(&p));
+        let p = winrust_common::place::centered(1280, 800);
+        if let Some(path) = std::env::args_os().nth(1) {
+            start(Path::new(&path), p.w, p.h);
         }
+        let _sta = Apartment::new(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(1280, 800);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() {
             return;
@@ -379,5 +429,7 @@ fn main() {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        // Join only after the window is gone and the thread-local borrow has ended.
+        drop(APP.with_borrow_mut(|a| a.loader.take()));
     }
 }

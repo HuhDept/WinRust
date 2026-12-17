@@ -1,10 +1,6 @@
 // Top-down DIBs. Fitted opaque frames can stay in WIC's native 24-bit BGR.
 // Full images are BGRA, rotated by EXIF orientation and composited over the viewer background.
-use std::{
-    os::windows::fs::MetadataExt,
-    path::{Component, Path, PathBuf, Prefix},
-    ptr::null,
-};
+use std::{path::Path, ptr::null};
 use windows::{
     Win32::{
         Foundation::{E_INVALIDARG, E_OUTOFMEMORY, GENERIC_READ},
@@ -13,7 +9,7 @@ use windows::{
     },
     core::*,
 };
-use windows_sys::Win32::Storage::FileSystem::*;
+
 
 pub struct Img {
     pub w: i32,
@@ -21,18 +17,26 @@ pub struct Img {
     pub data: Vec<u8>,
 }
 
-pub struct Apartment(bool);
+#[derive(Clone, Copy)]
+pub enum Purpose { Display, Prefetch }
 
-pub fn com_init() -> Apartment {
-    Apartment(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
-}
-
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
+impl Purpose {
+    fn accepts(self, opaque: bool, transform: i32, pixels: u64, fit: (i32, i32)) -> bool {
+        // At most 512 MiB per full BGRA frame. Speculative work has a smaller budget.
+        pixels <= 128 * 1024 * 1024 && match self {
+            Self::Display => true,
+            Self::Prefetch => opaque && transform == 0 && pixels <= 32_000_000
+                && fit.0 > 0 && fit.1 > 0 && i64::from(fit.0) * i64::from(fit.1) <= 4_000_000,
         }
     }
+}
+
+pub fn fitted(w: i32, h: i32, z: f64) -> (i32, i32) {
+    ((w as f64 * z).round().max(1.) as i32, (h as f64 * z).round().max(1.) as i32)
+}
+
+fn factory() -> Result<IWICImagingFactory> {
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
 
 /// EXIF orientation (1..8) -> the WIC transform that makes the picture upright.
@@ -55,13 +59,13 @@ pub struct Picture {
     pub h: i32,
     pixels: Img,
     original: Option<Vec<u8>>,
+    bg: [u8; 3],
 }
 
 impl Picture {
     fn restore(&mut self) -> Result<()> {
         if let Some(bytes) = &self.original {
-            let _com = com_init();
-            *self = from_bytes(bytes, (0, 0), super::BG, false)?;
+            *self = from_bytes(bytes, (0, 0), self.bg, Purpose::Display)?;
         }
         Ok(())
     }
@@ -82,92 +86,29 @@ impl Picture {
     }
 }
 
-/// Keep a bounded compressed snapshot when decoding straight to fit. Zoom never reads a changed file.
-pub fn open(path: &Path, fit: (i32, i32), cached: Option<Preview>) -> Result<Picture> {
-    if let Some(hit) = cached.filter(|p| p.valid(path, fit)) {
-        return Ok(hit.picture);
-    }
-    if let Some(bytes) = snapshot(path, 16 * 1024 * 1024)
-        && let Ok(pic) = with_snapshot(bytes, fit, false) {
-        return Ok(pic);
-    }
-    from_file(path)
-}
-
-fn with_snapshot(bytes: Vec<u8>, fit: (i32, i32), prefetch: bool) -> Result<Picture> {
-    let mut pic = from_bytes(&bytes, fit, super::BG, prefetch)?;
+pub fn with_snapshot(bytes: Vec<u8>, fit: (i32, i32), bg: [u8; 3], purpose: Purpose) -> Result<Picture> {
+    let mut pic = from_bytes(&bytes, fit, bg, purpose)?;
     if (pic.w, pic.h) != (pic.pixels.w, pic.pixels.h) {
         pic.original = Some(bytes);
     }
     Ok(pic)
 }
 
-// Limit speculative work to small, local JPEGs and PNGs. Skip placeholders and reparse points.
-fn stamp(path: &Path) -> Option<(u64, u64)> {
-    let Component::Prefix(prefix) = path.components().next()? else { return None };
-    let Prefix::Disk(letter) = prefix.kind() else { return None };
-    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
-    const DRIVE_FIXED: u32 = 3;
-    if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
-        return None;
-    }
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if !matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
-        return None;
-    }
-    let m = path.symlink_metadata().ok()?;
-    const EXCLUDE: u32 = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
-    (m.is_file() && m.len() <= 8 * 1024 * 1024 && m.file_attributes() & EXCLUDE == 0).then_some((m.len(), m.last_write_time()))
-}
-
-pub struct Preview {
-    path: PathBuf,
-    fit: (i32, i32),
-    stamp: (u64, u64),
-    picture: Picture,
-}
-
-impl Preview {
-    pub fn prepare(path: PathBuf, fit: (i32, i32)) -> Option<Self> {
-        let stamp = stamp(&path)?;
-        // Prepare the zoom source along with its pixels, avoiding a second file read on navigation.
-        let bytes = snapshot(&path, 8 * 1024 * 1024)?;
-        let picture = with_snapshot(bytes, fit, true).ok()?;
-        Some(Self { path, fit, stamp, picture })
-    }
-
-    fn valid(&self, path: &Path, fit: (i32, i32)) -> bool {
-        self.path == path && self.fit == fit && stamp(path) == Some(self.stamp)
-    }
-}
-
-fn from_file(path: &Path) -> Result<Picture> {
+pub fn from_file(path: &Path, bg: [u8; 3]) -> Result<Picture> {
     unsafe {
-        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let f = factory()?;
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(path.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-        decode(&f, &dec, (0, 0), super::BG, false)
+        decode(&f, &dec, (0, 0), bg, Purpose::Display)
     }
 }
 
-fn snapshot(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
-    if len > limit {
-        return None;
-    }
-    let mut bytes = vec![0; len as usize];
-    file.read_exact(&mut bytes).ok()?;
-    Some(bytes)
-}
-
-fn from_bytes(bytes: &[u8], fit: (i32, i32), bg: [u8; 3], prefetch: bool) -> Result<Picture> {
+fn from_bytes(bytes: &[u8], fit: (i32, i32), bg: [u8; 3], purpose: Purpose) -> Result<Picture> {
     unsafe {
-        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let f = factory()?;
         let stream = f.CreateStream()?;
         stream.InitializeFromMemory(bytes)?;
         let dec = f.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand)?;
-        decode(&f, &dec, fit, bg, prefetch)
+        decode(&f, &dec, fit, bg, purpose)
     }
 }
 
@@ -180,7 +121,7 @@ fn buffer(stride: u32, height: u32) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: [u8; 3], prefetch: bool) -> Result<Picture> {
+fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: [u8; 3], purpose: Purpose) -> Result<Picture> {
     unsafe {
         let frame = dec.GetFrame(0)?;
         let orientation = frame
@@ -198,24 +139,25 @@ fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: 
         }
         let t = transform(orientation);
         let opaque = frame.GetPixelFormat()? == GUID_WICPixelFormat24bppBGR;
-        if prefetch && (!opaque || t != 0 || w as u64 * h as u64 > 32_000_000 || fit.0 <= 0 || fit.1 <= 0 || fit.0 as i64 * fit.1 as i64 > 4_000_000)
-        {
+        if !purpose.accepts(opaque, t, u64::from(w) * u64::from(h), fit) {
             return Err(Error::from_hresult(E_INVALIDARG));
         }
         if t == 0 && opaque && fit.0 > 0 && fit.1 > 0 {
             let z = (fit.0 as f64 / w as f64).min(fit.1 as f64 / h as f64);
             if z < 1.0 {
                 // WIC can combine JPEG decode and downsampling when the scaler directly follows the frame.
-                let dw = (w as f64 * z).round().max(1.) as u32;
-                let dh = (h as f64 * z).round().max(1.) as u32;
+                let (dw, dh) = fitted(w as i32, h as i32, z);
+                let (dw, dh) = (dw as u32, dh as u32);
                 let sc = f.CreateBitmapScaler()?;
-                sc.Initialize(&frame, dw, dh, WICBitmapInterpolationModeHighQualityCubic)?;
+                if sc.Initialize(&frame, dw, dh, WICBitmapInterpolationModeHighQualityCubic).is_err() {
+                    sc.Initialize(&frame, dw, dh, WICBitmapInterpolationModeFant)?;
+                }
                 if sc.GetPixelFormat()? == GUID_WICPixelFormat24bppBGR {
                     let stride = (dw * 3 + 3) & !3; // DIB rows are DWORD-aligned.
                     let mut data = buffer(stride, dh)?;
                     sc.CopyPixels(null(), stride, &mut data)?;
                     let pixels = Img { w: dw as i32, h: dh as i32, data };
-                    return Ok(Picture { w: w as i32, h: h as i32, pixels, original: None });
+                    return Ok(Picture { w: w as i32, h: h as i32, pixels, bg, original: None });
                 }
             }
         }
@@ -231,7 +173,8 @@ fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: 
         let mut data = buffer(w * 4, h)?;
         src.CopyPixels(null(), w * 4, &mut data)?;
         if !opaque {
-            for p in data.as_chunks_mut::<4>().0 {
+            for p in data.chunks_exact_mut(4) {
+                if p[3] == 255 { continue; }
                 let inv = 255 - p[3] as u32; // premultiplied: result = colour + bg * (1 - alpha)
                 for c in 0..3 {
                     p[c] = (p[c] as u32 + bg[c] as u32 * inv / 255).min(255) as u8;
@@ -240,23 +183,26 @@ fn decode(f: &IWICImagingFactory, dec: &IWICBitmapDecoder, fit: (i32, i32), bg: 
             }
         }
         let pixels = Img { w: w as i32, h: h as i32, data };
-        Ok(Picture { w: w as i32, h: h as i32, pixels, original: None })
+        Ok(Picture { w: w as i32, h: h as i32, pixels, bg, original: None })
     }
 }
 
 /// `img` scaled to `w` x `h` with WIC's high-quality cubic filter (Fant on a Windows without it): a big photo shown
 /// small stays sharp and smooth, where GDI's halftone left it soft and jagged.
 pub fn scaled(img: &Img, w: i32, h: i32) -> Option<Vec<u8>> {
-    let _com = com_init();
+    if img.w <= 0 || img.h <= 0 || w <= 0 || h <= 0 || i64::from(w) * i64::from(h) > 128 * 1024 * 1024 { return None; }
+    let src = (img.w as u32).checked_mul(4)?;
+    let dst = (w as u32).checked_mul(4)?;
+    if src.checked_mul(img.h as u32)? as usize > img.data.len() { return None; }
     unsafe {
-        let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-        let bmp = f.CreateBitmapFromMemory(img.w as u32, img.h as u32, &GUID_WICPixelFormat32bppBGRA, img.w as u32 * 4, &img.data).ok()?;
+        let f = factory().ok()?;
+        let bmp = f.CreateBitmapFromMemory(img.w as u32, img.h as u32, &GUID_WICPixelFormat32bppBGRA, src, &img.data).ok()?;
         let sc = f.CreateBitmapScaler().ok()?;
         if sc.Initialize(&bmp, w as u32, h as u32, WICBitmapInterpolationModeHighQualityCubic).is_err() {
             sc.Initialize(&bmp, w as u32, h as u32, WICBitmapInterpolationModeFant).ok()?;
         }
-        let mut out = buffer(w as u32 * 4, h as u32).ok()?;
-        sc.CopyPixels(std::ptr::null(), w as u32 * 4, &mut out).ok()?;
+        let mut out = buffer(dst, h as u32).ok()?;
+        sc.CopyPixels(std::ptr::null(), dst, &mut out).ok()?;
         Some(out)
     }
 }
@@ -296,19 +242,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn limits_frames_and_rejects_bad_strides_before_wic() {
+        assert!(!Purpose::Display.accepts(true, 0, 134_217_729, (1, 1)));
+        assert!(!Purpose::Prefetch.accepts(true, 0, 32_000_001, (1, 1)));
+        let img = Img { w: i32::MAX, h: 1, data: vec![] };
+        assert!(scaled(&img, 1, 1).is_none());
+        assert!(scaled(&img, 0, -1).is_none());
+    }
+
+    #[test]
     fn rejects_invalid_buffers_and_corrupt_data() {
         assert!(buffer(0, 1).is_err());
         assert!(buffer(u32::MAX, 2).is_err());
-        let _com = com_init();
-        assert!(from_bytes(b"not an image", (3, 2), super::super::BG, false).is_err());
-        assert!(stamp(Path::new(r"\\server\share\test.jpg")).is_none());
+        let _com = crate::Apartment::worker();
+        assert!(from_bytes(b"not an image", (3, 2), [0; 3], Purpose::Display).is_err());
     }
 
     #[test]
     fn fitted_dib_and_zoom_use_the_same_snapshot() {
-        let _com = com_init();
+        let _com = crate::Apartment::worker();
         let colour = [0, 0, 255];
-        let mut image = with_snapshot(bitmap(colour), (3, 2), true).unwrap();
+        let mut image = with_snapshot(bitmap(colour), (3, 2), [0; 3], Purpose::Prefetch).unwrap();
         let (preview, bits) = image.for_size(3, 2);
         assert_eq!((bits, preview.data.len()), (24, 24)); // 9 bytes + 3 padding per row
         assert_eq!(&preview.data[12..15], &colour);
@@ -353,8 +307,8 @@ pub(crate) mod tests {
         chunk(&mut png, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
         chunk(&mut png, b"IDAT", &z);
         chunk(&mut png, b"IEND", &[]);
-        let _com = com_init();
-        let img = from_bytes(&png, (0, 0), [10, 20, 30], false).unwrap().pixels;
+        let _com = crate::Apartment::worker();
+        let img = from_bytes(&png, (0, 0), [10, 20, 30], Purpose::Display).unwrap().pixels;
         assert_eq!((img.w, img.h), (2, 1));
         assert_eq!(img.data[..4], [0, 0, 255, 255]); // BGRA of opaque red
         assert_eq!(img.data[4..8], [10, 20, 30, 255]); // the background, as given (BGR)
@@ -362,12 +316,12 @@ pub(crate) mod tests {
 
     #[test]
     fn shrinking_keeps_the_colour_and_the_size() {
-        let _com = com_init();
+        let _com = crate::Apartment::worker();
         let img = Img { w: 64, h: 48, data: [40u8, 120, 200, 255].repeat(64 * 48) };
         let out = scaled(&img, 16, 12).expect("WIC scaler");
         assert_eq!(out.len(), 16 * 12 * 4);
         assert!(
-            out.as_chunks::<4>().0.iter().all(|p| p.iter().zip([40u8, 120, 200, 255]).all(|(&a, b)| a.abs_diff(b) <= 1)),
+            out.chunks_exact(4).all(|p| p.iter().zip([40u8, 120, 200, 255]).all(|(&a, b)| a.abs_diff(b) <= 1)),
             "a flat colour stays flat"
         );
     }
