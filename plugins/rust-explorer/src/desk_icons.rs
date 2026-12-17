@@ -9,13 +9,15 @@ use crate::{ui, w};
 pub(crate) const PX_ARGB: i32 = 0x0026_200A;
 pub(crate) const PX_PARGB: i32 = 0x000E_200B;
 
-struct CachedIcon { px: i32, gp: *mut GpBitmap, _buf: Box<[u32]> }
+struct CachedIcon { gp: *mut GpBitmap, _buf: Box<[u32]> }
 impl Drop for CachedIcon {
     fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } }
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<i32, CachedIcon>> = RefCell::new(HashMap::new());
+    // by system image index and size: an icon on two monitors with different scales is drawn at two sizes, and the paint
+    // only reads the cache (get_cached), so one size must not push the other out
+    static CACHE: RefCell<HashMap<(i32, i32), CachedIcon>> = RefCell::new(HashMap::new());
     static PX: Cell<i32> = const { Cell::new(32) };
 }
 
@@ -24,15 +26,16 @@ pub fn choose_shil(px: i32) -> i32 {
     if px <= 32 { SHIL_LARGE as i32 } else if px <= 48 { SHIL_EXTRALARGE as i32 } else { SHIL_JUMBO as i32 }
 }
 
-/// True when a 256x256 SHIL_JUMBO slot only holds a small legacy icon tucked into its top-left corner.
-pub fn is_jumbo_corner_icon(w: i32, h: i32, argb: &[u32]) -> bool {
-    if w < 128 || h < 128 || argb.len() < (w * h) as usize { return false; }
+/// True when a 256x256 SHIL_JUMBO slot only holds a small legacy icon tucked into its top-left corner: all of it fits in
+/// the `xl` square, the SHIL_EXTRALARGE size (48 px at 100 %, 72 at 150 %: a fixed 64 missed it there and drew it tiny).
+pub fn is_jumbo_corner_icon(w: i32, h: i32, argb: &[u32], xl: i32) -> bool {
+    if w < 128 || h < 128 || xl >= w.min(h) || argb.len() < (w * h) as usize { return false; }
     let mut corner = false;
     for y in 0..h {
         let row = (y * w) as usize;
         for x in 0..w {
             if (argb[row + x as usize] >> 24) > 8 {
-                if x >= 64 || y >= 64 { return false; }
+                if x >= xl || y >= xl { return false; }
                 corner = true;
             }
         }
@@ -80,6 +83,12 @@ unsafe fn shil_icon(shil: i32, idx: i32) -> HICON {
     il.GetIcon(idx, ILD_TRANSPARENT).map_or(ptr::null_mut(), |h| h.0 as HICON)
 }
 
+/// The native icon size of a shell image list (it follows the system DPI).
+unsafe fn shil_px(shil: i32) -> i32 {
+    let (mut cx, mut cy) = (0, 0);
+    SHGetImageList::<IImageList>(shil).and_then(|il| il.GetIconSize(&mut cx, &mut cy)).map_or(48, |_| cx)
+}
+
 unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
     let px = px.max(1);
     let want = choose_shil(px);
@@ -92,7 +101,7 @@ unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)>
     if hi.is_null() { return None; }
     let mut ext = extract_hicon(hi);
     DestroyIcon(hi);
-    if want == SHIL_JUMBO as i32 && ext.as_ref().is_some_and(|(w, h, a)| is_jumbo_corner_icon(*w, *h, a)) {
+    if want == SHIL_JUMBO as i32 && ext.as_ref().is_some_and(|(w, h, a)| is_jumbo_corner_icon(*w, *h, a, shil_px(SHIL_EXTRALARGE as i32))) {
         let fb = shil_icon(SHIL_EXTRALARGE as i32, idx);
         if !fb.is_null() { if let Some(e2) = extract_hicon(fb) { ext = Some(e2); } DestroyIcon(fb); }
     }
@@ -121,11 +130,17 @@ pub unsafe fn clear_cache(new_px: i32) {
     CACHE.with_borrow_mut(|m| m.clear());
 }
 
-pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
+/// Cache-only icon lookup (never invokes Shell COM); callers holding a `RefCell` across paint call `ensure_cached` first (#722).
+pub(crate) fn get_cached(idx: i32, px: i32) -> *mut GpBitmap {
     if idx < 0 { return ptr::null_mut(); }
-    if let Some(gp) = CACHE.with_borrow(|m| m.get(&idx).filter(|c| c.px == px).map(|c| c.gp)) { return gp; }
+    CACHE.with_borrow(|m| m.get(&(idx, px)).map_or(ptr::null_mut(), |c| c.gp))
+}
+
+pub(crate) unsafe fn ensure_cached(idx: i32, px: i32) -> *mut GpBitmap {
+    let hit = get_cached(idx, px);
+    if !hit.is_null() || idx < 0 { return hit; }
     let Some((_buf, gp)) = build_scaled(idx, px) else { return ptr::null_mut() };
-    CACHE.with_borrow_mut(|m| { m.insert(idx, CachedIcon { px, gp, _buf }); });
+    CACHE.with_borrow_mut(|m| { m.insert((idx, px), CachedIcon { gp, _buf }); });
     gp
 }
 
@@ -240,9 +255,13 @@ mod tests {
     fn jumbo_corner_legacy_icon_is_detected() {
         let mut buf = vec![0u32; 256 * 256];
         for y in 0..48 { for x in 0..48 { buf[y * 256 + x] = 0xFF33_6699; } }
-        assert!(is_jumbo_corner_icon(256, 256, &buf));
+        assert!(is_jumbo_corner_icon(256, 256, &buf, 48));
+        // 150 %: the corner icon is 72 px, the size of the extra-large list
+        for y in 0..72 { for x in 0..72 { buf[y * 256 + x] = 0xFF33_6699; } }
+        assert!(is_jumbo_corner_icon(256, 256, &buf, 72));
+        assert!(!is_jumbo_corner_icon(256, 256, &buf, 48));
         buf[200 * 256 + 200] = 0xFF33_6699;
-        assert!(!is_jumbo_corner_icon(256, 256, &buf));
+        assert!(!is_jumbo_corner_icon(256, 256, &buf, 72));
     }
 
     #[test]
