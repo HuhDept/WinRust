@@ -23,6 +23,7 @@ mod clip;
 mod widgets; // the mods' widgets on the bar
 mod hist;
 mod fly;
+mod emoji;
 mod quick;
 mod tray;
 mod status;

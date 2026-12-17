@@ -14,6 +14,7 @@ pub enum Kind {
     Cal,
     Start,
     Menu, // right-click menu of the bar
+    Clip, // the Win+V panel: History / Emoji / Gif tabs in one window
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,6 +30,7 @@ enum Act {
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),
+    MenuPin(u8), // the pin glyph at a menu row's right end (menus that opt in via `menu_pin`)
     CalPrev,
     CalNext,
     CalToday,
@@ -40,6 +42,9 @@ enum Act {
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
+    EmojiCat(usize), // a category tab of the emoji panel
+    EmojiCell(usize), // an emoji of the current category (its index)
+    ClipTab(usize), // a tab of the Win+V panel
 }
 
 /// Start's banner: the mod store lives in the search card (rs-launcher), opened on its "mods" page (hotkey id 3).
@@ -132,6 +137,11 @@ thread_local! {
     static OVER: Cell<Option<Act>> = const { Cell::new(None) };
     static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     static MENU_X: Cell<i32> = const { Cell::new(0) };
+    static CTAB: Cell<usize> = const { Cell::new(0) }; // Win+V panel: the selected tab (0 history, 1 emoji, 2 gif)
+    static CSCROLL: Cell<i32> = const { Cell::new(0) }; // Win+V panel: the history list's scroll, in px
+    static ECAT: Cell<usize> = const { Cell::new(0) }; // emoji tab: the selected category
+    static ESCROLL: Cell<i32> = const { Cell::new(0) }; // emoji tab: the grid's top row
+    static ETARGET: Cell<isize> = const { Cell::new(0) }; // the window to paste into (captured when the panel opens)
     static CONFIRM: Cell<i32> = const { Cell::new(-1) };
     static FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // where the open flyout rests
     static T0: Cell<u64> = const { Cell::new(0) }; // when it started opening
@@ -702,6 +712,7 @@ fn size(k: Kind) -> (i32, i32) {
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Start => (560, 640),
         Kind::Menu => (MW, menu_rows().1),
+        Kind::Clip => (CW, CH),
     }
 }
 
@@ -948,7 +959,58 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Menu => {
-            menu_rows().0.into_iter().enumerate().map(|(i, (t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8))).collect()
+            let rows = menu_rows().0;
+            let mut v: Vec<_> = rows.iter().enumerate().map(|(i, (t, b))| (r(6, *t, w - 6, *b), Act::Menu(i as u8))).collect();
+            // pin zones pushed last so they win the hit-test at a pinnable row's right end
+            if MPINQ.with_borrow(|p| p.is_some()) {
+                for (i, (t, b)) in rows.iter().enumerate() {
+                    if MPINQ.with_borrow(|p| p.as_ref().and_then(|f| f(i))).is_some() {
+                        v.push((r(w - 6 - 30, *t, w - 6, *b), Act::MenuPin(i as u8)));
+                    }
+                }
+            }
+            v
+        }
+        Kind::Clip => {
+            // the tab bar, then the visible cells of the current tab
+            let tw = (w - 2 * C_PAD) / 3;
+            let mut v: Vec<_> = (0..3).map(|t| (r(C_PAD + t * tw, C_TAB_Y, C_PAD + (t + 1) * tw - 4, C_TAB_Y + C_TAB_H), Act::ClipTab(t as usize))).collect();
+            match CTAB.get() {
+                0 => {
+                    // only complete rows: a row sliced at the panel's bottom edge would look cut and mis-hit
+                    let (rows, _) = clip_rows();
+                    let off = c_scroll_clamped();
+                    let vis = |t: i32, b: i32| t >= C_BODY + off && b <= CH - 8 + off;
+                    v.extend(rows.iter().enumerate().filter(|(_, (t, b))| vis(*t, *b)).map(|(i, (t, b))| (r(6, t - off, w - 6, b - off), Act::Menu(i as u8))));
+                    // pin zones pushed last so they win the hit-test at a pinnable row's right end
+                    if MPINQ.with_borrow(|p| p.is_some()) {
+                        for (i, (t, b)) in rows.iter().enumerate().filter(|(_, (t, b))| vis(*t, *b)) {
+                            if MPINQ.with_borrow(|p| p.as_ref().and_then(|f| f(i))).is_some() {
+                                v.push((r(w - 6 - 30, t - off, w - 6, b - off), Act::MenuPin(i as u8)));
+                            }
+                        }
+                    }
+                }
+                1 => {
+                    let ncat = crate::emoji::CATS.len() as i32;
+                    let sw = (w - 2 * C_PAD) / ncat;
+                    v.extend((0..ncat).map(|c| (r(C_PAD + c * sw, C_BODY, C_PAD + (c + 1) * sw, C_BODY + E_STRIP_H), Act::EmojiCat(c as usize))));
+                    let n = crate::emoji::items(ECAT.get()).len() as i32;
+                    let cw = (w - 2 * C_PAD) / E_COLS;
+                    let (s, vis) = (e_scroll_clamped(n), (CH - E_GRID_TOP - 8) / E_CELL);
+                    for rr in s..(s + vis) {
+                        for c in 0..E_COLS {
+                            let gi = (rr * E_COLS + c) as usize;
+                            if gi < n as usize {
+                                let y = E_GRID_TOP + (rr - s) * E_CELL;
+                                v.push((r(C_PAD + c * cw, y, C_PAD + (c + 1) * cw, y + E_CELL), Act::EmojiCell(gi)));
+                            }
+                        }
+                    }
+                }
+                _ => {} // the gif tab: nothing clickable until the Giphy key is set
+            }
+            v
         }
         Kind::Start => {
             let f = filtered();
@@ -1017,11 +1079,55 @@ thread_local! {
     static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
     static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
+    static MPINQ: RefCell<Option<Box<dyn Fn(usize) -> Option<bool>>>> = const { RefCell::new(None) }; // per row: None = not pinnable, Some = pinned
+    static MPINT: RefCell<Option<Box<dyn FnMut(usize)>>> = const { RefCell::new(None) }; // toggle row i's pin
     static MKEYS: RefCell<(String, &'static [&'static str])> = const { RefCell::new((String::new(), &[])) };
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
 const MHEAD_H: i32 = 58;
+// the Win+V panel: a tab bar (History / Emoji / Gif) over a content area that switches with the tab
+const CW: i32 = 480;
+const CH: i32 = 420;
+const C_PAD: i32 = 12;
+const C_TAB_Y: i32 = 10; // the tab bar's top
+const C_TAB_H: i32 = 36;
+const C_BODY: i32 = 54; // the content area starts under the tabs
+const C_ROW: i32 = 36; // a history row
+const CTABS: [&str; 3] = ["History", "Emoji", "Gif"];
+// the emoji tab: a category strip, then a scrollable grid
+const E_STRIP_H: i32 = 40;
+const E_GRID_TOP: i32 = 100; // the grid starts under the tab bar + strip
+const E_COLS: i32 = 9;
+const E_CELL: i32 = 48;
+
+/// The emoji grid's top row, clamped to what the panel can show for `n` items.
+fn e_scroll_clamped(n: i32) -> i32 {
+    let rows = (n + E_COLS - 1) / E_COLS;
+    let vis = (CH - 8 - E_GRID_TOP) / E_CELL;
+    ESCROLL.get().min(rows.saturating_sub(vis)).max(0)
+}
+/// (top, bottom) of each history item in panel coordinates, and the list's total height.
+fn clip_rows() -> (Vec<(i32, i32)>, i32) {
+    let mut y = C_BODY;
+    let rows = MITEMS.with_borrow(|m| {
+        m.iter()
+            .map(|it| {
+                if it.sep {
+                    y += 9;
+                }
+                y += C_ROW;
+                (y - C_ROW, y)
+            })
+            .collect()
+    });
+    (rows, y)
+}
+/// The history list's scroll, in px, clamped to what the panel can show.
+fn c_scroll_clamped() -> i32 {
+    let vis = CH - 8 - C_BODY;
+    CSCROLL.get().min((clip_rows().1 - vis).max(0)).max(0)
+}
 
 /// Menu flyout above the bar, centered on screen x `cx`. `pick` gets the index of the chosen item (not called on cancel).
 /// A right click while a menu is open replaces it.
@@ -1032,9 +1138,45 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MITEMS.set(items);
     MHEAD.set(head);
     MPICK.set(Some(Box::new(pick)));
+    MPINQ.set(None);
+    MPINT.set(None);
     MKEYS.set((String::new(), &[]));
     MENU_X.set(if vert() { cx } else { cx - sc(MW) / 2 }); // along a side bar it holds the anchor y
     toggle(Kind::Menu);
+}
+
+/// A pin glyph at the right end of rows marked by `state(i)`: `None` = no pin (history, action),
+/// `Some(true)` = an always-visible filled pin; clicking it calls `toggle(i)` and the menu stays open.
+pub fn menu_pin(state: impl Fn(usize) -> Option<bool> + 'static, toggle: impl FnMut(usize) + 'static) {
+    MPINQ.set(Some(Box::new(state)));
+    MPINT.set(Some(Box::new(toggle)));
+}
+
+/// Replaces the open panel's rows and pin state in place (a pin toggle) and repaints, without closing it.
+pub unsafe fn clip_refresh(items: Vec<MItem>, pick: impl FnOnce(usize) + 'static, state: impl Fn(usize) -> Option<bool> + 'static, toggle: impl FnMut(usize) + 'static) {
+    MITEMS.set(items);
+    MPICK.set(Some(Box::new(pick)));
+    MPINQ.set(Some(Box::new(state)));
+    MPINT.set(Some(Box::new(toggle)));
+    InvalidateRect(FH.get(), null(), 0);
+}
+
+/// Opens the Win+V panel (history / emoji / gif tabs), centered on screen; a picked item is pasted into the window that had the focus.
+pub unsafe fn clip_open(items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    if is_open(Kind::Clip) {
+        close_now();
+    }
+    MITEMS.set(items);
+    MHEAD.set(None);
+    MPICK.set(Some(Box::new(pick)));
+    MPINQ.set(None);
+    MPINT.set(None);
+    CTAB.set(0);
+    CSCROLL.set(0);
+    ECAT.set(0);
+    ESCROLL.set(0);
+    ETARGET.set(GetForegroundWindow() as isize);
+    toggle(Kind::Clip);
 }
 
 /// Letters that pick an item of the menu just opened, by its index ("" = none, two letters = typed one after the other).
@@ -1244,6 +1386,7 @@ pub fn toggle(k: Kind) {
         let x = if vert() { side_x(w) } else { match k {
             Kind::Start => if i18n::style::start_left() || i18n::style::align_left() { sc(8) } else { (sw - w) / 2 },
             Kind::Menu => MENU_X.get().min(sw - w - sc(8)).max(sc(8)),
+            Kind::Clip => (sw - w) / 2, // centered on the virtual screen
             _ => sw - w - sc(8),
         } };
         let class = wide("topbar_fly");
@@ -1430,6 +1573,34 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             close();
             if let Some(pick) = MPICK.take() {
                 pick(i as usize);
+            }
+        }
+        Act::MenuPin(i) => {
+            // the panel stays open: the row's pin glyph refreshes on the invalidate that follows.
+            // `take`, not `with_borrow_mut`: the toggle rebuilds the panel, which sets MPINT again while this
+            // closure runs — a live mutable borrow would panic and kill the process.
+            if let Some(mut t) = MPINT.take() {
+                t(i as usize);
+            }
+        }
+        Act::ClipTab(t) => {
+            // the panel stays open: only the tab's content switches
+            CTAB.set(t);
+            CSCROLL.set(0);
+            ESCROLL.set(0);
+        }
+        Act::EmojiCat(c) => {
+            ECAT.set(c);
+            ESCROLL.set(0);
+        }
+        Act::EmojiCell(gi) => {
+            let em = crate::emoji::items(ECAT.get()).get(gi).copied();
+            let target = ETARGET.get() as HWND;
+            close();
+            if let Some(em) = em {
+                crate::hist::set_text(FH.get(), em);
+                crate::force_fg(target);
+                crate::keys(&[VK_CONTROL, b'V' as u16]);
             }
         }
         Act::Settings(u) => {
@@ -1978,36 +2149,27 @@ unsafe fn paint(hw: HWND, k: Kind) {
                     fill(dc, r(12, MHEAD_H + 4, w - 12, MHEAD_H + 5), pal().line, 0);
                 }
             });
-            let rs = rects(k);
-            MITEMS.with_borrow(|items| {
-                for (rc, a) in rs.iter() {
-                    let Act::Menu(i) = *a else { continue };
-                    let it = &items[i as usize];
-                    if it.sep {
-                        fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, pal().line, 0);
-                    }
-                    let col = if it.danger { BAD } else { pal().text };
-                    g(*a, *rc, pal().bg, if it.danger { mix(pal().bg, BAD, 0.22) } else { pal().hover }, sc(8));
-                    // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
-                    let mut lx = rc.left + sc(14);
-                    if !it.icon.is_null() {
-                        DrawIconEx(dc, lx, (rc.top + rc.bottom) / 2 - sc(8), it.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
-                        lx += sc(26);
-                    }
-                    let mut rx = rc.right - sc(14);
-                    if it.on {
-                        let (cy, d) = ((rc.top + rc.bottom) / 2, sc(4));
-                        fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, pal().accent, 2 * d);
-                        rx -= sc(18);
-                    }
+            paint_rows(dc, &rects(k));
+        }
+        Kind::Clip => {
+            // the tab bar: History / Emoji / Gif
+            let tw = (w - 2 * C_PAD) / 3;
+            let sel = CTAB.get();
+            for (t, name) in CTABS.iter().enumerate() {
+                let rc = r(C_PAD + t as i32 * tw, C_TAB_Y, C_PAD + (t as i32 + 1) * tw - 4, C_TAB_Y + C_TAB_H);
+                g(Act::ClipTab(t), rc, pal().bg, pal().hover, sc(10));
+                SelectObject(dc, f_txt);
+                text(dc, name, rc, if t == sel { pal().text } else { pal().dim }, DT_CENTER);
+            }
+            match sel {
+                0 => paint_rows(dc, &rects(k)),
+                1 => clip_emoji(dc, w),
+                _ => {
+                    // the gif tab needs a Giphy key before it can show anything
                     SelectObject(dc, f_small);
-                    if !it.hint.is_empty() {
-                        text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(pal().dim, pal().bg, 0.25), DT_RIGHT);
-                    }
-                    SelectObject(dc, f_txt);
-                    text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { pal().accent } else { col }, DT_LEFT);
+                    text(dc, "Gif: add a key — %APPDATA%\\topbar-taskband\\giphy.key", r(C_PAD, (CH / 2) as i32, w - C_PAD, (CH / 2) as i32 + 20), pal().dim, DT_CENTER);
                 }
-            });
+            }
         }
         Kind::Start => {
             surface(dc, r(20, 20, w - 20, 56), card, sc(36));
@@ -2134,6 +2296,90 @@ unsafe fn paint(hw: HWND, k: Kind) {
         KillTimer(hw, 2);
     }
     EndPaint(hw, &ps);
+}
+
+/// A menu's rows (the Win+V history tab shares them): icon, label, hint, the accent dot, and the hover pin.
+unsafe fn paint_rows(dc: HDC, rs: &[(RECT, Act)]) {
+    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let font = |f: &[u16], px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+    let (f_txt, f_small, f_glyph) = (font(&face, 13), font(&face, 12), font(&gface, 16));
+    let over = OVER.get();
+    let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(a), rc, from, to, rad);
+    MITEMS.with_borrow(|items| {
+        for (rc, a) in rs.iter() {
+            let Act::Menu(i) = *a else { continue };
+            let it = &items[i as usize];
+            if it.sep {
+                fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, pal().line, 0);
+            }
+            let col = if it.danger { BAD } else { pal().text };
+            g(*a, *rc, pal().bg, if it.danger { mix(pal().bg, BAD, 0.22) } else { pal().hover }, sc(8));
+            // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
+            let mut lx = rc.left + sc(14);
+            if !it.icon.is_null() {
+                DrawIconEx(dc, lx, (rc.top + rc.bottom) / 2 - sc(8), it.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+                lx += sc(26);
+            }
+            let pinnable = MPINQ.with_borrow(|p| p.as_ref().and_then(|f| f(i as usize)));
+            let mut rx = rc.right - sc(14) - if pinnable.is_some() { sc(26) } else { 0 }; // room for the pin glyph
+            if it.on {
+                let (cy, d) = ((rc.top + rc.bottom) / 2, sc(4));
+                fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, pal().accent, 2 * d);
+                rx -= sc(18);
+            }
+            SelectObject(dc, f_small);
+            if !it.hint.is_empty() {
+                text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(pal().dim, pal().bg, 0.25), DT_RIGHT);
+            }
+            SelectObject(dc, f_txt);
+            text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { pal().accent } else { col }, DT_LEFT);
+            // a pinned row shows its pin always, at the row's right end; clicking it unpins
+            if pinnable == Some(true) {
+                SelectObject(dc, f_glyph);
+                text(dc, "\u{E718}", RECT { left: rc.right - sc(30), top: rc.top, right: rc.right - sc(6), bottom: rc.bottom }, pal().accent, DT_CENTER);
+            }
+        }
+    });
+    for f in [f_txt, f_small, f_glyph] {
+        DeleteObject(f);
+    }
+}
+
+/// The Win+V panel's emoji tab: a category strip on top, a scrollable grid of the selected category below.
+unsafe fn clip_emoji(dc: HDC, w: i32) {
+    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let (f_big, f_glyph) = (CreateFontW(-sc(34), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()), CreateFontW(-sc(16), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, gface.as_ptr()));
+    let over = OVER.get();
+    let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(a), rc, from, to, rad);
+    let ncat = crate::emoji::CATS.len() as i32;
+    let sw = (w - 2 * C_PAD) / ncat;
+    let sel = ECAT.get();
+    for c in 0..ncat {
+        let rc = r(C_PAD + c * sw, C_BODY, C_PAD + (c + 1) * sw, C_BODY + E_STRIP_H);
+        g(Act::EmojiCat(c as usize), rc, pal().bg, if c as usize == sel { pal().accent } else { pal().hover }, sc(10));
+        SelectObject(dc, f_glyph);
+        text(dc, crate::emoji::CATS[c as usize].glyph, rc, if c as usize == sel { pal().accent } else { mix(pal().dim, pal().bg, 0.25) }, DT_CENTER);
+    }
+    // the grid: the selected category's emojis, scrolled
+    let items = crate::emoji::items(sel);
+    let n = items.len() as i32;
+    let cw = (w - 2 * C_PAD) / E_COLS;
+    let (s, vis) = (e_scroll_clamped(n), (CH - E_GRID_TOP - 8) / E_CELL);
+    for rr in s..(s + vis) {
+        for c in 0..E_COLS {
+            let gi = (rr * E_COLS + c) as usize;
+            if gi >= n as usize {
+                break;
+            }
+            let rc = r(C_PAD + c * cw, E_GRID_TOP + (rr - s) * E_CELL, C_PAD + (c + 1) * cw, E_GRID_TOP + (rr - s) * E_CELL + E_CELL);
+            g(Act::EmojiCell(gi), rc, pal().bg, pal().hover, sc(10));
+            SelectObject(dc, f_big);
+            text(dc, items[gi], rc, pal().text, DT_CENTER);
+        }
+    }
+    for f in [f_big, f_glyph] {
+        DeleteObject(f);
+    }
 }
 
 // ---------- window proc ----------
@@ -2273,6 +2519,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             match k {
                 Kind::Quick => add_volume(if up { 2 } else { -2 }),
                 Kind::Start => SCROLL.set(if up { SCROLL.get().saturating_sub(2) } else { (SCROLL.get() + 2).min(filtered().len().saturating_sub(ROWS)) }),
+                Kind::Clip => match CTAB.get() {
+                    0 => CSCROLL.set(c_scroll_clamped() + if up { -C_ROW } else { C_ROW }),
+                    1 => ESCROLL.set(e_scroll_clamped(crate::emoji::items(ECAT.get()).len() as i32) + if up { -1 } else { 1 }),
+                    _ => {}
+                },
                 _ => {}
             }
             InvalidateRect(hw, null(), 0);
