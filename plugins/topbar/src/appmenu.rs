@@ -122,6 +122,8 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
     let rows: Vec<Option<HWND>> = acts.iter().map(|a| if let A::Win(w) = *a { Some(w) } else { None }).collect();
     let items = items.into_iter().map(|x| x.0).collect();
     let first_pid = wins.first().map_or(0, |&w| { let mut pid = 0; GetWindowThreadProcessId(w, &mut pid); pid });
+    let preview_wins = wins.clone();
+    thumbs::hide_preview();
     fly::menu(tip_cx(&bar_layout(hwnd), h), Some((icon, "", name, sub)), items, move |i| {
         match acts.get(i).copied() {
             Some(A::Win(w)) => {
@@ -169,27 +171,7 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
             Some(A::Color) => if let Some(c) = settings::ask_color(hwnd, mark_colors(|m| m.get(&exe).copied()).unwrap_or(pal().accent)) { set_mark_color(&exe, Some(c)) },
             Some(A::NoColor) => set_mark_color(&exe, None),
             Some(A::Close) => wins.iter().for_each(|&w| close_window(w)),
-            Some(A::Kill) => {
-                let mut pids: Vec<u32> = wins
-                    .iter()
-                    .map(|&w| {
-                        let mut pid = 0u32;
-                        GetWindowThreadProcessId(w, &mut pid);
-                        pid
-                    })
-                    .collect();
-                pids.sort_unstable();
-                pids.dedup(); // several windows of one app: one kill (and at most one UAC prompt), not one per window
-                for pid in pids {
-                    let p = OpenProcess(1, 0, pid); // PROCESS_TERMINATE; works on elevated apps when the bar itself runs elevated
-                    if p.is_null() || TerminateProcess(p, 1) == 0 {
-                        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide("taskkill.exe").as_ptr(), wide(&format!("/F /T /PID {pid}")).as_ptr(), null(), SW_HIDE);
-                    }
-                    if !p.is_null() {
-                        CloseHandle(p);
-                    }
-                }
-            }
+            Some(A::Kill) => end_app(&wins, false),
             None => {}
         }
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
@@ -200,6 +182,16 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
             close_window(w);
         }
     });
+    if !preview_wins.is_empty() {
+        fly::menu_header(move || {
+            // look up by window handle rather than the old index: BTNS may have shifted while the menu was open (#713)
+            let btn = BTNS.with_borrow(|b| b.iter().enumerate().skip(1).find(|(_, x)| preview_wins.iter().any(|w| x.wins.contains(w))).map(|(i, _)| i as i32));
+            if let Some(btn) = btn {
+                let bar = BAR.load(Relaxed) as HWND;
+                unsafe { thumbs::show_preview_pinned(btn, tip_cx(&bar_layout(bar), btn)) };
+            }
+        });
+    }
 }
 
 /// Where a window goes on monitor `to`: the same place as on `from`, pulled in if it would hang over the edge.
