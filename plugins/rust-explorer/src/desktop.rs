@@ -103,6 +103,7 @@ pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
 
 /// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
 pub(super) fn set_desktop_scale(size: u32) {
+    if desk() && size != desktop_scale() { desk::note_cell(ST.with_borrow(|st| st.list)); } // while the old size is current
     let k = desktop_scale_file();
     if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
     let _ = fs::write(k, size.to_string());

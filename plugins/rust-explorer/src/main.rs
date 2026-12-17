@@ -1523,6 +1523,26 @@ mod desk {
         unsafe { desk_alpha::request_render(list) };
     }
 
+    /// `text`, a positions file, with the cell line older builds did not write: the cell relayout would work out for it at
+    /// the current desktop size (`area`: the primary monitor's, `guess`: the cell older builds use at this size). None
+    /// when it names its cell already or holds no icons.
+    fn with_cell_line(text: &str, area: (i32, i32, i32, i32, i32, i32), guess: (i32, i32)) -> Option<String> {
+        let old = parse_saved(text);
+        if parse_cell(text).is_some() || old.is_empty() { return None; }
+        let (w, h) = older_cell(&old, area, guess);
+        Some(format!("{CELL_LINE}\t{w}\t{h}\n{text}"))
+    }
+
+    /// Called before the desktop size changes. relayout works out the cell of a file without a cell line from the size it
+    /// finds, so such a file gets its cell line now, at its own size: worked out after the change, the new size's cell
+    /// passes for it when every icon of the primary monitor is in the first column (0 fits any width), and the other
+    /// monitors' icons are then moved by the wrong column width.
+    pub fn note_cell(list: HWND) {
+        let f = pos_file();
+        let Ok(text) = fs::read_to_string(&f) else { return };
+        if let Some(t) = with_cell_line(&text, Grid::of(list).areas[0], legacy_desktop_cell()) { let _ = fs::write(&f, t); }
+    }
+
     /// The cell a positions file of an older build was laid out in. `guess` is the cell those builds used now, but the bar's
     /// height takes part in it and may not be what it was then (or not up yet at sign-in), so per direction: the guess if
     /// the icons on the primary monitor (`area`) sit on its multiples, else the largest step they all share.
@@ -1851,6 +1871,31 @@ mod desk {
             let (cells, keep) = arrange(&tall, Some(&small), &names, &old);
             assert_eq!(cells, vec![(0, 0), (0, 200), (100, 0)]); // the third row is gone: the first free cell
             assert!(!keep, "an icon lost its place: the saved layout stays for when it fits again");
+        }
+
+        #[test]
+        fn a_size_change_gives_an_older_file_its_cell_line_first() {
+            // an older file (no cell line) in NORMAL cells: the primary monitor's icons all in its first column, one icon in
+            // the fifth column of the second monitor
+            let second = two_monitors(NORMAL).areas[1].4;
+            let text = format!("0\t0\tA\r\n0\t146\tB\r\n0\t292\tC\r\n{}\t-208\tD\r\n", 3840 + 4 * second);
+            let area = two_monitors(NORMAL).areas[0];
+            // set_desktop_scale: the cell line is written while the old size is current (older builds' cell there: NORMAL)
+            let text = super::with_cell_line(&text, area, NORMAL).unwrap_or(text);
+            // relayout after the change to 125 %, where older builds' cell would be `big`
+            let sc = |v: i32| (v as f32 * 1.5).round() as i32;
+            let (icon, cx, cy) = crate::desk_metrics::desktop_metrics(125);
+            let big = crate::desk_alpha::spacing_cell(crate::desk_alpha::Spacing::Normal, (sc(cx), sc(cy)), sc(icon), 16.2, sc);
+            let old = parse_saved(&text);
+            let was = parse_cell(&text).unwrap_or_else(|| super::older_cell(&old, area, big));
+            let g = two_monitors(big);
+            let names: Vec<String> = ["A", "B", "C", "D"].map(String::from).to_vec();
+            let (cells, _) = arrange(&g, Some(&two_monitors(was)), &names, &old);
+            assert_eq!(cells[3], same_place(&g, old["D"]), "D keeps its column and row on the second monitor");
+            assert_eq!(was, NORMAL, "the cell the file was laid out in");
+            // a file that names its cell, or holds no icons, is left as it is
+            assert_eq!(super::with_cell_line(&text, area, big), None);
+            assert_eq!(super::with_cell_line("", area, big), None);
         }
 
         #[test]
