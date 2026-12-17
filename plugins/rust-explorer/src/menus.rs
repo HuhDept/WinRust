@@ -94,53 +94,94 @@ pub(super) fn term_label() -> &'static str { t!("Открыть в Термин�
 
 pub(super) fn code_label() -> &'static str { t!("Открыть в VS Code", "Open in VS Code", ja: "VS Code で開く", pt: "Abrir no VS Code", zh: "在 VS Code 中打开", es: "Abrir en VS Code", de: "In VS Code öffnen", fr: "Ouvrir dans VS Code", tr: "VS Code'da aç", tw: "在 VS Code 中開啟") }
 
-// WM_CHAR respects the active keyboard layout. Leave edits (including inline rename) alone.
-pub(super) fn terminal_key(msg: &MSG, list: HWND) -> bool {
-    msg.message == WM_CHAR && msg.wParam == b'`' as usize && !list.is_null() && msg.hwnd == list
+pub(super) const WM_TERM_MISS: u32 = WM_APP + 41;
+
+fn terminal_target(msg: &MSG, list: HWND, root: HWND, desktop: bool) -> bool {
+    msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null()
+        && (msg.hwnd == list || desktop && msg.hwnd == root)
 }
 
-// Capture the tab now. Checking a network directory and starting wt can both block.
-// One worker and one queued press bound the cost even if the share stops responding.
-pub(super) fn queue_terminal(dir: PathBuf) {
-    use std::sync::{OnceLock, mpsc};
-    static TX: OnceLock<Option<mpsc::SyncSender<PathBuf>>> = OnceLock::new();
-    let tx = TX.get_or_init(|| {
-        let (tx, rx) = mpsc::sync_channel::<PathBuf>(1);
-        std::thread::Builder::new().spawn(move || {
-            for path in rx {
-                if console_dir(&path) { open_term(&path); }
-            }
-        }).ok()?;
-        Some(tx)
-    });
-    if let Some(tx) = tx { let _ = tx.try_send(dir); }
-}
-
-#[test]
-fn only_a_translated_backtick_addressed_to_the_file_list_opens_terminal() {
-    let list = std::ptr::dangling_mut();
-    let mut msg = MSG { hwnd: list, message: WM_CHAR, wParam: b'`' as usize, ..Default::default() };
-    assert!(terminal_key(&msg, list));
-    assert!(!terminal_key(&msg, std::ptr::null_mut()));
-    msg.hwnd = std::ptr::null_mut();
-    assert!(!terminal_key(&msg, list));
-    msg.hwnd = list;
-    msg.message = WM_KEYDOWN;
-    assert!(!terminal_key(&msg, list));
-    msg.message = WM_CHAR;
-    for c in b"~'a" {
-        msg.wParam = *c as usize;
-        assert!(!terminal_key(&msg, list));
+// WM_CHAR already accounts for Shift, AltGr and dead keys. Leave edit controls alone.
+pub(super) fn terminal_key(msg: &MSG, desktop: bool) -> bool {
+    if msg.wParam != b'`' as usize { return false; }
+    let list = ST.with_borrow(|s| s.list);
+    if list.is_null() { return false; }
+    unsafe {
+        let root = GetAncestor(list, GA_ROOT);
+        if !terminal_target(msg, list, root, desktop) || IsWindowEnabled(root) == 0
+            || IsWindowEnabled(list) == 0 || [VK_LWIN, VK_RWIN].into_iter().any(|k| GetKeyState(k as i32) < 0)
+        {
+            return false;
+        }
     }
+    // The desktop's current directory is the user's known folder, including OneDrive redirection.
+    let dir = cur_dir();
+    if !dir.is_absolute() || this_pc(&dir) || sh::is_portable(&dir) { return false; }
+    msg.lParam & (1 << 30) != 0 || queue_terminal((dir, msg.hwnd as isize, msg.lParam))
 }
 
-pub(super) fn open_term(dir: &Path) {
+type TerminalJob = (PathBuf, isize, LPARAM);
+
+// Checking a share and starting wt can both block. Allow one pending press, and retry
+// worker creation after a spawn failure or disconnect instead of caching failure.
+fn queue_terminal(job: TerminalJob) -> bool {
+    use std::sync::mpsc::{self, SyncSender, TrySendError};
+    thread_local!(static WORKER: RefCell<Option<SyncSender<TerminalJob>>> = const { RefCell::new(None) });
+    WORKER.with_borrow_mut(|slot| {
+        let job = match slot.as_ref() {
+            Some(tx) => match tx.try_send(job) {
+                Ok(()) => return true,
+                Err(TrySendError::Full(_)) => return false,
+                Err(TrySendError::Disconnected(job)) => job,
+            },
+            None => job,
+        };
+        let (tx, rx) = mpsc::sync_channel::<TerminalJob>(1);
+        if std::thread::Builder::new().spawn(move || {
+            for (path, target, flags) in rx {
+                // Absolute and non-portable was checked on input. A virtual ZIP path
+                // cannot be a real directory, so no walk up the ancestors is needed.
+                if !path.is_dir() || !try_open_term(&path) {
+                    unsafe { PostMessageW(target as HWND, WM_TERM_MISS, b'`' as usize, flags) };
+                }
+            }
+        }).is_err() { return false; }
+        let sent = tx.try_send(job).is_ok();
+        *slot = Some(tx);
+        sent
+    })
+}
+
+pub(super) fn open_term(dir: &Path) { try_open_term(dir); }
+
+fn try_open_term(dir: &Path) -> bool {
     // "-d ." and not the path: wt reads a ";" in it as the next command
-    if let Some(exe) = wt() { let _ = std::process::Command::new(exe).args(["-d", "."]).current_dir(dir).spawn(); }
+    wt().is_some_and(|exe| std::process::Command::new(exe).args(["-d", "."]).current_dir(dir).spawn().is_ok())
 }
 
 pub(super) fn open_code(what: &Path) {
     if let Some(exe) = code() { let _ = std::process::Command::new(exe).arg(what).spawn(); }
+}
+
+/// Where a shortcut points, when that still exists ("Open file location" on a .lnk).
+pub(super) fn link_target(lnk: &Path) -> Option<PathBuf> {
+    use windows::{core::{Interface, PCWSTR}, Win32::{System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ}, UI::Shell::{IShellLinkW, ShellLink}}};
+    if !lnk.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { return None; }
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        l.cast::<IPersistFile>().ok()?.Load(PCWSTR(w(&lnk.to_string_lossy()).as_ptr()), STGM_READ).ok()?;
+        let mut b = [0u16; 1024];
+        l.GetPath(&mut b, ptr::null_mut(), 0).ok()?; // no resolve: a dead link must not make the menu wait
+        let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+        let t = PathBuf::from(String::from_utf16_lossy(&b[..n]));
+        (n > 0 && t.exists()).then_some(t)
+    }
+}
+
+/// Opens a folder window on `target`'s folder with it selected (the file manager's own `/select` command line).
+pub(super) fn show_in_folder(target: &Path) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).raw_arg(format!("/select,\"{}\"", target.display())).spawn();
 }
 
 /// "Copy as path" as Explorer writes it: quoted, one per line.
@@ -163,6 +204,9 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…"));
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
+        if single && link_target(&paths[0]).is_some() {
+            add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier"));
+        }
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製"));
@@ -235,6 +279,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let _ = sh::fileop(h, sh::Op::Delete, paths, &dir.to_path_buf());
             reload(h);
         }
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),
@@ -263,7 +308,17 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
 }
 
 pub(super) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
-    if let Err(e) = ui::save_pin(path, action) {
+    pins_saved(h, ui::save_pin(path, action));
+}
+
+/// A Quick access pin dragged to place `to` of the list without it.
+pub(super) fn move_pin(h: HWND, path: &Path, to: usize) {
+    pins_saved(h, ui::save_pin_place(path, to));
+}
+
+/// After a change of the Quick access list: this pane and every other window show the new list, or the error.
+fn pins_saved(h: HWND, saved: std::io::Result<()>) {
+    if let Err(e) = saved {
         warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", e));
         return;
     }
@@ -287,5 +342,34 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, at: POINT) {
             if picked == MENU_PIN as i32 { edit_pin(h, &path, pins::Action::Unpin); }
         },
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translated_backtick_targets_only_folders_and_the_desktop() {
+        let list = std::ptr::dangling_mut();
+        let root = std::ptr::without_provenance_mut(2);
+        let mut m = MSG { hwnd: list, message: WM_CHAR, wParam: b'`' as usize, ..Default::default() };
+        assert!(terminal_target(&m, list, root, false));
+        assert!(terminal_target(&m, list, root, true));
+        m.hwnd = root;
+        assert!(!terminal_target(&m, list, root, false));
+        assert!(terminal_target(&m, list, root, true));
+        m.hwnd = std::ptr::without_provenance_mut(3); // rename or address edit
+        assert!(!terminal_target(&m, list, root, true));
+        m.hwnd = list;
+        for kind in [WM_KEYDOWN, WM_SYSCHAR, WM_DEADCHAR] {
+            m.message = kind;
+            assert!(!terminal_target(&m, list, root, true));
+        }
+        m.message = WM_CHAR;
+        for c in b"~'a" {
+            m.wParam = *c as usize;
+            assert!(!terminal_target(&m, list, root, false));
+        }
     }
 }
