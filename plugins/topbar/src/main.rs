@@ -249,8 +249,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey }
-pub(crate) const OPTS: [(Opt, &str); 41] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick }
+pub(crate) const OPTS: [(Opt, &str); 42] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -292,6 +292,7 @@ pub(crate) const OPTS: [(Opt, &str); 41] = [
     (Opt::ShotQuality, "topbar-shot-quality.txt"),
     (Opt::ShotUpload, "topbar-shot-upload.txt"),
     (Opt::ShotKey, "topbar-shot-key.txt"),
+    (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
 ];
 
 thread_local! {
@@ -632,9 +633,11 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 (Some(&w), false) => close_window(w), // right / middle click
                 // several windows of one app: pick which one (the same list the right-click menu opens with)
                 (Some(_), true) if wins.len() > 1 => {
-                    let bar = BAR.load(Relaxed) as HWND;
-                    if opt(Opt::ClickPreview) == 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
-                        app_menu(bar, h); // (#358)
+                    if !click_group(&wins) {
+                        let bar = BAR.load(Relaxed) as HWND;
+                        if opt(Opt::ClickPreview) == 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
+                            app_menu(bar, h); // (#358)
+                        }
                     }
                 }
                 (Some(&w), true) => {
@@ -651,6 +654,41 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         }
         _ => {}
+    }
+}
+
+unsafe fn last_active_in(wins: &[HWND]) -> Option<HWND> {
+    let mut cur = GetTopWindow(null_mut());
+    while !cur.is_null() {
+        if wins.contains(&cur) {
+            return Some(cur);
+        }
+        cur = GetWindow(cur, GW_HWNDNEXT);
+    }
+    None
+}
+
+/// Handles left-click on a grouped taskbar button when `Opt::GroupClick` is enabled.
+/// Returns `true` if handled, or `false` to fall back to the default preview/menu behavior.
+pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
+    let mode = opt(Opt::GroupClick);
+    if mode != 1 && mode != 2 {
+        return false;
+    }
+    let fg = GetForegroundWindow();
+    let active_fg = (!fg.is_null() && IsIconic(fg) == 0).then_some(fg);
+    let last = last_active_in(wins);
+    match grouping::group_click_action(mode, wins, active_fg, last) {
+        grouping::GroupClickAction::Default => false,
+        grouping::GroupClickAction::Minimize(w) => {
+            note_minimize(w);
+            ShowWindow(w, SW_MINIMIZE);
+            true
+        }
+        grouping::GroupClickAction::Focus(w) => {
+            bring(w);
+            true
+        }
     }
 }
 
