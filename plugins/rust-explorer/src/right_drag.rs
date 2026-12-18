@@ -281,8 +281,8 @@ pub(super) mod tests {
                 let dst = dir.join(&file);
                 assert_eq!(src.exists(), row != 0);
                 assert_eq!(dst.exists(), matches!(row, 0 | 1 | 3 | 4));
-                if row == 4 { assert_eq!(fs::read_link(dst).unwrap(), src); }
-                if row == 2 { assert_eq!(menus::link_target(&dir.join(format!("{file}.lnk"))), Some(src)); }
+                if row == 4 { assert_target(fs::read_link(dst).unwrap(), &src); }
+                if row == 2 { assert_target(menus::link_target(&dir.join(format!("{file}.lnk"))).unwrap(), &src); }
                 if i % 16 == 15 {
                     // Let the shell dispose its transient progress windows before sampling.
                     let end = Instant::now() + Duration::from_millis(350);
@@ -371,6 +371,11 @@ pub(super) mod tests {
         assert!(Link::Hard.create(&dir, &f.0).is_err());
     }
 
+    fn assert_target(target: PathBuf, src: &Path) {
+        // Shell data objects and .lnk files may expand 8.3 aliases in the runner's TEMP.
+        assert_eq!(fs::canonicalize(target).unwrap(), fs::canonicalize(src).unwrap());
+    }
+
     #[test]
     fn shortcuts_resolve_and_cannot_replace_an_existing_entry() {
         let f = Fixture::new("shortcut");
@@ -379,7 +384,7 @@ pub(super) mod tests {
         fs::write(&src, "test").unwrap();
         let dst = Link::Shortcut.create(&src, &f.0).unwrap();
         assert_eq!(dst, f.0.join("some & 水.txt.lnk"));
-        assert_eq!(menus::link_target(&dst).as_ref(), Some(&src));
+        assert_target(menus::link_target(&dst).unwrap(), &src);
         let bytes = fs::read(&dst).unwrap();
         assert!(shortcut(&src, &dst).is_err());
         assert_eq!(fs::read(&dst).unwrap(), bytes);
@@ -395,7 +400,7 @@ pub(super) mod tests {
         for src in [file, dir] {
             match Link::Symbolic.create(&src, &f.0) {
                 Ok(dst) => {
-                    assert_eq!(fs::read_link(&dst).unwrap(), src);
+                    assert_target(fs::read_link(&dst).unwrap(), &src);
                     assert_eq!(dst.is_dir(), src.is_dir());
                 }
                 Err(e) if e.raw_os_error() == Some(1314) => eprintln!("Symbolic link privilege unavailable"),
