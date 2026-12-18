@@ -39,6 +39,7 @@ mod link; // the network icon's state: which connection is in use (pure, tested 
 mod status;
 mod run;
 mod snip; // which capture hotkey the bar owns (pure: host-tested)
+mod shotcfg; // screenshot settings, names, upload arguments (pure: host-tested)
 mod shot;
 mod lang;
 mod settings;
@@ -248,8 +249,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll }
-pub(crate) const OPTS: [(Opt, &str); 34] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey }
+pub(crate) const OPTS: [(Opt, &str); 41] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -284,6 +285,13 @@ pub(crate) const OPTS: [(Opt, &str); 34] = [
     (Opt::IslandRest, "topbar-island-rest.txt"), // what is left of the island at rest: 0 a tiny line, 1 nothing, 2 a pill with the clock
     (Opt::IslandQuiet, "topbar-island-quiet.txt"), // 1: it does not show changes (volume, Caps Lock, ...) by itself
     (Opt::StartAll, "topbar-start-all-shortcuts.txt"), // 1: Start lists every shortcut, not only what Windows' own Start lists
+    (Opt::ShotAlways, "topbar-shot-always.txt"),
+    (Opt::ShotNoClip, "topbar-shot-no-clipboard.txt"),
+    (Opt::ShotNoFile, "topbar-shot-no-file.txt"),
+    (Opt::ShotFormat, "topbar-shot-format.txt"),
+    (Opt::ShotQuality, "topbar-shot-quality.txt"),
+    (Opt::ShotUpload, "topbar-shot-upload.txt"),
+    (Opt::ShotKey, "topbar-shot-key.txt"),
 ];
 
 thread_local! {
@@ -367,6 +375,7 @@ mod tray_flyout_tests {
 // ---------- Alt+Tab switcher: a grid of the open windows with live previews, most recently used first (#92) ----------
 
 const SW_CLIP_TIMER: usize = 9;
+const SW_OUTSIDE_TIMER: usize = 10; // Task View grid: a click elsewhere closes it (#863)
 
 
 struct WorkFit {
@@ -542,6 +551,8 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             } else {
                 SWITCHING.store(true, Relaxed);
                 alt_tab(false);
+                // no Alt to release here, so an outside click has to close it (#863)
+                SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
             }
         }
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
@@ -731,6 +742,7 @@ unsafe fn appbar_new(hwnd: HWND) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_SETTINGCHANGE { clear_clock_date(); } // regional formats can change during the day
     if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
         // A saved look can change the bar's shape and opacity too, not just its RGB palette.
         if BAR.load(Relaxed) != 0 { relook(true); }
@@ -885,7 +897,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 SetTimer(hwnd, 6, 6000, None);
             }
         }
-        SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd),
+        SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
+        SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
+        SNIP if wp == 4 => upload_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),
         SNIP => {
             // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
@@ -1101,6 +1115,7 @@ fn main() {
         }
         if let Some(p) = std::env::args().skip_while(|a| a != "--preview").nth(1) {
             SetProcessDPIAware();
+            let catalog = (p == "start").then(|| thread::Builder::new().spawn(fly::load_apps));
             winrust_common::style::load_private_fonts();
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
             inp.GdiplusVersion = 1;
@@ -1127,8 +1142,7 @@ fn main() {
                 fly::menu(GetSystemMetrics(SM_CXSCREEN) / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
                 fly::menu_closer(|_| {});
             } else if p == "start" {
-                fly::load_apps();
-                fly::toggle(fly::Kind::Start);
+                fly::preview_start(catalog.and_then(|r| r.ok()));
                 if let Ok(q) = std::env::var("OXID_PREVIEW_TYPE") {
                     fly::preview_type(&q); // as if this had been typed into the search
                 }
@@ -1137,6 +1151,7 @@ fn main() {
             }
             let mut msg: MSG = zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -1168,11 +1183,11 @@ fn main() {
         let dc = GetDC(null_mut());
         SCALE.set(GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0);
         ReleaseDC(null_mut(), dc);
+        thread::spawn(fly::load_apps); // overlap the shortcut scan with reading tray preferences and pins
         // our own list once the user moved an icon; before that, what Windows 11 shows on its taskbar
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));
         load_pins();
         fly::init(GetModuleHandleW(null()));
-        thread::spawn(fly::load_apps);
         thread::spawn(winrust_common::eco::auto_loop); // efficiency mode for background CPU hogs while the Game profile is on
         thread::spawn(winrust_common::mem::auto_loop); // standby purge when memory runs short, switched on from the task manager's Speed page
         let hi = GetModuleHandleW(null());
@@ -1270,6 +1285,7 @@ fn main() {
         });
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            if fly::start_admin_key(&m) { continue; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
@@ -1611,8 +1627,9 @@ mod tests {
             SCALE.set(2.0); // the 200 % case, the tightest one: everything else scales with it
             let [_, f_date, _, f_time] = bar_fonts(); // the fonts the bar paints the clock with
             let dc = CreateCompatibleDC(null_mut());
-            for (locale, name) in LOCALES {
-                let (tm, dt) = clock_texts_of(locale);
+            for (locale, name, seconds) in LOCALES.into_iter().flat_map(|(l, n)| [(l, n, false), (l, n, true)]) {
+                let (tm, dt) = clock_texts_of(locale, seconds);
+                assert!(!tm.is_empty() && !dt.is_empty(), "{name}: empty clock");
                 let (tw, dw) = (text_size(dc, f_time, &tm).0, text_size(dc, f_date, &dt).0);
                 let w = clock_cell_w(tw, dw);
                 assert!(tw <= w - 2 * sc(CLOCK_PAD), "{name}: the time {tm} does not fit its cell");

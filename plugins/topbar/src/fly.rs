@@ -6,6 +6,8 @@ mod radio;
 mod calendar;
 mod tiles;
 mod menus;
+mod admin;
+pub(super) use admin::{Launcher, start_admin_key};
 mod draw;
 pub(crate) use appicons::*;
 pub(crate) use start::*;
@@ -613,8 +615,10 @@ fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
     let h = FH.replace(null_mut());
-    if FLY.replace(None) == Some(Kind::Start) {
-        start_changed();
+    match FLY.replace(None) {
+        Some(Kind::Start) => start_changed(),
+        Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
+        _ => {}
     }
     START_HW.store(0, Relaxed);
     READ_TARGET.store(0, Relaxed);
@@ -799,6 +803,21 @@ unsafe fn begin_state_reads(hw: HWND, k: Kind) {
 }
 
 pub fn toggle(k: Kind) {
+    open_panel(k, None);
+}
+
+/// A standalone preview has no sign-in scan. Prepare the hidden flyout in
+/// parallel with that scan, but always finish loading before its first paint.
+pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
+    if catalog.is_none() { load_apps(); }
+    if crate::mac() {
+        // Glass sizes the window by its favorites, which need the catalog.
+        if let Some(job) = catalog.take() { job.join().unwrap(); }
+    }
+    open_panel(Kind::Start, catalog);
+}
+
+fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
     // The panel counts as open only while its window is alive: Alt+F4 (or anything else destroying the window behind our
     // back) leaves the state saying "open", and then every Win press would only "close" a dead window and never open a new
     // one — the button looks dead until the bar restarts.
@@ -821,8 +840,10 @@ pub fn toggle(k: Kind) {
         NOTE.set(String::new());
         CONFIRM.set(-1);
         OVER.set(None);
-        let t = display_now();
-        CAL.set((t.wYear as i32, t.wMonth as i32));
+        if k == Kind::Cal {
+            let t = display_now();
+            CAL.set((t.wYear as i32, t.wMonth as i32));
+        }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
         REM_PAST.set(false);
@@ -843,7 +864,7 @@ pub fn toggle(k: Kind) {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 let empty = APPS.lock().unwrap().is_empty();
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
-                if empty || stale {
+                if catalog.is_none() && (empty || stale) {
                     // refresh at most once a minute, never blocking Start open and not while it slides in
                     std::thread::spawn(move || {
                         if !empty {
@@ -856,7 +877,8 @@ pub fn toggle(k: Kind) {
             _ => {}
         }
         crate::liquid::note("open: state read");
-        let (w, h) = (sc(size(k).0), sc(size(k).1));
+        let (w, h) = size(k);
+        let (w, h) = (sc(w), sc(h));
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let x = if vert() { side_x(w) } else { match k {
             Kind::Start => if i18n::style::start_left() || i18n::style::align_left() { sc(8) } else { (sw - w) / 2 },
@@ -890,8 +912,10 @@ pub fn toggle(k: Kind) {
                 ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
             }
             START_HW.store(hw as isize, Relaxed);
-            drain_ready_icons(); // absorb any icons pre-warmed at startup before the first paint
-            enqueue_missing_icons(); // ...and warm whatever is left, so a scroll never shows a blank row
+            if catalog.is_none() {
+                drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
+                enqueue_missing_icons();
+            }
         }
         FIN.set((x, fy));
         FIN_TOP.set(at_top());
@@ -909,6 +933,12 @@ pub fn toggle(k: Kind) {
         crate::liquid::note("open: window made");
         ShowWindow(hw, SW_SHOW);
         crate::liquid::note("open: shown");
+        if let Some(job) = catalog {
+            job.join().unwrap();
+            drain_ready_icons();
+            enqueue_missing_icons();
+            T0.set(now_ms()); // start the fade with the complete list
+        }
         if k == Kind::Start || glass {
             // The fade changes only opacity and position. Draw Start before it begins.
             // Glass: a layered window gets no paint message for being shown, so every panel but Start stayed empty
@@ -941,6 +971,16 @@ unsafe fn slide(a: Act, x: i32, rect: RECT) {
             set_brightness(v);
         }
     }
+}
+
+// Keep plain and elevated Enter on the same result, including the initial favourites view.
+fn enter_target() -> Act {
+    if SEL.get() == 0 && QUERY.with_borrow(|q| q.is_empty()) && fav_on()
+        && let Some(&ai) = favorites().first()
+    {
+        return Act::Fav(ai);
+    }
+    Act::App(SEL.get())
 }
 
 /// Starts the i-th app of the filtered Start list and counts the launch (search ranks by it). false = no such row.
@@ -1051,17 +1091,9 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         }
         Act::Mute => toggle_mute(),
         Act::Outputs => output_menu(true),
-        Act::Menu(i) => {
-            close();
-            MCLOSE.take();
-            MHEAD_ACT.take();
-            if let Some(pick) = MPICK.take() {
-                pick(i as usize);
-            }
-        }
+        Act::Menu(i) => pick_menu(i as usize),
         Act::MenuClose(i) => {
             close();
-            MPICK.take();
             MHEAD_ACT.take();
             if let Some(shut) = MCLOSE.take() {
                 shut(i as usize);
@@ -1069,7 +1101,6 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         }
         Act::MenuHead => {
             close_now(); // drop the menu at once so its fade does not sit over what the header opens (#713)
-            MPICK.take();
             MCLOSE.take();
             if let Some(act) = MHEAD_ACT.take() {
                 act();
@@ -1964,24 +1995,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     hit
                 });
                 if let Some(i) = hit {
-                    close();
-                    MHEAD_ACT.take();
-                    if let Some(pick) = MPICK.take() {
-                        pick(i);
-                    }
+                    pick_menu(i);
                     return 0;
                 }
             } else if k == Kind::Start {
                 if c == 13 {
-                    // nothing typed in the macOS style: Enter opens the first favourite
-                    let first_fav = if QUERY.with_borrow(|q| q.is_empty()) && fav_on() { favorites().first().copied() } else { None };
-                    if let Some(ai) = first_fav {
-                        run_act(Act::Fav(ai), zeroed(), 0);
-                        return 0;
-                    } else if launch(SEL.get()) {
-                        close();
-                        return 0;
-                    }
+                    run_act(enter_target(), zeroed(), 0);
+                    return 0;
                 } else {
                     let mut changed = false;
                     QUERY.with_borrow_mut(|q| {
@@ -2204,6 +2224,22 @@ mod tests {
         }
         assert!(at(Act::MenuClose(2)).is_none(), "only window rows");
         MITEMS.set(Vec::new());
+    }
+
+    #[test]
+    fn dismissing_a_menu_drops_its_launcher_and_picking_runs_once() {
+        use super::{close, pick_menu, MPICK};
+        use std::rc::Rc;
+        let seen = Rc::new(std::cell::Cell::new(0));
+        for choose in [false, true] {
+            let value = seen.clone();
+            FLY.set(Some(Kind::Menu));
+            MPICK.set(Some(Box::new(move |i| value.set(i))));
+            if choose { pick_menu(1); } else { close(); }
+            assert_eq!(Rc::strong_count(&seen), 1);
+            assert_eq!(seen.get(), usize::from(choose));
+            assert!(MPICK.take().is_none());
+        }
     }
 
     #[test]

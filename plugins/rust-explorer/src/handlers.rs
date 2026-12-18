@@ -49,7 +49,9 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
             let _ = TX.set(sh::start_thumbs(h as isize));
-            ST.with_borrow_mut(|st| st.himl = himl as isize);
+            let thumbs = thumbs_marker().exists();
+            THUMBS.store(thumbs, Relaxed);
+            ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름"), ui::sc(360), false);
             col(list, 1, t!("Дата изменения", "Date modified", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期"), ui::sc(160), false);
@@ -117,7 +119,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
                     }
-                    14 if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir); reload(h); }
+                    14 if !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); reload(h); }
                     _ => {}
                 }
             }
@@ -317,8 +319,12 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 match vk {
                     0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
-                    0x2E if !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, if shift { sh::Op::Erase } else { sh::Op::Delete }, &paths, &dir); }
-                    0x44 if ctrl && !paths.is_empty() && !in_zip() => { let _ = sh::fileop(h, sh::Op::Delete, &paths, &dir); } // Ctrl+D: to the Recycle Bin, like Delete (#678)
+                    0x2E if !paths.is_empty() && !in_zip() => {
+                        if shift {
+                            if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) { record_unsupported(); } // permanent, not undoable
+                        } else { delete_to_bin(h, &paths, &dir); }
+                    }
+                    0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
                     // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
                     0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
                     0x71 if !this_pc(&dir) && !in_zip() => {
@@ -419,7 +425,9 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         }
                     } else if !new.is_empty() {
                         let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
-                        if let Some(from) = from { let _ = sh::rename(h as _, &from, &new); } // the shell reports failures itself
+                        if let Some(from) = from {
+                            if matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done) { record_rename(&from, &new); } // shell reports failures itself; cancelled does nothing
+                        }
                         PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
                     }
                 }
