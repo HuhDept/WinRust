@@ -27,6 +27,40 @@ pub(crate) fn group_key(exe: &str, aumid: &str) -> Option<String> {
     Some(format!("{exe}|{aumid}"))
 }
 
+
+/// What left-clicking a grouped taskbar button should do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GroupClickAction<T> {
+    Default,
+    Minimize(T),
+    Focus(T),
+}
+
+/// Decides what left-clicking a grouped taskbar button does for the chosen `Opt::GroupClick` mode.
+/// `mode`: 0 = default (preview/menu), 1 = last active (minimize when focused), 2 = last active (cycle when focused).
+pub(crate) fn group_click_action<T: Copy + PartialEq>(
+    mode: u32,
+    wins: &[T],
+    active_fg: Option<T>,
+    last_active: Option<T>,
+) -> GroupClickAction<T> {
+    let Some(&fallback) = wins.first() else {
+        return GroupClickAction::Default;
+    };
+    let target = last_active.filter(|w| wins.contains(w)).unwrap_or(fallback);
+    match mode {
+        1 => match active_fg.filter(|w| wins.contains(w)) {
+            Some(fg) => GroupClickAction::Minimize(fg),
+            None => GroupClickAction::Focus(target),
+        },
+        2 => match active_fg.and_then(|fg| wins.iter().position(|&w| w == fg)) {
+            Some(i) => GroupClickAction::Focus(wins[(i + 1) % wins.len()]),
+            None => GroupClickAction::Focus(target),
+        },
+        _ => GroupClickAction::Default,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +95,24 @@ mod tests {
         assert_eq!(group_key(exe, ""), Some(format!("{exe}|")));
         assert_ne!(group_key(exe, ""), group_key(exe, "brave.profile1"));
         assert_eq!(group_key("", "x"), None);
+    }
+
+    #[test]
+    fn group_click_modes_handle_focus_minimize_and_cycle() {
+        let wins = [10u32, 20, 30];
+        assert_eq!(group_click_action(0, &wins, None, Some(20)), GroupClickAction::Default);
+        assert_eq!(group_click_action(99, &wins, None, Some(20)), GroupClickAction::Default);
+
+        // Mode 1: Last active (minimize when focused)
+        assert_eq!(group_click_action(1, &wins, None, Some(20)), GroupClickAction::Focus(20));
+        assert_eq!(group_click_action(1, &wins, Some(999), Some(30)), GroupClickAction::Focus(30));
+        assert_eq!(group_click_action(1, &wins, Some(20), Some(20)), GroupClickAction::Minimize(20));
+        assert_eq!(group_click_action(1, &wins, None, Some(999)), GroupClickAction::Focus(10));
+
+        // Mode 2: Last active (cycle when focused)
+        assert_eq!(group_click_action(2, &wins, None, Some(20)), GroupClickAction::Focus(20));
+        assert_eq!(group_click_action(2, &wins, Some(20), Some(20)), GroupClickAction::Focus(30));
+        assert_eq!(group_click_action(2, &wins, Some(30), Some(30)), GroupClickAction::Focus(10));
+        assert_eq!(group_click_action::<u32>(2, &[], None, None), GroupClickAction::Default);
     }
 }
