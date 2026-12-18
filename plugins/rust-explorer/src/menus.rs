@@ -96,14 +96,18 @@ pub(super) fn code_label() -> &'static str { t!("Открыть в VS Code", "Op
 
 pub(super) const WM_TERM_MISS: u32 = WM_APP + 41;
 
-fn terminal_target(msg: &MSG, list: HWND, root: HWND, desktop: bool) -> bool {
+fn terminal_char(msg: &MSG) -> bool {
     msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null()
-        && (msg.hwnd == list || desktop && msg.hwnd == root)
 }
 
-// WM_CHAR already accounts for Shift, AltGr and dead keys. Leave edit controls alone.
+fn terminal_target(msg: &MSG, list: HWND, root: HWND, desktop: bool) -> bool {
+    msg.hwnd == list || desktop && msg.hwnd == root
+}
+
+/// WM_CHAR already accounts for Shift, AltGr and dead keys. Leave edit controls alone.
+#[inline]
 pub(super) fn terminal_key(msg: &MSG, desktop: bool) -> bool {
-    if msg.wParam != b'`' as usize { return false; }
+    if !terminal_char(msg) { return false; }
     let list = ST.with_borrow(|s| s.list);
     if list.is_null() { return false; }
     unsafe {
@@ -117,17 +121,30 @@ pub(super) fn terminal_key(msg: &MSG, desktop: bool) -> bool {
     // The desktop's current directory is the user's known folder, including OneDrive redirection.
     let dir = cur_dir();
     if !dir.is_absolute() || this_pc(&dir) || sh::is_portable(&dir) { return false; }
+    // Bit 30 means the key was already down. Consume repeats without opening more windows.
     msg.lParam & (1 << 30) != 0 || queue_terminal((dir, msg.hwnd as isize, msg.lParam))
 }
 
 type TerminalJob = (PathBuf, isize, LPARAM);
 
-// Checking a share and starting wt can both block. Allow one pending press, and retry
-// worker creation after a spawn failure or disconnect instead of caching failure.
 fn queue_terminal(job: TerminalJob) -> bool {
+    dispatch_terminal(job, |(path, target, flags)| {
+        // A virtual ZIP path cannot be a real directory.
+        if !path.is_dir() || !try_open_term(&path) {
+            unsafe { PostMessageW(target as HWND, WM_TERM_MISS, b'`' as usize, flags) };
+        }
+    })
+}
+
+// A stalled UNC probe must not hold up local tabs. Keep one pending press per worker.
+// Mapped drives and junctions still use the local worker: resolving them here could block the UI.
+fn dispatch_terminal(job: TerminalJob, run: impl Fn(TerminalJob) + Send + 'static) -> bool {
+    use std::path::{Component, Prefix};
     use std::sync::mpsc::{self, SyncSender, TrySendError};
-    thread_local!(static WORKER: RefCell<Option<SyncSender<TerminalJob>>> = const { RefCell::new(None) });
-    WORKER.with_borrow_mut(|slot| {
+    thread_local!(static WORKERS: RefCell<[Option<SyncSender<TerminalJob>>; 2]> = const { RefCell::new([None, None]) });
+    let unc = matches!(job.0.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)));
+    WORKERS.with_borrow_mut(|workers| {
+        let slot = &mut workers[usize::from(unc)];
         let job = match slot.as_ref() {
             Some(tx) => match tx.try_send(job) {
                 Ok(()) => return true,
@@ -137,15 +154,8 @@ fn queue_terminal(job: TerminalJob) -> bool {
             None => job,
         };
         let (tx, rx) = mpsc::sync_channel::<TerminalJob>(1);
-        if std::thread::Builder::new().spawn(move || {
-            for (path, target, flags) in rx {
-                // Absolute and non-portable was checked on input. A virtual ZIP path
-                // cannot be a real directory, so no walk up the ancestors is needed.
-                if !path.is_dir() || !try_open_term(&path) {
-                    unsafe { PostMessageW(target as HWND, WM_TERM_MISS, b'`' as usize, flags) };
-                }
-            }
-        }).is_err() { return false; }
+        let name = if unc { "terminal-unc" } else { "terminal-local" };
+        if std::thread::Builder::new().name(name.into()).spawn(move || rx.into_iter().for_each(run)).is_err() { return false; }
         let sent = tx.try_send(job).is_ok();
         *slot = Some(tx);
         sent
@@ -354,6 +364,7 @@ mod tests {
         let list = std::ptr::dangling_mut();
         let root = std::ptr::without_provenance_mut(2);
         let mut m = MSG { hwnd: list, message: WM_CHAR, wParam: b'`' as usize, ..Default::default() };
+        assert!(terminal_char(&m));
         assert!(terminal_target(&m, list, root, false));
         assert!(terminal_target(&m, list, root, true));
         m.hwnd = root;
@@ -364,12 +375,33 @@ mod tests {
         m.hwnd = list;
         for kind in [WM_KEYDOWN, WM_SYSCHAR, WM_DEADCHAR] {
             m.message = kind;
-            assert!(!terminal_target(&m, list, root, true));
+            assert!(!terminal_char(&m));
         }
         m.message = WM_CHAR;
         for c in b"~'a" {
             m.wParam = *c as usize;
-            assert!(!terminal_target(&m, list, root, false));
+            assert!(!terminal_char(&m));
         }
+    }
+
+    #[test]
+    fn a_blocked_share_leaves_local_terminal_requests_available() {
+        use std::{sync::mpsc::channel, time::Duration};
+        let (started, busy) = channel();
+        let (release, wait) = channel::<()>();
+        let (done, local) = channel();
+        let timeout = Duration::from_secs(3);
+        let job = |p: &str| (PathBuf::from(p), 0, 0);
+        assert!(dispatch_terminal(job(r"\\host\share"), move |_| {
+            let _ = started.send(());
+            let _ = wait.recv();
+        }));
+        busy.recv_timeout(timeout).unwrap();
+        assert!(dispatch_terminal(job(r"\\?\UNC\host\share\dir"), |_| {}));
+        assert!(!dispatch_terminal(job(r"\\host\share\other"), |_| {}));
+        assert!(dispatch_terminal(job(r"C:\local"), move |_| { let _ = done.send(()); }));
+        let result = local.recv_timeout(timeout);
+        drop(release);
+        result.unwrap();
     }
 }

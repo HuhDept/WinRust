@@ -2076,7 +2076,7 @@ fn main() {
             if msg.message == WM_TERM_MISS {
                 // The worker could not start Terminal. Give the original control its normal character.
                 msg.message = WM_CHAR;
-            } else if msg.message == WM_CHAR && terminal_key(&msg, desktop) {
+            } else if terminal_key(&msg, desktop) {
                 continue;
             }
             // Ctrl+wheel over the icons: bigger or smaller, as in Explorer (the list itself would only scroll)
