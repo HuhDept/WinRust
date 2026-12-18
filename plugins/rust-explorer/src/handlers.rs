@@ -270,8 +270,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
                     0x2E if !paths.is_empty() && !in_zip() => {
                         if shift {
-                            let r = sh::fileop(h, sh::Op::Erase, &paths, &dir); // Shift+Delete: permanent, not undoable
-                            if r.is_ok() { record_unsupported(); }
+                            if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) { record_unsupported(); } // permanent, not undoable
                         } else { delete_to_bin(h, &paths, &dir); }
                     }
                     0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
@@ -308,7 +307,6 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         return 0;
                     }
                     0x56 if ctrl && !this_pc(&dir) => paste(h, &dir),
-                    0x5A if ctrl && !shift && !alt => { undo_last(h); return 0; } // Ctrl+Z: undo the last file operation
                     // Ctrl+N: another tab, like the + button; Ctrl+Shift+N (and Ctrl+N on the desktop, which has no tabs): a new
                     // folder with its name box open, as in Explorer
                     0x4E if ctrl && !shift && !desk() && !this_pc(&dir) => tab_new(),
@@ -356,7 +354,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if !new.is_empty() && !new.contains(['\\', '/', ':']) {
                         let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
                         if let Some(from) = from {
-                            if sh::rename(h as _, &from, &new).is_ok() { record_rename(&from, &new); } // the shell reports failures itself
+                            if matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done) { record_rename(&from, &new); } // shell reports failures itself; cancelled does nothing
                         }
                         PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
                     }

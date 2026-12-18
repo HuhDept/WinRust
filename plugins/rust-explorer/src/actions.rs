@@ -56,7 +56,11 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
-        if sh::paste_items(h, dir).is_ok() { record_unsupported(); } // shell items / virtual files: no paths to undo
+        match sh::paste_items(h, dir) {
+            sh::Outcome::Done => record_unsupported(), // shell items / virtual files: no paths to undo
+            sh::Outcome::Cancelled => {}
+            sh::Outcome::Failed(e) => warn(h, &e),
+        }
         return;
     };
     // a name already in `dir` goes to the shell, which asks what to do with it; our copier would only rename (#433)
