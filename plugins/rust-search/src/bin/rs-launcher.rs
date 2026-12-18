@@ -232,12 +232,26 @@ unsafe fn start_anim(h: HWND) {
     SetTimer(h, T_ANIM, 15, None);
 }
 
+const WM_PROGRAMS: u32 = WM_APP + 11;
+static PROGRAMS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+// A slow directory on PATH must never delay opening Run. Reuse the previous list
+// until the refresh finishes. At most one scan can be outstanding across reopens.
+fn refresh_programs(h: HWND) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Relaxed) { return; }
+    let hw = h as isize;
+    if std::thread::Builder::new().spawn(move || {
+        let names = run::programs();
+        *PROGRAMS.lock().unwrap() = Some(names);
+        BUSY.store(false, Relaxed);
+        unsafe { PostMessageW(hw as HWND, WM_PROGRAMS, 0, 0); }
+    }).is_err() { BUSY.store(false, Relaxed); }
+}
+
 unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
-    if run {
-        let p = run::programs(); // a few thousand names, ~10 ms: fresh on every open, so new installs show up
-        st(|s| s.programs = p);
-    }
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
@@ -248,7 +262,7 @@ unsafe fn show(h: HWND, run: bool) {
         let w = st(|s| (W as f32 * s.scale) as i32);
         (mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 5)
     };
-    let pins = winrust_common::search::pins();
+    let pins = if run { Vec::new() } else { winrust_common::search::pins() };
     st(|s| {
         s.text.clear();
         s.pins = pins;
@@ -272,6 +286,7 @@ unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
+    if run { refresh_programs(h); }
 }
 
 unsafe fn hide(h: HWND) {
@@ -1084,6 +1099,18 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             match row_at(y) {
                 Some(i) if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(i).is_some_and(|r| s.run || quick::split(r).is_none())) => open_menu(h, i, x, y),
                 _ => close_menu(h),
+            }
+            0
+        }
+        WM_PROGRAMS => {
+            let names = PROGRAMS.lock().unwrap().take();
+            if let Some(names) = names {
+                let update = st(|s| {
+                    s.programs = names;
+                    // Never move a selection or change the command under an open menu.
+                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
+                });
+                if update { text_changed(h); }
             }
             0
         }
