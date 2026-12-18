@@ -187,7 +187,11 @@ fn log(msg: &str) {
 fn run_shell() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
     log("start");
-    start_app_runtime();
+    // Run-shell mode launches filtered autostart itself (respects StartupApproved). Mark the session handled
+    // before starting ShellAppRuntime so it cannot re-launch disabled Run/StartupFolder entries on 26200+.
+    let list = autostart();
+    mark_startup_run();
+    start_app_runtime(false);
     watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
@@ -195,7 +199,6 @@ fn run_shell() {
     unsafe { SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as _, 0) };
     // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
     thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
-    let list = autostart();
     log(&format!("autostart: {} entries", list.len()));
     for c in list {
         let r = quiet("cmd").raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
@@ -353,12 +356,45 @@ fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now: Instant) 
 
 /// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
 /// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell. Once, after Explorer is gone.
-fn start_app_runtime() {
+fn start_app_runtime(launch_here: bool) {
     if unsafe { !GetShellWindow().is_null() } { return; }
+    // Newer Windows builds (26200+) use ShellAppRuntime to launch Run/StartupFolder entries itself, but it may
+    // ignore StartupApproved disabled flags. Do NOT spawn it by default: that re-launches disabled apps.
+    // In overlay mode rs-shell launches the filtered autostart list itself (respects StartupApproved), because
+    // there is no shell Explorer to do it. In run_shell mode rs-shell already launches autostart itself.
+    // Opt in to ShellAppRuntime (for #242 Store-app host) only if explicitly requested.
+    let force_runtime = reg::get_dword(r"HKCU\Software\rs-shell", "ShellAppRuntime") == Some(1);
+    let already = startup_run();
+    mark_startup_run();
+    if launch_here && !already {
+        let list = autostart();
+        log(&format!("autostart (overlay, filtered): {} entries", list.len()));
+        for c in &list {
+            let r = quiet("cmd").raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
+            log(&format!("start {c} -> {:?}", r.map(|_| ())));
+        }
+    }
+    if !force_runtime {
+        log(&format!("ShellAppRuntime skipped (launch_here={launch_here}, already_ran={already}); set HKCU\\Software\\rs-shell\\ShellAppRuntime=1 to force"));
+        return;
+    }
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
-    log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
+    log(&format!("ShellAppRuntime spawn (launch_here={launch_here}, already_ran={already}) -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
+}
+
+/// Marks the current session's Run/Startup-folder autostart as completed so ShellAppRuntime does not launch it again.
+fn mark_startup_run() {
+    let mut sid = 0;
+    unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut sid) };
+    let base = format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}");
+    for n in ["RunStuffHasBeenRun", "StartupHasBeenRun"] {
+        let k = format!(r"{base}\{n}");
+        if !winrust_common::reg::exists(&k, None) {
+            let _ = reg(&["add", &k, "/f"]);
+        }
+    }
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
@@ -441,7 +477,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         }
         // once Explorer's shell window is really gone (TerminateProcess is asynchronous), also when an earlier rs-shell ended it
         if replace && !runtime && unsafe { GetShellWindow().is_null() } {
-            start_app_runtime();
+            start_app_runtime(true);
             runtime = true;
         }
         // after we ended Explorer, a shell Explorer is back only because Settings needs it (common/src/settings.rs ends our
