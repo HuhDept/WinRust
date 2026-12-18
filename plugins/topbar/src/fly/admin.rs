@@ -1,4 +1,4 @@
-//! Start uses the shell item's own elevation verb. AppContainer apps may have no such verb.
+//! Start and taskbar pins use the shell item's own elevation verb. AppContainer apps may have no such verb.
 use super::*;
 use windows::{
     Win32::UI::{
@@ -8,13 +8,23 @@ use windows::{
     core::{PCSTR, PSTR},
 };
 
-pub(super) enum Launcher<'a> {
-    File(&'a [u16]),
+pub(crate) enum Launcher {
+    File(Vec<u16>),
     Packaged(IContextMenu, usize),
 }
 
-impl<'a> Launcher<'a> {
-    pub(super) fn for_app(path: &'a [u16], text: &str) -> Option<Self> {
+impl Launcher {
+    // Keep the shortcut (including its arguments and working directory), never a running window's host exe.
+    pub(crate) fn for_pin(launch: &str, program: bool, package: &str) -> Option<Self> {
+        if launch.is_empty() { return None; }
+        if package.contains('!') {
+            let path = format!(r"shell:AppsFolder\{package}");
+            return Self::for_app(wide(&path), &path);
+        }
+        program.then(|| Self::File(wide(launch)))
+    }
+
+    pub(super) fn for_app(path: Vec<u16>, text: &str) -> Option<Self> {
         if text.is_empty() || text.starts_with(GROUP) { return None; }
         if !text.starts_with("shell:") { return Some(Self::File(path)); }
         text.strip_prefix(r"shell:AppsFolder\")?;
@@ -37,12 +47,12 @@ impl<'a> Launcher<'a> {
         }
     }
 
-    pub(super) fn launch(self) {
+    pub(crate) fn launch(self) {
         close();
         unsafe {
             match self {
                 Self::File(path) => {
-                    ShellExecuteW(null_mut(), wide("runas").as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL);
+                    ShellExecuteW(null_mut(), windows::core::w!("runas").as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL);
                 }
                 Self::Packaged(menu, offset) => {
                     // Numeric command offsets belong to the same IContextMenu that supplied the verb.
@@ -74,7 +84,7 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
         _ => None,
     };
     let Some(app) = index.and_then(|i| APPS.lock().unwrap().get(i).cloned()) else { return true };
-    if let Some(admin) = Launcher::for_app(&app.path, &app.path_str) {
+    if let Some(admin) = Launcher::for_app(app.path, &app.path_str) {
         admin.launch();
     }
     true
@@ -94,10 +104,21 @@ mod tests {
     #[test]
     fn groups_and_shell_locations_are_not_programs() {
         for s in ["", GROUP, "shell:Downloads"] {
-            assert!(Launcher::for_app(&wide(s), s).is_none());
+            assert!(Launcher::for_app(wide(s), s).is_none());
         }
         let p = r"C:\Tools\example.lnk";
-        assert!(matches!(Launcher::for_app(&wide(p), p), Some(Launcher::File(_))));
+        assert!(matches!(Launcher::for_app(wide(p), p), Some(Launcher::File(_))));
+    }
+
+    #[test]
+    fn pinned_shortcuts_keep_their_identity_and_non_programs_are_skipped() {
+        let link = r"C:\Pins\Browser profile.lnk";
+        let Some(Launcher::File(path)) = Launcher::for_pin(link, true, "") else { panic!() };
+        assert_eq!(path, wide(link));
+        assert!(Launcher::for_pin(link, false, "").is_none());
+        assert!(Launcher::for_pin("", true, "").is_none());
+        let manager = r"C:\WinRust\rust-explorer.exe";
+        assert!(matches!(Launcher::for_pin(manager, true, ""), Some(Launcher::File(p)) if p == wide(manager)));
     }
 
     #[test]
@@ -111,7 +132,8 @@ mod tests {
                 if !id.contains('!') { continue; }
                 packages += 1;
                 let text = format!(r"shell:AppsFolder\{id}");
-                let can = Launcher::for_app(&wide(&text), &text).is_some();
+                let can = Launcher::for_app(wide(&text), &text).is_some();
+                assert_eq!(Launcher::for_pin("pin.lnk", false, &id.to_lowercase()).is_some(), can);
                 if can { supported += 1; }
                 if id.contains("WindowsTerminal") || id.contains("WindowsCalculator") {
                     eprintln!("{id} runas={can}");
