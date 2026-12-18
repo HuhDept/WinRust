@@ -657,41 +657,6 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
     }
 }
 
-unsafe fn last_active_in(wins: &[HWND]) -> Option<HWND> {
-    let mut cur = GetTopWindow(null_mut());
-    while !cur.is_null() {
-        if wins.contains(&cur) {
-            return Some(cur);
-        }
-        cur = GetWindow(cur, GW_HWNDNEXT);
-    }
-    None
-}
-
-/// Handles left-click on a grouped taskbar button when `Opt::GroupClick` is enabled.
-/// Returns `true` if handled, or `false` to fall back to the default preview/menu behavior.
-pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
-    let mode = opt(Opt::GroupClick);
-    if mode != 1 && mode != 2 {
-        return false;
-    }
-    let fg = GetForegroundWindow();
-    let active_fg = (!fg.is_null() && IsIconic(fg) == 0).then_some(fg);
-    let last = last_active_in(wins);
-    match grouping::group_click_action(mode, wins, active_fg, last) {
-        grouping::GroupClickAction::Default => false,
-        grouping::GroupClickAction::Minimize(w) => {
-            note_minimize(w);
-            ShowWindow(w, SW_MINIMIZE);
-            true
-        }
-        grouping::GroupClickAction::Focus(w) => {
-            bring(w);
-            true
-        }
-    }
-}
-
 #[repr(C)]
 struct ShellHookInfo {
     hwnd: HWND,
