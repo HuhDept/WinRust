@@ -16,8 +16,7 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     let (off, h24) = clock_prefs();
     let t = display_now();
     let seconds = if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() };
-    let (time, date) = clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds);
-    (time, date)
+    clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds)
 }
 
 pub(super) fn toggle_seconds() {
@@ -36,6 +35,13 @@ pub(super) unsafe fn clock_texts_of(locale: u32, seconds: bool) -> (String, Stri
     clock_texts_for(&t, locale, false, seconds)
 }
 
+// Painting and measuring the bars use the same date on every tick, even with seconds on.
+thread_local! {
+    static CLOCK_DATE: RefCell<Option<((u32, u16, u16, u16), String)>> = const { RefCell::new(None) };
+}
+
+pub(super) fn clear_clock_date() { CLOCK_DATE.with_borrow_mut(|last| *last = None); }
+
 /// Time and date of a SYSTEMTIME; `h24` formats the time as HH:mm, whatever the locale's short time looks like.
 /// `secs` adds the seconds for either bar style.
 pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, secs: bool) -> (String, String) {
@@ -46,9 +52,33 @@ pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, sec
         let n = GetTimeFormatW(locale, if secs { 0 } else { 2 }, t, null(), a.as_mut_ptr(), 40).max(1) as usize - 1; // TIME_NOSECONDS
         String::from_utf16_lossy(&a[..n])
     };
-    let mut b = [0u16; 40];
-    let m = GetDateFormatW(locale, 1, t, null(), b.as_mut_ptr(), 40).max(1) as usize - 1; // DATE_SHORTDATE
-    (time, String::from_utf16_lossy(&b[..m]))
+    let date = CLOCK_DATE.with_borrow_mut(|last| {
+        let key = (locale, t.wYear, t.wMonth, t.wDay);
+        if let Some((_, text)) = last.as_ref().filter(|(day, _)| *day == key) {
+            return text.clone();
+        }
+        let mut b = [0u16; 40];
+        let m = GetDateFormatW(locale, 1, t, null(), b.as_mut_ptr(), 40); // DATE_SHORTDATE
+        if m <= 1 { return String::new(); }
+        let text = String::from_utf16_lossy(&b[..m as usize - 1]);
+        *last = Some((key, text.clone()));
+        text
+    });
+    (time, date)
+}
+
+#[test]
+fn clock_date_follows_the_displayed_day_and_locale() {
+    let mut t: SYSTEMTIME = unsafe { zeroed() };
+    (t.wYear, t.wMonth, t.wDay) = (2026, 12, 31);
+    let before = unsafe { clock_texts_for(&t, 0x0409, true, true) };
+    (t.wYear, t.wMonth, t.wDay) = (2027, 1, 1);
+    let after = unsafe { clock_texts_for(&t, 0x0409, true, true) };
+    assert_ne!(before.1, after.1);
+    let localized = unsafe { clock_texts_for(&t, 0x0411, false, false) };
+    clear_clock_date();
+    assert!(CLOCK_DATE.with_borrow(Option::is_none));
+    assert_eq!(localized, unsafe { clock_texts_for(&t, 0x0411, false, false) });
 }
 
 #[test]
