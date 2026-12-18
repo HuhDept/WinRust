@@ -2,7 +2,7 @@
 //! only. The original stays alive and validates the path after explicit selection.
 #![windows_subsystem="windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{io::{Read,Write}, path::PathBuf, process::{ChildStdin,Command,Stdio}, ptr::{null,null_mut}};
+use std::{io::{Read,Write}, path::PathBuf, process::{ChildStdin,Command,Stdio}, ptr::{null,null_mut}, time::{Duration,Instant}};
 use windows_sys::{core::w,Win32::{
     Foundation::*, Security::*, System::Threading::*,
     UI::{Accessibility::*, Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
@@ -10,6 +10,7 @@ use windows_sys::{core::w,Win32::{
 use winrust_picker::Choice;
 
 const CHECK: u32 = WM_APP+3;
+const RESTORE_EVENT_TIMEOUT: Duration = Duration::from_secs(2);
 
 unsafe fn class(h: HWND, expected:&str) -> bool {
     let mut buf=[0;64];
@@ -110,6 +111,25 @@ unsafe fn restore(h:HWND, token:HANDLE) {
     RemovePropW(h,MARK);
 }
 
+#[derive(Default)]
+struct Restored(Vec<(HWND,Instant)>);
+
+impl Restored {
+    fn remember(&mut self,h:HWND) { self.remember_at(h,Instant::now()); }
+    fn remember_at(&mut self,h:HWND,now:Instant) {
+        self.0.retain(|(window,_)| *window!=h);
+        self.0.push((h,now+RESTORE_EVENT_TIMEOUT));
+    }
+    fn consume(&mut self,h:HWND) -> bool { self.consume_at(h,Instant::now()) }
+    fn consume_at(&mut self,h:HWND,now:Instant) -> bool {
+        self.0.retain(|(_,expires)| *expires>now);
+        if let Some(i)=self.0.iter().position(|(window,_)| *window==h) {
+            self.0.remove(i);
+            true
+        } else { false }
+    }
+}
+
 // The release profile aborts on panic. An independent reader sleeps on the pipe
 // and restores the last marked window if the companion exits unexpectedly.
 fn recover(token:usize) {
@@ -133,14 +153,14 @@ impl Drop for Hidden {
     }
 }
 
-unsafe fn present(h:HWND, pipe:&mut ChildStdin, restored:&mut HWND) {
+unsafe fn present(h:HWND, pipe:&mut ChildStdin, restored:&mut Restored) {
     let Some(dialog)=identify(h,true) else { return };
     let token=GetCurrentProcessId() as usize as HANDLE;
     if !GetPropW(h,MARK).is_null() || pipe.write_all(&(h as usize).to_ne_bytes()).is_err()
         || SetPropW(h,MARK,token)==0 { return; }
     let _hidden=Hidden(h,token);
     ACTIVE.set((h,0));
-    *restored=h;
+    restored.remember(h);
     // Host initialization can re-show the native window at the first idle cycle.
     // Bound retries and leave a busy application on its own UI.
     let start=std::time::Instant::now();
@@ -204,7 +224,7 @@ fn main() {
             let Ok(mut reader)=std::env::current_exe().and_then(|exe|Command::new(exe)
                 .arg("--recover").arg(GetCurrentProcessId().to_string()).stdin(Stdio::piped()).spawn())
                 else { CloseHandle(stop);return; };
-            let mut restored=null_mut();
+            let mut restored=Restored::default();
             let hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,null_mut(),Some(shown),0,0,WINEVENT_OUTOFCONTEXT|WINEVENT_SKIPOWNPROCESS);
             if !hook.is_null() {
                 let mut m=MSG::default();
@@ -214,7 +234,7 @@ fn main() {
                         if m.hwnd.is_null() && m.message==CHECK {
                             let h=m.wParam as HWND;
                             // Showing a fallback emits the same event as a new Open dialog.
-                            if h!=restored && let Some(pipe)=reader.stdin.as_mut() { present(h,pipe,&mut restored); }
+                            if !restored.consume(h) && let Some(pipe)=reader.stdin.as_mut() { present(h,pipe,&mut restored); }
                         }
                         else { TranslateMessage(&m);DispatchMessageW(&m); }
                     }
@@ -241,6 +261,28 @@ mod tests {
                         r"Address: Desktop\child",r"Address: \\server\share","Address: "] {
             assert_eq!(directory(invalid),None);
         }
+    }
+
+    #[test]
+    fn restored_show_suppression_is_one_shot() {
+        let h=1usize as HWND;
+        let now=Instant::now();
+        let mut restored=Restored::default();
+        restored.remember_at(h,now);
+        assert!(restored.consume_at(h,now+Duration::from_millis(1)));
+        assert!(!restored.consume_at(h,now+Duration::from_millis(2)));
+    }
+
+    #[test]
+    fn restored_show_suppression_expires_and_is_scoped_per_window() {
+        let (h,other)=(1usize as HWND,2usize as HWND);
+        let now=Instant::now();
+        let mut restored=Restored::default();
+        restored.remember_at(h,now);
+        assert!(!restored.consume_at(other,now+Duration::from_millis(1)));
+        assert!(restored.consume_at(h,now+Duration::from_millis(1)));
+        restored.remember_at(other,now);
+        assert!(!restored.consume_at(other,now+RESTORE_EVENT_TIMEOUT));
     }
 
     #[test]
