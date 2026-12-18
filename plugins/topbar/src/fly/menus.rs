@@ -27,12 +27,13 @@ pub(super) fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
     RECT { left: sc(l), top: sc(t), right: sc(rr), bottom: sc(b) }
 }
 
-/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot.
+/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot, Mullvad's window.
 pub(super) fn more(tile: u8) -> Option<Act> {
     match tile {
         0 => Some(Act::WifiMore),
         1 => Some(Act::Settings("ms-settings:bluetooth")),
         6 => Some(Act::Settings("ms-settings:network-mobilehotspot")),
+        9 => Some(Act::VpnApp),
         _ => None,
     }
 }
