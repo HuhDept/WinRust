@@ -4,7 +4,7 @@ Open files in a WinRust Explorer window with a folder list, quick locations and 
 
 ## WinRust applications
 
-The workspace links the picker directly into WinTools (Notepad, media, subtitles and registry imports), the Settings wallpaper chooser, Task Manager's empty Browse prompt and Explorer's program chooser. There is no background process on this path. The picker returns an existing file to its caller. Each application remains responsible for opening it. The last folder is kept in memory on the calling UI thread.
+The workspace links the picker directly into WinTools (Notepad, media, subtitles and registry imports), the Settings picture and video wallpaper choosers, Task Manager's empty Browse prompt and Explorer's program chooser. There is no background process on this path. The picker returns an existing file to its caller. Each application remains responsible for opening it. The last folder is kept in memory on the calling UI thread.
 
 ## Optional desktop companion
 
@@ -24,4 +24,4 @@ cargo test --locked -p winrust-picker
 cargo test --locked --release -p winrust-picker --test desktop -- --ignored --nocapture
 ```
 
-The last test creates an isolated desktop and temporary fixtures. It measures time to a responsive window and to the complete filtered list, checks Open, cancel and fallback, then reports handles, graphics objects and peak working set. Set `PICKER_FILES`, `PICKER_RUNS` and `PICKER_FILTER` (text, images, programs, exe, registry, subtitles or media) to vary the workload.
+The last test creates an isolated desktop and temporary fixtures. It measures time to a responsive window and to the complete filtered list, checks Open, cancel and fallback, then reports handles, graphics objects and peak working set. Set `PICKER_FILES`, `PICKER_RUNS` and `PICKER_FILTER` (text, images, programs, exe, video, registry, subtitles or media) to vary the workload.

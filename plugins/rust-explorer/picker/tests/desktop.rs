@@ -19,6 +19,7 @@ fn native_open() {
         Ok("media")=>("wav","Media|*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.mp4;*.m4v;*.mkv;*.avi;*.wmv;*.3gp|*.*|*.*|"),
         Ok("registry")=>("reg","*.reg|*.reg|"),
         Ok("subtitles")=>("srt","*.srt|*.srt|"),
+        Ok("video")=>("mp4","Video\0*.mp4;*.m4v;*.mov;*.wmv"),
         Ok("exe")=>("exe","Programs (*.exe)|*.exe|"),
         _=>("txt","Text (*.txt)|*.txt|All files|*.*|"),
     };

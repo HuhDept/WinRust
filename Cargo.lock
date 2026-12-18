@@ -2134,7 +2134,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plugin-launcher"
-version = "0.8.5"
+version = "0.8.6"
 dependencies = [
  "ed25519-dalek",
  "embed-resource",
@@ -2400,6 +2400,16 @@ name = "rs-shell"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
+ "windows-sys 0.61.2",
+ "winrust-common",
+]
+
+[[package]]
+name = "rs-wallpaper"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "winrust-common",
 ]
