@@ -13,6 +13,7 @@ use windows::Win32::{
 use windows::core::{GUID, Interface, PCWSTR};
 use windows_sys::Win32::UI::{Shell::ExtractIconExW, WindowsAndMessaging::HICON};
 
+#[derive(Clone)]
 pub struct Item {
     pub title: String,
     pub target: String,
@@ -21,6 +22,7 @@ pub struct Item {
 }
 
 /// A custom category (`name`), or the app's tasks (`name` = None).
+#[derive(Clone)]
 pub struct Group {
     pub name: Option<String>,
     pub items: Vec<Item>,
@@ -33,7 +35,12 @@ const SEPARATOR: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9
 
 thread_local! {
     static ICONS: RefCell<HashMap<(String, i32), usize>> = RefCell::new(HashMap::new()); // kept: the menu draws them later
+    // per exe: what it found, and the listing it was read against (number of files, newest change). Reused as long as no
+    // jump list file is added, removed or written: the menu then opens without reading or parsing any file
+    static SEEN: RefCell<HashMap<String, (Listing, Vec<Group>)>> = RefCell::new(HashMap::new());
 }
+
+type Listing = (usize, SystemTime);
 
 fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Recent\CustomDestinations"))
@@ -50,9 +57,20 @@ pub fn for_exe(exe: &str) -> Vec<Group> {
         .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), e.path()))
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
+    let listing = (files.len(), files.first().map_or(SystemTime::UNIX_EPOCH, |f| f.0));
+    if let Some(g) = SEEN.with_borrow(|m| m.get(&exe).filter(|(l, _)| *l == listing).map(|(_, g)| g.clone())) {
+        return g;
+    }
+    let found = scan(&files, &exe, &stem);
+    SEEN.with_borrow_mut(|m| m.insert(exe, (listing, found.clone())));
+    found
+}
+
+/// The groups of the first file in `files` (newest first) whose links start `exe` (lower case).
+fn scan(files: &[(SystemTime, PathBuf)], exe: &str, stem: &str) -> Vec<Group> {
     for (_, f) in files {
-        let Ok(data) = std::fs::read(&f) else { continue };
-        if !mentions(&data, &stem) {
+        let Ok(data) = std::fs::read(f) else { continue };
+        if !mentions(&data, stem) {
             continue; // cheap: most files are other apps'
         }
         let Some(groups) = parse(&data) else { continue };
@@ -63,13 +81,18 @@ pub fn for_exe(exe: &str) -> Vec<Group> {
     vec![]
 }
 
-/// The file names `stem` somewhere, ANSI or UTF-16, any case.
+/// The file names `stem` somewhere, ANSI or UTF-16, any case (ASCII letters).
 fn mentions(data: &[u8], stem: &str) -> bool {
-    let low: Vec<u8> = data.iter().map(|b| b.to_ascii_lowercase()).collect();
-    let a = stem.as_bytes().to_vec();
     let w: Vec<u8> = stem.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
-    let has = |n: &[u8]| !n.is_empty() && low.windows(n.len()).any(|x| x == n);
-    has(&a) || has(&w)
+    contains_ci(data, stem.as_bytes()) || contains_ci(data, &w)
+}
+
+/// `n` in `hay`, ASCII case ignored, without a lower-case copy of `hay`: only the spots that start with `n`'s first
+/// byte are compared.
+fn contains_ci(hay: &[u8], n: &[u8]) -> bool {
+    let Some(&first) = n.first() else { return false };
+    let (lo, up) = (first.to_ascii_lowercase(), first.to_ascii_uppercase());
+    hay.windows(n.len()).any(|x| (x[0] == lo || x[0] == up) && x.eq_ignore_ascii_case(n))
 }
 
 fn u32_at(d: &[u8], o: usize) -> Option<u32> {
@@ -275,6 +298,9 @@ mod tests {
         assert!(walk(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], |_| None).is_none());
         assert!(mentions("C:\\X\\Brave.EXE".as_bytes(), "brave"));
         assert!(!mentions(b"chrome", "brave"));
+        assert!(mentions(&"C:\\X\\BRAVE.exe".encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>(), "brave"));
+        assert!(!mentions(b"brav", "brave"));
+        assert!(!mentions(b"anything", ""));
     }
 
     /// The jump list of the app in JUMP_EXE (a full path) on this machine, and how long reading it takes: run with
@@ -287,6 +313,9 @@ mod tests {
         let t = std::time::Instant::now();
         let groups = for_exe(&exe);
         println!("{} groups in {:?}", groups.len(), t.elapsed());
+        let t = std::time::Instant::now();
+        let again = for_exe(&exe).len();
+        println!("again, nothing changed: {again} groups in {:?}", t.elapsed());
         for g in groups {
             println!("[{}]", g.name.as_deref().unwrap_or("tasks"));
             for i in g.items {
