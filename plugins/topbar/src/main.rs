@@ -76,6 +76,7 @@ mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod jump; // the apps' own jump lists in the right-click menu
 use geometry::*;
 pub(crate) use options::*;
 use popups::*;

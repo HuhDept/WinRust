@@ -105,6 +105,21 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
 }
 
+/// [`executable_args`] with the arguments as one command line, kept as written (a jump list task's own, such as
+/// `--incognito` or `--profile-directory="Profile 1"`), again with the desktop user's normal token.
+pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    if args.trim().is_empty() {
+        return executable_args(exe, &[]);
+    }
+    if elevated() {
+        let cmdline = format!("{} {args}", quoted_arg(&exe.to_string_lossy()));
+        return as_session_user(&cmdline)
+            || Command::new("runas").args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
+    }
+    Command::new(exe).raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+}
+
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
 fn quoted_arg(arg: &str) -> String {
     let mut out = String::from("\"");
