@@ -27,7 +27,6 @@ pub(crate) fn group_key(exe: &str, aumid: &str) -> Option<String> {
     Some(format!("{exe}|{aumid}"))
 }
 
-
 /// Non-default grouped taskbar button left-click modes (`Opt::GroupClick`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GroupClickMode {
