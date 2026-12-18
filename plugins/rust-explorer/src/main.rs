@@ -671,17 +671,35 @@ mod sh {
         }
     }
 
-    /// Puts `paths` on the system clipboard like Explorer: the shell's own data object plus the "Preferred DropEffect"
-    /// marker (copy or cut), so Ctrl+V works in a real Explorer window and in other file managers.
+    // A drag may leave one process and enter another only after button-up.
+    // Carry the intent on this data object, never on the system clipboard.
+    const RIGHT_DRAG: PCWSTR = w!("WinRust.Explorer.RightDrag");
+
+    fn set_dword(data: &IDataObject, name: PCWSTR, value: u32) -> Result<()> {
+        unsafe {
+            let id = RegisterClipboardFormatW(name);
+            if id == 0 { return Err(Error::from_thread()); }
+            let fmt = FORMATETC { cfFormat: id as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+            let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
+            let mut med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+            let slot = GlobalLock(hg).cast::<u32>();
+            if slot.is_null() {
+                let err = Error::from_thread();
+                ReleaseStgMedium(&mut med);
+                return Err(err);
+            }
+            *slot = value;
+            let _ = GlobalUnlock(hg);
+            // Ownership transfers only on success.
+            data.SetData(&fmt, &med, true).inspect_err(|_| ReleaseStgMedium(&mut med))
+        }
+    }
+
+    /// Mark the shell data object for copy or cut so Ctrl+V works in other file managers.
     pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
         unsafe {
             let data: IDataObject = ui(HWND(h), paths)?;
-            let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Preferred DropEffect")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
-            let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
-            *(GlobalLock(hg) as *mut u32) = if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 };
-            let _ = GlobalUnlock(hg);
-            let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
-            data.SetData(&fmt, &med, true)?; // the data object owns the memory from here
+            set_dword(&data, w!("Preferred DropEffect"), if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 })?;
             OleSetClipboard(&data)
         }
     }
@@ -1021,7 +1039,7 @@ mod sh {
     }
 
     /// Starts an OLE drag of `paths` with an Explorer-style translucent drag ghost (blocks until dropped).
-    pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf], drag_bmp: Option<(*mut c_void, i32, i32)>) -> Result<()> {
+    pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf], drag_bmp: Option<(*mut c_void, i32, i32)>, right: bool) -> Result<()> {
         unsafe {
             let hwnd = HWND(h);
             let data: IDataObject = ui(hwnd, paths).inspect_err(|_| {
@@ -1039,6 +1057,7 @@ mod sh {
             } else if let Some((hbmp, ..)) = drag_bmp.filter(|(b, ..)| !b.is_null()) {
                 let _ = windows::Win32::Graphics::Gdi::DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(hbmp));
             }
+            if right { set_dword(&data, RIGHT_DRAG, 1)?; }
             SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
             Ok(())
         }
@@ -1148,7 +1167,7 @@ mod sh {
         fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             *self.dragged.borrow_mut() = o.ok().and_then(hdrop_paths).unwrap_or_default();
             unsafe {
-                self.right.begin(k, *e);
+                self.right.begin(k, *e, || o.ok().is_ok_and(|data| has_format(data, RIGHT_DRAG)));
                 self.offer(k, pt, e);
                 if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
                     let p = POINT { x: pt.x, y: pt.y };
@@ -1158,6 +1177,7 @@ mod sh {
             Ok(())
         }
         fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+            self.right.observe(k);
             unsafe {
                 self.offer(k, pt, e);
                 if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
@@ -1174,6 +1194,7 @@ mod sh {
         fn Drop(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             let to = self.target(pt);
             self.unlight();
+            self.right.observe(k);
             if let Some(allowed) = self.right.take() {
                 unsafe { *e = DROPEFFECT_NONE };
                 if let Some(helper) = &self.helper { unsafe { let _ = helper.Show(false); } }
@@ -1275,14 +1296,20 @@ mod sh {
     impl IDropTarget_Impl for TabDrop_Impl {
         fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             *self.first.borrow_mut() = o.ok().ok().and_then(|o| hdrop_paths(o).ok()).and_then(|v| v.into_iter().next());
-            unsafe { self.right.begin(k, *e); *e = self.over(k, pt); }
+            self.right.begin(k, unsafe { *e }, || o.ok().is_ok_and(|data| has_format(data, RIGHT_DRAG)));
+            unsafe { *e = self.over(k, pt); }
             Ok(())
         }
-        fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> { unsafe { *e = self.over(k, pt) }; Ok(()) }
+        fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+            self.right.observe(k);
+            unsafe { *e = self.over(k, pt) };
+            Ok(())
+        }
         fn DragLeave(&self) -> Result<()> { self.right.take(); self.first.take(); OVER.set(None); Ok(()) }
         fn Drop(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             OVER.set(None);
             unsafe { *e = DROPEFFECT_NONE };
+            self.right.observe(k);
             let right = self.right.take();
             let Some((_, to)) = self.target(pt) else { return Ok(()) };
             let paths = hdrop_paths(o.ok()?)?;
@@ -1314,8 +1341,9 @@ mod sh {
         #[test]
         #[ignore = "uses a private Windows desktop and real shell file operations"]
         fn right_drag_popup() {
-            crate::right_drag::tests::exercise_popup(|h, path, leave| unsafe {
+            crate::right_drag::tests::exercise_popup(|h, path, leave, round| unsafe {
                 use super::*;
+                use windows::Win32::System::SystemServices::{MK_LBUTTON, MK_RBUTTON};
                 let allowed = DROPEFFECT_MOVE | DROPEFFECT_COPY | DROPEFFECT_LINK;
                 let target: IDropTarget = DropT {
                     main: h as isize, own: h as isize, dragged: Default::default(), lit: std::cell::Cell::new(-1),
@@ -1324,7 +1352,21 @@ mod sh {
                 let data: IDataObject = ui(HWND(h), &[path]).unwrap();
                 let pt = POINTL { x: 60, y: 60 };
                 let mut effect = allowed;
-                target.DragEnter(&data, windows::Win32::System::SystemServices::MK_RBUTTON, pt, &mut effect).unwrap();
+                // An external right drag may first report its button during
+                // DragOver. A WinRust drag must survive even a missing button.
+                let clear = MODIFIERKEYS_FLAGS(0);
+                assert!(!has_format(&data, RIGHT_DRAG));
+                let (enter, over) = match round % 4 {
+                    0 => (MK_RBUTTON, clear),
+                    1 => (clear, MK_RBUTTON),
+                    _ => {
+                        set_dword(&data, RIGHT_DRAG, 1).unwrap();
+                        (if round % 4 == 2 { clear } else { MK_LBUTTON }, clear)
+                    }
+                };
+                target.DragEnter(&data, enter, pt, &mut effect).unwrap();
+                effect = allowed;
+                target.DragOver(over, pt, &mut effect).unwrap();
                 if leave {
                     target.DragLeave().unwrap();
                     return DROPEFFECT_NONE;

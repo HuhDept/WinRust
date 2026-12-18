@@ -9,23 +9,34 @@ use windows::{core::{Interface, PCWSTR}, Win32::{
     UI::Shell::{IShellLinkW, SHCreateStreamOnFileEx, ShellLink},
 }};
 
-// The mouse button is already up by IDropTarget::Drop. Capture the source's
-// allowed effects before DragEnter replaces them with the feedback cursor.
+// Preserve the input mask from DragEnter, not the single feedback effect.
+// Once observed, a right drag stays one until Drop or DragLeave.
 #[derive(Default)]
-pub(super) struct Gesture(Cell<Option<DROPEFFECT>>);
+pub(super) struct Gesture {
+    allowed: Cell<DROPEFFECT>,
+    right: Cell<bool>,
+}
 
 impl Gesture {
-    pub fn begin(&self, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT) {
-        self.0.set((keys.0 & MK_RBUTTON.0 != 0).then_some(allowed));
+    pub fn begin(&self, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, marked: impl FnOnce() -> bool) {
+        self.allowed.set(allowed);
+        self.right.set(keys.0 & MK_RBUTTON.0 != 0 || marked());
     }
 
-    pub fn active(&self) -> bool { self.0.get().is_some() }
+    pub fn observe(&self, keys: MODIFIERKEYS_FLAGS) {
+        if keys.0 & MK_RBUTTON.0 != 0 { self.right.set(true); }
+    }
 
-    pub fn take(&self) -> Option<DROPEFFECT> { self.0.take() }
+    pub fn active(&self) -> bool { self.right.get() }
+
+    pub fn take(&self) -> Option<DROPEFFECT> {
+        let allowed = self.allowed.take();
+        self.right.take().then_some(allowed)
+    }
 
     pub fn offer(&self, usual: DROPEFFECT) -> DROPEFFECT {
-        let Some(allowed) = self.0.get() else { return usual };
-        if usual == DROPEFFECT_NONE { return usual; }
+        if !self.active() || usual == DROPEFFECT_NONE { return usual; }
+        let allowed = self.allowed.get();
         [usual, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_LINK].into_iter()
             .find(|e| allowed.0 & e.0 != 0).unwrap_or(DROPEFFECT_NONE)
     }
@@ -209,7 +220,7 @@ fn shortcut(src: &Path, dst: &Path) -> windows::core::Result<()> {
 pub(super) mod tests {
     use super::*;
 
-    pub(crate) fn exercise_popup(drop_file: impl Fn(HWND, PathBuf, bool) -> DROPEFFECT) {
+    pub(crate) fn exercise_popup(drop_file: impl Fn(HWND, PathBuf, bool, usize) -> DROPEFFECT) {
         use windows_sys::Win32::System::StationsAndDesktops::*;
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GetProcessHandleCount};
         use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
@@ -253,7 +264,7 @@ pub(super) mod tests {
                 fs::write(&src, b"test").unwrap();
                 SetWindowLongPtrW(h, GWLP_USERDATA, row);
                 SetTimer(h, 1, 3000, None);
-                let effect = drop_file(h, src.clone(), row == -2);
+                let effect = drop_file(h, src.clone(), row == -2, i / 8);
                 KillTimer(h, 1);
                 let expected = match row { 0 => DROPEFFECT_MOVE, 1 => DROPEFFECT_COPY, 2..=4 => DROPEFFECT_LINK, _ => DROPEFFECT_NONE };
                 assert_eq!(effect, expected, "row {row}");
@@ -312,16 +323,20 @@ pub(super) mod tests {
     #[test]
     fn remembers_the_button_only_until_drop_or_leave() {
         let drag = Gesture::default();
-        drag.begin(MK_RBUTTON, DROPEFFECT_LINK);
+        drag.begin(MK_RBUTTON, DROPEFFECT_LINK, || panic!("button already known"));
         assert_eq!(drag.offer(DROPEFFECT_MOVE), DROPEFFECT_LINK);
         assert_eq!(drag.offer(DROPEFFECT_NONE), DROPEFFECT_NONE);
         assert_eq!(drag.take(), Some(DROPEFFECT_LINK));
         assert_eq!(drag.take(), None);
-        drag.begin(MK_RBUTTON, DROPEFFECT_COPY);
+        drag.begin(MODIFIERKEYS_FLAGS(0), DROPEFFECT_COPY, || true);
         assert_eq!(drag.offer(DROPEFFECT_MOVE), DROPEFFECT_COPY);
-        drag.begin(MODIFIERKEYS_FLAGS(1), DROPEFFECT_MOVE);
+        drag.begin(MODIFIERKEYS_FLAGS(1), DROPEFFECT_MOVE, || false);
         assert!(!drag.active());
         assert_eq!(drag.offer(DROPEFFECT_MOVE), DROPEFFECT_MOVE);
+        drag.observe(MK_RBUTTON);
+        drag.observe(MODIFIERKEYS_FLAGS(0));
+        assert_eq!(drag.take(), Some(DROPEFFECT_MOVE));
+        assert!(!drag.active());
     }
 
     #[test]
