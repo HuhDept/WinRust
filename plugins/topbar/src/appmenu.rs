@@ -81,10 +81,10 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
     let (wins, pin, bicon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
     let exe = wins.first().map(|&w| exe_of(w)).unwrap_or_default();
     // Snapshot the pin before calling the shell. A pin can move or disappear while the menu is open.
-    let (lnk, picon, manager_pin, has_target, program, package) = pin.and_then(|p| PINS.with_borrow(|pins| {
+    let (lnk, picon, manager_pin, has_target, program, package, terminal) = pin.and_then(|p| PINS.with_borrow(|pins| {
         let x = pins.get(p)?;
         let package = x.aumid.contains('!').then(|| x.aumid.clone());
-        Some((wstr_of(&x.lnk), x.icon, x.file_manager, !x.target.is_empty(), winrust_common::launch::is_program(&x.target), package))
+        Some((wstr_of(&x.lnk), x.icon, x.file_manager, !x.target.is_empty(), winrust_common::launch::is_program(&x.target), package, fly::Launcher::terminal_pin(x)))
     })).unwrap_or_default();
     let manager = file_manager::replacement().filter(|_| manager_pin || (pin.is_none() && wins.first().is_some_and(|&w| file_manager::window(w, &exe))));
     let launch = if let Some(rx) = &manager { rx.to_string_lossy().into_owned() } else if lnk.is_empty() { exe.clone() } else { lnk.clone() };
@@ -97,7 +97,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool
     };
     let icon = if picon.is_null() { bicon } else { picon };
     let admin = if !lnk.is_empty() {
-        fly::Launcher::for_pin(&launch, manager.is_some() || program, package.as_deref().unwrap_or_default())
+        terminal.or_else(|| fly::Launcher::for_pin(&launch, manager.is_some() || program, package.as_deref().unwrap_or_default()))
     } else { None };
     let mut items: Vec<(fly::MItem, A)> = Vec::with_capacity(8 + wins.len().min(6));
     if wins.len() > 1 {
