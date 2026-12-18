@@ -55,7 +55,9 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else { let _ = sh::paste_items(h, dir); return };
-    // a name already in `dir` goes to the shell, which asks what to do with it; our copier would only rename (#433)
+    // a name taken by another file in `dir` goes to the shell, which asks what to do with it; our copier would only rename (#433).
+    // A copy into the folder the file is already in is not a clash: our copier makes "name (2)" instead of the shell's
+    // "source and destination names are the same" box.
     let fast = jobs::can_fast_copy(&paths, dir) && !(cut && paths.iter().all(|p| jobs::same_volume(p, dir))) && !jobs::clashes(&paths, dir) && jobs::writable(dir);
     if fast && !jobs::busy() {
         jobs::copy(h as isize, paths, dir.clone(), cut);
@@ -117,11 +119,12 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
+    let zip = !is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file();
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
-    else if is_dir && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if (is_dir || zip) && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
     else if is_dir { load(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
-    else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file() { load(h, p) } // a zip opens like a folder; "Extract here" is in its menu
+    else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
     else {
         // like Explorer: the exe starts in its own folder (games look for files next to it)

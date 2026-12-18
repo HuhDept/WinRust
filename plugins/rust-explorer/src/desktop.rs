@@ -67,10 +67,27 @@ pub(super) fn desktop_menu_theme() -> PathBuf { icons_marker().with_file_name("d
 
 pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("desktop-scale.txt") }
 
+/// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
+pub(super) const DESKTOP_SIZES: [u32; 4] = [75, 85, 100, 125];
+
 pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|v| [75, 85, 100, 125].contains(v))
+        .filter(|v| DESKTOP_SIZES.contains(v))
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+}
+
+/// The next desktop size up or down from `size`, staying at the ends.
+pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
+    let i = DESKTOP_SIZES.iter().position(|&s| s == size).unwrap_or(2);
+    DESKTOP_SIZES[if bigger { (i + 1).min(DESKTOP_SIZES.len() - 1) } else { i.saturating_sub(1) }]
+}
+
+/// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
+pub(super) fn set_desktop_scale(size: u32) {
+    let k = desktop_scale_file();
+    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
+    let _ = fs::write(k, size.to_string());
+    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
 /// Fit one more usable row when the remaining desktop height is nearly a full icon cell.
@@ -208,7 +225,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         for (id, size) in [(40usize, 75), (41, 85), (42, 100), (43, 125)] {
             menu::item(sizes, id, "\u{E8A9}", &format!("{size}%"), desktop_scale() == size);
         }
-        menu::submenu(view, "\u{E8A9}", t!("Размер рабочего стола (значки и текст)", "Desktop size (icons and text)", ja: "デスクトップのサイズ (アイコンと文字)", pt: "Tamanho da área de trabalho (ícones e texto)", zh: "桌面大小（图标和文字）", es: "Tamaño del escritorio (iconos y texto)", de: "Desktopgröße (Symbole und Text)", fr: "Taille du bureau (icônes et texte)", tr: "Masaüstü boyutu (simge ve metin)", tw: "桌面大小（圖示與文字）"), sizes);
+        menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小"), sizes);
         let lbl = if desktop_scale() < 100 { t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示") } else { t!("Мелкие значки", "Small icons", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示") };
         menu::item(view, 12, "\u{E8A9}", lbl, false);
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示"), false);
@@ -244,20 +261,8 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         18 => open_term(&dir),
         19 => open_code(&dir),
         32 => flip_marker(&single_marker()),
-        40..=43 => { // keep saved icon positions, mapped to the new grid
-            let size = [75, 85, 100, 125][id as usize - 40];
-            let k = desktop_scale_file();
-            if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-            let _ = fs::write(k, size.to_string());
-            apply_icon_size(ST.with_borrow(|st| st.list));
-        }
-        12 => { // the grid changes with the size: icons are laid out again
-            let size = if desktop_scale() < 100 { 100 } else { 75 };
-            let k = desktop_scale_file();
-            if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-            let _ = fs::write(k, size.to_string());
-            apply_icon_size(ST.with_borrow(|st| st.list));
-        }
+        40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
+        12 => set_desktop_scale(if desktop_scale() < 100 { 100 } else { 75 }), // the grid changes with the size: icons are laid out again
         8..=11 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             if id != 11 { SORT_COL.store([0, 1, 3][id as usize - 8], Relaxed); SORT_ASC.store(true, Relaxed); }
             let _ = fs::remove_file(desk::pos_file());
@@ -278,4 +283,55 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         _ => {}
     }
     if id != 0 { reload(h); }
+}
+
+pub(super) struct DesktopGuard(HANDLE);
+
+impl Drop for DesktopGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+/// Atomic single-instance guard for `rust-explorer --desktop`: `FindWindowW` alone races while
+/// an earlier instance is still initializing or waiting in `wait_for_explorer`, leaving two
+/// `rs-desktop` windows fighting over `HWND_BOTTOM` on every click and drag.
+pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
+    claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
+        FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
+    })
+}
+
+fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    unsafe {
+        let h = CreateMutexW(ptr::null(), 0, w(name).as_ptr());
+        let err = GetLastError();
+        if h.is_null() {
+            // ERROR_ACCESS_DENIED means an elevated desktop instance already owns the mutex.
+            return None;
+        }
+        if err == ERROR_ALREADY_EXISTS {
+            CloseHandle(h);
+            return None;
+        }
+        Some(DesktopGuard(h))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::claim_named_desktop_mutex;
+
+    #[test]
+    fn desktop_mutex_allows_only_one_owner_until_dropped() {
+        let name = format!(r"Local\WinRust-RustExplorer-Desktop-Test-{}", std::process::id());
+        let first = claim_named_desktop_mutex(&name);
+        assert!(first.is_some(), "first desktop claim should succeed");
+        assert!(claim_named_desktop_mutex(&name).is_none(), "second desktop claim must be rejected while first lives");
+        drop(first);
+        assert!(claim_named_desktop_mutex(&name).is_some(), "desktop claim should succeed again after release");
+    }
 }

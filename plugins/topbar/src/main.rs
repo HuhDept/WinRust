@@ -45,6 +45,7 @@ mod settings;
 mod second; // a bar on every other monitor
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
 mod pinmatch; // which pin a window belongs to: pure, testable on the host
+mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
@@ -247,8 +248,8 @@ static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launche
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet }
-pub(crate) const OPTS: [(Opt, &str); 33] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll }
+pub(crate) const OPTS: [(Opt, &str); 34] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -282,6 +283,7 @@ pub(crate) const OPTS: [(Opt, &str); 33] = [
     (Opt::NoDiscordCount, "topbar-no-discord-count.txt"), // 1: no unread count on Discord's button
     (Opt::IslandRest, "topbar-island-rest.txt"), // what is left of the island at rest: 0 a tiny line, 1 nothing, 2 a pill with the clock
     (Opt::IslandQuiet, "topbar-island-quiet.txt"), // 1: it does not show changes (volume, Caps Lock, ...) by itself
+    (Opt::StartAll, "topbar-start-all-shortcuts.txt"), // 1: Start lists every shortcut, not only what Windows' own Start lists
 ];
 
 thread_local! {
@@ -405,6 +407,7 @@ struct Layout {
     clock: (i32, i32),
     btn_x: Vec<i32>,
     btn_w: Vec<i32>,
+    edge: bool, // the row starts at the bar's start end: the first button sits next to the screen edge
 }
 
 impl Layout {
@@ -544,7 +547,19 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
-        WIFI_I => fly::toggle_click(if left { fly::Kind::Quick } else { fly::Kind::Wifi }), // right click: the network list
+        WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
+        WIFI_I => match net_right_click(quick::has_wifi()) {
+            NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
+            NetRightClick::SettingsMenu => {
+                // right click with no wireless adapter: only Network settings (like Windows 11's Ethernet icon)
+                let items = vec![
+                    fly::MItem::new(t!("Параметры сети", "Network settings", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定")),
+                ];
+                fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, |_| {
+                    open(&wide("ms-settings:network"));
+                });
+            }
+        },
         // right click on the speaker: straight to the list of sound outputs
         VOL_I if !left => {
             fly::close_now();
@@ -552,21 +567,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         VOL_I | BAT_I => fly::toggle_click(fly::Kind::Quick),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
-        CLOCK => {
-            // right click: like Windows 11, a menu with the date and time and notification settings (#126)
-            let items = vec![
-                fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間")),
-                fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定")),
-            ];
-            fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK), None, items, |i| {
-                if i == 0 {
-                    // the classic applet opens at once with or without Explorer; the Settings page needs Explorer started first
-                    let _ = Command::new("control.exe").arg("timedate.cpl").creation_flags(NO_WINDOW).spawn();
-                } else {
-                    open(&wide("ms-settings:notifications"));
-                }
-            });
-        }
+        CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
         POW_R | POW_S if left => power_click(h),
         POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
@@ -591,7 +592,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         }
         0 if left => fly::toggle_click(fly::Kind::Start),
-        0 => start_menu(),
+        0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
             let (wins, pin) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
             match (wins.first(), left) {
@@ -679,6 +680,16 @@ unsafe fn min_rect(info: *mut ShellHookInfo, bar: HWND) {
     }
     let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
     (*info).rc = RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) };
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum NetRightClick {
+    WifiFlyout,
+    SettingsMenu,
+}
+
+fn net_right_click(has_wifi: bool) -> NetRightClick {
+    if has_wifi { NetRightClick::WifiFlyout } else { NetRightClick::SettingsMenu }
 }
 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
@@ -843,11 +854,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
         }
         WM_TIMER if wp == 5 => bar_step(hwnd),
-        START_CHANGED => fs_update(hwnd),
+        START_CHANGED => {
+            fs_update(hwnd);
+            // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start
+            if fly::is_open(fly::Kind::Start) {
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
         WIN_START => fly::toggle(fly::Kind::Start),
         ALT_TAB => alt_tab(wp == 1),
         WIN_NUM => win_num(wp),
-        WIN_X => start_menu(),
+        WIN_X => start_menu(tip_cx(&bar_layout(hwnd), 0)),
         WIN_V => {
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
@@ -895,6 +912,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             repaint_if_changed(hwnd, false);
         }
         WM_TIMER => {
+            second::follow_hidden(); // a display taken off or put back on the list in rust-settings
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             refresh_status();
@@ -973,6 +991,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     BUTTON_DRAG.set(Some(ButtonDrag { button, start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
+                    thumbs::hide_preview();
                     press(h);
                     InvalidateRect(hwnd, null(), 0);
                     return 0;
@@ -1210,6 +1229,7 @@ fn main() {
         place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());
+        quick::refresh();
         announce(); // apps already running re-add their icons to us
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, 80, None); // Shift can change IME mode without changing the layout or focus
@@ -1489,18 +1509,22 @@ mod tests {
     }
 
     #[test]
-    fn flyout_fits_its_hint_and_collapses_empty_row() {
-        // 0 icons: compact single-line height (no blank 38 px icon row above "No more icons") and wide enough for the hint
-        let (cols, w, h) = super::fly_dimensions(0, 96, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (1, 116, 34));
+    fn flyout_width_follows_the_grid_and_wraps_its_hint() {
+        // 0 icons: no blank 38 px icon row above "No more icons"; the minimum three cells (3 * 38 + 16) set the width
+        let (cols, w, h) = super::fly_dimensions(0, 20, 38, 8);
+        assert_eq!((cols, w, h), (1, 130, 28));
 
-        // 1 icon: wide enough for "Middle click or Ctrl+click: move to the bar" instead of clipping to "Mid..."
-        let (cols, w, h) = super::fly_dimensions(1, 220, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (1, 240, 80));
+        // 1 icon: still three cells wide, not the hint's old single-line width; the hint band is the wrapped height, so the panel grows downward instead (#677)
+        let (cols, w, h) = super::fly_dimensions(1, 36, 38, 8);
+        assert_eq!((cols, w, h), (1, 130, 90));
 
-        // 7 icons: 6 columns x 2 rows; grid width (6 * 38 + 16 = 244) wins when wider than the hint
-        let (cols, w, h) = super::fly_dimensions(7, 200, 38, 8, 26, 10);
-        assert_eq!((cols, w, h), (6, 244, 118));
+        // 2 icons: same width as one (the three-cell minimum), the height follows the single row
+        let (cols, w, h) = super::fly_dimensions(2, 20, 38, 8);
+        assert_eq!((cols, w, h), (2, 130, 74));
+
+        // 7 icons: 6 columns x 2 rows; the grid width (6 * 38 + 16 = 244) is the width now
+        let (cols, w, h) = super::fly_dimensions(7, 20, 38, 8);
+        assert_eq!((cols, w, h), (6, 244, 112));
     }
 
     #[test]
@@ -1700,6 +1724,12 @@ mod tests {
         assert!(at(-1, false, false) == Link::Offline); // nothing at all: the crossed-out wifi icon
         assert!(at(80, true, true) == Link::Cable); // a cable in use outranks connected wifi (#555)
         assert_eq!((arcs_lit(0), arcs_lit(40), arcs_lit(100)), (1, 2, 3));
+    }
+
+    #[test]
+    fn network_right_click_opens_wifi_only_when_wireless_present() {
+        assert_eq!(super::net_right_click(true), super::NetRightClick::WifiFlyout);
+        assert_eq!(super::net_right_click(false), super::NetRightClick::SettingsMenu);
     }
 
     #[test]

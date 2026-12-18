@@ -12,10 +12,11 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
     let (vol, muted) = VOL.get();
         let rs = rects(k);
         let (q, states, tiles) = tile_faces();
+        let vis = visible_tiles();
         let drawn = tiles_drawn();
-        let lifted = TILE_GRAB.get().filter(|&g| dragging(g)).map(|g| g.0 as usize);
+        let lifted = TILE_GRAB.get().filter(|&g| dragging(g) && vis.contains(&g.0)).map(|g| g.0 as usize);
         // the dragged tile last, so it passes over the others
-        let mut ids: Vec<usize> = (0..tiles.len()).filter(|&i| Some(i) != lifted).collect();
+        let mut ids: Vec<usize> = vis.into_iter().map(|i| i as usize).filter(|&i| Some(i) != lifted).collect();
         ids.extend(lifted);
         for i in ids {
             let (glyph, label, sub) = &tiles[i];
@@ -59,8 +60,9 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         }
         // sliders sit together on one card
         let n = sliders();
-        panel(dc, r(16, SL_TOP - 4, w - 16, SL_TOP + 4 + 44 * n + OUTPUT_H), card, edge(card), sc(24));
-        let mut y = SL_TOP;
+        let sl = sl_top();
+        panel(dc, r(16, sl - 4, w - 16, sl + 4 + 44 * n + OUTPUT_H), card, edge(card), sc(24));
+        let mut y = sl;
         let b = BRIGHT.get();
         if b >= 0 {
             SelectObject(dc, f_glyph);
@@ -472,6 +474,9 @@ pub(super) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
         // header: the app's icon on an accent-tinted tile, its name, and what is open
         MHEAD.with_borrow(|hd| {
             if let Some((ic, glyph, title, sub)) = hd.as_ref().filter(|_| crate::mac()) {
+                if MHEAD_ACT.with_borrow(|a| a.is_some()) {
+                    g(Act::MenuHead, menu_head_rect(w), pal().bg, pal().hover, sc(8));
+                }
                 // the app's icon on the glass, its name and what is open; a hairline under them
                 if !ic.is_null() {
                     crate::mac::draw_icon(dc, *ic, sc(14) as f32, sc(9) as f32, sc(32) as f32, 0.0);
@@ -485,6 +490,9 @@ pub(super) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
                 text(dc, sub, r(56, 26, w - 14, 43), pal().dim, DT_LEFT);
                 fill(dc, r(12, mhead_h() + 4, w - 12, mhead_h() + 5), crate::mac::hair(), 0);
             } else if let Some((ic, glyph, title, sub)) = hd {
+                if MHEAD_ACT.with_borrow(|a| a.is_some()) {
+                    g(Act::MenuHead, menu_head_rect(w), pal().bg, pal().hover, sc(8));
+                }
                 let tile = r(14, 12, 48, 46);
                 fill(dc, tile, mix(pal().bg, pal().accent, 0.16), sc(10));
                 if !ic.is_null() {

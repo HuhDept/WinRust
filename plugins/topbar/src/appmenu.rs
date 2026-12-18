@@ -32,9 +32,31 @@ pub(super) fn windows_ru(n: usize) -> String {
     format!("{n} {w}")
 }
 
+/// Right-click menu of the clock: the date and time and the notification settings (#126), opening at screen x `cx`.
+pub(super) unsafe fn clock_menu(cx: i32) {
+    let items = vec![
+        fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間")),
+        fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定")),
+    ];
+    fly::menu(cx, None, items, |i| {
+        if i == 0 {
+            // the classic applet opens at once with or without Explorer; the Settings page needs Explorer started first
+            let _ = Command::new("control.exe").arg("timedate.cpl").creation_flags(NO_WINDOW).spawn();
+        } else {
+            open(&wide("ms-settings:notifications"));
+        }
+    });
+}
+
 /// Right-click menu of an app button, like the Windows 11 jump list: the app on top, its windows (when there are several),
 /// open / pin / Start, then close and end process in red.
 pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
+    app_menu_on(hwnd, h, None);
+}
+
+/// The same menu for another monitor's bar: `on` is `(screen x, bar, bar at the top)`, and the menu opens there, over
+/// that bar, instead of above the primary bar's button.
+pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, RECT, bool)>) {
     #[derive(Clone, Copy)]
     enum A {
         Win(HWND),
@@ -122,7 +144,13 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
     let rows: Vec<Option<HWND>> = acts.iter().map(|a| if let A::Win(w) = *a { Some(w) } else { None }).collect();
     let items = items.into_iter().map(|x| x.0).collect();
     let first_pid = wins.first().map_or(0, |&w| { let mut pid = 0; GetWindowThreadProcessId(w, &mut pid); pid });
-    fly::menu(tip_cx(&bar_layout(hwnd), h), Some((icon, "", name, sub)), items, move |i| {
+    let preview_wins = wins.clone();
+    thumbs::hide_preview();
+    let cx = match on {
+        Some((cx, ..)) => cx,
+        None => tip_cx(&bar_layout(hwnd), h),
+    };
+    fly::menu(cx, Some((icon, "", name, sub)), items, move |i| {
         match acts.get(i).copied() {
             Some(A::Win(w)) => {
                 bring(w);
@@ -173,13 +201,28 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
             None => {}
         }
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+        second::invalidate(); // another monitor's bar shows the same pins and marks
     });
+    if let Some((cx, bar, top)) = on {
+        fly::move_menu(cx, bar, top);
+    }
     // the × on a window's row closes just that one: a window gone black hides its own close box (#401)
     fly::menu_closer(move |i| {
         if let Some(&Some(w)) = rows.get(i) {
             close_window(w);
         }
     });
+    // the window preview header belongs to the primary bar: another monitor's bar has no previews
+    if on.is_none() && !preview_wins.is_empty() {
+        fly::menu_header(move || {
+            // look up by window handle rather than the old index: BTNS may have shifted while the menu was open (#713)
+            let btn = BTNS.with_borrow(|b| b.iter().enumerate().skip(1).find(|(_, x)| preview_wins.iter().any(|w| x.wins.contains(w))).map(|(i, _)| i as i32));
+            if let Some(btn) = btn {
+                let bar = BAR.load(Relaxed) as HWND;
+                unsafe { thumbs::show_preview_pinned(btn, tip_cx(&bar_layout(bar), btn)) };
+            }
+        });
+    }
 }
 
 /// Where a window goes on monitor `to`: the same place as on `from`, pulled in if it would hang over the edge.
