@@ -2414,6 +2414,7 @@ dependencies = [
  "winapi",
  "windows-sys 0.61.2",
  "winrust-common",
+ "winrust-picker",
 ]
 
 [[package]]
@@ -2426,6 +2427,7 @@ dependencies = [
  "windows-core",
  "windows-sys 0.61.2",
  "winrust-common",
+ "winrust-picker",
  "zip",
 ]
 
@@ -2454,6 +2456,7 @@ dependencies = [
  "windows",
  "windows-sys 0.61.2",
  "winrust-common",
+ "winrust-picker",
 ]
 
 [[package]]
@@ -3833,6 +3836,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "winrust-picker"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+ "winrust-common",
+]
+
+[[package]]
 name = "winrust-sign"
 version = "0.1.0"
 dependencies = [
@@ -3848,6 +3859,7 @@ dependencies = [
  "windows",
  "windows-sys 0.61.2",
  "winrust-common",
+ "winrust-picker",
 ]
 
 [[package]]

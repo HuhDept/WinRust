@@ -87,9 +87,18 @@ pub fn wallpaper_name() -> String {
 
 /// Lets the user pick a picture and sets it as the wallpaper. Err(()) when cancelled or refused.
 pub fn pick_wallpaper(owner: HWND) -> Result<(), ()> {
+    let images = t!("Изображения", "Images", ja: "画像", pt: "Imagens", zh: "图片");
+    let spec = format!("{images}|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp|");
+    let path = winrust_picker::choose(owner, &spec, || native_picture(owner, &spec)).ok_or(())?;
+    let mut file = wide(&path.to_string_lossy());
+    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, file.as_mut_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) };
+    if ok != 0 { Ok(()) } else { Err(()) }
+}
+
+fn native_picture(owner: HWND, spec: &str) -> Option<std::path::PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
     let mut file = [0u16; 1024];
-    let filter: Vec<u16> = "Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp\0\0".encode_utf16().collect();
+    let filter = wide(&spec.replace('|', "\0"));
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     ofn.hwndOwner = owner;
@@ -97,12 +106,8 @@ pub fn pick_wallpaper(owner: HWND) -> Result<(), ()> {
     ofn.lpstrFile = file.as_mut_ptr();
     ofn.nMaxFile = file.len() as u32;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
-        return Err(());
-    }
-    // SPI_SETDESKWALLPAPER writes the registry value and tells the desktop (rust-explorer follows it like explorer)
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, file.as_mut_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) };
-    if ok != 0 { Ok(()) } else { Err(()) }
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 { return None; }
+    Some(String::from_utf16_lossy(&file[..file.iter().position(|&c| c == 0)?]).into())
 }
 
 /// Windows' folder dialog. None when cancelled or what was picked is not a folder on disk.
