@@ -86,9 +86,9 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
         let p = p.clone();
         move || {
             // repaint the status line a few times a second while the job runs
-            while RUNNING.load(Relaxed) {
+            while JOB.lock().unwrap().as_ref().is_some_and(|active| Arc::ptr_eq(active, &p)) {
                 unsafe { super::ui::status_dirty(h as _) };
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::thread::park_timeout(std::time::Duration::from_millis(200));
             }
             drop(p);
         }
@@ -96,8 +96,9 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
     std::thread::spawn(move || {
         let r = f(&p);
         *JOB.lock().unwrap() = None;
-        RUNNING.store(false, Relaxed);
+        ticker.thread().unpark();
         let _ = ticker.join();
+        RUNNING.store(false, Relaxed);
         let (err, undo, invalidate_undo) = match r {
             Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
             Ok(JobProduct::Invalidate) => (None, None, true),
@@ -113,6 +114,35 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
         }
     });
     true
+}
+
+/// Link creation may involve many files or a slow network share. Reuse the
+/// normal progress, cancellation, refresh and undo path without copying data.
+pub(super) fn links(h: isize, paths: Vec<PathBuf>, dir: PathBuf, kind: super::right_drag::Link) -> bool {
+    let what = t!("Создание ссылок", "Creating links", ja: "リンクを作成中", pt: "Criando links", zh: "正在创建链接", cs: "Vytváření odkazů", es: "Creando enlaces", de: "Verknüpfungen werden erstellt", fr: "Création de liens", tr: "Bağlantılar oluşturuluyor", tw: "正在建立連結", ko: "링크 만드는 중");
+    spawn(h, what.into(), move |p| {
+        p.total_files.store(paths.len() as u64, Relaxed);
+        let mut created = Vec::with_capacity(paths.len());
+        let _com = kind.apartment().map_err(|e| e.message())?;
+        for (i, src) in paths.iter().enumerate() {
+            if p.cancelled() { break; }
+            match kind.create(src, &dir) {
+                Ok(path) => created.push(path),
+                Err(e) if kind == super::right_drag::Link::Symbolic && e.raw_os_error() == Some(1314) => {
+                    // The helper chooses collision-free names at creation time. Never
+                    // guess those paths for Undo, which might remove unrelated files.
+                    match super::right_drag::request_symlinks(h, &dir, &paths[i..]) {
+                        Ok(()) => return Ok(JobProduct::Invalidate),
+                        Err(e) if e.raw_os_error() == Some(1223) => break, // UAC cancelled
+                        Err(e) => return Err(JobError { message: format!("{}\n{e}", dir.display()), invalidate_undo: true }),
+                    }
+                }
+                Err(e) => return Err(JobError { message: format!("{}\n{e}", src.display()), invalidate_undo: !created.is_empty() }),
+            }
+            p.files.store(created.len() as u64, Relaxed);
+        }
+        Ok(if created.is_empty() { JobProduct::None } else { JobProduct::Undo(UndoAction::Copy(created)) })
+    })
 }
 
 // ---------- walking ----------

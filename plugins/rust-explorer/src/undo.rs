@@ -101,7 +101,7 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 
 /// `paths` moved / copied into `dir` by the shell; remembers the destinations when the result is unambiguous
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
-pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) {
+pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
     let plan: Vec<(PathBuf, PathBuf)> = if jobs::clashes(paths, dir) {
         Vec::new()
     } else {
@@ -116,14 +116,16 @@ pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) {
                 record_unsupported();
             }
         }
-        sh::Outcome::Cancelled => {} // the user cancelled the shell prompt: nothing happened, nothing to record
+        sh::Outcome::Cancelled => return false,
         sh::Outcome::Failed(_) => {
             // The shell reports its own failure, but it may have completed part of the batch before failing.
             if plan.iter().any(|(src, dst)| fs::symlink_metadata(dst).is_ok() || (cut && fs::symlink_metadata(src).is_err())) {
                 record_unsupported();
             }
+            return false;
         }
     }
+    true
 }
 
 /// Moves items into a folder through the shell and records the undo (drag onto a folder icon, a tab, ...).

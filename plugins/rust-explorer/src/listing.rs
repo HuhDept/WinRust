@@ -513,6 +513,15 @@ pub(super) fn list_view(list: HWND, drives: bool) {
 
 pub(super) fn reload(h: HWND) { load(h, cur_dir()); }
 
+pub(super) fn select_for_menu(list: HWND, row: i32) {
+    if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
+        let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
+        put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
+        item.state = LVIS_SELECTED | LVIS_FOCUSED;
+        put(list, LVM_SETITEMSTATE, row as usize, &item as *const _ as isize);
+    }
+}
+
 /// (list, current dir, full paths of the selected rows)
 pub(super) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
     ST.with_borrow(|st| {
