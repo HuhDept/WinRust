@@ -36,9 +36,14 @@ fn open_button(label:&str) -> bool {
 }
 
 fn directory(address:&str) -> Option<PathBuf> {
+    use std::path::{Component,Path,Prefix};
     let p=address.split_once(": ").map_or(address,|(_,s)|s).trim();
-    let path=PathBuf::from(p);
-    (path.is_absolute() && p.as_bytes().get(1)==Some(&b':')).then_some(path)
+    if p.as_bytes().get(1)==Some(&b':') {
+        return Path::new(p).is_absolute().then(||PathBuf::from(p));
+    }
+    // A named Windows folder can be redirected to a network share.
+    winrust_picker::named_folder(p).filter(|path|path.is_absolute()
+        && matches!(path.components().next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_))))
 }
 
 fn filter(label:&str) -> Option<String> {
@@ -226,6 +231,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_profile_breadcrumb_is_a_local_folder() {
+        let profile=PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
+        let label=profile.file_name().unwrap().to_string_lossy();
+        assert_eq!(directory(&format!("Address: {label}")),Some(profile.clone()));
+        assert_eq!(directory("Address: Downloads"),directory("Address: DOWNLOADS"));
+        for invalid in ["Address: Home","Address: This PC","Address: ..","Address: D:foo",
+                        r"Address: Desktop\child",r"Address: \\server\share","Address: "] {
+            assert_eq!(directory(invalid),None);
+        }
+    }
+
     #[test]
     #[ignore="creates an isolated Windows desktop"]
     fn restore_only_the_marked_window() {

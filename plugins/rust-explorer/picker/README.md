@@ -14,6 +14,8 @@ The companion is opt-in because it adds latency. Windows creates its own dialog 
 
 The listener hides the original Open dialog while you use the picker. A short flash is possible because Windows shows the dialog before notifying the listener. **Windows dialog** restores the same window. Cancellation goes back to the host. A busy application can keep its own dialog. Task Manager will show two companion processes. The second waits on a private pipe and can restore the marked window if the listener crashes. It receives only a window handle. Stop the companion with `--stop` so the recovery process can exit with it.
 
+Some browsers, including Vivaldi, display the user profile name in the folder address instead of a drive path. The listener recognizes the local profile name and the English labels Desktop, Documents, Downloads, Pictures, Music and Videos. Windows supplies the actual known folder paths, including local redirects. Network shares and unknown locations stay native.
+
 Custom, elevated, sandboxed, prefilled or unrecognized dialogs may stay native. If you need a virtual folder or multiple files, use the native fallback. The listener never patches applications or changes file associations.
 
 ## Development

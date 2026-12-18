@@ -164,16 +164,36 @@ fn home() -> PathBuf {
 }
 
 fn place(index: i32) -> PathBuf {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree,UI::Shell::*};
+    use windows_sys::Win32::UI::Shell::*;
     let id = match index { 1=>FOLDERID_Desktop,2=>FOLDERID_Downloads,3=>FOLDERID_Documents,4=>FOLDERID_Pictures,_=>return home() };
+    known_folder(&id).unwrap_or_else(home)
+}
+
+// The common dialog can display just the profile name or a known folder,
+// including when Vivaldi opens its file chooser at the user's home directory.
+// Resolve only explicit filesystem locations, never an arbitrary relative path.
+pub fn named_folder(label: &str) -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Shell::*;
+    if label.is_empty() || label.contains(['\\','/',':']) { return None; }
+    if let Some(profile)=std::env::var_os("USERPROFILE").map(PathBuf::from)
+        && profile.file_name().is_some_and(|name|name.eq_ignore_ascii_case(label)) {
+        return Some(profile);
+    }
+    [("Desktop",FOLDERID_Desktop),("Downloads",FOLDERID_Downloads),("Documents",FOLDERID_Documents),
+     ("Pictures",FOLDERID_Pictures),("Music",FOLDERID_Music),("Videos",FOLDERID_Videos)]
+        .iter().find(|(name,_)|name.eq_ignore_ascii_case(label)).and_then(|(_,id)|known_folder(id))
+}
+
+fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree,UI::Shell::*};
     unsafe {
         let mut ptr=null_mut();
-        if SHGetKnownFolderPath(&id,KF_FLAG_DONT_VERIFY as u32,null_mut(),&mut ptr)<0 || ptr.is_null() { return home(); }
+        if SHGetKnownFolderPath(id,KF_FLAG_DONT_VERIFY as u32,null_mut(),&mut ptr)<0 || ptr.is_null() { return None; }
         let mut len=0;
         while *ptr.add(len)!=0 { len+=1; }
         let path=PathBuf::from(String::from_utf16_lossy(std::slice::from_raw_parts(ptr,len)));
         CoTaskMemFree(ptr as _);
-        path
+        Some(path)
     }
 }
 
