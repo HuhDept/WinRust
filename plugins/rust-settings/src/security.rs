@@ -873,6 +873,14 @@ pub(super) fn remove_exclusion(path: String) {
 
 // ---------- "Security at a glance" card grid ----------
 
+fn recent_detections_text(n: usize) -> String {
+    match n {
+        0 => t!("Недавних угроз не найдено.", "No recent detections.", ja: "最近の検出はありません。", pt: "Nenhuma detecção recente.", zh: "没有最近的检测。", es: "No hay detecciones recientes.", de: "Keine aktuellen Erkennungen.", fr: "Aucune détection récente.", tr: "Yakın zamanda algılama yok.", tw: "沒有近期的偵測項目。", ko: "최근 탐지 항목이 없습니다.").to_string(),
+        1 => t!("1 недавняя запись.", "1 recent detection.", ja: "最近の検出: 1 件。", pt: "1 detecção recente.", zh: "最近 1 条检测。", es: "1 detección reciente.", de: "1 aktuelle Erkennung.", fr: "1 détection récente.", tr: "1 yakın algılama.", tw: "近期 1 筆偵測。", ko: "최근 탐지 1건.").to_string(),
+        n => tf!("Недавних записей: {}.", "{} recent detections.", ja: "最近の検出: {} 件。", pt: "{} detecções recentes.", zh: "最近 {} 条检测。", es: "{} detecciones recientes.", de: "{} aktuelle Erkennungen.", fr: "{} détections récentes.", tr: "{} yakın algılama.", tw: "近期 {} 筆偵測。", ko: "최근 탐지 {}건.", n),
+    }
+}
+
 fn cards() -> Vec<CardInfo> {
     if def_snapshot().is_none() {
         read_defender();
@@ -907,12 +915,11 @@ fn cards() -> Vec<CardInfo> {
     };
     let threats = THREATS.lock().unwrap();
     let (hist_badge, hist_sub) = match threats.as_ref() {
-        Some(list) if list.is_empty() => (Badge::Ok, t!("Недавних угроз не найдено.", "No recent detections.", ja: "最近の検出はありません。", pt: "Nenhuma detecção recente.", zh: "没有最近的检测。", es: "No hay detecciones recientes.", de: "Keine aktuellen Erkennungen.", fr: "Aucune détection récente.", tr: "Yakın zamanda algılama yok.", tw: "沒有近期的偵測項目。", ko: "최근 탐지 항목이 없습니다.").to_string()),
-        Some(list) => (Badge::Warn, tf!("Недавних записей: {}.", "{} recent detection(s).", ja: "最近の検出: {} 件。", pt: "{} detecção(ões) recente(s).", zh: "最近 {} 条检测。", es: "{} detección(es) reciente(s).", de: "{} aktuelle Erkennung(en).", fr: "{} détection(s) récente(s).", tr: "{} yakın algılama.", tw: "近期 {} 筆偵測。", ko: "최근 탐지 {}건.", list.len())),
+        Some(list) if list.is_empty() => (Badge::Ok, recent_detections_text(0)),
+        Some(list) => (Badge::Warn, recent_detections_text(list.len())),
         None => (Badge::None, t!("Просмотр последних действий и рекомендаций.", "View latest protection actions.", ja: "最新の保護操作と推奨事項を表示します。", pt: "Ver as ações de proteção mais recentes.", zh: "查看最新的保护操作。", es: "Ver las últimas acciones de protección.", de: "Letzte Schutzaktionen anzeigen.", fr: "Voir les dernières actions de protection.", tr: "Son koruma işlemlerini görüntüle.", tw: "檢視最新的防護動作。", ko: "최신 보호 작업을 확인합니다.").to_string()),
     };
     let ok_sub = t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.");
-    let manual_sub = t!("Открыть в Безопасности Windows.", "Open in Windows Security.", ja: "Windows セキュリティで開きます。", pt: "Abrir no Segurança do Windows.", zh: "在 Windows 安全中心中打开。", es: "Abrir en Seguridad de Windows.", de: "In Windows-Sicherheit öffnen.", fr: "Ouvrir dans Sécurité Windows.", tr: "Windows Güvenliği'nde aç.", tw: "在 Windows 安全性中開啟。", ko: "Windows 보안에서 엽니다.");
     vec![
         CardInfo {
             glyph: "\u{E83D}",
@@ -924,7 +931,7 @@ fn cards() -> Vec<CardInfo> {
         CardInfo {
             glyph: "\u{E77B}",
             title: t!("Защита учётных записей", "Account protection", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호").into(),
-            sub: manual_sub.into(),
+            sub: t!("Управление входом и защитой учётной записи.", "Manage sign-in and account security.", ja: "サインインとアカウントのセキュリティを管理します。", pt: "Gerencie o login e a segurança da conta.", zh: "管理登录和帐户安全。", es: "Administra el inicio de sesión y la cuenta.", de: "Anmeldung und Kontosicherheit verwalten.", fr: "Gérez la connexion et la sécurité du compte.", tr: "Oturum açma ve hesap güvenliğini yönetin.", tw: "管理登入與帳戶安全性。", ko: "로그인 및 계정 보안을 관리합니다.").into(),
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://account/"),
         },
@@ -952,7 +959,7 @@ fn cards() -> Vec<CardInfo> {
         CardInfo {
             glyph: "\u{E95E}",
             title: t!("Производительность и работоспособность", "Device performance & health", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태").into(),
-            sub: manual_sub.into(),
+            sub: t!("Проверка состояния устройства и обновлений.", "Check device health and updates.", ja: "デバイスの状態と更新プログラムを確認します。", pt: "Verifique a integridade e atualizações.", zh: "检查设备运行状况和更新。", es: "Comprueba el estado y las actualizaciones.", de: "Gerätezustand und Updates prüfen.", fr: "Vérifiez l’état et les mises à jour.", tr: "Cihaz sağlığını ve güncellemeleri kontrol edin.", tw: "檢查裝置健康情況與更新。", ko: "장치 상태 및 업데이트를 확인합니다.").into(),
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://perfhealth/"),
         },
@@ -973,6 +980,10 @@ fn cards() -> Vec<CardInfo> {
     ]
 }
 
+const CARD_TOP: i32 = 132;
+const CARD_H: i32 = 172;
+const CARD_GAP: i32 = 16;
+
 fn grid_cols(cw_logical: i32) -> usize {
     if cw_logical >= 760 { 4 } else { 2 }
 }
@@ -983,10 +994,10 @@ fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
     let cols = grid_cols(cw_l);
     let area_w = (cw - p(64)).min(p(COL_MAX)).max(p(320));
     let start_x = (cw - area_w) / 2;
-    let gap = p(14);
+    let gap = p(CARD_GAP);
     let card_w = (area_w - gap * (cols as i32 - 1)) / cols as i32;
-    let card_h = p(182);
-    let top0 = p(118 - scroll);
+    let card_h = p(CARD_H);
+    let top0 = p(CARD_TOP - scroll);
     let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
     let left = start_x + c * (card_w + gap);
     let top = top0 + row * (card_h + gap);
@@ -998,7 +1009,7 @@ pub(super) fn home_max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
     let ch_l = ch * 96 / dpi.max(1);
     let cols = grid_cols(cw_l);
     let rows_n = 8usize.div_ceil(cols) as i32;
-    let content_h = 118 + rows_n * 182 + (rows_n - 1) * 14 + 28;
+    let content_h = CARD_TOP + rows_n * CARD_H + (rows_n - 1) * CARD_GAP + 28;
     (content_h - ch_l).max(0)
 }
 
@@ -1077,13 +1088,14 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
         home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
         text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
         let sub = t!("Состояние безопасности и работоспособности устройства.", "See what's happening with the security and health of your device.", ja: "デバイスのセキュリティと正常性の状態を確認できます。", pt: "Veja a segurança e integridade do seu dispositivo.", zh: "查看设备的安全性和运行状况。", es: "Consulta la seguridad y el estado de tu dispositivo.", de: "Sicherheits- und Integritätsstatus Ihres Geräts.", fr: "Consultez la sécurité et l’état de votre appareil.", tr: "Cihazınızın güvenlik ve sağlık durumunu görün.", tw: "查看裝置的安全性與健康情況。", ko: "장치의 보안 및 상태를 확인하세요.");
-        text(dc, small, sub, RECT { left: cl, top: p(76), right: cr, bottom: p(104) }, t.dim, DT_LEFT);
+        text(dc, small, sub, RECT { left: cl, top: p(80), right: cr, bottom: p(108) }, t.dim, DT_LEFT);
 
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, 0, p(108), cw, ch);
+        IntersectClipRect(dc, 0, p(116), cw, ch);
         let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(64, 169, 255) };
         let ok_green = rgb(34, 164, 71);
         let warn_amber = rgb(230, 167, 0);
+        let hint_idle = mix(t.dim, t.fg, 0.45);
         let list = cards();
         for (i, c) in list.iter().enumerate() {
             let r = card_rect(i, cw, a.dpi, a.scroll);
@@ -1093,17 +1105,19 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             shape(dc, r, bg, rd(14));
             stroke_round(dc, r, border, if hot { 1.5 } else { 1.0 }, rd(14));
 
-            // Top-left icon + optional circular status badge
-            let icon_rc = RECT { left: r.left + p(18), top: r.top + p(20), right: r.left + p(58), bottom: r.top + p(60) };
+            // Top-left icon + optional circular status badge with card-matched cutout ring
+            let icon_rc = RECT { left: r.left + p(18), top: r.top + p(16), right: r.left + p(58), bottom: r.top + p(56) };
             text(dc, icon, c.glyph, icon_rc, glyph_blue, DT_CENTER);
+            let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
+            let ring = RECT { left: badge.left - p(2), top: badge.top - p(2), right: badge.right + p(2), bottom: badge.bottom + p(2) };
             match c.badge {
                 Badge::Ok => {
-                    let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
+                    shape(dc, ring, bg, p(22));
                     shape(dc, badge, ok_green, p(18));
                     text(dc, icon_s, "\u{E73E}", badge, rgb(255, 255, 255), DT_CENTER);
                 }
                 Badge::Warn => {
-                    let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
+                    shape(dc, ring, bg, p(22));
                     shape(dc, badge, warn_amber, p(18));
                     SelectObject(dc, section as _);
                     SetBkMode(dc, TRANSPARENT as _);
@@ -1114,22 +1128,22 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Badge::None => {}
             }
 
-            // Title (up to 2 lines)
-            let mut tr = RECT { left: r.left + p(18), top: r.top + p(74), right: r.right - p(18), bottom: r.top + p(114) };
+            // Title (fixed 2-line slot so every subtitle aligns horizontally across the row)
+            let mut tr = RECT { left: r.left + p(18), top: r.top + p(66), right: r.right - p(18), bottom: r.top + p(106) };
             SelectObject(dc, section as _);
             SetBkMode(dc, TRANSPARENT as _);
             SetTextColor(dc, t.fg);
             DrawTextW(dc, wide(&c.title).as_ptr(), -1, &mut tr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-            // Subtitle (wrapped)
-            let mut sr = RECT { left: r.left + p(18), top: r.top + p(114), right: r.right - p(26), bottom: r.bottom - p(16) };
+            // Subtitle (aligned baseline, wrapped cleanly)
+            let mut sr = RECT { left: r.left + p(18), top: r.top + p(108), right: r.right - p(28), bottom: r.bottom - p(18) };
             SelectObject(dc, small as _);
             SetTextColor(dc, t.dim);
             DrawTextW(dc, wide(&c.sub).as_ptr(), -1, &mut sr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-            // Subtle corner hint: chevron for built-in sub-page, open-external for Windows Security
+            // Corner action hint: chevron for built-in sub-page, open-external for Windows Security
             let hint_glyph = if matches!(c.target, CardTarget::Uri(_)) { "\u{E8A7}" } else { "\u{E76C}" };
-            text(dc, icon_s, hint_glyph, RECT { left: r.right - p(28), top: r.bottom - p(28), right: r.right - p(10), bottom: r.bottom - p(10) }, if hot { t.accent } else { t.dim }, DT_CENTER);
+            text(dc, icon_s, hint_glyph, RECT { left: r.right - p(28), top: r.bottom - p(26), right: r.right - p(10), bottom: r.bottom - p(8) }, if hot { t.accent } else { hint_idle }, DT_CENTER);
         }
         RestoreDC(dc, saved);
     }
@@ -1419,6 +1433,17 @@ mod tests {
         assert!(is_hvci_running_services(&[1, 2]));
         assert!(!is_hvci_running_services(&[1]));
         assert!(!is_hvci_running_services(&[]));
+    }
+
+    #[test]
+    fn recent_detections_handles_singular_and_plural() {
+        let zero = recent_detections_text(0);
+        let one = recent_detections_text(1);
+        let two = recent_detections_text(2);
+        assert_ne!(zero, one);
+        assert_ne!(one, two);
+        assert!(one.contains('1') && !one.contains("(s)"));
+        assert!(two.contains('2') && !two.contains("(s)"));
     }
 
     #[test]
