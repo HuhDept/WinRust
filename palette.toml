@@ -1,0 +1,23 @@
+# seelen-bar theme: matte dark, no gradients. Colors are #RRGGBB or #RRGGBBAA.
+# Looked up in .\palette.toml first, then %ProgramData%\WinRust\palette.toml; a missing key keeps its default.
+
+bar_bg = "#17171CE0"
+item_hover = "#FFFFFF14"
+item_active = "#FFFFFF22"
+border = "#FFFFFF1F"
+accent = "#7AA2F7FF"
+danger = "#F7768EFF"
+success = "#9ECE6AFF"
+
+[text]
+primary = "#F2F4F8FF"
+muted = "#9AA5B4FF"
+font_family = "Segoe UI Variable"
+font_size = 13.0
+
+[layout]
+bar_height = 40.0
+pill_radius = 12.0
+module_gap = 10.0
+top_margin = 8.0
+border_width = 1.0
