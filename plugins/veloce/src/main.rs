@@ -21,6 +21,7 @@ mod calendar;
 mod config;
 mod files;
 mod flyout;
+mod launcher;
 mod layout;
 // The network rule shared with topbar. Included by path, not through winrust-common, because that crate builds only
 // on Windows and the status tests run anywhere.
@@ -152,6 +153,8 @@ mod win {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let hwnd = create_window()?;
         crate::popup::register()?;
+        // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
+        winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
         watched.extend(files::candidates(Config::FILE));
         let mut app = App {
@@ -265,6 +268,14 @@ mod win {
 
         pub(crate) fn font_px(&self) -> f32 {
             self.palette.text.font_size * self.scale
+        }
+
+        /// Width of `text` in the bar's text font and size, in pixels (0 before the renderer exists).
+        pub(crate) fn measure_ui(&self, text: &str) -> f32 {
+            if text.is_empty() {
+                return 0.0;
+            }
+            self.renderer.as_ref().and_then(|r| r.measure(text, Font::Ui, self.font_px(), Weight::Regular).ok()).unwrap_or(0.0)
         }
 
         /// Reads both settings files again and rebuilds what depends on them. A file that does not parse keeps the

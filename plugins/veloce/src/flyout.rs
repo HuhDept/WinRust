@@ -10,6 +10,7 @@ use crate::scene::{Action, Align, Font, Item, Paint, Scene, Weight, inset_stroke
 pub enum FlyoutKind {
     Calendar,
     System,
+    Launcher,
 }
 
 /// The flyout a module's pill opens, if any.
@@ -17,7 +18,8 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
     match kind {
         ModuleKind::Clock | ModuleKind::Date => Some(FlyoutKind::Calendar),
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
-        ModuleKind::Launcher | ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
+        ModuleKind::Launcher => Some(FlyoutKind::Launcher),
+        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
     }
 }
 
@@ -125,6 +127,101 @@ pub fn calendar_scene(v: &CalendarView, m: &Metrics, hover: Option<Action>) -> S
     sc
 }
 
+/// What the launcher shows. Texts come translated from the Windows side; `query_width` is the measured width of
+/// the query, for the caret.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LauncherView {
+    pub query: String,
+    pub query_width: f32,
+    /// Shown in the empty search box.
+    pub placeholder: String,
+    /// App names, best first.
+    pub rows: Vec<String>,
+    pub selected: usize,
+    /// Shown instead of rows when there are none ("No apps found", "Loading apps…").
+    pub empty: String,
+}
+
+/// Search glyph of the icon font.
+const SEARCH_GLYPH: &str = "\u{E721}";
+/// App glyph of the icon font, before each row.
+const APP_GLYPH: &str = "\u{ECAA}";
+
+/// A search box over `crate::launcher::MAX_ROWS` rows. The height does not change with the number of results, so the
+/// window does not jump while typing. `hover` is the row under the pointer.
+pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Scene {
+    let s = m.scale;
+    let pad = (10.0 * s).round();
+    let width = (380.0 * s).round();
+    let field_h = (38.0 * s).round();
+    let row_h = (34.0 * s).round();
+    let gap = (8.0 * s).round();
+    let inner = width - 2.0 * pad;
+    let rows_n = crate::launcher::MAX_ROWS as f32;
+    let mut sc = Scene { width, height: 2.0 * pad + field_h + gap + rows_n * row_h, ..Default::default() };
+    frame(&mut sc, m);
+
+    // Search field: glyph, query or placeholder, caret.
+    let field = Bounds { x: pad, y: pad, w: inner, h: field_h };
+    let r = (m.radius * 0.75).round();
+    sc.items.push(Item::Fill { bounds: field, radius: r, paint: Paint::Hover, alpha: 1.0 });
+    let icon_w = (field_h * 0.8).round();
+    let icon = Bounds { x: field.x + (6.0 * s).round(), y: field.y, w: icon_w, h: field_h };
+    sc.items.push(Item::Text {
+        bounds: icon,
+        text: SEARCH_GLYPH.to_string(),
+        font: Font::Icons,
+        size_px: m.font_px,
+        weight: Weight::Regular,
+        align: Align::Center,
+        paint: Paint::Muted,
+    });
+    let tx = icon.right() + (4.0 * s).round();
+    let text_b = Bounds { x: tx, y: field.y, w: field.right() - tx - pad, h: field_h };
+    if v.query.is_empty() {
+        sc.items.push(text(text_b, &v.placeholder, m.font_px, Weight::Regular, Align::Start, Paint::Muted));
+    } else {
+        sc.items.push(text(text_b, &v.query, m.font_px, Weight::Regular, Align::Start, Paint::Primary));
+    }
+    let caret_h = (m.font_px * 1.3).round();
+    let caret = Bounds {
+        x: (tx + v.query_width).min(text_b.right()).round(),
+        y: (field.y + (field_h - caret_h) / 2.0).round(),
+        w: s.round().max(1.0),
+        h: caret_h,
+    };
+    sc.items.push(Item::Fill { bounds: caret, radius: 0.0, paint: Paint::Accent, alpha: 1.0 });
+
+    // Rows.
+    let top = field.bottom() + gap;
+    if v.rows.is_empty() {
+        let b = Bounds { x: pad, y: top, w: inner, h: row_h };
+        sc.items.push(text(b, &v.empty, m.font_px, Weight::Regular, Align::Center, Paint::Muted));
+    }
+    for (i, name) in v.rows.iter().take(crate::launcher::MAX_ROWS).enumerate() {
+        let b = Bounds { x: pad, y: top + i as f32 * row_h, w: inner, h: row_h };
+        if i == v.selected {
+            sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Active, alpha: 1.0 });
+        } else if hover == Some(i) {
+            sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
+        }
+        let glyph = Bounds { x: b.x + (4.0 * s).round(), y: b.y, w: icon_w, h: row_h };
+        sc.items.push(Item::Text {
+            bounds: glyph,
+            text: APP_GLYPH.to_string(),
+            font: Font::Icons,
+            size_px: m.font_px,
+            weight: Weight::Regular,
+            align: Align::Center,
+            paint: if i == v.selected { Paint::Accent } else { Paint::Muted },
+        });
+        let nb = Bounds { x: glyph.right() + (4.0 * s).round(), w: b.right() - glyph.right() - pad, ..b };
+        sc.items.push(text(nb, name, m.font_px, Weight::Regular, Align::Start, Paint::Primary));
+        sc.hits.push((b, Action::Launch(i)));
+    }
+    sc
+}
+
 /// One line of the system flyout: label, value, and an optional meter (0..=1) in `meter_paint`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemRow {
@@ -201,7 +298,8 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
         assert_eq!(for_module(ModuleKind::Clock), Some(FlyoutKind::Calendar));
         assert_eq!(for_module(ModuleKind::Date), Some(FlyoutKind::Calendar));
         assert_eq!(for_module(ModuleKind::Memory), Some(FlyoutKind::System));
-        assert_eq!(for_module(ModuleKind::Launcher), None);
+        assert_eq!(for_module(ModuleKind::Launcher), Some(FlyoutKind::Launcher));
+        assert_eq!(for_module(ModuleKind::Volume), None);
     }
 
     #[test]
@@ -262,6 +360,65 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
         assert_eq!(sc.hit(pad + 10.0, pad + 10.0), Some(Action::ThisMonth));
         assert_eq!(sc.hit(pad + 10.0, 200.0), None, "days do nothing");
         assert!(sc.items.iter().any(|i| matches!(i, Item::Fill { paint: Paint::Hover, .. })));
+    }
+
+    fn launcher(rows: &[&str], query: &str) -> LauncherView {
+        LauncherView {
+            query: query.into(),
+            query_width: 7.0 * query.chars().count() as f32,
+            placeholder: "Search apps".into(),
+            rows: rows.iter().map(|r| r.to_string()).collect(),
+            selected: 0,
+            empty: "No apps found".into(),
+        }
+    }
+
+    #[test]
+    fn launcher_lists_rows_under_the_field() {
+        let sc = launcher_scene(&launcher(&["Visual Studio Code", "Calculator"], "c"), &metrics(), None);
+        assert_eq!(sc.width, 380.0);
+        assert_eq!(sc.height, 20.0 + 38.0 + 8.0 + 8.0 * 34.0, "room for every row, whatever the count");
+        let t = sc.texts();
+        assert!(t.contains(&"c") && t.contains(&"Visual Studio Code") && t.contains(&"Calculator"));
+        assert!(!t.contains(&"Search apps"), "no placeholder once typed");
+        assert_eq!(sc.hit(100.0, 10.0 + 38.0 + 8.0 + 17.0), Some(Action::Launch(0)));
+        assert_eq!(sc.hit(100.0, 10.0 + 38.0 + 8.0 + 34.0 + 17.0), Some(Action::Launch(1)));
+        assert_eq!(sc.hit(100.0, 10.0 + 38.0 + 8.0 + 2.0 * 34.0 + 17.0), None, "no third row");
+        assert_eq!(sc.hit(100.0, 20.0), None, "the field is not a button");
+    }
+
+    #[test]
+    fn launcher_selection_hover_and_caret() {
+        let mut v = launcher(&["A", "B", "C"], "ab");
+        v.selected = 1;
+        let sc = launcher_scene(&v, &metrics(), Some(2));
+        let fills: Vec<Paint> = sc
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Fill { paint, .. } => Some(*paint),
+                _ => None,
+            })
+            .collect();
+        // surface, field, caret, then the selected row and the hovered one
+        assert_eq!(fills, [Paint::Surface, Paint::Hover, Paint::Accent, Paint::Active, Paint::Hover]);
+        let caret = sc.items.iter().find_map(|i| match i {
+            Item::Fill { bounds, paint: Paint::Accent, .. } => Some(*bounds),
+            _ => None,
+        });
+        let text_x = sc.items.iter().find_map(|i| match i {
+            Item::Text { bounds, text, .. } if text == "ab" => Some(bounds.x),
+            _ => None,
+        });
+        assert_eq!(caret.map(|c| c.x), text_x.map(|x| x + 14.0));
+    }
+
+    #[test]
+    fn launcher_empty_states() {
+        let sc = launcher_scene(&launcher(&[], ""), &metrics(), None);
+        let t = sc.texts();
+        assert!(t.contains(&"Search apps") && t.contains(&"No apps found"));
+        assert!(sc.hits.is_empty());
     }
 
     #[test]

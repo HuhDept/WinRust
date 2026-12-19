@@ -1,10 +1,11 @@
 //! The flyout window: one at a time, opened by a click on a pill, placed under it, faded in. It closes when it
 //! loses focus (a click anywhere else), on Esc, or on a second click on its pill. What it shows is built by
-//! `flyout.rs`; this file is the window and its messages.
+//! `flyout.rs`; this file is the window and its messages. The launcher flyout also takes typed text and starts apps.
 
 use crate::anim::Fade;
 use crate::calendar;
-use crate::flyout::{self, FlyoutKind, Metrics};
+use crate::flyout::{self, FlyoutKind, LauncherView, Metrics};
+use crate::launcher::{self, MAX_ROWS};
 use crate::layout::Bounds;
 use crate::modules::sys::{calendar_view, local_time, system_rows};
 use crate::palette::Palette;
@@ -13,7 +14,8 @@ use crate::scene::{Action, Scene};
 use crate::win::{App, WM_MOUSELEAVE, client_point, create_layer_window, log, register_class, track_leave, with_app};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LEFT, VK_RIGHT};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -39,6 +41,15 @@ pub struct Flyout {
     hover: Option<Action>,
     tracking_leave: bool,
     opacity: Fade,
+    /// The launcher's state.
+    query: String,
+    /// (name, search row) of the apps listed, best first.
+    results: Vec<(String, String)>,
+    selected: usize,
+    /// The app list was read (until then the launcher says it is loading).
+    apps_loaded: bool,
+    /// Set by an action that ends the flyout (an app was started): closed once the handler returns.
+    closing: bool,
 }
 
 impl Flyout {
@@ -58,7 +69,17 @@ impl Flyout {
             hover: None,
             tracking_leave: false,
             opacity: Fade::at(0.0),
+            query: String::new(),
+            results: Vec::new(),
+            selected: 0,
+            apps_loaded: false,
+            closing: false,
         };
+        if kind == FlyoutKind::Launcher {
+            // Apps get installed while the bar runs: read the list again when it is older than ten minutes.
+            winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(600));
+            f.search();
+        }
         f.scene = f.build(app);
         let (x, y, w, h) = f.rect(app.scale);
         f.hwnd = create_layer_window(CLASS, w!("veloce flyout"), x, y, w, h)?;
@@ -83,6 +104,33 @@ impl Flyout {
         match self.kind {
             FlyoutKind::Calendar => flyout::calendar_scene(&calendar_view(self.month.0, self.month.1), &m, self.hover),
             FlyoutKind::System => flyout::system_scene(&system_rows(&app.sampler, &app.config), &m),
+            FlyoutKind::Launcher => {
+                let v = LauncherView {
+                    query: self.query.clone(),
+                    query_width: app.measure_ui(&self.query),
+                    placeholder: t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用",
+                        tw: "搜尋應用程式", ko: "앱 검색", cs: "Hledat aplikace", es: "Buscar aplicaciones", de: "Apps suchen",
+                        fr: "Rechercher des applications", tr: "Uygulama ara").to_string(),
+                    rows: self.results.iter().map(|(n, _)| n.clone()).collect(),
+                    selected: self.selected,
+                    empty: if self.apps_loaded {
+                        t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado",
+                            zh: "未找到应用", tw: "找不到應用程式", ko: "앱을 찾을 수 없음", cs: "Žádné aplikace nenalezeny",
+                            es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée",
+                            tr: "Uygulama bulunamadı").to_string()
+                    } else {
+                        t!("Загрузка приложений…", "Loading apps…", ja: "アプリを読み込み中…", pt: "Carregando apps…",
+                            zh: "正在加载应用…", tw: "正在載入應用程式…", ko: "앱을 불러오는 중…", cs: "Načítání aplikací…",
+                            es: "Cargando aplicaciones…", de: "Apps werden geladen…", fr: "Chargement des applications…",
+                            tr: "Uygulamalar yükleniyor…").to_string()
+                    },
+                };
+                let hover = match self.hover {
+                    Some(Action::Launch(i)) => Some(i),
+                    _ => None,
+                };
+                flyout::launcher_scene(&v, &m, hover)
+            }
         }
     }
 
@@ -110,9 +158,52 @@ impl Flyout {
         self.paint(&app.palette);
     }
 
-    /// Once a second: new loads in the system flyout, a new day in the calendar.
+    /// Once a second: new loads in the system flyout, a new day in the calendar, the app list once it is read.
     pub fn refresh(&mut self, app: &App) {
+        if self.kind == FlyoutKind::Launcher && !self.apps_loaded {
+            self.search();
+        }
         self.update(app);
+    }
+
+    /// The launcher's rows for the current query: the most launched apps while it is empty, else the best matches
+    /// (by name, word starts, initials; launches break ties), as rust-search and Start rank them.
+    fn search(&mut self) {
+        use winrust_common::{apps, usage};
+        let Some(list) = apps::cached() else {
+            self.apps_loaded = false;
+            self.results.clear();
+            return;
+        };
+        self.apps_loaded = true;
+        let q = self.query.trim();
+        self.results = if q.is_empty() {
+            let items: Vec<(&str, u32)> = list.iter().map(|a| (a.name.as_str(), usage::count(&a.name.to_lowercase()))).collect();
+            launcher::most_used(&items, MAX_ROWS).into_iter().map(|i| (list[i].name.clone(), list[i].row.clone())).collect()
+        } else {
+            apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
+                .into_iter()
+                .filter_map(|row| list.iter().find(|a| a.row == row).map(|a| (a.name.clone(), row)))
+                .take(MAX_ROWS)
+                .collect()
+        };
+        self.selected = 0;
+    }
+
+    /// A typed character or Backspace in the launcher.
+    fn edit_query(&mut self, app: &App, change: impl FnOnce(&mut String) -> bool) {
+        if self.kind == FlyoutKind::Launcher && change(&mut self.query) {
+            self.search();
+            self.update(app);
+        }
+    }
+
+    /// Starts the launcher's row `i` and asks for the flyout to close.
+    fn launch(&mut self, i: usize) {
+        let Some((_, row)) = self.results.get(i).cloned() else { return };
+        // Off the UI thread: activating a Store app or starting a program can take a moment.
+        let _ = std::thread::Builder::new().name("launch".into()).spawn(move || launch_row(row));
+        self.closing = true;
     }
 
     /// One animation frame; true while still fading.
@@ -154,6 +245,7 @@ impl Flyout {
             Action::PrevMonth => calendar::add_months(self.month.0, self.month.1, -1),
             Action::NextMonth => calendar::add_months(self.month.0, self.month.1, 1),
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
+            Action::Launch(i) => return self.launch(i),
         };
         self.update(app);
     }
@@ -173,15 +265,41 @@ impl Flyout {
     }
 }
 
-/// Runs `f` on the open flyout if it is the window `hwnd`, with the rest of the app state alongside.
+/// Runs `f` on the open flyout if it is the window `hwnd`, with the rest of the app state alongside. Closes the
+/// flyout afterwards when `f` asked for it.
 fn with_flyout(hwnd: HWND, f: impl FnOnce(&mut Flyout, &mut App)) {
     with_app(|a| {
         let Some(mut fl) = a.flyout.take() else { return };
         if fl.hwnd == hwnd {
             f(&mut fl, a);
         }
-        a.flyout = Some(fl);
+        if fl.closing {
+            fl.close();
+        } else {
+            a.flyout = Some(fl);
+        }
     });
+}
+
+/// Starts a launcher row the way rust-search does: a Store app by its app id through the activation manager (the
+/// shell's `shell:AppsFolder` address fails when Explorer is not the shell), a desktop app by the program its id
+/// names, a Start Menu shortcut through the shell. Counts the launch, so Start, rust-search and the launcher rank
+/// the app alike. Runs on a thread of its own.
+fn launch_row(row: String) {
+    use winrust_common::{apps, launch, usage};
+    if let Some(name) = apps::usage_name(&row, apps::name_of) {
+        usage::bump(&name);
+    }
+    // SAFETY: this thread's own apartment, for the shell calls below.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    if let Some(id) = apps::id_of(&row) {
+        if apps::activate(id) {
+            return;
+        }
+        launch::program(&apps::program_path(id).unwrap_or_else(|| row.clone()));
+        return;
+    }
+    launch::program(&row);
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -223,10 +341,33 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return LRESULT(0);
         }
+        WM_CHAR => {
+            if let Some(c) = char::from_u32(wp.0 as u32) {
+                with_flyout(hwnd, |f, a| f.edit_query(a, |q| launcher::type_char(q, c)));
+            }
+            return LRESULT(0);
+        }
         WM_KEYDOWN => {
             let key = wp.0 as u16;
+            // SAFETY: plain value out.
+            let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
             if key == VK_ESCAPE.0 {
                 with_app(|a| a.close_flyout(false));
+            } else if key == VK_BACK.0 {
+                with_flyout(hwnd, |f, a| f.edit_query(a, |q| launcher::backspace(q, ctrl)));
+            } else if key == VK_UP.0 || key == VK_DOWN.0 {
+                with_flyout(hwnd, |f, a| {
+                    if f.kind == FlyoutKind::Launcher {
+                        f.selected = launcher::move_selection(f.selected, f.results.len(), if key == VK_UP.0 { -1 } else { 1 });
+                        f.update(a);
+                    }
+                });
+            } else if key == VK_RETURN.0 {
+                with_flyout(hwnd, |f, _| {
+                    if f.kind == FlyoutKind::Launcher {
+                        f.launch(f.selected);
+                    }
+                });
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 with_flyout(hwnd, |f, a| {
                     if f.kind == FlyoutKind::Calendar {

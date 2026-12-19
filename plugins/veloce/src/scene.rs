@@ -51,13 +51,14 @@ pub enum Item {
     Text { bounds: Bounds, text: String, font: Font, size_px: f32, weight: Weight, align: Align, paint: Paint },
 }
 
-/// What a click on part of a window does. (Only the calendar's for now, hence the shared suffix.)
-#[allow(clippy::enum_variant_names)]
+/// What a click on part of a window does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     PrevMonth,
     NextMonth,
     ThisMonth,
+    /// Start the launcher's row n.
+    Launch(usize),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -338,6 +338,12 @@ mod shell {
         store(load())
     }
 
+    /// The apps read last; None while nothing was read yet. Never reads, so it is safe on a window thread: start a
+    /// read with [`refresh_if_older`] and ask again later.
+    pub fn cached() -> Option<Arc<Vec<App>>> {
+        CACHE.lock().ok()?.as_ref().map(|(_, apps)| apps.clone())
+    }
+
     /// Reads the apps again on a thread of its own when the last read is older than `age` (apps get installed and
     /// removed while the program runs). Returns at once.
     pub fn refresh_if_older(age: Duration) {
