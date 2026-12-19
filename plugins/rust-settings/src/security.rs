@@ -59,7 +59,6 @@ enum Badge {
 }
 
 struct CardInfo {
-    glyph: &'static str,
     title: String,
     sub: String,
     badge: Badge,
@@ -922,56 +921,48 @@ fn cards() -> Vec<CardInfo> {
     let ok_sub = t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.");
     vec![
         CardInfo {
-            glyph: "\u{E83D}",
             title: t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지").into(),
             sub: if av_ok { ok_sub } else { t!("Защита требует внимания.", "Action needed.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.") }.into(),
             badge: if av_ok { Badge::Ok } else { Badge::Warn },
             target: CardTarget::View(SecView::Threats),
         },
         CardInfo {
-            glyph: "\u{E77B}",
             title: t!("Защита учётных записей", "Account protection", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호").into(),
             sub: t!("Управление входом и защитой учётной записи.", "Manage sign-in and account security.", ja: "サインインとアカウントのセキュリティを管理します。", pt: "Gerencie o login e a segurança da conta.", zh: "管理登录和帐户安全。", es: "Administra el inicio de sesión y la cuenta.", de: "Anmeldung und Kontosicherheit verwalten.", fr: "Gérez la connexion et la sécurité du compte.", tr: "Oturum açma ve hesap güvenliğini yönetin.", tw: "管理登入與帳戶安全性。", ko: "로그인 및 계정 보안을 관리합니다.").into(),
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://account/"),
         },
         CardInfo {
-            glyph: "\u{EC05}",
             title: t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호").into(),
             sub: if fw_ok { ok_sub } else { t!("Один или несколько профилей выключены.", "One or more profiles are off.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.") }.into(),
             badge: if fw_ok { Badge::Ok } else { Badge::Warn },
             target: CardTarget::View(SecView::Firewall),
         },
         CardInfo {
-            glyph: "\u{E737}",
             title: t!("Управление приложениями и браузером", "App & browser control", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤").into(),
             sub: app_sub.into(),
             badge: if app_ok { Badge::Ok } else { Badge::Warn },
             target: CardTarget::View(SecView::AppBrowser),
         },
         CardInfo {
-            glyph: "\u{E7F8}",
             title: t!("Безопасность устройства", "Device security", ja: "デバイス セキュリティ", pt: "Segurança do dispositivo", zh: "设备安全性", es: "Seguridad del dispositivo", de: "Gerätesicherheit", fr: "Sécurité de l’appareil", tr: "Cihaz güvenliği", tw: "裝置安全性", ko: "장치 보안").into(),
             sub: dev_sub.into(),
             badge: dev_badge,
             target: CardTarget::View(SecView::Device),
         },
         CardInfo {
-            glyph: "\u{E95E}",
             title: t!("Производительность и работоспособность", "Device performance & health", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태").into(),
             sub: t!("Проверка состояния устройства и обновлений.", "Check device health and updates.", ja: "デバイスの状態と更新プログラムを確認します。", pt: "Verifique a integridade e atualizações.", zh: "检查设备运行状况和更新。", es: "Comprueba el estado y las actualizaciones.", de: "Gerätezustand und Updates prüfen.", fr: "Vérifiez l’état et les mises à jour.", tr: "Cihaz sağlığını ve güncellemeleri kontrol edin.", tw: "檢查裝置健康情況與更新。", ko: "장치 상태 및 업데이트를 확인합니다.").into(),
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://perfhealth/"),
         },
         CardInfo {
-            glyph: "\u{E716}",
             title: t!("Параметры семьи", "Family options", ja: "ファミリーのオプション", pt: "Opções da família", zh: "家庭选项", es: "Opciones de familia", de: "Familienoptionen", fr: "Options de famille", tr: "Aile seçenekleri", tw: "家庭選項", ko: "가족 옵션").into(),
             sub: t!("Настройка использования устройств семьёй.", "Manage how your family uses devices.", ja: "家族のデバイス利用を管理します。", pt: "Gerencie o uso dos dispositivos da família.", zh: "管理家庭使用设备的方式。", es: "Administra el uso de dispositivos en familia.", de: "Gerätenutzung der Familie verwalten.", fr: "Gérez l’utilisation familiale des appareils.", tr: "Ailenizin cihaz kullanımını yönetin.", tw: "管理家人使用裝置的方式。", ko: "가족의 장치 사용을 관리합니다.").into(),
             badge: Badge::None,
             target: CardTarget::Uri("windowsdefender://family/"),
         },
         CardInfo {
-            glyph: "\u{E81C}",
             title: t!("Журнал защиты", "Protection history", ja: "保護の履歴", pt: "Histórico de proteção", zh: "保护历史记录", es: "Historial de protección", de: "Schutzverlauf", fr: "Historique de protection", tr: "Koruma geçmişi", tw: "保護歷程記錄", ko: "보호 기록").into(),
             sub: hist_sub,
             badge: hist_badge,
@@ -980,9 +971,9 @@ fn cards() -> Vec<CardInfo> {
     ]
 }
 
-const CARD_TOP: i32 = 132;
-const CARD_H: i32 = 172;
-const CARD_GAP: i32 = 16;
+const CARD_TOP: i32 = 128;
+const CARD_H: i32 = 176;
+const CARD_GAP: i32 = 14;
 
 fn grid_cols(cw_logical: i32) -> usize {
     if cw_logical >= 760 { 4 } else { 2 }
@@ -1072,10 +1063,310 @@ unsafe fn stroke_round(dc: HDC, r: RECT, color: u32, width: f32, d: i32) {
     }
 }
 
+thread_local! {
+    static CARD_TITLE_FONT: std::cell::Cell<(i32, bool, isize)> = const { std::cell::Cell::new((0, false, 0)) };
+}
+
+fn card_title_font(dpi: i32, mono: bool) -> isize {
+    CARD_TITLE_FONT.with(|cell| {
+        let (d, m, f) = cell.get();
+        if f != 0 && d == dpi && m == mono {
+            return f;
+        }
+        if f != 0 {
+            unsafe { DeleteObject(f as _) };
+        }
+        let face = winrust_common::style::ui_face();
+        let nf = unsafe { CreateFontW(-((13.5 * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
+        cell.set((dpi, mono, nf));
+        nf
+    })
+}
+
+fn gdip_argb(color: u32) -> u32 {
+    0xFF00_0000 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255)
+}
+
+unsafe fn make_round_pen(color: u32, width: f32) -> *mut windows_sys::Win32::Graphics::GdiPlus::GpPen {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    let mut pen = null_mut();
+    unsafe {
+        if GdipCreatePen1(gdip_argb(color), width, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+            GdipSetPenLineCap197819(pen, LineCapRound, LineCapRound, DashCapRound);
+            GdipSetPenLineJoin(pen, LineJoinRound);
+        }
+    }
+    pen
+}
+
+unsafe fn fill_disc(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, cx: f32, cy: f32, rad: f32, color: u32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let mut path = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        GdipAddPathArc(path, cx - rad, cy - rad, rad * 2.0, rad * 2.0, 0.0, 360.0);
+        GdipClosePathFigure(path);
+        let mut br = null_mut();
+        if GdipCreateSolidFill(gdip_argb(color), &mut br) == Ok && !br.is_null() {
+            GdipFillPath(g, br as *mut GpBrush, path);
+            GdipDeleteBrush(br as *mut GpBrush);
+        }
+        GdipDeletePath(path);
+    }
+}
+
+unsafe fn stroke_arc(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, pen: *mut windows_sys::Win32::Graphics::GdiPlus::GpPen, cx: f32, cy: f32, rad: f32, start_deg: f32, sweep_deg: f32, closed: bool) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let mut path = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        GdipAddPathArc(path, cx - rad, cy - rad, rad * 2.0, rad * 2.0, start_deg, sweep_deg);
+        if closed {
+            GdipClosePathFigure(path);
+        }
+        GdipDrawPath(g, pen, path);
+        GdipDeletePath(path);
+    }
+}
+
+unsafe fn stroke_round_box(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, pen: *mut windows_sys::Win32::Graphics::GdiPlus::GpPen, x: f32, y: f32, w: f32, h: f32, d: f32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let mut path = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        let d = d.min(w).min(h).max(0.5);
+        GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+        GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+        GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+        GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+        GdipClosePathFigure(path);
+        GdipDrawPath(g, pen, path);
+        GdipDeletePath(path);
+    }
+}
+
+unsafe fn stroke_poly(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, pen: *mut windows_sys::Win32::Graphics::GdiPlus::GpPen, pts: &[(f32, f32)], closed: bool) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    if pts.len() < 2 {
+        return;
+    }
+    unsafe {
+        let mut path = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        for w in pts.windows(2) {
+            GdipAddPathLine(path, w[0].0, w[0].1, w[1].0, w[1].1);
+        }
+        if closed {
+            GdipClosePathFigure(path);
+        }
+        GdipDrawPath(g, pen, path);
+        GdipDeletePath(path);
+    }
+}
+
+/// Crisp 38x38 vector card icon on a 24x24 grid + concentric vector status badge and corner hint.
+unsafe fn draw_card_art(dc: HDC, r: RECT, idx: usize, badge: Badge, is_ext: bool, dpi: i32, bg: u32, icon_color: u32, hint_color: u32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    let mut g = null_mut();
+    unsafe {
+        if GdipCreateFromHDC(dc, &mut g) != Ok || g.is_null() {
+            return;
+        }
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+
+        let s = dpi as f32 / 96.0;
+        let ox = r.left as f32 + 16.0 * s;
+        let oy = r.top as f32 + 16.0 * s;
+        let k = (42.0 / 24.0) * s;
+        let ax = |u: f32| ox + u * k;
+        let ay = |v: f32| oy + v * k;
+
+        let pen = make_round_pen(icon_color, 2.0 * s);
+        if !pen.is_null() {
+            match idx {
+                0 => {
+                    // Shield outline
+                    let mut p = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut p);
+                    GdipAddPathLine(p, ax(12.0), ay(2.4), ax(19.6), ay(5.4));
+                    GdipAddPathLine(p, ax(19.6), ay(5.4), ax(19.6), ay(11.3));
+                    GdipAddPathBezier(p, ax(19.6), ay(11.3), ax(19.6), ay(16.1), ax(16.3), ay(19.5), ax(12.0), ay(21.5));
+                    GdipAddPathBezier(p, ax(12.0), ay(21.5), ax(7.7), ay(19.5), ax(4.4), ay(16.1), ax(4.4), ay(11.3));
+                    GdipAddPathLine(p, ax(4.4), ay(11.3), ax(4.4), ay(5.4));
+                    GdipClosePathFigure(p);
+                    GdipDrawPath(g, pen, p);
+                    GdipDeletePath(p);
+                }
+                1 => {
+                    // Person head + rounded shoulder capsule
+                    stroke_arc(g, pen, ax(12.0), ay(7.2), 3.5 * k, 0.0, 360.0, true);
+                    let mut p = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut p);
+                    GdipAddPathBezier(p, ax(4.8), ay(18.2), ax(4.8), ay(14.7), ax(7.7), ay(13.2), ax(12.0), ay(13.2));
+                    GdipAddPathBezier(p, ax(12.0), ay(13.2), ax(16.3), ay(13.2), ax(19.2), ay(14.7), ax(19.2), ay(18.2));
+                    GdipAddPathBezier(p, ax(19.2), ay(18.2), ax(19.2), ay(19.7), ax(17.8), ay(20.3), ax(12.0), ay(20.3));
+                    GdipAddPathBezier(p, ax(12.0), ay(20.3), ax(6.2), ay(20.3), ax(4.8), ay(19.7), ax(4.8), ay(18.2));
+                    GdipClosePathFigure(p);
+                    GdipDrawPath(g, pen, p);
+                    GdipDeletePath(p);
+                }
+                2 => {
+                    // Firewall radio tower & symmetric waves
+                    fill_disc(g, ax(12.0), ay(10.5), 1.55 * k, icon_color);
+                    stroke_poly(g, pen, &[(ax(12.0), ay(12.3)), (ax(12.0), ay(20.6))], false);
+                    stroke_arc(g, pen, ax(12.0), ay(10.5), 4.6 * k, 138.0, 84.0, false);
+                    stroke_arc(g, pen, ax(12.0), ay(10.5), 4.6 * k, -42.0, 84.0, false);
+                    stroke_arc(g, pen, ax(12.0), ay(10.5), 8.2 * k, 138.0, 84.0, false);
+                    stroke_arc(g, pen, ax(12.0), ay(10.5), 8.2 * k, -42.0, 84.0, false);
+                }
+                3 => {
+                    // App & browser window
+                    stroke_round_box(g, pen, ax(3.4), ay(3.8), 17.2 * k, 16.4 * k, 4.8 * k);
+                    stroke_poly(g, pen, &[(ax(3.6), ay(8.8)), (ax(20.4), ay(8.8))], false);
+                }
+                4 => {
+                    // Laptop
+                    stroke_round_box(g, pen, ax(4.0), ay(5.0), 16.0 * k, 10.8 * k, 3.0 * k);
+                    stroke_poly(g, pen, &[(ax(2.0), ay(19.0)), (ax(22.0), ay(19.0))], false);
+                }
+                5 => {
+                    // Heart + ECG pulse
+                    let mut top_h = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut top_h);
+                    GdipAddPathBezier(top_h, ax(3.8), ay(9.8), ax(3.4), ay(6.0), ax(7.8), ay(3.6), ax(12.0), ay(7.0));
+                    GdipAddPathBezier(top_h, ax(12.0), ay(7.0), ax(16.2), ay(3.6), ax(20.6), ay(6.0), ax(20.2), ay(9.8));
+                    GdipAddPathBezier(top_h, ax(20.2), ay(9.8), ax(20.0), ay(11.0), ax(19.6), ay(11.8), ax(19.2), ay(12.2));
+                    GdipDrawPath(g, pen, top_h);
+                    GdipDeletePath(top_h);
+
+                    let mut bot_h = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut bot_h);
+                    GdipAddPathBezier(bot_h, ax(5.4), ay(14.2), ax(7.2), ay(16.4), ax(9.6), ay(18.4), ax(12.0), ay(20.3));
+                    GdipAddPathBezier(bot_h, ax(12.0), ay(20.3), ax(14.4), ay(18.4), ax(16.8), ay(16.4), ax(18.6), ay(14.2));
+                    GdipDrawPath(g, pen, bot_h);
+                    GdipDeletePath(bot_h);
+
+                    stroke_poly(g, pen, &[
+                        (ax(3.0), ay(12.2)),
+                        (ax(8.3), ay(12.2)),
+                        (ax(10.1), ay(8.8)),
+                        (ax(12.3), ay(15.6)),
+                        (ax(14.1), ay(12.2)),
+                        (ax(19.2), ay(12.2)),
+                    ], false);
+                }
+                6 => {
+                    // Family group (triangular 3-person cluster: back-left, back-right, front-center)
+                    stroke_arc(g, pen, ax(7.2), ay(5.8), 2.1 * k, 0.0, 360.0, true);
+                    let mut pl = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut pl);
+                    GdipAddPathBezier(pl, ax(5.8), ay(14.0), ax(3.4), ay(14.0), ax(2.8), ay(13.2), ax(2.8), ay(12.2));
+                    GdipAddPathBezier(pl, ax(2.8), ay(12.2), ax(2.8), ay(10.3), ax(4.6), ay(9.4), ax(7.2), ay(9.4));
+                    GdipAddPathBezier(pl, ax(7.2), ay(9.4), ax(8.0), ay(9.4), ax(8.7), ay(9.5), ax(9.2), ay(9.8));
+                    GdipDrawPath(g, pen, pl);
+                    GdipDeletePath(pl);
+
+                    stroke_arc(g, pen, ax(17.0), ay(7.6), 2.2 * k, 0.0, 360.0, true);
+                    let mut pr = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut pr);
+                    GdipAddPathBezier(pr, ax(14.8), ay(11.6), ax(15.5), ay(11.3), ax(16.2), ay(11.2), ax(17.0), ay(11.2));
+                    GdipAddPathBezier(pr, ax(17.0), ay(11.2), ax(19.6), ay(11.2), ax(21.2), ay(12.3), ax(21.2), ay(14.5));
+                    GdipAddPathBezier(pr, ax(21.2), ay(14.5), ax(21.2), ay(15.5), ax(20.2), ay(15.9), ax(17.4), ay(15.9));
+                    GdipDrawPath(g, pen, pr);
+                    GdipDeletePath(pr);
+
+                    stroke_arc(g, pen, ax(11.2), ay(11.8), 2.5 * k, 0.0, 360.0, true);
+                    let mut pf = null_mut();
+                    GdipCreatePath(FillModeAlternate, &mut pf);
+                    GdipAddPathBezier(pf, ax(6.0), ay(19.2), ax(6.0), ay(16.6), ax(8.1), ay(15.5), ax(11.2), ay(15.5));
+                    GdipAddPathBezier(pf, ax(11.2), ay(15.5), ax(14.3), ay(15.5), ax(16.4), ay(16.6), ax(16.4), ay(19.2));
+                    GdipAddPathBezier(pf, ax(16.4), ay(19.2), ax(16.4), ay(20.2), ax(15.2), ay(20.6), ax(11.2), ay(20.6));
+                    GdipAddPathBezier(pf, ax(11.2), ay(20.6), ax(7.2), ay(20.6), ax(6.0), ay(20.2), ax(6.0), ay(19.2));
+                    GdipClosePathFigure(pf);
+                    GdipDrawPath(g, pen, pf);
+                    GdipDeletePath(pf);
+                }
+                _ => {
+                    // Protection history (counter-clockwise arrow + clock hands)
+                    stroke_arc(g, pen, ax(12.4), ay(12.2), 7.8 * k, 206.0, 304.0, false);
+                    stroke_poly(g, pen, &[(ax(5.4), ay(4.5)), (ax(5.4), ay(8.8)), (ax(9.7), ay(8.8))], false);
+                    stroke_poly(g, pen, &[(ax(12.4), ay(7.8)), (ax(12.4), ay(12.2)), (ax(15.6), ay(14.0))], false);
+                }
+            }
+            GdipDeletePen(pen);
+        }
+
+        // Status badge (16x16 logical px vs 42x42 icon) snapped to pixel grid for dead-center symmetry
+        let cx = (r.left as f32 + 50.0 * s).round();
+        let cy = (r.top as f32 + 50.0 * s).round();
+        let badge_r = (8.0 * s).round();
+        let ring_r = badge_r + (2.2 * s).round().max(2.0);
+        match badge {
+            Badge::Ok => {
+                fill_disc(g, cx, cy, ring_r, bg);
+                fill_disc(g, cx, cy, badge_r, rgb(46, 176, 67));
+                let wpen = make_round_pen(rgb(255, 255, 255), 1.85 * s);
+                if !wpen.is_null() {
+                    stroke_poly(g, wpen, &[
+                        (cx - 3.1 * s, cy + 0.1 * s),
+                        (cx - 0.8 * s, cy + 2.4 * s),
+                        (cx + 3.3 * s, cy - 2.1 * s),
+                    ], false);
+                    GdipDeletePen(wpen);
+                }
+            }
+            Badge::Warn => {
+                fill_disc(g, cx, cy, ring_r, bg);
+                fill_disc(g, cx, cy, badge_r, rgb(240, 180, 16));
+                let dpen = make_round_pen(rgb(20, 20, 20), 1.85 * s);
+                if !dpen.is_null() {
+                    stroke_poly(g, dpen, &[(cx, cy - 3.65 * s), (cx, cy + 0.05 * s)], false);
+                    GdipDeletePen(dpen);
+                }
+                fill_disc(g, cx, cy + 2.95 * s, 1.0 * s, rgb(20, 20, 20));
+            }
+            Badge::None => {}
+        }
+
+        // Bottom-right corner vector hint (chevron `>` or open-external `↗`)
+        let hx = (r.right as f32 - 19.0 * s).round();
+        let hy = (r.bottom as f32 - 18.0 * s).round();
+        let hpen = make_round_pen(hint_color, 1.55 * s);
+        if !hpen.is_null() {
+            if is_ext {
+                stroke_poly(g, hpen, &[
+                    (hx - 0.8 * s, hy - 4.5 * s),
+                    (hx - 4.8 * s, hy - 4.5 * s),
+                    (hx - 4.8 * s, hy + 4.8 * s),
+                    (hx + 4.5 * s, hy + 4.8 * s),
+                    (hx + 4.5 * s, hy + 0.8 * s),
+                ], false);
+                stroke_poly(g, hpen, &[(hx - 0.4 * s, hy + 0.4 * s), (hx + 4.8 * s, hy - 4.8 * s)], false);
+                stroke_poly(g, hpen, &[
+                    (hx + 1.0 * s, hy - 4.8 * s),
+                    (hx + 4.8 * s, hy - 4.8 * s),
+                    (hx + 4.8 * s, hy - 1.0 * s),
+                ], false);
+            } else {
+                stroke_poly(g, hpen, &[
+                    (hx - 2.2 * s, hy - 4.4 * s),
+                    (hx + 2.2 * s, hy),
+                    (hx - 2.2 * s, hy + 4.4 * s),
+                ], false);
+            }
+            GdipDeletePen(hpen);
+        }
+
+        GdipDeleteGraphics(g);
+    }
+}
+
 pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     let p = |v: i32| v * a.dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
-    let [_body, title, icon, small, section, icon_s] = a.fonts;
+    let [_body, title, _icon, small, _section, icon_s] = a.fonts;
+    let card_title = card_title_font(a.dpi, a.mono);
     let (cl, cr) = col(cw, a.dpi);
     let lit = home::FX.with_borrow_mut(|f| f.back());
     let b = home::back_rect(cw, a.dpi);
@@ -1088,62 +1379,39 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
         home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
         text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
         let sub = t!("Состояние безопасности и работоспособности устройства.", "See what's happening with the security and health of your device.", ja: "デバイスのセキュリティと正常性の状態を確認できます。", pt: "Veja a segurança e integridade do seu dispositivo.", zh: "查看设备的安全性和运行状况。", es: "Consulta la seguridad y el estado de tu dispositivo.", de: "Sicherheits- und Integritätsstatus Ihres Geräts.", fr: "Consultez la sécurité et l’état de votre appareil.", tr: "Cihazınızın güvenlik ve sağlık durumunu görün.", tw: "查看裝置的安全性與健康情況。", ko: "장치의 보안 및 상태를 확인하세요.");
-        text(dc, small, sub, RECT { left: cl, top: p(80), right: cr, bottom: p(108) }, t.dim, DT_LEFT);
+        text(dc, small, sub, RECT { left: cl, top: p(78), right: cr, bottom: p(106) }, t.dim, DT_LEFT);
 
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, 0, p(116), cw, ch);
-        let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(64, 169, 255) };
-        let ok_green = rgb(34, 164, 71);
-        let warn_amber = rgb(230, 167, 0);
-        let hint_idle = mix(t.dim, t.fg, 0.45);
+        IntersectClipRect(dc, 0, p(114), cw, ch);
+        let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(76, 194, 255) };
+        let card_idle = mix(t.card, t.fg, 0.018);
+        let card_hot = mix(t.card, t.fg, 0.065);
+        let border_idle = mix(t.card, t.fg, 0.095);
+        let sub_fg = mix(t.dim, t.fg, 0.12);
+        let hint_idle = mix(t.dim, t.fg, 0.48);
         let list = cards();
         for (i, c) in list.iter().enumerate() {
             let r = card_rect(i, cw, a.dpi, a.scroll);
             let hot = a.hover == Some(i);
-            let bg = if hot { t.hover } else { t.card };
-            let border = if hot { t.accent } else { t.sep };
-            shape(dc, r, bg, rd(14));
-            stroke_round(dc, r, border, if hot { 1.5 } else { 1.0 }, rd(14));
+            let bg = if hot { card_hot } else { card_idle };
+            let border = if hot { t.accent } else { border_idle };
+            shape(dc, r, bg, rd(22));
+            stroke_round(dc, r, border, if hot { 1.5 } else { 1.0 }, rd(22));
 
-            // Top-left icon + optional circular status badge with card-matched cutout ring
-            let icon_rc = RECT { left: r.left + p(18), top: r.top + p(16), right: r.left + p(58), bottom: r.top + p(56) };
-            text(dc, icon, c.glyph, icon_rc, glyph_blue, DT_CENTER);
-            let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
-            let ring = RECT { left: badge.left - p(2), top: badge.top - p(2), right: badge.right + p(2), bottom: badge.bottom + p(2) };
-            match c.badge {
-                Badge::Ok => {
-                    shape(dc, ring, bg, p(22));
-                    shape(dc, badge, ok_green, p(18));
-                    text(dc, icon_s, "\u{E73E}", badge, rgb(255, 255, 255), DT_CENTER);
-                }
-                Badge::Warn => {
-                    shape(dc, ring, bg, p(22));
-                    shape(dc, badge, warn_amber, p(18));
-                    SelectObject(dc, section as _);
-                    SetBkMode(dc, TRANSPARENT as _);
-                    SetTextColor(dc, rgb(20, 20, 20));
-                    let mut br = badge;
-                    DrawTextW(dc, wide("!").as_ptr(), -1, &mut br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                }
-                Badge::None => {}
-            }
+            draw_card_art(dc, r, i, c.badge, matches!(c.target, CardTarget::Uri(_)), a.dpi, bg, glyph_blue, if hot { t.accent } else { hint_idle });
 
-            // Title (fixed 2-line slot so every subtitle aligns horizontally across the row)
-            let mut tr = RECT { left: r.left + p(18), top: r.top + p(66), right: r.right - p(18), bottom: r.top + p(106) };
-            SelectObject(dc, section as _);
+            // Title (13.5px Semibold, fixed 2-line slot so every subtitle aligns horizontally across the row)
+            let mut tr = RECT { left: r.left + p(16), top: r.top + p(70), right: r.right - p(14), bottom: r.top + p(113) };
+            SelectObject(dc, card_title as _);
             SetBkMode(dc, TRANSPARENT as _);
             SetTextColor(dc, t.fg);
             DrawTextW(dc, wide(&c.title).as_ptr(), -1, &mut tr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-            // Subtitle (aligned baseline, wrapped cleanly)
-            let mut sr = RECT { left: r.left + p(18), top: r.top + p(108), right: r.right - p(28), bottom: r.bottom - p(18) };
+            // Subtitle (aligned baseline across row, wrapped cleanly)
+            let mut sr = RECT { left: r.left + p(16), top: r.top + p(115), right: r.right - p(28), bottom: r.bottom - p(16) };
             SelectObject(dc, small as _);
-            SetTextColor(dc, t.dim);
+            SetTextColor(dc, sub_fg);
             DrawTextW(dc, wide(&c.sub).as_ptr(), -1, &mut sr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
-
-            // Corner action hint: chevron for built-in sub-page, open-external for Windows Security
-            let hint_glyph = if matches!(c.target, CardTarget::Uri(_)) { "\u{E8A7}" } else { "\u{E76C}" };
-            text(dc, icon_s, hint_glyph, RECT { left: r.right - p(28), top: r.bottom - p(26), right: r.right - p(10), bottom: r.bottom - p(8) }, if hot { t.accent } else { hint_idle }, DT_CENTER);
         }
         RestoreDC(dc, saved);
     }
