@@ -108,7 +108,14 @@ pub(super) unsafe fn icon_of(h: HWND) -> HICON {
         }
     }
     let c = GetClassLongPtrW(h, GCLP_HICON);
-    (if c != 0 { c } else { GetClassLongPtrW(h, GCLP_HICONSM) }) as HICON
+    let ic = (if c != 0 { c } else { GetClassLongPtrW(h, GCLP_HICONSM) }) as HICON;
+    if !ic.is_null() {
+        return ic;
+    }
+    if is_app_frame(&exe_of(h)) {
+        return store_icon(h, &win_aumid(h));
+    }
+    null_mut()
 }
 
 /// Anchor the attention marker to the icon so it follows hover, press and DPI scaling.
@@ -453,7 +460,7 @@ pub(super) fn composite_pixel(bg: u32, fg: u32, a: u8) -> u32 {
         let less = ((bg >> s) & 255) * (255 - fa) * (255 - a) / (255 * 255);
         ((rgb >> s) & 255).saturating_sub(less).min(out) << s
     };
-    (out << 24) | ch(16) | ch(8) | ch(0)
+    (out << 24) | ch(16) | ch(8) | ch(0);
 }
 
 /// Puts the back buffer on screen: a plain copy, or with per-pixel alpha `alpha` of 255 for the background.
