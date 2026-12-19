@@ -137,6 +137,15 @@ enum Op {
     LiveSpeed,
     LiveFit,
     LivePause,
+    FwDomain,
+    FwPrivate,
+    FwPublic,
+    SmartScreen,
+    Pua,
+    EdgeSmartScreen,
+    EdgePua,
+    Cfa,
+    MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -168,11 +177,18 @@ enum Cmd {
     DefaultApps,
     /// Defender's command line tool with these arguments.
     Defender(&'static [&'static str]),
-    Protection,
+    /// Opens a Windows Security (`windowsdefender://`) page directly.
+    DefenderUri(&'static str),
     /// Asks for a folder and scans it.
     ScanFolder,
     /// Takes this file out of quarantine.
     Restore(String),
+    /// Toggles a Defender setting (or opens Windows Security when Tamper Protection locks it).
+    SecToggle(&'static str),
+    /// Asks for a folder and adds it as a Defender exclusion.
+    AddExclusion,
+    /// Removes a Defender path exclusion after a second click.
+    RemoveExclusion(String),
 }
 
 const CONFIRM_SECS: u32 = 15;
@@ -533,11 +549,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--nightlight") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--sec") {
+        std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--nightlight") {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
     // the bar's quick settings tile switches the same filter as the Display page
-    if let [_, cmd, k] = &std::env::args().collect::<Vec<_>>()[..] && cmd == "--nightset" {
+    if let [_, cmd, k] = &args[..] && cmd == "--nightset" {
         return ext::set_night(k.parse().unwrap_or(0));
     }
     audio::init();

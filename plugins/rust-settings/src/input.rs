@@ -101,6 +101,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
+        Op::FwDomain | Op::FwPrivate | Op::FwPublic | Op::SmartScreen | Op::Pua | Op::EdgeSmartScreen | Op::EdgePua | Op::Cfa | Op::MemoryIntegrity => security::toggle(op),
         Op::HotName => unsafe { open_prompt(_hwnd, Prompt::HotName) },
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
@@ -263,6 +264,11 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     security::restore(path);
                 }
             }
+            Cmd::RemoveExclusion(path) => {
+                if once_more(label) {
+                    security::remove_exclusion(path);
+                }
+            }
             // never removes: a second click used to unpair the headset someone was trying to connect (#768)
             Cmd::BtDevice(_) => bt::connect(label.to_string(), ping),
             c => {
@@ -321,9 +327,12 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             security::defender(["-Scan", "-ScanType", "3", "-File"].iter().map(|a| a.to_string()).chain([folder]).collect());
                         }
                     }
-                    Cmd::Protection => {
-                        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-                        ShellExecuteW(hwnd, wide("open").as_ptr(), wide("windowsdefender://threatsettings").as_ptr(), null(), null(), SW_SHOWNORMAL);
+                    Cmd::DefenderUri(uri) => security::open_uri(hwnd, uri),
+                    Cmd::SecToggle(kind) => security::toggle_defender(hwnd, kind),
+                    Cmd::AddExclusion => {
+                        if let Some(folder) = sys::pick_folder(hwnd) {
+                            security::add_exclusion(folder);
+                        }
                     }
                     Cmd::DefaultApps => {
                         use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -361,7 +370,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
-                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) => {}
+                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) => {}
                 }
             }
         }
