@@ -45,6 +45,7 @@ This document summarizes all changes made in this round to WinRust (taskbar `top
   - Permanent / Recycle Bin delete: `DeleteSink` returns `E_ABORT` from `PreDeleteItem / PostDeleteItem / UpdateProgress` to abort the shell operation; items already sent to the Recycle Bin are still recorded for undo;
   - ZIP compression/extraction: checks the cancel flag in callbacks and traversal loops.
 - **Background execution**: copy, permanent delete (`Shift+Delete`), and Recycle Bin delete all run on background threads, so deleting large folders no longer freezes the UI.
+- **Permanent delete confirmation**: `Shift+Delete` shows a confirmation dialog first (default button is No to prevent accidental deletion); background deletion starts only after confirmation.
 
 ### 1.6 Other
 
