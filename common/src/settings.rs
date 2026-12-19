@@ -204,10 +204,14 @@ fn should_wait_for_explorer(explorer_up: bool, replace_explorer: bool, native_de
 /// any case. True when Explorer is the shell.
 pub fn wait_for_explorer(max: Duration) -> bool {
     let up = || explorer_shell() && explorer_tray();
+    let already_up = up();
+    if already_up {
+        return true;
+    }
     let replace = crate::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1);
     let native = crate::reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1);
-    if !should_wait_for_explorer(up(), replace, native, explorer_is_configured_shell()) {
-        return up();
+    if !should_wait_for_explorer(already_up, replace, native, explorer_is_configured_shell()) {
+        return false;
     }
     let t = std::time::Instant::now();
     while !up() {
