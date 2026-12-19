@@ -37,6 +37,8 @@ const STROKE_COLOR: u32 = rgb(255, 69, 58);
 const ANIM_TIMER: usize = 1;
 const TOP_ANIM_MS: f32 = 160.0;
 const SEL_ANIM_MS: f32 = 140.0;
+const MODE_ANIM_MS: f32 = 180.0;
+const PRESS_ANIM_MS: f32 = 110.0;
 
 struct St {
     orig: HBITMAP,
@@ -60,6 +62,12 @@ struct St {
     top_bar: TopBarLayout,
     open_at: Instant,
     sel_bar_at: Option<Instant>,
+    mode_anim: Option<(Mode, Instant)>,
+    tool_anim: Option<(Option<Tool>, Instant)>,
+    top_pressed: bool,
+    top_press_anim: Option<(f32, f32, Instant)>,
+    sel_pressed: bool,
+    sel_press_anim: Option<(f32, f32, Instant)>,
     cursor: *const u16,
     app: String, // foreground program when the overlay opened, for %window
     f_ui: HFONT,
@@ -194,9 +202,9 @@ unsafe fn run() {
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let windows = collect_windows(vx, vy, bounds);
     let top_bar = ui::top_bar_layout(primary, scale);
-    let f_ui = CreateFontW(-((12.5 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
-    let f_ico = CreateFontW(-((14.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
-    let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
+    let f_ui = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
+    let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
+    let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
 
     ST.set(Some(St {
         orig,
@@ -220,6 +228,12 @@ unsafe fn run() {
         top_bar,
         open_at: Instant::now(),
         sel_bar_at: None,
+        mode_anim: None,
+        tool_anim: None,
+        top_pressed: false,
+        top_press_anim: None,
+        sel_pressed: false,
+        sel_press_anim: None,
         cursor: IDC_CROSS,
         app: super::window_name(GetForegroundWindow()),
         f_ui,
@@ -300,21 +314,28 @@ unsafe fn draw_divider(dc: HDC, x: i32, bar: Rect, col: u32, scale: f32) {
 struct BtnStyle {
     fg: u32,
     bg: Option<u32>,
-    border: Option<u32>,
-    indicator: Option<u32>,
+}
+
+fn press_width_scale(anim: Option<(f32, f32, Instant)>) -> f32 {
+    match anim {
+        Some((a, b, at)) => {
+            let e = ui::ease_out_cubic(at.elapsed().as_secs_f32() * 1000.0 / PRESS_ANIM_MS);
+            a + (b - a) * e
+        }
+        None => 1.0,
+    }
 }
 
 unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_ui: HFONT, st: BtnStyle, scale: f32) {
     if let Some(c) = st.bg {
-        draw_rrect(dc, r, c, st.border, (10.0 * scale).round() as i32);
+        draw_rrect(dc, r, c, None, (10.0 * scale).round() as i32);
     }
-    let lift = if st.indicator.is_some() { (1.0 * scale).round() as i32 } else { 0 };
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, st.fg);
     let wg = super::wide(glyph);
     if label.is_empty() {
         let old = SelectObject(dc, f_ico);
-        let mut tr = RECT { left: r.left, top: r.top - lift, right: r.right, bottom: r.bottom - lift };
+        let mut tr = RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
         DrawTextW(dc, wg.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
     } else {
@@ -331,20 +352,12 @@ unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_u
         let start_x = r.left + ((r.w() - content_w) / 2).max(pad);
 
         SelectObject(dc, f_ico);
-        let mut ir = RECT { left: start_x, top: r.top - lift, right: start_x + gs.cx, bottom: r.bottom - lift };
+        let mut ir = RECT { left: start_x, top: r.top, right: start_x + gs.cx, bottom: r.bottom };
         DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, f_ui);
-        let mut lr = RECT { left: ir.right + gap, top: r.top - lift, right: r.right - pad, bottom: r.bottom - lift };
+        let mut lr = RECT { left: ir.right + gap, top: r.top, right: r.right - pad, bottom: r.bottom };
         DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
-    }
-    if let Some(acc) = st.indicator {
-        let iw = (18.0 * scale).round() as i32;
-        let ih = (3.0 * scale).round().max(2.0) as i32;
-        let inset = (2.0 * scale).round().max(2.0) as i32;
-        let cx = (r.left + r.right) / 2;
-        let ind = Rect { left: cx - iw / 2, top: r.bottom - inset - ih, right: cx + iw / 2, bottom: r.bottom - inset };
-        draw_rrect(dc, ind, acc, None, ih);
     }
 }
 
@@ -548,22 +561,32 @@ unsafe fn paint(hw: HWND) {
         DeleteDC(mem);
 
         let bar_rad = (14.0 * s.scale).round() as i32;
+        let btn_rad = (10.0 * s.scale).round() as i32;
 
         // Top segmented capture bar (Region | Window | Full | Close)
         draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), bar_rad);
         draw_divider(hdc, top_bar.sep_x, top_bar.bar, pal.line, s.scale);
+        let mode_t = s.mode_anim.map_or(1.0, |(_, at)| (at.elapsed().as_secs_f32() * 1000.0 / MODE_ANIM_MS).clamp(0.0, 1.0));
+        let mode_from = s.mode_anim.and_then(|(m, _)| ui::top_mode_rect(&top_bar, m));
+        let mode_to = ui::top_mode_rect(&top_bar, s.mode);
+        if let (Some(a), Some(b)) = (mode_from.or(mode_to), mode_to) {
+            draw_rrect(hdc, ui::lerp_rect(a, b, mode_t), pal.active, Some(pal.line), btn_rad);
+        }
         for (act, r) in top_bar.items {
             let (glyph, label) = top_item_meta(act);
             let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
             let is_hover = s.hover_top == Some(act);
             let st = if is_active {
-                BtnStyle { fg: pal.text, bg: Some(pal.active), border: Some(pal.line), indicator: Some(pal.accent) }
+                BtnStyle { fg: pal.text, bg: None }
             } else if is_hover {
-                BtnStyle { fg: pal.text, bg: Some(pal.hover), border: None, indicator: None }
+                BtnStyle { fg: pal.text, bg: Some(pal.hover) }
             } else {
-                BtnStyle { fg: pal.dim, bg: None, border: None, indicator: None }
+                BtnStyle { fg: pal.dim, bg: None }
             };
             draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
+        }
+        if let Some(ind) = ui::indicator_rect(mode_from.or(mode_to), mode_to, mode_t, press_width_scale(s.top_press_anim), s.scale) {
+            draw_rrect(hdc, ind, pal.accent, None, ind.h());
         }
 
         // Floating selection action bar (Icons + Labels, conditional Undo)
@@ -574,21 +597,31 @@ unsafe fn paint(hw: HWND) {
                     draw_divider(hdc, sx, sb.bar, pal.line, s.scale);
                 }
             }
+            let tool_t = s.tool_anim.map_or(1.0, |(_, at)| (at.elapsed().as_secs_f32() * 1000.0 / MODE_ANIM_MS).clamp(0.0, 1.0));
+            let tool_from = s.tool_anim.and_then(|(opt, _)| opt.and_then(|t| ui::sel_tool_rect(&sb, t)));
+            let tool_to = s.tool.and_then(|t| ui::sel_tool_rect(&sb, t));
+            if let Some(b) = tool_to {
+                draw_rrect(hdc, ui::lerp_rect(tool_from.unwrap_or(b), b, tool_t), pal.active, Some(pal.line), btn_rad);
+            }
             for &(act, r) in &sb.items {
                 let (glyph, label) = sel_item_meta(act);
                 let is_primary = act == SelAction::Copy;
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
                 let st = if is_primary {
-                    BtnStyle { fg: on_accent(), bg: Some(pal.accent), border: None, indicator: None }
+                    BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
                 } else if is_active {
-                    BtnStyle { fg: pal.text, bg: Some(pal.active), border: Some(pal.line), indicator: Some(pal.accent) }
+                    BtnStyle { fg: pal.text, bg: None }
                 } else if is_hover {
-                    BtnStyle { fg: pal.text, bg: Some(pal.hover), border: None, indicator: None }
+                    BtnStyle { fg: pal.text, bg: Some(pal.hover) }
                 } else {
-                    BtnStyle { fg: pal.dim, bg: None, border: None, indicator: None }
+                    BtnStyle { fg: pal.dim, bg: None }
                 };
                 draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
+            }
+            let ind_from = if s.tool_anim.is_some() { tool_from } else { tool_to };
+            if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
+                draw_rrect(hdc, ind, pal.accent, None, ind.h());
             }
         }
     });
@@ -821,8 +854,15 @@ unsafe fn set_mode(hw: HWND, mode: Mode) {
     let mut start_anim = false;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
+        if s.mode != mode {
+            s.mode_anim = Some((s.mode, Instant::now()));
+            start_anim = true;
+        }
         s.mode = mode;
         s.tool = None;
+        s.tool_anim = None;
+        s.sel_pressed = false;
+        s.sel_press_anim = None;
         s.strokes.clear();
         s.active_stroke = None;
         s.drag = None;
@@ -845,9 +885,16 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         SelAction::Tool(t) => {
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
-                    s.tool = if s.tool == Some(t) { None } else { Some(t) };
+                    let prev = s.tool;
+                    s.tool = if prev == Some(t) { None } else { Some(t) };
+                    s.tool_anim = Some((prev, Instant::now()));
+                    let cur = press_width_scale(s.sel_press_anim);
+                    s.sel_pressed = true;
+                    s.sel_press_anim = Some((cur, 0.55, Instant::now()));
                 }
             });
+            SetCapture(hw);
+            SetTimer(hw, ANIM_TIMER, 16, None);
             InvalidateRect(hw, null(), 0);
         }
         SelAction::Undo => {
@@ -867,6 +914,9 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                     s.strokes.clear();
                     s.active_stroke = None;
                     s.tool = None;
+                    s.tool_anim = None;
+                    s.sel_pressed = false;
+                    s.sel_press_anim = None;
                 }
             });
             InvalidateRect(hw, null(), 0);
@@ -888,11 +938,21 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             1
         }
         WM_TIMER if wp == ANIM_TIMER => {
-            let done = ST.with_borrow(|slot| {
-                let Some(s) = slot.as_ref() else { return true };
+            let done = ST.with_borrow_mut(|slot| {
+                let Some(s) = slot.as_mut() else { return true };
                 let top_done = s.open_at.elapsed().as_secs_f32() * 1000.0 >= TOP_ANIM_MS;
                 let sel_done = s.sel_bar_at.is_none_or(|t| t.elapsed().as_secs_f32() * 1000.0 >= SEL_ANIM_MS);
-                top_done && sel_done
+                let mode_done = s.mode_anim.is_none_or(|(_, t)| t.elapsed().as_secs_f32() * 1000.0 >= MODE_ANIM_MS);
+                if mode_done {
+                    s.mode_anim = None;
+                }
+                let tool_done = s.tool_anim.is_none_or(|(_, t)| t.elapsed().as_secs_f32() * 1000.0 >= MODE_ANIM_MS);
+                if tool_done {
+                    s.tool_anim = None;
+                }
+                let top_press_done = s.top_press_anim.is_none_or(|(_, _, t)| t.elapsed().as_secs_f32() * 1000.0 >= PRESS_ANIM_MS);
+                let sel_press_done = s.sel_press_anim.is_none_or(|(_, _, t)| t.elapsed().as_secs_f32() * 1000.0 >= PRESS_ANIM_MS);
+                top_done && sel_done && mode_done && tool_done && top_press_done && sel_press_done
             });
             if done {
                 KillTimer(hw, ANIM_TIMER);
@@ -914,7 +974,18 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if in_top {
                 if let Some(act) = top_hit {
                     match act {
-                        TopAction::Mode(m) => set_mode(hw, m),
+                        TopAction::Mode(m) => {
+                            ST.with_borrow_mut(|slot| {
+                                if let Some(s) = slot.as_mut() {
+                                    let cur = press_width_scale(s.top_press_anim);
+                                    s.top_pressed = true;
+                                    s.top_press_anim = Some((cur, 0.55, Instant::now()));
+                                }
+                            });
+                            SetCapture(hw);
+                            SetTimer(hw, ANIM_TIMER, 16, None);
+                            set_mode(hw, m);
+                        }
                         TopAction::Close => {
                             DestroyWindow(hw);
                         }
@@ -1070,6 +1141,20 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let mut start_anim = false;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
+                if s.top_pressed {
+                    s.top_pressed = false;
+                    let cur = press_width_scale(s.top_press_anim);
+                    s.top_press_anim = Some((cur, 1.0, Instant::now()));
+                    start_anim = true;
+                    changed = true;
+                }
+                if s.sel_pressed {
+                    s.sel_pressed = false;
+                    let cur = press_width_scale(s.sel_press_anim);
+                    s.sel_press_anim = Some((cur, 1.0, Instant::now()));
+                    start_anim = true;
+                    changed = true;
+                }
                 if let Some(st) = s.active_stroke.take() {
                     s.strokes.push(st);
                     changed = true;

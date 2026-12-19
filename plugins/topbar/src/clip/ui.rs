@@ -154,11 +154,56 @@ fn px(v: i32, scale: f32) -> i32 {
     ((v as f32) * scale.max(1.0)).round() as i32
 }
 
+/// Ease-out cubic progress in `0.0..=1.0`.
+pub(crate) fn ease_out_cubic(t: f32) -> f32 {
+    let inv = 1.0 - t.clamp(0.0, 1.0);
+    1.0 - inv * inv * inv
+}
+
 /// Ease-out cubic slide offset from `dist` down to `0` over `duration_ms`.
 pub(crate) fn anim_offset(elapsed_ms: f32, duration_ms: f32, dist: i32) -> i32 {
-    let t = (elapsed_ms / duration_ms.max(1.0)).clamp(0.0, 1.0);
-    let inv = 1.0 - t;
-    ((dist as f32) * inv * inv * inv).round() as i32
+    let e = ease_out_cubic(elapsed_ms / duration_ms.max(1.0));
+    ((dist as f32) * (1.0 - e)).round() as i32
+}
+
+/// Interpolates between two rectangles using cubic ease-out (`t` in `0.0..=1.0`).
+pub(crate) fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+    let e = ease_out_cubic(t);
+    let mix = |x: i32, y: i32| (x as f32 + (y - x) as f32 * e).round() as i32;
+    Rect { left: mix(a.left, b.left), top: mix(a.top, b.top), right: mix(a.right, b.right), bottom: mix(a.bottom, b.bottom) }
+}
+
+/// Windows 11-style bottom accent indicator bar between `from` and `to`.
+/// `t` (0..=1) drives horizontal glide with mid-flight stretch (or appear/disappear);
+/// `width_scale` (e.g. 0.55 while pressed, 1.0 resting) scales the bar width.
+pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width_scale: f32, scale: f32) -> Option<Rect> {
+    let t = t.clamp(0.0, 1.0);
+    let e = ease_out_cubic(t);
+    let base_w = 18.0 * scale * width_scale.clamp(0.0, 1.5);
+    let ih = (3.0 * scale).round().max(2.0) as i32;
+    let inset = (2.0 * scale).round().max(2.0) as i32;
+
+    let (cx, bottom, w) = match (from, to) {
+        (Some(a), Some(b)) => {
+            let acx = (a.left + a.right) as f32 * 0.5;
+            let bcx = (b.left + b.right) as f32 * 0.5;
+            let cx = acx + (bcx - acx) * e;
+            let bottom = a.bottom as f32 + (b.bottom - a.bottom) as f32 * e;
+            let stretch = if a != b { (std::f32::consts::PI * t).sin() * 10.0 * scale } else { 0.0 };
+            (cx, bottom, base_w + stretch)
+        }
+        (None, Some(b)) => ((b.left + b.right) as f32 * 0.5, b.bottom as f32, base_w * e),
+        (Some(a), None) => ((a.left + a.right) as f32 * 0.5, a.bottom as f32, base_w * (1.0 - e)),
+        (None, None) => return None,
+    };
+
+    let iw = w.round() as i32;
+    if iw < 2 {
+        return None;
+    }
+    let left = (cx - iw as f32 * 0.5).round() as i32;
+    let bot = bottom.round() as i32 - inset;
+    Some(Rect { left, top: bot - ih, right: left + iw, bottom: bot })
 }
 
 /// Top capture pill bar centered near the top edge of `primary`: Region | Window | Full | Close.
@@ -310,6 +355,14 @@ pub(crate) fn hit_top_bar(layout: &TopBarLayout, pt: (i32, i32)) -> Option<TopAc
 
 pub(crate) fn hit_sel_bar(layout: &SelBarLayout, pt: (i32, i32)) -> Option<SelAction> {
     layout.items.iter().find(|(_, r)| r.contains(pt)).map(|(a, _)| *a)
+}
+
+pub(crate) fn top_mode_rect(layout: &TopBarLayout, mode: Mode) -> Option<Rect> {
+    layout.items.iter().find(|(a, _)| *a == TopAction::Mode(mode)).map(|(_, r)| *r)
+}
+
+pub(crate) fn sel_tool_rect(layout: &SelBarLayout, tool: Tool) -> Option<Rect> {
+    layout.items.iter().find(|(a, _)| *a == SelAction::Tool(tool)).map(|(_, r)| *r)
 }
 
 /// Hit-tests the 4 corners and 4 edges of `sel` within `radius` pixels.
@@ -502,5 +555,23 @@ mod tests {
         let [w1, w2] = arrow_wings((0, 0), (100, 0), 12.0);
         assert!(w1.0 < 100.0 && w2.0 < 100.0);
         assert!((w1.1 + w2.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn segmented_indicator_glides_stretches_and_compresses_on_press() {
+        let a = Rect { left: 100, top: 10, right: 180, bottom: 42 };
+        let b = Rect { left: 184, top: 10, right: 264, bottom: 42 };
+        assert_eq!(lerp_rect(a, b, 0.0), a);
+        assert_eq!(lerp_rect(a, b, 1.0), b);
+        let mid = lerp_rect(a, b, 0.5);
+        assert!(mid.left > a.left && mid.left < b.left);
+
+        let rest = indicator_rect(Some(b), Some(b), 1.0, 1.0, 1.0).unwrap();
+        let pressed = indicator_rect(Some(b), Some(b), 1.0, 0.55, 1.0).unwrap();
+        let flying = indicator_rect(Some(a), Some(b), 0.5, 1.0, 1.0).unwrap();
+        assert!(pressed.w() < rest.w());
+        assert!(flying.w() > rest.w());
+        assert!(indicator_rect(Some(a), None, 1.0, 1.0, 1.0).is_none());
+        assert!(indicator_rect(None, Some(b), 1.0, 1.0, 1.0).is_some());
     }
 }
