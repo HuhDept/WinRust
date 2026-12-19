@@ -25,7 +25,26 @@ pub(crate) fn refresh_buttons() {
     BTNS.set(build_buttons(wins));
 }
 
+thread_local! {
+    // every window in the order it first appeared: the previews keep it, whatever was focused since (#832)
+    static SEEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
+    seen.retain(|w| wins.contains(w));
+    for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
+        if !seen.contains(&w) {
+            seen.push(w);
+        }
+    }
+}
+
+pub(super) fn in_seen_order(wins: &mut [HWND]) {
+    SEEN.with_borrow(|s| wins.sort_by_key(|&w| s.iter().position(|&x| x == w as isize)));
+}
+
 pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
+    SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
     let ordered = if split {
         ORDER.with_borrow_mut(|o| {
@@ -443,7 +462,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let sz_idx = i18n::style::bar_size() as usize % 3;
     if show_labels() {
         let labeled: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(primary_n()).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect());
-        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx]), sc(160 + [-12, 0, 20][sz_idx]));
+        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx] + spacing_delta()), sc(160 + [-12, 0, 20][sz_idx]));
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
@@ -486,7 +505,7 @@ pub(super) fn layout(w: i32) -> Layout {
     // and never below 16 px.
     let total_n = (btns_len + lead).max(1); // + the search and Task View slots
     let group_n = (total_n - i32::from(sl)).max(1);
-    let pitch = fit::compact_width(icon_px(), sc(8)); // the number `fit_content_w()` reserves per compact button
+    let pitch = fit::compact_width(icon_px(), icon_air()); // the number `fit_content_w()` reserves per compact button
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
@@ -595,4 +614,15 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let (d, i) = (x - l.x0, (x - l.x0) / (l.bw + l.gap));
     if d < 0 && corner && n > 0 { first() } else if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
+}
+
+#[cfg(test)]
+mod seen_tests {
+    #[test]
+    fn focusing_a_window_does_not_reorder_previews() {
+        let mut seen = Vec::new();
+        super::note_seen(&mut seen, &[3, 2, 1]);
+        super::note_seen(&mut seen, &[1, 4, 3]); // 1 came to the front, 2 closed, 4 is new
+        assert_eq!(seen, [1, 3, 4]);
+    }
 }

@@ -92,6 +92,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             let mut dirs: Vec<PathBuf> = [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos].iter().filter_map(|id| sh::known_dir(id)).collect();
             dirs.extend(pins::load(&[]));
             shellwin::register_resident(&dirs);
+            classic::start(h);
         } else {
             shellwin::navigated(&cur_dir());
             shellwin::register(h as isize);
@@ -107,7 +108,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { load(h, p) } }
-            7 => { ui::nav_refresh(); reload(h) }
+            7 => { clear_shares(); ui::nav_refresh(); reload(h) }
             8 => toggle_view(h),
             9 => search_focus(),
             10..=14 => {
@@ -119,12 +120,19 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
                     }
-                    14 if !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); reload(h); }
+                    14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
                 }
             }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => map_drive_dialog(h),
-            20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
+            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => {
+                // the dialog is the shell's wizard and stays open as long as the user likes: on a worker, then refresh the pane
+                let hw = h as usize; // HWND is not Send
+                std::thread::spawn(move || {
+                    map_drive_dialog(hw as HWND);
+                    unsafe { PostMessageW(hw as HWND, ui::WM_UI, 7, 0) };
+                });
+            }
+            20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
             _ => {}
@@ -180,7 +188,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
                 let need_icon = ST.with(|c| {
                     let Ok(mut st) = c.try_borrow_mut() else { return None };
-                    let State { dir, rows, labels, thumbs, .. } = &mut *st;
+                    let State { dir, rows, labels, thumbs, himl, grouped_icons, .. } = &mut *st;
                     let drives = this_pc(dir) && !ui::searching();
                     let i = usize::try_from(it.iItem).ok()?;
                     let n = rows.len();
@@ -207,12 +215,17 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             if let Some(tx) = TX.get() { let _ = tx.send((GEN.load(std::sync::atomic::Ordering::Relaxed), i, dir.join(&r.name))); }
                         }
                         it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
+                        // until the picture comes: the file type's icon, not an empty square (made below, outside the borrow).
+                        // Not in the date-grouped icon view: its pictures sit in their own, taller image list (ghiml).
+                        if r.thumb < 0 && !*grouped_icons {
+                            return Some((r.icon, (r.icon < 0).then(|| (dir.clone(), r.name.clone(), r.dir)), i, Some(*himl)));
+                        }
                     } else if it.mask & LVIF_IMAGE != 0 {
-                        return Some((r.icon, (r.icon < 0).then(|| (dir.clone(), r.name.clone(), r.dir)), i));
+                        return Some((r.icon, (r.icon < 0).then(|| (dir.clone(), r.name.clone(), r.dir)), i, None));
                     }
                     None
                 });
-                if let Some((cached, fetch, i)) = need_icon {
+                if let Some((cached, fetch, i, thumb_list)) = need_icon {
                     let sys = match fetch {
                         Some((dir, name, is_dir)) => {
                             let idx = icon_of(&dir.join(&name), is_dir);
@@ -221,7 +234,11 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         }
                         None => cached,
                     };
-                    it.iImage = if desk() { desktop_icon(sys) } else { sys };
+                    it.iImage = match thumb_list {
+                        Some(himl) => thumb_icon(himl, sys).unwrap_or(I_IMAGENONE),
+                        None if desk() => desktop_icon(sys),
+                        None => sys,
+                    };
                 }
             }
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
@@ -317,14 +334,14 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if matches!(vk, 0x0D | 0x20 | 0x25 | 0x27) { toggle_collapse(h, b); return 0; }
                 }
                 match vk {
-                    0x08 => if let Some(p) = up_target(&dir) { load(h, p) },
+                    0x08 => { if let Some(p) = up_target(&dir) { load(h, p); } return 0; }, // load already lists the parent and selects the folder left; the reload below would clear it
                     0x1B if jobs::busy() => { jobs::cancel(); return 0; } // Esc stops packing / unpacking
                     0x2E if !paths.is_empty() && !in_zip() => {
                         if shift {
                             if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) { record_unsupported(); } // permanent, not undoable
-                        } else { delete_to_bin(h, &paths, &dir); }
+                        } else { delete_in_background(h, &paths); }
                     }
-                    0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_to_bin(h, &paths, &dir); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
+                    0x44 if ctrl && !shift && !alt && !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); } // Ctrl+D: delete to the Recycle Bin, as in Explorer
                     // Space: a quick look. Pictures open in photoview, videos / text / anything else in its default app
                     0x20 if !desk() => if let Some(p) = paths.first().filter(|p| p.is_file()) { activate(h, p.clone(), false); },
                     0x71 if !this_pc(&dir) && !in_zip() => {

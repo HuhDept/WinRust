@@ -8,23 +8,6 @@ thread_local! {
     pub(super) static WAS_MAX: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Something dragged from another window and held over an app button brings that app forward (#265).
-// shortcut: polled by the 1 s tick, so 1-2 s; an OLE drop target if that feels slow
-pub(super) unsafe fn drag_hover(hwnd: HWND) {
-    let mut p = POINT { x: 0, y: 0 };
-    GetCursorPos(&mut p);
-    // our own presses are in BUTTON_DRAG: not a drag from outside
-    let held = GetAsyncKeyState(VK_LBUTTON as i32) < 0 && BUTTON_DRAG.with_borrow(|d| d.is_none()) && WindowFromPoint(p) == hwnd;
-    let mut h = NONE;
-    if held {
-        ScreenToClient(hwnd, &mut p);
-        h = hit(hwnd, p.x, p.y);
-    }
-    if DRAG_OVER.replace(h) != h || button_key(h).is_none() { return; }
-    let w = BTNS.with_borrow(|b| b.get(h as usize).and_then(|b| b.wins.first().copied()));
-    if let Some(w) = w.filter(|&w| GetForegroundWindow() != w) { bring(w); }
-}
-
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
 pub(super) unsafe fn force_fg(hw: HWND) {
     winrust_common::fg::force(hw);
@@ -146,6 +129,57 @@ pub(super) unsafe fn close_window(w: HWND) {
     }
 }
 
+/// Only Shift + left button, never Ctrl+Shift or a second mouse button.
+fn instance_click(msg: u32, keys: u32, other_modifier: bool) -> bool {
+    use windows_sys::Win32::System::SystemServices::{MK_LBUTTON, MK_SHIFT};
+    msg == WM_LBUTTONDOWN && keys == (MK_LBUTTON | MK_SHIFT) && !other_modifier
+}
+
+/// Read the modifiers at mouse-down. On the main bar the action still waits for a matching release without a drag.
+pub(super) unsafe fn shift_click(msg: u32, wp: WPARAM) -> bool {
+    instance_click(msg, wp as u32, [VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&vk| GetKeyState(vk as i32) < 0))
+}
+
+/// Only a real executable can be relaunched directly. A shortcut of the shell or a packaged app has its own handler.
+fn direct_app(path: &str) -> bool {
+    let path = path.to_lowercase().replace('/', "\\");
+    let file = path.rsplit('\\').next().unwrap_or_default();
+    file.ends_with(".exe") && !matches!(file, "applicationframehost.exe" | "explorer.exe") && !path.contains(r"\windowsapps\")
+}
+
+/// The same action for an idle pin, one window or a group, on both bars. Single-instance apps may reuse a window.
+pub(super) unsafe fn launch_instance(button: DragButton) {
+    thumbs::hide_preview();
+    AllowSetForegroundWindow(u32::MAX);
+    match button {
+        DragButton::Pin(lnk) => {
+            let path = wstr_of(&lnk);
+            if let Some(rx) = file_manager::replacement() && let Some(target) = file_manager::target(&path, &rx) {
+                target.launch(&rx, true);
+                return;
+            }
+            // Read the actual link, not lnk_target's fallback to an icon path.
+            let exe = file_manager::link_path(&lnk).filter(|p| direct_app(p)).unwrap_or_default();
+            if exe.is_empty() && msix_app_id(&path).is_some_and(|id| activate_app(&id)) {
+                return;
+            }
+            i18n::launch::new_instance(&exe, &lnk_args(&lnk), &path);
+        }
+        DragButton::Window(w) => {
+            let w = w as HWND;
+            let exe = exe_of(w);
+            if let Some(rx) = file_manager::replacement().filter(|_| file_manager::window(w, &exe)) {
+                open_file_manager(&rx, true);
+            } else if direct_app(&exe) && !is_host(&exe) {
+                i18n::launch::new_instance(&exe, "", "");
+            } else {
+                let id = win_aumid(w);
+                if id.contains('!') { activate_app(&id); }
+            }
+        }
+    }
+}
+
 /// App id of the Store app a .lnk of a pin points into (its package folder), None for anything else.
 pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
     let (family, _) = msix_family(&lnk_target(&wide(lnk)))?;
@@ -154,7 +188,27 @@ pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
 }
 
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).
+/// The activation manager starts the app with the CALLER's token. The bar runs elevated (the logon task), so a Store app
+/// opened from it (Terminal, Notepad) came up as administrator, and an elevated app cannot receive files dragged in
+/// from normal windows (UIPI). Elevated, the bar therefore has `topbar --activate <id>` do it with the desktop user's token.
+/// Never with the bar's admin token: when the helper cannot start, false lets the caller's own fallback run.
 pub(super) unsafe fn activate_app(aumid: &str) -> bool {
+    if winrust_common::proc::elevated() {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the helper's app has to come to the front
+        return winrust_common::launch::executable_args(&exe, &["--activate", aumid]);
+    }
+    activate_here(aumid)
+}
+
+/// `topbar --activate <app id>`: the app id after the flag, None without one.
+pub(super) fn activate_request(args: &[String]) -> Option<&str> {
+    let i = args.iter().position(|a| a == "--activate")?;
+    args.get(i + 1).map(String::as_str).filter(|id| !id.trim().is_empty())
+}
+
+/// Starts a Store app with this process's own token.
+pub(super) unsafe fn activate_here(aumid: &str) -> bool {
     use windows::Win32::UI::Shell::{ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager};
     CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
         .and_then(|m| m.ActivateApplication(PCWSTR(wide(aumid).as_ptr()), PCWSTR::null(), ACTIVATEOPTIONS(0)))
@@ -201,5 +255,42 @@ pub(super) unsafe fn open(path: &[u16]) {
     // host and does not become a shell or raise a taskbar.
     if Command::new("explorer.exe").arg(&p).spawn().is_err() {
         ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_helper_gets_the_app_id_after_its_flag() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(activate_request(&args(&["topbar.exe", "--activate", "Pkg_8wekyb3d8bbwe!App"])), Some("Pkg_8wekyb3d8bbwe!App"));
+        assert_eq!(activate_request(&args(&["topbar.exe", "--activate"])), None);
+        assert_eq!(activate_request(&args(&["topbar.exe", "--activate", " "])), None);
+        assert_eq!(activate_request(&args(&["topbar.exe"])), None);
+        assert_eq!(activate_request(&args(&["topbar.exe", "--preview", "menu"])), None);
+    }
+
+    use windows_sys::Win32::System::SystemServices::{MK_CONTROL, MK_LBUTTON, MK_MBUTTON, MK_SHIFT};
+
+    #[test]
+    fn only_a_plain_shift_left_click_requests_an_instance() {
+        let keys = MK_LBUTTON | MK_SHIFT;
+        assert!(instance_click(WM_LBUTTONDOWN, keys, false));
+        for other in [MK_LBUTTON, MK_LBUTTON | MK_CONTROL, keys | MK_CONTROL, keys | MK_MBUTTON] {
+            assert!(!instance_click(WM_LBUTTONDOWN, other, false));
+        }
+        assert!(!instance_click(WM_LBUTTONDOWN, keys, true));
+        assert!(!instance_click(WM_MBUTTONDOWN, MK_MBUTTON | MK_SHIFT, false));
+        assert!(!instance_click(WM_RBUTTONDOWN, keys, false));
+    }
+
+    #[test]
+    fn shift_click_does_not_run_the_shell_or_a_store_host_directly() {
+        assert!(direct_app(r"C:\Program Files\App\App.EXE"));
+        for path in ["", "Folder.lnk", "notes.txt", "ApplicationFrameHost.exe", r"C:\Windows\Explorer.exe", r"C:\Program Files\WindowsApps\Package\app.exe"] {
+            assert!(!direct_app(path), "{path}");
+        }
     }
 }

@@ -20,6 +20,7 @@ enum Hit {
 
 enum Kind {
     Head,
+    Note, // a paragraph under the rows: wraps, and its row grows to fit it
     Radio(bool),
     Toggle(bool),
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
@@ -49,7 +50,7 @@ impl Row {
         self
     }
     fn live(&self) -> bool {
-        !matches!(self.kind, Kind::Head)
+        !matches!(self.kind, Kind::Head | Kind::Note)
     }
 }
 
@@ -84,6 +85,7 @@ thread_local! {
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
     static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) }; // what the last paint drew where
+    static TOPS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the last paint's row tops (logical px from the first row), and the end
 }
 
 fn title() -> &'static str {
@@ -394,6 +396,17 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
+            // room around the app icons (SPACING_AIR), narrowest first
+            let spacings: Vec<(u32, String)> = [
+                (1, t!("Плотно", "Tight", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", de: "Eng", fr: "Serré", tr: "Sıkı", tw: "緊密", ko: "좁게")),
+                (2, t!("Чуть плотнее", "Tighter", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", de: "Etwas enger", fr: "Plus serré", tr: "Biraz sıkı", tw: "稍緊", ko: "약간 좁게")),
+                (0, t!("Обычно", "Normal", ja: "標準", pt: "Normal", zh: "正常", es: "Normal", de: "Normal", fr: "Normal", tr: "Normal", tw: "正常", ko: "보통")),
+                (3, t!("Шире", "Wide", ja: "広い", pt: "Largo", zh: "宽", es: "Amplio", de: "Weit", fr: "Large", tr: "Geniş", tw: "寬", ko: "넓게")),
+                (4, t!("Очень широко", "Very wide", ja: "とても広い", pt: "Muito largo", zh: "很宽", es: "Muy amplio", de: "Sehr weit", fr: "Très large", tr: "Çok geniş", tw: "很寬", ko: "아주 넓게")),
+            ]
+            .into_iter()
+            .map(|(v, n)| (v, n.to_string()))
+            .collect();
             let mut rows = vec![
                 head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치")),
                 choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치"), &sides, st::side(), |s| {
@@ -425,12 +438,26 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     reload_icons();
                     relook(false);
                 }),
+                choice(t!("Значки трея", "Tray icons", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", es: "Iconos de la bandeja", de: "Infobereichsymbole", fr: "Icônes de notification", tr: "Sistem tepsisi simgeleri", tw: "系統匣圖示", ko: "트레이 아이콘"), &[(0u32, "16".to_string()), (18, "18".to_string()), (20, "20".to_string()), (22, "22".to_string())], crate::opt(Opt::TrayIconPx), |v| {
+                    crate::set_opt(Opt::TrayIconPx, v);
+                    relook(true);
+                }),
                 choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标"), &app_icons, crate::opt(Opt::AppIconPx), |v| {
                     crate::set_opt(Opt::AppIconPx, v);
                     reload_icons(); // loaded again at exactly the new size: a stretched icon blurs
                     refresh_buttons();
                     second::invalidate();
                     relook(false);
+                }),
+                toggle(t!("Коррекция контраста значков", "Icon contrast correction", ja: "アイコンのコントラスト補正", pt: "Correção de contraste dos ícones", zh: "图标对比度校正", es: "Corrección de contraste de iconos", de: "Kontrastkorrektur für Symbole", fr: "Correction du contraste des icônes", tr: "Simge kontrast düzeltmesi", tw: "圖示對比度校正", ko: "아이콘 대비 보정"), crate::opt(Opt::NoIconContrast) == 0, || {
+                    flip(Opt::NoIconContrast);
+                    second::invalidate();
+                    relook(false);
+                }).hint(t!("Меняются только одноцветные значки", "Only single-colour icons are adjusted", ja: "単色のアイコンのみ調整します", pt: "Somente ícones de uma cor são ajustados", zh: "仅调整单色图标")),
+                choice(t!("Расстояние между значками", "Space between icons", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距", es: "Espacio entre iconos", de: "Abstand zwischen Symbolen", fr: "Espace entre les icônes", tr: "Simgeler arası boşluk", tw: "圖示間距", ko: "아이콘 간격"), &spacings, crate::opt(Opt::Spacing), |v| {
+                    crate::set_opt(Opt::Spacing, v);
+                    second::invalidate();
+                    relook(true); // a fitted bar changes length with it
                 }),
                 choice(t!("Метка запущенной программы", "Running app mark", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记"), &[
                     (0, t!("Полоска", "Pill", ja: "ピル", pt: "Pílula", zh: "短条").to_string()),
@@ -485,6 +512,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     relook(true);
                 }),
                 head(t!("Какие видны", "Which are shown", ja: "表示するボタン", pt: "Quais aparecem", zh: "显示哪些", es: "Cuáles se muestran", de: "Welche angezeigt werden", fr: "Éléments affichés", tr: "Hangileri görünsün?", tw: "顯示項目", ko: "표시할 항목")),
+                toggle(t!("Закреплённые приложения в меню Пуск", "Pinned apps in Start", ja: "スタートのピン留め済みアプリ", pt: "Aplicativos fixados no Iniciar", zh: "开始菜单中的固定应用", cs: "Připnuté aplikace v nabídce Start", es: "Aplicaciones ancladas en Inicio", de: "Angeheftete Apps in Start", fr: "Applications épinglées dans Démarrer", tr: "Başlat'ta sabitlenen uygulamalar", tw: "開始功能表中的釘選應用程式", ko: "시작 메뉴의 고정된 앱"), crate::opt(Opt::NoStartPins) == 0, tb(|| {
+                    flip(Opt::NoStartPins);
+                    unsafe { crate::fly::pinned_page_option_changed() };
+                })),
                 toggle(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색"), crate::opt(Opt::NoSearch) == 0, tb(|| flip(Opt::NoSearch))),
                 toggle(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", es: "Campo de búsqueda ancho", de: "Breites Suchfeld", fr: "Champ de recherche large", tr: "Geniş arama alanı", tw: "寬搜尋方塊", ko: "넓은 검색창"), crate::opt(Opt::SearchPill) != 0, tb(|| flip(Opt::SearchPill))),
                 toggle(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기"), crate::opt(Opt::NoTaskView) == 0, tb(|| flip(Opt::NoTaskView))),
@@ -502,6 +533,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 toggle(t!("Все значки трея на панели", "Every tray icon on the bar", ja: "すべてのトレイ アイコンをバーに表示", pt: "Todos os ícones da bandeja na barra", zh: "所有托盘图标都显示在任务栏上"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
                 // this window stays one right click on the bar away
                 toggle(t!("Шестерёнка", "Settings gear", ja: "設定の歯車", pt: "Engrenagem", zh: "设置齿轮", es: "Engranaje de configuración", de: "Zahnrad für Einstellungen", fr: "Engrenage des paramètres", tr: "Ayar dişlisi", tw: "設定齒輪圖示", ko: "설정 톱니바퀴"), crate::opt(Opt::NoGear) == 0, tb(|| flip(Opt::NoGear))).hint(t!("эти настройки есть и по ПКМ на панели", "also on right-click on the bar", ja: "バーの右クリックでも開けます", pt: "também no botão direito da barra", zh: "右键任务栏也可打开", es: "también con clic derecho en la barra", de: "auch per Rechtsklick auf die Leiste", fr: "également par clic droit sur la barre", tr: "çubuğun sağ tık menüsünde de var", tw: "在工作列上按右鍵也可開啟", ko: "작업 표시줄을 우클릭해도 열 수 있습니다")),
+                toggle(t!("Корзина на панели", "Recycle Bin button", ja: "ごみ箱ボタン", pt: "Botão da Lixeira", zh: "回收站按钮", es: "Botón de la Papelera", de: "Papierkorb-Schaltfläche", fr: "Bouton Corbeille", tr: "Geri Dönüşüm Kutusu düğmesi", tw: "資源回收筒按鈕", ko: "휴지통 버튼"), crate::opt(Opt::RecycleBin) != 0, tb(|| flip(Opt::RecycleBin))),
                 head(t!("Виджеты", "Widgets", ja: "ウィジェット", pt: "Widgets", zh: "小组件", tr: "Araçlar", tw: "小工具", ko: "위젯")),
                 choice(t!("Загрузка процессора", "Processor load", ja: "CPU 使用率", pt: "Uso do processador", zh: "处理器占用", es: "Carga del procesador", de: "Prozessorauslastung", fr: "Charge du processeur", tr: "İşlemci yükü", tw: "處理器使用率", ko: "CPU 사용량"), &cpu, crate::opt(Opt::CpuWidget), |v| {
                     crate::set_opt(Opt::CpuWidget, v);
@@ -510,6 +542,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 }),
                 toggle(t!("Занятая память", "Memory in use", ja: "メモリ使用率", pt: "Memória em uso", zh: "内存占用", es: "Memoria en uso", de: "Belegter Arbeitsspeicher", fr: "Mémoire utilisée", tr: "Kullanılan bellek", tw: "記憶體使用率", ko: "메모리 사용량"), crate::opt(Opt::MemWidget) != 0, tb(|| {
                     flip(Opt::MemWidget);
+                    crate::widgets::poll();
+                })),
+                toggle(t!("Загрузка видеокарты", "Graphics card load", ja: "GPU 使用率", pt: "Uso da placa de vídeo", zh: "显卡占用", es: "Carga de la GPU", de: "GPU-Auslastung", fr: "Charge du GPU", tr: "Ekran kartı yükü", tw: "GPU 使用率", ko: "GPU 사용량"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
+                    flip(Opt::GpuWidget);
                     crate::widgets::poll();
                 })),
                 toggle(t!("Скорость сети", "Network speed", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도"), crate::opt(Opt::NetWidget) != 0, tb(|| {
@@ -526,6 +562,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             ];
             vec![
             head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창")),
+            toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),
             toggle(t!("Прилипают к краям экрана и друг к другу", "Snap to screen edges and to each other", ja: "画面の端やほかのウィンドウに吸着", pt: "Grudam nas bordas da tela e umas nas outras", zh: "吸附到屏幕边缘和其他窗口", es: "Ajustar a los bordes de la pantalla y entre sí", de: "An Bildschirmränder und aneinander andocken", fr: "Ancrer aux bords de l’écran et entre elles", tr: "Ekran kenarlarına ve birbirine yasla", tw: "貼齊螢幕邊緣與其他視窗", ko: "창을 화면 가장자리 및 서로 맞춰 붙이기"), crate::stick(), || crate::set_stick(!crate::stick())),
             Row::new(t!("Разложить открытые окна плиткой", "Tile the open windows", ja: "開いているウィンドウを並べて表示", pt: "Organizar as janelas abertas lado a lado", zh: "平铺打开的窗口", es: "Organizar en mosaico las ventanas abiertas", de: "Offene Fenster kacheln", fr: "Disposer les fenêtres ouvertes en mosaïque", tr: "Açık pencereleri döşe", tw: "並排顯示開啟的視窗", ko: "열린 창을 나란히 배치"), Kind::Action, |_| {
                 DestroyWindow(WIN.get()); // an action on the windows: this one gets out of the way, as the menu did
@@ -569,7 +606,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     flip(Opt::IslandQuiet);
                     island::update();
                 }),
-                Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает; над полноэкранным приложением его нет", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it; it stays away over a full-screen app"), Kind::Head, |_| {}),
+                Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает; над полноэкранным приложением его нет", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it; it stays away over a full-screen app"), Kind::Note, |_| {}),
             ]
         }
         6 => shot_rows(),
@@ -642,15 +679,35 @@ fn step(live: &[bool], from: Option<usize>, down: bool) -> Option<usize> {
     }
 }
 
-/// How far `n` rows can scroll in a content area `h` logical px high.
-fn max_scroll(n: usize, h: i32) -> i32 {
-    (TOP + ROW * n as i32 + 24 - h).max(0)
+/// Where each row starts, from the heights of the rows (logical px from the first row), with the end of the last one.
+fn row_tops(heights: &[i32]) -> Vec<i32> {
+    let mut v = Vec::with_capacity(heights.len() + 1);
+    let mut y = 0;
+    v.push(y);
+    for h in heights {
+        y += h;
+        v.push(y);
+    }
+    v
 }
 
-/// The scroll that shows row `i` whole, moving as little as possible from `now`.
-fn keep_visible(now: i32, i: usize, h: i32) -> i32 {
-    let (t, b) = (ROW * i as i32, TOP + ROW * (i as i32 + 1) + 12);
-    now.min(t).max(b - h)
+/// How far rows `total` logical px tall can scroll in a content area `h` logical px high.
+fn max_scroll(total: i32, h: i32) -> i32 {
+    (TOP + total + 24 - h).max(0)
+}
+
+/// The scroll that shows the row from `top` to `bottom` (logical px from the first row) whole, moving as little as
+/// possible from `now`.
+fn keep_visible(now: i32, top: i32, bottom: i32, h: i32) -> i32 {
+    now.min(top).max(TOP + bottom + 12 - h)
+}
+
+/// The height in logical px of `s` wrapped at `w` device px in the font selected into `dc`.
+unsafe fn wrapped_h(dc: HDC, s: &str, w: i32) -> i32 {
+    let ws = wide(s);
+    let mut r = RECT { left: 0, top: 0, right: w.max(1), bottom: 0 };
+    DrawTextW(dc, ws.as_ptr(), -1, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_LEFT);
+    (r.bottom as f32 / SCALE.get()).ceil() as i32
 }
 
 pub(crate) unsafe fn bar_settings() {
@@ -769,7 +826,12 @@ unsafe fn key(h: HWND, vk: u16) {
     if !IN_SIDE.get() {
         FOCUS.set(FOCUS.get().or_else(|| step(&live, None, true)));
         if let Some(i) = FOCUS.get() {
-            SCROLL.set(keep_visible(SCROLL.get(), i, content_h(h)));
+            // the rows as the last paint laid them out (a note may be taller than a row)
+            let (t, b) = TOPS.with_borrow(|v| match (v.get(i), v.get(i + 1)) {
+                (Some(&t), Some(&b)) => (t, b),
+                _ => (ROW * i as i32, ROW * (i as i32 + 1)),
+            });
+            SCROLL.set(keep_visible(SCROLL.get(), t, b, content_h(h)));
         }
     }
     InvalidateRect(h, null(), 0);
@@ -845,11 +907,16 @@ unsafe fn paint(h: HWND) {
     SelectObject(dc, f_small);
     text(dc, sub, RECT { left: cl, top: sc(46), right: crt, bottom: sc(66) }, p.dim, DT_LEFT);
     let rs = rows(SEC.get());
-    let scroll = SCROLL.get().min(max_scroll(rs.len(), (ch as f32 / SCALE.get()) as i32));
+    // a note wraps to the width of the content and its row grows to fit; every other row is ROW high
+    SelectObject(dc, f_small);
+    let note = |rc: RECT| RECT { left: cl + sc(4), top: rc.top + sc(10), right: crt - sc(4), bottom: rc.bottom };
+    let heights: Vec<i32> = rs.iter().map(|r| if let Kind::Note = r.kind { ROW.max(wrapped_h(dc, &r.label, crt - cl - sc(8)) + 20) } else { ROW }).collect();
+    let tops = row_tops(&heights);
+    let scroll = SCROLL.get().min(max_scroll(tops[rs.len()], (ch as f32 / SCALE.get()) as i32));
     SCROLL.set(scroll);
     let saved = SaveDC(dc);
     IntersectClipRect(dc, sc(SIDE_W) + 1, sc(TOP - 8), cw, ch);
-    let y_of = |i: usize| sc(TOP + ROW * i as i32 - scroll);
+    let y_of = |i: usize| sc(TOP + tops[i] - scroll);
     // one card behind each run of rows between captions
     let mut i = 0;
     while i < rs.len() {
@@ -871,6 +938,14 @@ unsafe fn paint(h: HWND) {
         if let Kind::Head = r.kind {
             SelectObject(dc, f_head);
             text(dc, &r.label, RECT { left: cl + sc(4), top: rc.bottom - sc(30), right: crt, bottom: rc.bottom - sc(6) }, p.dim, DT_LEFT);
+            continue;
+        }
+        if let Kind::Note = r.kind {
+            SelectObject(dc, f_small);
+            SetTextColor(dc, p.dim);
+            let ws = wide(&r.label);
+            let mut nr = note(rc);
+            DrawTextW(dc, ws.as_ptr(), -1, &mut nr, DT_WORDBREAK | DT_NOPREFIX | DT_LEFT);
             continue;
         }
         // Reverse hit testing gives the choice chips priority over their enclosing row.
@@ -938,7 +1013,7 @@ unsafe fn paint(h: HWND) {
                 rx -= sc(26);
             }
             Kind::Danger => label_c = i18n::style::BAD,
-            Kind::Head => {}
+            Kind::Head | Kind::Note => {}
         }
         let hint = if r.confirm && ARMED.get() { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıkla", tw: "再按一下以確認", ko: "한 번 더 눌러 확인") } else { r.hint.as_str() };
         let mut hint_w = 0;
@@ -955,6 +1030,7 @@ unsafe fn paint(h: HWND) {
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
     hits.retain(|(r, h)| matches!(h, Hit::Side(_)) || r.bottom > top);
     HITS.set(hits);
+    TOPS.set(tops);
     BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
     for f in [f_body, f_title, f_small, f_head, f_glyph] {
@@ -1049,12 +1125,21 @@ mod tests {
 
     #[test]
     fn scrolling_keeps_the_focused_row_in_view() {
-        assert_eq!(max_scroll(3, 600), 0);
-        assert_eq!(max_scroll(20, 600), TOP + ROW * 20 + 24 - 600);
-        assert_eq!(keep_visible(0, 2, 600), 0); // already in view
-        let s = keep_visible(0, 19, 600);
+        let tops = row_tops(&[ROW; 20]);
+        assert_eq!(max_scroll(tops[3], 600), 0);
+        assert_eq!(max_scroll(tops[20], 600), TOP + ROW * 20 + 24 - 600);
+        assert_eq!(keep_visible(0, tops[2], tops[3], 600), 0); // already in view
+        let s = keep_visible(0, tops[19], tops[20], 600);
         assert!(TOP + ROW * 20 - s <= 600 && s > 0); // scrolled down just enough
-        assert_eq!(keep_visible(s, 0, 600), 0); // and back up for the first row
+        assert_eq!(keep_visible(s, tops[0], tops[1], 600), 0); // and back up for the first row
+    }
+
+    #[test]
+    fn a_tall_note_pushes_the_rows_after_it_down() {
+        let tops = row_tops(&[ROW, 90, ROW]);
+        assert_eq!(tops, vec![0, ROW, ROW + 90, 2 * ROW + 90]);
+        assert_eq!(max_scroll(tops[3], 100), TOP + 2 * ROW + 90 + 24 - 100); // the whole note can be scrolled into view
+        assert_eq!(keep_visible(0, tops[2], tops[3], 200), TOP + 2 * ROW + 90 + 12 - 200);
     }
 
     #[test]

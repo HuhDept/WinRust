@@ -51,6 +51,13 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
                 SelectObject(dc, f_gs);
                 text(dc, "\u{E76C}", mr, if over == Some(m) { pal().text } else { mix(pal().text, base, 0.45) }, DT_CENTER);
             }
+            if let Some((qr, qa)) = vpn_quit_rect(i as u8).filter(|_| lifted != Some(i)) {
+                if over == Some(qa) {
+                    g(qa, qr, base, mix(base, pal().text, 0.12), sc(22));
+                }
+                SelectObject(dc, f_gs);
+                text(dc, "\u{E711}", qr, if over == Some(qa) { pal().text } else { mix(pal().text, base, 0.45) }, DT_CENTER);
+            }
             SelectObject(dc, f_semi);
             text(dc, label.as_str(), r(tl + 12, tt + 47, tl + 100, tt + 63), pal().text, DT_LEFT);
             if !sub.is_empty() {
@@ -81,6 +88,13 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
         track(dc, vrc, vpct as f32 / 100.0);
         SelectObject(dc, f_semi);
         text(dc, &format!("{}%", vpct.clamp(0, 100)), RECT { left: vrc.right - sc(SL_PCT_W), right: vrc.right - sc(4), ..vrc }, pal().dim, DT_RIGHT);
+        if let Some(&(mr, _)) = rs.iter().find(|(_, a)| *a == Act::Mixer) {
+            g(Act::Mixer, RECT { top: mr.top + sc(2), bottom: mr.bottom - sc(2), ..mr }, card, mix(card, pal().text, 0.08), sc(36));
+            SelectObject(dc, f_glyph);
+            // Windows 11's own Volume mixer icon (sliders and a speaker); Segoe MDL2 Assets has only the sliders
+            let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
+            text(dc, mixer, mr, mix(pal().dim, pal().text, 0.5), DT_CENTER);
+        }
         let row = rs.iter().find(|(_, a)| *a == Act::Outputs).unwrap().0;
         g(Act::Outputs, row, card, mix(card, pal().text, 0.08), sc(12));
         SelectObject(dc, f_txt);
@@ -152,13 +166,14 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
         let (y, m) = CAL.get();
         SelectObject(dc, f_title);
-        text(dc, &month_title(y, m), r(16, 10, w - 100, 42), pal().text, DT_LEFT);
+        // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
+        text(dc, &month_title(y, m), rm(16, 10, CAL_W - 100, 42), pal().text, DT_LEFT);
         SelectObject(dc, f_glyph);
-        text(dc, "\u{E70E}", r(w - 84, 10, w - 52, 42), pal().text, DT_CENTER);
-        text(dc, "\u{E70D}", r(w - 48, 10, w - 16, 42), pal().text, DT_CENTER);
+        text(dc, "\u{E70E}", rm(CAL_W - 84, 10, CAL_W - 52, 42), pal().text, DT_CENTER);
+        text(dc, "\u{E70D}", rm(CAL_W - 48, 10, CAL_W - 16, 42), pal().text, DT_CENTER);
         SelectObject(dc, f_small);
         for (i, d) in weekday_initials().iter().enumerate() {
-            text(dc, d, r(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
+            text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
         }
         let (first, dim) = cal_grid(y, m);
         let n = crate::rem::now();
@@ -166,20 +181,25 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
         SelectObject(dc, f_txt);
         for d in 1..=dim {
             let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-            let cell = r(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
+            let cell = rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
             let today = (n.0, n.1, n.2) == (y, m, d);
+            let round = sc(mz(18));
             if today {
-                fill(dc, cell, pal().accent, sc(18));
+                fill(dc, cell, pal().accent, round);
             } else if picked == (y, m, d) {
-                fill(dc, cell, mix(pal().bg, pal().text, 0.14), sc(18)); // the day the reminders below are for
+                fill(dc, cell, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
             } else {
-                g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), sc(18));
+                g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
             }
             text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
             if !crate::rem::on_day((y, m, d)).is_empty() {
-                let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(7)); // a dot: something is set for this day
-                fill(dc, RECT { left: cx - sc(2), top: by, right: cx + sc(2), bottom: by + sc(4) }, if today { pal().bg } else { pal().accent }, sc(4));
+                let (cx, by) = ((cell.left + cell.right) / 2, cell.bottom - sc(mz(7))); // a dot: something is set for this day
+                let dot = sc(mz(2));
+                fill(dc, RECT { left: cx - dot, top: by, right: cx + dot, bottom: by + 2 * dot }, if today { pal().bg } else { pal().accent }, 2 * dot);
             }
+        }
+        if CAL_MINI.get() {
+            return; // the month alone, from the island's date
         }
         // reminders for the picked day
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
@@ -511,6 +531,8 @@ pub(super) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
         let rs = rects(k);
         if crate::mac() {
             mac_menu_rows(dc, &rs, &hot, [f_txt, f_small, f_gs]);
+        } else {
+            menu_heads(dc, f_small, pal().line);
         }
         MITEMS.with_borrow(|items| {
             for (rc, a) in rs.iter().filter(|_| !crate::mac()) {
@@ -597,7 +619,7 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
             let wpath = wide(path);
             let ic = cached_icon(&wpath, px);
             if !ic.is_null() {
-                DrawIconEx(dc, (rc.left + rc.right - px) / 2, rc.top + sc(12), ic, px, px, 0, null_mut(), DI_NORMAL);
+                crate::mac::draw_icon(dc, ic, ((rc.left + rc.right - px) / 2) as f32, (rc.top + sc(12)) as f32, px as f32, 0.0);
             }
             SelectObject(dc, f_small);
             text(dc, &app_name_for_path(apps, path), RECT { left: rc.left + sc(6), top: rc.top + sc(16) + px, right: rc.right - sc(6), bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
@@ -619,7 +641,7 @@ unsafe fn draw_pin_tile(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, 
                     let (mc, mr) = ((m % 2) as i32, (m / 2) as i32);
                     let mx = box_rc.left + pad + mc * (mini + gap);
                     let my = box_rc.top + pad + mr * (mini + gap);
-                    DrawIconEx(dc, mx, my, ic, mini, mini, 0, null_mut(), DI_NORMAL);
+                    crate::mac::draw_icon(dc, ic, mx as f32, my as f32, mini as f32, 0.0);
                 }
             }
             SelectObject(dc, f_small);
@@ -651,16 +673,44 @@ unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::start_pins::S
     draw_pin_tile(dc, ghost, &item, apps, card, f_small, f_txt, px);
 }
 
+/// What the question's red button does.
+fn power_verb(p: u8) -> &'static str {
+    match p {
+        0 => t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定"),
+        1 => t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠"),
+        2 => t!("Перезагрузить", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動"),
+        3 => t!("Выключить", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機"),
+        _ => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Veille prolongée", tr: "Hazırda beklet", tw: "休眠"),
+    }
+}
+
 unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HFONT, over: Option<Act>) {
-    let pw = power_order();
-    let n = pw.len() as i32;
-    for (i, &p) in pw.iter().enumerate() {
-        let rc = r(w - 16 - n * 44 + 44 * i as i32, h - 52, w - 16 - n * 44 + 44 * (i as i32 + 1) - 4, h - 12);
-        let a = Act::Power(p);
-        let armed = CONFIRM.get() == p as i32;
-        glow(dc, rc.top * 4096 + rc.left + 1_000_000, armed || over == Some(a), rc, pal().bg, if armed { BAD } else { pal().hover }, sc(8));
-        SelectObject(dc, f_glyph);
-        text(dc, power_face(p).0, rc, pal().text, DT_CENTER);
+    let n = power_order().len() as i32;
+    for (rc, a) in power_rects(w, h) {
+        let key = rc.top * 4096 + rc.left + 1_000_000;
+        match a {
+            Act::Power(p) => {
+                glow(dc, key, over == Some(a), rc, pal().bg, pal().hover, sc(8));
+                SelectObject(dc, f_glyph);
+                text(dc, power_face(p).0, rc, pal().text, DT_CENTER);
+            }
+            // the question after a power button: the red button does it (red even at rest), the other leaves it
+            Act::PowerGo(p) => {
+                let rest = mix(pal().bg, BAD, 0.45);
+                fill(dc, rc, rest, sc(8));
+                glow(dc, key, over == Some(a), rc, rest, BAD, sc(8));
+                SelectObject(dc, f_small);
+                text(dc, power_verb(p), rc, pal().text, DT_CENTER);
+            }
+            Act::PowerNo => {
+                let rest = mix(pal().bg, pal().hover, 0.6);
+                fill(dc, rc, rest, sc(8));
+                glow(dc, key, over == Some(a), rc, rest, pal().hover, sc(8));
+                SelectObject(dc, f_small);
+                text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消"), rc, pal().text, DT_CENTER);
+            }
+            _ => {}
+        }
     }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
@@ -669,17 +719,18 @@ unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HF
             0 => t!("Блокировка", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定"),
             1 => t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠"),
             2 => t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動"),
-            _ => t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機"),
+            3 => t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機"),
+            _ => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Mettre en veille prolongée", tr: "Hazırda beklet", tw: "休眠"),
         }.to_string()
     } else {
         match CONFIRM.get() {
-            2 => t!("Нажмите ещё раз для перезагрузки", "Click again to restart", ja: "もう一度クリックで再起動", pt: "Clique de novo para reiniciar", zh: "再次点击以重启", es: "Haz clic de nuevo para reiniciar", de: "Zum Neustart erneut klicken", fr: "Cliquez à nouveau pour redémarrer", tr: "Yeniden başlatmak için tekrar tıkla", tw: "再按一下以重新啟動").to_string(),
-            3 => t!("Нажмите ещё раз для выключения", "Click again to shut down", ja: "もう一度クリックでシャットダウン", pt: "Clique de novo para desligar", zh: "再次点击以关机", es: "Haz clic de nuevo para apagar", de: "Zum Herunterfahren erneut klicken", fr: "Cliquez à nouveau pour arrêter l’ordinateur", tr: "Kapatmak için tekrar tıkla", tw: "再按一下以關機").to_string(),
+            p @ 0..=4 => crate::power_question(p as u8).to_string(),
             _ if !note.is_empty() => note,
             _ => std::env::var("USERNAME").unwrap_or_default(),
         }
     };
-    text(dc, &hint, r(24, h - 52, w - 16 - 44 * n - 8, h - 12), pal().dim, DT_LEFT);
+    let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
+    text(dc, &hint, r(24, h - 52, w - room, h - 12), ink, DT_LEFT);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -696,17 +747,10 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
     SelectObject(dc, f_glyph);
     text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
     SelectObject(dc, f_txt);
-    if q.is_empty() {
-        text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式"), r(64, 20, w - 64, 56), pal().dim, DT_LEFT);
-    } else {
-        text(dc, &q, r(64, 20, w - 64, 56), if SELALL.get() { pal().accent } else { pal().text }, DT_LEFT);
+    let field = r(64, 20, w - 64, 56);
+    if !ime::paint(dc, &q, field) {
+        text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式"), field, pal().dim, DT_LEFT);
     }
-    let mut tr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    if !q.is_empty() {
-        DrawTextW(dc, wide(&q).as_ptr(), -1, &mut tr, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
-    }
-    let cx = (sc(64) + tr.right).min(sc(w - 64)) + sc(1);
-    fill(dc, RECT { left: cx, top: sc(28), right: cx + sc(1).max(1), bottom: sc(48) }, pal().accent, 0);
     let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
     g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
     SelectObject(dc, f_glyph);
@@ -834,7 +878,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                     let ic = cached_icon(&app.path, px);
                     if !ic.is_null() {
                         let (ix, iy) = if *tile { ((rc.left + rc.right - px) / 2, rc.top + sc(12)) } else { (rc.left + sc(13), (rc.top + rc.bottom - px) / 2) };
-                        DrawIconEx(dc, ix, iy, ic, px, px, 0, null_mut(), DI_NORMAL);
+                        crate::mac::draw_icon(dc, ic, ix as f32, iy as f32, px as f32, 0.0);
                     }
                 }
                 if *tile {

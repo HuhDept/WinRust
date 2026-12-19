@@ -168,6 +168,17 @@ pub(super) fn fav_on() -> bool {
 fn fav_show() -> bool {
     crate::mac() && i18n::style::glass_cfg().favorites && !favorites().is_empty()
 }
+
+/// Whether favourites lead: the query is empty and no list row was explicitly chosen.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn favorites_lead(query_empty: bool, favorites_visible: bool, chosen: bool) -> bool {
+    query_empty && favorites_visible && !chosen
+}
+
+/// Whether the macOS-style favourites lead: only until the user chooses a list row explicitly.
+pub(super) fn favs_lead() -> bool {
+    favorites_lead(QUERY.with_borrow(|q| q.is_empty()), fav_on(), CHOSEN.get())
+}
 /// Start's quick access in the macOS style: the apps pinned to Start, then the ones opened most. As many rows of
 /// six as the settings ask for (two unless changed); more pins than those hold open further rows, up to four
 /// (indices into APPS; folders are left out).
@@ -257,7 +268,8 @@ fn favorites_now() -> Vec<usize> {
 /// Start's height in logical px: 640, less when that does not fit next to the bar. On 1600x1200 at 175 % (or a bigger
 /// scale) the panel began above the top of the screen and the search field was gone (#474). Never under three rows.
 pub(super) fn start_h() -> i32 {
-    let room = (unsafe { pop_room() } as f32 / SCALE.get()) as i32;
+    let px = match BAR_ROOM.get() { 0 => unsafe { pop_room() }, other => other }; // next to the bar of another monitor: its room
+    let room = (px as f32 / SCALE.get()) as i32;
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
@@ -476,7 +488,7 @@ pub fn load_apps() {
     // Pre-warm every app icon so opening Start and scrolling down shows icons at once: warming only the first
     // screenful left the rows below it iconless until the worker caught up (a screenshot taken right after
     // scrolling caught blank rows).
-    let px = icon_px().max(16);
+    let px = icon_px().max(sc(48)).max(16);
     *BORN.lock().unwrap() = Some(born);
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
@@ -615,56 +627,14 @@ fn catalog() -> Vec<(String, String, Option<String>, u64)> {
     }).collect()
 }
 
-/// (display name, app id) of everything in the shell's Apps folder (what the Windows Start menu lists).
+/// (display name, app id) of everything in the shell's Apps folder (what the Windows Start menu lists). Shared with the
+/// search card, which finds Store apps by the same list.
 pub fn apps_folder() -> Vec<(String, String)> {
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING},
-    };
-    let mut out = vec![];
-    unsafe {
-        let _com = Apartment::new();
-        let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
-        let Ok(en) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return out };
-        loop {
-            let mut items = [None];
-            let mut got = 0u32;
-            if en.Next(&mut items, Some(&mut got)).is_err() || got == 0 {
-                break;
-            }
-            let Some(it) = items[0].take() else { break };
-            let name = |k: SIGDN| {
-                it.GetDisplayName(k).ok().map(|p| {
-                    let s = p.to_string().unwrap_or_default();
-                    CoTaskMemFree(Some(p.0 as *const _));
-                    s
-                })
-            };
-            if let (Some(n), Some(id)) = (name(SIGDN_NORMALDISPLAY), name(SIGDN_PARENTRELATIVEPARSING)) {
-                out.push((n, id));
-            }
-        }
-    }
-    out
+    winrust_common::apps::apps_folder()
 }
 
-/// Zero-allocation scorer on precomputed lowercase name and word initials.
-pub(super) fn score_pre(lower: &str, initials: &str, q: &str, q_chars: usize) -> Option<u8> {
-    if q.is_empty() {
-        return None;
-    }
-    if lower.starts_with(q) {
-        Some(0)
-    } else if lower.split(|c: char| !c.is_alphanumeric()).any(|w| !w.is_empty() && w.starts_with(q)) {
-        Some(1)
-    } else if q_chars >= 2 && initials.starts_with(q) {
-        Some(2)
-    } else if lower.contains(q) {
-        Some(3)
-    } else {
-        None
-    }
-}
+/// Zero-allocation scorer on precomputed lowercase name and word initials (the search card ranks apps with it too).
+pub(super) use winrust_common::apps::score_pre;
 
 /// How well an app name matches the query (both lower-case): 0 the name starts with it, 1 a word does, 2 the word
 /// initials do ("vsc" = Visual Studio Code), 3 it is somewhere inside; None = no match.
@@ -789,11 +759,14 @@ pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, C
                 if EXE_GEN.load(Relaxed) != gen_ {
                     continue;
                 }
+                // the folders the Start shortcuts' programs run from: an .exe in there is a helper (OutlookUriLauncher.exe), no app
+                let windir = std::env::var("SystemRoot").unwrap_or_default();
+                let app_dirs = APP_NAMES.lock().unwrap().as_ref().map(|(exes, _)| crate::loose::app_dirs(exes.keys().map(String::as_str), &windir)).unwrap_or_default();
                 let mut apps = APPS.lock().unwrap();
                 apps.retain(|a| !a.loose);
-                // one row per name, no build output or temp copies, nothing Start already lists under that name
+                // one row per name, no build output or temp copies, no app's helpers, nothing Start already lists under that name
                 let listed: Vec<&str> = apps.iter().map(|a| a.lower.as_str()).collect();
-                let picked: Vec<(String, Vec<u16>)> = crate::loose::pick(&found, &listed, 12).into_iter().map(|(n, p)| (n, wide(p))).collect();
+                let picked: Vec<(String, Vec<u16>)> = crate::loose::pick(&found, &listed, &app_dirs, 12).into_iter().map(|(n, p)| (n, wide(p))).collect();
                 let added = !picked.is_empty();
                 for (name, w) in picked {
                     apps.push(AppEntry::new(name, w, true));
@@ -899,16 +872,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         let q_chars = q.chars().count();
         let fq_chars = fq.chars().count();
         let same_layout = fq == q;
-        let mut usage_guard = USAGE.lock().unwrap();
-        let usage_map = usage_guard.get_or_insert_with(|| {
-            std::fs::read_to_string(appdata_file("topbar-usage.txt"))
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|l| l.rsplit_once('\t'))
-                .filter_map(|(k, n)| Some((k.to_string(), n.parse().ok()?)))
-                .collect()
-        });
-        let mut v: Vec<(u8, u32, usize)> = apps
+        let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage_map| apps
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.is_group)
@@ -916,13 +880,99 @@ fn filtered_all() -> (Vec<usize>, Seg) {
                 let s = score_pre(&a.lower, &a.initials, &q, q_chars)
                     .or_else(|| if same_layout { None } else { score_pre(&a.lower, &a.initials, &fq, fq_chars).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
-                Some((s, u32::MAX - u, i))
+                Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
             })
-            .collect();
-        drop(usage_guard);
-        v.sort_unstable(); // best match, then most launched, then alphabetical (the list is sorted by name)
-        v.into_iter().map(|x| x.2).collect()
+            .collect());
+        v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)
+        v.into_iter().map(|x| x.3).collect()
     };
     FILTER_CACHE.set(Some((key, res.clone(), seg)));
     (res, seg)
+}
+
+/// The row the arrows pick. With no explicit selection, Down starts at the first row and Up at the last;
+/// otherwise they move by a list row or grid row and clamp to the available entries.
+pub(super) fn arrow_row(chosen: Option<usize>, down: bool, step: usize, n: usize) -> usize {
+    debug_assert!(step > 0);
+    debug_assert!(n > 0);
+    match chosen {
+        None if down => 0,
+        None => (n - 1) / step * step,
+        Some(i) if down => i.saturating_add(step).min(n - 1),
+        Some(i) => i.saturating_sub(step),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum EnterHover {
+    App(usize),
+    Favorite(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum EnterTarget {
+    Row(usize),
+    Favorite(usize),
+}
+
+/// Enter follows a live hover when the pointer is inside Start, then the selected row; favorites are the untouched default.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn enter_choice(pointer_inside: bool, hover: Option<EnterHover>, chosen: bool, selected: usize, first_favorite: Option<usize>) -> EnterTarget {
+    if pointer_inside {
+        match hover {
+            Some(EnterHover::App(i)) => return EnterTarget::Row(i),
+            Some(EnterHover::Favorite(i)) => return EnterTarget::Favorite(i),
+            None => {}
+        }
+    }
+    if !chosen {
+        if let Some(i) = first_favorite {
+            return EnterTarget::Favorite(i);
+        }
+    }
+    EnterTarget::Row(selected)
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn first_down_selects_first_row() {
+        assert_eq!(arrow_row(None, true, 1, 5), 0);
+    }
+
+    #[test]
+    fn first_up_selects_last_grid_row() {
+        assert_eq!(arrow_row(None, false, 2, 5), 4);
+    }
+
+    #[test]
+    fn arrows_move_by_step_and_clamp() {
+        assert_eq!(arrow_row(Some(0), true, 2, 5), 2);
+        assert_eq!(arrow_row(Some(4), true, 2, 5), 4);
+        assert_eq!(arrow_row(Some(1), false, 2, 5), 0);
+    }
+
+    #[test]
+    fn favourites_lead_only_until_selection_or_search() {
+        assert!(favorites_lead(true, true, false));
+        assert!(!favorites_lead(true, true, true));
+        assert!(!favorites_lead(false, true, false));
+        assert!(!favorites_lead(true, false, false));
+    }
+
+    #[test]
+    fn enter_prefers_hover_over_default_or_keyboard_selection() {
+        assert_eq!(enter_choice(true, Some(EnterHover::App(3)), false, 0, Some(8)), EnterTarget::Row(3));
+        assert_eq!(enter_choice(true, Some(EnterHover::Favorite(4)), true, 2, None), EnterTarget::Favorite(4));
+        assert_eq!(enter_choice(false, Some(EnterHover::App(3)), false, 2, Some(8)), EnterTarget::Favorite(8));
+    }
+
+    #[test]
+    fn enter_uses_keyboard_selection_before_default_favorite() {
+        assert_eq!(enter_choice(false, None, true, 2, Some(8)), EnterTarget::Row(2));
+        assert_eq!(enter_choice(false, None, false, 0, Some(8)), EnterTarget::Favorite(8));
+        assert_eq!(enter_choice(false, None, false, 0, None), EnterTarget::Row(0));
+    }
 }
