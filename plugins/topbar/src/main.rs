@@ -83,6 +83,8 @@ mod snap;
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
+mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
+mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
 use geometry::*;
 pub(crate) use options::*;
 use popups::*;
@@ -472,6 +474,13 @@ impl Layout {
 enum DragButton { Pin(Vec<u16>), Window(isize) }
 struct ButtonDrag { button: DragButton, new_instance: bool, start_x: i32, start_y: i32, moved: bool, grab: i32, cur_x: i32 } // grab: where on the button it was taken
 thread_local! { static BUTTON_DRAG: RefCell<Option<ButtonDrag>> = const { RefCell::new(None) }; }
+thread_local! { static TRAY_DRAG: RefCell<Option<String>> = const { RefCell::new(None) }; } // the tray icon held down
+
+/// The key of the tray icon kept on the bar that hit `h` is, None for anything else (the chevron too).
+fn tray_key(h: i32) -> Option<String> {
+    let slot = usize::try_from(h - TAPP).ok().filter(|s| (1..100).contains(s))?;
+    bar_idx().get(slot - 1).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|x| x.key.clone())))
+}
 // where each button was last drawn (x), so one that changed slot glides there instead of jumping (Windows-style reorder)
 thread_local! { static SLIDE: RefCell<Vec<(DragButton, f32)>> = const { RefCell::new(Vec::new()) }; }
 
@@ -793,6 +802,12 @@ unsafe fn appbar_new(hwnd: HWND) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == i18n::shortcuts::msg() {
+        i18n::shortcuts::reload(); // the shortcut settings changed: the keyboard hook reads the cached table
+        settings::invalidate();
+        hist::invalidate();
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE { clear_clock_date(); } // regional formats can change during the day
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { dnd::bar_press(msg == WM_LBUTTONDOWN); }
     if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
@@ -841,6 +856,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         return 0;
     }
     match msg {
+        WM_INPUT => {
+            touchpad::input(lp);
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
         msg if msg == winrust_common::fg::WM_FORCE => {
             winrust_common::fg::take_foreground(hwnd);
             return 0;
@@ -1019,6 +1038,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if TICK.get().is_multiple_of(5) {
                 refresh_windows(); // safety net for a window event the hook did not report
             }
+            if TICK.get().is_multiple_of(30) {
+                i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
+            }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
             repaint_if_changed(hwnd, true);
@@ -1082,6 +1104,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return 0;
                 }
             }
+            // a tray icon can be dragged to another place (#821): its click waits for the release
+            if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 && let Some(key) = tray_key(h) {
+                TRAY_DRAG.set(Some(key));
+                SetCapture(hwnd);
+                hide_tip(hwnd);
+                press(h);
+                InvalidateRect(hwnd, null(), 0);
+                return 0;
+            }
             hide_tip(hwnd);
             thumbs::hide_preview();
             if h != NONE {
@@ -1097,6 +1128,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONUP => {
+            if let Some(key) = TRAY_DRAG.take() {
+                ReleaseCapture();
+                let h = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
+                if let Some(target) = tray_key(h) {
+                    if target == key { click(h, true, false); } else { drag_shown(&key, &target); }
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
             let drag = BUTTON_DRAG.take();
             if let Some(drag) = drag {
                 ReleaseCapture();
@@ -1110,7 +1149,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
@@ -1341,6 +1380,8 @@ fn main() {
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, 80, None); // Shift can change IME mode without changing the layout or focus
         BAR.store(hwnd as isize, Relaxed);
+        touchpad::listen(hwnd); // three-finger swipe down: Explorer's own does nothing while its taskbar is hidden
+        i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
         hist::init(hwnd);
         island::update(); // the Dynamic Island, when it is switched on
@@ -1355,6 +1396,14 @@ fn main() {
         for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
+        i18n::shortcuts::reload();
+        let legacy_shot = opt(Opt::ShotKey);
+        if legacy_shot != 0 {
+            if i18n::shortcuts::get(i18n::shortcuts::Action::BarScreenshot) == i18n::shortcuts::Action::BarScreenshot.default() {
+                let _ = i18n::shortcuts::set(i18n::shortcuts::Action::BarScreenshot, shotcfg::to_shortcut(legacy_shot));
+            }
+            set_opt(Opt::ShotKey, 0);
+        }
         thread::spawn(|| {
             // every key waits for this thread: a game using all cores must not delay it (#308)
             windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL
@@ -1365,13 +1414,15 @@ fn main() {
             SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
-                if m.message == WM_TIMER && !REMOTE_FG.load(Relaxed) {
-                    let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
-                    if !new.is_null() {
-                        if !hook.is_null() {
-                            UnhookWindowsHookEx(hook);
+                if m.message == WM_TIMER {
+                    if !REMOTE_FG.load(Relaxed) {
+                        let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
+                        if !new.is_null() {
+                            if !hook.is_null() {
+                                UnhookWindowsHookEx(hook);
+                            }
+                            hook = new;
                         }
-                        hook = new;
                     }
                 }
             }
