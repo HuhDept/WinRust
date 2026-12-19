@@ -289,7 +289,6 @@ fn current_items() -> Vec<&'static str> {
     QUERY.with_borrow(|q| MRU.with_borrow(|mru| filter_items(SYM_MODE.get(), CAT.get(), q, mru)))
 }
 
-
 unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT, bool, u32)]) -> bool {
     let px_grid = sc(20);
     let px_tab = sc(14);
