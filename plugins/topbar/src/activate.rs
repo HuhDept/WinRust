@@ -155,10 +155,7 @@ pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
 
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).
 pub(super) unsafe fn activate_app(aumid: &str) -> bool {
-    use windows::Win32::UI::Shell::{ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager};
-    CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
-        .and_then(|m| m.ActivateApplication(PCWSTR(wide(aumid).as_ptr()), PCWSTR::null(), ACTIVATEOPTIONS(0)))
-        .is_ok()
+    winrust_common::apps::activate(aumid)
 }
 
 /// Opens a file, shortcut, URI or program with the desktop user's normal token: the bar itself may run elevated (see the
