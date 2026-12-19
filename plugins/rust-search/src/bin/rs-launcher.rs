@@ -181,16 +181,18 @@ fn is_app(path: &str) -> bool {
 
 /// (title, subtitle) for a result row.
 fn labels(path: &str) -> (String, String) {
-    use winrust_common::t;
+    use winrust_common::{apps, t};
     if let Some((a, b, ..)) = quick::split(path) {
         return (a.into(), b.into());
     }
+    let application = || t!("Приложение", "Application", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱").to_string();
+    // an app found by its name in the Apps folder (a Store app has no file to show)
+    if let Some(id) = apps::id_of(path) {
+        return (apps::name_of(path).unwrap_or_else(|| id.to_string()), application());
+    }
     let (dir, file) = path.rsplit_once('\\').unwrap_or(("", path));
     if is_app(path) {
-        (
-            file.trim_end_matches(".lnk").trim_end_matches(".LNK").to_string(),
-            t!("Приложение", "Application", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱").into(),
-        )
+        (file.trim_end_matches(".lnk").trim_end_matches(".LNK").to_string(), application())
     } else {
         (file.to_string(), dir.to_string())
     }
@@ -221,8 +223,8 @@ fn target_height(s: &St) -> f32 {
     let base = if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(INPUT_H + PAD + PANEL_H)
-    } else if s.menu.is_some() {
-        base.max(p(INPUT_H + PAD + MENU_PAD * 2 + menu_len() as i32 * MENU_ITEM_H + 6))
+    } else if let Some(m) = &s.menu {
+        base.max(p(INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
         base
     }
@@ -232,12 +234,26 @@ unsafe fn start_anim(h: HWND) {
     SetTimer(h, T_ANIM, 15, None);
 }
 
+const WM_PROGRAMS: u32 = WM_APP + 11;
+static PROGRAMS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+// A slow directory on PATH must never delay opening Run. Reuse the previous list
+// until the refresh finishes. At most one scan can be outstanding across reopens.
+fn refresh_programs(h: HWND) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Relaxed) { return; }
+    let hw = h as isize;
+    if std::thread::Builder::new().spawn(move || {
+        let names = run::programs();
+        *PROGRAMS.lock().unwrap() = Some(names);
+        BUSY.store(false, Relaxed);
+        unsafe { PostMessageW(hw as HWND, WM_PROGRAMS, 0, 0); }
+    }).is_err() { BUSY.store(false, Relaxed); }
+}
+
 unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
-    if run {
-        let p = run::programs(); // a few thousand names, ~10 ms: fresh on every open, so new installs show up
-        st(|s| s.programs = p);
-    }
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
@@ -248,7 +264,10 @@ unsafe fn show(h: HWND, run: bool) {
         let w = st(|s| (W as f32 * s.scale) as i32);
         (mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 5)
     };
-    let pins = winrust_common::search::pins();
+    let pins = if run { Vec::new() } else { winrust_common::search::pins() };
+    if !run {
+        winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
+    }
     st(|s| {
         s.text.clear();
         s.pins = pins;
@@ -272,6 +291,7 @@ unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
+    if run { refresh_programs(h); }
 }
 
 unsafe fn hide(h: HWND) {
@@ -347,6 +367,14 @@ unsafe fn refresh(h: HWND) {
         let pins = winrust_common::search::pins();
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();
+        // apps next, Start Menu shortcuts and Apps folder entries ranked together: Store apps (the new Outlook, Settings,
+        // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
+        // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
+        let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
+        let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
+        let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
+        res.extend(pinned_apps);
+        res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
         res.extend(found);
@@ -412,7 +440,8 @@ unsafe fn apply_recent(h: HWND) {
 
 unsafe fn open(h: HWND, reveal: bool) {
     if st(|s| s.run) {
-        return run_selected(h, reveal && GetKeyState(VK_SHIFT as i32) < 0); // Ctrl+Shift+Enter: as administrator
+        let Some(line) = st(|s| s.results.get(s.sel).cloned()) else { return };
+        return run_selected(h, &line, reveal && GetKeyState(VK_SHIFT as i32) < 0); // Ctrl+Shift+Enter
     }
     let Some(p) = st(|s| if s.rename.is_some() { None } else { s.results.get(s.sel).cloned() }) else { return };
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
@@ -420,12 +449,31 @@ unsafe fn open(h: HWND, reveal: bool) {
     if let Some((.., act)) = quick::split(&p) {
         return quick_act(h, act);
     }
+    if !reveal && let Some(name) = winrust_common::apps::usage_name(&p, winrust_common::apps::name_of) {
+        // an app started from here counts like one started from Start: both rank by it
+        std::thread::spawn(move || winrust_common::usage::bump(&name));
+    }
+    if let Some(id) = winrust_common::apps::id_of(&p) {
+        return open_app(id.to_string(), p); // no file: nothing to show in a folder, nothing for the recent files
+    }
     recent::remember(&p); // history of opened files, shown while the search box is empty
     if reveal {
         winrust_common::reveal(&p);
     } else {
         open_path(p);
     }
+}
+
+/// Starts an Apps folder row off the UI thread: a Store app by its app id through the activation manager (handing
+/// `shell:AppsFolder\<id>` to the shell fails with "class not registered" when Explorer is not the shell), a desktop app
+/// by the program its id names, anything else through the shell.
+fn open_app(id: String, row: String) {
+    std::thread::spawn(move || {
+        if winrust_common::apps::activate(&id) {
+            return;
+        }
+        open_path(winrust_common::apps::program_path(&id).unwrap_or(row));
+    });
 }
 
 /// Opens a search result. Without Explorer as the shell its folder verb hung for 30 s and ended in "class not registered"
@@ -451,19 +499,23 @@ fn open_path(p: String) {
 
 /// Run mode: starts the selected row (the typed text unless another row was picked), from the user's folder
 /// like the Windows Run box. Only what started goes into the history.
-unsafe fn run_selected(h: HWND, admin: bool) {
-    let Some(line) = st(|s| s.results.get(s.sel).cloned()) else { return };
+unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
+    let (file, args) = command_parts(line);
+    if admin && !run::can_admin(&file) { return; }
     AllowSetForegroundWindow(u32::MAX);
     hide(h);
-    if start_cmd(&line, admin) {
-        run::remember(&line);
+    if start_cmd(file, args, admin) {
+        run::remember(line);
     }
 }
 
+fn command_parts(line: &str) -> (String, String) {
+    run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists())
+}
+
 /// Starts a command line from the user's folder like the Windows Run box; false (after telling why) if it did not start.
-unsafe fn start_cmd(line: &str, admin: bool) -> bool {
+unsafe fn start_cmd(file: String, args: String, admin: bool) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
-    let (file, args) = run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists());
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
         return true;
     }
@@ -491,7 +543,10 @@ unsafe fn start_cmd(line: &str, admin: bool) -> bool {
     if ShellExecuteExW(&mut ei) != 0 {
         return true;
     }
-    if GetLastError() != ERROR_CANCELLED {
+    let error = GetLastError();
+    if error != ERROR_CANCELLED && admin {
+        note(&format!("{file}\n{}", std::io::Error::from_raw_os_error(error as i32)), MB_ICONERROR);
+    } else if error != ERROR_CANCELLED {
         note(&winrust_common::tf!("Не удалось найти «{}». Проверьте имя и попробуйте ещё раз.", "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.", ja: "Windows が '{}' を見つけられません。名前が正しいか確認して、もう一度お試しください。", pt: "O Windows não encontrou '{}'. Verifique se digitou o nome corretamente e tente novamente.", zh: "Windows 找不到“{}”。请检查名称拼写是否正确，然后重试。", es: "Windows no encuentra «{}». Asegúrate de que escribiste bien el nombre y vuelve a intentarlo.", de: "Windows kann „{}“ nicht finden. Stellen Sie sicher, dass Sie den Namen richtig eingegeben haben, und versuchen Sie es erneut.", fr: "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez.", tr: "Windows '{}' öğesini bulamıyor. Adı doğru yazdığından emin olup tekrar dene.", tw: "Windows 找不到「{}」。請確定您輸入的名稱正確，然後再試一次。", file), MB_ICONERROR);
     }
     false
@@ -520,7 +575,8 @@ fn store_catalog() -> Option<Vec<(winrust_common::mods::Entry, bool)>> {
         }
     };
     let checked = CHECKED.lock().unwrap().clone().unwrap_or_default();
-    Some(list.into_iter().map(|e| { let ok = checked.contains_key(&e.file); (e, ok) }).collect())
+    let local = mods::local(&list); // mods put in the folder by hand: listed too, so they do not look uninstalled (#808)
+    Some(list.into_iter().map(|e| { let ok = checked.contains_key(&e.file); (e, ok) }).chain(local.into_iter().map(|e| (e, false))).collect())
 }
 
 // A mod file downloaded by a worker thread: lParam = Box<(file name, checked mark of its row, text or None)>.
@@ -588,7 +644,8 @@ unsafe fn run_startups(mods: &[winrust_common::mods::Mod]) {
 /// A mod's command: a script mod's closure (on a worker thread, so a slow script never freezes the card), else a command line.
 unsafe fn run_mod_cmd(cmd: &str) {
     let Some(rest) = cmd.strip_prefix(quick::SCRIPT) else {
-        start_cmd(cmd, false);
+        let (file, args) = command_parts(cmd);
+        start_cmd(file, args, false);
         return;
     };
     let Some((si, which)) = rest.split_once(':') else { return };
@@ -924,6 +981,8 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_KEYDOWN => {
+            // A held Enter must not open another prompt or retry a cancelled launch.
+            if wp == VK_RETURN as usize && lp & (1 << 30) != 0 && st(|s| s.run) { return 0; }
             if st(|s| s.purge.is_some()) {
                 let idle = st(|s| matches!(s.purge, Some(Purge::Confirm { .. } | Purge::Done { .. })));
                 match wp as u16 {
@@ -949,11 +1008,14 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             if st(|s| s.menu.is_some()) {
                 match wp as u16 {
                     VK_ESCAPE => close_menu(h),
-                    VK_RETURN => run_menu(h, st(|s| s.menu.as_ref().map_or(0, |m| m.hot))),
+                    VK_RETURN => {
+                        let admin = st(|s| s.run) && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_SHIFT as i32) < 0;
+                        run_menu(h, if admin { 1 } else { st(|s| s.menu.as_ref().map_or(0, |m| m.hot)) });
+                    }
                     k @ (VK_UP | VK_DOWN) => {
                         st(|s| {
                             if let Some(m) = s.menu.as_mut() {
-                                m.hot = if k == VK_DOWN { (m.hot + 1) % menu_len() } else { (m.hot + menu_len() - 1) % menu_len() };
+                                m.hot = if k == VK_DOWN { (m.hot + 1) % m.len } else { (m.hot + m.len - 1) % m.len };
                             }
                         });
                         InvalidateRect(h, null(), 0);
@@ -1067,8 +1129,20 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_RBUTTONUP => {
             let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
             match row_at(y) {
-                Some(i) if st(|s| s.rename.is_none() && s.purge.is_none() && !s.run && s.results.get(i).is_some_and(|r| quick::split(r).is_none())) => open_menu(h, i, x, y),
+                Some(i) if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(i).is_some_and(|r| s.run || quick::split(r).is_none())) => open_menu(h, i, x, y),
                 _ => close_menu(h),
+            }
+            0
+        }
+        WM_PROGRAMS => {
+            let names = PROGRAMS.lock().unwrap().take();
+            if let Some(names) = names {
+                let update = st(|s| {
+                    s.programs = names;
+                    // Never move a selection or change the command under an open menu.
+                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
+                });
+                if update { text_changed(h); }
             }
             0
         }
@@ -1125,22 +1199,19 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
 
 // ---------------------------------------------------------------- right-click actions
 
-// item 3 is "Add to Start" / "Remove from Start", item 4 "Pin to top of search" / "Unpin from search" (labels picked when drawing)
-fn menu_labels() -> [&'static str; 8] {
+// item 4 is "Add to Start" / "Remove from Start", item 5 "Pin to top of search" / "Unpin from search" (labels picked when drawing)
+fn menu_labels() -> [&'static str; 9] {
     [
         winrust_common::t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기"),
         winrust_common::t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행"),
         winrust_common::t!("Показать в папке", "Show in folder", ja: "フォルダーで表示", pt: "Mostrar na pasta", zh: "在文件夹中显示", es: "Mostrar en la carpeta", de: "Im Ordner anzeigen", fr: "Afficher dans le dossier", tr: "Klasörde göster", tw: "在資料夾中顯示", ko: "폴더에서 보기"),
+        winrust_common::t!("Копировать как путь", "Copy as path", ja: "パスとしてコピー", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès", tr: "Yol olarak kopyala", tw: "複製為路徑", ko: "경로로 복사"),
         winrust_common::t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가"),
         winrust_common::t!("Закрепить вверху поиска", "Pin to top of search", ja: "検索の先頭にピン留め", pt: "Fixar no topo da busca", zh: "在搜索中置顶", es: "Fijar al principio de la búsqueda", de: "In der Suche oben anheften", fr: "Épingler en haut de la recherche", tr: "Aramada en üste sabitle", tw: "在搜尋中置頂", ko: "검색 결과 맨 위에 고정"),
         winrust_common::t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기"),
         winrust_common::t!("В корзину", "Move to Recycle Bin", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站", es: "Mover a la Papelera de reciclaje", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusu'na taşı", tw: "移至資源回收筒", ko: "휴지통으로 이동"),
         winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表", es: "Eliminar para siempre + limpiar el registro", de: "Endgültig löschen + Registrierung bereinigen", fr: "Supprimer définitivement et nettoyer le registre", tr: "Kalıcı sil + kayıt defterini temizle", tw: "永久刪除並清理登錄檔", ko: "영구 삭제 및 레지스트리 정리"),
     ]
-}
-
-fn menu_len() -> usize {
-    8
 }
 
 /// topbar's Start list: one path per line (the same file topbar reads when its Start panel opens).
@@ -1170,6 +1241,8 @@ const MENU_PAD: i32 = 6;
 const DANGER: Rgb = (248, 113, 113);
 
 struct MenuSt {
+    len: usize,
+    items: Vec<usize>, // which of menu_labels() it offers, in order (an app has no file to rename, delete or show)
     x: i32,
     y: i32,
     hot: usize,
@@ -1204,7 +1277,7 @@ fn protected(p: &str) -> bool {
 // stalls the animation timers). x/y are client pixels of the click.
 fn menu_rect(s: &St, m: &MenuSt) -> (i32, i32, i32, i32) {
     let p = |v: i32| (v as f32 * s.scale).round() as i32;
-    let (w, h) = (p(MENU_W), p(MENU_PAD) * 2 + menu_len() as i32 * p(MENU_ITEM_H));
+    let (w, h) = (p(MENU_W), p(MENU_PAD) * 2 + m.len as i32 * p(MENU_ITEM_H));
     let l = m.x.min(p(W) - w - p(6)).max(p(6));
     let t = m.y.min(s.height.round() as i32 - h - p(6)).max(0);
     (l, t, l + w, t + h)
@@ -1216,7 +1289,7 @@ fn menu_hit(x: i32, y: i32) -> Option<Option<usize>> {
         let m = s.menu.as_ref()?;
         let (l, t, r, b) = menu_rect(s, m);
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        Some((x >= l && x < r && y >= t && y < b).then(|| (((y - t - p(MENU_PAD)) / p(MENU_ITEM_H)).max(0) as usize).min(menu_len() - 1)))
+        Some((x >= l && x < r && y >= t && y < b).then(|| (((y - t - p(MENU_PAD)) / p(MENU_ITEM_H)).max(0) as usize).min(m.len - 1)))
     })
 }
 
@@ -1224,7 +1297,14 @@ unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
     st(|s| {
         if let Some(path) = s.results.get(row).cloned() {
             s.sel = row;
-            s.menu = Some(MenuSt { x, y, hot: 0, path });
+            let items: Vec<usize> = if s.run {
+                (0..run::menu_len(&path)).collect()
+            } else if winrust_common::apps::id_of(&path).is_some() {
+                vec![0, 4, 5] // open, add to Start, pin in search
+            } else {
+                (0..menu_labels().len()).collect()
+            };
+            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items });
             s.th = target_height(s); // room for the menu even under a single result
         }
     });
@@ -1242,9 +1322,12 @@ unsafe fn close_menu(h: HWND) {
 }
 
 unsafe fn run_menu(h: HWND, i: usize) {
-    let Some(p) = st(|s| s.menu.as_ref().map(|m| m.path.clone())) else { return };
+    let Some((p, item)) = st(|s| s.menu.as_ref().and_then(|m| Some((m.path.clone(), *m.items.get(i)?)))) else { return };
     close_menu(h);
-    match i {
+    if st(|s| s.run) {
+        return run_selected(h, &p, item == 1);
+    }
+    match item {
         0 => open(h, false),
         1 => {
             hide(h);
@@ -1254,8 +1337,9 @@ unsafe fn run_menu(h: HWND, i: usize) {
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
         }
         2 => open(h, true),
-        3 => start_toggle(&p),
-        4 => match winrust_common::search::toggle_pin(&p) {
+        3 => set_clip(&format!("\"{p}\"")), // quoted, as Explorer writes it (#847)
+        4 => start_toggle(&p),
+        5 => match winrust_common::search::toggle_pin(&p) {
             Ok(_) => {
                 let pins = winrust_common::search::pins();
                 st(|s| s.pins = pins);
@@ -1265,8 +1349,8 @@ unsafe fn run_menu(h: HWND, i: usize) {
                 ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", e), MB_OK | MB_ICONERROR);
             }
         },
-        5 => begin_rename(h, &p),
-        _ => remove(h, &p, i == 7),
+        6 => begin_rename(h, &p),
+        _ => remove(h, &p, i == 8),
     }
 }
 
@@ -1662,7 +1746,8 @@ struct View {
     caret: bool,
     all: bool,
     renaming: bool,
-    menu: Option<(i32, i32, usize)>, // left, top, hot item
+    menu: Option<(i32, i32, usize, usize)>, // left, top, hot item, number of actions
+    menu_items: Vec<usize>, // the actions, as indexes into menu_labels()
     menu_pinned: bool, // the menu's file is already in Start: item 3 reads "Remove from Start"
     menu_search_pinned: bool, // the menu's file is pinned in search: item 4 reads "Unpin from search"
     purge: Option<PView>,
@@ -1923,6 +2008,11 @@ unsafe fn ensure_icons(h: HWND) {
         use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         for p in need {
+            if winrust_common::apps::id_of(&p).is_some() {
+                ICONS_DONE.lock().unwrap().push((p.clone(), shell_item_icon(&p)));
+                PostMessageW(hw as HWND, WM_ICONS, 0, 0);
+                continue;
+            }
             let mut fi: SHFILEINFOW = zeroed();
             let path = wide(&icon_path(&p));
             SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
@@ -1934,6 +2024,20 @@ unsafe fn ensure_icons(h: HWND) {
             PostMessageW(hw as HWND, WM_ICONS, 0, 0); // each icon shows as soon as it is ready
         }
     });
+}
+
+/// The icon of a shell item that is no file ("shell:AppsFolder\<app id>"): the path form of SHGetFileInfoW does not
+/// parse it, its item id list does. 0 = none. Runs on the icon worker (COM is initialized there).
+unsafe fn shell_item_icon(name: &str) -> isize {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{SHGFI_PIDL, SHParseDisplayName}};
+    let mut pidl = null_mut();
+    if SHParseDisplayName(wide(name).as_ptr(), null_mut(), &mut pidl, 0, null_mut()) != 0 || pidl.is_null() {
+        return 0;
+    }
+    let mut fi: SHFILEINFOW = zeroed();
+    SHGetFileInfoW(pidl as *const u16, 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
+    CoTaskMemFree(pidl as *const _);
+    fi.hIcon as isize
 }
 
 unsafe fn paint(h: HWND) {
@@ -1956,10 +2060,11 @@ unsafe fn paint(h: HWND) {
         renaming: s.rename.is_some(),
         menu: s.menu.as_ref().map(|m| {
             let (l, t, ..) = menu_rect(s, m);
-            (l, t, m.hot)
+            (l, t, m.hot, m.len)
         }),
-        menu_pinned: s.menu.as_ref().is_some_and(|m| start_pinned(&m.path)),
-        menu_search_pinned: s.menu.as_ref().is_some_and(|m| winrust_common::search::is_pinned(&s.pins, &m.path)),
+        menu_items: s.menu.as_ref().map(|m| m.items.clone()).unwrap_or_default(),
+        menu_pinned: !s.run && s.menu.as_ref().is_some_and(|m| start_pinned(&m.path)),
+        menu_search_pinned: !s.run && s.menu.as_ref().is_some_and(|m| winrust_common::search::is_pinned(&s.pins, &m.path)),
         purge: purge_view(s),
         run: s.run,
         recent: s.recent,
@@ -2108,9 +2213,9 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         DT_SINGLELINE | DT_VCENTER,
     );
 
-    if let Some((l, t, hot)) = v.menu {
+    if let Some((l, t, hot, len)) = v.menu {
         let (mw, pad, ih) = (p(MENU_W), p(MENU_PAD), p(MENU_ITEM_H));
-        let mh = pad * 2 + menu_len() as i32 * ih;
+        let mh = pad * 2 + len as i32 * ih;
         let mut g: *mut GpGraphics = null_mut();
         GdipCreateFromHDC(dc, &mut g);
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -2118,16 +2223,17 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, c_menu_bg());
         round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, c_menu_hot());
         GdipDeleteGraphics(g);
-        for (i, label) in menu_labels().iter().enumerate() {
-            let label = if i == 3 && v.menu_pinned {
+        for (i, &item) in v.menu_items.iter().enumerate().take(len) {
+            let label = menu_labels()[item];
+            let label = if item == 4 && v.menu_pinned {
                 winrust_common::t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除")
-            } else if i == 4 && v.menu_search_pinned {
+            } else if item == 5 && v.menu_search_pinned {
                 winrust_common::t!("Открепить в поиске", "Unpin from search", ja: "検索のピン留めを外す", pt: "Desafixar da busca", zh: "取消搜索置顶", es: "Dejar de fijar en la búsqueda", de: "In der Suche lösen", fr: "Désépingler de la recherche", tr: "Aramadaki sabitlemeyi kaldır", tw: "取消搜尋置頂", ko: "검색 고정 해제")
             } else {
                 label
             };
             let y0 = t + pad + i as i32 * ih;
-            let c = if i == menu_len() - 1 { DANGER } else { c_text() };
+            let c = if !v.run && item == menu_labels().len() - 1 { DANGER } else { c_text() };
             text(dc, v.fonts[F_PATH], c, RECT { left: l + pad + p(12), top: y0, right: l + mw - pad, bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
@@ -2213,6 +2319,7 @@ fn main() {
         }
 
         st(|s| s.scale = scale);
+        winrust_common::apps::refresh_if_older(std::time::Duration::ZERO); // read once now: the first search must not wait
         apply_style(main);
 
         // %APPDATA%\launcher-hotkey.txt: a combo ("Ctrl+Alt+Space") or "off"; missing or unreadable = Alt+Space (#500)

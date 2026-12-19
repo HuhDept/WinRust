@@ -99,9 +99,21 @@ pub(super) fn expand_env(s: &str) -> String {
 
 /// Target exe of a shortcut, as written in the link, "" if it has none (e.g. Store apps).
 pub(super) unsafe fn lnk_path(lnk: &[u16]) -> String {
+    read_link(lnk, None, None)
+}
+
+/// Start needs both fields. Load the shortcut once and share the result across its list passes.
+pub(super) unsafe fn read_link(lnk: &[u16], has_args: Option<&mut bool>, factory: Option<&windows::Win32::System::Com::IClassFactory>) -> String {
     (|| -> Option<String> {
-        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let sl: IShellLinkW = match factory {
+            Some(f) => f.CreateInstance(None),
+            None => CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER),
+        }.ok()?;
         sl.cast::<IPersistFile>().ok()?.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
+        if let Some(args) = has_args {
+            let mut buf = [0u16; 2048];
+            *args = sl.GetArguments(&mut buf).is_ok() && buf[0] != 0;
+        }
         let mut b = [0u16; 520];
         sl.GetPath(&mut b, null_mut(), 0).ok()?;
         let path = String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0)?]);
@@ -127,18 +139,30 @@ pub(super) unsafe fn lnk_target(lnk: &[u16]) -> String {
 /// Like `lnk_icon`, but takes an explicit pixel size (safe from background threads) and only resolves `lnk_target`
 /// via COM if `item_icon` returns null.
 pub(super) unsafe fn lnk_icon_at(lnk: &[u16], px: i32) -> HICON {
-    let ic = item_icon(&resolve_cmd(&wstr_of(lnk)), px);
+    let raw = wstr_of(lnk);
+    let resolved = resolve_cmd(&raw);
+    let ic = item_icon(&resolved, px);
     if !ic.is_null() {
         return ic;
+    }
+    if resolved != raw {
+        let ic = item_icon(&raw, px);
+        if !ic.is_null() {
+            return ic;
+        }
     }
     let target = lnk_target(lnk);
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        ExtractIconExW(wide(&target).as_ptr(), 0, null_mut(), &mut icon, 1);
+        let ic = item_icon(&target, px);
+        if !ic.is_null() {
+            return ic;
+        }
+        ExtractIconExW(wide(&target).as_ptr(), 0, &mut icon, null_mut(), 1);
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
-        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_SMALLICON);
+        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
         icon = sfi.hIcon;
     }
     icon
@@ -156,11 +180,15 @@ pub(super) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
     }
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        ExtractIconExW(wide(target).as_ptr(), 0, null_mut(), &mut icon, 1);
+        let ic = item_icon(target, icon_px());
+        if !ic.is_null() {
+            return ic;
+        }
+        ExtractIconExW(wide(target).as_ptr(), 0, &mut icon, null_mut(), 1);
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
-        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_SMALLICON);
+        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
         icon = sfi.hIcon;
     }
     icon
@@ -196,13 +224,19 @@ pub(super) fn labeled_icon_cap() -> i32 {
 pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::{
         Foundation::SIZE,
-        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY},
+        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY},
     };
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
-    let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY) else { return null_mut() };
+    let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) else { return null_mut() };
     let color = bmp.0 as HBITMAP;
-    let mask = CreateBitmap(px, px, 1, 1, null()); // ignored: the 32-bit colour bitmap carries the alpha
+    let mut bm: BITMAP = zeroed();
+    let (mw, mh) = if GetObjectW(color as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as *mut _) != 0 && bm.bmWidth > 0 && bm.bmHeight > 0 {
+        (bm.bmWidth, bm.bmHeight)
+    } else {
+        (px, px)
+    };
+    let mask = CreateBitmap(mw, mh, 1, 1, null()); // match the actual colour bitmap dimensions
     let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
     let ic = CreateIconIndirect(&ii);
     DeleteObject(mask);
@@ -227,6 +261,7 @@ pub(super) unsafe fn reload_icons() {
         icons.clear();
     });
     fly::clear_icons();
+    second::clear_icons();
     refresh_buttons();
 }
 
@@ -351,9 +386,16 @@ pub(super) unsafe fn end_app(wins: &[HWND], dry: bool) {
     }
 }
 
+/// Whether a window's AppUserModelID names an app of its own rather than the program that runs it: an installed web
+/// app (a Chrome PWA runs in chrome.exe) or a profile of one app. Its button then shows that app's icon, not the exe's
+/// (#684). Pure, tested.
+pub(super) fn own_app_id(win_aumid: &str, proc_aumid: &str) -> bool {
+    !win_aumid.is_empty() && !win_aumid.eq_ignore_ascii_case(proc_aumid)
+}
+
 /// Apps run by a generic host (Store apps in ApplicationFrameHost, Java games in javaw, scripts in python...) would all
 /// get the host's icon: those keep the window's own icon.
-pub(super) unsafe fn win_icon(w: HWND) -> HICON {
+pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     // A window that names its own icon (PKEY_AppUserModel_RelaunchIconResource, as Explorer's taskbar honours) keeps it:
     // two profiles of one app (Claude Desktop, browser profiles) then look apart, without a pin for each
     let res = win_relaunch_icon(w);
@@ -377,6 +419,19 @@ pub(super) unsafe fn win_icon(w: HWND) -> HICON {
             }
         }
         return own(w);
+    }
+    // A window that names an app of its own (an installed web app runs in its browser's exe, #684) is drawn by that
+    // app's Start menu entry, as Explorer's taskbar does: the window's own icon is often just the browser's.
+    if !aumid.is_empty() {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        if own_app_id(aumid, &proc_aumid(pid)) {
+            // no Start menu entry: the exe's icon as before (the window's own is small and, for a web app, the browser's)
+            let ic = app_aumid_icon(aumid);
+            if !ic.is_null() {
+                return ic;
+            }
+        }
     }
     // A packaged app whose exe carries no icon of its own (WinUI apps: WhatsApp) would get the shell's blank
     // "application" picture: its logo is in the package, the shell draws it for the app id.
@@ -416,6 +471,12 @@ unsafe fn app_id_icon(pid: u32) -> HICON {
     EXE_ICONS.with_borrow_mut(|m| *m.entry(id.clone()).or_insert_with(|| item_icon(&id, icon_px())))
 }
 
+/// Icon of the app a window's AppUserModelID names, from its Start menu entry, cached by id: null if the shell has none.
+unsafe fn app_aumid_icon(aumid: &str) -> HICON {
+    let id = format!(r"shell:AppsFolder\{aumid}");
+    EXE_ICONS.with_borrow_mut(|m| *m.entry(format!("aumid:{aumid}")).or_insert_with(|| item_icon(&id, icon_px())))
+}
+
 /// The app id of a store app's process ("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"), "" for any other program.
 pub(super) unsafe fn proc_aumid(pid: u32) -> String {
     use windows_sys::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -444,12 +505,26 @@ pub(super) fn msix_family(target: &str) -> Option<(String, String)> {
 /// ("Windows cannot find ...\Claude_5.11492.5.0_x64__...\claude.exe"). Re-points the .lnk to the installed version.
 /// Returns the new target (lower-case), None if the target exists or is not in a package.
 pub(super) unsafe fn fix_msix_pin(lnk: &[u16], target: &str) -> Option<String> {
-    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
     if target.is_empty() || std::path::Path::new(target).exists() {
         return None;
     }
     let (family, rest) = msix_family(target)?;
-    let fam = wide(&family);
+    let new = package_dir(&family)?.join(rest);
+    if !new.exists() {
+        return None;
+    }
+    let new = new.to_string_lossy().to_lowercase();
+    let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+    let pf = sl.cast::<IPersistFile>().ok()?;
+    pf.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
+    sl.SetPath(PCWSTR(wide(&new).as_ptr())).ok()?;
+    pf.Save(PCWSTR(lnk.as_ptr()), true).ok()?;
+    Some(new)
+}
+
+pub(super) unsafe fn package_dir(family: &str) -> Option<PathBuf> {
+    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
+    let fam = wide(family);
     let (mut count, mut len) = (0u32, 0u32);
     GetPackagesByPackageFamily(fam.as_ptr(), &mut count, null_mut(), &mut len, null_mut()); // sizes only
     if count == 0 {
@@ -464,17 +539,7 @@ pub(super) unsafe fn fix_msix_pin(lnk: &[u16], target: &str) -> Option<String> {
     if GetPackagePathByFullName(names[0], &mut plen, path.as_mut_ptr()) != 0 {
         return None;
     }
-    let new = std::path::Path::new(&wstr_of(&path)).join(&rest);
-    if !new.exists() {
-        return None;
-    }
-    let new = new.to_string_lossy().to_lowercase();
-    let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-    let pf = sl.cast::<IPersistFile>().ok()?;
-    pf.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
-    sl.SetPath(PCWSTR(wide(&new).as_ptr())).ok()?;
-    pf.Save(PCWSTR(lnk.as_ptr()), true).ok()?;
-    Some(new)
+    Some(PathBuf::from(wstr_of(&path)))
 }
 
 pub(super) fn pin_order_file() -> PathBuf {
@@ -559,4 +624,25 @@ pub(super) unsafe fn win_aumid(h: HWND) -> String {
     })()
     .unwrap_or_default()
     .to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A web app installed from a browser runs in the browser's exe but names the app: its button must not take the
+    /// browser's icon (#684).
+    #[test]
+    fn an_installed_web_app_is_an_app_of_its_own() {
+        assert!(own_app_id("chrome._crx_abcdef", "chrome"));
+        assert!(own_app_id("brave.profile2", "brave"), "a second profile of one browser");
+        assert!(own_app_id("chrome._crx_abcdef", ""), "a process with no app id still runs an app");
+    }
+
+    /// A Store app's window id is its process's: nothing of its own to resolve.
+    #[test]
+    fn a_window_named_like_its_process_is_the_process() {
+        assert!(!own_app_id("microsoft.windowscalculator_8wekyb3d8bbwe!app", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(!own_app_id("", "chrome"), "a window with no id has nothing to tell");
+    }
 }

@@ -27,12 +27,15 @@ pub(super) fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
     RECT { left: sc(l), top: sc(t), right: sc(rr), bottom: sc(b) }
 }
 
-/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot.
+/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot, the night light's
+/// strengths (WinRust Settings' own filter only: Windows' night light has one).
 pub(super) fn more(tile: u8) -> Option<Act> {
     match tile {
         0 => Some(Act::WifiMore),
         1 => Some(Act::Settings("ms-settings:bluetooth")),
         6 => Some(Act::Settings("ms-settings:network-mobilehotspot")),
+        7 if crate::quick::night_strengths() => Some(Act::NightMenu),
+        9 => Some(Act::VpnApp),
         _ => None,
     }
 }
@@ -64,6 +67,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     }
     MITEMS.set(items);
     MHEAD.set(head);
+    MHEAD_ACT.set(None);
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
@@ -71,9 +75,26 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     toggle(Kind::Menu);
 }
 
+pub(super) fn pick_menu(i: usize) {
+    let pick = MPICK.take();
+    close();
+    MCLOSE.take();
+    MHEAD_ACT.take();
+    if let Some(pick) = pick { pick(i); }
+}
+
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.
 pub fn menu_closer(close: impl FnOnce(usize) + 'static) {
     MCLOSE.set(Some(Box::new(close)));
+}
+
+/// What clicking the header of the menu just opened does (nothing unless set). The menu closes immediately, nothing is picked.
+pub fn menu_header(act: impl FnOnce() + 'static) {
+    MHEAD_ACT.set(Some(Box::new(act)));
+}
+
+pub(super) fn menu_head_rect(w: i32) -> RECT {
+    r(6, 6, w - 6, MHEAD_H)
 }
 
 /// The × of a closable menu row, at its right end (logical px; the row runs from `t` to `b`).
@@ -98,9 +119,9 @@ pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
     let mut y = if MHEAD.with_borrow(|h| h.is_some()) { mhead_h() + 9 } else { 6 };
     // a long menu on a small or scaled screen gets lower rows instead of running off it
     let row = MITEMS.with_borrow(|m| {
-        let seps = m.iter().filter(|i| i.sep).count() as i32;
+        let (heads, seps) = (m.iter().filter(|i| i.head).count() as i32, m.iter().filter(|i| i.sep).count() as i32);
         let room = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - bar_h() - sc(24)) * 100 / sc(100).max(1);
-        ((room - y - 6 - 9 * seps) / (m.len() as i32).max(1)).clamp(22, mrow())
+        ((room - y - 6 - MCAPTION * heads - 9 * seps) / (m.len() as i32 - heads).max(1)).clamp(22, mrow())
     });
     let rows = MITEMS.with_borrow(|m| {
         m.iter()
@@ -108,12 +129,21 @@ pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
                 if it.sep {
                     y += 9;
                 }
-                y += row;
-                (y - row, y)
+                let h = if it.head { MCAPTION } else { row };
+                y += h;
+                (y - h, y)
             })
             .collect()
     });
     (rows, y + 6)
+}
+
+/// Height of a section caption row (logical px).
+const MCAPTION: i32 = 28;
+
+/// Makes the next menu `add` logical px wider than the usual width (long jump list tasks).
+pub fn widen_next_menu(add: i32) {
+    MENU_ADD.set((add, MENU_ADD.get().1));
 }
 
 /// Right-click menu of an empty spot of the bar.
@@ -170,6 +200,10 @@ pub fn context_menu(x: i32) {
     });
 }
 
+pub(crate) fn admin_label() -> &'static str {
+    t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행")
+}
+
 /// Right-click menu of a Start app: open, open as administrator, show the shortcut's folder.
 pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     if let Some(&ai) = filtered().get(i) {
@@ -177,26 +211,63 @@ pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     }
 }
 
+/// Validates a user-pinned path before allowing elevated `runas` from topbar: must be in the discovered Start catalog
+/// or canonicalize to an existing local (non-UNC) file so a tampered `%APPDATA%\topbar-start.txt` cannot elevate arbitrary targets.
+fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
+    if lock_apps().iter().any(|a| a.path_str.eq_ignore_ascii_case(path)) {
+        return Some((wide(path), path.to_string()));
+    }
+    if path.starts_with("shell:") || path.starts_with(r"\\") {
+        return None;
+    }
+    let canon = std::fs::canonicalize(path).ok()?;
+    if !canon.is_file() {
+        return None;
+    }
+    let s = canon.to_string_lossy().into_owned();
+    let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    if clean.starts_with(r"UNC\") || clean.starts_with(r"\\") {
+        return None;
+    }
+    Some((wide(clean), clean.to_string()))
+}
+
 /// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).
 pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
-    let Some(lnk) = APPS.lock().unwrap().get(ai).map(|a| a.path.clone()) else { return };
-    let m = CreatePopupMenu();
+    let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
     let path = wstr(&lnk);
     if path.starts_with(GROUP) {
-        DestroyMenu(m);
         return;
     }
-    let file = !path.starts_with("shell:"); // Store apps have no file to run elevated or to show in a folder
-    let pin_label = if start_pinned(&path) { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가") };
+    app_menu_path_inner(hw, &path, Some(ai), x, y);
+}
+
+/// Right-click menu for any Start app path (Pinned Start Apps or Pinned Group members).
+pub(super) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
+    if path.starts_with(GROUP) {
+        return;
+    }
+    app_menu_path_inner(hw, path, None, x, y);
+}
+
+unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i32, y: i32) {
+    let m = CreatePopupMenu();
+    if m.is_null() {
+        return;
+    }
+    let file = !path.starts_with("shell:");
+    let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
+    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가") };
     let menu = [
         (1, t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기")),
-        (2, t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행")),
+        (2, admin_label()),
         (3, t!("Расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置")),
         (4, pin_label),
     ];
     for (id, label) in menu {
-        if file || id == 1 || id == 4 {
-            AppendMenuW(m, MF_STRING, id, wide(label).as_ptr());
+        if file || id != 3 {
+            let flags = if id == 2 && admin.is_none() { MF_GRAYED } else { MF_STRING };
+            AppendMenuW(m, flags, id, wide(label).as_ptr());
         }
     }
     let mut pt = POINT { x, y };
@@ -205,18 +276,23 @@ pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
     DestroyMenu(m);
     match cmd {
         1 => {
-            run_act(Act::Fav(ai), zeroed(), 0); // opens it and closes Start
+            if let Some(ai) = app_idx {
+                run_act(Act::Fav(ai), zeroed(), 0); // opens it and closes Start
+            } else {
+                launch_path(path);
+                close();
+            }
             return;
         }
         2 => {
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), lnk.as_ptr(), null(), null(), SW_SHOWNORMAL);
+            if let Some(admin) = admin { admin.launch(); }
+            return;
         }
         3 => {
-            let p = String::from_utf16_lossy(&lnk[..lnk.len().saturating_sub(1)]);
-            winrust_common::reveal(&p);
+            winrust_common::reveal(path);
         }
         4 => {
-            start_toggle(&path);
+            start_toggle(path);
             return; // stay open, the list just changed
         }
         _ => return,

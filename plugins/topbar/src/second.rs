@@ -1,14 +1,74 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the primary one.
-//! shortcut: always horizontal (a side bar or the dock is a plain strip here), the primary monitor's scale, no tooltips,
-//! previews or app menus; a button with several windows steps through them.
+//! shortcut: always horizontal (a side bar or the dock is a plain strip here), no tooltips
+//! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
+//! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
 use super::*;
 use super::workarea::{bar_rect, work};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR};
+use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 thread_local! {
     static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
+    // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
+    static BASE: Cell<f32> = const { Cell::new(1.0) };
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+    // icon caches of the other scales (scale in percent): the shared ones hold icons rendered at the main bar's pixel size,
+    // and a 24 px icon stretched over 42 px is jagged, so each scale gets icons rendered at its own size
+    static ICONS: RefCell<HashMap<i32, HashMap<String, HICON>>> = RefCell::new(HashMap::new());
     static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
+    static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
+    static APPLIED: RefCell<Option<String>> = const { RefCell::new(None) }; // the list the bars and taskbars follow now
+}
+
+/// The displays without a taskbar (rust-settings' Display page writes the list), read at most once a second.
+fn hidden() -> String {
+    let now = unsafe { now_ms() };
+    HIDDEN.with_borrow_mut(|(at, list)| {
+        if now.saturating_sub(*at) > 1000 {
+            (*at, *list) = (now, winrust_common::bar_displays::list());
+        }
+        list.clone()
+    })
+}
+
+/// No taskbar on this display (`dev` is its GDI name, \\.\DISPLAY2). The main display is never asked.
+fn hidden_display(list: &str, dev: &[u16]) -> bool {
+    !list.is_empty() && winrust_common::bar_displays::monitor_key(dev).is_some_and(|k| winrust_common::bar_displays::listed(list, &k))
+}
+
+/// Explorer's taskbar `t` of another monitor sits on a display without a taskbar.
+pub(crate) unsafe fn hidden_at(t: HWND) -> bool {
+    let list = hidden();
+    if list.is_empty() {
+        return false;
+    }
+    let mut mi: MONITORINFOEXW = zeroed();
+    mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO) != 0
+        && mi.monitorInfo.dwFlags & 1 == 0 // MONITORINFOF_PRIMARY
+        && hidden_display(&list, &mi.szDevice)
+}
+
+/// A display was taken off or put back on the list: the bars follow, and Explorer's taskbar comes back on a display that is
+/// back on the list while the bar keeps to the primary monitor. Once a second, from the bar's timer.
+pub(crate) unsafe fn follow_hidden() {
+    let list = hidden();
+    if APPLIED.with_borrow(|a| a.as_ref() == Some(&list)) {
+        return;
+    }
+    sync();
+    let hide = ours_to_hide();
+    for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t)) {
+        ShowWindow(t, SW_SHOWNA);
+    }
+    hide_taskbar_if_shown();
+    refresh_windows(); // the buttons follow at once: that display's windows move to the primary bar or back to their own
+}
+
+/// The monitor of `id` (`mon_id`) has a bar of its own. False for one without a taskbar: its windows go on the primary bar.
+pub(crate) fn has_bar(id: isize) -> bool {
+    bars().iter().any(|(_, m)| ((m[0] as i64) << 32 | (m[1] as i64 & 0xffff_ffff)) as isize == id)
 }
 
 fn off_marker() -> PathBuf {
@@ -22,8 +82,8 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn set_enabled(on: bool) {
     let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
     if !on {
-        for &t in unsafe { tray() }.iter().skip(1) {
-            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors
+        for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) }) {
+            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar)
         }
     }
 }
@@ -32,34 +92,147 @@ fn bars() -> Vec<(HWND, [i32; 4])> {
     BARS.with_borrow(|b| b.clone())
 }
 
+/// Whether `w` is the bar window of one of the other monitors.
+pub(super) fn is_bar(w: HWND) -> bool {
+    BARS.with_borrow(|b| b.iter().any(|&(h, _)| h == w))
+}
+
 fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
     RECT { left, top, right, bottom }
 }
 
+const PER_MONITOR_V2: isize = -4; // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+const SYSTEM_AWARE: isize = -2; // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE: what the rest of the bar runs in
+
+/// Runs `f` as the bar window `hwnd` of one monitor: per-monitor aware, so a pixel is a real pixel and `sc` scales by that
+/// monitor's own DPI. The window used to be drawn at the primary monitor's scale and stretched by Windows, which made a
+/// portrait monitor at 175 % soft and its icons and spacing differ from the main bar; drawn natively it is as sharp as that.
+unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
+    let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
+    let dpi = GetDpiForWindow(hwnd);
+    let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
+    if DEPTH.replace(DEPTH.get() + 1) == 0 {
+        BASE.set(scale);
+    }
+    let out = f();
+    DEPTH.set(DEPTH.get() - 1);
+    SCALE.set(scale);
+    SetThreadDpiAwarenessContext(ctx);
+    out
+}
+
+/// The icon of a button at this monitor's own pixel size (`fallback`, the one the shared caches hold, when the scale is the
+/// main bar's anyway or the shell has none): pins by their shortcut, running apps the way the main bar finds theirs.
+unsafe fn crisp_icon(b: &Btn, fallback: HICON) -> HICON {
+    let scale = SCALE.get();
+    if (scale - BASE.get()).abs() < 0.01 {
+        return fallback;
+    }
+    let key = (scale * 100.0).round() as i32;
+    let ic = match b.pin {
+        Some(p) => {
+            let pin = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.lnk.clone(), p.target.clone(), p.file_manager)));
+            pin.map_or(null_mut(), |(lnk, target, file_manager)| {
+                // the pin of a file manager that replaces Explorer takes its icon from that program, as `load_pins` does
+                let lnk = if file_manager { wide(&target) } else { lnk };
+                let name = format!("pin:{}", wstr_of(&lnk));
+                if let Some(ic) = ICONS.with_borrow(|m| m.get(&key).and_then(|m| m.get(&name)).copied()) {
+                    return ic;
+                }
+                let ic = lnk_icon(&lnk, &target);
+                ICONS.with_borrow_mut(|m| m.entry(key).or_default().insert(name, ic));
+                ic
+            })
+        }
+        None => match b.wins.first() {
+            Some(&w) => {
+                // win_icon fills EXE_ICONS: lend it this scale's cache for the call
+                let mut mine = ICONS.with_borrow_mut(|m| m.remove(&key)).unwrap_or_default();
+                EXE_ICONS.with_borrow_mut(|e| std::mem::swap(e, &mut mine));
+                let ic = win_icon(w, &win_aumid(w));
+                EXE_ICONS.with_borrow_mut(|e| std::mem::swap(e, &mut mine));
+                ICONS.with_borrow_mut(|m| m.insert(key, mine));
+                ic
+            }
+            None => null_mut(),
+        },
+    };
+    if ic.is_null() { fallback } else { ic }
+}
+
+/// Drops the icons of the other scales (the size or the theme changed).
+pub(crate) unsafe fn clear_icons() {
+    for (_, m) in ICONS.take() {
+        for (_, ic) in m {
+            if !ic.is_null() {
+                DestroyIcon(ic);
+            }
+        }
+    }
+}
+
+/// Runs `f` as the rest of the bar sees the screen (system DPI, the primary monitor's scale).
+unsafe fn in_system<R>(f: impl FnOnce() -> R) -> R {
+    let ctx = SetThreadDpiAwarenessContext(SYSTEM_AWARE as _);
+    let out = f();
+    SetThreadDpiAwarenessContext(ctx);
+    out
+}
+
+/// The bar's rectangle on the monitor `m` (as the rest of the bar knows it) in real pixels: the window is per-monitor aware.
+unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
+    let mon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
+    let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
+    // asked as a per-monitor aware thread: a system-aware one is told the system DPI (96 here) for every monitor
+    let (mut dx, mut dy) = (96u32, 96u32);
+    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let known = GetMonitorInfoW(mon, &mut mi) != 0;
+    let scale = SCALE.replace(dx as f32 / 96.0);
+    let h = height();
+    SCALE.set(scale);
+    SetThreadDpiAwarenessContext(ctx);
+    if known {
+        let r = mi.rcMonitor;
+        bar_rect([r.left, r.top, r.right, r.bottom], h, at_top())
+    } else {
+        bar_rect(m, height(), at_top())
+    }
+}
+
 /// Every monitor but the primary one.
 pub unsafe fn others() -> Vec<[i32; 4]> {
-    monitors().into_iter().map(|(m, _)| m).collect()
+    monitors().into_iter().map(|(m, ..)| m).collect()
 }
 
 /// Every monitor but the primary one and its current work area, for the drift check in main.
 pub(crate) unsafe fn work_areas() -> Vec<([i32; 4], [i32; 4])> {
     if !enabled() { return Vec::new(); }
-    monitors()
+    with_bar()
 }
 
-/// Every monitor but the primary one: (monitor rect, current work area).
-unsafe fn monitors() -> Vec<([i32; 4], [i32; 4])> {
+/// The other monitors that get a bar: all but the displays without a taskbar. (monitor rect, current work area)
+unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4])> {
+    let list = hidden();
+    monitors().into_iter().filter(|(.., dev)| !hidden_display(&list, dev)).map(|(m, w, _)| (m, w)).collect()
+}
+
+type Monitor = ([i32; 4], [i32; 4], [u16; 32]);
+
+/// Every monitor but the primary one: (monitor rect, current work area, GDI name).
+unsafe fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> i32 {
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(m, &mut mi) != 0 && mi.dwFlags & 1 == 0 {
+        let mut mi: MONITORINFOEXW = zeroed();
+        mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(m, &mut mi as *mut _ as *mut MONITORINFO) != 0 && mi.monitorInfo.dwFlags & 1 == 0 {
             // MONITORINFOF_PRIMARY
-            let (r, w) = (mi.rcMonitor, mi.rcWork);
-            (*(lp as *mut Vec<([i32; 4], [i32; 4])>)).push(([r.left, r.top, r.right, r.bottom], [w.left, w.top, w.right, w.bottom]));
+            let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
+            (*(lp as *mut Vec<Monitor>)).push(([r.left, r.top, r.right, r.bottom], [w.left, w.top, w.right, w.bottom], mi.szDevice));
         }
         1
     }
-    let mut v: Vec<([i32; 4], [i32; 4])> = Vec::new();
+    let mut v: Vec<Monitor> = Vec::new();
     EnumDisplayMonitors(null_mut(), null(), Some(each), &mut v as *mut _ as LPARAM);
     v
 }
@@ -77,19 +250,31 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
-    let want = if enabled() { others() } else { Vec::new() };
+    APPLIED.set(Some(hidden()));
+    let want: Vec<[i32; 4]> = if enabled() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
     if bars().iter().map(|b| b.1).ne(want.iter().copied()) {
         release();
         let hi = GetModuleHandleW(null());
         let class = wide("topbar_second");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() });
-        let made = want.iter().map(|&m| (CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, m[0], m[1], 1, 1, null_mut(), null_mut(), hi, null()), m)).collect();
+        // per-monitor aware (see `at_monitor`): made in that context, at the monitor's real top left, placed in real pixels below
+        let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
+        let made = want.iter().map(|&m| {
+            let at = real_bar(m);
+            (CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), null(), WS_POPUP, at[0], at[1], 1, 1, null_mut(), null_mut(), hi, null()), m)
+        }).collect();
+        SetThreadDpiAwarenessContext(ctx);
         BARS.set(made);
+        for (w, _) in bars() {
+            crate::dnd::register(w, true);
+        }
     }
     for (w, m) in bars() {
         apply_opacity(w);
-        let b = bar_rect(m, height(), at_top());
+        let b = real_bar(m);
+        let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
         SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+        SetThreadDpiAwarenessContext(ctx);
         set_work_area(rect(wanted_work(m)));
         InvalidateRect(w, null(), 0);
     }
@@ -140,6 +325,7 @@ pub(crate) unsafe fn invalidate() {
 /// Removes the bars and gives their strips back.
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
+        crate::dnd::unregister(w);
         DestroyWindow(w);
     }
     restore_work_areas();
@@ -152,13 +338,27 @@ pub(crate) unsafe fn restore_work_areas() {
     }
 }
 
-/// (left of the first button, button width) for `n` buttons on a bar `w` wide with `side` kept free at both ends.
-fn row(w: i32, n: i32, gap: i32, max: i32, side: i32, left: bool) -> (i32, i32) {
+/// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray
+/// and the clock. Centred on the whole bar like the main one, pushed left only when the row would reach the right group;
+/// keeping `side` free at both ends halved the room on a narrow (portrait) monitor and shrank every button.
+fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (i32, i32) {
     let n = n.max(1);
-    let room = w - 2 * side;
-    let bw = ((room + gap) / n - gap).clamp(max / 3, max);
+    let room = (w - side - 2 * gap).max(1);
+    let bw = ((room + gap) / n - gap).clamp(min, max);
     let used = n * (bw + gap) - gap;
-    (if left { gap } else { ((w - used) / 2).max(gap) }, bw)
+    (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
+}
+
+/// (smallest, largest compact, largest labeled) button width in never-combine mode: the main bar's (`buttons::layout`),
+/// so both follow the chosen bar size.
+fn limits() -> (i32, i32, i32) {
+    let s = i18n::style::bar_size() as usize % 3;
+    (sc(16), sc(44 + [-6, 0, 8][s] + crate::spacing_delta()), sc(160 + [-12, 0, 20][s]))
+}
+
+/// The right group's width: the clock, the chevron and the `kept` tray icons this monitor shows (what `tray_x` draws).
+fn side_w(kept: usize) -> i32 {
+    clock_w() + (kept as i32 + 1) * sc(TRAY_W)
 }
 
 /// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
@@ -216,21 +416,22 @@ fn tray_x(width: i32, n: usize, k: usize) -> i32 {
 }
 
 fn tray_icon_bounds(client: RECT, count: usize, slot: usize) -> RECT {
-    let size = sc(16);
+    let size = sc(crate::tray::tray_px());
     let left = tray_x(client.right, count, slot + 1) + (sc(TRAY_W) - size) / 2;
     let top = client.bottom / 2 - size / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
 pub(super) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
-    bars().into_iter().filter_map(|(window, _)| {
+    // asked as the rest of the bar sees the screen: the callers turn these client rectangles into screen ones that way
+    in_system(|| bars().into_iter().filter_map(|(window, _)| {
         if IsWindowVisible(window) == 0 { return None; }
         let shown = icons(window);
         let slot = shown.iter().position(|&i| i == index)?;
         let mut client = RECT::default();
         (GetClientRect(window, &mut client) != 0)
             .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
-    }).collect()
+    }).collect())
 }
 
 unsafe fn choose(hwnd: HWND) {
@@ -249,7 +450,7 @@ unsafe fn choose(hwnd: HWND) {
             invalidate();
         }
     });
-    fly::move_to_bar(fly::Kind::Menu, b, at_top());
+    fly::move_to_bar(fly::Kind::Menu, hwnd, at_top());
 }
 
 /// The BTNS indices this bar shows, Start first.
@@ -266,16 +467,13 @@ unsafe fn shown(w: HWND) -> Vec<usize> {
     })
 }
 
-unsafe fn geometry(width: i32, n: i32) -> (i32, i32, i32) {
-    let tray = TAPPS.with_borrow(|t| t.len().min(8)) as i32 * sc(TRAY_W); // shortcut: room for 8 kept icons before they meet the buttons
-    let (x0, bw) = row(width, n, sc(BTN_GAP), sc(BTN_W), clock_w() + tray, i18n::style::align_left());
-    (x0, bw, n)
-}
-
-unsafe fn slots(width: i32, list: &[usize]) -> Vec<(i32, i32)> {
+/// Each button's (x, width) on a bar `width` wide that shows `kept` tray icons. Reserving room for up to 8 tray icons
+/// of the whole tray here, as before, squeezed the buttons on bars that show only a few of them.
+unsafe fn slots(width: i32, list: &[usize], kept: usize) -> Vec<(i32, i32)> {
     let gap = sc(BTN_GAP);
+    let side = side_w(kept);
     if !crate::uncombine() {
-        let (x0, bw, _) = geometry(width, list.len() as i32);
+        let (x0, bw) = row(width, list.len() as i32, gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
         return (0..list.len()).map(|slot| (x0 + slot as i32 * (bw + gap), bw)).collect();
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
@@ -284,12 +482,11 @@ unsafe fn slots(width: i32, list: &[usize]) -> Vec<(i32, i32)> {
             .map(|&i| i > 0 && btns.get(i).is_some_and(|b| !(own && b.mon == 0) && !b.wins.is_empty()))
             .collect()
     });
-    let tray = TAPPS.with_borrow(|t| t.len().min(8)) as i32 * sc(TRAY_W);
-    let side = clock_w() + tray;
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
-    let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, sc(15), sc(44), sc(160), false);
+    let (icon_min, icon_max, label_max) = limits();
+    let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, false);
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
     let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
@@ -317,7 +514,17 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
         return if k == 0 { CHEV } else { TAPP + k as i32 - 1 };
     }
     let list = shown(w);
-    slots(r.right, &list).iter().enumerate().find(|&(_, &(sx, sw))| x >= sx && x < sx + sw).map_or(NONE, |(idx, _)| list[idx] as i32)
+    slots(r.right, &list, n_icons).iter().enumerate().find(|&(_, &(sx, sw))| x >= sx && x < sx + sw).map_or(NONE, |(idx, _)| list[idx] as i32)
+}
+
+/// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (dnd.rs).
+pub(super) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
+    at_monitor(hwnd, || {
+        let mut p = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut p);
+        ScreenToClient(hwnd, &mut p);
+        hit(hwnd, p.x)
+    })
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -342,7 +549,8 @@ unsafe fn paint(hwnd: HWND) {
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
-    let slots = slots(cr.right, &list);
+    let kept = icons(hwnd);
+    let slots = slots(cr.right, &list, kept.len());
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
@@ -375,6 +583,7 @@ unsafe fn paint(hwnd: HWND) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
+            let ic = crisp_icon(b, ic);
             if labeled {
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let ix = x + sc(8);
@@ -396,7 +605,6 @@ unsafe fn paint(hwnd: HWND) {
         }
     });
 
-    let kept = icons(hwnd);
     let cell = |k: usize| {
         let left = tray_x(cr.right, kept.len(), k);
         RECT { left, top, right: left + sc(TRAY_W), bottom: bot }
@@ -438,30 +646,34 @@ unsafe fn paint(hwnd: HWND) {
 /// Start and the calendar open next to this bar instead of the primary one.
 unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
     fly::toggle_click(kind);
-    let mut b: RECT = zeroed();
-    GetWindowRect(hwnd, &mut b);
-    fly::move_to_bar(kind, b, at_top());
+    fly::move_to_bar(kind, hwnd, at_top());
 }
 
-unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
+unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         0 if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Start),
         1.. => {
+            if shift_click(msg, wp) && let Some(button) = button_key(i) {
+                launch_instance(button);
+                return;
+            }
             let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
             if crate::opt(crate::Opt::OwnMonitor) != 0 {
                 wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
             }
-            let at = wins.iter().position(|&w| w == GetForegroundWindow());
             match msg {
-                // several windows: the next one each click (the list menu belongs to the primary bar)
+                // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
-                    let w = wins[at.map_or(0, |a| (a + 1) % wins.len())];
-                    if IsIconic(w) != 0 {
-                        ShowWindow(w, SW_RESTORE);
+                    if !crate::click_group(&wins) {
+                        let at = wins.iter().position(|&w| w == GetForegroundWindow());
+                        let w = wins[at.map_or(0, |a| (a + 1) % wins.len())];
+                        if IsIconic(w) != 0 {
+                            ShowWindow(w, SW_RESTORE);
+                        }
+                        SetForegroundWindow(w);
                     }
-                    SetForegroundWindow(w);
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
                 WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
@@ -481,15 +693,76 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
     }
 }
 
+/// Screen x of the middle of button `i` on this bar, when the bar shows it.
+unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
+    let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
+    if GetClientRect(hwnd, &mut r) == 0 || GetWindowRect(hwnd, &mut b) == 0 {
+        return None;
+    }
+    let list = shown(hwnd);
+    let slot = list.iter().position(|&x| x as i32 == i)?;
+    let (sx, sw) = *slots(r.right, &list, icons(hwnd).len()).get(slot)?;
+    Some(b.left + sx + sw / 2)
+}
+
+/// Right click on this bar: the primary bar's menus, opened over this bar at the click. What the click hit is looked up in
+/// this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
+unsafe fn right_click(hwnd: HWND, x: i32) {
+    let (h, cx) = at_monitor(hwnd, || {
+        let h = hit(hwnd, x);
+        let mut b: RECT = zeroed();
+        GetWindowRect(hwnd, &mut b);
+        let cx = match h {
+            CLOCK => b.right - clock_w() / 2,
+            0.. => button_cx(hwnd, h).unwrap_or(b.left + x),
+            _ => b.left + x,
+        };
+        (h, cx)
+    });
+    let top = at_top();
+    in_system(|| {
+        match h {
+            NONE => fly::context_menu(cx),
+            CHEV => return choose(hwnd),
+            CLOCK => clock_menu(cx),
+            0 => start_menu(cx),
+            i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
+            _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP
+        }
+        fly::move_menu(cx, hwnd, top);
+    });
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let x = (lp & 0xffff) as i16 as i32;
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { dnd::bar_press(msg == WM_LBUTTONDOWN); }
+    // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
+    let over = || at_monitor(hwnd, || hit(hwnd, x));
     match msg {
-        WM_PAINT => paint(hwnd),
+        WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
+        WM_DROPFILES => {
+            let hd = wp as HDROP;
+            let mut pt: POINT = zeroed();
+            // The point is in this bar's real pixels, but the shell's own verdict (DragQueryPoint's result) compares it with the
+            // client size at another scale: on a 175 % monitor every drop was called "outside". Judge it by the real client size.
+            DragQueryPoint(hd, &mut pt);
+            let (h, inside) = at_monitor(hwnd, || {
+                let mut r: RECT = zeroed();
+                GetClientRect(hwnd, &mut r);
+                (hit(hwnd, pt.x), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
+            });
+            // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
+            let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
+            DragFinish(hd);
+            if !files.is_empty() {
+                in_system(|| pins::drop_files(hwnd, h, files));
+            }
+        }
         WM_ERASEBKGND => return 1,
         WM_MOUSEMOVE => {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
-            let now = (hwnd, hit(hwnd, x));
+            let now = (hwnd, over());
             if HOT.replace(now) != now {
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -498,15 +771,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             HOT.set((null_mut(), NONE));
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_LBUTTONUP | WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&hit(hwnd, x)) => {
-            let k = (hit(hwnd, x) - TAPP) as usize;
+        WM_LBUTTONUP | WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&over()) => {
+            let k = (over() - TAPP) as usize;
             if let Some(&i) = icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
-                t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
+                in_system(|| t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP)));
             }
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
-            press_button(hwnd, hit(hwnd, x), msg);
+            let h = over();
+            in_system(|| press_button(hwnd, h, msg, wp)); // what a click does belongs to the rest of the bar: its scale, its screen
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_RBUTTONDOWN => {
+            right_click(hwnd, x);
             InvalidateRect(hwnd, null(), 0);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
@@ -539,9 +817,21 @@ mod tests {
 
     #[test]
     fn buttons_centered_and_shrinking() {
-        assert_eq!(row(1000, 3, 4, 44, 96, false), (430, 44));
-        assert_eq!(row(1000, 3, 4, 44, 96, true), (4, 44));
-        let (x0, bw) = row(1000, 40, 4, 44, 96, false);
-        assert!(bw < 44 && x0 >= 96 && x0 + 40 * (bw + 4) <= 1000 - 96 + 4);
+        assert_eq!(row(1000, 3, 4, 14, 44, 96, false), (430, 44));
+        assert_eq!(row(1000, 3, 4, 14, 44, 96, true), (4, 44));
+        let (x0, bw) = row(1000, 40, 4, 14, 44, 96, false);
+        let used = 40 * (bw + 4) - 4;
+        assert!(bw < 44 && x0 >= 4 && x0 + used <= 1000 - 96 - 4); // pushed left, clear of the tray and clock
+    }
+
+    #[test]
+    fn a_portrait_monitor_keeps_full_size_buttons() {
+        // a 1440 px wide portrait monitor at 125 % next to a 150 % primary: 1728 px in the bar's 150 % space, 23 buttons,
+        // BTN_W 36 -> 54, gap 2 -> 3, the clock 144 + the chevron 42 on the right. Keeping clock + 8 tray icons free at
+        // both ends left 768 px for the row, so every button was 30 px.
+        let (x0, bw) = row(1728, 23, 3, 24, 54, 144 + 42, false);
+        assert_eq!(bw, 54);
+        assert!(x0 >= 3 && x0 + 23 * (bw + 3) - 3 <= 1728 - 186 - 3);
+        assert_eq!(row(1728, 60, 3, 24, 54, 144 + 42, false).1, 24); // a row that cannot fit stops at the smallest width
     }
 }

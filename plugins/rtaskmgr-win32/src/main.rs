@@ -219,6 +219,8 @@ fn main() {
         th: theme(true),
         rows: vec![],
         sel: None,
+        hold: None,
+        hover_list: false,
         expanded: HashSet::new(),
         sorts: HashMap::from([(Page::Processes, (cfg.sort.min(7), cfg.desc))]),
         search: String::new(),
@@ -261,6 +263,7 @@ fn main() {
         }
     }
     app.tick();
+    app.apply_speed(); // сохранённая частота обновления (в том числе «Приостановлено»)
 
     // горячая клавиша Ctrl+Alt+T
     let hwnd = app.win.handle.hwnd().unwrap();
