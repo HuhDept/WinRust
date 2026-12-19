@@ -14,11 +14,12 @@ const PIPE_RETRY_ATTEMPTS: usize = 25;
 const PIPE_RETRY_DELAY: Duration = Duration::from_millis(5);
 const START_MENU: &str = "\\start menu\\programs\\";
 const START_MENU_STARTUP: &str = "\\start menu\\programs\\startup\\";
-/// Folders whose files nobody looks for by name: OS component stores, caches, logs, browser profiles, package and
-/// version-control internals. A path inside one (lower case) ranks below every other match of its kind, in the service's
-/// 100-row cut and in the merged list alike, so a search for "outlook" is not a column of extension cache folders.
-/// They are ranked down, never hidden: whoever does want one still finds it further down.
-pub const NOISE: [&str; 28] = [
+/// Folders whose files nobody looks for by name: OS component stores, temp and log folders, package and version-control
+/// internals. A path inside one (lower case, whole folder names) ranks below every other match of its kind (Start Menu
+/// apps, other shortcuts, programs, the rest), in the service's 100-row cut and in the merged list alike, so a search for
+/// "outlook" is not a column of extension cache folders. Ranked down, never hidden: it still shows further down, and a
+/// pinned result always leads.
+pub const NOISE: [&str; 21] = [
     // Windows' own stores, caches and logs
     "\\winsxs\\",
     "\\windowsapps\\", // a Store app is found by name through the Apps folder, never by its files
@@ -37,24 +38,23 @@ pub const NOISE: [&str; 28] = [
     "\\$recycle.bin\\",
     "\\appdata\\local\\packages\\", // Store apps' private data
     "\\licenses16\\",                // Office's license files: Outlook*.xrm-ms, Word*.xrm-ms...
-    // browsers and Electron apps: profiles hold extensions, caches and service workers
-    "\\user data\\",
-    "\\extensions\\",
-    "\\htmlcache\\", // Steam's embedded browser
-    "\\cache\\",
-    "\\code cache\\",
-    "\\gpucache\\",
-    "\\cache2\\", // Firefox
-    "\\inetcache\\",
+    "\\.vscode\\extensions\\",
     // developer internals
     "\\node_modules\\",
     "\\.git\\",
     "\\__pycache__\\",
 ];
 
-/// Whether the lower-case `path` lies in one of the [`NOISE`] folders.
+/// Noise only inside AppData, where programs keep their private data: browser and Electron profiles (extensions,
+/// caches, service workers) and caches. Common words: a folder of the user's own called "Cache" or "Extensions"
+/// (D:\\Projects\\site\\cache) is left alone.
+pub const NOISE_IN_APPDATA: [&str; 8] =
+    ["\\user data\\", "\\extensions\\", "\\htmlcache\\", "\\cache\\", "\\code cache\\", "\\gpucache\\", "\\cache2\\", "\\inetcache\\"];
+
+/// Whether the lower-case `path` lies in a [`NOISE`] folder, or in a [`NOISE_IN_APPDATA`] one below an AppData folder.
 pub fn is_noise(path: &str) -> bool {
     NOISE.iter().any(|n| path.contains(n))
+        || path.find("\\appdata\\").is_some_and(|at| NOISE_IN_APPDATA.iter().any(|n| path[at..].contains(n)))
 }
 
 /// The most a service reads of one query. Exclusions that do not fit are applied to its reply only.
@@ -449,10 +449,20 @@ mod tests {
             r"d:\projects\chrome-extensions\manifest.json", // a folder that only contains the word
             r"c:\games\steam\steamapps\common\game\game.exe",
             r"c:\programdata\microsoft\windows\start menu\programs\outlook.lnk",
+            r"d:\projects\site\cache\logo.png", // the user's own folders with a common name
+            r"d:\work\extensions\plan.docx",
+            r"c:\users\alice\documents\user data\export.csv",
         ] {
             assert!(!is_noise(p), "{p}");
         }
-        for p in [r"c:\src\web\node_modules\left-pad\index.js", r"c:\src\app\.git\head", r"c:\windows\installer\1a2b3c.msi"] {
+        for p in [
+            r"c:\src\web\node_modules\left-pad\index.js",
+            r"c:\src\app\.git\head",
+            r"c:\windows\installer\1a2b3c.msi",
+            r"c:\users\alice\appdata\local\google\chrome\user data\default\extensions\abc\1.0\outlook",
+            r"c:\users\alice\appdata\roaming\code\cache\data_1",
+            r"c:\users\alice\.vscode\extensions\ms-python.python-1.0\package.json",
+        ] {
             assert!(is_noise(p), "{p}");
         }
     }

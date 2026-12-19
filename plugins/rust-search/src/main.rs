@@ -999,7 +999,8 @@ mod tests {
     #[test]
     fn cache_folders_cannot_crowd_out_real_matches() {
         let mut idx = sample();
-        idx.insert(50, 0, "Cache");
+        idx.insert(49, 5, "AppData");
+        idx.insert(50, 49, "Cache"); // C:\Users\AppData\Cache: a cache where programs keep theirs
         for i in 0..150u64 {
             idx.insert(200 + i, 50, "outlook"); // an exact name match, the best rank, in a noise folder
         }
