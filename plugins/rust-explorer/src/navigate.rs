@@ -15,8 +15,39 @@ pub(super) fn nav(h: HWND, back: bool) {
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
+fn split_address_cmd(raw: &str) -> Option<(&str, &str)> {
+    let raw = raw.trim();
+    if raw.is_empty() { return None; }
+    if let Some(rest) = raw.strip_prefix('"') {
+        let (exe, args) = rest.split_once('"')?;
+        let exe = exe.trim();
+        (!exe.is_empty()).then_some((exe, args.trim()))
+    } else {
+        Some(match raw.split_once(char::is_whitespace) {
+            Some((exe, args)) => (exe, args.trim()),
+            None => (raw, ""),
+        })
+    }
+}
+
+fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
+    let Some((exe, args)) = split_address_cmd(raw) else { return false };
+    let (verb, file, params) = (w("open"), w(exe), w(args));
+    let cwd = console_dir(dir).then(|| w(&dir.to_string_lossy()));
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.fMask = 0x0000_0400; // SEE_MASK_FLAG_NO_UI: invalid paths fall back cleanly
+    sei.hwnd = h;
+    sei.lpVerb = verb.as_ptr();
+    sei.lpFile = file.as_ptr();
+    sei.lpParameters = if args.is_empty() { ptr::null() } else { params.as_ptr() };
+    sei.lpDirectory = cwd.as_ref().map_or(ptr::null(), |c| c.as_ptr());
+    sei.nShow = SW_SHOWNORMAL;
+    unsafe { ShellExecuteExW(&mut sei) != 0 }
+}
+
 /// Opens `p` from the address bar or the left pane: network paths connect on a worker (the server and the login box
-/// can wait), everything else loads right away.
+/// can wait), non-folder commands like `cmd` or `code .` run in the current folder, and everything else loads right away.
 pub(super) fn open_path(h: HWND, p: PathBuf) {
     if let Some(server) = unc_server(&p) {
         let hw = h as usize; // HWND is not Send
@@ -30,7 +61,7 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
             let ok = net_connect(hw as HWND, &p);
             unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
         });
-    } else {
+    } else if p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         load(h, p);
     }
 }
@@ -279,6 +310,22 @@ pub(super) fn zoom(h: HWND, delta: i32) {
     }
     let size = (0..steps.unsigned_abs()).fold(desktop_scale(), |s, _| desktop_size_step(s, steps > 0));
     if size != desktop_scale() { set_desktop_scale(size); reload(h); }
+}
+
+#[cfg(test)]
+mod address_cmd_tests {
+    use super::*;
+
+    #[test]
+    fn splits_commands_and_quoted_executables() {
+        assert_eq!(split_address_cmd("cmd"), Some(("cmd", "")));
+        assert_eq!(split_address_cmd("  code .  "), Some(("code", ".")));
+        assert_eq!(split_address_cmd("wt -d ."), Some(("wt", "-d .")));
+        assert_eq!(split_address_cmd(r#""C:\Program Files\App\app.exe" --flag a"#), Some((r"C:\Program Files\App\app.exe", "--flag a")));
+        assert_eq!(split_address_cmd(""), None);
+        assert_eq!(split_address_cmd(r#""""#), None);
+        assert_eq!(split_address_cmd(r#""unclosed"#), None);
+    }
 }
 
 #[cfg(test)]
