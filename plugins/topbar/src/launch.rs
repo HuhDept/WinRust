@@ -46,8 +46,8 @@ pub(super) unsafe fn open_launcher() -> bool {
     true
 }
 
-pub(super) unsafe fn start_menu() {
-    let bar = BAR.load(Relaxed) as HWND;
+/// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
+pub(super) unsafe fn start_menu(cx: i32) {
     let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());
     let hibernate = winrust_common::power::can_hibernate();
     let update = crate::mac() && crate::mac::update_waits(); // a Windows update waits for the restart (the macOS style)
@@ -65,24 +65,22 @@ pub(super) unsafe fn start_menu() {
         letters.push(k);
     }
     let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", fr: "Démarrer", tr: "Başlat", tw: "啟動").to_string(), String::new());
-    fly::menu(tip_cx(&bar_layout(bar), 0), Some(head), items, move |i| {
+    fly::menu(cx, Some(head), items, move |i| {
         let Some(&to) = targets.get(i) else { return };
         let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
         match to {
             "!term" => {
-                let wt = std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join(r"Microsoft\WindowsApps\wt.exe")).filter(|p| p.is_file());
+                let wt = std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join(r"Microsoft\WindowsApps\wt.exe")).filter(|p| std::fs::symlink_metadata(p).is_ok()); // an app alias: is_file() cannot follow it
                 open(&wide(if wt.is_some() { "wt.exe" } else { "powershell.exe" }));
             }
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
-            "!lock" => quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])),
-            "!sleep" => fly::sleep_now(),
-            "!hibernate" => quiet(Command::new("shutdown").arg("/h")),
-            "!restart" if update && crate::mac::power_with_update(true) => {}
-            "!shutdown" if update && crate::mac::power_with_update(false) => {}
-            "!restart" => quiet(Command::new("shutdown").args(["/r", "/t", "0"])),
-            "!shutdown" => quiet(Command::new("shutdown").args(["/s", "/t", "0"])),
+            "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
+            "!sleep" => if ask_power(1) { fly::sleep_now() },
+            "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
+            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(["/r", "/t", "0"])) },
+            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(["/s", "/t", "0"])) },
             _ => open(&wide(to)),
         }
     });

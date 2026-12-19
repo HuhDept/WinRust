@@ -107,7 +107,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
     // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
     // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
-    let compact_w = fit::compact_width(icon_px(), sc(8));
+    let compact_w = fit::compact_width(icon_px(), icon_air());
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
@@ -132,14 +132,23 @@ pub(super) unsafe fn pop_room() -> i32 {
     if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - sc(16) }
 }
 
+pub(super) fn display_scale() -> f32 {
+    let s = SCALE.get();
+    if (s - 1.0).abs() > 0.001 {
+        s
+    } else {
+        f32::from_bits(SCALE_BITS.load(Relaxed))
+    }
+}
+
 pub(super) fn sc(v: i32) -> i32 {
-    (v as f32 * SCALE.get()) as i32
+    (v as f32 * display_scale()) as i32
 }
 
 /// Taskbar symbols use the chosen size; slots and hit targets stay unchanged.
 pub(super) fn icon_sc(v: i32) -> i32 {
     if mac_dock() {
-        return ((v as f32 * mac::side().1 * SCALE.get()).round() as i32).max(1); // the Oxid dock: by its height
+        return ((v as f32 * mac::side().1 * display_scale()).round() as i32).max(1); // the Oxid dock: by its height
     }
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
@@ -153,8 +162,12 @@ pub(super) fn bar_h() -> i32 {
 }
 
 pub(super) fn lang_slot() -> i32 {
+    // topbar-no-lang.txt = 1: no label, and no slot for it either (paint() and the hit test then skip it).
+    if opt(Opt::NoLang) != 0 {
+        return 0;
+    }
     // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
 }
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the

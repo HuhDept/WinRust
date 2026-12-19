@@ -34,6 +34,53 @@ pub(super) fn inset(rc: RECT, d: i32) -> RECT {
     RECT { left: rc.left + d, top: rc.top + d, right: rc.right - d, bottom: rc.bottom - d }
 }
 
+/// Fills a rounded rect with a semi-transparent ARGB colour through GDI+ (used for overlays and drag highlights).
+pub(super) unsafe fn fill_alpha(dc: HDC, rc: RECT, argb: u32, rad: i32) {
+    fill_outline_alpha(dc, rc, argb, 0, 0.0, rad);
+}
+
+/// Fills and/or outlines a rounded rect with semi-transparent ARGB colours through GDI+.
+pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, stroke_argb: u32, stroke_w: f32, rad: i32) {
+    let rad = if style().square() { 0 } else { rad };
+    let (w, h) = ((rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32);
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        return;
+    }
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    let (x, y, d) = (rc.left as f32, rc.top as f32, (rad as f32).min(w).min(h).max(1.0));
+    let mut path: *mut GpPath = null_mut();
+    if GdipCreatePath(FillModeAlternate, &mut path) != 0 || path.is_null() {
+        GdipDeleteGraphics(g);
+        return;
+    }
+    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+    GdipClosePathFigure(path);
+    if fill_argb != 0 {
+        let mut br: *mut GpSolidFill = null_mut();
+        if GdipCreateSolidFill(fill_argb, &mut br) == 0 && !br.is_null() {
+            GdipFillPath(g, br as *mut GpBrush, path);
+            GdipDeleteBrush(br as *mut GpBrush);
+        }
+    }
+    if stroke_argb != 0 && stroke_w > 0.0 {
+        let mut pen: *mut GpPen = null_mut();
+        if GdipCreatePen1(stroke_argb, stroke_w, UnitPixel, &mut pen) == 0 && !pen.is_null() {
+            windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, path);
+            GdipDeletePen(pen);
+        }
+    }
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
+}
+
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();
@@ -41,7 +88,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
     BUSY.set(false);
-    let (bmp, bits) = if style().glass() { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
+    // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
+    let (bmp, bits) = if matches!(k, Kind::Start | Kind::Menu) || style().glass() { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
     let dc = CreateCompatibleDC(wdc);
     let old = SelectObject(dc, bmp);
     let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
@@ -59,7 +107,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _pc = crate::liquid::Span::new("  p-content");
     SetBkMode(dc, TRANSPARENT as i32);
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+    // the island's month alone is drawn larger, its text too (mz() leaves every other panel as it is)
+    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(if k == Kind::Cal { mz(px) } else { px }), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
     let (f_txt, f_small, f_glyph, f_title, f_big) = (font(&face, 13, 400), font(&face, 12, 400), font(&gface, 16, 400), font(&face, 15, 600), font(&face, 34, 600));
     let (f_semi, f_head, f_gs, f_label, f_tiny) = (font(&face, 13, 600), font(&face, 18, 700), font(&gface, 11, 400), font(&face, 12, 600), font(&face, 11, 400));
     let of = SelectObject(dc, f_txt);
@@ -75,7 +124,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Start if crate::mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
-        Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph),
+        Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
 
     drop(_pc);
@@ -85,7 +134,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     }
     SelectObject(dc, of);
-    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label] {
+    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label, f_tiny] {
         DeleteObject(f);
     }
     SelectObject(dc, old);

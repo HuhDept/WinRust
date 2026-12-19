@@ -6,6 +6,21 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 ## Terminé
 
+### v0.8.7
+
+- **Nouveautés** (*compilé, testé ; installé sur un système réel, non vérifié à la main*) : aperçu de l'ancrage ; Win+flèches, Win+M et Win+Origine sans l'Explorateur ; bureaux virtuels depuis le bouton Vue des tâches ; listes de raccourcis ; tuile VPN, mélangeur de volume, calendrier dans l'îlot ; confirmation avant verrouillage, veille et arrêt ; bouton Corbeille, widget GPU, taille des icônes, espacement ; sauvegarde de la disposition des icônes du bureau, F11 et Ctrl+Y dans rust-explorer.
+- **Corrections** (*compilé, testé ; jamais lancé sur un système réel*) : la suppression ne fige plus l'Explorateur (#881) ; la veille utilise la veille moderne quand le PC la propose (#635) ; un Entrée involontaire ne met plus fin à l'essai (#943) ; Liquid Glass se rétablit après un dépassement GPU (#928) ; corrections HiDPI et multi-écrans.
+
+### v0.8.6
+
+- **Nouveautés** (*compilé, tests ; partiellement essayé sur un système réel*) : fonds d’écran animés (vos vidéos ou les vidéos Wallpaper Engine auxquelles vous êtes abonné) avec aperçu dans les Paramètres ; nouvelle page d’accueil des Paramètres et apparence WinRust dans Personnalisation ; nouvelles icônes ; Ctrl+Z pour les opérations sur les fichiers dans rust-explorer ; recherche avec Win+Q ; réglages des captures d’écran.
+- **Corrections** (*compilé, tests ; jamais exécuté sur un système réel*) : les réglages du dock Oxid sont enregistrés ; icônes Démarrer, recherche et vue des tâches plus grandes ; la disposition du clavier s’applique au retour du focus (#846) ; une fenêtre sans app id rejoint de nouveau son épingle (#687) ; « Ouvrir avec » fonctionne sans l’Explorateur (#814).
+
+### v0.8.5
+
+- **Nouveautés** (*compilé, tests ; jamais exécuté sur un système réel*) : panneau du presse-papiers sur Win+V avec images et épingles (#661) ; thème Oxid « Liquid Glass » (BETA) avec ses réglages (#735, #802) ; recherche dans les fichiers avec `text:` ; page Sécurité dans les Paramètres ; rust-explorer : F3, Alt+D, Maj+glisser, taille d'affichage avec Ctrl+molette, groupes par date en vue icônes, épingles d'accès rapide déplaçables ; Démarrer liste les applications comme celui de Windows ; le réseau par processus du gestionnaire des tâches est activé par défaut.
+- **Corrections** (*compilé, tests ; jamais exécuté sur un système réel*) : la tâche de mise à jour automatique est de nouveau créée (elle ne l'était pas en v0.8.4) ; le bureau ne plante plus au démarrage (#724) ; les mises à jour partielles sont relancées (#648) ; Win et Alt+Tab atteignent les clients de bureau à distance (#778).
+
 ### v0.8.4
 
 - **Corrections issues d’une revue complète** (*tests, analyseurs testés avec des données aléatoires ; non lancé sur un système réel*) : le nettoyeur de disque ne supprime qu’après une réponse comprise ; jonctions de dossiers à la suppression depuis la Corbeille, au nettoyage et au déplacement ; le navigateur ne plante plus sur une couleur invalide ou un CSS très imbriqué.
@@ -94,6 +109,7 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 - **Styles** : Normal, Terminal, Dock flottant, Mosaïque ; actualisation barre, rust-explorer et recherche via style.txt. *exécuté*
 - **topbar, apparence :** icône réseau, panneau Wi-Fi, menus avec raccourcis, choix de langue de saisie, animation notifications. *exécuté*
 - **rust-explorer** : gestionnaire onglets, icônes, opérations IFileOperation, menus shell, glisser-déposer, bureau ; rs-shell remplace Explorer et ajuste services. *tests, exécuté*
+- **Nouvelles icônes** (dessins de [theguy000](https://github.com/theguy000/prototype)) : l’icône de chaque programme est redessinée (`node scripts\make-icons.mjs`), et les icônes des fenêtres suivent le style et l’une de trois variantes (A verre, B tuiles, C biseau), au choix dans Paramètres, Personnalisation. *compilé, tests ; icônes des fenêtres vérifiées sur Paramètres et la visionneuse de photos dans trois styles*
 - **rs-du** : nettoyage disque (MFT, caches, `target`/`node_modules`, Corbeille, quarantaine 30 j). *tests*
 - **wiztree** : carte d’occupation MFT. *tests de mise en page ; disque réel non testé*
 - **photoview** : visionneuse WIC, rotation EXIF, entrée « Ouvrir avec ». *exécuté ; orientations 5 et 7 non vérifiées*

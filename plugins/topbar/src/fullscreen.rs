@@ -7,6 +7,33 @@ thread_local! {
     pub(super) static DESK_T: Cell<u64> = const { Cell::new(0) }; // last moment the bar had a reason to stay on the desktop
     pub(super) static FS_OFF: Cell<u64> = const { Cell::new(0) }; // when a fullscreen window was last missing, ms (0 = it is there)
     pub(super) static FS_POLL: Cell<bool> = const { Cell::new(true) }; // timer 3 runs (set in main)
+    static FS_FRONT: Cell<(isize, u64)> = const { Cell::new((0, 0)) }; // the window that holds the front and since when, ms
+}
+
+/// How long another program's window must have held the front before a minimized full screen window counts as left.
+const FRONT_STABLE_MS: u64 = 200;
+
+/// A full screen window that is minimized or hidden while another program's window holds the front has been left (Win key,
+/// Win+D, the game stepped aside): no game mode switch looks like that, so the bar need not wait out the settling time.
+/// `stable_ms` is how long that other window has held the front.
+pub(super) fn left_for_real(minimized: bool, other_program_in_front: bool, stable_ms: u64) -> bool {
+    minimized && other_program_in_front && stable_ms >= FRONT_STABLE_MS
+}
+
+/// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
+unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
+    let now = now_ms();
+    let (was, since) = FS_FRONT.get();
+    let since = if was == fg as isize {
+        since
+    } else {
+        FS_FRONT.set((fg as isize, now));
+        now
+    };
+    let (mut mine, mut theirs) = (0u32, 0u32);
+    GetWindowThreadProcessId(w, &mut mine);
+    GetWindowThreadProcessId(fg, &mut theirs);
+    (!fg.is_null() && IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 && theirs != mine).then(|| now.saturating_sub(since))
 }
 
 /// True when the foreground window covers the whole primary monitor (game, F11 video, presentation).
@@ -149,6 +176,13 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
         FS_OFF.set(0);
         return false;
     }
+    // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
+    // game that only switches modes keeps its window shown)
+    let front = front_of_another_program(w, GetForegroundWindow());
+    if !w.is_null() && left_for_real(IsIconic(w) != 0 || IsWindowVisible(w) == 0, front.is_some(), front.unwrap_or(0)) {
+        FS_OFF.set(0);
+        return false;
+    }
     let now = now_ms();
     if FS_OFF.get() == 0 {
         FS_OFF.set(now);
@@ -236,9 +270,10 @@ pub(super) unsafe fn fs_update(hwnd: HWND) {
     let now = now_ms();
     let sh = GetSystemMetrics(SM_CYSCREEN);
     let sw = GetSystemMetrics(SM_CXSCREEN);
-    let over = if vert() {
+    let on_primary = pt.x >= 0 && pt.x < sw && pt.y >= 0 && pt.y < sh;
+    let over = (on_primary && if vert() {
         if i18n::style::side() == i18n::style::Side::Left { pt.x <= 0 || (pt.x < bar_h() && BAR_P.get() > 0.0) } else { pt.x >= sw - 1 || (pt.x >= sw - bar_h() && BAR_P.get() > 0.0) }
-    } else if at_top() { pt.y <= 0 || (pt.y < bar_h() && BAR_P.get() > 0.0) } else { pt.y >= sh - 1 || (pt.y >= sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) || shelf::under(pt) };
+    } else if at_top() { pt.y <= 0 || (pt.y < bar_h() && BAR_P.get() > 0.0) } else { pt.y >= sh - 1 || (pt.y >= sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt);
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }

@@ -14,6 +14,7 @@ use windows::{
     Foundation::TypedEventHandler,
     core::HSTRING,
 };
+use winrust_common::radios::switch;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dev {
@@ -80,11 +81,19 @@ fn list(paired: bool) -> Vec<Dev> {
     out
 }
 
+/// Windows answers `Ok(DeniedByUser)` and leaves the radio alone when its "let apps control device radios" privacy setting is
+/// off; the switch then has to say so, or the row just stays where it was with nothing explaining it (#933).
+fn denied_note() -> String {
+    t!("Windows не разрешает приложениям управлять радио: Параметры → Конфиденциальность → Радиомодули", "Windows does not let apps control radios: Settings → Privacy → Radios", ja: "Windows がアプリによる無線の操作を許可していません: 設定 → プライバシー → 無線", pt: "O Windows não permite que aplicativos controlem os rádios: Configurações → Privacidade → Rádios", zh: "Windows 不允许应用控制无线电：设置 → 隐私 → 无线电收发器", es: "Windows no permite que las aplicaciones controlen las radios: Configuración → Privacidad → Radios", de: "Windows lässt Apps die Funkgeräte nicht steuern: Einstellungen → Datenschutz → Funkgeräte", fr: "Windows n’autorise pas les applications à contrôler les radios : Paramètres → Confidentialité → Radios", tr: "Windows uygulamaların telsizleri denetlemesine izin vermiyor: Ayarlar → Gizlilik → Telsizler", tw: "Windows 不允許應用程式控制無線電：設定 → 隱私權 → 無線電").into()
+}
+
 /// Switches every radio of that kind (`None`: all radios, which is airplane mode) and re-reads the state.
 pub fn set(kind: Option<RadioKind>, on: bool, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
-        for r in radios().into_iter().filter(|r| kind.is_none_or(|k| r.Kind().is_ok_and(|rk| rk == k))) {
-            let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
+        let state = if on { RadioState::On } else { RadioState::Off };
+        let rs = radios();
+        if switch(rs.iter().filter(|r| kind.is_none_or(|k| r.Kind().is_ok_and(|rk| rk == k))), state) == Some(false) {
+            with(|s| s.note = denied_note());
         }
         BUSY.store(false, Relaxed);
         refresh(done);
@@ -98,11 +107,10 @@ pub fn set_bluetooth(on: bool, done: impl FnOnce() + Send + 'static) {
 pub fn set_airplane(on: bool, done: impl FnOnce() + Send + 'static) {
     // airplane mode: everything off; back from it: Wi-Fi and Bluetooth on (the radios that have a switch of their own)
     std::thread::spawn(move || {
-        for r in radios() {
-            let kind = r.Kind().ok();
-            if on || matches!(kind, Some(RadioKind::WiFi | RadioKind::Bluetooth)) {
-                let _ = r.SetStateAsync(if on { RadioState::Off } else { RadioState::On }).and_then(|a| a.join());
-            }
+        let state = if on { RadioState::Off } else { RadioState::On };
+        let rs = radios();
+        if switch(rs.iter().filter(|r| on || r.Kind().is_ok_and(|k| matches!(k, RadioKind::WiFi | RadioKind::Bluetooth))), state) == Some(false) {
+            with(|s| s.note = denied_note());
         }
         BUSY.store(false, Relaxed);
         refresh(done);
@@ -161,6 +169,66 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
 }
 
 /// Removes a paired device.
+/// Asks the Bluetooth audio driver to connect a paired headset or speaker, as a click in Windows' own list does (#768):
+/// every audio endpoint named after the device leads to a driver filter that takes KSPROPERTY_ONESHOT_RECONNECT.
+/// Returns how many accepted; 0 for a device without audio (a mouse, a keyboard: those connect by themselves).
+unsafe fn reconnect_audio(name: &str) -> windows::core::Result<u32> {
+    use windows::{
+        Win32::{
+            Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+            Media::{Audio::*, KernelStreaming::*},
+            System::Com::*,
+        },
+        core::{GUID, Interface},
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let ends = all.EnumAudioEndpoints(eAll, DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
+        let mut done = 0;
+        for i in 0..ends.GetCount()? {
+            let one = (|| -> windows::core::Result<()> {
+                let end = ends.Item(i)?;
+                let label = end.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
+                if !label.contains(name) {
+                    return Err(windows::core::Error::empty());
+                }
+                let topology: IDeviceTopology = end.Activate(CLSCTX_ALL, None)?;
+                let filter: IPart = topology.GetConnector(0)?.GetConnectedTo()?.cast()?;
+                let id = filter.GetTopologyObject()?.GetDeviceId()?;
+                let driver = all.GetDevice(id);
+                CoTaskMemFree(Some(id.0 as _));
+                let control: IKsControl = driver?.Activate(CLSCTX_ALL, None)?;
+                let mut property = KSIDENTIFIER::default();
+                property.Anonymous.Anonymous = KSIDENTIFIER_0_0 {
+                    Set: GUID::from_u128(0x7fa06c40_b8f6_4c7e_8556_e8c33a12e54d), // KSPROPSETID_BtAudio
+                    Id: 0,    // KSPROPERTY_ONESHOT_RECONNECT
+                    Flags: 1, // KSPROPERTY_TYPE_GET
+                };
+                let mut got = 0;
+                control.KsProperty(&property, size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut got)
+            })();
+            done += one.is_ok() as u32;
+        }
+        Ok(done)
+    }
+}
+
+pub fn connect(name: String, done: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        let msg = if unsafe { reconnect_audio(&name) }.unwrap_or(0) > 0 {
+            tf!("Подключаю «{}»…", "Connecting \"{}\"…", ja: "「{}」に接続しています…", pt: "Conectando \"{}\"…", zh: "正在连接“{}”…", es: "Conectando «{}»…", de: "„{}“ wird verbunden …", fr: "Connexion de « {} »…", tr: "\"{}\" bağlanıyor…", tw: "正在連線「{}」…", name)
+        } else {
+            tf!("«{}» подключается сам, когда включён", "\"{}\" connects by itself when it is on", ja: "「{}」は電源が入っていると自動で接続されます", pt: "\"{}\" conecta sozinho quando está ligado", zh: "“{}”开启后会自行连接", es: "«{}» se conecta solo cuando está encendido", de: "„{}“ verbindet sich selbst, wenn eingeschaltet", fr: "« {} » se connecte seul lorsqu’il est allumé", tr: "\"{}\" açıkken kendisi bağlanır", tw: "「{}」開啟後會自行連線", name)
+        };
+        with(|s| s.note = msg);
+        std::thread::sleep(std::time::Duration::from_secs(3)); // the link takes a moment: then the list says Connected
+        BUSY.store(false, Relaxed);
+        refresh(|| {});
+        done();
+    });
+}
+
 pub fn unpair(id: String, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         let msg = (|| -> windows::core::Result<String> {
