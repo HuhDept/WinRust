@@ -34,6 +34,7 @@ pub enum Kind {
     Cal,
     Start,
     Menu, // right-click menu of the bar
+    Confirm, // compact confirmation card (Restart / Shut down)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +54,8 @@ enum Act {
     Menu(u8),
     MenuClose(u8), // the × of a closable menu row
     MenuHead, // the menu's header when the caller gave it an action (#713)
+    ConfirmYes,
+    ConfirmNo,
     CalPrev,
     CalNext,
     CalToday,
@@ -511,6 +514,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             });
             v
         }
+        Kind::Confirm => confirm_rects(w, h),
         Kind::Start => {
             let mut v = if crate::mac() {
                 let f = filtered();
@@ -630,6 +634,15 @@ impl MItem {
     }
 }
 
+pub(super) struct ConfirmData {
+    pub(super) id: i32,
+    pub(super) glyph: &'static str,
+    pub(super) title: String,
+    pub(super) sub: String,
+    pub(super) yes: String,
+    pub(super) danger: bool,
+}
+
 type Pick = Box<dyn FnOnce(usize)>;
 type Action = Box<dyn FnOnce()>;
 thread_local! {
@@ -639,10 +652,15 @@ thread_local! {
     static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
+    static CONFIRM_DATA: RefCell<Option<ConfirmData>> = const { RefCell::new(None) };
+    static CONFIRM_ACT: RefCell<Option<Action>> = const { RefCell::new(None) };
+    static DEACT_CONFIRM: Cell<(Option<i32>, u64)> = const { Cell::new((None, 0)) };
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
 const MHEAD_H: i32 = 58;
+const CONFIRM_W: i32 = 340;
+const CONFIRM_H: i32 = 124;
 
 thread_local! {
     // a menu of long names (the sound outputs) asks for more width: taken by the next menu() and kept while it is open
@@ -665,6 +683,7 @@ pub fn close() {
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
+        Some(Kind::Confirm) => { CONFIRM_ACT.take(); CONFIRM_DATA.take(); }
         _ => {}
     }
     START_HW.store(0, Relaxed);
@@ -932,7 +951,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let x = if vert() { side_x(w) } else { match k {
             Kind::Start => if i18n::style::start_left() || i18n::style::align_left() { sc(8) } else { (sw - w) / 2 },
-            Kind::Menu => MENU_X.get().min(sw - w - sc(8)).max(sc(8)),
+            Kind::Menu | Kind::Confirm => MENU_X.get().min(sw - w - sc(8)).max(sc(8)),
             // the macOS dock: panels line up with its right end, not the screen's
             _ if crate::mac_dock() => { let (bx, bw) = crate::bar_x_w(); (bx + bw - w).min(sw - w - sc(8)).max(sc(8)) }
             _ => sw - w - sc(8),
@@ -941,7 +960,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         let class = wide("topbar_fly");
         // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
         // showed on a side bar (#271)
-        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(8)).max(sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
+        let fy = if vert() && matches!(k, Kind::Menu | Kind::Confirm) { (MENU_X.get() - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(8)).max(sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = crate::mac();
         let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if glass { fy } else { fy + sc(14) }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -989,7 +1008,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
             enqueue_missing_icons();
             T0.set(now_ms()); // start the fade with the complete list
         }
-        if k == Kind::Start || glass {
+        if matches!(k, Kind::Start | Kind::Confirm) || glass {
             // The fade changes only opacity and position. Draw Start before it begins.
             // Glass: a layered window gets no paint message for being shown, so every panel but Start stayed empty
             // until its once-a-second refresh came round: up to a second of nothing after the click.
@@ -1262,6 +1281,8 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::PinGroupTitle => {
             start_group_rename(FH.get(), rect, x);
         }
+        Act::ConfirmNo => close(),
+        Act::ConfirmYes => confirm_yes(),
         Act::PinItem(_) | Act::PinGroupMember(_) => {}
         Act::Power(p) => {
             if matches!(p, 2 | 3) && CONFIRM.get() != p as i32 {
@@ -1806,6 +1827,7 @@ impl QuickState {
 fn glass_radius(k: Kind) -> i32 {
     match k {
         Kind::Menu => sc(12),
+        Kind::Confirm => sc(16),
         Kind::Quick => sc(28), // rounder: what is in it is capsules and circles
         _ => sc(20),
     }
@@ -1860,6 +1882,9 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
             } else {
+                if k == Kind::Confirm {
+                    DEACT_CONFIRM.set((CONFIRM_DATA.with_borrow(|d| d.as_ref().map(|c| c.id)), now_ms()));
+                }
                 DEACT.set((Some(k), now_ms()));
                 close();
             }
@@ -2078,6 +2103,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     InvalidateRect(hw, null(), 0);
                 }
             }
+        }
+        WM_KEYDOWN if k == Kind::Confirm && wp as u16 == VK_RETURN && now_ms().saturating_sub(T0.get()) >= 150 => {
+            confirm_yes();
+            return 0;
         }
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
@@ -2425,6 +2454,36 @@ mod tests {
             assert_eq!(Rc::strong_count(&seen), 1);
             assert_eq!(seen.get(), usize::from(choose));
             assert!(MPICK.take().is_none());
+        }
+    }
+
+    #[test]
+    fn confirm_buttons_are_even_and_non_overlapping() {
+        use super::{confirm_rects, Act, CONFIRM_H, CONFIRM_W};
+        let rs = confirm_rects(CONFIRM_W, CONFIRM_H);
+        assert_eq!(rs.len(), 2);
+        let (no, no_act) = rs[0];
+        let (yes, yes_act) = rs[1];
+        assert!(no_act == Act::ConfirmNo && yes_act == Act::ConfirmYes);
+        assert_eq!(no.right - no.left, yes.right - yes.left);
+        assert!(no.left > 0 && no.right < yes.left && yes.right < super::sc(CONFIRM_W));
+        assert!(no.top > 0 && no.bottom < super::sc(CONFIRM_H));
+    }
+
+    #[test]
+    fn dismissing_a_confirm_drops_its_action_and_confirming_runs_once() {
+        use super::{close, confirm_yes, ConfirmData, CONFIRM_ACT, CONFIRM_DATA};
+        use std::rc::Rc;
+        let seen = Rc::new(std::cell::Cell::new(0));
+        for go in [false, true] {
+            let value = seen.clone();
+            FLY.set(Some(Kind::Confirm));
+            CONFIRM_DATA.set(Some(ConfirmData { id: -16, glyph: "\u{E7E8}", title: "Shut down?".into(), sub: String::new(), yes: "Shut down".into(), danger: true }));
+            CONFIRM_ACT.set(Some(Box::new(move || value.set(value.get() + 1))));
+            if go { confirm_yes(); } else { close(); }
+            assert_eq!(Rc::strong_count(&seen), 1);
+            assert_eq!(seen.get(), usize::from(go));
+            assert!(CONFIRM_ACT.take().is_none() && CONFIRM_DATA.take().is_none());
         }
     }
 

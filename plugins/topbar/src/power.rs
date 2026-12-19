@@ -27,14 +27,28 @@ pub(crate) fn set_power_shown(on: bool) {
 
 /// Restart or shut down after a confirmation, so a stray click does not end the session.
 pub(super) unsafe fn power_click(key: i32) {
-    let (q, arg) = if key == POW_R {
-        (t!("Перезагрузить компьютер?", "Restart the computer?", ja: "コンピューターを再起動しますか?", pt: "Reiniciar o computador?", zh: "要重启计算机吗？", es: "¿Reiniciar el equipo?", de: "Computer neu starten?", fr: "Redémarrer l’ordinateur ?", tr: "Bilgisayar yeniden başlatılsın mı?", tw: "要重新啟動電腦嗎？"), "/r")
+    let (glyph, title, yes, danger, arg) = if key == POW_R {
+        (
+            "\u{E777}",
+            t!("Перезагрузить компьютер?", "Restart the computer?", ja: "コンピューターを再起動しますか?", pt: "Reiniciar o computador?", zh: "要重启计算机吗？", es: "¿Reiniciar el equipo?", de: "Computer neu starten?", fr: "Redémarrer l’ordinateur ?", tr: "Bilgisayar yeniden başlatılsın mı?", tw: "要重新啟動電腦嗎？"),
+            t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動"),
+            false,
+            "/r",
+        )
     } else {
-        (t!("Выключить компьютер?", "Shut down the computer?", ja: "コンピューターをシャットダウンしますか?", pt: "Desligar o computador?", zh: "要关闭计算机吗？", es: "¿Apagar el equipo?", de: "Computer herunterfahren?", fr: "Arrêter l’ordinateur ?", tr: "Bilgisayar kapatılsın mı?", tw: "要關閉電腦嗎？"), "/s")
+        (
+            "\u{E7E8}",
+            t!("Выключить компьютер?", "Shut down the computer?", ja: "コンピューターをシャットダウンしますか?", pt: "Desligar o computador?", zh: "要关闭计算机吗？", es: "¿Apagar el equipo?", de: "Computer herunterfahren?", fr: "Arrêter l’ordinateur ?", tr: "Bilgisayar kapatılsın mı?", tw: "要關閉電腦嗎？"),
+            t!("Выключить", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Bilgisayarı kapat", tw: "關機"),
+            true,
+            "/s",
+        )
     };
-    if MessageBoxW(BAR.load(Relaxed) as HWND, wide(q).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES {
+    let sub = t!("Открытые программы будут закрыты", "Open apps will be closed", ja: "開いているアプリは閉じられます", pt: "Os aplicativos abertos serão fechados", zh: "已打开的应用将被关闭", es: "Se cerrarán las aplicaciones abiertas", de: "Geöffnete Apps werden geschlossen", fr: "Les applications ouvertes seront fermées", tr: "Açık uygulamalar kapatılacak", tw: "已開啟的應用程式將會關閉");
+    let cx = tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), key);
+    fly::confirm(cx, key, glyph, title, sub, yes, danger, move || {
         let _ = Command::new("shutdown.exe").args([arg, "/t", "0"]).creation_flags(NO_WINDOW).spawn();
-    }
+    });
 }
 
 /// Right click on Restart (#270): Windows' own startup options hold Safe Mode (three kinds) and "disable driver signature

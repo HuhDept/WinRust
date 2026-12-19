@@ -11,6 +11,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
+        Kind::Confirm => (CONFIRM_W, CONFIRM_H),
     }
 }
 

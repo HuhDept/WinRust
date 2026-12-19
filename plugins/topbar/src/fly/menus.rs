@@ -80,6 +80,45 @@ pub(super) fn pick_menu(i: usize) {
     if let Some(pick) = pick { pick(i); }
 }
 
+/// Equal-width Cancel / Confirm button rectangles at the bottom of the confirmation card (logical px `w` × `h`).
+pub(super) fn confirm_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
+    let (pad, gap, bh) = (16, 10, 36);
+    let bw = (w - 2 * pad - gap) / 2;
+    let top = h - pad - bh;
+    vec![
+        (r(pad, top, pad + bw, top + bh), Act::ConfirmNo),
+        (r(pad + bw + gap, top, w - pad, top + bh), Act::ConfirmYes),
+    ]
+}
+
+/// Compact themed confirmation card above the bar, centered on `cx` (screen x, or y on a side bar).
+/// Clicking the same `id` again toggles it closed; clicking a different `id` swaps cleanly.
+#[allow(clippy::too_many_arguments)]
+pub fn confirm(cx: i32, id: i32, glyph: &'static str, title: impl Into<String>, sub: impl Into<String>, yes: impl Into<String>, danger: bool, act: impl FnOnce() + 'static) {
+    let (did, dt) = DEACT_CONFIRM.replace((None, 0));
+    if did == Some(id) && unsafe { now_ms() }.saturating_sub(dt) < 400 {
+        return;
+    }
+    if is_open(Kind::Confirm) {
+        if CONFIRM_DATA.with_borrow(|d| d.as_ref().is_some_and(|c| c.id == id)) {
+            close();
+            return;
+        }
+        close_now();
+    }
+    CONFIRM_DATA.set(Some(ConfirmData { id, glyph, title: title.into(), sub: sub.into(), yes: yes.into(), danger }));
+    CONFIRM_ACT.set(Some(Box::new(act)));
+    MENU_X.set(if vert() { cx } else { cx - sc(CONFIRM_W) / 2 });
+    open_panel(Kind::Confirm, None);
+}
+
+pub(super) fn confirm_yes() {
+    let act = CONFIRM_ACT.take();
+    CONFIRM_DATA.take();
+    close();
+    if let Some(act) = act { act(); }
+}
+
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.
 pub fn menu_closer(close: impl FnOnce(usize) + 'static) {
     MCLOSE.set(Some(Box::new(close)));

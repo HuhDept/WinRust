@@ -972,3 +972,48 @@ unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32
 
     RestoreDC(dc, saved);
 }
+
+pub(super) unsafe fn paint_confirm(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_title: HFONT, f_small: HFONT, f_semi: HFONT) {
+    let over = OVER.get();
+    let rs = confirm_rects(w, h);
+    let (cancel_rc, yes_rc) = (rs[0].0, rs[1].0);
+    let glass = style().glass();
+    let light = style().light();
+    let to_argb = |alpha: u32, col: u32| (alpha << 24) | ((col & 0xFF) << 16) | (col & 0xFF00) | ((col >> 16) & 0xFF);
+    let cancel_label = t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消");
+    CONFIRM_DATA.with_borrow(|slot| {
+        let Some(d) = slot.as_ref() else { return };
+        let tint = if d.danger { BAD } else { pal().accent };
+        let badge = r(16, 18, 52, 54);
+        if glass {
+            fill_outline_alpha(dc, badge, to_argb(if light { 0x26 } else { 0x33 }, tint), to_argb(0x55, tint), 1.0, sc(20));
+        } else {
+            panel(dc, badge, mix(pal().bg, tint, 0.14), mix(pal().bg, tint, 0.32), sc(20));
+        }
+        SelectObject(dc, f_glyph);
+        text(dc, d.glyph, badge, tint, DT_CENTER);
+
+        SelectObject(dc, f_title);
+        text(dc, &d.title, r(64, 16, w - 16, 37), pal().text, DT_LEFT);
+        SelectObject(dc, f_small);
+        text(dc, &d.sub, r(64, 37, w - 16, 55), pal().dim, DT_LEFT);
+
+        let hot_no = over == Some(Act::ConfirmNo);
+        let hot_yes = over == Some(Act::ConfirmYes);
+        if glass {
+            fill_outline_alpha(dc, cancel_rc, to_argb(if hot_no { 0x2A } else { 0x16 }, pal().text), to_argb(0x28, pal().text), 1.0, sc(18));
+            let yes_fill = if hot_yes { mix(tint, rgb(255, 255, 255), 0.14) } else { tint };
+            fill_outline_alpha(dc, yes_rc, to_argb(0xEE, yes_fill), to_argb(0x40, rgb(255, 255, 255)), 1.0, sc(18));
+        } else {
+            let cbase = card();
+            panel(dc, cancel_rc, cbase, edge(cbase), sc(18));
+            glow(dc, 1_900_001, hot_no, inset(cancel_rc, 1), cbase, mix(cbase, pal().text, 0.08), sc(16));
+            fill(dc, yes_rc, tint, sc(18));
+            glow(dc, 1_900_002, hot_yes, yes_rc, tint, mix(tint, rgb(255, 255, 255), 0.16), sc(18));
+        }
+        SelectObject(dc, f_semi);
+        text(dc, cancel_label, cancel_rc, pal().text, DT_CENTER);
+        let yes_ink = if d.danger { rgb(255, 255, 255) } else { on_accent() };
+        text(dc, &d.yes, yes_rc, yes_ink, DT_CENTER);
+    });
+}
