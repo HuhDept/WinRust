@@ -621,15 +621,16 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 (1, t!("Свернуть", "Minimize", ja: "最小化", pt: "Minimizar", zh: "最小化", es: "Minimizar", de: "Minimieren", fr: "Réduire", tr: "Küçült", tw: "最小化", ko: "최소화").to_string()),
                 (2, t!("Цикл", "Cycle", ja: "切替", pt: "Alternar", zh: "切换", es: "Alternar", de: "Wechseln", fr: "Alterner", tr: "Döngü", tw: "切換", ko: "전환").to_string()),
             ];
-            // the monitor of the main bar: 0 = the primary one, n = the n-th monitor of `all()`
-            let mut devs: Vec<String> = vec![String::new()];
-            let mut mons = vec![(0u32, t!("Основной (по умолчанию)", "Primary (default)", ja: "プライマリ (既定)", pt: "Principal (padrão)", zh: "主显示器（默认）", es: "Principal (predeterminado)", de: "Primär (Standard)", fr: "Principal (par défaut)", tr: "Birincil (varsayılan)", tw: "主要 (預設)", ko: "기본 (기본값)").to_string())];
-            for (i, (dev, r, primary)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
+            // the monitor of the main bar: one chip per monitor; no choice stored = the primary one
+            let (mut devs, mut mons, mut primary) = (Vec::new(), Vec::new(), 0u32);
+            for (i, (dev, r, is_primary)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
+                if is_primary {
+                    primary = i as u32;
+                }
                 devs.push(dev);
-                let mark = if primary { t!(" (основной)", " (primary)", ja: " (プライマリ)", pt: " (principal)", zh: "（主显示器）") } else { "" };
-                mons.push((devs.len() as u32 - 1, tf!("Экран {} — {} × {}{}", "Display {} — {} × {}{}", ja: "ディスプレイ {} — {} × {}{}", pt: "Tela {} — {} × {}{}", zh: "显示器 {} — {} × {}{}", i + 1, r[2] - r[0], r[3] - r[1], mark)));
+                mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
             }
-            let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(0) as u32;
+            let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
             let dev_row = devs.clone();
             let bar_mon = choice(t!("Монитор панели", "Bar's monitor", ja: "バーのモニター", pt: "Monitor da barra", zh: "任务栏所在的显示器", es: "Monitor de la barra", de: "Monitor der Leiste", fr: "Écran de la barre", tr: "Çubuğun ekranı", tw: "工作列所在顯示器", ko: "작업 표시줄 모니터"), &mons, cur, move |v| {
                 let dev = dev_row.get(v as usize).cloned().unwrap_or_default();
@@ -637,8 +638,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 crate::refresh_windows();
                 crate::island::update();
                 relook(true);
-            })
-            .hint(t!("Бар переезжает на этот монитор. На мониторе с другим масштабом он может выглядеть мягче.", "The bar moves to this monitor. On a monitor with another scale it may look soft.", ja: "バーはこのモニターに移動します。拡大率の違うモニターではぼやけることがあります。", pt: "A barra vai para este monitor. Num monitor com outra escala pode ficar suave demais.", zh: "任务栏会移到这个显示器。在缩放比例不同的显示器上可能略模糊。"));
+            });
             vec![
             head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창")),
             toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),
@@ -1078,8 +1078,15 @@ unsafe fn paint(h: HWND) {
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {
+                let label_w = text_size(dc, f_body, &r.label).0;
                 SelectObject(dc, f_small);
-                let ws: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
+                let natural: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
+                let total: i32 = natural.iter().sum();
+                // a narrow window shrinks the chips (their text ends in "…") instead of pushing the row's label out;
+                // the reservation matches what the drawing below takes off `rx` (a gap after every chip, then 12 px)
+                let room = rx - lx - label_w - sc(4) * natural.len() as i32 - sc(12);
+                let avail = room.max(sc(48) * natural.len() as i32);
+                let ws: Vec<i32> = if total <= avail { natural } else { natural.iter().map(|&w| (w * avail / total.max(1)).max(sc(48))).collect() };
                 let mut x = rx - ws.iter().sum::<i32>() - sc(4) * (ws.len() as i32 - 1).max(0);
                 let pill = sc(28);
                 for (k, o) in opts.iter().enumerate() {
