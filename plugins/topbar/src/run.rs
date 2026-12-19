@@ -271,10 +271,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 | (if held(VK_SHIFT) { sc::MOD_SHIFT } else { 0 })
                 | (if held(VK_LWIN) || held(VK_RWIN) { sc::MOD_WIN } else { 0 });
             let is = |a: Action| sc::cached(a).matches(cur, k.vkCode);
-            // a key between Win down and up: no Start menu on release (only when the shortcut has Win)
+            // a key between Win/Alt down and up: no Start menu or window menu bar on release
             let eat_win = || {
                 WIN_ALONE.store(false, Relaxed);
-                if cur & sc::MOD_WIN != 0 {
+                if cur & (sc::MOD_ALT | sc::MOD_WIN) != 0 {
                     keybd_event(0xE8, 0, 0, 0);
                     keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
                 }
@@ -363,11 +363,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                         eat_win();
                         match act {
-                            Action::ShellOpenFiles => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
-                            Action::ShellShowDesktop => { std::thread::spawn(winrust_common::desktop::toggle); }
-                            Action::ShellOpenSettings => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
-                            Action::ShellOpenTerminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
-                            _ => {}
+                            ShellHook::Files => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                            ShellHook::Desktop => { std::thread::spawn(winrust_common::desktop::toggle); }
+                            ShellHook::Settings => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                            ShellHook::Terminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
                         }
                     }
                     return 1;
@@ -501,15 +500,18 @@ fn touchpad_search_tap(win: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
     win && ctrl && shift && !alt
 }
 
-fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option<Action> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShellHook { Files, Desktop, Settings, Terminal }
+
+fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option<ShellHook> {
     [
-        Action::ShellOpenFiles,
-        Action::ShellShowDesktop,
-        Action::ShellOpenSettings,
-        Action::ShellOpenTerminal,
+        (Action::ShellOpenFiles, ShellHook::Files),
+        (Action::ShellShowDesktop, ShellHook::Desktop),
+        (Action::ShellOpenSettings, ShellHook::Settings),
+        (Action::ShellOpenTerminal, ShellHook::Terminal),
     ]
     .into_iter()
-    .find(|&act| table[act as usize].matches(cur, vk))
+    .find_map(|(act, hook)| table[act as usize].matches(cur, vk).then_some(hook))
 }
 
 fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explorer_up: bool) -> Option<(u32, usize, isize)> {
@@ -712,19 +714,19 @@ mod tests {
 
     #[test]
     fn shell_hotkeys_follow_config_including_terminal() {
-        use super::match_shell_hook;
+        use super::{match_shell_hook, ShellHook};
         use crate::i18n::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_WIN, NONE};
         let t = defaults();
-        assert_eq!(match_shell_hook(&t, MOD_WIN, b'E' as u32), Some(Action::ShellOpenFiles));
-        assert_eq!(match_shell_hook(&t, MOD_WIN, b'D' as u32), Some(Action::ShellShowDesktop));
-        assert_eq!(match_shell_hook(&t, MOD_WIN, b'I' as u32), Some(Action::ShellOpenSettings));
-        assert_eq!(match_shell_hook(&t, MOD_WIN, b'T' as u32), Some(Action::ShellOpenTerminal));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'E' as u32), Some(ShellHook::Files));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'D' as u32), Some(ShellHook::Desktop));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'I' as u32), Some(ShellHook::Settings));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'T' as u32), Some(ShellHook::Terminal));
         assert_eq!(match_shell_hook(&t, MOD_WIN | MOD_ALT, b'T' as u32), None);
         assert_eq!(match_shell_hook(&t, MOD_CONTROL | MOD_ALT, b'T' as u32), None);
 
         let mut custom = t;
         custom[Action::ShellOpenTerminal as usize] = Shortcut::new(MOD_CONTROL | MOD_ALT, b'K' as u32);
-        assert_eq!(match_shell_hook(&custom, MOD_CONTROL | MOD_ALT, b'K' as u32), Some(Action::ShellOpenTerminal));
+        assert_eq!(match_shell_hook(&custom, MOD_CONTROL | MOD_ALT, b'K' as u32), Some(ShellHook::Terminal));
         assert_eq!(match_shell_hook(&custom, MOD_WIN, b'T' as u32), None);
 
         let mut off = t;

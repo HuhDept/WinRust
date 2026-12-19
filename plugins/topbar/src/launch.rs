@@ -50,8 +50,14 @@ pub(super) unsafe fn open_launcher() -> bool {
 pub(crate) unsafe fn open_terminal() {
     let wt = std::env::var_os("LOCALAPPDATA")
         .map(|b| PathBuf::from(b).join(r"Microsoft\WindowsApps\wt.exe"))
-        .filter(|p| std::fs::symlink_metadata(p).is_ok()); // an app alias: is_file() cannot follow it
-    open(&wide(if wt.is_some() { "wt.exe" } else { "powershell.exe" }));
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())); // an app alias: is_file() cannot follow it
+    let target = match wt {
+        Some(p) => p.to_string_lossy().into_owned(),
+        None => std::env::var_os("SystemRoot")
+            .map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe").to_string_lossy().into_owned())
+            .unwrap_or_else(|| "powershell.exe".into()),
+    };
+    open(&wide(&target));
 }
 
 /// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
