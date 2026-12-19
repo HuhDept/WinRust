@@ -1,7 +1,7 @@
 //! Design tokens: the only place colors, fonts and sizes come from. Pure (no Windows call), tested.
 
+use crate::files::{self, Found};
 use serde::Deserialize;
-use std::path::PathBuf;
 
 /// Straight (not premultiplied) RGBA, each channel in `0.0..=1.0`.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -122,16 +122,12 @@ impl Palette {
         Ok(p)
     }
 
-    /// The first of `.\palette.toml` and `%ProgramData%\WinRust\palette.toml` that exists and parses, else the defaults.
-    pub fn load() -> Palette {
-        for path in candidates() {
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            match Palette::parse(&text) {
-                Ok(p) => return p,
-                Err(e) => eprintln!("veloce: {} ignored: {e}", path.display()),
-            }
-        }
-        Palette::default()
+    /// The settings file: `palette.toml` (see `files`).
+    pub const FILE: &'static str = "palette.toml";
+
+    /// Reads the first existing `palette.toml`.
+    pub fn find() -> Found<Palette> {
+        files::find(&files::candidates(Self::FILE), |t| Palette::parse(t).map(|p| (p, Vec::new())).map_err(|e| e.to_string()))
     }
 
     /// Sizes that would break the layout (zero, negative, NaN) fall back to the defaults.
@@ -152,14 +148,6 @@ impl Palette {
             self.text.font_family = TextTokens::default().font_family;
         }
     }
-}
-
-fn candidates() -> Vec<PathBuf> {
-    let mut v = vec![PathBuf::from("palette.toml")];
-    if let Some(pd) = std::env::var_os("ProgramData") {
-        v.push(PathBuf::from(pd).join("WinRust").join("palette.toml"));
-    }
-    v
 }
 
 #[cfg(test)]

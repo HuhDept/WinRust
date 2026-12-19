@@ -1,6 +1,7 @@
 # veloce: which modules the bar shows, and where. Looked up in .\veloce.toml first, then
-# %ProgramData%\WinRust\veloce.toml. A key left out keeps its default; a typo in a key name makes veloce ignore the file
-# (the reason is printed in a debug build's console).
+# %ProgramData%\WinRust\veloce.toml. Saved changes apply while veloce runs (within about two seconds).
+# A key left out keeps its default. A file that does not parse (a typo in a key name, say) is ignored: veloce keeps
+# the settings it has, or uses the defaults at startup. The reason is printed in a debug build's console.
 #
 # Modules: launcher, clock, date, cpu, memory (also "ram"). A module may appear more than once.
 # Each group is listed in order; [] leaves a group empty. The center group stays centered on the screen.

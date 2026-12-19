@@ -3,8 +3,9 @@
 //! explorer.exe and changes nothing in the system: close it and everything is as before.
 //!
 //! main.rs is the window: DPI awareness, the bar `HWND`, its message procedure and the state it keeps.
-//! The pure parts are `palette` (tokens), `config` (which modules go where), `layout` (taffy Flexbox, hit tests) and
-//! the arithmetic of `modules`; the GPU part is `renderer`.
+//! The pure parts are `palette` (tokens), `config` (which modules go where), `files` (finding and watching both
+//! files), `layout` (taffy Flexbox, hit tests) and the arithmetic of `modules`; the GPU part is `renderer`.
+//! Saving `palette.toml` or `veloce.toml` applies within about two seconds, no restart needed.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -14,6 +15,7 @@
 extern crate winrust_common;
 
 mod config;
+mod files;
 mod layout;
 mod modules;
 mod palette;
@@ -37,6 +39,7 @@ fn main() {
 mod win {
     use super::*;
     use crate::config::{Config, ModuleKind};
+    use crate::files::{self, Watch};
     use crate::layout::BarLayout;
     use crate::modules::sys::{Sampler, local_time};
     use crate::palette::Palette;
@@ -63,6 +66,8 @@ mod win {
         palette: Palette,
         config: Config,
         sampler: Sampler,
+        /// Both settings files, polled on every clock tick.
+        watch: Watch,
         /// The left, center and right modules, flattened in the order of `layout.pills`.
         modules: Vec<ModuleKind>,
         /// How many of `modules` are in the left, center and right group.
@@ -101,15 +106,16 @@ mod win {
             log("SetProcessDpiAwarenessContext", &e);
         }
         let hwnd = create_window()?;
-        let config = Config::load();
-        let groups = config.groups.as_array();
-        let app = App {
+        let mut watched = files::candidates(Palette::FILE);
+        watched.extend(files::candidates(Config::FILE));
+        let mut app = App {
             hwnd,
-            palette: Palette::load(),
-            modules: groups.iter().flat_map(|g| g.iter().copied()).collect(),
-            group_sizes: groups.map(|g| g.len()),
-            config,
+            palette: files::settle(Palette::find(), None),
+            config: files::settle(Config::find(), None),
+            modules: Vec::new(),
+            group_sizes: [0; 3],
             sampler: Sampler::default(),
+            watch: Watch::new(watched),
             scale: 1.0,
             width: 0,
             height: 0,
@@ -119,6 +125,7 @@ mod win {
             ptr: Pointer::default(),
             tracking_leave: false,
         };
+        app.set_modules();
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         with_app(|a| {
             a.sampler.tick();
@@ -177,6 +184,25 @@ mod win {
     }
 
     impl App {
+        /// Flattens the configured groups into the pill order.
+        fn set_modules(&mut self) {
+            let groups = self.config.groups.as_array();
+            self.modules = groups.iter().flat_map(|g| g.iter().copied()).collect();
+            self.group_sizes = groups.map(|g| g.len());
+        }
+
+        /// Reads both settings files again and rebuilds what depends on them. A file that does not parse keeps the
+        /// settings in use, so a typo while editing does not throw the bar back to its defaults.
+        fn reload(&mut self) {
+            self.palette = files::settle(Palette::find(), Some(std::mem::take(&mut self.palette)));
+            self.config = files::settle(Config::find(), Some(std::mem::take(&mut self.config)));
+            self.set_modules();
+            self.ptr = Pointer::default();
+            self.refresh_items();
+            // Font and sizes may have changed: new window height, new text format, new layout.
+            self.place();
+        }
+
         /// Moves the window over the top of the primary monitor for the current DPI and rebuilds the GPU resources.
         fn place(&mut self) {
             let Some(mon) = primary_monitor() else { return };
@@ -339,6 +365,11 @@ mod win {
             WM_TIMER if wp.0 == CLOCK_TIMER => {
                 with_app(|a| {
                     a.sampler.tick();
+                    if a.watch.poll() {
+                        a.reload();
+                        a.arm_clock();
+                        return;
+                    }
                     // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
                     if a.refresh_items() {
                         a.relayout();

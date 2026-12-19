@@ -12,8 +12,8 @@
 //!
 //! An unknown module name is skipped with a warning; the other modules still show.
 
+use crate::files::{self, Found};
 use serde::Deserialize;
-use std::path::PathBuf;
 
 /// What one pill shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,30 +182,13 @@ impl Config {
         Ok((cfg, warnings))
     }
 
-    /// The first of `.\veloce.toml` and `%ProgramData%\WinRust\veloce.toml` that exists and parses, else the defaults.
-    pub fn load() -> Config {
-        for path in candidates() {
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            match Config::parse(&text) {
-                Ok((cfg, warnings)) => {
-                    for w in warnings {
-                        eprintln!("veloce: {}: {w}", path.display());
-                    }
-                    return cfg;
-                }
-                Err(e) => eprintln!("veloce: {} ignored: {e}", path.display()),
-            }
-        }
-        Config::default()
-    }
-}
+    /// The settings file: `veloce.toml` (see `files`).
+    pub const FILE: &'static str = "veloce.toml";
 
-fn candidates() -> Vec<PathBuf> {
-    let mut v = vec![PathBuf::from("veloce.toml")];
-    if let Some(pd) = std::env::var_os("ProgramData") {
-        v.push(PathBuf::from(pd).join("WinRust").join("veloce.toml"));
+    /// Reads the first existing `veloce.toml`.
+    pub fn find() -> Found<Config> {
+        files::find(&files::candidates(Self::FILE), |t| Config::parse(t).map_err(|e| e.to_string()))
     }
-    v
 }
 
 #[cfg(test)]

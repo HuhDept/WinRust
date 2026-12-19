@@ -1,5 +1,6 @@
 # veloce theme: matte dark, no gradients. Colors are #RRGGBB or #RRGGBBAA.
 # Looked up in .\palette.toml first, then %ProgramData%\WinRust\palette.toml; a missing key keeps its default.
+# Saved changes apply while veloce runs (within about two seconds); a file that does not parse is ignored.
 
 bar_bg = "#17171CE0"
 item_hover = "#FFFFFF14"
