@@ -367,6 +367,36 @@ pub(crate) unsafe fn refresh_lang() {
     }
 }
 
+/// Windows' own input indicator windows that this process hid, so turning the setting back on restores exactly them
+/// (and never shows one the user had hidden in Windows itself).
+static INDICATOR_HIDDEN: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+/// The language windows outside the taskbar: the TSF indicator (a title-bar pill in apps with text suggestions on) and
+/// the floating language bar. The tray button needs no handling - it lives in the taskbar topbar replaces.
+const INDICATOR_CLASSES: [&str; 2] = ["InputIndicator", "MSTaskSwWClass"];
+
+/// Hides (or restores) Windows' language windows to match the NoLang setting: called at startup, when the setting
+/// changes, and on WM_SETTINGCHANGE.
+pub(crate) unsafe fn sync_input_indicator() {
+    let mut hidden = INDICATOR_HIDDEN.lock().unwrap();
+    if opt(Opt::NoLang) != 0 {
+        for class in INDICATOR_CLASSES {
+            let w = FindWindowW(wide(class).as_ptr(), null());
+            if w.is_null() || IsWindowVisible(w) == 0 {
+                continue; // not there, or already hidden (by us or by Windows)
+            }
+            ShowWindow(w, SW_HIDE);
+            hidden.push(w as isize);
+        }
+    } else {
+        for w in hidden.drain(..) {
+            let w = w as HWND;
+            if IsWindow(w) != 0 {
+                ShowWindow(w, SW_SHOWNA); // back as it was, without stealing the focus
+            }
+        }
+    }
+}
+
 pub(crate) unsafe fn lang_ready(bar: HWND) {
     LANG_BUSY.store(false, Relaxed);
     let Some(result) = LANG_RESULT.lock().unwrap().take() else {

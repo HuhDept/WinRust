@@ -14,7 +14,28 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
 }
 
 pub(crate) fn opt(o: Opt) -> u32 {
+    #[cfg(test)]
+    if let Some(v) = TEST_OPTS.with(|m| m.borrow().iter().find(|(k, _)| *k == o).map(|(_, v)| *v)) {
+        return v; // a test set it: never read the developer's own files
+    }
     opt_vals()[o as usize].load(Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Options a test set with [`with_opt`], so tests never depend on the developer's %APPDATA% files.
+    static TEST_OPTS: RefCell<Vec<(Opt, u32)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs `f` with option `o` reading `v`, then restores what was there before.
+#[cfg(test)]
+pub(crate) fn with_opt<R>(o: Opt, v: u32, f: impl FnOnce() -> R) -> R {
+    TEST_OPTS.with(|m| m.borrow_mut().push((o, v)));
+    let r = f();
+    TEST_OPTS.with(|m| {
+        m.borrow_mut().pop();
+    });
+    r
 }
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;

@@ -250,9 +250,9 @@ struct Cds {
 static USAGE: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None); // launches per shortcut name, lower-case
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
-#[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick }
-pub(crate) const OPTS: [(Opt, &str); 42] = [
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoLang }
+pub(crate) const OPTS: [(Opt, &str); 43] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -295,6 +295,7 @@ pub(crate) const OPTS: [(Opt, &str); 42] = [
     (Opt::ShotUpload, "topbar-shot-upload.txt"),
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
+    (Opt::NoLang, "topbar-no-lang.txt"), // 1: hide input language label (ENG, DEU, ...)
 ];
 
 thread_local! {
@@ -747,7 +748,10 @@ unsafe fn appbar_new(hwnd: HWND) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if msg == WM_SETTINGCHANGE { clear_clock_date(); } // regional formats can change during the day
+    if msg == WM_SETTINGCHANGE {
+        clear_clock_date(); // regional formats can change during the day
+        sync_input_indicator(); // the language bar may have appeared since the last look
+    }
     if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
         // A saved look can change the bar's shape and opacity too, not just its RGB palette.
         if BAR.load(Relaxed) != 0 { relook(true); }
@@ -1253,6 +1257,7 @@ fn main() {
         hide_taskbar();
         lang::init(hwnd);
         refresh_lang();
+        sync_input_indicator(); // the saved setting also decides whether Windows' own language bar shows
         place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());
@@ -1656,11 +1661,23 @@ mod tests {
     #[test]
     fn single_layout_indicator_has_a_compact_slot() {
         use super::*;
-        let saved = LANG_LABEL.replace("ENG".to_string());
-        assert_eq!(lang_slot(), SYS_LANG);
-        LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
-        LANG_LABEL.set(saved);
+        // the slot's arithmetic, without the developer's %APPDATA% options
+        assert_eq!(lang_slot_w(false, 3), SYS_LANG);
+        assert_eq!(lang_slot_w(false, 1), 28);
+        assert_eq!(lang_slot_w(true, 1), SYS_LANG); // a vertical bar has the room anyway
+        // hidden: no slot at all, whatever the label
+        with_opt(Opt::NoLang, 1, || {
+            let saved = LANG_LABEL.replace("ENG".to_string());
+            assert_eq!(lang_slot(), 0);
+            LANG_LABEL.set("中".to_string());
+            assert_eq!(lang_slot(), 0);
+            LANG_LABEL.set(saved);
+        });
+        with_opt(Opt::NoLang, 0, || {
+            let saved = LANG_LABEL.replace("ENG".to_string());
+            assert_eq!(lang_slot(), lang_slot_w(vert(), 3));
+            LANG_LABEL.set(saved);
+        });
     }
 
     /// The right group ends where its last icon ends: a wider slot was the hole between the volume icon and the clock
@@ -1672,9 +1689,9 @@ mod tests {
             return; // this PC runs the Oxid dock, which lays the group out by its symbols' ink (mac::status)
         }
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
+        with_opt(Opt::NoLang, 0, || assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END));
         BAT.set((80, false));
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
+        with_opt(Opt::NoLang, 0, || assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END));
         BAT.set((-1, false));
     }
 

@@ -153,8 +153,22 @@ pub(super) fn bar_h() -> i32 {
 }
 
 pub(super) fn lang_slot() -> i32 {
+    if !lang_shown() {
+        return 0; // the label is off: the system pill starts where its slot was
+    }
+    lang_slot_w(vert(), LANG_LABEL.with_borrow(|s| s.chars().count()))
+}
+
+/// Whether the input-language label is drawn: the NoLang setting hides it.
+pub(super) fn lang_shown() -> bool {
+    opt(Opt::NoLang) == 0
+}
+
+/// The label's width for a bar of this orientation and a label of `chars` characters - the option-free core, so the
+/// tests do not read the developer's %APPDATA%.
+pub(super) fn lang_slot_w(vertical: bool, chars: usize) -> i32 {
     // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    if !vertical && chars == 1 { 28 } else { SYS_LANG }
 }
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the

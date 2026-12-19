@@ -74,6 +74,16 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
+/// Shows or hides the input-language label: topbar's own, and Windows' language bar with it - at once, both ways.
+fn set_lang_shown(shown: bool) {
+    crate::set_opt(Opt::NoLang, (!shown) as u32);
+    unsafe {
+        crate::sync_input_indicator();
+        // the standard message rather than an id of our own: other bars and Windows' indicator hosts listen for it
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETDEFAULTINPUTLANG as usize, 0, SMTO_ABORTIFHUNG, 2000, null_mut());
+    }
+}
+
 thread_local! {
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static SEC: Cell<usize> = const { Cell::new(0) };
@@ -498,6 +508,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 })),
                 toggle(t!("Число непрочитанных у Discord", "Discord's unread count", ja: "Discord の未読数", pt: "Contagem de não lidas do Discord", zh: "Discord 未读数"), crate::opt(Opt::NoDiscordCount) == 0, tb(|| flip(Opt::NoDiscordCount))),
                 toggle(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드"), crate::opt(Opt::Keyboard) != 0, tb(|| flip(Opt::Keyboard))),
+                toggle(t!("Язык ввода на панели", "Input language on the bar", ja: "入力言語をバーに表示", pt: "Idioma de entrada na barra", zh: "任务栏上的输入语言", es: "Idioma de entrada en la barra", de: "Eingabesprache in der Leiste", fr: "Langue de saisie dans la barre", tr: "Çubukta giriş dili", tw: "工作列上的輸入語言", ko: "작업 표시줄에 입력 언어 표시"), crate::opt(Opt::NoLang) == 0, tb(|| set_lang_shown(crate::opt(Opt::NoLang) != 0))).hint(t!("надпись ENG справа; Win+Space продолжает работать", "the ENG label on the right; Win+Space still works", ja: "右側の ENG 表示。Win+Space は引き続き使えます", pt: "o rótulo ENG à direita; Win+Espaço continua a funcionar", zh: "右侧的 ENG 标签；Win+Space 仍然可用", es: "la etiqueta ENG a la derecha; Win+Espacio sigue funcionando", de: "das ENG rechts; Win+Leertaste funktioniert weiter", fr: "le libellé ENG à droite ; Win+Espace fonctionne toujours", tr: "sağdaki ENG etiketi; Win+Space çalışmaya devam eder", tw: "右側的 ENG 標示；Win+Space 仍可使用", ko: "오른쪽 ENG 표시; Win+Space는 계속 작동합니다")),
                 // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
                 toggle(t!("Все значки трея на панели", "Every tray icon on the bar", ja: "すべてのトレイ アイコンをバーに表示", pt: "Todos os ícones da bandeja na barra", zh: "所有托盘图标都显示在任务栏上"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
                 // this window stays one right click on the bar away
