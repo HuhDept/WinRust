@@ -18,7 +18,7 @@ use std::{
 mod common;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, parse_excludes};
+use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, is_noise, parse_excludes};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -480,16 +480,17 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
         hits.select_nth_unstable(CAND - 1);
         hits.truncate(CAND);
     }
-    // Order: Start Menu apps, other shortcuts (.lnk), .exe files, everything else; inside a tier by name match rank;
-    // ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
+    // Order: Start Menu apps, other shortcuts (.lnk), .exe files, everything else; inside a tier the noise folders
+    // (component stores, caches, browser profiles: common::search::NOISE) last, then by name match rank, then shorter
+    // paths first. The same order as the client's merge, so caches cannot fill the 100 rows ahead of real matches.
     let mut paths: Vec<(u8, u8, u8, usize, String)> = hits
         .into_iter()
         .map(|(_, rank, _, f)| {
             let p = full_path(idx, drive, f);
             let l = p.to_lowercase();
             let tier = if l.ends_with(".lnk") { if l.contains(START_MENU) { 0 } else { 1 } } else if l.ends_with(".exe") { 2 } else { 3 };
-            let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
-            (tier, rank, junk, p.len(), p)
+            let junk = is_noise(&l) as u8;
+            (tier, junk, rank, p.len(), p)
         })
         .collect();
     paths.sort_unstable();
@@ -498,7 +499,6 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
 
 const START_MENU: &str = "\\start menu\\programs\\";
 
-const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
 fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> String {
     let (paths, total) = query(idx, drive, terms, rules);
@@ -994,6 +994,19 @@ mod tests {
         let b = next_backoff(b, Duration::from_secs(5));
         assert_eq!(b, 120);
         assert_eq!(next_backoff(b, Duration::from_secs(60)), 15);
+    }
+
+    #[test]
+    fn cache_folders_cannot_crowd_out_real_matches() {
+        let mut idx = sample();
+        idx.insert(50, 0, "Cache");
+        for i in 0..150u64 {
+            idx.insert(200 + i, 50, "outlook"); // an exact name match, the best rank, in a noise folder
+        }
+        idx.insert(51, 6, "Outlook notes.txt"); // only a prefix match, but in a real folder
+        let (p, total) = query(&idx, 'C', &["outlook".into()], &[]);
+        assert_eq!((total, p.len()), (151, SHOW));
+        assert_eq!(p[0], r"C:\Users\Docs\Outlook notes.txt");
     }
 
     #[test]

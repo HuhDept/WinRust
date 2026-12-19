@@ -14,14 +14,48 @@ const PIPE_RETRY_ATTEMPTS: usize = 25;
 const PIPE_RETRY_DELAY: Duration = Duration::from_millis(5);
 const START_MENU: &str = "\\start menu\\programs\\";
 const START_MENU_STARTUP: &str = "\\start menu\\programs\\startup\\";
-const JUNK: [&str; 6] = [
+/// Folders whose files nobody looks for by name: OS component stores, caches, logs, browser profiles, package and
+/// version-control internals. A path inside one (lower case) ranks below every other match of its kind, in the service's
+/// 100-row cut and in the merged list alike, so a search for "outlook" is not a column of extension cache folders.
+/// They are ranked down, never hidden: whoever does want one still finds it further down.
+pub const NOISE: [&str; 28] = [
+    // Windows' own stores, caches and logs
     "\\winsxs\\",
-    "\\windowsapps\\",
+    "\\windowsapps\\", // a Store app is found by name through the Apps folder, never by its files
+    "\\windows\\systemapps\\",
+    "\\windows\\installer\\",
+    "\\windows\\servicing\\",
+    "\\windows\\softwaredistribution\\",
+    "\\windows\\assembly\\",
+    "\\system32\\driverstore\\",
     "\\windows\\recent\\",
     "\\windows\\prefetch\\",
+    "\\windows\\temp\\",
+    "\\appdata\\local\\temp\\",
     "\\crashdumps\\",
     "\\wer\\reportarchive\\",
+    "\\$recycle.bin\\",
+    "\\appdata\\local\\packages\\", // Store apps' private data
+    "\\licenses16\\",                // Office's license files: Outlook*.xrm-ms, Word*.xrm-ms...
+    // browsers and Electron apps: profiles hold extensions, caches and service workers
+    "\\user data\\",
+    "\\extensions\\",
+    "\\htmlcache\\", // Steam's embedded browser
+    "\\cache\\",
+    "\\code cache\\",
+    "\\gpucache\\",
+    "\\cache2\\", // Firefox
+    "\\inetcache\\",
+    // developer internals
+    "\\node_modules\\",
+    "\\.git\\",
+    "\\__pycache__\\",
 ];
+
+/// Whether the lower-case `path` lies in one of the [`NOISE`] folders.
+pub fn is_noise(path: &str) -> bool {
+    NOISE.iter().any(|n| path.contains(n))
+}
 
 /// The most a service reads of one query. Exclusions that do not fit are applied to its reply only.
 pub const REQUEST_MAX: usize = 4096;
@@ -100,7 +134,7 @@ fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize,
         3
     };
 
-    let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
+    let junk = is_noise(&l) as u8;
 
     let rank = if full_q.is_empty() {
         3
@@ -381,6 +415,46 @@ mod tests {
         assert_eq!(steam_paths[0], r"C:\Users\Alice\Desktop\steam.exe.lnk");
         assert_eq!(steam_paths[1], r"C:\Users\Alice\Desktop\Steam Launcher.lnk");
         assert_eq!(steam_paths[2], r"A:\Games\Steam\steam.exe");
+    }
+
+    #[test]
+    fn caches_and_license_files_rank_below_real_matches() {
+        // what the services answer for "outlook" (shortened): the folders inside browser extension caches matched the
+        // name exactly and filled the card
+        let mut paths: Vec<String> = [
+            r"C:\Users\Alice\AppData\Local\Steam\htmlcache\Default\Extensions\efaidnbmnnnibpcajpcglclefindmkaj\26.12.1.1_0\resources\outlook",
+            r"C:\Users\Alice\AppData\Local\Google\Chrome\User Data\Profile 2\Extensions\efaidnbmnnnibpcajpcglclefindmkaj\25.7.2.0_0\content_scripts\outlook",
+            r"C:\Program Files\Microsoft Office\root\Licenses16\OutlookR_Retail-pl.xrm-ms",
+            r"C:\Program Files\WindowsApps\microsoft.windowscommunicationsapps_16005.14326.22342.0_x64__8wekyb3d8bbwe\HxOutlook.exe",
+            r"C:\Program Files\TeamViewer\outlook",
+            r"C:\Program Files\Microsoft Office\root\Office16\OutlookUriHandler\OutlookUriLauncher.exe",
+            r"D:\Mail\Outlook export.pst",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        sort_paths(&mut paths, "outlook");
+        assert_eq!(paths[0], r"C:\Program Files\Microsoft Office\root\Office16\OutlookUriHandler\OutlookUriLauncher.exe");
+        assert_eq!(paths[1], r"C:\Program Files\WindowsApps\microsoft.windowscommunicationsapps_16005.14326.22342.0_x64__8wekyb3d8bbwe\HxOutlook.exe");
+        assert_eq!(paths[2], r"C:\Program Files\TeamViewer\outlook");
+        assert_eq!(paths[3], r"D:\Mail\Outlook export.pst");
+        assert!(paths[4..].iter().all(|p| is_noise(&p.to_lowercase())), "{paths:#?}");
+    }
+
+    #[test]
+    fn noise_is_whole_folder_names_only() {
+        for p in [
+            r"c:\program files\microsoft office\root\office16\winword.exe",
+            r"c:\users\alice\documents\cache notes.txt", // "cache" in a file name
+            r"d:\projects\chrome-extensions\manifest.json", // a folder that only contains the word
+            r"c:\games\steam\steamapps\common\game\game.exe",
+            r"c:\programdata\microsoft\windows\start menu\programs\outlook.lnk",
+        ] {
+            assert!(!is_noise(p), "{p}");
+        }
+        for p in [r"c:\src\web\node_modules\left-pad\index.js", r"c:\src\app\.git\head", r"c:\windows\installer\1a2b3c.msi"] {
+            assert!(is_noise(p), "{p}");
+        }
     }
 
     #[test]
