@@ -102,7 +102,7 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let [_, f_small, f_glyph, _] = bar_fonts();
     let pct = BAT.get().0;
     let u = side().1 * crate::SCALE.get();
-    let key = crate::FONTS.get().1 ^ key_of((pct, u.to_bits())) | 1;
+    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits())) | 1;
     let (k, st, ink) = STATUS.get();
     if k == key {
         return (st, ink);
@@ -131,12 +131,12 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
 
 /// An app icon, px.
 pub(crate) fn icon_rest() -> f32 {
-    sizes().0 * crate::SCALE.get()
+    sizes().0 * crate::display_scale()
 }
 
 /// The bar's height: the icon and a little air, room for the line under a running app.
 pub(crate) fn bar_height() -> i32 {
-    (sizes().1 * crate::SCALE.get()).round() as i32
+    (sizes().1 * crate::display_scale()).round() as i32
 }
 
 /// One app's cell.
@@ -994,8 +994,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick));
     wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)) * 0.07, sc(8));
     SelectObject(dc, f_small);
-    let lang = LANG_LABEL.with_borrow(|label| shelf::short_lang(label)); // EN, AR: two letters, as on the notch
-    text(dc, &lang, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3), DT_CENTER);
+    paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3));
     net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph);
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
@@ -1056,7 +1055,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     // the clock: the time and the date on one line
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal)), sc(8));
+    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
     SelectObject(dc, f_txt);
     text(dc, &clock_line(), cb, ink, DT_CENTER);
 }
