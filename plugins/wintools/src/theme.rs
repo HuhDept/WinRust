@@ -69,11 +69,10 @@ fn fill(dc: HDC, r: &RECT, colour: u32) {
     }
 }
 
-fn label(dc: HDC, s: &str, mut r: RECT, colour: u32, format: u32) {
+fn label(dc: HDC, s: &str, r: RECT, colour: u32, format: u32) {
     unsafe {
         SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, colour);
-        DrawTextW(dc, w(s).as_ptr(), -1, &mut r, format | DT_SINGLELINE | DT_VCENTER);
+        winrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
     }
 }
 
