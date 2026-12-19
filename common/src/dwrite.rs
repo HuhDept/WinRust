@@ -211,58 +211,58 @@ impl Engine {
     }
 
     unsafe fn format(&mut self, key: FormatKey) -> Option<&IDWriteTextFormat> {
-        if !self.formats.contains_key(&key) {
-            if self.formats.len() >= MAX_CACHED_FORMATS {
-                self.formats.clear();
-            }
-            let face_w: Vec<u16> = key.spec.face.encode_utf16().chain([0]).collect();
-            let style = if key.spec.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
-            let fmt = unsafe {
-                self.dw.CreateTextFormat(
-                    PCWSTR(face_w.as_ptr()),
-                    None,
-                    DWRITE_FONT_WEIGHT(key.spec.weight),
-                    style,
-                    DWRITE_FONT_STRETCH_NORMAL,
-                    key.spec.px as f32,
-                    w!(""),
-                )
-            }
-            .ok()?;
-            let _ = unsafe {
-                fmt.SetTextAlignment(match key.h_align {
-                    1 => DWRITE_TEXT_ALIGNMENT_CENTER,
-                    2 => DWRITE_TEXT_ALIGNMENT_TRAILING,
-                    _ => DWRITE_TEXT_ALIGNMENT_LEADING,
-                })
-            };
-            let _ = unsafe {
-                fmt.SetParagraphAlignment(match key.v_align {
-                    1 => DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                    2 => DWRITE_PARAGRAPH_ALIGNMENT_FAR,
-                    _ => DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-                })
-            };
-            let _ = unsafe {
-                fmt.SetWordWrapping(if key.word_break {
-                    DWRITE_WORD_WRAPPING_WRAP
-                } else {
-                    DWRITE_WORD_WRAPPING_NO_WRAP
-                })
-            };
-            if key.ellipsis {
-                if let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
-                    let trim = DWRITE_TRIMMING {
-                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                        delimiter: 0,
-                        delimiterCount: 0,
-                    };
-                    let _ = unsafe { fmt.SetTrimming(&trim, &sign) };
-                }
-            }
-            return Some(self.formats.entry(key).or_insert(fmt));
+        if self.formats.contains_key(&key) {
+            return self.formats.get(&key);
         }
-        self.formats.get(&key)
+        if self.formats.len() >= MAX_CACHED_FORMATS {
+            self.formats.clear();
+        }
+        let face_w: Vec<u16> = key.spec.face.encode_utf16().chain([0]).collect();
+        let style = if key.spec.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+        let fmt = unsafe {
+            self.dw.CreateTextFormat(
+                PCWSTR(face_w.as_ptr()),
+                None,
+                DWRITE_FONT_WEIGHT(key.spec.weight),
+                style,
+                DWRITE_FONT_STRETCH_NORMAL,
+                key.spec.px as f32,
+                w!(""),
+            )
+        }
+        .ok()?;
+        let _ = unsafe {
+            fmt.SetTextAlignment(match key.h_align {
+                1 => DWRITE_TEXT_ALIGNMENT_CENTER,
+                2 => DWRITE_TEXT_ALIGNMENT_TRAILING,
+                _ => DWRITE_TEXT_ALIGNMENT_LEADING,
+            })
+        };
+        let _ = unsafe {
+            fmt.SetParagraphAlignment(match key.v_align {
+                1 => DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+                2 => DWRITE_PARAGRAPH_ALIGNMENT_FAR,
+                _ => DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+            })
+        };
+        let _ = unsafe {
+            fmt.SetWordWrapping(if key.word_break {
+                DWRITE_WORD_WRAPPING_WRAP
+            } else {
+                DWRITE_WORD_WRAPPING_NO_WRAP
+            })
+        };
+        if key.ellipsis {
+            if let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
+                let trim = DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    delimiter: 0,
+                    delimiterCount: 0,
+                };
+                let _ = unsafe { fmt.SetTrimming(&trim, &sign) };
+            }
+        }
+        Some(self.formats.entry(key).or_insert(fmt))
     }
 }
 
@@ -331,12 +331,18 @@ unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32)
 
 /// Draws `text` into `r` on `dc` using the `HFONT` currently selected in `dc`, rendered with DirectWrite.
 /// Falls back to GDI `DrawTextW` if Direct2D/DirectWrite is unavailable or fails.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn draw_text(dc: HDC, text: &str, r: RECT, color: u32, flags: u32) -> bool {
     unsafe { draw_text_clipped(dc, text, r, r, color, flags) }
 }
 
 /// Draws `text` into `r` clipped strictly to `clip` via `BindDC` sub-rect (needed when `r` extends
 /// outside a scrolled input field, because `BindDC` does not reliably honor GDI `IntersectClipRect`).
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn draw_text_clipped(
     dc: HDC,
     text: &str,
@@ -408,6 +414,9 @@ pub unsafe fn draw_text_clipped(
 
 /// Draws a batch of strings with a single `BindDC` / `BeginDraw` / `EndDraw` pass (e.g. emoji grids).
 /// Each item is `(text, rect, px, colorref)`.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn draw_text_batch(
     dc: HDC,
     bounds: RECT,
@@ -465,6 +474,9 @@ pub unsafe fn draw_text_batch(
 
 /// Measures `text` using the `HFONT` currently selected in `dc` via DirectWrite `IDWriteTextLayout`.
 /// Pass `max_w > 0` with `DT_WORDBREAK` for wrapped height measurement, or `0` for single-line width.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32, i32) {
     if text.is_empty() {
         return (0, 0);
@@ -535,8 +547,8 @@ mod tests {
     #[test]
     fn colorref_splits_bgr_channels() {
         let (r, g, b) = colorref_to_rgb(0x00FF_8000);
-        assert_eq!(r, 0.0);
+        assert!(r.abs() < 1e-6);
         assert!((g - 128.0 / 255.0).abs() < 1e-6);
-        assert_eq!(b, 1.0);
+        assert!((b - 1.0).abs() < 1e-6);
     }
 }
