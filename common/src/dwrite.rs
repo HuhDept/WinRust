@@ -1,8 +1,9 @@
 //! Shared DirectWrite + Direct2D text rendering onto GDI device contexts.
 //!
-//! Callers keep their existing `HFONT` selection (`SelectObject(dc, f)`); `draw_text` and `measure_text`
-//! read the active `LOGFONTW` from `dc`, render via `ID2D1DCRenderTarget` + `IDWriteFactory`, and fall back
-//! cleanly to GDI `DrawTextW` if Direct2D/DirectWrite is unavailable or fails.
+//! Callers keep their existing `HFONT` selection (`SelectObject(dc, f)`); `draw_text`,
+//! `draw_text_clipped`, and `measure_text` read the active `LOGFONTW` from `dc`, render via
+//! `ID2D1DCRenderTarget` + `IDWriteFactory`, and fall back cleanly to GDI `DrawTextW` if
+//! Direct2D/DirectWrite is unavailable or fails.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory,
     ID2D1SolidColorBrush,
@@ -68,12 +69,17 @@ pub(crate) fn parse_flags(flags: u32) -> ParsedFlags {
         FLAG_RIGHT => 2,
         _ => 0,
     };
-    let v_align = match flags & (FLAG_VCENTER | FLAG_BOTTOM) {
-        FLAG_VCENTER => 1,
-        FLAG_BOTTOM => 2,
-        _ => 0,
-    };
     let single = flags & FLAG_SINGLELINE != 0;
+    // Matches GDI DrawTextW: DT_VCENTER and DT_BOTTOM apply only with DT_SINGLELINE.
+    let v_align = if single {
+        match flags & (FLAG_VCENTER | FLAG_BOTTOM) {
+            FLAG_VCENTER => 1,
+            FLAG_BOTTOM => 2,
+            _ => 0,
+        }
+    } else {
+        0
+    };
     let word_break = !single && (flags & FLAG_WORDBREAK != 0);
     ParsedFlags {
         h_align,
@@ -103,27 +109,32 @@ pub(crate) fn colorref_to_rgb(color: u32) -> (f32, f32, f32) {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct FormatKey {
+struct FontSpec {
     face: String,
     px: i32,
     weight: i32,
     italic: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct FormatKey {
+    spec: FontSpec,
     h_align: u8,
     v_align: u8,
     word_break: bool,
     ellipsis: bool,
 }
 
-fn format_key(face: &str, px: i32, weight: i32, italic: bool, flags: ParsedFlags) -> FormatKey {
-    FormatKey {
-        face: optical_face(face, px).to_string(),
-        px,
-        weight,
-        italic,
-        h_align: flags.h_align,
-        v_align: flags.v_align,
-        word_break: flags.word_break,
-        ellipsis: flags.ellipsis,
+impl FormatKey {
+    fn new(spec: FontSpec, flags: ParsedFlags) -> Self {
+        let face = optical_face(&spec.face, spec.px).to_string();
+        Self {
+            spec: FontSpec { face, ..spec },
+            h_align: flags.h_align,
+            v_align: flags.v_align,
+            word_break: flags.word_break,
+            ellipsis: flags.ellipsis,
+        }
     }
 }
 
@@ -186,11 +197,8 @@ impl Engine {
             unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
         let (rt_opaque, brush_opaque) =
             unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false) }?;
-        let alpha_pair = unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) };
-        let (rt_alpha, brush_alpha) = match alpha_pair {
-            Some((rt, br)) => (Some(rt), Some(br)),
-            None => (None, None),
-        };
+        let (rt_alpha, brush_alpha) =
+            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
         Some(Self {
             rt_opaque,
@@ -207,16 +215,16 @@ impl Engine {
             if self.formats.len() >= MAX_CACHED_FORMATS {
                 self.formats.clear();
             }
-            let face_w: Vec<u16> = key.face.encode_utf16().chain([0]).collect();
-            let style = if key.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+            let face_w: Vec<u16> = key.spec.face.encode_utf16().chain([0]).collect();
+            let style = if key.spec.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
             let fmt = unsafe {
                 self.dw.CreateTextFormat(
                     PCWSTR(face_w.as_ptr()),
                     None,
-                    DWRITE_FONT_WEIGHT(key.weight),
+                    DWRITE_FONT_WEIGHT(key.spec.weight),
                     style,
                     DWRITE_FONT_STRETCH_NORMAL,
-                    key.px as f32,
+                    key.spec.px as f32,
                     w!(""),
                 )
             }
@@ -252,7 +260,7 @@ impl Engine {
                     let _ = unsafe { fmt.SetTrimming(&trim, &sign) };
                 }
             }
-            self.formats.insert(key.clone(), fmt);
+            return Some(self.formats.entry(key).or_insert(fmt));
         }
         self.formats.get(&key)
     }
@@ -261,6 +269,15 @@ impl Engine {
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
     static PREMULTIPLIED: Cell<bool> = const { Cell::new(false) };
+}
+
+fn with_engine<R>(f: impl FnOnce(&mut Option<Engine>) -> R) -> R {
+    ENGINE.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = unsafe { Engine::new() };
+        }
+        f(slot)
+    })
 }
 
 /// RAII guard that switches `draw_text` to premultiplied grayscale alpha for translucent surfaces.
@@ -278,14 +295,14 @@ pub fn premultiplied_scope(enabled: bool) -> PremultipliedGuard {
     PremultipliedGuard(PREMULTIPLIED.replace(enabled))
 }
 
-unsafe fn active_font(dc: HDC) -> Option<(String, i32, i32, bool)> {
-    let hfont = unsafe { GetCurrentObject(dc, OBJ_FONT) };
+unsafe fn active_font(dc: HDC) -> Option<FontSpec> {
+    let hfont = unsafe { GetCurrentObject(dc, OBJ_FONT as u32) };
     if hfont.is_null() {
         return None;
     }
     let mut lf: LOGFONTW = unsafe { zeroed() };
     let got = unsafe { GetObjectW(hfont, size_of::<LOGFONTW>() as i32, &mut lf as *mut _ as *mut c_void) };
-    if got == 0 {
+    if got < size_of::<LOGFONTW>() as i32 {
         return None;
     }
     let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
@@ -296,16 +313,12 @@ unsafe fn active_font(dc: HDC) -> Option<(String, i32, i32, bool)> {
     let px = lf.lfHeight.unsigned_abs() as i32;
     let px = if px == 0 { 13 } else { px };
     let weight = if lf.lfWeight <= 0 { 400 } else { lf.lfWeight.clamp(1, 999) };
-    Some((face, px, weight, lf.lfItalic != 0))
+    Some(FontSpec { face, px, weight, italic: lf.lfItalic != 0 })
 }
 
 fn draw_options(no_clip: bool) -> D2D1_DRAW_TEXT_OPTIONS {
     let base = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
-    if no_clip {
-        base | D2D1_DRAW_TEXT_OPTIONS_NONE
-    } else {
-        base | D2D1_DRAW_TEXT_OPTIONS_CLIP
-    }
+    if no_clip { base } else { base | D2D1_DRAW_TEXT_OPTIONS_CLIP }
 }
 
 unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32) {
@@ -319,32 +332,42 @@ unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32)
 /// Draws `text` into `r` on `dc` using the `HFONT` currently selected in `dc`, rendered with DirectWrite.
 /// Falls back to GDI `DrawTextW` if Direct2D/DirectWrite is unavailable or fails.
 pub unsafe fn draw_text(dc: HDC, text: &str, r: RECT, color: u32, flags: u32) -> bool {
-    if text.is_empty() || r.right <= r.left || r.bottom <= r.top {
+    unsafe { draw_text_clipped(dc, text, r, r, color, flags) }
+}
+
+/// Draws `text` into `r` clipped strictly to `clip` via `BindDC` sub-rect (needed when `r` extends
+/// outside a scrolled input field, because `BindDC` does not reliably honor GDI `IntersectClipRect`).
+pub unsafe fn draw_text_clipped(
+    dc: HDC,
+    text: &str,
+    r: RECT,
+    clip: RECT,
+    color: u32,
+    flags: u32,
+) -> bool {
+    if text.is_empty() || r.right <= r.left || r.bottom <= r.top || clip.right <= clip.left || clip.bottom <= clip.top {
         return true;
     }
-    let Some((face, px, weight, italic)) = (unsafe { active_font(dc) }) else {
+    let Some(spec) = (unsafe { active_font(dc) }) else {
         unsafe { gdi_fallback(dc, text, r, color, flags) };
         return false;
     };
     let parsed = parse_flags(flags);
-    let key = format_key(&face, px, weight, italic, parsed);
+    let key = FormatKey::new(spec, parsed);
     let premul = PREMULTIPLIED.get();
     let utf16: Vec<u16> = text.encode_utf16().collect();
     let (cr, cg, cb) = colorref_to_rgb(color);
     let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
-    let wrc = WRECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let wrc = WRECT { left: clip.left, top: clip.top, right: clip.right, bottom: clip.bottom };
     let dr = D2D_RECT_F {
-        left: 0.0,
-        top: 0.0,
-        right: (r.right - r.left) as f32,
-        bottom: (r.bottom - r.top) as f32,
+        left: (r.left - clip.left) as f32,
+        top: (r.top - clip.top) as f32,
+        right: (r.right - clip.left) as f32,
+        bottom: (r.bottom - clip.top) as f32,
     };
     let opts = draw_options(parsed.no_clip);
 
-    let ok = ENGINE.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = unsafe { Engine::new() };
-        }
+    let ok = with_engine(|slot| {
         let Some(eng) = slot.as_mut() else {
             return false;
         };
@@ -353,14 +376,16 @@ pub unsafe fn draw_text(dc: HDC, text: &str, r: RECT, color: u32, flags: u32) ->
             None => return false,
         };
         let (rt, brush) = if premul {
+            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo).
             match (&eng.rt_alpha, &eng.brush_alpha) {
                 (Some(rt), Some(br)) => (rt, br),
-                _ => (&eng.rt_opaque, &eng.brush_opaque),
+                _ => return false,
             }
         } else {
             (&eng.rt_opaque, &eng.brush_opaque)
         };
         if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
+            *slot = None;
             return false;
         }
         unsafe {
@@ -398,23 +423,20 @@ pub unsafe fn draw_text_batch(
     let opts = draw_options(parsed.no_clip);
     let wrc = WRECT { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
 
-    ENGINE.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = unsafe { Engine::new() };
-        }
+    with_engine(|slot| {
         let Some(eng) = slot.as_mut() else {
             return false;
         };
-        // Pre-populate formats before borrowing the render target.
         let mut fmts: Vec<IDWriteTextFormat> = Vec::with_capacity(draws.len());
         for &(_, _, px, _) in draws {
-            let key = format_key(face, px.max(1), weight, false, parsed);
-            match unsafe { eng.format(key) } {
+            let spec = FontSpec { face: face.to_string(), px: px.max(1), weight, italic: false };
+            match unsafe { eng.format(FormatKey::new(spec, parsed)) } {
                 Some(f) => fmts.push(f.clone()),
                 None => return false,
             }
         }
         if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
+            *slot = None;
             return false;
         }
         unsafe { eng.rt_opaque.BeginDraw() };
@@ -448,14 +470,11 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
         return (0, 0);
     }
     let parsed = parse_flags(flags);
-    let measured = unsafe { active_font(dc) }.and_then(|(face, px, weight, italic)| {
-        let key = format_key(&face, px, weight, italic, parsed);
+    let measured = unsafe { active_font(dc) }.and_then(|spec| {
+        let key = FormatKey::new(spec, parsed);
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mw = if max_w > 0 && parsed.word_break { max_w as f32 } else { 100_000.0 };
-        ENGINE.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = unsafe { Engine::new() };
-            }
+        with_engine(|slot| {
             let eng = slot.as_mut()?;
             let fmt = unsafe { eng.format(key) }?.clone();
             let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, mw, 100_000.0) }.ok()?;
@@ -499,9 +518,9 @@ mod tests {
         assert!(f.ellipsis);
         assert!(!f.no_clip);
 
-        let w = parse_flags(FLAG_RIGHT | FLAG_WORDBREAK | FLAG_NOCLIP);
+        let w = parse_flags(FLAG_RIGHT | FLAG_VCENTER | FLAG_WORDBREAK | FLAG_NOCLIP);
         assert_eq!(w.h_align, 2);
-        assert_eq!(w.v_align, 0);
+        assert_eq!(w.v_align, 0); // DT_VCENTER ignored without DT_SINGLELINE
         assert!(w.word_break);
         assert!(!w.ellipsis);
         assert!(w.no_clip);

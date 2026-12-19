@@ -63,14 +63,12 @@ pub fn height(dc: HDC, s: &str, width: i32, f: &Font, format: u32) -> i32 {
 }
 
 pub fn width(dc: HDC, s: &str, f: &Font) -> i32 {
-    let u: Vec<u16> = s.encode_utf16().collect();
-    let mut size = SIZE { cx: 0, cy: 0 };
     unsafe {
         let old = SelectObject(dc, f.0);
-        GetTextExtentPoint32W(dc, u.as_ptr(), u.len() as i32, &mut size);
+        let (w, _) = winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
+        w
     }
-    size.cx
 }
 
 /// One icon-font glyph centred in `r`.

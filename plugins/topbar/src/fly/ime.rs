@@ -112,7 +112,7 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
         let rc = RECT { left: x, ..field };
         let col = if SELALL.get() && preedit.is_empty() { pal().accent } else { pal().text };
-        winrust_common::dwrite::draw_text(dc, &full_str, rc, col, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER | DT_NOCLIP);
+        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, col, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if !preedit.is_empty() {
             let y = field.bottom - sc(8);
             fill(dc, RECT { left: (x + width(base)).max(field.left), top: y, right: (x + width(len)).min(field.right), bottom: y + 1 }, pal().accent, 0);
