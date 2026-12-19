@@ -4,7 +4,7 @@ WinRust is stronger because of the time, ideas, code, testing, and feedback shar
 
 | Contributor | Pull requests or role |
 |---|---|
-| Weng Xuanbin (翁轩斌) · 3511127108@qq.com | 本轮本地定制修改者 / local customization maintainer: desktop right-click menu matching Windows' functions, forced default bar config on install, marquee selection color fix, task manager redesign, update check removal |
+| Weng Xuanbin (翁炫彬) · 3511127108@qq.com | 本轮本地定制修改者 / local customization maintainer: desktop right-click menu matching Windows' functions, forced default bar config on install, marquee selection color fix, task manager redesign, update check removal |
 
 | [@2sulraw](https://github.com/2sulraw) | #180 middle click opens a folder in a background tab, #182 a lone Win press no longer opens Windows' Start, #192 Windows' dialogs stay on screen without Explorer, #193 caption-style fullscreen games hide the bar, #194 Alt+Tab frees the pointer from a game; #251, #278, #293, #334, #353 |
 | [@321215665](https://github.com/321215665) | #317 |

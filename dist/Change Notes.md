@@ -1,6 +1,6 @@
 # WinRust Local Customization — Change Summary
 
-> **Modifier**: Weng Xuanbin (翁轩斌)  
+> **Modifier**: Weng Xuanbin (翁炫彬)  
 > **Email**: 3511127108@qq.com  
 > **Date**: 2026-12-19  
 > **Applies to**: `WinRust-installer-2026-12-19.zip`
