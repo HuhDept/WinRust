@@ -621,6 +621,24 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 (1, t!("Свернуть", "Minimize", ja: "最小化", pt: "Minimizar", zh: "最小化", es: "Minimizar", de: "Minimieren", fr: "Réduire", tr: "Küçült", tw: "最小化", ko: "최소화").to_string()),
                 (2, t!("Цикл", "Cycle", ja: "切替", pt: "Alternar", zh: "切换", es: "Alternar", de: "Wechseln", fr: "Alterner", tr: "Döngü", tw: "切換", ko: "전환").to_string()),
             ];
+            // the monitor of the main bar: 0 = the primary one, n = the n-th monitor of `all()`
+            let mut devs: Vec<String> = vec![String::new()];
+            let mut mons = vec![(0u32, t!("Основной (по умолчанию)", "Primary (default)", ja: "プライマリ (既定)", pt: "Principal (padrão)", zh: "主显示器（默认）", es: "Principal (predeterminado)", de: "Primär (Standard)", fr: "Principal (par défaut)", tr: "Birincil (varsayılan)", tw: "主要 (預設)", ko: "기본 (기본값)").to_string())];
+            for (i, (dev, r, primary)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
+                devs.push(dev);
+                let mark = if primary { t!(" (основной)", " (primary)", ja: " (プライマリ)", pt: " (principal)", zh: "（主显示器）") } else { "" };
+                mons.push((devs.len() as u32 - 1, tf!("Экран {} — {} × {}{}", "Display {} — {} × {}{}", ja: "ディスプレイ {} — {} × {}{}", pt: "Tela {} — {} × {}{}", zh: "显示器 {} — {} × {}{}", i + 1, r[2] - r[0], r[3] - r[1], mark)));
+            }
+            let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(0) as u32;
+            let dev_row = devs.clone();
+            let bar_mon = choice(t!("Монитор панели", "Bar's monitor", ja: "バーのモニター", pt: "Monitor da barra", zh: "任务栏所在的显示器", es: "Monitor de la barra", de: "Monitor der Leiste", fr: "Écran de la barre", tr: "Çubuğun ekranı", tw: "工作列所在顯示器", ko: "작업 표시줄 모니터"), &mons, cur, move |v| {
+                let dev = dev_row.get(v as usize).cloned().unwrap_or_default();
+                crate::barmon::set_chosen(&dev);
+                crate::refresh_windows();
+                crate::island::update();
+                relook(true);
+            })
+            .hint(t!("Бар переезжает на этот монитор. На мониторе с другим масштабом он может выглядеть мягче.", "The bar moves to this monitor. On a monitor with another scale it may look soft.", ja: "バーはこのモニターに移動します。拡大率の違うモニターではぼやけることがあります。", pt: "A barra vai para este monitor. Num monitor com outra escala pode ficar suave demais.", zh: "任务栏会移到这个显示器。在缩放比例不同的显示器上可能略模糊。"));
             vec![
             head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창")),
             toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),
@@ -635,6 +653,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             })
             .hint("›"),
             head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器", es: "Varios monitores", de: "Mehrere Monitore", fr: "Plusieurs écrans", tr: "Birden çok ekran", tw: "多顯示器", ko: "다중 모니터")),
+            bar_mon,
             toggle(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏", es: "Una barra en cada monitor", de: "Eine Leiste auf jedem Monitor", fr: "Une barre sur chaque écran", tr: "Her ekranda bir çubuk", tw: "每個顯示器都顯示工作列", ko: "모든 모니터에 작업 표시줄 표시"), second::enabled(), || {
                 second::set_enabled(!second::enabled());
                 relook(true);
@@ -693,10 +712,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 ..Row::new(t!("Сбросить всё по умолчанию", "Reset everything to defaults", ja: "すべて初期設定に戻す", pt: "Restaurar tudo ao padrão", zh: "将所有设置恢复默认", es: "Restablecer todo a los valores predeterminados", de: "Alles auf Standard zurücksetzen", fr: "Tout réinitialiser aux valeurs par défaut", tr: "Her şeyi varsayılana sıfırla", tw: "將所有設定重設為預設值", ko: "모든 설정을 기본값으로 초기화"), Kind::Danger, |_| {
                     i18n::style::reset_all();
                     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
+                    crate::barmon::set_chosen("");
                     crate::set_power_shown(true);
                     crate::set_stick(false);
                     second::set_enabled(true);
                     reset_shown();
+                    crate::refresh_windows();
                     relook(true);
                 })
             },
