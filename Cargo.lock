@@ -2563,18 +2563,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "seelen-bar"
-version = "0.1.0"
-dependencies = [
- "serde",
- "taffy",
- "toml",
- "windows",
- "windows-numerics",
- "winrust-common",
-]
-
-[[package]]
 name = "self_cell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3182,6 +3170,18 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "veloce"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "taffy",
+ "toml",
+ "windows",
+ "windows-numerics",
+ "winrust-common",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-# seelen-bar theme: matte dark, no gradients. Colors are #RRGGBB or #RRGGBBAA.
+# veloce theme: matte dark, no gradients. Colors are #RRGGBB or #RRGGBBAA.
 # Looked up in .\palette.toml first, then %ProgramData%\WinRust\palette.toml; a missing key keeps its default.
 
 bar_bg = "#17171CE0"

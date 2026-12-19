@@ -128,7 +128,7 @@ impl Palette {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
             match Palette::parse(&text) {
                 Ok(p) => return p,
-                Err(e) => eprintln!("seelen-bar: {} ignored: {e}", path.display()),
+                Err(e) => eprintln!("veloce: {} ignored: {e}", path.display()),
             }
         }
         Palette::default()

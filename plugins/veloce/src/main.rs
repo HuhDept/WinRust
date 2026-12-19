@@ -1,4 +1,4 @@
-//! seelen-bar: a floating bar of three pills (launcher, clock, status) at the top of the primary monitor, drawn with
+//! veloce: a floating bar of three pills (launcher, clock, status) at the top of the primary monitor, drawn with
 //! Direct3D 11 / Direct2D / DirectWrite through DirectComposition. It runs in overlay mode on top of a running
 //! explorer.exe and changes nothing in the system: close it and everything is as before.
 //!
@@ -19,13 +19,13 @@ mod renderer;
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("seelen-bar runs only on Windows");
+    eprintln!("veloce runs only on Windows");
 }
 
 #[cfg(windows)]
 fn main() {
     if let Err(e) = win::run() {
-        eprintln!("seelen-bar: {e}");
+        eprintln!("veloce: {e}");
         std::process::exit(1);
     }
 }
@@ -57,7 +57,7 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{Result, w};
 
-    const CLASS: windows::core::PCWSTR = w!("WinRustSeelenBar");
+    const CLASS: windows::core::PCWSTR = w!("WinRustVeloce");
     const CLOCK_TIMER: usize = 1;
     /// From `Win32_UI_Controls`, which this program needs for nothing else.
     const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -89,7 +89,7 @@ mod win {
     }
 
     fn log(what: &str, e: &windows::core::Error) {
-        eprintln!("seelen-bar: {what}: {e}");
+        eprintln!("veloce: {what}: {e}");
     }
 
     pub fn run() -> Result<()> {
@@ -142,7 +142,7 @@ mod win {
             CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 CLASS,
-                w!("seelen-bar"),
+                w!("veloce"),
                 WS_POPUP | WS_VISIBLE,
                 0,
                 0,
@@ -217,7 +217,7 @@ mod win {
                         set_hit_region(self.hwnd, &self.layout);
                     }
                 }
-                Err(e) => eprintln!("seelen-bar: layout: {e}"),
+                Err(e) => eprintln!("veloce: layout: {e}"),
             }
         }
 
@@ -231,7 +231,7 @@ mod win {
                 match r.draw(&self.layout, &self.palette, &self.items, self.ptr) {
                     Ok(Frame::Shown) => return,
                     Ok(Frame::DeviceLost) => {
-                        eprintln!("seelen-bar: GPU device lost, recreating");
+                        eprintln!("veloce: GPU device lost, recreating");
                         self.renderer = None;
                     }
                     Err(e) => {
