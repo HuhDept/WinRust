@@ -66,6 +66,25 @@ pub(crate) struct Rect {
     pub bottom: i32,
 }
 
+/// Sub-pixel floating-point rectangle for smooth anti-aliased GDI+ animations.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct RectF {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl RectF {
+    pub(crate) fn w(self) -> f32 {
+        (self.right - self.left).max(0.0)
+    }
+
+    pub(crate) fn h(self) -> f32 {
+        (self.bottom - self.top).max(0.0)
+    }
+}
+
 impl Rect {
     pub(crate) fn from_corners(a: (i32, i32), b: (i32, i32)) -> Self {
         Self { left: a.0.min(b.0), top: a.1.min(b.1), right: a.0.max(b.0), bottom: a.1.max(b.1) }
@@ -166,22 +185,22 @@ pub(crate) fn anim_offset(elapsed_ms: f32, duration_ms: f32, dist: i32) -> i32 {
     ((dist as f32) * (1.0 - e)).round() as i32
 }
 
-/// Interpolates between two rectangles using cubic ease-out (`t` in `0.0..=1.0`).
-pub(crate) fn lerp_rect(a: Rect, b: Rect, t: f32) -> Rect {
+/// Interpolates between two rectangles using cubic ease-out (`t` in `0.0..=1.0`) in sub-pixel coordinates.
+pub(crate) fn lerp_rect(a: Rect, b: Rect, t: f32) -> RectF {
     let e = ease_out_cubic(t);
-    let mix = |x: i32, y: i32| (x as f32 + (y - x) as f32 * e).round() as i32;
-    Rect { left: mix(a.left, b.left), top: mix(a.top, b.top), right: mix(a.right, b.right), bottom: mix(a.bottom, b.bottom) }
+    let mix = |x: i32, y: i32| x as f32 + (y - x) as f32 * e;
+    RectF { left: mix(a.left, b.left), top: mix(a.top, b.top), right: mix(a.right, b.right), bottom: mix(a.bottom, b.bottom) }
 }
 
-/// Windows 11-style bottom accent indicator bar between `from` and `to`.
+/// Windows 11-style bottom accent indicator bar between `from` and `to` in sub-pixel coordinates.
 /// `t` (0..=1) drives horizontal glide with mid-flight stretch (or appear/disappear);
 /// `width_scale` (e.g. 0.55 while pressed, 1.0 resting) scales the bar width.
-pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width_scale: f32, scale: f32) -> Option<Rect> {
+pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width_scale: f32, scale: f32) -> Option<RectF> {
     let t = t.clamp(0.0, 1.0);
     let e = ease_out_cubic(t);
     let base_w = 18.0 * scale * width_scale.clamp(0.0, 1.5);
-    let ih = (3.0 * scale).round().max(2.0) as i32;
-    let inset = (2.0 * scale).round().max(2.0) as i32;
+    let ih = (3.0 * scale).max(2.0);
+    let inset = (2.0 * scale).max(2.0);
 
     let (cx, bottom, w) = match (from, to) {
         (Some(a), Some(b)) => {
@@ -197,13 +216,12 @@ pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width
         (None, None) => return None,
     };
 
-    let iw = w.round() as i32;
-    if iw < 2 {
+    if w < 1.5 {
         return None;
     }
-    let left = (cx - iw as f32 * 0.5).round() as i32;
-    let bot = bottom.round() as i32 - inset;
-    Some(Rect { left, top: bot - ih, right: left + iw, bottom: bot })
+    let left = cx - w * 0.5;
+    let bot = bottom - inset;
+    Some(RectF { left, top: bot - ih, right: left + w, bottom: bot })
 }
 
 /// Top capture pill bar centered near the top edge of `primary`: Region | Window | Full | Close.
@@ -561,10 +579,10 @@ mod tests {
     fn segmented_indicator_glides_stretches_and_compresses_on_press() {
         let a = Rect { left: 100, top: 10, right: 180, bottom: 42 };
         let b = Rect { left: 184, top: 10, right: 264, bottom: 42 };
-        assert_eq!(lerp_rect(a, b, 0.0), a);
-        assert_eq!(lerp_rect(a, b, 1.0), b);
+        assert!((lerp_rect(a, b, 0.0).left - a.left as f32).abs() < 0.01);
+        assert!((lerp_rect(a, b, 1.0).left - b.left as f32).abs() < 0.01);
         let mid = lerp_rect(a, b, 0.5);
-        assert!(mid.left > a.left && mid.left < b.left);
+        assert!(mid.left > a.left as f32 && mid.left < b.left as f32);
 
         let rest = indicator_rect(Some(b), Some(b), 1.0, 1.0, 1.0).unwrap();
         let pressed = indicator_rect(Some(b), Some(b), 1.0, 0.55, 1.0).unwrap();
