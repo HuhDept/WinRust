@@ -139,30 +139,18 @@ pub(super) unsafe fn lnk_target(lnk: &[u16]) -> String {
 /// Like `lnk_icon`, but takes an explicit pixel size (safe from background threads) and only resolves `lnk_target`
 /// via COM if `item_icon` returns null.
 pub(super) unsafe fn lnk_icon_at(lnk: &[u16], px: i32) -> HICON {
-    let raw = wstr_of(lnk);
-    let resolved = resolve_cmd(&raw);
-    let ic = item_icon(&resolved, px);
+    let ic = item_icon(&resolve_cmd(&wstr_of(lnk)), px);
     if !ic.is_null() {
         return ic;
-    }
-    if resolved != raw {
-        let ic = item_icon(&raw, px);
-        if !ic.is_null() {
-            return ic;
-        }
     }
     let target = lnk_target(lnk);
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        let ic = item_icon(&target, px);
-        if !ic.is_null() {
-            return ic;
-        }
-        ExtractIconExW(wide(&target).as_ptr(), 0, &mut icon, null_mut(), 1);
+        ExtractIconExW(wide(&target).as_ptr(), 0, null_mut(), &mut icon, 1);
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
-        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_SMALLICON);
         icon = sfi.hIcon;
     }
     icon
@@ -180,15 +168,11 @@ pub(super) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
     }
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        let ic = item_icon(target, icon_px());
-        if !ic.is_null() {
-            return ic;
-        }
-        ExtractIconExW(wide(target).as_ptr(), 0, &mut icon, null_mut(), 1);
+        ExtractIconExW(wide(target).as_ptr(), 0, null_mut(), &mut icon, 1);
     }
     if icon.is_null() {
         let mut sfi: SHFILEINFOW = zeroed();
-        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+        SHGetFileInfoW(lnk.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_SMALLICON);
         icon = sfi.hIcon;
     }
     icon
@@ -219,24 +203,28 @@ pub(super) fn labeled_icon_cap() -> i32 {
     if opt(Opt::AppIconPx) == 0 { sc(20) } else { icon_px() }
 }
 
+/// Folder buttons get a slightly larger icon than other taskbar buttons, like Explorer's own taskbar: a bit above the
+/// chosen app-icon size (27 px at the default 24 px).
+pub(super) fn file_manager_icon_px() -> i32 {
+    (icon_px() + sc(3)).min(sc(36))
+}
+
+pub(super) fn labeled_file_manager_cap() -> i32 {
+    file_manager_icon_px()
+}
+
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
 /// shell at exactly `px` pixels, the way Explorer gets its icons. Null if the shell has none.
 pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::{
         Foundation::SIZE,
-        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY},
+        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY},
     };
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
-    let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) else { return null_mut() };
+    let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY) else { return null_mut() };
     let color = bmp.0 as HBITMAP;
-    let mut bm: BITMAP = zeroed();
-    let (mw, mh) = if GetObjectW(color as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as *mut _) != 0 && bm.bmWidth > 0 && bm.bmHeight > 0 {
-        (bm.bmWidth, bm.bmHeight)
-    } else {
-        (px, px)
-    };
-    let mask = CreateBitmap(mw, mh, 1, 1, null()); // match the actual colour bitmap dimensions
+    let mask = CreateBitmap(px, px, 1, 1, null()); // ignored: the 32-bit colour bitmap carries the alpha
     let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
     let ic = CreateIconIndirect(&ii);
     DeleteObject(mask);
@@ -249,7 +237,7 @@ pub(super) unsafe fn reload_icons() {
     mac::forget_icons();
     PINS.with_borrow_mut(|pins| {
         for pin in pins.iter_mut() {
-            let icon = lnk_icon(&pin.lnk, &pin.target);
+            let icon = if pin.file_manager { lnk_icon_at(&wide(&pin.target), file_manager_icon_px()) } else { lnk_icon(&pin.lnk, &pin.target) };
             if !pin.icon.is_null() { DestroyIcon(pin.icon); }
             pin.icon = icon;
         }
@@ -261,7 +249,6 @@ pub(super) unsafe fn reload_icons() {
         icons.clear();
     });
     fly::clear_icons();
-    second::clear_icons();
     refresh_buttons();
 }
 
@@ -445,7 +432,8 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     }
     let ic = EXE_ICONS.with_borrow_mut(|m| *m.entry(exe.clone()).or_insert_with(|| {
         let ic = msix_exe_icon(&exe);
-        if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
+        let px = if exe.ends_with(r"\rust-explorer.exe") { file_manager_icon_px() } else { icon_px() };
+        if ic.is_null() { item_icon(&exe, px) } else { ic }
     }));
     if ic.is_null() { own(w) } else { ic }
 }
@@ -505,26 +493,12 @@ pub(super) fn msix_family(target: &str) -> Option<(String, String)> {
 /// ("Windows cannot find ...\Claude_5.11492.5.0_x64__...\claude.exe"). Re-points the .lnk to the installed version.
 /// Returns the new target (lower-case), None if the target exists or is not in a package.
 pub(super) unsafe fn fix_msix_pin(lnk: &[u16], target: &str) -> Option<String> {
+    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
     if target.is_empty() || std::path::Path::new(target).exists() {
         return None;
     }
     let (family, rest) = msix_family(target)?;
-    let new = package_dir(&family)?.join(rest);
-    if !new.exists() {
-        return None;
-    }
-    let new = new.to_string_lossy().to_lowercase();
-    let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-    let pf = sl.cast::<IPersistFile>().ok()?;
-    pf.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
-    sl.SetPath(PCWSTR(wide(&new).as_ptr())).ok()?;
-    pf.Save(PCWSTR(lnk.as_ptr()), true).ok()?;
-    Some(new)
-}
-
-pub(super) unsafe fn package_dir(family: &str) -> Option<PathBuf> {
-    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
-    let fam = wide(family);
+    let fam = wide(&family);
     let (mut count, mut len) = (0u32, 0u32);
     GetPackagesByPackageFamily(fam.as_ptr(), &mut count, null_mut(), &mut len, null_mut()); // sizes only
     if count == 0 {
@@ -539,7 +513,17 @@ pub(super) unsafe fn package_dir(family: &str) -> Option<PathBuf> {
     if GetPackagePathByFullName(names[0], &mut plen, path.as_mut_ptr()) != 0 {
         return None;
     }
-    Some(PathBuf::from(wstr_of(&path)))
+    let new = std::path::Path::new(&wstr_of(&path)).join(&rest);
+    if !new.exists() {
+        return None;
+    }
+    let new = new.to_string_lossy().to_lowercase();
+    let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+    let pf = sl.cast::<IPersistFile>().ok()?;
+    pf.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
+    sl.SetPath(PCWSTR(wide(&new).as_ptr())).ok()?;
+    pf.Save(PCWSTR(lnk.as_ptr()), true).ok()?;
+    Some(new)
 }
 
 pub(super) fn pin_order_file() -> PathBuf {

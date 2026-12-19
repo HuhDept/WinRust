@@ -105,117 +105,6 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
 }
 
-/// The longest command line CreateProcess takes is 32767 UTF-16 units with its closing NUL; this leaves room.
-const MAX_CMDLINE: usize = 32_000;
-
-fn units(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// Keep the shortcut's arguments intact, including profiles and quoted paths.
-fn shortcut_line(exe: &str, args: &str) -> String {
-    let mut line = quoted_arg(exe);
-    if !args.trim().is_empty() {
-        line.push(' ');
-        line.push_str(args.trim());
-    }
-    line
-}
-
-/// Shift+click starts one instance, even with no files. A non-program shortcut goes to the shell as a shortcut,
-/// never as the executable its icon may have come from. Neither path falls back to the elevated bar's own token.
-pub fn new_instance(exe: &str, args: &str, shortcut: &str) -> bool {
-    if !exe.is_empty() && start_line(&shortcut_line(exe, args), exe, args) {
-        return true;
-    }
-    !shortcut.is_empty() && executable_args(Path::new("explorer.exe"), &[shortcut])
-}
-
-/// The command lines that start `exe` with `args` (what its shortcut passes, as the shortcut has it) on each of `files`,
-/// the way Windows opens what is dropped on a program's button. A long drop is split into several lines so none goes over
-/// the limit; one file is never split. No files, no line.
-pub fn file_command_lines(exe: &str, args: &str, files: &[String]) -> Vec<String> {
-    let head = shortcut_line(exe, args);
-    let mut lines = Vec::new();
-    let (mut line, mut n) = (head.clone(), 0);
-    for file in files {
-        let q = quoted_arg(file);
-        if n > 0 && units(&line) + 1 + units(&q) > MAX_CMDLINE {
-            lines.push(std::mem::replace(&mut line, head.clone()));
-            n = 0;
-        }
-        line.push(' ');
-        line.push_str(&q);
-        n += 1;
-    }
-    if n > 0 {
-        lines.push(line);
-    }
-    lines
-}
-
-/// Opens `files` with the program `exe` (and the `args` its shortcut passes), as a drop on its taskbar button does, using the
-/// desktop user's normal token: from an elevated bar the app must not come up elevated with a file that was dragged in from
-/// a normal window. True when something was started.
-pub fn open_files_with(exe: &str, args: &str, files: &[String]) -> bool {
-    let mut started = false;
-    for line in file_command_lines(exe, args, files) {
-        started |= start_line(&line, exe, &line_params(&line));
-    }
-    started
-}
-
-/// What follows the program in a command line made by `file_command_lines`.
-fn line_params(line: &str) -> String {
-    // the head is `"exe"` plus the shortcut's arguments; the parameters for ShellExecute are everything after the exe
-    line.strip_prefix('"').and_then(|r| r.find('"').map(|i| r[i + 1..].trim().to_string())).unwrap_or_default()
-}
-
-fn start_line(line: &str, exe: &str, params: &str) -> bool {
-    use std::os::windows::process::CommandExt;
-    if elevated() {
-        // never the bar's own rights, and no ShellExecute fallback (it would start an app that wants admin silently elevated)
-        return as_session_user(line) || Command::new("runas").args(["/trustlevel:0x20000", line]).creation_flags(NO_WINDOW).spawn().is_ok();
-    }
-    // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
-    create_process(line) || shell_execute_args(exe, params)
-}
-
-/// CreateProcessW on a complete command line, with the caller's own token.
-fn create_process(line: &str) -> bool {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
-    };
-    unsafe {
-        let mut si: STARTUPINFOW = std::mem::zeroed();
-        si.cb = size_of::<STARTUPINFOW>() as u32;
-        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        let mut cmd: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), std::ptr::null(), &si, &mut pi) != 0;
-        if ok {
-            CloseHandle(pi.hProcess);
-            CloseHandle(pi.hThread);
-        }
-        ok
-    }
-}
-
-/// [`executable_args`] with the arguments as one command line, kept as written (a jump list task's own, such as
-/// `--incognito` or `--profile-directory="Profile 1"`), again with the desktop user's normal token.
-pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
-    use std::{os::windows::process::CommandExt, process::Stdio};
-    if args.trim().is_empty() {
-        return executable_args(exe, &[]);
-    }
-    if elevated() {
-        let cmdline = format!("{} {args}", quoted_arg(&exe.to_string_lossy()));
-        return as_session_user(&cmdline)
-            || Command::new("runas").args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
-    }
-    Command::new(exe).raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
-}
-
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
 fn quoted_arg(arg: &str) -> String {
     let mut out = String::from("\"");
@@ -334,15 +223,7 @@ fn shell_execute_args(file: &str, args: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{cpl_target, file_command_lines, is_program, line_params, shortcut_line};
-
-    #[test]
-    fn new_instance_keeps_shortcut_arguments_without_an_empty_file() {
-        let exe = r"C:\Program Files\App\App.exe";
-        assert_eq!(shortcut_line(exe, ""), r#""C:\Program Files\App\App.exe""#);
-        let args = r#"--profile-directory="Profile 1" --new-window"#;
-        assert_eq!(shortcut_line(exe, args), r#""C:\Program Files\App\App.exe" --profile-directory="Profile 1" --new-window"#);
-    }
+    use super::{cpl_target, is_program};
 
     #[test]
     fn programs_are_told_from_shell_targets() {
@@ -362,35 +243,5 @@ mod tests {
         assert_eq!(cpl_target("appwiz.cpl").to_lowercase(), r"C:\Windows\System32\appwiz.cpl".to_lowercase());
         assert_eq!(cpl_target(r"C:\Windows\System32\appwiz.cpl"), r"C:\Windows\System32\appwiz.cpl");
         assert_eq!(cpl_target(r"D:\tools\test.cpl"), r"D:\tools\test.cpl");
-    }
-
-    #[test]
-    fn dropped_files_follow_the_program_and_its_arguments() {
-        let files = vec![r"C:\Users\me\a b.txt".to_string(), r"D:\x\".to_string()];
-        let lines = file_command_lines(r"c:\app\app.exe", r#"--profile-directory="Profile 1""#, &files);
-        assert_eq!(lines, vec![r#""c:\app\app.exe" --profile-directory="Profile 1" "C:\Users\me\a b.txt" "D:\x\\""#.to_string()]);
-        assert_eq!(line_params(&lines[0]), r#"--profile-directory="Profile 1" "C:\Users\me\a b.txt" "D:\x\\""#);
-    }
-
-    #[test]
-    fn no_files_no_command_line() {
-        assert!(file_command_lines(r"c:\app\app.exe", "", &[]).is_empty());
-    }
-
-    #[test]
-    fn a_long_drop_is_split_below_the_limit_and_loses_no_file() {
-        let files: Vec<String> = (0..2000).map(|i| format!(r"C:\some\folder\with\a\long\path\file number {i}.txt")).collect();
-        let lines = file_command_lines(r"c:\app\app.exe", "", &files);
-        assert!(lines.len() > 1, "2000 files cannot fit one command line");
-        assert!(lines.iter().all(|l| l.encode_utf16().count() <= 32_000));
-        let count: usize = lines.iter().map(|l| l.matches("file number").count()).sum();
-        assert_eq!(count, files.len());
-    }
-
-    #[test]
-    fn one_huge_file_name_is_not_split() {
-        let file = format!(r"C:\{}.txt", "x".repeat(33_000));
-        let lines = file_command_lines(r"c:\app\app.exe", "", &[file, "second.txt".to_string()]);
-        assert_eq!(lines.len(), 2, "each of the two goes on its own line");
     }
 }

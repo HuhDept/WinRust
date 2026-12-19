@@ -78,6 +78,16 @@ pub fn set_dword(path: &str, name: &str, v: u32) -> bool {
     unsafe { RegSetKeyValueW(root, sub.as_ptr(), w(name).as_ptr(), REG_DWORD, b.as_ptr().cast(), 4) == 0 }
 }
 
+/// Writes a REG_SZ natively, creating the key when missing; an empty `name` sets the key's default value. true on success.
+pub fn set_text(path: &str, name: &str, value: &str) -> bool {
+    use windows_sys::Win32::System::Registry::*;
+    let Some((root, sub)) = split(path) else { return false };
+    let data = w(value);
+    let name = w(name);
+    let name_ptr = if name[0] == 0 { std::ptr::null() } else { name.as_ptr() };
+    unsafe { RegSetKeyValueW(root, sub.as_ptr(), name_ptr, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) == 0 }
+}
+
 /// Deletes a value natively. true when it is gone (also when it never existed).
 pub fn delete_value(path: &str, name: &str) -> bool {
     use windows_sys::Win32::{Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND}, System::Registry::*};
@@ -237,6 +247,8 @@ mod tests {
         assert_eq!(values(k), [("a".to_string(), 4, 0x8000_0001u32.to_le_bytes().to_vec())]);
         assert!(delete_value(k, "a") && get_dword(k, "a").is_none());
         assert!(delete_value(k, "a"), "already gone counts as done");
+        assert!(set_text(k, "s", "hello 世界") && get_text(k, "s").as_deref() == Some("hello 世界"));
+        assert!(set_text(k, "", "default text") && get_text(k, "").as_deref() == Some("default text"));
         unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, w(r"Software\winrust-reg-test-5c1d").as_ptr()) };
         assert!(values(r"HKCU\Software\no-such-key-winrust").is_empty());
         let sz: Vec<u8> = w(r"C:\x.exe /s").iter().flat_map(|c| c.to_le_bytes()).collect();

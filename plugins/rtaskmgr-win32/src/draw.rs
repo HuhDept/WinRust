@@ -3,10 +3,10 @@ use crate::{app::*, data::*, model::*, ui::*};
 use std::collections::{HashMap, VecDeque};
 use winapi::shared::windef::POINT;
 
-pub const ROW_H: f64 = 28.0;
-pub const NAV_W: f64 = 48.0;
-pub const NAV_W_OPEN: f64 = 220.0;
-pub const BAND_H: f64 = 52.0;
+pub const ROW_H: f64 = 34.0;
+pub const NAV_W: f64 = 56.0;
+pub const NAV_W_OPEN: f64 = 236.0;
+pub const BAND_H: f64 = 60.0;
 /// Минимальная ширина колонки при перетаскивании границы (логические px).
 pub const COL_MIN: f64 = 48.0;
 /// Максимальная ширина: дальше колонка просто уводит остальные за правый край.
@@ -17,21 +17,15 @@ pub fn series_color(i: usize, dark: bool) -> Rgb {
     if dark { c } else { c.lerp(Rgb(0, 0, 0), 0.18) }
 }
 
-/// Ширина правой подписи в шапке «Производительности»: имя устройства берёт столько, сколько просит, но не отнимает у
-/// заголовка его собственную ширину. Раньше здесь стояли фиксированные 420 px, и длинные названия процессоров обрезались
-/// многоточием («… @ 2.40…»), хотя бо́льшая часть шапки пустовала.
-fn device_width(total: i32, title_w: i32, device_w: i32, gap: i32) -> i32 {
-    device_w.min((total - title_w - gap).max(0))
-}
-
-/// График: сетка, заливка под линией и сама линия; самое новое значение — справа.
-/// `shade` — слой одной заливкой, без линии (время ядра): рисуется поверх заливок рядов, но под их линиями.
-pub fn draw_graph(g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool) {
+/// График: мягкая сетка, заливка под линией и сама линия; самое новое значение — справа.
+pub fn draw_graph(g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], ymax: f32, grid: bool) {
     let th = g.th;
-    g.fill(r, th.bg.lerp(if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) }, 0.12));
+    let bg = if th.dark { th.bg.lerp(Rgb(255, 255, 255), 0.04) } else { Rgb(255, 255, 255) };
+    g.fill(r, bg);
     if grid {
-        let (cols, rows) = (20, 10);
-        let gc = th.border.lerp(th.bg, 0.25);
+        // fewer, lighter lines than before: the graph reads as a calm surface instead of a dense grid
+        let (cols, rows) = (10, 5);
+        let gc = th.border.lerp(bg, 0.5);
         for i in 1..cols {
             g.vline(r.l + r.w() * i / cols, r.t, r.b, gc);
         }
@@ -40,33 +34,88 @@ pub fn draw_graph(g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(
         }
     }
     g.clip(r.inset(1));
-    let points = |data: &VecDeque<f32>| -> Vec<POINT> {
+    for (data, color) in series {
         let n = data.len();
+        if n < 2 {
+            continue;
+        }
         let pt = |i: usize, v: f32| POINT {
             x: r.r - ((n - 1 - i) as i32) * r.w() / (CAP as i32 - 1),
             y: r.b - 1 - ((v / ymax.max(0.001)).clamp(0.0, 1.0) * (r.h() - 2) as f32) as i32,
         };
-        data.iter().enumerate().map(|(i, &v)| pt(i, v)).collect()
-    };
-    let fill = |pts: &[POINT], color: Rgb| {
-        let mut poly = pts.to_vec();
-        poly.push(POINT { x: pts[pts.len() - 1].x, y: r.b });
+        let pts: Vec<POINT> = data.iter().enumerate().map(|(i, &v)| pt(i, v)).collect();
+        let mut poly = pts.clone();
+        poly.push(POINT { x: pts[n - 1].x, y: r.b });
         poly.push(POINT { x: pts[0].x, y: r.b });
-        g.polygon(&poly, color);
-    };
-    let lines: Vec<(Vec<POINT>, Rgb)> = series.iter().filter(|(d, _)| d.len() >= 2).map(|(d, c)| (points(d), *c)).collect();
-    for (pts, color) in &lines {
-        fill(pts, th.bg.lerp(*color, 0.28));
-    }
-    if let Some((data, color)) = shade.filter(|(d, _)| d.len() >= 2) {
-        fill(&points(data), th.bg.lerp(color, 0.55));
-    }
-    for (pts, color) in &lines {
-        g.polyline(pts, *color, g.px(1.5).max(1));
+        g.polygon(&poly, bg.lerp(*color, 0.16));
+        g.polyline(&pts, *color, g.px(1.8).max(1));
     }
     g.unclip();
     let first = series.first().map_or(th.border, |s| s.1);
-    g.frame(r, th.bg.lerp(first, 0.75));
+    g.frame(r, th.border.lerp(first, 0.18));
+}
+
+/// Layout of the performance details, shared by painting and the scrollable content height.
+pub struct FactsFlow {
+    pub x: i32,
+    pub y: i32,
+    pub cols: usize,
+    pub col_w: i32,
+    pub row_h: i32,
+    pub end: i32,
+}
+
+pub struct PerfFlow {
+    pub block: R,
+    pub time_y: i32,
+    pub stats_y: i32,
+    pub stats_cols: usize,
+    pub stat_w: i32,
+    pub stat_h: i32,
+    pub facts: Option<FactsFlow>,
+    pub bottom: i32,
+}
+
+pub fn perf_flow(g: &G, it: &PerfItem, m: R) -> PerfFlow {
+    let frac = match it.layout {
+        GLayout::Single => 0.38,
+        GLayout::Stack => 0.42,
+        GLayout::Grid => 0.46,
+    };
+    let block_h = ((m.h() as f64 * frac) as i32).clamp(g.px(160.0), g.px(460.0));
+    let block = R::new(m.l, m.t + g.px(56.0), m.r, m.t + g.px(56.0) + block_h);
+    let time_y = block.b + g.px(6.0);
+    let mut stats_y = block.b + g.px(32.0);
+    if it.composition.is_some() {
+        stats_y += g.px(50.0);
+    }
+    let n = it.stats.len().max(1);
+    let cols = if n > 4 && m.w() >= g.px(540.0) { 3 } else if n > 1 && m.w() >= g.px(360.0) { 2 } else { 1 };
+    let gap_x = g.px(24.0);
+    let stat_w = ((m.w() - gap_x * (cols as i32 - 1)) / cols as i32).min(g.px(250.0));
+    let stat_h = g.px(52.0);
+    let stat_rows = n.div_ceil(cols) as i32;
+    let stats_end = stats_y + stat_rows * stat_h;
+    let facts = if it.facts.is_empty() {
+        None
+    } else {
+        let side_x = m.l + cols as i32 * (stat_w + gap_x) + g.px(12.0);
+        let side_w = m.r - side_x;
+        if side_w >= g.px(300.0) {
+            let fcols = if side_w >= g.px(600.0) { 2 } else { 1 };
+            let col_w = (side_w - gap_x * (fcols as i32 - 1)) / fcols as i32;
+            let rows = it.facts.len().div_ceil(fcols) as i32;
+            Some(FactsFlow { x: side_x, y: stats_y, cols: fcols, col_w, row_h: g.px(24.0), end: stats_y + rows * g.px(24.0) })
+        } else {
+            let top = stats_end + g.px(18.0);
+            let fcols = if m.w() >= g.px(500.0) { 2 } else { 1 };
+            let col_w = (m.w() - gap_x * (fcols as i32 - 1)) / fcols as i32;
+            let rows = it.facts.len().div_ceil(fcols) as i32;
+            Some(FactsFlow { x: m.l, y: top, cols: fcols, col_w, row_h: g.px(24.0), end: top + rows * g.px(24.0) })
+        }
+    };
+    let bottom = stats_end.max(facts.as_ref().map_or(0, |f| f.end)).max(block.b + g.px(22.0));
+    PerfFlow { block, time_y, stats_y, stats_cols: cols, stat_w, stat_h, facts, bottom }
 }
 
 impl App {
@@ -74,25 +123,26 @@ impl App {
     pub fn draw_nav(&self, g: &G, ui: &Ui, lay: &Lay) {
         let th = g.th;
         g.fill(lay.nav, th.nav);
-        g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
+        g.vline(lay.nav.r - 1, lay.nav.t, lay.nav.b, th.border.lerp(th.bg, 0.2));
         if ui.hit == Hit::NavToggle {
-            g.round(lay.nav_toggle.inset(g.px(2.0)), g.px(4.0), Some(th.hover), None);
-            g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
+            g.round(lay.nav_toggle.inset(g.px(4.0)), g.px(8.0), Some(th.hover), None);
         }
+        g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
         for (i, r) in lay.nav_items.iter().enumerate() {
             let (page, icon, label) = NAV[i];
             let sel = page == ui.page;
             let hov = ui.hit == Hit::Nav(i);
+            let pill = R::new(r.l + g.px(8.0), r.t + g.px(4.0), r.r - g.px(8.0), r.b - g.px(4.0));
             if sel || hov {
-                g.round(r.inset(g.px(3.0)), g.px(5.0), Some(if sel { th.sel } else { th.hover }), None);
+                g.round(pill, g.px(8.0), Some(if sel { th.sel } else { th.hover }), None);
             }
             if sel {
-                g.round(R::new(r.l + g.px(3.0), r.t + r.h() / 2 - g.px(8.0), r.l + g.px(6.0), r.t + r.h() / 2 + g.px(8.0)), g.px(2.0), Some(th.accent), None);
+                g.round(R::new(r.l + g.px(4.0), r.t + g.px(15.0), r.l + g.px(7.0), r.b - g.px(15.0)), g.px(2.0), Some(th.accent), None);
             }
             let ir = R::new(r.l, r.t, r.l + g.px(NAV_W), r.b);
             g.glyph(ir, icon, if sel { th.accent } else { th.text }, false);
             if ui.nav_open {
-                g.text(R::new(r.l + g.px(NAV_W), r.t, r.r - g.px(8.0), r.b), label, Font::Ui, th.text);
+                g.text(R::new(r.l + g.px(NAV_W), r.t, r.r - g.px(14.0), r.b), label, Font::Ui, th.text);
             }
         }
     }
@@ -103,21 +153,20 @@ impl App {
         g.fill(lay.band, th.bg);
         g.text(lay.title, page_title(ui.page), Font::Title, th.text);
         if ui.page_has_search() {
-            g.round(lay.search, g.px(5.0), Some(th.panel), Some(th.border));
-            g.hline(lay.search.l + g.px(5.0), lay.search.r - g.px(5.0), lay.search.b - 1, th.accent.lerp(th.panel, 0.4));
-            g.glyph(R::new(lay.search.r - g.px(32.0), lay.search.t, lay.search.r - g.px(4.0), lay.search.b), '\u{E721}', th.dim, true);
+            g.round(lay.search, g.px(8.0), Some(th.panel), Some(th.border));
+            g.glyph(R::new(lay.search.r - g.px(34.0), lay.search.t, lay.search.r - g.px(6.0), lay.search.b), '\u{E721}', th.dim, true);
         }
         for (r, btn, label, glyph) in &lay.buttons {
             let enabled = self.btn_enabled(ui, d, *btn);
             let hov = enabled && ui.hit == Hit::Button(*btn);
             if hov {
-                g.round(*r, g.px(5.0), Some(th.hover), None);
+                g.round(*r, g.px(8.0), Some(th.hover), None);
             }
             let c = if enabled { th.text } else { th.dim.lerp(th.bg, 0.35) };
-            let gr = R::new(r.l + g.px(8.0), r.t, r.l + g.px(30.0), r.b);
+            let gr = R::new(r.l + g.px(11.0), r.t, r.l + g.px(33.0), r.b);
             g.glyph(gr, *glyph, if enabled && *btn == Btn::Efficiency { Rgb(48, 209, 88) } else { c }, true);
             if !label.is_empty() {
-                g.text(R::new(r.l + g.px(32.0), r.t, r.r - g.px(8.0), r.b), label, Font::Ui, c);
+                g.text(R::new(r.l + g.px(36.0), r.t, r.r - g.px(10.0), r.b), label, Font::Ui, c);
             }
         }
         g.hline(lay.band.l, lay.band.r, lay.band.b - 1, th.border);
@@ -150,33 +199,35 @@ impl App {
                     g.fill(cell, f.lerp(th.text, 0.06));
                 }
             }
-            let inner = cell.inset(g.px(8.0));
-            if let Some(m) = c.metric {
-                let val = agg_text(d, m);
+            let inner = R::new(cell.l + g.px(12.0), cell.t, cell.r - g.px(12.0), cell.b);
+            if let Some(_m) = c.metric {
+                let val = agg_text(d, _m);
                 if page == Page::Processes {
-                    let top = R::new(inner.l, cell.t + g.px(8.0), inner.r, cell.t + g.px(32.0));
+                    let top = R::new(inner.l, cell.t + g.px(10.0), inner.r, cell.t + g.px(36.0));
                     g.text_right(top, &val, Font::Big, th.text);
-                    g.text_right(R::new(inner.l, cell.t + g.px(32.0), inner.r, cell.b - g.px(4.0)), c.title, Font::Small, th.dim);
+                    g.text_right(R::new(inner.l, cell.t + g.px(36.0), inner.r, cell.b - g.px(8.0)), c.title, Font::Small, th.dim);
                 } else {
                     g.text_right(inner, c.title, Font::Semibold, th.text);
                 }
             } else if c.align == Align::Right {
-                g.text_right(R::new(inner.l, cell.t, inner.r, cell.b - if page == Page::Processes { g.px(4.0) } else { 0 }), c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
+                let r = if page == Page::Processes { R::new(inner.l, cell.t + g.px(36.0), inner.r, cell.b - g.px(8.0)) } else { inner };
+                g.text_right(r, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
             } else {
-                let lr = R::new(inner.l + if i == 0 { g.px(12.0) } else { 0 }, if page == Page::Processes { cell.b - g.px(28.0) } else { cell.t }, inner.r, cell.b - if page == Page::Processes { g.px(2.0) } else { 0 });
-                g.text(lr, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
+                let r = if page == Page::Processes { R::new(inner.l + if i == 0 { g.px(14.0) } else { 0 }, cell.t + g.px(36.0), inner.r, cell.b - g.px(8.0)) } else { R::new(inner.l + if i == 0 { g.px(14.0) } else { 0 }, cell.t, inner.r, cell.b) };
+                g.text(r, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
             }
             if sort.0 == i {
                 let ch = if sort.1 { '\u{E70D}' } else { '\u{E70E}' }; // стрелка вниз/вверх
-                let ar = R::new(cell.l + (cell.w() - g.px(16.0)) / 2, cell.t + g.px(0.0), cell.l + (cell.w() + g.px(16.0)) / 2, cell.t + g.px(12.0));
                 if c.metric.is_some() {
-                    g.glyph(ar, ch, th.text, true);
+                    let ar = R::new(cell.l + (cell.w() - g.px(16.0)) / 2, cell.t + g.px(0.0), cell.l + (cell.w() + g.px(16.0)) / 2, cell.t + g.px(14.0));
+                    g.glyph(ar, ch, th.dim, true);
                 } else {
-                    g.glyph(R::new(cell.r - g.px(24.0), cell.t, cell.r - g.px(4.0), cell.t + g.px(14.0)), ch, th.dim, true);
+                    let y0 = cell.t + (cell.h() - g.px(16.0)) / 2;
+                    g.glyph(R::new(cell.r - g.px(28.0), y0, cell.r - g.px(10.0), y0 + g.px(16.0)), ch, th.dim, true);
                 }
             }
             if i > 0 {
-                g.vline(cell.l, lay.header.t, lay.header.b, th.border);
+                g.vline(cell.l, lay.header.t + g.px(12.0), lay.header.b - g.px(12.0), th.border.lerp(th.bg, 0.25));
             }
         }
         g.hline(lay.header.l, lay.header.r, lay.header.b - 1, th.border);
@@ -196,7 +247,7 @@ impl App {
             if row.header {
                 // a section heading: the name over the whole row, no cells
                 g.fill(R::new(area.l, y, area.r, y + row_h), th.bg);
-                g.text(R::new(xs[0] + g.px(12.0), y, area.r, y + row_h), row.cells.first().map_or("", String::as_str), Font::Semibold, th.accent);
+                g.text(R::new(xs[0] + g.px(16.0), y + g.px(2.0), area.r, y + row_h), row.cells.first().map_or("", String::as_str), Font::Semibold, th.accent);
                 g.hline(area.l, area.r, y + row_h - 1, th.border);
                 continue;
             }
@@ -215,20 +266,20 @@ impl App {
                     }
                 }
                 let text = row.cells.get(ci).map(String::as_str).unwrap_or("");
-                let inner = R::new(cell.l + g.px(8.0), cell.t, cell.r - g.px(8.0), cell.b);
+                let inner = R::new(cell.l + g.px(12.0), cell.t, cell.r - g.px(12.0), cell.b);
                 if ci == 0 {
-                    let mut x = inner.l + g.px(4.0) + row.depth as i32 * g.px(22.0);
+                    let mut x = inner.l + g.px(2.0) + row.depth as i32 * g.px(24.0);
                     if matches!(page, Page::Processes | Page::Users) {
                         if row.expandable {
-                            g.glyph(R::new(x - g.px(4.0), y, x + g.px(14.0), y + row_h), if row.expanded { '\u{E70D}' } else { '\u{E76C}' }, th.dim, true);
+                            g.glyph(R::new(x - g.px(2.0), y, x + g.px(16.0), y + row_h), if row.expanded { '\u{E70D}' } else { '\u{E76C}' }, th.dim, true);
                         }
-                        x += g.px(18.0);
+                        x += g.px(20.0);
                     }
                     if row.icon_path.is_some() || page == Page::Processes || (page == Page::Users && row.depth > 0) {
                         let sz = g.px(16.0);
                         let ico = row.icon_path.as_deref().and_then(|p| d.res.get(p)).map_or(0, |r| r.icon);
                         g.icon(if ico != 0 { ico } else { d.res.generic_icon }, x, y + (row_h - sz) / 2, sz);
-                        x += sz + g.px(8.0);
+                        x += sz + g.px(10.0);
                     }
                     g.text(R::new(x, y, inner.r, y + row_h), text, Font::Ui, th.text);
                 } else if page == Page::Processes && ci == cols.len() - 1 && row.sev > 0 {
@@ -246,7 +297,7 @@ impl App {
             }
             for ci in 1..cols.len() {
                 if cols[ci].metric.is_some() || cols[ci - 1].metric.is_some() {
-                    g.vline(xs[ci], y, y + row_h, th.border);
+                    g.vline(xs[ci], y + g.px(8.0), y + row_h - g.px(8.0), th.border.lerp(th.bg, 0.15));
                 }
             }
         }
@@ -273,15 +324,15 @@ impl App {
     // ---------------- «Что тормозит» ----------------
     pub fn draw_insights(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay) {
         let th = g.th;
-        let mut y = lay.body.t + g.px(16.0) - ui.scroll as i32;
-        let w = (lay.body.w() - g.px(48.0)).min(g.px(900.0));
+        let mut y = lay.body.t + g.px(20.0) - ui.scroll as i32;
+        let w = (lay.body.w() - g.px(56.0)).min(g.px(920.0));
         g.clip(lay.body);
         for h in d.hints() {
-            let th_h = g.wrap_h(&h, Font::Ui, w - g.px(32.0)) + g.px(24.0);
-            let r = R::new(lay.body.l + g.px(24.0), y, lay.body.l + g.px(24.0) + w, y + th_h);
-            g.round(r, g.px(6.0), Some(th.panel), Some(th.border));
-            g.text_wrapped(R::new(r.l + g.px(16.0), r.t + g.px(12.0), r.r - g.px(16.0), r.b - g.px(12.0)), &h, Font::Ui, th.text);
-            y += th_h + g.px(10.0);
+            let th_h = g.wrap_h(&h, Font::Ui, w - g.px(44.0)) + g.px(32.0);
+            let r = R::new(lay.body.l + g.px(28.0), y, lay.body.l + g.px(28.0) + w, y + th_h);
+            g.round(r, g.px(8.0), Some(th.panel), Some(th.border));
+            g.text_wrapped(R::new(r.l + g.px(22.0), r.t + g.px(15.0), r.r - g.px(22.0), r.b - g.px(15.0)), &h, Font::Ui, th.text);
+            y += th_h + g.px(14.0);
         }
         g.unclip();
     }
@@ -291,19 +342,19 @@ impl App {
         let th = g.th;
         g.clip(lay.body);
         for (r, id) in &lay.setting_cards {
-            g.round(*r, g.px(6.0), Some(th.panel), Some(th.border));
+            g.round(*r, g.px(9.0), Some(th.panel), Some(th.border));
             let (title, desc) = setting_text(*id);
-            g.text(R::new(r.l + g.px(16.0), r.t + g.px(8.0), r.r - g.px(220.0), r.t + g.px(30.0)), title, Font::Semibold, th.text);
-            g.text(R::new(r.l + g.px(16.0), r.t + g.px(30.0), r.r - g.px(220.0), r.b - g.px(6.0)), desc, Font::Small, th.dim);
-            let ctl = R::new(r.r - g.px(200.0), r.t, r.r - g.px(16.0), r.b);
+            g.text(R::new(r.l + g.px(20.0), r.t + g.px(10.0), r.r - g.px(240.0), r.t + g.px(34.0)), title, Font::Semibold, th.text);
+            g.text(R::new(r.l + g.px(20.0), r.t + g.px(36.0), r.r - g.px(240.0), r.b - g.px(10.0)), desc, Font::Small, th.dim);
+            let ctl = R::new(r.r - g.px(216.0), r.t, r.r - g.px(20.0), r.b);
             match id {
                 SettingId::Theme => {
                     let seg = [t!("Светлая", "Light", ja: "ライト", pt: "Claro", zh: "浅色", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", tw: "淺色"), t!("Тёмная", "Dark", ja: "ダーク", pt: "Escuro", zh: "深色", es: "Oscuro", de: "Dunkel", fr: "Sombre", tr: "Koyu", tw: "深色"), t!("Системная", "System", ja: "システム", pt: "Sistema", zh: "系统", es: "Sistema", fr: "Système", tr: "Sistem", tw: "系統")];
                     let sw = ctl.w() / 3;
                     for (i, s) in seg.iter().enumerate() {
-                        let sr = R::new(ctl.l + i as i32 * sw, r.t + g.px(14.0), ctl.l + (i as i32 + 1) * sw, r.b - g.px(14.0));
+                        let sr = R::new(ctl.l + i as i32 * sw, r.t + g.px(16.0), ctl.l + (i as i32 + 1) * sw, r.b - g.px(16.0));
                         let on = d.cfg.theme as usize == i;
-                        g.round(sr, g.px(4.0), Some(if on { th.accent } else { th.bg }), Some(th.border));
+                        g.round(sr, g.px(6.0), Some(if on { th.accent } else { th.bg }), Some(th.border));
                         g.text_center(sr, s, Font::Small, if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else { th.text });
                     }
                 }
@@ -316,7 +367,7 @@ impl App {
                     let cx = if on { t.r - g.px(11.0) } else { t.l + g.px(11.0) };
                     g.round(R::new(cx - kn, t.t + g.px(10.0) - kn, cx + kn, t.t + g.px(10.0) + kn), kn, Some(if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else { th.dim }), None);
                     if !enabled {
-                        g.text_right(R::new(ctl.l, r.t, t.l - g.px(10.0), r.b), t!("нужен администратор", "administrator needed", ja: "管理者権限が必要です", pt: "requer administrador", zh: "需要管理员权限", es: "se necesita administrador", de: "Administrator erforderlich", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限"), Font::Small, th.dim);
+                        g.text_right(R::new(ctl.l, r.t, t.l - g.px(12.0), r.b), t!("нужен администратор", "administrator needed", ja: "管理者権限が必要です", pt: "requer administrador", zh: "需要管理员权限", es: "se necesita administrador", de: "Administrator erforderlich", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限"), Font::Small, th.dim);
                     }
                 }
             }
@@ -330,98 +381,103 @@ impl App {
         let th = g.th;
         let items = perf_items(d);
         let sel_idx = items.iter().position(|i| i.kind == ui.perf_sel).unwrap_or(0);
-        // «Сводка графиков»: только графики, без списка слева и без чисел под ними
-        let summary = d.cfg.summary;
         g.fill(lay.perf_list, th.bg);
         for (i, r) in lay.perf_items.iter().enumerate() {
             let it = &items[i];
             let sel = sel_idx == i;
             let hov = ui.hit == Hit::PerfItem(i);
+            let box_ = R::new(r.l, r.t + g.px(2.0), r.r, r.b - g.px(2.0));
             if sel || hov {
-                g.round(r.inset(g.px(2.0)), g.px(6.0), Some(if sel { th.sel } else { th.hover }), None);
+                g.round(box_, g.px(10.0), Some(if sel { th.sel } else { th.hover }), None);
             }
-            let thumb = R::new(r.l + g.px(10.0), r.t + g.px(10.0), r.l + g.px(10.0) + g.px(72.0), r.b - g.px(10.0));
-            draw_graph(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false);
-            let tx = thumb.r + g.px(10.0);
-            g.text(R::new(tx, r.t + g.px(10.0), r.r - g.px(6.0), r.t + g.px(30.0)), &it.title, Font::Ui, th.text);
-            g.text(R::new(tx, r.t + g.px(30.0), r.r - g.px(6.0), r.t + g.px(48.0)), &it.line1, Font::Small, th.dim);
-            g.text(R::new(tx, r.t + g.px(46.0), r.r - g.px(6.0), r.t + g.px(64.0)), &it.line2, Font::Small, th.dim);
+            if sel {
+                g.round(R::new(box_.l + g.px(2.0), box_.t + g.px(18.0), box_.l + g.px(5.0), box_.b - g.px(18.0)), g.px(2.0), Some(th.accent), None);
+            }
+            let th_h = (r.h() - g.px(22.0)).clamp(g.px(28.0), g.px(52.0));
+            let thumb = R::new(r.l + g.px(14.0), r.t + (r.h() - th_h) / 2, r.l + g.px(14.0) + g.px(66.0), r.t + (r.h() - th_h) / 2 + th_h);
+            draw_graph(g, thumb, &it.graphs[0].series, it.graphs[0].ymax, false);
+            let tx = thumb.r + g.px(14.0);
+            let h = r.h();
+            let (c1, c2, c3) = (r.t + h * 28 / 78, r.t + h * 48 / 78, r.t + h * 65 / 78);
+            let tr = r.r - g.px(10.0);
+            g.text(R::new(tx, c1 - g.px(10.0), tr, c1 + g.px(10.0)), &it.title, Font::Ui, th.text);
+            g.text(R::new(tx, c2 - g.px(8.0), tr, c2 + g.px(8.0)), &it.line1, Font::Small, th.dim);
+            if !it.line2.is_empty() {
+                g.text(R::new(tx, c3 - g.px(8.0), tr, c3 + g.px(8.0)), &it.line2, Font::Small, th.dim);
+            }
         }
-        if !summary {
-            g.vline(lay.perf_list.r, lay.perf_list.t, lay.perf_list.b, th.border);
-        }
+        g.vline(lay.perf_list.r, lay.perf_list.t, lay.perf_list.b, th.border);
 
         let m = lay.perf_main;
         let it = &items[sel_idx];
-        let gap = g.px(16.0);
-        let name_w = device_width(m.w(), g.text_w(&it.big_title, Font::Huge), g.text_w(&it.device, Font::Big), gap);
-        let split = m.r - name_w;
-        // text_w (GetTextExtentPoint32W) меряет на несколько px шире, чем нужно DrawTextW, так что запас не нужен
-        let title_r = if name_w > 0 { split - gap } else { m.r }; // нет подписи — нет и зазора
-        g.text(R::new(m.l, m.t, title_r, m.t + g.px(48.0)), &it.big_title, Font::Huge, th.text);
-        g.text_right(R::new(split, m.t + g.px(10.0), m.r, m.t + g.px(40.0)), &it.device, Font::Big, th.text);
-
-        let frac = match it.layout {
-            GLayout::Single => 0.50,
-            GLayout::Stack => 0.50,
-            GLayout::Grid => 0.56,
-            GLayout::Tiles => 0.56,
-        };
-        let block_h = if summary { (m.h() - g.px(78.0)).max(g.px(60.0)) } else { ((m.h() as f64 * frac) as i32).max(g.px(180.0)) };
-        let block = R::new(m.l, m.t + g.px(56.0), m.r, m.t + g.px(56.0) + block_h);
-        self.draw_graph_block(g, it, block);
-        g.text(R::new(m.l, block.b + g.px(2.0), m.l + g.px(200.0), block.b + g.px(20.0)), &graph_span(d.tick_ms), Font::Small, th.dim);
-        g.text_right(R::new(m.r - g.px(100.0), block.b + g.px(2.0), m.r, block.b + g.px(20.0)), "0", Font::Small, th.dim);
-        if summary {
-            return;
+        // The details (graphs, counters, facts) can be taller than the pane on a small window: scroll them inside
+        // `m` with a viewport offset, so every metric stays reachable without changing the layout of each drawing.
+        let scroll = ui.scroll.round() as i32;
+        unsafe {
+            winapi::um::wingdi::SelectClipRgn(g.dc, std::ptr::null_mut());
         }
-        let mut y = block.b + g.px(30.0);
+        g.clip(m);
+        let mut old_org = winapi::shared::windef::POINT { x: 0, y: 0 };
+        unsafe {
+            winapi::um::wingdi::OffsetViewportOrgEx(g.dc, 0, -scroll, &mut old_org);
+        }
+        g.text(R::new(m.l, m.t, m.r - g.px(180.0), m.t + g.px(42.0)), &it.big_title, Font::Huge, th.text);
+        g.text_right(R::new(m.l + g.px(130.0), m.t + g.px(8.0), m.r, m.t + g.px(36.0)), &it.device, Font::Big, th.dim);
+
+        let flow = perf_flow(g, it, m);
+        self.draw_graph_block(g, it, flow.block);
+        g.text(R::new(m.l, flow.time_y, m.l + g.px(200.0), flow.time_y + g.px(20.0)), t!("60 секунд", "60 seconds", ja: "60 秒", pt: "60 segundos", zh: "60 秒", es: "60 segundos", de: "60 Sekunden", fr: "60 secondes", tr: "60 saniye", tw: "60 秒"), Font::Small, th.dim);
+        g.text_right(R::new(m.r - g.px(100.0), flow.time_y, m.r, flow.time_y + g.px(20.0)), "0", Font::Small, th.dim);
+
+        let y = flow.time_y + g.px(24.0);
         if let Some((cap, segs)) = &it.composition {
             g.text(R::new(m.l, y, m.r, y + g.px(18.0)), cap, Font::Small, th.dim);
-            let br = R::new(m.l, y + g.px(22.0), m.r, y + g.px(22.0) + g.px(28.0));
-            g.fill(br, th.bg.lerp(th.text, 0.06));
+            let br = R::new(m.l, y + g.px(22.0), m.r, y + g.px(22.0) + g.px(12.0));
+            g.round(br, g.px(6.0), Some(th.bg.lerp(th.text, 0.07)), None);
             let mut x = br.l;
             for (frac, color) in segs {
-                let w = (br.w() as f32 * frac) as i32;
-                g.fill(R::new(x, br.t, (x + w).min(br.r), br.b), *color);
-                x += w;
+                let w = (br.w() as f32 * frac).max(0.0) as i32;
+                if w > 0 {
+                    let right = (x + w - g.px(2.0)).max(x + 2).min(br.r);
+                    g.round(R::new(x, br.t, right, br.b), g.px(5.0), Some(*color), None);
+                    x = (x + w).min(br.r);
+                }
             }
-            g.frame(br, th.border);
-            y = br.b + g.px(18.0);
         }
-        // крупные показатели слева и перечень сведений справа
-        let colw = g.px(200.0);
-        let cols = it.stat_cols.max(1);
-        let (mut bx, mut by) = (m.l, y);
+        // крупные показатели и перечень сведений: на широком окне рядом, на узком — сведения под показателями в две колонки
         for (i, (label, value)) in it.stats.iter().enumerate() {
-            if i > 0 && i % cols == 0 {
-                bx = m.l;
-                by += g.px(66.0);
+            let c = i % flow.stats_cols;
+            let rrow = i / flow.stats_cols;
+            let bx = m.l + c as i32 * (flow.stat_w + g.px(24.0));
+            let by = flow.stats_y + rrow as i32 * flow.stat_h;
+            g.text(R::new(bx, by, bx + flow.stat_w, by + g.px(16.0)), label, Font::Small, th.dim);
+            g.text(R::new(bx, by + g.px(18.0), bx + flow.stat_w, by + g.px(46.0)), value, Font::Big, th.text);
+        }
+        if let Some(f) = &flow.facts {
+            let gap = g.px(24.0);
+            for (i, (k, v)) in it.facts.iter().enumerate() {
+                let c = i % f.cols;
+                let rrow = i / f.cols;
+                let rx = f.x + c as i32 * (f.col_w + gap);
+                let ry = f.y + rrow as i32 * f.row_h;
+                g.text(R::new(rx, ry, rx + f.col_w, ry + f.row_h), k, Font::Small, th.dim);
+                g.text_right(R::new(rx, ry, rx + f.col_w, ry + f.row_h), v, Font::Small, th.text);
             }
-            g.text(R::new(bx, by, bx + colw, by + g.px(18.0)), label, Font::Small, th.dim);
-            g.text(R::new(bx, by + g.px(18.0), bx + colw + g.px(10.0), by + g.px(48.0)), value, Font::Big, th.text);
-            bx += colw + g.px(20.0);
         }
-        // the facts go right of the stats when there is room, otherwise below them: in a narrow window the value
-        // column used to start past the right edge and showed nothing (#170)
-        let stats_r = m.l + cols as i32 * (colw + g.px(20.0)) + g.px(40.0);
-        let (rx, mut ry) = if m.r - stats_r >= g.px(380.0) { (stats_r.max(m.r - g.px(520.0)), y) } else { (m.l, by + g.px(66.0)) };
-        let kw = g.px(230.0).min((m.r - rx) * 3 / 5);
-        for (k, v) in &it.facts {
-            g.text(R::new(rx, ry, rx + kw, ry + g.px(22.0)), k, Font::Small, th.dim);
-            g.text(R::new(rx + kw, ry, m.r, ry + g.px(22.0)), v, Font::Small, th.text);
-            ry += g.px(22.0);
+        unsafe {
+            winapi::um::wingdi::SetViewportOrgEx(g.dc, old_org.x, old_org.y, std::ptr::null_mut());
         }
+        g.unclip();
     }
 
     /// Графики страницы: один большой, два друг под другом или сетка 2×N.
     fn draw_graph_block(&self, g: &G, it: &PerfItem, r: R) {
-        let gap = g.px(10.0);
+        let gap = g.px(12.0);
         let one = |gs: &GraphSpec, rr: R| {
             let lab = g.px(18.0);
-            g.text(R::new(rr.l, rr.t, rr.r - g.px(168.0), rr.t + lab), &gs.label, Font::Small, g.th.dim);
+            g.text(R::new(rr.l, rr.t, rr.r - g.px(120.0), rr.t + lab), &gs.label, Font::Small, g.th.dim);
             g.text_right(R::new(rr.r - g.px(160.0), rr.t, rr.r, rr.t + lab), &gs.right, Font::Small, g.th.dim);
-            draw_graph(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.shade, gs.ymax, true);
+            draw_graph(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.ymax, true);
         };
         match it.layout {
             GLayout::Single => one(&it.graphs[0], r),
@@ -439,23 +495,6 @@ impl App {
                 for (i, gs) in it.graphs.iter().enumerate() {
                     let (cx, cy) = (r.l + (i as i32 % 2) * (cw + gap), r.t + (i as i32 / 2) * (ch + gap));
                     one(gs, R::new(cx, cy, cx + cw, cy + ch));
-                }
-            }
-            GLayout::Tiles => {
-                // подпись одна на всю сетку, у плиток её нет: иначе на 32 процессорах от графика ничего не останется
-                let lab = g.px(18.0);
-                let head = it.graphs.first();
-                g.text(R::new(r.l, r.t, r.r - g.px(168.0), r.t + lab), head.map_or("", |h| h.label.as_str()), Font::Small, g.th.dim);
-                g.text_right(R::new(r.r - g.px(160.0), r.t, r.r, r.t + lab), head.map_or("", |h| h.right.as_str()), Font::Small, g.th.dim);
-                let area = R::new(r.l, r.t + lab + g.px(2.0), r.r, r.b);
-                let n = it.graphs.len() as i32;
-                let tgap = g.px(4.0);
-                let cols = tile_cols(n, area.w(), area.h());
-                let rows = (n + cols - 1) / cols;
-                let (cw, ch) = ((area.w() - tgap * (cols - 1)) / cols, (area.h() - tgap * (rows - 1)) / rows);
-                for (i, gs) in it.graphs.iter().enumerate() {
-                    let (cx, cy) = (area.l + (i as i32 % cols) * (cw + tgap), area.t + (i as i32 / cols) * (ch + tgap));
-                    draw_graph(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.shade, gs.ymax, false);
                 }
             }
         }
@@ -572,8 +611,6 @@ pub struct GraphSpec<'a> {
     pub label: String,
     pub right: String,
     pub series: Vec<(&'a VecDeque<f32>, Rgb)>,
-    /// Слой одной заливкой под линиями: время ядра у ЦП («Показать время ядра»).
-    pub shade: Option<(&'a VecDeque<f32>, Rgb)>,
     pub ymax: f32,
 }
 
@@ -582,35 +619,6 @@ pub enum GLayout {
     Single,
     Stack,
     Grid,
-    /// Плитки одного размера под общей подписью: по графику на логический процессор.
-    Tiles,
-}
-
-/// Подпись отрезка времени под графиком: CAP точек по такту `tick_ms` (60 с при обычной частоте, 30 с при высокой,
-/// 4 мин при низкой).
-pub fn graph_span(tick_ms: u32) -> String {
-    let secs = (CAP as u64 * tick_ms as u64 / 1000) as u32;
-    if secs >= 120 && secs.is_multiple_of(60) {
-        tf!("{} минуты", "{} minutes", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", secs / 60)
-    } else {
-        tf!("{} секунд", "{} seconds", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", secs)
-    }
-}
-
-/// Сколько колонок у сетки из `n` плиток в области `w`×`h`: берём ту, при которой плитка ближе всего к квадрату.
-/// Для 8 процессоров в широкой области это 4×2, как в диспетчере задач Windows.
-pub fn tile_cols(n: i32, w: i32, h: i32) -> i32 {
-    if n <= 1 || w <= 0 || h <= 0 {
-        return 1;
-    }
-    // счёт = «насколько плитка далека от квадрата» плюс штраф за пустые клетки: без штрафа четыре процессора
-    // в широкой области встали бы как 3+1, а не 2×2
-    let score = |c: i32| {
-        let rows = (n + c - 1) / c;
-        let (tw, th) = (w as f64 / c as f64, h as f64 / rows as f64);
-        (tw / th).max(th / tw) + 0.35 * (c * rows - n) as f64
-    };
-    (1..=n).min_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap_or(1)
 }
 
 /// Какой ресурс показывает пункт списка слева.
@@ -643,10 +651,7 @@ pub struct PerfItem<'a> {
     pub big_title: String,
     pub device: String,
     pub stats: Vec<(String, String)>,
-    pub stat_cols: usize,
     pub facts: Vec<(String, String)>,
-    /// Что рисовать в миниатюре слева, когда это не первый график (ЦП по логическим процессорам).
-    pub thumb: Option<Vec<(&'a VecDeque<f32>, Rgb)>>,
     pub composition: Option<(String, Vec<(f32, Rgb)>)>,
 }
 
@@ -684,7 +689,7 @@ pub fn conn_name(adapter: &str) -> &'static str {
     }
 }
 
-pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
+pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
     let dark = d.cfg.theme != 0 && (d.cfg.theme == 1 || crate::sys::system_dark());
     let col = |i| series_color(i, dark);
     let s = &d.series;
@@ -696,15 +701,8 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
     let cpu_brand = d.sys.cpus().first().map_or(String::new(), |c| c.brand().to_string());
     let m = &d.meminfo;
     let ms = |x: f64| tf!("{} МБ/с", "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", dec(x / 1_048_576.0, 1));
-    let gspec = |label: &str, right: &str, q, color, ymax| GraphSpec { label: label.into(), right: right.into(), series: vec![(q, color)], shade: None, ymax };
-    // «Показать время ядра»: тёмная заливка под линией загрузки, без своей линии, как в диспетчере задач Windows
-    let kernel_col = col(0).lerp(Rgb(0, 0, 0), if dark { 0.45 } else { 0.30 });
-    let with_kernel = |mut gs: GraphSpec<'a>, k: Option<&'a VecDeque<f32>>| {
-        gs.shade = k.filter(|k| d.cfg.kernel_times && !k.is_empty()).map(|k| (k, kernel_col));
-        gs
-    };
+    let gspec = |label: &str, right: &str, q, color, ymax| GraphSpec { label: label.into(), right: right.into(), series: vec![(q, color)], ymax };
     let kinds = perf_kinds(d);
-    let logical_cpu = d.cfg.cpu_graph == 1 && !s.cores.is_empty();
     let mut v = vec![];
 
     // для одинаковых названий подключений добавляем номер: «Wi-Fi», «Wi-Fi 2»
@@ -728,16 +726,8 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                 title: t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", fr: "Processeur").into(),
                 line1: tf!("{:.0}%  {} ГГц", "{:.0}%  {} GHz", ja: "{:.0}%  {} GHz", pt: "{:.0}%  {} GHz", zh: "{:.0}%  {} GHz", de: "{:.0} %  {} GHz", fr: "{ :.0} %  {} GHz", tr: "%{:.0}  {} GHz", last(&s.cpu), dec(speed as f64, 2)),
                 line2: String::new(),
-                graphs: {
-                    let util = t!("% использования", "% utilization", ja: "使用率 (%)", pt: "% de utilização", zh: "% 利用率", es: "% de uso", de: "% Auslastung", fr: " % d’utilisation", tr: "% kullanım", tw: "% 使用率");
-                    // узлы NUMA показываем как общую загрузку, пока узел в системе один
-                    if logical_cpu {
-                        s.cores.iter().enumerate().map(|(i, q)| with_kernel(GraphSpec { label: util.into(), right: "100%".into(), series: vec![(q, col(0))], shade: None, ymax: 100.0 }, s.core_kernel.get(i))).collect()
-                    } else {
-                        vec![with_kernel(gspec(util, "100%", &s.cpu, col(0), 100.0), Some(&s.kernel))]
-                    }
-                },
-                layout: if logical_cpu { GLayout::Tiles } else { GLayout::Single },
+                graphs: vec![gspec(t!("% использования", "% utilization", ja: "使用率 (%)", pt: "% de utilização", zh: "% 利用率", es: "% de uso", de: "% Auslastung", fr: " % d’utilisation", tr: "% kullanım", tw: "% 使用率"), "100%", &s.cpu, col(0), 100.0)],
+                layout: GLayout::Single,
                 big_title: t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", fr: "Processeur").into(),
                 device: cpu_brand.clone(),
                 stats: vec![
@@ -748,7 +738,6 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                     (t!("Дескрипторы", "Handles", ja: "ハンドル", pt: "Identificadores", zh: "句柄", es: "Identificadores", tr: "Tanıtıcılar", tw: "控制代碼").into(), m.handles.to_string()),
                     (t!("Время работы", "Up time", ja: "稼働時間", pt: "Tempo de atividade", zh: "运行时间", es: "Tiempo activo", de: "Betriebszeit", fr: "Durée de fonctionnement", tr: "Çalışma süresi", tw: "運作時間").into(), fmt_uptime(crate::perf::uptime_secs())),
                 ],
-                stat_cols: 2,
                 facts: vec![
                     (t!("Базовая скорость:", "Base speed:", ja: "基本速度:", pt: "Velocidade base:", zh: "基准速度：", es: "Velocidad base:", de: "Basisgeschwindigkeit:", fr: "Vitesse de base :", tr: "Temel hız:", tw: "基本速度：").into(), tf!("{} ГГц", "{} GHz", ja: "{} GHz", pt: "{} GHz", zh: "{} GHz", dec(si.base_mhz as f64 / 1000.0, 2))),
                     (t!("Сокетов:", "Sockets:", ja: "ソケット:", pt: "Soquetes:", zh: "插槽：", de: "Sockel:", fr: "Sockets :", tr: "Yuva sayısı:", tw: "通訊端：").into(), si.sockets.to_string()),
@@ -759,7 +748,6 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                     (t!("Кэш L2:", "L2 cache:", ja: "L2 キャッシュ:", pt: "Cache L2:", zh: "L2 缓存：", es: "Caché L2:", de: "L2-Cache:", fr: "Cache L2 :", tr: "L2 önbellek:", tw: "L2 快取：").into(), mb_cache(si.l2)),
                     (t!("Кэш L3:", "L3 cache:", ja: "L3 キャッシュ:", pt: "Cache L3:", zh: "L3 缓存：", es: "Caché L3:", de: "L3-Cache:", fr: "Cache L3 :", tr: "L3 önbellek:", tw: "L3 快取：").into(), mb_cache(si.l3)),
                 ],
-                thumb: Some(vec![(&s.cpu, col(0))]),
                 composition: None,
             }),
 
@@ -815,9 +803,7 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                         (t!("Выгружаемый пул", "Paged pool", ja: "ページ プール", pt: "Pool paginado", zh: "分页池", es: "Grupo paginado", de: "Ausgelagerter Pool", fr: "Pool paginé", tr: "Sayfalanabilir havuz", tw: "分頁集區").into(), tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", fr: "{} Mo", dec(m.paged as f64 / 1_048_576.0, 0))),
                         (t!("Невыгружаемый пул", "Non-paged pool", ja: "非ページ プール", pt: "Pool não paginado", zh: "非分页池", es: "Grupo no paginado", de: "Nicht ausgelagerter Pool", fr: "Pool non paginé", tr: "Sayfalanamayan havuz", tw: "非分頁集區").into(), tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", fr: "{} Mo", dec(m.nonpaged as f64 / 1_048_576.0, 0))),
                     ],
-                    stat_cols: 2,
-                    facts,
-                    thumb: None,
+                        facts,
                     composition: Some((tf!("Состав памяти: {}", "Memory composition: {}", ja: "メモリの構成: {}", pt: "Composição da memória: {}", zh: "内存构成：{}", es: "Composición de la memoria: {}", de: "Speicherzusammensetzung: {}", fr: "Composition de la mémoire : {}", tr: "Bellek bileşimi: {}", tw: "記憶體組成：{}", parts.join(" · ")), seg)),
                 });
             }
@@ -842,7 +828,7 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                     line2: format!("{:.0}%", dk.active),
                     graphs: vec![
                         gspec(t!("Время активности", "Active time", ja: "アクティブな時間", pt: "Tempo ativo", zh: "活动时间", es: "Tiempo activo", de: "Aktive Zeit", fr: "Temps d’activité", tr: "Etkin süre", tw: "作用時間"), "100%", &dk.s_active, col(2), 100.0),
-                        GraphSpec { label: t!("Скорость передачи данных", "Transfer rate", ja: "転送速度", pt: "Taxa de transferência", zh: "传输速率", es: "Velocidad de transferencia", de: "Übertragungsrate", fr: "Débit de transfert", tr: "Aktarım hızı", tw: "傳輸速率").into(), right: tf!("{} МБ/с", "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", dec(xfer_max as f64, 0)), series: vec![(&dk.s_rd, col(2)), (&dk.s_wr, col(2).lerp(Rgb(255, 255, 255), 0.45))], shade: None, ymax: xfer_max },
+                        GraphSpec { label: t!("Скорость передачи данных", "Transfer rate", ja: "転送速度", pt: "Taxa de transferência", zh: "传输速率", es: "Velocidad de transferencia", de: "Übertragungsrate", fr: "Débit de transfert", tr: "Aktarım hızı", tw: "傳輸速率").into(), right: tf!("{} МБ/с", "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", dec(xfer_max as f64, 0)), series: vec![(&dk.s_rd, col(2)), (&dk.s_wr, col(2).lerp(Rgb(255, 255, 255), 0.45))], ymax: xfer_max },
                     ],
                     layout: GLayout::Stack,
                     big_title: title,
@@ -853,15 +839,13 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                         (t!("Скорость чтения", "Read speed", ja: "読み取り速度", pt: "Velocidade de leitura", zh: "读取速度", es: "Velocidad de lectura", de: "Lesegeschwindigkeit", fr: "Vitesse de lecture", tr: "Okuma hızı", tw: "讀取速度").into(), ms(dk.rd)),
                         (t!("Скорость записи", "Write speed", ja: "書き込み速度", pt: "Velocidade de gravação", zh: "写入速度", es: "Velocidad de escritura", de: "Schreibgeschwindigkeit", fr: "Vitesse d’écriture", tr: "Yazma hızı", tw: "寫入速度").into(), ms(dk.wr)),
                     ],
-                    stat_cols: 2,
-                    facts: vec![
+                        facts: vec![
                         (t!("Ёмкость:", "Capacity:", ja: "容量:", pt: "Capacidade:", zh: "容量：", es: "Capacidad:", de: "Kapazität:", fr: "Capacité :", tr: "Kapasite:", tw: "容量：").into(), gb(info.capacity.max(dk.formatted))),
                         (t!("Форматированный объём:", "Formatted:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté :", tr: "Biçimlendirilmiş:", tw: "已格式化：").into(), gb(dk.formatted)),
                         (t!("Системный диск:", "System disk:", ja: "システム ディスク:", pt: "Disco do sistema:", zh: "系统盘：", es: "Disco del sistema:", de: "Systemdatenträger:", fr: "Disque système :", tr: "Sistem diski:", tw: "系統磁碟：").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", de: "Nein", fr: "Non", tr: "Hayır", tw: "否") }.into()),
                         (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange :", tr: "Sayfalama dosyası:", tw: "分頁檔：").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", de: "Nein", fr: "Non", tr: "Hayır", tw: "否") }.into()),
                         (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type :", tr: "Tür:", tw: "類型：").into(), kind_txt),
                     ],
-                    thumb: None,
                     composition: None,
                 });
             }
@@ -877,14 +861,12 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                     title: title.clone(),
                     line1: conn.into(),
                     line2: tf!("О: {} П: {}", "S: {} R: {}", ja: "送: {} 受: {}", pt: "E: {} R: {}", zh: "发送：{} 接收：{}", es: "Env.: {} Rec.: {}", fr: "E : {} R : {}", rate(tx), rate(rx)),
-                    graphs: vec![GraphSpec { label: t!("Пропускная способность", "Throughput", ja: "スループット", pt: "Taxa de transferência", zh: "吞吐量", es: "Rendimiento", de: "Durchsatz", fr: "Débit", tr: "Verim", tw: "輸送量").into(), right: rate(ymax), series: vec![(&n.s_rx, col(3)), (&n.s_tx, col(3).lerp(Rgb(255, 255, 255), 0.4))], shade: None, ymax }],
+                    graphs: vec![GraphSpec { label: t!("Пропускная способность", "Throughput", ja: "スループット", pt: "Taxa de transferência", zh: "吞吐量", es: "Rendimiento", de: "Durchsatz", fr: "Débit", tr: "Verim", tw: "輸送量").into(), right: rate(ymax), series: vec![(&n.s_rx, col(3)), (&n.s_tx, col(3).lerp(Rgb(255, 255, 255), 0.4))], ymax }],
                     layout: GLayout::Single,
                     big_title: title,
                     device: n.name.clone(),
                     stats: vec![(t!("Отправка", "Send", ja: "送信", pt: "Enviar", zh: "发送", es: "Enviar", de: "Senden", fr: "Envoyés", tr: "Gönder", tw: "傳送").into(), rate(tx)), (t!("Получение", "Receive", ja: "受信", pt: "Receber", zh: "接收", es: "Recibir", de: "Empfangen", fr: "Reçus", tr: "Al", tw: "接收").into(), rate(rx))],
-                    stat_cols: 2,
-                    facts: vec![(t!("Имя адаптера:", "Adapter name:", ja: "アダプター名:", pt: "Nome do adaptador:", zh: "适配器名称：", es: "Nombre del adaptador:", de: "Adaptername:", fr: "Nom de l’adaptateur :", tr: "Bağdaştırıcı adı:", tw: "介面卡名稱：").into(), n.name.clone()), (t!("Тип подключения:", "Connection type:", ja: "接続の種類:", pt: "Tipo de conexão:", zh: "连接类型：", es: "Tipo de conexión:", de: "Verbindungstyp:", fr: "Type de connexion :", tr: "Bağlantı türü:", tw: "連線類型：").into(), conn.into()), (t!("Скорость канала:", "Link speed:", ja: "リンク速度:", pt: "Velocidade do link:", zh: "链接速度：", es: "Velocidad de vínculo:", de: "Verbindungsgeschwindigkeit:", fr: "Vitesse de liaison :", tr: "Bağlantı hızı:", tw: "連結速度：").into(), tf!("{:.0} Мбит/с", "{:.0} Mbps", ja: "{:.0} Mbps", pt: "{:.0} Mbps", zh: "{:.0} Mbps", de: "{:.0} Mbit/s", fr: "{ :.0} Mbps", n.bw / 1e6))],
-                    thumb: None,
+                        facts: vec![(t!("Имя адаптера:", "Adapter name:", ja: "アダプター名:", pt: "Nome do adaptador:", zh: "适配器名称：", es: "Nombre del adaptador:", de: "Adaptername:", fr: "Nom de l’adaptateur :", tr: "Bağdaştırıcı adı:", tw: "介面卡名稱：").into(), n.name.clone()), (t!("Тип подключения:", "Connection type:", ja: "接続の種類:", pt: "Tipo de conexão:", zh: "连接类型：", es: "Tipo de conexión:", de: "Verbindungstyp:", fr: "Type de connexion :", tr: "Bağlantı türü:", tw: "連線類型：").into(), conn.into()), (t!("Скорость канала:", "Link speed:", ja: "リンク速度:", pt: "Velocidade do link:", zh: "链接速度：", es: "Velocidad de vínculo:", de: "Verbindungsgeschwindigkeit:", fr: "Vitesse de liaison :", tr: "Bağlantı hızı:", tw: "連結速度：").into(), tf!("{:.0} Мбит/с", "{:.0} Mbps", ja: "{:.0} Mbps", pt: "{:.0} Mbps", zh: "{:.0} Mbps", de: "{:.0} Mbit/s", fr: "{ :.0} Mbps", n.bw / 1e6))],
                     composition: None,
                 });
             }
@@ -923,8 +905,7 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                         (t!("Память GPU", "GPU memory", ja: "GPU メモリ", pt: "Memória da GPU", zh: "GPU 内存", es: "Memoria de GPU", de: "GPU-Speicher", fr: "Mémoire du GPU", tr: "GPU belleği", tw: "GPU 記憶體").into(), format!("{}/{}", dec((g.ded_used + g.shr_used) as f64 / 1_073_741_824.0, 1), gb(vram + shared_total))),
                         (t!("Температура GPU", "GPU temperature", ja: "GPU 温度", pt: "Temperatura da GPU", zh: "GPU 温度", es: "Temperatura de la GPU", de: "GPU-Temperatur", fr: "Température du GPU", tr: "GPU sıcaklığı", tw: "GPU 溫度").into(), temp.clone().unwrap_or_else(|| "—".into())),
                     ],
-                    stat_cols: 2,
-                    facts: {
+                        facts: {
                         let dash = |s: &str| if s.is_empty() { "—".to_string() } else { s.to_string() };
                         vec![
                             (t!("Выделенная память GPU:", "Dedicated GPU memory:", ja: "専用 GPU メモリ:", pt: "Memória dedicada da GPU:", zh: "专用 GPU 内存：", es: "Memoria de GPU dedicada:", de: "Dedizierter GPU-Speicher:", fr: "Mémoire dédiée du GPU :", tr: "Ayrılmış GPU belleği:", tw: "專用 GPU 記憶體：").into(), format!("{}/{}", dec(g.ded_used as f64 / 1_073_741_824.0, 1), gb(vram))),
@@ -934,7 +915,6 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                             (t!("Физическое расположение:", "Physical location:", ja: "物理的な場所:", pt: "Local físico:", zh: "物理位置：", es: "Ubicación física:", de: "Physischer Standort:", fr: "Emplacement physique :", tr: "Fiziksel konum:", tw: "實體位置：").into(), dash(&a.location)),
                         ]
                     },
-                    thumb: None,
                     composition: None,
                 });
             }
@@ -952,50 +932,6 @@ pub fn ru_date(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn long_device_name_gets_the_header_room_it_needs() {
-        // «11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz» — 452 px шрифтом Big, заголовок «CPU» — 63 px шрифтом Huge
-        let (cpu, name, gap) = (63, 452, 16);
-        assert_eq!(device_width(1400, cpu, name, gap), 452); // широкое окно: помещается целиком, а не 420 px
-        assert_eq!(device_width(531, cpu, name, gap), 452); // ровно впритык
-        assert_eq!(device_width(500, cpu, name, gap), 421); // тесно: обрезаем имя, но заголовок не трогаем
-        assert_eq!(device_width(200, cpu, name, gap), 121);
-        // совсем узкое окно: заголовок важнее, подпись исчезает, а не выталкивает его за край
-        assert_eq!(device_width(70, cpu, name, gap), 0);
-        assert_eq!(device_width(10, cpu, name, gap), 0);
-        // короткая подпись никогда не растягивается
-        assert_eq!(device_width(1400, 140, 90, gap), 90);
-    }
-
-    #[test]
-    fn graph_span_follows_the_update_speed() {
-        assert_eq!(graph_span(1000), "60 секунд"); // обычная
-        assert_eq!(graph_span(500), "30 секунд"); // высокая
-        assert_eq!(graph_span(4000), "4 минуты"); // низкая
-    }
-
-    #[test]
-    fn logical_processor_tiles_stay_close_to_square() {
-        use super::tile_cols;
-        // 8 процессоров в широкой области — 4×2, как в диспетчере задач Windows
-        assert_eq!(tile_cols(8, 1200, 600), 4);
-        assert_eq!(tile_cols(4, 1200, 600), 2);
-        assert_eq!(tile_cols(1, 1200, 600), 1);
-        assert_eq!(tile_cols(2, 1200, 600), 2);
-        // узкая высокая область укладывает их в колонку
-        assert_eq!(tile_cols(4, 300, 1200), 1);
-        // вырожденные размеры не делят на ноль
-        assert_eq!(tile_cols(8, 0, 600), 1);
-        assert_eq!(tile_cols(0, 1200, 600), 1);
-        // плитка всегда не «уже» и не «ниже» разумного: отношение сторон не хуже 2:1 при 64 процессорах
-        for n in [6, 12, 16, 24, 32, 64] {
-            let c = tile_cols(n, 1200, 600);
-            let rows = (n + c - 1) / c;
-            let (w, h) = (1200.0 / c as f64, 600.0 / rows as f64);
-            assert!((w / h).max(h / w) < 2.0, "n={n} cols={c} rows={rows}");
-        }
-    }
 
     #[test]
     fn rates_switch_units_like_windows() {

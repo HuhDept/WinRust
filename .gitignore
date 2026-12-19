@@ -5,4 +5,5 @@ target/
 *.log
 .claude/
 CLAUDE.md
-.agent-notes/
+
+.workbuddy/

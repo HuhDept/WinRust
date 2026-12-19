@@ -323,7 +323,7 @@ fn step_hold(hold: PreviewHold, away: u64, now: u64, i: HoldInput) -> HoldStep {
     }
 }
 
-pub(crate) unsafe fn mouse_down() -> bool {
+unsafe fn mouse_down() -> bool {
     (GetAsyncKeyState(VK_LBUTTON as i32) | GetAsyncKeyState(VK_RBUTTON as i32) | GetAsyncKeyState(VK_MBUTTON as i32)) < 0
 }
 
@@ -354,8 +354,7 @@ pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
 }
 
 unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
-    let mut wins: Vec<HWND> = BTNS.with_borrow(|b| b.get(btn as usize).map(|b| b.wins.clone()).unwrap_or_default()).into_iter().filter(|&w| IsWindow(w) != 0).collect();
-    crate::buttons::in_seen_order(&mut wins);
+    let wins: Vec<HWND> = BTNS.with_borrow(|b| b.get(btn as usize).map(|b| b.wins.clone()).unwrap_or_default()).into_iter().filter(|&w| IsWindow(w) != 0).collect();
     let pv = PVWND.get();
     if wins.is_empty() || pv.is_null() || btn <= 0 {
         return false;

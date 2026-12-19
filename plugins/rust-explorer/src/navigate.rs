@@ -15,26 +15,6 @@ pub(super) fn nav(h: HWND, back: bool) {
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
-/// Opens `p` from the address bar or the left pane: network paths connect on a worker (the server and the login box
-/// can wait), everything else loads right away.
-pub(super) fn open_path(h: HWND, p: PathBuf) {
-    if let Some(server) = unc_server(&p) {
-        let hw = h as usize; // HWND is not Send
-        std::thread::spawn(move || {
-            let ok = net_list_shares(hw as HWND, &server).is_some();
-            unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
-        });
-    } else if unc_share(&p).is_some() && !p.is_dir() {
-        let hw = h as usize; // HWND is not Send
-        std::thread::spawn(move || {
-            let ok = net_connect(hw as HWND, &p);
-            unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
-        });
-    } else {
-        load(h, p);
-    }
-}
-
 pub(super) fn put(h: HWND, msg: u32, wp: usize, lp: isize) -> isize { unsafe { SendMessageW(h, msg, wp, lp) } }
 
 pub(super) fn wstr(p: *const u16) -> String {
@@ -145,8 +125,6 @@ pub(super) fn window_target() -> (PathBuf, Option<String>) {
 }
 
 pub(super) fn up_target(path: &Path) -> Option<PathBuf> {
-    if unc_server(path).is_some() { return Some(THIS_PC.into()); } // \\server: up to This PC
-    if let Some(server) = unc_root_server(path) { return Some(PathBuf::from(format!(r"\\{server}"))); } // \\server\share: up to the server's shares
     path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
         .or_else(|| path.has_root().then(|| THIS_PC.into()))
 }
@@ -216,13 +194,6 @@ pub(super) fn toggle_view(h: HWND) {
     if this_pc(&cur_dir()) && !ui::searching() { return; }
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     THUMBS.store(on, Relaxed);
-    let f = thumbs_marker();
-    if on {
-        if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(&f, "");
-    } else {
-        let _ = fs::remove_file(&f);
-    }
     reload(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
 }
 
@@ -242,7 +213,6 @@ pub(super) fn set_thumb_size(h: HWND, size: i32) {
             ImageList_SetIconSize(himl as _, px, px);
             if ghiml != 0 { ImageList_SetIconSize(ghiml as _, px, px + ui::sc(GROUP_HEAD_PAD)); }
         }
-        THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
         if on { reload(h); } // the pictures again, at the new size, spaced anew
     }
     if !on { toggle_view(h); }

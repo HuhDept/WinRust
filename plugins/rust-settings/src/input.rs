@@ -18,12 +18,8 @@ pub(super) fn row_at_scrolled(a: &App, y: i32) -> Option<usize> {
 pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
     APP.with_borrow(|a| {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-        if a.home {
-            return None; // tiles open on button release, see `release_tile`
-        }
-        let b = home::back_rect(cw, a.dpi);
-        if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
-            return Some(Act::Home);
+        if x < p(SIDE) {
+            return row_at(y, p(NAV_TOP), p(NAV_H), a.pages.len()).map(Act::Page);
         }
         let rows = &a.pages.get(a.page)?.rows;
         match rows.get(row_at_scrolled(a, y)?)? {
@@ -35,9 +31,6 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             }
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
-            Row::Styles(k) => Some(Act::Gallery(x, *k)),
-            Row::Swatches(_) => Some(Act::Swatch(x)),
-            Row::Preview(_) => None,
             Row::Toggle { key, name, on_when, default, .. } => {
                 let on = is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default);
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
@@ -57,9 +50,6 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
     unsafe {
         KillTimer(hwnd, 1);
         APP.with_borrow_mut(|a| a.pending = 0);
-        if keep {
-            display::keep_scale();
-        }
         match (keep, display::current()) {
             (true, Some(m)) => {
                 display::apply(m, true);
@@ -103,7 +93,6 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 hotspot::set(!on, ping);
             }
         }
-        Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
         Op::HotName => unsafe { open_prompt(_hwnd, Prompt::HotName) },
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
@@ -163,8 +152,8 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             DestroyWindow(search);
         }
         APP.with_borrow_mut(|a| {
-            (a.pick, a.armed, a.focus) = (None, None, None);
-            (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
+            (a.pick, a.armed) = (None, None);
+            (a.page, a.scroll, a.hover) = (i, 0, None);
             a.app_query.clear();
             if i == APPS_PAGE {
                 a.apps = None; // read the programs again
@@ -188,57 +177,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             }
             _ => {}
         }
-        home::FX.with_borrow_mut(|f| f.enter(None));
         refresh_page(hwnd);
-    }
-}
-
-/// Grows tile `i` into its page.
-pub(super) unsafe fn open_tile(hwnd: HWND, i: usize) {
-    unsafe {
-        goto(hwnd, i);
-        home::FX.with_borrow_mut(|f| f.enter(Some((i, true))));
-    }
-}
-
-/// The button came up: the tile it went down on opens, unless the pointer left it.
-pub(super) unsafe fn release_tile(hwnd: HWND, lp: LPARAM) {
-    unsafe {
-        let Some(i) = home::FX.with_borrow_mut(|f| {
-            let i = f.pressed;
-            f.release();
-            i
-        }) else { return };
-        let mut rc: RECT = std::mem::zeroed();
-        GetClientRect(hwnd, &mut rc);
-        if tile_under(rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32) == Some(i) {
-            open_tile(hwnd, i);
-        }
-        InvalidateRect(hwnd, null(), 0);
-    }
-}
-
-pub(super) fn tile_under(cw: i32, x: i32, y: i32) -> Option<usize> {
-    APP.with_borrow(|a| if a.home { home::tile_at(a.pages.len(), cw, a.dpi, a.scroll, x, y) } else { None })
-}
-
-/// The page shrinks back into its tile.
-pub(super) unsafe fn go_home(hwnd: HWND) {
-    unsafe {
-        close_prompt(hwnd);
-        let search = GetDlgItem(hwnd, APP_SEARCH);
-        if !search.is_null() {
-            SetFocus(hwnd);
-            DestroyWindow(search);
-        }
-        let from = APP.with_borrow_mut(|a| {
-            (a.pick, a.armed) = (None, None);
-            (a.scroll, a.hover, a.home) = (0, None, true);
-            a.app_query.clear();
-            a.page
-        });
-        home::FX.with_borrow_mut(|f| f.enter(Some((from, false))));
-        InvalidateRect(hwnd, null(), 0);
     }
 }
 
@@ -287,35 +226,9 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         say(t!("Очистка…", "Cleaning…", ja: "クリーンアップ中…", pt: "Limpando…", zh: "正在清理…", es: "Limpiando…", de: "Bereinigung läuft …", fr: "Nettoyage…", tr: "Temizleniyor…", tw: "正在清理…").into());
                         ext::clean_temp(note);
                     }
-                    Cmd::ResetColors => {
-            look::reset_colors();
-            InvalidateRect(hwnd, null(), 0);
-        }
-        Cmd::Wallpaper => {
+                    Cmd::Wallpaper => {
                         if sys::pick_wallpaper(hwnd).is_ok() {
-                            winrust_common::live_wallpaper::off();
                             say(t!("Обои изменены", "Wallpaper changed", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更").into());
-                        }
-                    }
-                    Cmd::Video(v) => {
-                        if let Err(e) = live::play(Some(&v.path)) {
-                            say(e);
-                        }
-                    }
-                    Cmd::AddVideo => {
-                        if let Some(file) = sys::pick_file(hwnd, live::FILTER) {
-                            match live::add(std::path::Path::new(&file)) {
-                                Ok(()) => {
-                                    APP.with_borrow_mut(|a| a.pages = pages()); // the list has a new row
-                                    refresh_page(hwnd);
-                                }
-                                Err(e) => say(e),
-                            }
-                        }
-                    }
-                    Cmd::LiveOff => {
-                        if let Err(e) = live::play(None) {
-                            say(e);
                         }
                     }
                     Cmd::Defender(args) => security::defender(args.iter().map(|a| a.to_string()).collect()),
@@ -351,7 +264,6 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）").into());
                         }
                     }
-                    Cmd::WinRustUpdate => run_winrust("autoupdate now"),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
@@ -379,12 +291,8 @@ pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         APP.with_borrow_mut(|a| {
-            let max = if a.home {
-                home::home_max_scroll(a.pages.len(), rc.right, rc.bottom, a.dpi.max(1))
-            } else {
-                max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), rc.bottom * 96 / a.dpi.max(1))
-            };
-            a.scroll = (a.scroll + by).clamp(0, max);
+            let n = a.pages.get(a.page).map_or(0, |p| p.rows.len());
+            a.scroll = (a.scroll + by).clamp(0, max_scroll(n, rc.bottom * 96 / a.dpi.max(1)));
         });
     }
 }

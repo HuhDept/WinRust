@@ -9,30 +9,32 @@ pub(super) fn appdata_file(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(name)
 }
 
+/// The value of option `o` before the user changes it. These are the defaults a fresh install (and "Reset everything")
+/// starts from: Windows 11 dark, left-aligned Start and apps, never-combine labels, hidden search and Task View, 110 %
+/// text and 24 px app icons; a change made in the settings window is written to its file and wins from then on.
+pub(crate) fn opt_default(o: Opt) -> u32 {
+    match o {
+        Opt::NoSearch | Opt::NoTaskView | Opt::NeverCombine | Opt::Keyboard => 1,
+        Opt::AppIconPx => 24,
+        Opt::FontPct => 110,
+        _ => 0,
+    }
+}
+
 pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] {
-    OPT_VALS.get_or_init(|| OPTS.map(|(_, f)| std::fs::read_to_string(appdata_file(f)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0).into()))
+    OPT_VALS.get_or_init(|| OPTS.map(|(o, f)| std::fs::read_to_string(appdata_file(f)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or_else(|| opt_default(o)).into()))
 }
 
 pub(crate) fn opt(o: Opt) -> u32 {
     opt_vals()[o as usize].load(Relaxed)
 }
 
-/// The air on each side of an app icon, in logical px, by the Spacing option: normal, tight, tighter, wide, very wide.
-/// The settings list shows them narrowest first.
-pub(crate) const SPACING_AIR: [i32; 5] = [8, 4, 6, 11, 14];
-
-fn spacing_air() -> i32 {
-    SPACING_AIR.get(opt(Opt::Spacing) as usize).copied().unwrap_or(SPACING_AIR[0])
-}
-
-/// How much wider (or narrower) than normal an icon-only app button is, in logical px: both sides' air.
-pub(crate) fn spacing_delta() -> i32 {
-    2 * (spacing_air() - SPACING_AIR[0])
-}
-
-/// The air on each side of an app icon, scaled: what `fit::compact_width` adds to the icon.
-pub(crate) fn icon_air() -> i32 {
-    sc(spacing_air())
+/// Back to the option's default without a file: the next read uses `opt_default` again.
+pub(crate) fn reset_opts() {
+    for &(o, f) in &OPTS {
+        opt_vals()[o as usize].store(opt_default(o), Relaxed);
+        let _ = std::fs::remove_file(appdata_file(f));
+    }
 }
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;
@@ -70,12 +72,21 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 pub(crate) fn set_opt(o: Opt, v: u32) {
     opt_vals()[o as usize].store(v, Relaxed);
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    if let Some(p) = f.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    // Write the explicit value, also 0: "0" means off/chosen, while a missing file means the default (which may be 1).
+    let _ = std::fs::write(f, v.to_string());
 }
 
-/// Launches of the app called `name` (lower case). Shared with the search card, which counts its launches too.
 pub(super) fn uses(name: &str) -> u32 {
-    winrust_common::usage::count(name)
+    USAGE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(|| std::fs::read_to_string(appdata_file("topbar-usage.txt")).unwrap_or_default().lines().filter_map(|l| l.rsplit_once('\t')).filter_map(|(k, n)| Some((k.to_string(), n.parse().ok()?))).collect())
+        .get(name)
+        .copied()
+        .unwrap_or(0)
 }
 
 /// Counts one launch of the shortcut at `path` (by file name, so the same app pinned and in Start counts together).
@@ -86,7 +97,12 @@ pub(super) fn bump(path: &str) {
 /// Counts one launch of the app called `name` (Start search ranks by it).
 pub(super) fn bump_name(name: &str) {
     let name = name.to_lowercase();
-    winrust_common::usage::bump(&name); // on top of what the search card counted since
+    uses(&name); // loads the file first
+    let mut g = USAGE.lock().unwrap();
+    let m = g.as_mut().unwrap();
+    *m.entry(name.clone()).or_insert(0) += 1;
+    let _ = std::fs::write(appdata_file("topbar-usage.txt"), m.iter().map(|(k, n)| format!("{k}\t{n}\n")).collect::<String>());
+    drop(g);
     stamp(&name);
     RECENT_GEN.fetch_add(1, Relaxed); // also when the stamp was too fresh to write: the count changed
 }
@@ -175,12 +191,16 @@ mod tests {
     }
 
     #[test]
-    fn spacing_normal_keeps_the_old_air_and_the_choices_are_ordered() {
-        assert_eq!(SPACING_AIR[0], 8); // unset = the width every bar had before the option
-        let width = |i: usize| crate::fit::compact_width(24, SPACING_AIR[i]);
-        // narrowest first, as the settings list shows them: tight, tighter, normal, wide, very wide
-        let order = [1, 2, 0, 3, 4].map(width);
-        assert!(order.windows(2).all(|p| p[0] < p[1]), "{order:?}");
-        assert!(SPACING_AIR.iter().all(|&a| a > 0));
+    fn install_defaults_match_the_windows_11_configuration() {
+        assert_eq!(opt_default(Opt::NeverCombine), 1);
+        assert_eq!(opt_default(Opt::NoSearch), 1);
+        assert_eq!(opt_default(Opt::NoTaskView), 1);
+        assert_eq!(opt_default(Opt::Keyboard), 1);
+        assert_eq!(opt_default(Opt::AppIconPx), 24);
+        assert_eq!(opt_default(Opt::FontPct), 110);
+        // the rest of the look stays off unless the user turns it on
+        for o in [Opt::FitContent, Opt::SearchPill, Opt::StartGrid, Opt::NoStore, Opt::NoGear, Opt::ClickPreview, Opt::BigAltTab, Opt::CpuWidget, Opt::MemWidget, Opt::NetWidget] {
+            assert_eq!(opt_default(o), 0);
+        }
     }
 }

@@ -33,7 +33,7 @@ pub(super) unsafe fn is_alias(link: Option<&[u16]>, exe: &str, args: &str, id: &
         || (windows_explorer(exe) && link.is_none_or(|lnk| link_path(lnk).is_some_and(|p| windows_explorer(&p)))))
 }
 
-pub(super) unsafe fn link_path(lnk: &[u16]) -> Option<String> {
+unsafe fn link_path(lnk: &[u16]) -> Option<String> {
     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
     link.cast::<IPersistFile>().ok()?.Load(PCWSTR(lnk.as_ptr()), STGM(0)).ok()?;
     let mut b = [0u16; 520];
@@ -69,9 +69,25 @@ pub(super) unsafe fn window(w: HWND, exe: &str) -> bool {
     String::from_utf16_lossy(&class[..n]) == "RustExplorer"
 }
 
+/// The label under a folder button: its own name, as Explorer shows it, not the full path the window carries as its title.
+pub(super) fn folder_title(title: &str) -> String {
+    if title.contains('\\') || title.contains('/') {
+        std::path::Path::new(title).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| title.to_string())
+    } else {
+        title.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_button_label_is_the_last_path_part() {
+        assert_eq!(folder_title(r"C:\Users\me\Downloads"), "Downloads");
+        assert_eq!(folder_title("D:\\"), "D:\\");
+        assert_eq!(folder_title("This PC"), "This PC");
+    }
 
     unsafe fn shortcut(dir: &std::path::Path, name: &str, target: &str, args: &str) -> PathBuf {
         let file = dir.join(name);

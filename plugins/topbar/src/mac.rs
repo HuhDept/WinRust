@@ -99,10 +99,10 @@ thread_local! {
 /// The status group as it stands now, and the volume glyph's ink in its font: where it starts in the glyph's cell
 /// (x, then y from the cell's top) and its size. Measured again only when the fonts or the percentage change.
 pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
-    let [_, f_small, f_glyph, _] = bar_fonts();
+    let [_, f_small, f_glyph, _, _] = bar_fonts();
     let pct = BAT.get().0;
     let u = side().1 * crate::SCALE.get();
-    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits())) | 1;
+    let key = crate::FONTS.get().1 ^ key_of((pct, u.to_bits())) | 1;
     let (k, st, ink) = STATUS.get();
     if k == key {
         return (st, ink);
@@ -131,12 +131,12 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
 
 /// An app icon, px.
 pub(crate) fn icon_rest() -> f32 {
-    sizes().0 * crate::display_scale()
+    sizes().0 * crate::SCALE.get()
 }
 
 /// The bar's height: the icon and a little air, room for the line under a running app.
 pub(crate) fn bar_height() -> i32 {
-    (sizes().1 * crate::display_scale()).round() as i32
+    (sizes().1 * crate::SCALE.get()).round() as i32
 }
 
 /// One app's cell.
@@ -889,19 +889,19 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     // Start
     let start_w = l.btn_width(0);
     wash(dc, tile(l.start_x, start_w), lit(0, hot == 0 || fly::is_open(fly::Kind::Start)), sc(9));
-    start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.68).round(), ink, 0.9 - 0.3 * press_t(0));
+    start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.56).round(), ink, 0.9 - 0.3 * press_t(0));
 
     // search: a pill, or just the magnifier
     let (sx, sw, pill) = search();
     if sw > 0 && !pill {
         wash(dc, tile(sx - sc(2), sw + sc(4)), lit(SEARCH, hot == SEARCH), sc(9));
-        magnifier(dc, (sx + sw / 2) as f32, mid as f32, (rest * 0.6).round(), ink, 0.9 - 0.3 * press_t(SEARCH));
+        magnifier(dc, (sx + sw / 2) as f32, mid as f32, sc(16) as f32, ink, 0.9 - 0.3 * press_t(SEARCH));
     }
     // Task View: two windows, one behind the other
     let (tx, tw) = taskview();
     if tw > 0 {
         wash(dc, tile(tx - sc(2), tw + sc(4)), lit(TASKVIEW, hot == TASKVIEW || IsWindowVisible(SWWND.get()) != 0), sc(9));
-        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, (rest * 0.62).round(), ink, 0.9 - 0.3 * press_t(TASKVIEW));
+        windows_mark(dc, (tx + tw / 2) as f32, mid as f32, sc(18) as f32, ink, 0.9 - 0.3 * press_t(TASKVIEW));
     }
     if sw > 0 && pill {
         let r = RECT { left: sx, top: sc(6), right: sx + sw, bottom: h - sc(6) };
@@ -994,7 +994,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick));
     wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)) * 0.07, sc(8));
     SelectObject(dc, f_small);
-    paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3));
+    let lang = LANG_LABEL.with_borrow(|label| shelf::short_lang(label)); // EN, AR: two letters, as on the notch
+    text(dc, &lang, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3), DT_CENTER);
     net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph);
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
@@ -1055,7 +1056,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     // the clock: the time and the date on one line
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
+    wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal)), sc(8));
     SelectObject(dc, f_txt);
     text(dc, &clock_line(), cb, ink, DT_CENTER);
 }

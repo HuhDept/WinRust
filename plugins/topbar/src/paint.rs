@@ -197,8 +197,8 @@ pub(super) unsafe fn count_badge(dc: HDC, x: i32, y: i32, size: i32, label: &str
 
 /// The side bar: the same layout as the bottom one, run along the height (top to bottom: gear, search, Start, pins and windows,
 /// tray, system, clock), icons only.
-pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
-    let [f_txt, f_small, f_glyph, f_bold] = fonts;
+pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 5]) {
+    let [f_txt, f_small, f_glyph, f_bold, _] = fonts;
     let l = layout(cr.bottom);
     let fg = GetForegroundWindow();
     let (lft, rgt) = (sc(6), cr.right - sc(6));
@@ -278,18 +278,14 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
 
     paint_power(dc, &l, hot, f_glyph, cell);
-    if lang_slot() > 0 {
-        glow(dc, LANG, hot == LANG, cell(l.sys.0, sc(lang_slot())), pal().bg, pal().hover, sc(8));
-    }
+    glow(dc, LANG, hot == LANG, cell(l.sys.0, sc(lang_slot())), pal().bg, pal().hover, sc(8));
     let grp = cell(l.sys.0 + sc(lang_slot() + 2), l.sys.1 - l.sys.0 - sc(lang_slot() + 2));
     let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
     if tg > 0.01 || pg > 0.0 {
         fill(dc, grp, mix(mix(pal().bg, pal().hover, tg), pal().accent, 0.5 * pg), sc(8));
     }
     SelectObject(dc, f_bold);
-    if lang_slot() > 0 {
-        paint_language(dc, cell(l.sys.0, sc(lang_slot())), pal().text);
-    }
+    LANG_LABEL.with_borrow(|label| text(dc, label, cell(l.sys.0, sc(lang_slot())), pal().text, DT_CENTER));
     let y0 = l.sys.0 + sc(lang_slot());
     net_icon(dc, cx, y0 + sc(SYS_WIFI) / 2, icon_sc(17), f_glyph);
     SelectObject(dc, f_glyph);
@@ -311,7 +307,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
 
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+    glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal), cb, pal().bg, pal().hover, sc(8));
     let (tm, dt) = clock_texts();
     let mid = (cb.top + cb.bottom) / 2;
     SelectObject(dc, f_bold);
@@ -379,29 +375,27 @@ pub(super) fn bar_fonts_key(scale: f32, ui: &str, icon: &str, icon_size: u8) -> 
     key_of((scale.to_bits(), ui, icon, icon_size))
 }
 
-/// The bar's four fonts, made again only when the scale, icon size or style's faces change.
-pub(super) unsafe fn bar_fonts() -> [HFONT; 4] {
+/// The bar's fonts, made again only when the scale, icon size or style's faces change.
+/// [0] body, [1] small, [2] glyphs, [3] bold, [4] app-button label (two sizes smaller than body).
+pub(super) unsafe fn bar_fonts() -> [HFONT; 5] {
     let icon_size = i18n::style::icon_size();
-    let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
+    let pct = match opt(Opt::FontPct) { 0 => 110, p => p as i32 }; // text only (#240); 110 % in the default look
     // the Oxid dock sizes its text and its symbols from its own height; the other styles: fixed text, symbols by the setting
     let (kt, kg) = if mac_dock() { mac::side() } else { (1.0, icon_size as f32 / 100.0) };
     let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
-    let [recent, older] = FONTS.get();
-    if recent.1 == key {
-        return recent.0;
+    let (fonts, k) = FONTS.get();
+    if k == key {
+        return fonts;
     }
-    if older.1 == key {
-        FONTS.set([older, recent]); // the other scale's set (a bar on a monitor with its own DPI): kept, not remade per paint
-        return older.0;
-    }
-    older.0.iter().filter(|f| !f.is_null()).for_each(|&f| {
+    fonts.iter().filter(|f| !f.is_null()).for_each(|&f| {
         DeleteObject(f);
     });
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
     let font = |f: &[u16], px: f32, wt: i32| CreateFontW(-((px * SCALE.get()).round() as i32).max(1), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
     let (txt, small) = ((13 * pct / 100) as f32 * kt, (12 * pct / 100) as f32 * kt);
-    let fonts = [font(&face, txt, 400), font(&face, small, 400), font(&gface, (16.0 * kg).round(), 400), font(&face, txt, 600)];
-    FONTS.set([(fonts, key), recent]);
+    let label = ((txt - 2.0 * kt).max(6.0)).round(); // app-button labels: two sizes smaller than the body text
+    let fonts = [font(&face, txt, 400), font(&face, small, 400), font(&gface, (16.0 * kg).round(), 400), font(&face, txt, 600), font(&face, label, 400)];
+    FONTS.set((fonts, key));
     fonts
 }
 
@@ -510,13 +504,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         background(bits, cr.right, h)
     };
     SetBkMode(dc, TRANSPARENT as i32);
-    let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
+    let [f_txt, f_small, f_glyph, f_bold, f_label] = bar_fonts();
     let of = SelectObject(dc, f_txt);
 
     'horiz: {
 
     if vert() {
-        paint_vert(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+        paint_vert(dc, cr, [f_txt, f_small, f_glyph, f_bold, f_label]);
         break 'horiz;
     }
     if mac_dock() {
@@ -589,12 +583,15 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
+                let (base, cap) = if b.file_manager { (file_manager_icon_px(), labeled_file_manager_cap()) } else { (icon_px(), labeled_icon_cap()) };
+                let isz = (base.min(cap).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
                 let ix = x + sc(8);
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                SelectObject(dc, f_label); // app names two sizes smaller than the body text
                 text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, tc, DT_LEFT);
+                SelectObject(dc, f_txt);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - sc(4);
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
@@ -652,9 +649,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
-    if lang_slot() > 0 {
-        glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
-    }
+    glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
     let grp = RECT { left: tb.left + sc(lang_slot() + 2), top, right: tb.right, bottom: bot };
     let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
     if tg > 0.01 || pg > 0.0 {
@@ -662,9 +657,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     }
     let x = tb.left + sc(lang_slot());
     SelectObject(dc, f_bold);
-    if lang_slot() > 0 {
-        paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text);
-    }
+    LANG_LABEL.with_borrow(|label| text(dc, label, cell(tb.left, sc(lang_slot())), pal().text, DT_CENTER));
     net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph);
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
@@ -687,7 +680,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
 
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+    glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal), cb, pal().bg, pal().hover, sc(8));
     let (tm, dt) = clock_texts();
     SelectObject(dc, f_bold);
     text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: mid + sc(1) }, pal().text, DT_CENTER);

@@ -29,12 +29,8 @@ pub(crate) fn ps_strip() -> String {
 pub(crate) const PS_BLOCK: &str = include_str!("profile.ps1");
 pub(crate) const SHELLS: [&str; 2] = ["powershell", "pwsh"];
 
-// Where scripts are not allowed (the Windows default is Restricted) a profile only prints an error in every new window, so
-// there the block is not written and an earlier one is taken out. Process scope is ours, not the user's: skipped.
 pub(crate) fn profile_install() -> Result<(), String> {
-    let add = "New-Item -Force -ItemType Directory (Split-Path $p) | Out-Null; Set-Content $p ($t.TrimEnd() + [Environment]::NewLine + $b) -Encoding utf8";
-    let remove = "if($t.Trim()){Set-Content $p $t -Encoding utf8}else{Remove-Item $p}";
-    shells_run(&format!("{}$b=@'\n{PS_BLOCK}'@; $e=Get-ExecutionPolicy -List | Where-Object {{$_.Scope -ne 'Process' -and $_.ExecutionPolicy -ne 'Undefined'}} | Select-Object -First 1; if([string]$e.ExecutionPolicy -match '^(RemoteSigned|Unrestricted|Bypass)$'){{{add}}}elseif((Test-Path $p) -and ([string](Get-Content $p -Raw)).Contains('# >>> topbar >>>')){{{remove}}}", ps_strip()))
+    shells_run(&format!("{}$b=@'\n{PS_BLOCK}'@; New-Item -Force -ItemType Directory (Split-Path $p) | Out-Null; Set-Content $p ($t.TrimEnd() + [Environment]::NewLine + $b) -Encoding utf8", ps_strip()))
 }
 
 pub(crate) fn profile_uninstall() -> Result<(), String> {
@@ -47,6 +43,58 @@ pub(crate) fn shells_run(script: &str) -> Result<(), String> {
     let r = run(SHELLS[0], &["-NoProfile", "-Command", script]);
     let _ = run(SHELLS[1], &["-NoProfile", "-Command", script]);
     r
+}
+
+// The defaults the bar starts with on a fresh install (and on every install, whatever a previous one had left):
+// the user's own look comes from the settings window later, never from a config file left behind.
+const DEFAULT_FILES: [(&str, &str); 11] = [
+    ("style.txt", "win11-dark"),
+    ("icon-size.txt", "100"),
+    ("align-left.txt", "1"),
+    ("start-left.txt", "1"),
+    ("side.txt", "bottom"),
+    ("bar-size.txt", "1"),
+    ("tray-all.txt", "0"),
+    ("autohide.txt", "0"),
+    ("floating.txt", "0"),
+    ("alttab-monitor.txt", "0"),
+    ("bar-opacity.txt", "100"),
+];
+const DEFAULT_TOPBAR: [(&str, &str); 7] = [
+    ("topbar-no-search.txt", "1"),
+    ("topbar-no-taskview.txt", "1"),
+    ("topbar-never-combine.txt", "1"),
+    ("topbar-keyboard.txt", "1"),
+    ("topbar-app-icon-px.txt", "24"),
+    ("topbar-font-percent.txt", "110"),
+    ("topbar-stick.txt", "0"),
+];
+
+pub(crate) fn write_default_config() -> Result<(), String> {
+    let data = program_data().join("WinRust");
+    fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    // the style's own colours and any "follow Windows" look stay off, so win11-dark is really what runs
+    for name in ["colors.txt", "windows-looks.txt"] {
+        let _ = fs::remove_file(data.join(name));
+    }
+    for (name, body) in DEFAULT_FILES {
+        fs::write(data.join(name), body).map_err(|e| format!("{}: {e}", data.join(name).display()))?;
+    }
+    let app = appdata_dir();
+    if !app.as_os_str().is_empty() {
+        fs::create_dir_all(&app).map_err(|e| e.to_string())?;
+        // every previous switch goes: a fresh install must not inherit an old config
+        for e in fs::read_dir(&app).map_err(|e| e.to_string())?.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("topbar-") && name.ends_with(".txt") {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+        for (name, body) in DEFAULT_TOPBAR {
+            fs::write(app.join(name), body).map_err(|e| format!("{}: {e}", app.join(name).display()))?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
@@ -69,6 +117,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         }
         let _ = winrust_common::launch::program(&rsh.to_string_lossy());
         run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
+        soft(t!("не удалось записать настройки панели по умолчанию", "could not write the bar's default settings", ja: "バーの既定の設定を書き込めませんでした", pt: "não foi possível gravar as configurações padrão da barra", zh: "无法写入任务栏默认设置", es: "no se pudo escribir la configuración predeterminada de la barra", de: "Standardeinstellungen der Leiste konnten nicht geschrieben werden", fr: "impossible d’écrire les réglages par défaut de la barre", tr: "çubuğun varsayılan ayarları yazılamadı", tw: "無法寫入工作列預設設定"), write_default_config());
         // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
         // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
         // Fallback when the task cannot be made: the plain Run key and a normal-rights bar.

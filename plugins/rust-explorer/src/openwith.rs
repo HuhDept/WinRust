@@ -48,10 +48,20 @@ pub(super) fn fix_alpha(px: &mut [u32]) {
 
 /// The icon at `loc` (path and index) as a small 32-bit bitmap for a menu item; null when there is none. The caller deletes it.
 pub(super) unsafe fn icon_bitmap(file: &str, index: i32) -> HBITMAP {
-    use windows_sys::Win32::{Graphics::Gdi::GetDC, UI::{Shell::ExtractIconExW, WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, GetSystemMetrics, SM_CXSMICON}}};
+    use windows_sys::Win32::UI::{Shell::ExtractIconExW, WindowsAndMessaging::DestroyIcon};
     let (mut large, mut small) = (ptr::null_mut(), ptr::null_mut());
     if ExtractIconExW(w(file).as_ptr(), index, &mut large, &mut small, 1) == 0 { return ptr::null_mut(); }
     let icon = if small.is_null() { large } else { small };
+    let bitmap = hicon_bitmap(icon);
+    if !large.is_null() { DestroyIcon(large); }
+    if !small.is_null() && small != large { DestroyIcon(small); }
+    bitmap
+}
+
+/// A small HICON drawn onto an empty 32-bit bitmap for a menu item; null when it cannot be created. The caller deletes it.
+pub(super) unsafe fn hicon_bitmap(icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON) -> HBITMAP {
+    use windows_sys::Win32::{Graphics::Gdi::GetDC, UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, GetSystemMetrics, SM_CXSMICON}};
+    if icon.is_null() { return ptr::null_mut(); }
     let size = GetSystemMetrics(SM_CXSMICON).max(16);
     let mut bi: BITMAPINFO = std::mem::zeroed();
     bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: size, biHeight: -size, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
@@ -66,8 +76,6 @@ pub(super) unsafe fn icon_bitmap(file: &str, index: i32) -> HBITMAP {
         fix_alpha(std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize));
     }
     DeleteDC(dc);
-    if !large.is_null() { DestroyIcon(large); }
-    if !small.is_null() { DestroyIcon(small); }
     bitmap
 }
 
@@ -128,23 +136,13 @@ pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> window
 /// "Choose another app on this PC…": a program picked in a file dialog gets the file as its argument. A program that asks for more
 /// rights shows the usual UAC prompt (ShellExecute), nothing here elevates by itself.
 pub(super) unsafe fn run_other(h: HWND, file: &Path) {
-    let label = t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)");
-    let Some(path) = winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_program(h, label)) else { return };
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
-        run_exe(h, &path.to_string_lossy(), file);
-    } else {
-        cant_start(h, &path.to_string_lossy());
-    }
-}
-
-unsafe fn native_program(h: HWND, label: &str) -> Option<std::path::PathBuf> {
-    let dialog = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-    let (name, spec) = (HSTRING::from(label), HSTRING::from("*.exe"));
+    let Ok(dialog) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) else { return };
+    let (name, spec) = (HSTRING::from(t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)")), HSTRING::from("*.exe"));
     let _ = dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]);
     let _ = dialog.SetTitle(&HSTRING::from(t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式")));
-    dialog.Show(Some(WHWND(h))).ok()?;
-    let exe = dialog.GetResult().and_then(|r| r.GetDisplayName(SIGDN_FILESYSPATH)).ok()?;
-    Some(take(exe).into())
+    if dialog.Show(Some(WHWND(h))).is_err() { return; } // cancelled
+    let Ok(exe) = dialog.GetResult().and_then(|r| r.GetDisplayName(SIGDN_FILESYSPATH)) else { return };
+    run_exe(h, &take(exe), file);
 }
 
 /// Starts the program `exe` with the file as its argument.

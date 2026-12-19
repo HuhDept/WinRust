@@ -110,36 +110,6 @@ fn switch_desktop(target: usize) {
     }
 }
 
-/// The Task View button's right-click menu while Explorer is the shell (#367, #294): one row per virtual desktop (the
-/// current one marked, a click goes there), then a new desktop, closing this one and Task View, through Windows' own
-/// shortcuts. Moving a window to another desktop is in Task View itself.
-pub(crate) unsafe fn desktops_menu(x: i32) {
-    let (cur, count) = desktops().map_or((0, 1), |(c, n)| (c, n.clamp(1, 9)));
-    let mut items: Vec<fly::MItem> = (0..count)
-        .map(|i| fly::MItem::new(tf!("Рабочий стол {}", "Desktop {}", ja: "デスクトップ {}", pt: "Área de trabalho {}", zh: "桌面 {}", es: "Escritorio {}", de: "Desktop {}", fr: "Bureau {}", tr: "Masaüstü {}", tw: "桌面 {}", ko: "데스크톱 {}", i + 1)).on(i == cur))
-        .collect();
-    items.push(fly::MItem::new(t!("Новый рабочий стол", "New desktop", ja: "新しいデスクトップ", pt: "Nova área de trabalho", zh: "新建桌面", es: "Nuevo escritorio", de: "Neuer Desktop", fr: "Nouveau bureau", tr: "Yeni masaüstü", tw: "新增桌面", ko: "새 데스크톱")).hint("Ctrl+Win+D").sep());
-    if count > 1 {
-        items.push(fly::MItem::new(t!("Закрыть этот рабочий стол", "Close this desktop", ja: "このデスクトップを閉じる", pt: "Fechar esta área de trabalho", zh: "关闭此桌面", es: "Cerrar este escritorio", de: "Diesen Desktop schließen", fr: "Fermer ce bureau", tr: "Bu masaüstünü kapat", tw: "關閉此桌面", ko: "이 데스크톱 닫기")).hint("Ctrl+Win+F4"));
-    }
-    items.push(fly::MItem::new(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aktive Anwendungen", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기")).hint("Win+Tab").sep());
-    let title = t!("Рабочие столы", "Desktops", ja: "デスクトップ", pt: "Áreas de trabalho", zh: "桌面", es: "Escritorios", de: "Desktops", fr: "Bureaux", tr: "Masaüstleri", tw: "桌面", ko: "데스크톱");
-    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Das Mausrad auf der Schaltfläche wechselt auch", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "在按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환");
-    fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| match i {
-        i if i < count => step_desktops(i as isize - cur as isize),
-        i if i == count => keys(&[VK_CONTROL, VK_LWIN, b'D' as u16]),
-        i if i == count + 1 && count > 1 => keys(&[VK_CONTROL, VK_LWIN, VK_F4]),
-        _ => keys(&[VK_LWIN, VK_TAB]),
-    });
-}
-
-/// Moves `by` virtual desktops to the right (left when negative) with Ctrl+Win+arrow, which needs Explorer.
-pub(crate) unsafe fn step_desktops(by: isize) {
-    for _ in 0..by.unsigned_abs() {
-        keys(&[VK_CONTROL, VK_LWIN, if by > 0 { VK_RIGHT } else { VK_LEFT }]);
-    }
-}
-
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
 pub(crate) fn run_dialog() {
@@ -376,30 +346,6 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
                 }
                 return 1;
-            }
-            // Win+arrows (snap, maximize, minimize; with Shift Left/Right: to the next monitor), Win+M, Win+Shift+M and Win+Home
-            // are Explorer's; without it, ours. Ctrl+Win+Left/Right stay Windows' own (virtual desktops, also sent by switch_desktop).
-            if !EXPLORER_UP.load(Relaxed) && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) {
-                let shift = held(VK_SHIFT);
-                let action = match k.vkCode as u16 {
-                    VK_LEFT => Some((WIN_ARROW, 0)),
-                    VK_RIGHT => Some((WIN_ARROW, 1)),
-                    VK_UP if !shift => Some((WIN_ARROW, 2)),
-                    VK_DOWN if !shift => Some((WIN_ARROW, 3)),
-                    0x4D => Some((WIN_MIN, shift as usize)), // M
-                    VK_HOME if !shift => Some((WIN_MIN, 2)),
-                    _ => None,
-                };
-                if let Some((msg, wp)) = action {
-                    // once per press: a held key must not throw the window across every slot
-                    if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
-                        WIN_ALONE.store(false, Relaxed);
-                        keybd_event(0xE8, 0, 0, 0); // a key between Win down and up: no Start menu on release
-                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
-                        PostMessageW(BAR.load(Relaxed) as HWND, msg, wp, (shift && msg == WIN_ARROW) as isize);
-                    }
-                    return 1;
-                }
             }
             // Win+X: our power-user menu (the one Start's right click opens); Explorer's needs its own taskbar, which is hidden
             if k.vkCode == b'X' as u32 && (held(VK_LWIN) || held(VK_RWIN)) && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {

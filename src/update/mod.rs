@@ -38,7 +38,6 @@ fn targets(name: &str) -> Vec<PathBuf> {
         "topbar.exe" | "reshell.exe" | "oxid-settings.exe" => vec![bar_dir().join(name)],
         "rust-explorer.exe" => vec![rx_dir().join(name), files_dir().join(FILES_EXE)],
         "rs-shell.exe" => vec![rx_dir().join(name)],
-        "rs-wallpaper.exe" => vec![st_dir().join(name)],
         "wintools.exe" => vec![wt_dir().join(name)],
         "wiztree.exe" => vec![wz_dir().join(name)], // never Program Files\wiztree: that path is also the real WizTree.exe (#410)
         "photoview.exe" | "rust-settings.exe" | "purge.exe" => vec![pf.join(name.trim_end_matches(".exe")).join(name)],
@@ -68,9 +67,8 @@ fn sweep() {
 }
 
 /// `autoupdate`: one check. Each file is on its own: a failed download leaves the others updated and itself as it was.
-/// `now`: a person asked, so the switch that turns the daily check off does not apply.
-pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
-    if !now && !autoupdate_enabled() {
+pub(crate) fn autoupdate() -> Result<String, String> {
+    if !autoupdate_enabled() {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用").into());
     }
     sweep();
@@ -105,8 +103,7 @@ pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
 fn needs_update(name: &str, t: &Path, sha: &str) -> bool {
     match fs::read(t) {
         Ok(b) => sha256_hex(&b) != sha,
-        // a companion that a newer release added to an installed plugin
-        Err(_) => !t.exists() && (name == "oxid-settings.exe" && bar_dir().join("topbar.exe").is_file() || name == "rs-wallpaper.exe" && st_dir().join("rust-settings.exe").is_file()),
+        Err(_) => !t.exists() && name == "oxid-settings.exe" && bar_dir().join("topbar.exe").is_file(),
     }
 }
 
@@ -152,28 +149,13 @@ fn from_self(work: &Path) -> Result<String, String> {
     } else { Err(format!("{msg}; {}", errs.join("; "))) }
 }
 
-/// A newer signed release than this one, found by the installer window (None until found, or when up to date).
+/// A newer signed release than this one (None until one is found, or when up to date). Nothing looks for it
+/// on its own any more: the startup version check is gone, and only the explicit `update` command fetches.
 pub(crate) static NEWER: Mutex<Option<String>> = Mutex::new(None);
 
 /// This build's version. Not the installed one: an old WinRust.exe then called itself new and hid the update (#311).
 pub(crate) fn current() -> &'static str {
     concat!("v", env!("CARGO_PKG_VERSION"))
-}
-
-/// Asks GitHub for the latest signed manifest (only to compare versions, nothing is installed); remembers a newer one in `NEWER`.
-pub(crate) fn look_for_update() -> Option<String> {
-    let work = env::temp_dir().join(format!("winrust-vercheck-{}", std::process::id()));
-    fs::create_dir_all(&work).ok()?;
-    let r = (|| {
-        let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-        fetch(&format!("{BASE}/latest/download/manifest.txt"), &mt).ok()?;
-        fetch(&format!("{BASE}/latest/download/manifest.sig"), &ms).ok()?;
-        let m = verify(&fs::read(&mt).ok()?, &fs::read_to_string(&ms).ok()?, KEY).ok()?;
-        (ver(&m.version)? > ver(current())?).then_some(m.version)
-    })();
-    let _ = fs::remove_dir_all(&work);
-    *NEWER.lock().unwrap() = r.clone();
-    r
 }
 
 fn check(work: &Path) -> Result<String, String> {

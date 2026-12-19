@@ -188,7 +188,6 @@ fn restyle(main: HWND) {
         }
     }
     apply(main);
-    crate::gui::apply_icon(main);
 }
 
 fn draw_menu(d: &DRAWITEMSTRUCT) {

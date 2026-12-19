@@ -11,27 +11,11 @@ thread_local! {
     pub(super) static BCTX: std::cell::Cell<BucketCtx> = const { std::cell::Cell::new(BucketCtx { today: 0, off: 0, week_start: 0, last_week_start: 0, month_start: 0, prev_month_start: 0, year_start: 0 }) };
 }
 
-/// Windows' sort key of a name: comparing two keys gives Explorer's own name order, where numbers count by value, so "2"
-/// comes before "10" and "1-9" before "1-10". Not `StrCmpLogicalW`: it answers in a circle for digits like `²`
-/// ("11" < "²" < "9" < "11"), and a sort that notices panics, which ends the process.
-pub(super) fn name_key(s: &str) -> Vec<u8> {
-    use windows_sys::Win32::Globalization::{LCMAP_SORTKEY, LCMapStringEx, NORM_IGNORECASE, SORT_DIGITSASNUMBERS};
-    let u: Vec<u16> = s.encode_utf16().collect();
-    // SAFETY: the source is `u.len()` characters long; for a sort key the size of `to` is in bytes, and nothing is written past it.
-    let map = |to: *mut u8, n: usize| unsafe {
-        LCMapStringEx(ptr::null(), LCMAP_SORTKEY | NORM_IGNORECASE | SORT_DIGITSASNUMBERS, u.as_ptr(), u.len() as i32, to.cast(), n as i32, ptr::null(), ptr::null(), 0).max(0) as usize
-    };
-    let mut b = [0u8; 1024];
-    let n = map(b.as_mut_ptr(), b.len());
-    if n > 0 || u.is_empty() { return b[..n].to_vec(); }
-    let mut v = vec![0; map(ptr::null_mut(), 0)]; // a very long one: ask for its size first
-    if !v.is_empty() { map(v.as_mut_ptr(), v.len()); }
-    v
-}
-
-/// Sorts by a key made once per item; equal ones keep their order, both ways.
-pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) {
-    if asc { v.sort_by_cached_key(key) } else { v.sort_by_cached_key(|x| std::cmp::Reverse(key(x))) }
+/// Explorer's own name order, `StrCmpLogicalW`: numbers count by value, so "2" comes before "10" and "1-9" before "1-10".
+pub(super) fn name_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (x, y) = (wide(a), wide(b));
+    (unsafe { windows_sys::Win32::UI::Shell::StrCmpLogicalW(x.as_ptr(), y.as_ptr()) }).cmp(&0)
 }
 
 /// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 size, 2 modified), ties by name.
@@ -39,15 +23,11 @@ pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) 
 pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, grouped: bool) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && mixed_marker().exists();
-    // by name first: each later sort keeps the order of the rows that are equal for it
-    sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r)));
-    match col {
-        1 => sort_by(rows, asc, |r| r.time),
-        2 => sort_by(rows, asc, |r| type_text(&r.name, r.dir)),
-        3 => sort_by(rows, asc, |r| r.size),
-        _ => {}
-    }
-    if !mixed { rows.sort_by_key(|r| !r.dir); }
+    rows.sort_by(|a, b| {
+        let o = match col { 1 => a.time.cmp(&b.time), 2 => type_text(&a.name, a.dir).cmp(&type_text(&b.name, b.dir)), 3 => a.size.cmp(&b.size), _ => name_cmp(key(a), key(b)) };
+        let dirs = if mixed { std::cmp::Ordering::Equal } else { (!a.dir).cmp(&!b.dir) };
+        dirs.then(if asc { o } else { o.reverse() }).then_with(|| name_cmp(key(a), key(b)))
+    });
     // grouped by date: the groups are contiguous (the stable sort keeps the order above inside each one)
     if grouped {
         bucket_refresh();
@@ -299,11 +279,6 @@ pub(super) fn date_text(ft: u64) -> String {
 /// None = `dir` itself is unreadable. The rows carry their date group; headings are added by the caller.
 pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
     if this_pc(dir) { return Some(ui::drive_rows()); }
-    if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), false);
-        return Some(rows);
-    }
     let grouped = group_on(dir);
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
@@ -336,10 +311,7 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
 
 /// Loads `dir` into the file list and the active tab. Unreadable dir (access denied, gone) leaves the view unchanged.
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
-pub(super) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
-    if unc_server(dir).is_some() { return None; } // bare \\server: not a file-system folder, do not wait on the network
-    fs::metadata(dir).and_then(|m| m.modified()).ok()
-}
+pub(super) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> { fs::metadata(dir).and_then(|m| m.modified()).ok() }
 
 /// A local folder's write time moves when something in it appears, vanishes or is renamed; polled, so no handle is held
 /// that would block renaming a parent or ejecting a drive.
@@ -449,7 +421,6 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 }
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
-    let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() { ui::set_search(None); } // a folder again: the pill shows its path, and rows group again
     let Some(mut rows) = rows_of(&dir) else { return };
@@ -462,9 +433,6 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     if grouped && !grouped_icons { hidden = insert_headers(&mut rows, collapsed); }
     SEEN_CHANGE.set(seen);
     if !desk() { unsafe { SetWindowTextW(h, w(&address_text(&dir)).as_ptr()) }; }
-    // before the rows change: anything below may repaint the list, and a picture asked for then under the old
-    // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh
-    reset_thumbs();
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
         if let Some(t) = st.tabs.get_mut(st.active) { *t = dir.clone(); }
         st.dir = dir.clone(); st.rows = rows; st.hidden = hidden; st.collapsed = collapsed;
@@ -488,6 +456,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     if !desk() { list_view(list, this_pc(&dir)); ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_dirty(); // the pane highlights where we are
+    reset_thumbs();
     if desk() {
         put(list, LVM_DELETEALLITEMS, 0, 0);
         desk::fill(list, n);
@@ -502,28 +471,10 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
         put(list, LVM_DELETEALLITEMS, 0, 0);
         put(list, LVM_SETITEMCOUNT, n, 0);
     }
-    if let Some(child) = (!desk()).then(|| came_from(&from, &dir)).flatten() {
-        select_row(&child);
-    }
     if !this_pc(&dir) {
         let names = ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).filter(|r| r.dir && !r.hdr).map(|r| r.name.clone()).collect());
         folder_sizes(h, dir, names);
     }
-}
-
-/// The folder directly inside `dir` that leads to `from`; None when `from` is not below `dir`.
-fn came_from(from: &std::path::Path, dir: &std::path::Path) -> Option<String> {
-    Some(from.strip_prefix(dir).ok()?.components().next()?.as_os_str().to_string_lossy().into_owned())
-}
-
-#[cfg(test)]
-#[test]
-fn came_from_names_the_child_we_left() {
-    use std::path::Path;
-    let of = |f: &str, d: &str| came_from(Path::new(f), Path::new(d));
-    assert_eq!(of(r"C:\a\b\c", r"C:\a").as_deref(), Some("b"));
-    assert_eq!(of(r"C:\a", r"C:\a"), None);
-    assert_eq!(of(r"C:\a", r"C:\a\b"), None);
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {

@@ -25,26 +25,7 @@ pub(crate) fn refresh_buttons() {
     BTNS.set(build_buttons(wins));
 }
 
-thread_local! {
-    // every window in the order it first appeared: the previews keep it, whatever was focused since (#832)
-    static SEEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
-    seen.retain(|w| wins.contains(w));
-    for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
-        if !seen.contains(&w) {
-            seen.push(w);
-        }
-    }
-}
-
-pub(super) fn in_seen_order(wins: &mut [HWND]) {
-    SEEN.with_borrow(|s| wins.sort_by_key(|&w| s.iter().position(|&x| x == w as isize)));
-}
-
 pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
-    SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
     let ordered = if split {
         ORDER.with_borrow_mut(|o| {
@@ -59,8 +40,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     } else {
         wins
     };
-    let mut btns = vec![Btn { pin: None, wins: vec![], icon: null_mut(), mon: 0, title: String::new() }];
-    PINS.with_borrow(|pins| btns.extend((0..pins.len()).map(|i| Btn { pin: Some(i), wins: vec![], icon: null_mut(), mon: 0, title: String::new() })));
+    let mut btns = vec![Btn { pin: None, wins: vec![], icon: null_mut(), mon: 0, title: String::new(), file_manager: false }];
+    PINS.with_borrow(|pins| btns.extend((0..pins.len()).map(|i| Btn { pin: Some(i), wins: vec![], icon: null_mut(), mon: 0, title: String::new(), file_manager: false })));
     let active = file_manager::replacement().is_some();
     let manager = PINS.with_borrow(|p| p.iter().position(|p| p.file_manager));
     let mut loose: Vec<HWND> = Vec::new();
@@ -73,7 +54,23 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     for w in ordered {
         let exe = unsafe { exe_of(w) };
         if active && unsafe { file_manager::window(w, &exe) } {
-            if let Some(i) = manager { btns[1 + i].wins.push(w); } else { loose.push(w); }
+            let title = file_manager::folder_title(&unsafe { win_title(w) });
+            // A pinned file-manager button takes the first window (it shows the folder name, like any pinned app);
+            // in "never combine" mode further windows each get a button of their own. Unpinned: one button per window
+            // in split mode, one grouped button in combined mode.
+            if let Some(i) = manager {
+                if !split || btns[1 + i].wins.is_empty() {
+                    btns[1 + i].wins.push(w);
+                    btns[1 + i].file_manager = true;
+                    if split { btns[1 + i].title = title; }
+                } else {
+                    btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title, file_manager: true });
+                }
+            } else if split {
+                btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title, file_manager: true });
+            } else {
+                loose.push(w);
+            }
             continue;
         }
         let exe = as_pinned_exe(&exe, &explorer, explorer_pinned);
@@ -99,7 +96,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 let meta_icon = unsafe { win_meta(w).1 };
                 let pin_icon = PINS.with_borrow(|p| p.get(i).map_or(null_mut(), |x| x.icon));
                 let icon = if meta_icon.is_null() { pin_icon } else { meta_icon };
-                btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { win_title(w) } });
+                btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { win_title(w) }, file_manager: false });
                 PINS.with_borrow(|p| {
                     if let Some(p) = p.get(i) {
                         anchors.push((DragButton::Window(w as isize), DragButton::Pin(p.lnk.clone())));
@@ -111,7 +108,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     }
     if split {
         for w in loose {
-            btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title: unsafe { win_title(w) } });
+            let exe = unsafe { exe_of(w) };
+            btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title: unsafe { win_title(w) }, file_manager: active && unsafe { file_manager::window(w, &exe) } });
         }
     } else {
         // EnumWindows lists by z-order, so clicking a window would jump its button to the front: keep the order they first appeared in
@@ -130,7 +128,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 match same {
                     Some(i) => btns[i].wins.push(w),
                     None => {
-                        btns.push(Btn { pin: None, wins: vec![w], icon: meta.1, mon: 0, title: String::new() });
+                        btns.push(Btn { pin: None, wins: vec![w], icon: meta.1, mon: 0, title: String::new(), file_manager: false });
                         keys.push(key.unwrap_or_default());
                     }
                 }
@@ -197,7 +195,7 @@ pub(super) fn by_monitor(btns: Vec<Btn>, main: isize, of: impl Fn(HWND) -> isize
             let wins: Vec<HWND> = b.wins.iter().copied().filter(|&w| of(w) == m).collect();
             // secondary bars draw Start and idle pins from the primary entries
             if !wins.is_empty() || (m == main && (i == 0 || b.pin.is_some())) {
-                out.push(Btn { pin: b.pin, wins, icon: b.icon, mon: if m == main { 0 } else { m }, title: b.title.clone() });
+                out.push(Btn { pin: b.pin, wins, icon: b.icon, mon: if m == main { 0 } else { m }, title: b.title.clone(), file_manager: b.file_manager });
             }
         }
         if m == main {
@@ -462,7 +460,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let sz_idx = i18n::style::bar_size() as usize % 3;
     if show_labels() {
         let labeled: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(primary_n()).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect());
-        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx] + spacing_delta()), sc(160 + [-12, 0, 20][sz_idx]));
+        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx]), sc(160 + [-12, 0, 20][sz_idx]));
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
@@ -505,7 +503,7 @@ pub(super) fn layout(w: i32) -> Layout {
     // and never below 16 px.
     let total_n = (btns_len + lead).max(1); // + the search and Task View slots
     let group_n = (total_n - i32::from(sl)).max(1);
-    let pitch = fit::compact_width(icon_px(), icon_air()); // the number `fit_content_w()` reserves per compact button
+    let pitch = fit::compact_width(icon_px(), sc(8)); // the number `fit_content_w()` reserves per compact button
     let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
@@ -614,15 +612,4 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     let n = primary_n() as i32 + l.lead - i32::from(sl);
     let (d, i) = (x - l.x0, (x - l.x0) / (l.bw + l.gap));
     if d < 0 && corner && n > 0 { first() } else if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
-}
-
-#[cfg(test)]
-mod seen_tests {
-    #[test]
-    fn focusing_a_window_does_not_reorder_previews() {
-        let mut seen = Vec::new();
-        super::note_seen(&mut seen, &[3, 2, 1]);
-        super::note_seen(&mut seen, &[1, 4, 3]); // 1 came to the front, 2 closed, 4 is new
-        assert_eq!(seen, [1, 3, 4]);
-    }
 }

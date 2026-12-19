@@ -45,11 +45,11 @@ pub fn theme(dark: bool) -> Theme {
             text: Rgb(245, 245, 247),
             dim: Rgb(142, 142, 147),
             border: Rgb(46, 46, 50),
-            sel: Rgb(44, 44, 49),
-            hover: Rgb(33, 33, 37),
+            sel: Rgb(46, 46, 52),
+            hover: Rgb(34, 34, 39),
             accent: Rgb(10, 132, 255),
-            heat0: Rgb(16, 34, 60),
-            heat1: Rgb(20, 98, 196),
+            heat0: Rgb(22, 32, 48),
+            heat1: Rgb(30, 74, 136),
             warn: Rgb(255, 214, 10),
             bad: Rgb(255, 69, 58),
         }
@@ -57,16 +57,16 @@ pub fn theme(dark: bool) -> Theme {
         Theme {
             dark,
             bg: Rgb(251, 251, 253),
-            nav: Rgb(242, 242, 247),
+            nav: Rgb(243, 243, 247),
             panel: Rgb(255, 255, 255),
             text: Rgb(29, 29, 31),
-            dim: Rgb(110, 110, 115),
-            border: Rgb(229, 229, 234),
-            sel: Rgb(229, 229, 234),
-            hover: Rgb(238, 238, 242),
+            dim: Rgb(112, 112, 118),
+            border: Rgb(230, 231, 236),
+            sel: Rgb(230, 232, 239),
+            hover: Rgb(241, 242, 246),
             accent: Rgb(0, 113, 227),
-            heat0: Rgb(232, 241, 253),
-            heat1: Rgb(102, 166, 240),
+            heat0: Rgb(243, 247, 253),
+            heat1: Rgb(165, 203, 242),
             warn: Rgb(178, 110, 0),
             bad: Rgb(215, 0, 21),
         }
@@ -325,9 +325,9 @@ impl<'a> G<'a> {
     }
 }
 
-/// Цвет «тепловой» подсветки ячейки по доле от шкалы (корень — чтобы малые значения были заметны).
+/// Цвет «тепловой» подсветки ячейки по доле от шкалы (мягкая кривая, чтобы даже занятые ячейки не выглядели залитыми).
 pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
-    th.heat0.lerp(th.heat1, ((value / scale).max(0.0).sqrt()) as f32)
+    th.heat0.lerp(th.heat1, ((value / scale).clamp(0.0, 1.0) as f32).powf(0.8))
 }
 
 /// Человекочитаемые единицы.

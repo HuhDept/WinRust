@@ -205,3 +205,17 @@ pub(crate) fn profile_path() -> String {
         None => "$p=$PROFILE;".into(),
     }
 }
+
+/// `%APPDATA%` of the session's own user (the one topbar's settings belong to). The installer may run under another
+/// account (UAC answered with another admin): their Roaming folder comes from their hive, not from this process's env.
+pub(crate) fn appdata_dir() -> PathBuf {
+    let Some(sid) = env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)) else {
+        return env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    };
+    let profile = reg_str(&format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}"), "ProfileImagePath").unwrap_or_default();
+    let appdata = reg_str(&format!(r"HKU\{sid}\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"), "AppData").unwrap_or_default();
+    if appdata.is_empty() {
+        return env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    }
+    PathBuf::from(appdata.replace("%USERPROFILE%", &profile).replace("%USERPROFILE%".to_lowercase().as_str(), &profile))
+}
