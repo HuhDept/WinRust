@@ -1,4 +1,4 @@
-//! topbar: pure layout, hit-testing, and geometry for the Win+Shift+S snip overlay (host-tested, no Win32 calls).
+//! topbar: pure layout, hit-testing, animation, and geometry for the Win+Shift+S snip overlay (host-tested, no Win32 calls).
 
 /// Capture mode selected on the top pill bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,6 +83,10 @@ impl Rect {
         pt.0 >= self.left && pt.0 < self.right && pt.1 >= self.top && pt.1 < self.bottom
     }
 
+    pub(crate) fn offset(self, dx: i32, dy: i32) -> Self {
+        Self { left: self.left + dx, top: self.top + dy, right: self.right + dx, bottom: self.bottom + dy }
+    }
+
     pub(crate) fn clamp_to(self, bounds: Rect) -> Self {
         let left = self.left.clamp(bounds.left, bounds.right);
         let top = self.top.clamp(bounds.top, bounds.bottom);
@@ -105,25 +109,61 @@ pub(crate) enum Stroke {
 pub(crate) struct TopBarLayout {
     pub bar: Rect,
     pub items: [(TopAction, Rect); 4],
+    pub sep_x: i32,
 }
 
-#[derive(Clone, Copy, Debug)]
+impl TopBarLayout {
+    pub(crate) fn offset_y(self, dy: i32) -> Self {
+        if dy == 0 {
+            return self;
+        }
+        let mut items = self.items;
+        for (_, r) in &mut items {
+            *r = r.offset(0, dy);
+        }
+        Self { bar: self.bar.offset(0, dy), items, sep_x: self.sep_x }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct SelBarLayout {
     pub bar: Rect,
-    pub items: [(SelAction, Rect); 10],
+    pub items: Vec<(SelAction, Rect)>,
+    pub seps: [i32; 2],
+    pub above: bool,
+}
+
+impl SelBarLayout {
+    pub(crate) fn offset_y(mut self, dy: i32) -> Self {
+        if dy == 0 {
+            return self;
+        }
+        self.bar = self.bar.offset(0, dy);
+        for (_, r) in &mut self.items {
+            *r = r.offset(0, dy);
+        }
+        self
+    }
 }
 
 fn px(v: i32, scale: f32) -> i32 {
     ((v as f32) * scale.max(1.0)).round() as i32
 }
 
+/// Ease-out cubic slide offset from `dist` down to `0` over `duration_ms`.
+pub(crate) fn anim_offset(elapsed_ms: f32, duration_ms: f32, dist: i32) -> i32 {
+    let t = (elapsed_ms / duration_ms.max(1.0)).clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    ((dist as f32) * inv * inv * inv).round() as i32
+}
+
 /// Top capture pill bar centered near the top edge of `primary`: Region | Window | Full | Close.
 pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
-    let sep = px(9, scale);
-    let btn_h = px(30, scale);
-    let widths = [px(84, scale), px(88, scale), px(66, scale), px(32, scale)];
+    let sep = px(13, scale);
+    let btn_h = px(32, scale);
+    let widths = [px(86, scale), px(90, scale), px(68, scale), px(32, scale)];
     let total_w = pad * 2 + widths.iter().sum::<i32>() + gap * 2 + sep;
     let total_h = pad * 2 + btn_h;
     let left = primary.left + (primary.w() - total_w) / 2;
@@ -137,6 +177,7 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     let r1 = Rect { left: x, top: y, right: x + widths[1], bottom: y + btn_h };
     x = r1.right + gap;
     let r2 = Rect { left: x, top: y, right: x + widths[2], bottom: y + btn_h };
+    let sep_x = r2.right + sep / 2;
     x = r2.right + sep;
     let r3 = Rect { left: x, top: y, right: x + widths[3], bottom: y + btn_h };
 
@@ -148,28 +189,31 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
             (TopAction::Mode(Mode::Full), r2),
             (TopAction::Close, r3),
         ],
+        sep_x,
     }
 }
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
-/// Uses Icons + Labels for all primary tools and actions.
-pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32) -> SelBarLayout {
+/// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
+pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, has_undo: bool, scale: f32) -> SelBarLayout {
     let pad = px(6, scale);
-    let gap = px(3, scale);
-    let sep = px(10, scale);
+    let gap = px(4, scale);
+    let sep = px(13, scale);
     let btn_h = px(32, scale);
-    let specs: [(SelAction, i32, bool); 10] = [
-        (SelAction::Tool(Tool::Pen), px(62, scale), false),
-        (SelAction::Tool(Tool::Rect), px(62, scale), false),
-        (SelAction::Tool(Tool::Arrow), px(78, scale), false),
-        (SelAction::Tool(Tool::Blur), px(66, scale), true),
-        (SelAction::Undo, px(32, scale), false),
-        (SelAction::Pin, px(60, scale), false),
-        (SelAction::Edit, px(62, scale), false),
-        (SelAction::Save, px(68, scale), false),
-        (SelAction::Copy, px(74, scale), false),
-        (SelAction::Clear, px(32, scale), false),
-    ];
+    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(10);
+    specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
+    specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
+    specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
+    specs.push((SelAction::Tool(Tool::Blur), px(68, scale), !has_undo));
+    if has_undo {
+        specs.push((SelAction::Undo, px(32, scale), true));
+    }
+    specs.push((SelAction::Pin, px(62, scale), false));
+    specs.push((SelAction::Edit, px(64, scale), false));
+    specs.push((SelAction::Save, px(70, scale), false));
+    specs.push((SelAction::Copy, px(76, scale), true));
+    specs.push((SelAction::Clear, px(32, scale), false));
+
     let mut inner_w = 0;
     for (i, &(_, w, has_sep)) in specs.iter().enumerate() {
         inner_w += w;
@@ -179,38 +223,47 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32)
     }
     let total_w = pad * 2 + inner_w;
     let total_h = pad * 2 + btn_h;
-    let margin = px(8, scale);
+    let margin = px(10, scale);
 
     let max_left = (bounds.right - total_w - margin).max(bounds.left + margin);
     let left = (sel.right - total_w).clamp(bounds.left + margin, max_left);
     let below = sel.bottom + margin;
-    let above = sel.top - total_h - margin;
-    let top = if below + total_h <= bounds.bottom - margin {
-        below
-    } else if above >= top_bar.bottom + margin {
-        above
+    let above_y = sel.top - total_h - margin;
+    let (top, above) = if below + total_h <= bounds.bottom - margin {
+        (below, false)
+    } else if above_y >= top_bar.bottom + margin {
+        (above_y, true)
     } else {
-        (sel.bottom - total_h - margin).clamp(top_bar.bottom + margin, (bounds.bottom - total_h - margin).max(top_bar.bottom + margin))
+        (
+            (sel.bottom - total_h - margin).clamp(top_bar.bottom + margin, (bounds.bottom - total_h - margin).max(top_bar.bottom + margin)),
+            false,
+        )
     };
     let bar = Rect { left, top, right: left + total_w, bottom: top + total_h };
 
     let mut x = left + pad;
     let y = top + pad;
-    let mut items = [(SelAction::Clear, Rect::default()); 10];
-    for (i, &(act, w, has_sep)) in specs.iter().enumerate() {
+    let mut items = Vec::with_capacity(specs.len());
+    let mut seps = [0; 2];
+    let mut sep_i = 0;
+    for (act, w, has_sep) in specs {
         let r = Rect { left: x, top: y, right: x + w, bottom: y + btn_h };
-        items[i] = (act, r);
+        items.push((act, r));
+        if has_sep && sep_i < seps.len() {
+            seps[sep_i] = r.right + sep / 2;
+            sep_i += 1;
+        }
         x = r.right + if has_sep { sep } else { gap };
     }
-    SelBarLayout { bar, items }
+    SelBarLayout { bar, items, seps, above }
 }
 
 /// Position and dynamic width of the `W × H` dimension pill above the selection's top-left corner.
 pub(crate) fn dim_chip_rect(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32) -> Rect {
     let digits = sel.w().to_string().len() + sel.h().to_string().len();
-    let w = px(((digits as i32 + 3) * 8 + 20).max(88), scale);
+    let w = px(((digits as i32 + 3) * 8 + 26).max(92), scale);
     let h = px(26, scale);
-    let margin = px(8, scale);
+    let margin = px(10, scale);
     let max_left = (bounds.right - w - margin).max(bounds.left + margin);
     let left = sel.left.clamp(bounds.left + margin, max_left);
     let preferred = sel.top - h - margin;
@@ -332,27 +385,31 @@ mod tests {
     }
 
     #[test]
-    fn sel_bar_flips_above_near_bottom_and_clamps_horizontally() {
+    fn sel_bar_flips_above_and_shows_undo_conditionally() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);
 
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
-        let sb_mid = sel_bar_layout(mid, bounds, tb.bar, 1.0);
-        assert!(sb_mid.bar.top > mid.bottom);
-        assert!(sb_mid.bar.left >= bounds.left && sb_mid.bar.right <= bounds.right);
+        let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, 1.0);
+        let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, true, 1.0);
+        assert_eq!(sb_no_undo.items.len(), 9);
+        assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
+        assert_eq!(sb_with_undo.items.len(), 10);
+        assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
+        assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
-        let sb_low = sel_bar_layout(low, bounds, tb.bar, 1.0);
-        assert!(sb_low.bar.bottom <= low.top);
+        let sb_low = sel_bar_layout(low, bounds, tb.bar, true, 1.0);
+        assert!(sb_low.bar.bottom <= low.top && sb_low.above);
         assert!(sb_low.bar.left >= bounds.left);
 
-        for (act, r) in sb_low.items {
+        for &(act, r) in &sb_low.items {
             assert_eq!(hit_sel_bar(&sb_low, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
     }
 
     #[test]
-    fn handles_resize_and_move_clamp_cleanly() {
+    fn handles_resize_move_and_anim_offset() {
         let bounds = Rect { left: 0, top: 0, right: 1000, bottom: 800 };
         let sel = Rect { left: 100, top: 100, right: 300, bottom: 250 };
         assert_eq!(hit_handle(sel, (100, 100), 8), Some(Handle::NW));
@@ -366,6 +423,10 @@ mod tests {
         let moved = apply_move(sel, (150, 150), (1500, 1500), bounds);
         assert_eq!((moved.w(), moved.h()), (200, 150));
         assert_eq!((moved.right, moved.bottom), (1000, 800));
+
+        assert_eq!(anim_offset(0.0, 160.0, -20), -20);
+        assert_eq!(anim_offset(160.0, 160.0, -20), 0);
+        assert!(anim_offset(80.0, 160.0, -20) > -10 && anim_offset(80.0, 160.0, -20) < 0);
     }
 
     #[test]

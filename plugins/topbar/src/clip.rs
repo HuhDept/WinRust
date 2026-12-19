@@ -1,5 +1,5 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
-//! (Pen, Box, Arrow, Blur, Undo), resizable floating Pin preview, external Edit, Save, and Copy.
+//! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, and Copy.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod ui;
 use self::ui::{DragKind, Handle, Mode, Rect, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
@@ -11,6 +11,7 @@ use std::{
         Mutex,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
+    time::Instant,
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -19,8 +20,8 @@ use windows_sys::Win32::{
         Gdi::*,
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
-            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillPath, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics, GpPath, GpPen,
-            GpSolidFill, LineCapRound, PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
+            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics,
+            GpPath, GpPen, GpSolidFill, LineCapRound, PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
         },
     },
     System::LibraryLoader::GetModuleHandleW,
@@ -33,6 +34,9 @@ pub static DONE: Mutex<Option<String>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 const STROKE_COLOR: u32 = rgb(255, 69, 58);
+const ANIM_TIMER: usize = 1;
+const TOP_ANIM_MS: f32 = 160.0;
+const SEL_ANIM_MS: f32 = 140.0;
 
 struct St {
     orig: HBITMAP,
@@ -53,6 +57,9 @@ struct St {
     hover_top: Option<TopAction>,
     hover_sel: Option<SelAction>,
     top_bar: TopBarLayout,
+    open_at: Instant,
+    sel_bar_at: Option<Instant>,
+    cursor: *const u16,
     app: String, // foreground program when the overlay opened, for %window
     f_ui: HFONT,
     f_ico: HFONT,
@@ -187,8 +194,8 @@ unsafe fn run() {
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let windows = collect_windows(vx, vy, bounds);
     let top_bar = ui::top_bar_layout(primary, scale);
-    let f_ui = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
-    let f_ico = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
+    let f_ui = CreateFontW(-((12.5 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
+    let f_ico = CreateFontW(-((14.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
 
     ST.set(Some(St {
@@ -210,6 +217,9 @@ unsafe fn run() {
         hover_top: None,
         hover_sel: None,
         top_bar,
+        open_at: Instant::now(),
+        sel_bar_at: None,
+        cursor: IDC_CROSS,
         app: super::window_name(GetForegroundWindow()),
         f_ui,
         f_ico,
@@ -226,6 +236,7 @@ unsafe fn run() {
     let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP | WS_VISIBLE, vx, vy, w, h, null_mut(), null_mut(), hi, null());
     if !hw.is_null() {
         super::force_fg(hw);
+        SetTimer(hw, ANIM_TIMER, 16, None);
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             TranslateMessage(&m);
@@ -263,7 +274,7 @@ unsafe fn draw_rrect(dc: HDC, r: Rect, fill_col: u32, border_col: Option<u32>, r
     GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
     GdipClosePathFigure(path);
     let mut br: *mut GpSolidFill = null_mut();
-    GdipCreateSolidFill(argb(fill_col, 244), &mut br);
+    GdipCreateSolidFill(argb(fill_col, 246), &mut br);
     GdipFillPath(g, br as *mut GpBrush, path);
     GdipDeleteBrush(br as *mut GpBrush);
     if let Some(bc) = border_col {
@@ -277,9 +288,16 @@ unsafe fn draw_rrect(dc: HDC, r: Rect, fill_col: u32, border_col: Option<u32>, r
     GdipDeleteGraphics(g);
 }
 
+unsafe fn draw_divider(dc: HDC, x: i32, bar: Rect, col: u32, scale: f32) {
+    let inset = (8.0 * scale).round() as i32;
+    let br = CreateSolidBrush(col);
+    FillRect(dc, &RECT { left: x, top: bar.top + inset, right: x + 1, bottom: bar.bottom - inset }, br);
+    DeleteObject(br);
+}
+
 unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_ui: HFONT, fg: u32, bg: Option<u32>, scale: f32) {
     if let Some(c) = bg {
-        draw_rrect(dc, r, c, None, (10.0 * scale).round() as i32);
+        draw_rrect(dc, r, c, None, (12.0 * scale).round() as i32);
     }
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, fg);
@@ -291,17 +309,80 @@ unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_u
         SelectObject(dc, old);
         return;
     }
-    let ico_w = (20.0 * scale).round() as i32;
-    let pad = (7.0 * scale).round() as i32;
-    let gap = (3.0 * scale).round() as i32;
+    let wl = super::wide(label);
+    let gap = (5.0 * scale).round() as i32;
+    let pad = (6.0 * scale).round() as i32;
+    let mut gs: SIZE = zeroed();
+    let mut ls: SIZE = zeroed();
     let old = SelectObject(dc, f_ico);
-    let mut ir = RECT { left: r.left + pad, top: r.top, right: r.left + pad + ico_w, bottom: r.bottom };
+    GetTextExtentPoint32W(dc, wg.as_ptr(), (wg.len().saturating_sub(1)) as i32, &mut gs);
+    SelectObject(dc, f_ui);
+    GetTextExtentPoint32W(dc, wl.as_ptr(), (wl.len().saturating_sub(1)) as i32, &mut ls);
+    let content_w = gs.cx + gap + ls.cx;
+    let start_x = r.left + ((r.w() - content_w) / 2).max(pad);
+
+    SelectObject(dc, f_ico);
+    let mut ir = RECT { left: start_x, top: r.top, right: start_x + gs.cx, bottom: r.bottom };
     DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, f_ui);
-    let wl = super::wide(label);
     let mut lr = RECT { left: ir.right + gap, top: r.top, right: r.right - pad, bottom: r.bottom };
     DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
+}
+
+unsafe fn draw_selection_chrome(dc: HDC, r: Rect, accent: u32, show_handles: bool, scale: f32) {
+    let mut g: *mut GpGraphics = null_mut();
+    if GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        let mut pen: *mut GpPen = null_mut();
+        let bw = (1.5 * scale).max(1.5);
+        if GdipCreatePen1(argb(accent, 255), bw, UnitPixel, &mut pen) == 0 && !pen.is_null() {
+            let (l, t, rr, bb) = (r.left as f32, r.top as f32, r.right as f32, r.bottom as f32);
+            GdipDrawLine(g, pen, l, t, rr, t);
+            GdipDrawLine(g, pen, rr, t, rr, bb);
+            GdipDrawLine(g, pen, rr, bb, l, bb);
+            GdipDrawLine(g, pen, l, bb, l, t);
+            GdipDeletePen(pen);
+        }
+        if show_handles {
+            let outer_d = (10.0 * scale).round();
+            let ring = (2.0 * scale).max(1.5);
+            let inner_d = (outer_d - ring * 2.0).max(4.0);
+            let mut br_acc: *mut GpSolidFill = null_mut();
+            let mut br_wht: *mut GpSolidFill = null_mut();
+            GdipCreateSolidFill(argb(accent, 255), &mut br_acc);
+            GdipCreateSolidFill(0xFFFF_FFFF, &mut br_wht);
+            if !br_acc.is_null() && !br_wht.is_null() {
+                for (hx, hy) in [(r.left, r.top), (r.right, r.top), (r.left, r.bottom), (r.right, r.bottom)] {
+                    let (fx, fy) = (hx as f32, hy as f32);
+                    GdipFillEllipse(g, br_acc as *mut GpBrush, fx - outer_d / 2.0, fy - outer_d / 2.0, outer_d, outer_d);
+                    GdipFillEllipse(g, br_wht as *mut GpBrush, fx - inner_d / 2.0, fy - inner_d / 2.0, inner_d, inner_d);
+                }
+            }
+            if !br_acc.is_null() {
+                GdipDeleteBrush(br_acc as *mut GpBrush);
+            }
+            if !br_wht.is_null() {
+                GdipDeleteBrush(br_wht as *mut GpBrush);
+            }
+        }
+        GdipDeleteGraphics(g);
+    }
+    if show_handles && r.w() >= 48 && r.h() >= 48 {
+        let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        let len = (10.0 * scale).round() as i32;
+        let thick = (2.0 * scale).round().max(2.0) as i32;
+        let pill_r = thick * 2;
+        for pill in [
+            Rect { left: mx - len, top: r.top - thick, right: mx + len, bottom: r.top + thick },
+            Rect { left: mx - len, top: r.bottom - thick, right: mx + len, bottom: r.bottom + thick },
+            Rect { left: r.left - thick, top: my - len, right: r.left + thick, bottom: my + len },
+            Rect { left: r.right - thick, top: my - len, right: r.right + thick, bottom: my + len },
+        ] {
+            draw_rrect(dc, pill, rgb(255, 255, 255), Some(accent), pill_r);
+        }
+    }
 }
 
 unsafe fn draw_stroke(dc: HDC, orig: HBITMAP, stroke: &Stroke, ox: i32, oy: i32, scale: f32) {
@@ -367,13 +448,27 @@ unsafe fn draw_stroke(dc: HDC, orig: HBITMAP, stroke: &Stroke, ox: i32, oy: i32,
     GdipDeleteGraphics(g);
 }
 
-unsafe fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
+fn current_top_bar(s: &St) -> TopBarLayout {
+    let elapsed = s.open_at.elapsed().as_secs_f32() * 1000.0;
+    let dy = ui::anim_offset(elapsed, TOP_ANIM_MS, -(24.0 * s.scale).round() as i32);
+    s.top_bar.offset_y(dy)
+}
+
+fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     let sel = s.sel?;
     if s.drag.is_some() || sel.w() < 12 || sel.h() < 12 {
         return None;
     }
     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-    Some(ui::sel_bar_layout(sel, bounds, s.top_bar.bar, s.scale))
+    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), s.scale);
+    let dy = if let Some(at) = s.sel_bar_at {
+        let elapsed = at.elapsed().as_secs_f32() * 1000.0;
+        let dist = (10.0 * s.scale).round() as i32;
+        ui::anim_offset(elapsed, SEL_ANIM_MS, if sb.above { dist } else { -dist })
+    } else {
+        0
+    };
+    Some(sb.offset_y(dy))
 }
 
 unsafe fn paint(hw: HWND) {
@@ -392,6 +487,7 @@ unsafe fn paint(hw: HWND) {
         let old = SelectObject(mem, s.dim);
         BitBlt(hdc, p.left, p.top, pw, ph, mem, p.left, p.top, SRCCOPY);
 
+        let top_bar = current_top_bar(s);
         let active_rect = s.sel.or(if s.mode == Mode::Window { s.hover_win } else { None });
         if let Some(r) = active_rect
             && r.w() > 2
@@ -413,28 +509,11 @@ unsafe fn paint(hw: HWND) {
             SelectClipRgn(hdc, null_mut());
             DeleteObject(clip_rgn);
 
-            let frame_br = CreateSolidBrush(pal.accent);
-            FrameRect(hdc, &RECT { left: r.left - 1, top: r.top - 1, right: r.right + 1, bottom: r.bottom + 1 }, frame_br);
-            FrameRect(hdc, &RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 }, frame_br);
-            if s.sel.is_some() {
-                let hs = (4.0 * s.scale).round() as i32;
-                let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-                let wbr = GetStockObject(WHITE_BRUSH) as HBRUSH;
-                for (hx, hy) in [
-                    (r.left, r.top), (mx, r.top), (r.right, r.top),
-                    (r.left, my), (r.right, my),
-                    (r.left, r.bottom), (mx, r.bottom), (r.right, r.bottom),
-                ] {
-                    let hr = RECT { left: hx - hs, top: hy - hs, right: hx + hs, bottom: hy + hs };
-                    FillRect(hdc, &hr, wbr);
-                    FrameRect(hdc, &hr, frame_br);
-                }
-            }
-            DeleteObject(frame_br);
+            draw_selection_chrome(hdc, r, pal.accent, s.sel.is_some(), s.scale);
 
             let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-            let chip = ui::dim_chip_rect(r, bounds, s.top_bar.bar, s.scale);
-            draw_rrect(hdc, chip, pal.bg, Some(pal.line), (10.0 * s.scale).round() as i32);
+            let chip = ui::dim_chip_rect(r, bounds, top_bar.bar, s.scale);
+            draw_rrect(hdc, chip, pal.bg, Some(pal.line), chip.h());
             SetBkMode(hdc, TRANSPARENT as i32);
             SetTextColor(hdc, pal.text);
             let old_f = SelectObject(hdc, s.f_dim);
@@ -447,8 +526,9 @@ unsafe fn paint(hw: HWND) {
         DeleteDC(mem);
 
         // Top pill bar (Region | Window | Full | Close)
-        draw_rrect(hdc, s.top_bar.bar, pal.bg, Some(pal.line), (16.0 * s.scale).round() as i32);
-        for (act, r) in s.top_bar.items {
+        draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), top_bar.bar.h());
+        draw_divider(hdc, top_bar.sep_x, top_bar.bar, pal.line, s.scale);
+        for (act, r) in top_bar.items {
             let (glyph, label) = top_item_meta(act);
             let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
             let is_hover = s.hover_top == Some(act);
@@ -457,10 +537,15 @@ unsafe fn paint(hw: HWND) {
             draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, fg, bg, s.scale);
         }
 
-        // Floating selection action bar (Icons + Labels)
+        // Floating selection action bar (Icons + Labels, conditional Undo)
         if let Some(sb) = current_sel_bar(s) {
-            draw_rrect(hdc, sb.bar, pal.bg, Some(pal.line), (14.0 * s.scale).round() as i32);
-            for (act, r) in sb.items {
+            draw_rrect(hdc, sb.bar, pal.bg, Some(pal.line), (18.0 * s.scale).round() as i32);
+            for sx in sb.seps {
+                if sx > 0 {
+                    draw_divider(hdc, sx, sb.bar, pal.line, s.scale);
+                }
+            }
+            for &(act, r) in &sb.items {
                 let (glyph, label) = sel_item_meta(act);
                 let is_primary = act == SelAction::Copy;
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
@@ -697,6 +782,7 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 }
 
 unsafe fn set_mode(hw: HWND, mode: Mode) {
+    let mut start_anim = false;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         s.mode = mode;
@@ -705,7 +791,16 @@ unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.active_stroke = None;
         s.drag = None;
         s.sel = if mode == Mode::Full { Some(Rect { left: 0, top: 0, right: s.w, bottom: s.h }) } else { None };
+        s.sel_bar_at = if s.sel.is_some() {
+            start_anim = true;
+            Some(Instant::now())
+        } else {
+            None
+        };
     });
+    if start_anim {
+        SetTimer(hw, ANIM_TIMER, 16, None);
+    }
     InvalidateRect(hw, null(), 0);
 }
 
@@ -732,6 +827,7 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                 if let Some(s) = slot.as_mut() {
                     s.sel = None;
                     s.drag = None;
+                    s.sel_bar_at = None;
                     s.strokes.clear();
                     s.active_stroke = None;
                     s.tool = None;
@@ -750,27 +846,57 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match msg {
         WM_ERASEBKGND => 1,
+        WM_SETCURSOR => {
+            let cur = ST.with_borrow(|slot| slot.as_ref().map_or(IDC_CROSS, |s| s.cursor));
+            SetCursor(LoadCursorW(null_mut(), cur));
+            1
+        }
+        WM_TIMER if wp == ANIM_TIMER => {
+            let done = ST.with_borrow(|slot| {
+                let Some(s) = slot.as_ref() else { return true };
+                let top_done = s.open_at.elapsed().as_secs_f32() * 1000.0 >= TOP_ANIM_MS;
+                let sel_done = s.sel_bar_at.is_none_or(|t| t.elapsed().as_secs_f32() * 1000.0 >= SEL_ANIM_MS);
+                top_done && sel_done
+            });
+            if done {
+                KillTimer(hw, ANIM_TIMER);
+            }
+            InvalidateRect(hw, null(), 0);
+            0
+        }
         WM_PAINT => {
             paint(hw);
             0
         }
         WM_LBUTTONDOWN => {
-            let top_hit = ST.with_borrow(|slot| slot.as_ref().and_then(|s| ui::hit_top_bar(&s.top_bar, pt)));
-            if let Some(act) = top_hit {
-                match act {
-                    TopAction::Mode(m) => set_mode(hw, m),
-                    TopAction::Close => {
-                        DestroyWindow(hw);
+            let (in_top, top_hit) = ST.with_borrow(|slot| {
+                slot.as_ref().map_or((false, None), |s| {
+                    let tb = current_top_bar(s);
+                    (tb.bar.contains(pt), ui::hit_top_bar(&tb, pt))
+                })
+            });
+            if in_top {
+                if let Some(act) = top_hit {
+                    match act {
+                        TopAction::Mode(m) => set_mode(hw, m),
+                        TopAction::Close => {
+                            DestroyWindow(hw);
+                        }
                     }
                 }
                 return 0;
             }
-            let sel_hit = ST.with_borrow(|slot| slot.as_ref().and_then(|s| current_sel_bar(s).and_then(|sb| ui::hit_sel_bar(&sb, pt))));
-            if let Some(act) = sel_hit {
-                handle_sel_action(hw, act);
+            let (in_sel_bar, sel_hit) = ST.with_borrow(|slot| {
+                slot.as_ref().and_then(current_sel_bar).map_or((false, None), |sb| (sb.bar.contains(pt), ui::hit_sel_bar(&sb, pt)))
+            });
+            if in_sel_bar {
+                if let Some(act) = sel_hit {
+                    handle_sel_action(hw, act);
+                }
                 return 0;
             }
             let mut need_capture = false;
+            let mut start_anim = false;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
                 if let (Some(tool), Some(sel)) = (s.tool, s.sel)
@@ -789,11 +915,13 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     let radius = (8.0 * s.scale).round() as i32;
                     if let Some(handle) = ui::hit_handle(sel, pt, radius) {
                         s.drag = Some(DragKind::Resize { handle, orig: sel });
+                        s.sel_bar_at = None;
                         need_capture = true;
                         return;
                     }
                     if s.tool.is_none() && sel.contains(pt) {
                         s.drag = Some(DragKind::Move { start: pt, orig: sel });
+                        s.sel_bar_at = None;
                         need_capture = true;
                         return;
                     }
@@ -803,17 +931,23 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         s.sel = Some(win_r);
                         s.strokes.clear();
                         s.tool = None;
+                        s.sel_bar_at = Some(Instant::now());
+                        start_anim = true;
                     }
                     return;
                 }
                 s.drag = Some(DragKind::New(pt.0, pt.1));
                 s.sel = Some(Rect::from_corners(pt, pt));
+                s.sel_bar_at = None;
                 s.strokes.clear();
                 s.tool = None;
                 need_capture = true;
             });
             if need_capture {
                 SetCapture(hw);
+            }
+            if start_anim {
+                SetTimer(hw, ANIM_TIMER, 16, None);
             }
             InvalidateRect(hw, null(), 0);
             0
@@ -830,6 +964,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         Stroke::Pen(pts) => pts.push(clamped),
                         Stroke::Rect(_, b) | Stroke::Arrow(_, b) | Stroke::Blur(_, b) => *b = clamped,
                     }
+                    s.cursor = IDC_CROSS;
                     changed = true;
                     return;
                 }
@@ -848,15 +983,23 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                                 cursor = IDC_SIZEALL;
                             }
                         }
+                        s.cursor = cursor;
                         changed = true;
                     }
                     return;
                 }
-                let ht = ui::hit_top_bar(&s.top_bar, pt);
-                let hs = current_sel_bar(s).and_then(|sb| ui::hit_sel_bar(&sb, pt));
-                let over_ui = ht.is_some() || hs.is_some();
-                if over_ui {
+                let tb = current_top_bar(s);
+                let in_top = tb.bar.contains(pt);
+                let ht = if in_top { ui::hit_top_bar(&tb, pt) } else { None };
+                let (in_sel, hs) = current_sel_bar(s).map_or((false, None), |sb| {
+                    let inside = sb.bar.contains(pt);
+                    (inside, if inside { ui::hit_sel_bar(&sb, pt) } else { None })
+                });
+                let over_ui = in_top || in_sel;
+                if ht.is_some() || hs.is_some() {
                     cursor = IDC_HAND;
+                } else if over_ui {
+                    cursor = IDC_ARROW;
                 } else if let Some(sel) = s.sel {
                     let radius = (8.0 * s.scale).round() as i32;
                     if let Some(handle) = ui::hit_handle(sel, pt, radius) {
@@ -865,6 +1008,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                         cursor = IDC_SIZEALL;
                     }
                 }
+                s.cursor = cursor;
                 if ht != s.hover_top || hs != s.hover_sel {
                     s.hover_top = ht;
                     s.hover_sel = hs;
@@ -887,6 +1031,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_LBUTTONUP => {
             ReleaseCapture();
             let mut changed = false;
+            let mut start_anim = false;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
                 if let Some(st) = s.active_stroke.take() {
@@ -897,10 +1042,17 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 if s.drag.take().is_some() {
                     if s.sel.is_some_and(|r| r.w() < 12 || r.h() < 12) {
                         s.sel = None;
+                        s.sel_bar_at = None;
+                    } else if s.sel.is_some() {
+                        s.sel_bar_at = Some(Instant::now());
+                        start_anim = true;
                     }
                     changed = true;
                 }
             });
+            if start_anim {
+                SetTimer(hw, ANIM_TIMER, 16, None);
+            }
             if changed {
                 InvalidateRect(hw, null(), 0);
             }
@@ -929,6 +1081,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_DESTROY => {
+            KillTimer(hw, ANIM_TIMER);
             PostQuitMessage(0);
             0
         }
