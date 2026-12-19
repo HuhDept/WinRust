@@ -66,6 +66,23 @@ pub fn is_start_menu_app(path: &str) -> bool {
     l.ends_with(".lnk") && l.contains(START_MENU) && !l.contains(START_MENU_STARTUP)
 }
 
+/// This account's Start Menu programs folders, lower case and ending in `\`: the all-users one (ProgramData) and the
+/// user's own (APPDATA), the two Start itself lists. Empty when neither variable is set.
+pub fn own_start_menus() -> Vec<String> {
+    ["ProgramData", "APPDATA"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok().filter(|b| !b.is_empty()))
+        .map(|b| format!(r"{}\microsoft\windows\start menu\programs\", b.trim_end_matches('\\').to_lowercase()))
+        .collect()
+}
+
+/// [`is_start_menu_app`] in one of `menus` ([`own_start_menus`]): the file search also finds the Start Menus of every
+/// other account on the PC (other people, service accounts), which are not this user's apps. Any Start Menu counts when
+/// `menus` is empty.
+fn is_own_start_menu_app(path: &str, menus: &[String]) -> bool {
+    is_start_menu_app(path) && (menus.is_empty() || menus.iter().any(|m| path.to_lowercase().starts_with(m.as_str())))
+}
+
 /// How well a name matches the query, both lower-case: 0 the name starts with it, 1 a word does, 2 the word initials do
 /// ("vsc" = Visual Studio Code), 3 it is somewhere inside; None = no match. `q_chars` is `q.chars().count()`.
 pub fn score_pre(lower: &str, initials: &str, q: &str, q_chars: usize) -> Option<u8> {
@@ -113,8 +130,14 @@ pub fn join(shortcuts: impl IntoIterator<Item = String>, folder: impl IntoIterat
 
 /// The app rows for query `q`, best first: the Start Menu shortcuts in `found` (they are taken out of it) together with the
 /// apps in `apps` that match by name, initials included ("vsc", "vs code"), which the file name search misses. An app
-/// whose row or name a shortcut in `found` already has is left out. Order: match quality, then shorter names.
+/// whose row or name a shortcut in `found` already has is left out, and so is a second shortcut of the same name (the
+/// all-users and the user's Start Menu can both have one). Shortcuts in other accounts' Start Menus stay in `found` as
+/// plain files. Order: match quality, then shorter names.
 pub fn app_rows(found: &mut Vec<String>, apps: &[App], q: &str) -> Vec<String> {
+    app_rows_in(found, apps, q, &own_start_menus())
+}
+
+fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String]) -> Vec<String> {
     let lower_q = q.to_lowercase();
     let terms: Vec<&str> = lower_q.split_whitespace().collect();
     if terms.is_empty() {
@@ -123,7 +146,7 @@ pub fn app_rows(found: &mut Vec<String>, apps: &[App], q: &str) -> Vec<String> {
     let mut rows: Vec<(u8, usize, String, String)> = vec![]; // (score, name length, lower name, row)
     let mut i = 0;
     while i < found.len() {
-        if !is_start_menu_app(&found[i]) {
+        if !is_own_start_menu_app(&found[i], menus) {
             i += 1;
             continue;
         }
@@ -143,6 +166,7 @@ pub fn app_rows(found: &mut Vec<String>, apps: &[App], q: &str) -> Vec<String> {
     extra.truncate(MAX_APP_ROWS);
     rows.extend(extra);
     rows.sort();
+    rows.dedup_by(|a, b| a.2 == b.2); // same name, same score: next to each other after the sort
     rows.into_iter().map(|r| r.3).collect()
 }
 
@@ -305,6 +329,14 @@ mod shell {
 mod tests {
     use super::*;
 
+    /// Start Menus of a user called Alice, whatever account runs the tests.
+    fn alice() -> Vec<String> {
+        vec![
+            r"c:\programdata\microsoft\windows\start menu\programs\".to_string(),
+            r"c:\users\alice\appdata\roaming\microsoft\windows\start menu\programs\".to_string(),
+        ]
+    }
+
     fn store_apps() -> Vec<App> {
         vec![
             App::new("Outlook", "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows"),
@@ -335,7 +367,7 @@ mod tests {
             r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string(),
         ];
-        let rows = app_rows(&mut found, &store_apps(), "code");
+        let rows = app_rows_in(&mut found, &store_apps(), "code", &alice());
         // the shortcut wins over the Apps folder entry of the same name, and a Startup entry is no app
         assert_eq!(rows, vec![r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string()]);
         assert_eq!(found, vec![r"D:\Tools\code.exe".to_string(), r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string()]);
@@ -369,7 +401,21 @@ mod tests {
         let apps = join([lnk.to_string()], []);
         assert_eq!(app_rows(&mut vec![], &apps, "vs code"), vec![lnk.to_string()]);
         // and when the search did return it, it is one row, not two
-        assert_eq!(app_rows(&mut vec![lnk.to_string()], &apps, "code"), vec![lnk.to_string()]);
+        assert_eq!(app_rows_in(&mut vec![lnk.to_string()], &apps, "code", &alice()), vec![lnk.to_string()]);
+    }
+
+    #[test]
+    fn other_accounts_start_menus_are_not_apps_and_a_name_shows_once() {
+        let mine = r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
+        let all = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Control Panel.lnk";
+        let bob = r"C:\Users\Bob\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
+        let service = r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
+        let mut found = vec![bob.to_string(), mine.to_string(), service.to_string(), all.to_string()];
+        let rows = app_rows_in(&mut found, &[], "control", &alice());
+        assert_eq!(rows, vec![all.to_string()], "one Control Panel, from this account's Start");
+        assert_eq!(found, vec![bob.to_string(), service.to_string()], "the others stay plain file results");
+        // no Start Menu known: every one counts, still once
+        assert_eq!(app_rows_in(&mut vec![bob.to_string(), service.to_string()], &[], "control", &[]).len(), 1);
     }
 
     #[test]
