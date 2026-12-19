@@ -297,39 +297,55 @@ unsafe fn draw_divider(dc: HDC, x: i32, bar: Rect, col: u32, scale: f32) {
     DeleteObject(br);
 }
 
-unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_ui: HFONT, fg: u32, bg: Option<u32>, scale: f32) {
-    if let Some(c) = bg {
-        draw_rrect(dc, r, c, None, (12.0 * scale).round() as i32);
+struct BtnStyle {
+    fg: u32,
+    bg: Option<u32>,
+    border: Option<u32>,
+    indicator: Option<u32>,
+}
+
+unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_ui: HFONT, st: BtnStyle, scale: f32) {
+    if let Some(c) = st.bg {
+        draw_rrect(dc, r, c, st.border, (10.0 * scale).round() as i32);
     }
+    let lift = if st.indicator.is_some() { (1.0 * scale).round() as i32 } else { 0 };
     SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, fg);
+    SetTextColor(dc, st.fg);
     let wg = super::wide(glyph);
     if label.is_empty() {
         let old = SelectObject(dc, f_ico);
-        let mut tr = to_win_rect(r);
+        let mut tr = RECT { left: r.left, top: r.top - lift, right: r.right, bottom: r.bottom - lift };
         DrawTextW(dc, wg.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
-        return;
-    }
-    let wl = super::wide(label);
-    let gap = (5.0 * scale).round() as i32;
-    let pad = (6.0 * scale).round() as i32;
-    let mut gs: SIZE = zeroed();
-    let mut ls: SIZE = zeroed();
-    let old = SelectObject(dc, f_ico);
-    GetTextExtentPoint32W(dc, wg.as_ptr(), (wg.len().saturating_sub(1)) as i32, &mut gs);
-    SelectObject(dc, f_ui);
-    GetTextExtentPoint32W(dc, wl.as_ptr(), (wl.len().saturating_sub(1)) as i32, &mut ls);
-    let content_w = gs.cx + gap + ls.cx;
-    let start_x = r.left + ((r.w() - content_w) / 2).max(pad);
+    } else {
+        let wl = super::wide(label);
+        let gap = (5.0 * scale).round() as i32;
+        let pad = (6.0 * scale).round() as i32;
+        let mut gs: SIZE = zeroed();
+        let mut ls: SIZE = zeroed();
+        let old = SelectObject(dc, f_ico);
+        GetTextExtentPoint32W(dc, wg.as_ptr(), (wg.len().saturating_sub(1)) as i32, &mut gs);
+        SelectObject(dc, f_ui);
+        GetTextExtentPoint32W(dc, wl.as_ptr(), (wl.len().saturating_sub(1)) as i32, &mut ls);
+        let content_w = gs.cx + gap + ls.cx;
+        let start_x = r.left + ((r.w() - content_w) / 2).max(pad);
 
-    SelectObject(dc, f_ico);
-    let mut ir = RECT { left: start_x, top: r.top, right: start_x + gs.cx, bottom: r.bottom };
-    DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, f_ui);
-    let mut lr = RECT { left: ir.right + gap, top: r.top, right: r.right - pad, bottom: r.bottom };
-    DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, old);
+        SelectObject(dc, f_ico);
+        let mut ir = RECT { left: start_x, top: r.top - lift, right: start_x + gs.cx, bottom: r.bottom - lift };
+        DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, f_ui);
+        let mut lr = RECT { left: ir.right + gap, top: r.top - lift, right: r.right - pad, bottom: r.bottom - lift };
+        DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old);
+    }
+    if let Some(acc) = st.indicator {
+        let iw = (18.0 * scale).round() as i32;
+        let ih = (3.0 * scale).round().max(2.0) as i32;
+        let inset = (2.0 * scale).round().max(2.0) as i32;
+        let cx = (r.left + r.right) / 2;
+        let ind = Rect { left: cx - iw / 2, top: r.bottom - inset - ih, right: cx + iw / 2, bottom: r.bottom - inset };
+        draw_rrect(dc, ind, acc, None, ih);
+    }
 }
 
 unsafe fn draw_selection_chrome(dc: HDC, r: Rect, accent: u32, show_handles: bool, scale: f32) {
@@ -531,21 +547,28 @@ unsafe fn paint(hw: HWND) {
         SelectObject(mem, old);
         DeleteDC(mem);
 
-        // Top pill bar (Region | Window | Full | Close)
-        draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), top_bar.bar.h());
+        let bar_rad = (14.0 * s.scale).round() as i32;
+
+        // Top segmented capture bar (Region | Window | Full | Close)
+        draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), bar_rad);
         draw_divider(hdc, top_bar.sep_x, top_bar.bar, pal.line, s.scale);
         for (act, r) in top_bar.items {
             let (glyph, label) = top_item_meta(act);
             let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
             let is_hover = s.hover_top == Some(act);
-            let bg = if is_active { Some(pal.accent) } else if is_hover { Some(pal.hover) } else { None };
-            let fg = if is_active { on_accent() } else if is_hover { pal.text } else { pal.dim };
-            draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, fg, bg, s.scale);
+            let st = if is_active {
+                BtnStyle { fg: pal.text, bg: Some(pal.active), border: Some(pal.line), indicator: Some(pal.accent) }
+            } else if is_hover {
+                BtnStyle { fg: pal.text, bg: Some(pal.hover), border: None, indicator: None }
+            } else {
+                BtnStyle { fg: pal.dim, bg: None, border: None, indicator: None }
+            };
+            draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
         }
 
         // Floating selection action bar (Icons + Labels, conditional Undo)
         if let Some(sb) = current_sel_bar(s) {
-            draw_rrect(hdc, sb.bar, pal.bg, Some(pal.line), (18.0 * s.scale).round() as i32);
+            draw_rrect(hdc, sb.bar, pal.bg, Some(pal.line), bar_rad);
             for sx in sb.seps {
                 if sx > 0 {
                     draw_divider(hdc, sx, sb.bar, pal.line, s.scale);
@@ -556,9 +579,16 @@ unsafe fn paint(hw: HWND) {
                 let is_primary = act == SelAction::Copy;
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
-                let bg = if is_primary || is_active { Some(pal.accent) } else if is_hover { Some(pal.hover) } else { None };
-                let fg = if is_primary || is_active { on_accent() } else if is_hover { pal.text } else { pal.dim };
-                draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, fg, bg, s.scale);
+                let st = if is_primary {
+                    BtnStyle { fg: on_accent(), bg: Some(pal.accent), border: None, indicator: None }
+                } else if is_active {
+                    BtnStyle { fg: pal.text, bg: Some(pal.active), border: Some(pal.line), indicator: Some(pal.accent) }
+                } else if is_hover {
+                    BtnStyle { fg: pal.text, bg: Some(pal.hover), border: None, indicator: None }
+                } else {
+                    BtnStyle { fg: pal.dim, bg: None, border: None, indicator: None }
+                };
+                draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
             }
         }
     });
