@@ -7,6 +7,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
     match k {
         Kind::Quick if crate::mac() => (QW, sl_top() + 44 * sliders() + Q_OUT + 6 + 60 + 10 + 36 + QM),
         Kind::Quick => (360, sl_top() + 44 * sliders() + OUTPUT_H + 12 + (MEDIA_H - 8) + 12 + 48),
+        Kind::Cal if CAL_MINI.get() => (330, CAL_H), // the month alone, from the island's date
         Kind::Cal => (330, CAL_H + REM_H + NOTES_H),
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Start => (start_w(), start_h()),
