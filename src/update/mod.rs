@@ -9,8 +9,8 @@ use crate::*;
 mod engine;
 mod manifest;
 mod swap;
-use engine::{ReleaseTransport, apply_targets, check_release, latest_newer_version, needs_update};
-use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe};
+use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, latest_newer_version, needs_update};
+use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
 use manifest::{marker_outdated, sha256_hex, ver};
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
@@ -137,8 +137,9 @@ pub(crate) fn current() -> &'static str {
 
 /// Asks GitHub for the latest signed manifest (only to compare versions, nothing is installed); remembers a newer one in `NEWER`.
 pub(crate) fn look_for_update() -> Option<String> {
-    let work = env::temp_dir().join(format!("winrust-vercheck-{}", std::process::id()));
-    fs::create_dir_all(&work).ok()?;
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let work = env::temp_dir().join(format!("winrust-vercheck-{}-{nonce}", std::process::id()));
+    fs::create_dir(&work).ok()?;
     let r = latest_newer_version(BASE, &work, KEY, current(), &CurlTransport);
     let _ = fs::remove_dir_all(&work);
     *NEWER.lock().unwrap() = r.clone();
@@ -148,7 +149,8 @@ pub(crate) fn look_for_update() -> Option<String> {
 fn check(work: &Path) -> Result<String, String> {
     let running = env::current_exe().ok().and_then(|p| p.canonicalize().ok()).zip(self_exe().canonicalize().ok());
     let running_own = running.is_some_and(|(running, own)| running == own).then(|| ver(current())).flatten();
-    check_release(BASE, work, &home(), running_own.as_deref(), KEY, &CurlTransport, &targets, &put)
+    let cfg = ReleaseConfig { base: BASE, work, home: &home(), running_own: running_own.as_deref(), key: KEY };
+    check_release(&cfg, &CurlTransport, &targets, &put)
 }
 
 /// After install / uninstall: the task and the installer copy exist exactly while at least one plugin is installed.
@@ -185,7 +187,7 @@ fn enable() -> Result<(), String> {
     if !same {
         put(&me, &self_exe())?;
         // installed by hand over an older release: the old marker kept About on it (#836); from_self now brings the other plugins
-        let marker = home().join("version.txt");
+        let marker = version_file();
         if fs::read_to_string(&marker).is_ok_and(|s| marker_outdated(&s, current())) {
             soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
         }
