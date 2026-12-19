@@ -83,6 +83,10 @@ impl Rect {
         pt.0 >= self.left && pt.0 < self.right && pt.1 >= self.top && pt.1 < self.bottom
     }
 
+    pub(crate) fn intersects(self, other: Rect) -> bool {
+        self.left < other.right && self.right > other.left && self.top < other.bottom && self.bottom > other.top
+    }
+
     pub(crate) fn offset(self, dx: i32, dy: i32) -> Self {
         Self { left: self.left + dx, top: self.top + dy, right: self.right + dx, bottom: self.bottom + dy }
     }
@@ -258,17 +262,46 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, has_undo: b
     SelBarLayout { bar, items, seps, above }
 }
 
-/// Position and dynamic width of the `W × H` dimension pill above the selection's top-left corner.
+/// Position and dynamic width of the `W × H` size tag.
+/// Prefers outside the selection (above, then below, then right/left), falling back inside only for full-screen captures.
 pub(crate) fn dim_chip_rect(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32) -> Rect {
     let digits = sel.w().to_string().len() + sel.h().to_string().len();
-    let w = px(((digits as i32 + 3) * 8 + 26).max(92), scale);
-    let h = px(26, scale);
-    let margin = px(10, scale);
+    let w = px(((digits as i32 + 3) * 8 + 20).max(86), scale);
+    let h = px(24, scale);
+    let margin = px(8, scale);
     let max_left = (bounds.right - w - margin).max(bounds.left + margin);
+    let max_top = (bounds.bottom - h - margin).max(bounds.top + margin);
     let left = sel.left.clamp(bounds.left + margin, max_left);
-    let preferred = sel.top - h - margin;
-    let top = if preferred >= top_bar.bottom + margin { preferred } else { (sel.top + margin).min(bounds.bottom - h - margin) };
-    Rect { left, top, right: left + w, bottom: top + h }
+    let tb_pad = Rect { left: top_bar.left - margin, top: top_bar.top - margin, right: top_bar.right + margin, bottom: top_bar.bottom + margin };
+
+    // 1. Outside above
+    let above = Rect { left, top: sel.top - h - margin, right: left + w, bottom: sel.top - margin };
+    if above.top >= bounds.top + margin && !above.intersects(tb_pad) {
+        return above;
+    }
+    // 2. Outside below
+    let below = Rect { left, top: sel.bottom + margin, right: left + w, bottom: sel.bottom + margin + h };
+    if below.bottom <= bounds.bottom - margin && !below.intersects(tb_pad) {
+        return below;
+    }
+    // 3. Outside right or left (for tall windows spanning top to bottom)
+    let side_top = (sel.top + margin).clamp(bounds.top + margin, max_top);
+    let right_out = Rect { left: sel.right + margin, top: side_top, right: sel.right + margin + w, bottom: side_top + h };
+    if right_out.right <= bounds.right - margin && !right_out.intersects(tb_pad) {
+        return right_out;
+    }
+    let left_out = Rect { left: sel.left - w - margin, top: side_top, right: sel.left - margin, bottom: side_top + h };
+    if left_out.left >= bounds.left + margin && !left_out.intersects(tb_pad) {
+        return left_out;
+    }
+    // 4. Inside top-left corner (full-screen or edge-to-edge capture)
+    let in_left = (sel.left + margin).clamp(bounds.left + margin, max_left);
+    let mut in_top = (sel.top + margin).clamp(bounds.top + margin, max_top);
+    let inside = Rect { left: in_left, top: in_top, right: in_left + w, bottom: in_top + h };
+    if inside.intersects(tb_pad) {
+        in_top = (top_bar.bottom + margin).min(max_top);
+    }
+    Rect { left: in_left, top: in_top, right: in_left + w, bottom: in_top + h }
 }
 
 pub(crate) fn hit_top_bar(layout: &TopBarLayout, pt: (i32, i32)) -> Option<TopAction> {
@@ -430,15 +463,25 @@ mod tests {
     }
 
     #[test]
-    fn pin_aspect_ratio_and_dim_chip_sizing() {
+    fn pin_aspect_ratio_and_dim_chip_outside_vs_fullscreen() {
         let r = pin_aspect_rect(8, Rect { left: 10, top: 20, right: 414, bottom: 300 }, 400, 200);
         assert_eq!((r.w(), r.h()), (404, 204));
 
         let bounds = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
         let tb = top_bar_layout(bounds, 1.0);
-        let small = dim_chip_rect(Rect { left: 100, top: 200, right: 180, bottom: 260 }, bounds, tb.bar, 1.0);
-        let large = dim_chip_rect(Rect { left: 0, top: 0, right: 1920, bottom: 1080 }, bounds, tb.bar, 1.0);
-        assert!(large.w() > small.w());
+
+        let win = Rect { left: 100, top: 200, right: 900, bottom: 700 };
+        let c_win = dim_chip_rect(win, bounds, tb.bar, 1.0);
+        assert!(c_win.bottom <= win.top); // outside above
+
+        let top_win = Rect { left: 100, top: 0, right: 900, bottom: 700 };
+        let c_top = dim_chip_rect(top_win, bounds, tb.bar, 1.0);
+        assert!(c_top.top >= top_win.bottom); // outside below
+
+        let full = bounds;
+        let c_full = dim_chip_rect(full, bounds, tb.bar, 1.0);
+        assert!(c_full.left >= full.left && c_full.top >= full.top && c_full.bottom <= full.bottom); // inside
+        assert!(c_full.w() > dim_chip_rect(Rect { left: 100, top: 200, right: 180, bottom: 260 }, bounds, tb.bar, 1.0).w());
     }
 
     #[test]

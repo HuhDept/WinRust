@@ -41,6 +41,7 @@ const SEL_ANIM_MS: f32 = 140.0;
 struct St {
     orig: HBITMAP,
     dim: HBITMAP,
+    black: HBITMAP,
     vx: i32,
     vy: i32,
     w: i32,
@@ -187,7 +188,6 @@ unsafe fn run() {
     for d in [mem, dd, one] {
         DeleteDC(d);
     }
-    DeleteObject(black);
     ReleaseDC(null_mut(), scr);
 
     let bounds = Rect { left: 0, top: 0, right: w, bottom: h };
@@ -201,6 +201,7 @@ unsafe fn run() {
     ST.set(Some(St {
         orig,
         dim,
+        black,
         vx,
         vy,
         w,
@@ -248,6 +249,7 @@ unsafe fn run() {
     DeleteObject(f_dim);
     DeleteObject(orig);
     DeleteObject(dim);
+    DeleteObject(black);
     ST.set(None);
 }
 
@@ -486,6 +488,10 @@ unsafe fn paint(hw: HWND) {
         let mem = CreateCompatibleDC(hdc);
         let old = SelectObject(mem, s.dim);
         BitBlt(hdc, p.left, p.top, pw, ph, mem, p.left, p.top, SRCCOPY);
+        if s.sel.is_some() {
+            SelectObject(mem, s.black);
+            AlphaBlend(hdc, p.left, p.top, pw, ph, mem, 0, 0, 1, 1, BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 68, AlphaFormat: 0 });
+        }
 
         let top_bar = current_top_bar(s);
         let active_rect = s.sel.or(if s.mode == Mode::Window { s.hover_win } else { None });
@@ -513,7 +519,7 @@ unsafe fn paint(hw: HWND) {
 
             let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
             let chip = ui::dim_chip_rect(r, bounds, top_bar.bar, s.scale);
-            draw_rrect(hdc, chip, pal.bg, Some(pal.line), chip.h());
+            draw_rrect(hdc, chip, pal.bg, Some(pal.line), (8.0 * s.scale).round() as i32);
             SetBkMode(hdc, TRANSPARENT as i32);
             SetTextColor(hdc, pal.text);
             let old_f = SelectObject(hdc, s.f_dim);
