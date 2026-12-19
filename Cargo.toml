@@ -27,6 +27,9 @@ path = "src/update/manifest.rs"
 [[test]]
 name = "update-swap"
 path = "src/update/swap.rs"
+[[test]]
+name = "update-engine"
+path = "src/update/engine.rs"
 
 [[test]]
 name = "install-put"
