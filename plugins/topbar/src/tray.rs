@@ -417,9 +417,9 @@ pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
 }
 
 pub(super) fn overflow_icon_bounds(slot: usize, cols: usize) -> RECT {
-    let size = sc(tray_px());
-    let left = sc(8) + (slot % cols) as i32 * sc(FCELL) + sc(19) - size / 2;
-    let top = sc(8) + (slot / cols) as i32 * sc(FCELL) + sc(18) - size / 2;
+    let size = fly_px(tray_px());
+    let left = fly_px(8) + (slot % cols) as i32 * fly_px(FCELL) + fly_px(19) - size / 2;
+    let top = fly_px(8) + (slot / cols) as i32 * fly_px(FCELL) + fly_px(18) - size / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
