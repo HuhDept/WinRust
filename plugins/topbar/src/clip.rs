@@ -383,8 +383,10 @@ unsafe fn paint(hw: HWND) {
         BitBlt(hdc, p.left, p.top, pw, ph, mem, p.left, p.top, SRCCOPY);
 
         let active_rect = s.sel.or(if s.mode == Mode::Window { s.hover_win } else { None });
-        if let Some(r) = active_rect {
-            if r.w() > 2 && r.h() > 2 {
+        if let Some(r) = active_rect
+            && r.w() > 2
+            && r.h() > 2
+        {
                 let (l, t, rr, b) = (r.left.max(p.left), r.top.max(p.top), r.right.min(p.right), r.bottom.min(p.bottom));
                 SelectObject(mem, s.orig);
                 if rr > l && b > t {
@@ -425,7 +427,6 @@ unsafe fn paint(hw: HWND) {
                 let mut tr = to_win_rect(chip);
                 DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 SelectObject(hdc, old_f);
-            }
         }
         SelectObject(mem, old);
         DeleteDC(mem);
@@ -520,10 +521,10 @@ unsafe fn complete(hw: HWND, kind: CompleteKind) {
             }
         }
         CompleteKind::Edit => {
-            if let Some(path) = super::save_bitmap(piece, &app) {
-                if !path.is_empty() {
-                    super::open_editor(std::path::Path::new(&path));
-                }
+            if let Some(path) = super::save_bitmap(piece, &app)
+                && !path.is_empty()
+            {
+                super::open_editor(std::path::Path::new(&path));
             }
         }
         CompleteKind::Pin => {
@@ -684,17 +685,17 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let mut need_capture = false;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
-                if let (Some(tool), Some(sel)) = (s.tool, s.sel) {
-                    if sel.contains(pt) {
-                        s.active_stroke = Some(match tool {
-                            Tool::Pen => Stroke::Pen(vec![pt]),
-                            Tool::Rect => Stroke::Rect(pt, pt),
-                            Tool::Arrow => Stroke::Arrow(pt, pt),
-                            Tool::Blur => Stroke::Blur(pt, pt),
-                        });
-                        need_capture = true;
-                        return;
-                    }
+                if let (Some(tool), Some(sel)) = (s.tool, s.sel)
+                    && sel.contains(pt)
+                {
+                    s.active_stroke = Some(match tool {
+                        Tool::Pen => Stroke::Pen(vec![pt]),
+                        Tool::Rect => Stroke::Rect(pt, pt),
+                        Tool::Arrow => Stroke::Arrow(pt, pt),
+                        Tool::Blur => Stroke::Blur(pt, pt),
+                    });
+                    need_capture = true;
+                    return;
                 }
                 if s.mode == Mode::Window {
                     if let Some(win_r) = ui::window_at(&s.windows, pt) {
