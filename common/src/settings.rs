@@ -296,11 +296,12 @@ fn run(uri: &str) {
     }
 }
 
-/// The rust-settings page that stands for an exact `ms-settings:` address (a bare `ms-settings:` is Win+I: the first page).
-/// Only these: any other address keeps going to Windows' own Settings.
+/// The rust-settings page that stands for an exact `ms-settings:` address (a bare `ms-settings:` is Win+I: the home grid,
+/// opened with no page argument). Only these: any other address keeps going to Windows' own Settings.
 fn own_page(uri: &str) -> Option<&'static str> {
     match uri.trim().to_ascii_lowercase().as_str() {
-        "ms-settings:" | "ms-settings:display" | "ms-settings:nightlight" => Some("display"),
+        "ms-settings:" => Some(""),
+        "ms-settings:display" | "ms-settings:nightlight" => Some("display"),
         "ms-settings:sound" => Some("sound"),
         "ms-settings:personalization" | "ms-settings:colors" | "ms-settings:personalization-colors" | "ms-settings:themes" => Some("personalization"),
         "ms-settings:powersleep" | "ms-settings:storagesense" | "ms-settings:batterysaver" => Some("power"),
@@ -323,7 +324,11 @@ fn own_exe() -> Option<std::path::PathBuf> {
 /// A second call while the first still waits is harmless.
 pub fn open(uri: &str) {
     if let (Some(page), Some(exe)) = (own_page(uri), own_exe()) {
-        if Command::new(exe).arg(page).stdin(Stdio::null()).creation_flags(0x0800_0000).spawn().is_ok() {
+        let mut cmd = Command::new(exe);
+        if !page.is_empty() {
+            cmd.arg(page);
+        }
+        if cmd.stdin(Stdio::null()).creation_flags(0x0800_0000).spawn().is_ok() {
             return;
         }
     }
@@ -359,7 +364,8 @@ mod tests {
 
     #[test]
     fn only_exact_addresses_go_to_rust_settings() {
-        assert_eq!(own_page("ms-settings:"), Some("display"));
+        assert_eq!(own_page("ms-settings:"), Some(""));
+        assert_eq!(own_page("ms-settings:display"), Some("display"));
         assert_eq!(own_page("MS-Settings:Sound"), Some("sound"));
         assert_eq!(own_page("ms-settings:themes"), Some("personalization"));
         assert_eq!(own_page("ms-settings:powersleep"), Some("power"));
