@@ -3,6 +3,8 @@ target/
 /ripgrep
 /payload/*.exe
 *.log
-.claude/
+# Local Claude Code state stays out; the project skills under .claude/skills/ are shared.
+.claude/*
+!.claude/skills/
 CLAUDE.md
 .agent-notes/
