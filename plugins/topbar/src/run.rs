@@ -131,7 +131,7 @@ pub(crate) unsafe fn desktops_menu(x: i32) {
     }
     items.push(fly::MItem::new(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aktive Anwendungen", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기")).hint("Win+Tab").sep());
     let title = t!("Рабочие столы", "Desktops", ja: "デスクトップ", pt: "Áreas de trabalho", zh: "桌面", es: "Escritorios", de: "Desktops", fr: "Bureaux", tr: "Masaüstleri", tw: "桌面", ko: "데스크톱");
-    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Das Mausrad auf der Schaltfläche wechselt auch", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "在按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환");
+    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Das Mausrad auf der Schaltfläche wechselt auch", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환");
     fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| match i {
         i if i < count => step_desktops(i as isize - cur as isize),
         i if i == count => keys(&[VK_CONTROL, VK_LWIN, b'D' as u16]),
@@ -356,24 +356,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            // Open files / Show desktop / Open settings: handled in this elevated hook (default Win+E / Win+D / Win+I)
-            let shell_act = if is(Action::ShellOpenFiles) {
-                Some(0u8)
-            } else if is(Action::ShellShowDesktop) {
-                Some(1)
-            } else if is(Action::ShellOpenSettings) {
-                Some(2)
-            } else {
-                None
-            };
-            if let Some(act) = shell_act {
+            // Open files / Show desktop / Open settings / Open terminal: handled in this elevated hook
+            // (default Win+E / Win+D / Win+I / Win+T)
+            if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode) {
                 if !sc::is_modifier_vk(k.vkCode) {
                     if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                         eat_win();
                         match act {
-                            0 => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
-                            1 => { std::thread::spawn(winrust_common::desktop::toggle); }
-                            _ => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                            Action::ShellOpenFiles => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                            Action::ShellShowDesktop => { std::thread::spawn(winrust_common::desktop::toggle); }
+                            Action::ShellOpenSettings => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                            Action::ShellOpenTerminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
+                            _ => {}
                         }
                     }
                     return 1;
@@ -505,6 +499,17 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
 fn touchpad_search_tap(win: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
     win && ctrl && shift && !alt
+}
+
+fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option<Action> {
+    [
+        Action::ShellOpenFiles,
+        Action::ShellShowDesktop,
+        Action::ShellOpenSettings,
+        Action::ShellOpenTerminal,
+    ]
+    .into_iter()
+    .find(|&act| table[act as usize].matches(cur, vk))
 }
 
 fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explorer_up: bool) -> Option<(u32, usize, isize)> {
@@ -703,6 +708,28 @@ mod tests {
         let mut off = t;
         off[Action::BarMinimizeAll as usize] = NONE;
         assert_eq!(match_window_mgmt_hook(&off, MOD_WIN, 0x4D, false), None);
+    }
+
+    #[test]
+    fn shell_hotkeys_follow_config_including_terminal() {
+        use super::match_shell_hook;
+        use crate::i18n::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_WIN, NONE};
+        let t = defaults();
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'E' as u32), Some(Action::ShellOpenFiles));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'D' as u32), Some(Action::ShellShowDesktop));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'I' as u32), Some(Action::ShellOpenSettings));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'T' as u32), Some(Action::ShellOpenTerminal));
+        assert_eq!(match_shell_hook(&t, MOD_WIN | MOD_ALT, b'T' as u32), None);
+        assert_eq!(match_shell_hook(&t, MOD_CONTROL | MOD_ALT, b'T' as u32), None);
+
+        let mut custom = t;
+        custom[Action::ShellOpenTerminal as usize] = Shortcut::new(MOD_CONTROL | MOD_ALT, b'K' as u32);
+        assert_eq!(match_shell_hook(&custom, MOD_CONTROL | MOD_ALT, b'K' as u32), Some(Action::ShellOpenTerminal));
+        assert_eq!(match_shell_hook(&custom, MOD_WIN, b'T' as u32), None);
+
+        let mut off = t;
+        off[Action::ShellOpenTerminal as usize] = NONE;
+        assert_eq!(match_shell_hook(&off, MOD_WIN, b'T' as u32), None);
     }
 }
 
