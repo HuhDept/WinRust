@@ -36,6 +36,27 @@ pub(crate) enum SelAction {
     Clear,
 }
 
+/// Resize handle around the active crop selection (4 corners + 4 edges).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Handle {
+    NW,
+    N,
+    NE,
+    E,
+    SE,
+    S,
+    SW,
+    W,
+}
+
+/// Active mouse drag state on the overlay.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum DragKind {
+    New(i32, i32),
+    Move { start: (i32, i32), orig: Rect },
+    Resize { handle: Handle, orig: Rect },
+}
+
 /// Axis-aligned pixel rectangle (right/bottom exclusive), in overlay-local coordinates.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Rect {
@@ -102,7 +123,7 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     let gap = px(4, scale);
     let sep = px(9, scale);
     let btn_h = px(30, scale);
-    let widths = [px(78, scale), px(82, scale), px(62, scale), px(30, scale)];
+    let widths = [px(84, scale), px(88, scale), px(66, scale), px(32, scale)];
     let total_w = pad * 2 + widths.iter().sum::<i32>() + gap * 2 + sep;
     let total_h = pad * 2 + btn_h;
     let left = primary.left + (primary.w() - total_w) / 2;
@@ -133,21 +154,21 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Uses Icons + Labels for all primary tools and actions.
 pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32) -> SelBarLayout {
-    let pad = px(5, scale);
+    let pad = px(6, scale);
     let gap = px(3, scale);
-    let sep = px(9, scale);
-    let btn_h = px(30, scale);
+    let sep = px(10, scale);
+    let btn_h = px(32, scale);
     let specs: [(SelAction, i32, bool); 10] = [
-        (SelAction::Tool(Tool::Pen), px(54, scale), false),
-        (SelAction::Tool(Tool::Rect), px(54, scale), false),
-        (SelAction::Tool(Tool::Arrow), px(64, scale), false),
-        (SelAction::Tool(Tool::Blur), px(56, scale), true),
-        (SelAction::Undo, px(30, scale), false),
-        (SelAction::Pin, px(52, scale), false),
-        (SelAction::Edit, px(54, scale), false),
-        (SelAction::Save, px(58, scale), false),
-        (SelAction::Copy, px(66, scale), false),
-        (SelAction::Clear, px(30, scale), false),
+        (SelAction::Tool(Tool::Pen), px(62, scale), false),
+        (SelAction::Tool(Tool::Rect), px(62, scale), false),
+        (SelAction::Tool(Tool::Arrow), px(78, scale), false),
+        (SelAction::Tool(Tool::Blur), px(66, scale), true),
+        (SelAction::Undo, px(32, scale), false),
+        (SelAction::Pin, px(60, scale), false),
+        (SelAction::Edit, px(62, scale), false),
+        (SelAction::Save, px(68, scale), false),
+        (SelAction::Copy, px(74, scale), false),
+        (SelAction::Clear, px(32, scale), false),
     ];
     let mut inner_w = 0;
     for (i, &(_, w, has_sep)) in specs.iter().enumerate() {
@@ -184,11 +205,12 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32)
     SelBarLayout { bar, items }
 }
 
-/// Position of the `W x H` dimension badge above the selection's top-left corner.
+/// Position and dynamic width of the `W × H` dimension pill above the selection's top-left corner.
 pub(crate) fn dim_chip_rect(sel: Rect, bounds: Rect, top_bar: Rect, scale: f32) -> Rect {
-    let w = px(78, scale);
-    let h = px(22, scale);
-    let margin = px(6, scale);
+    let digits = sel.w().to_string().len() + sel.h().to_string().len();
+    let w = px(((digits as i32 + 3) * 8 + 20).max(88), scale);
+    let h = px(26, scale);
+    let margin = px(8, scale);
     let max_left = (bounds.right - w - margin).max(bounds.left + margin);
     let left = sel.left.clamp(bounds.left + margin, max_left);
     let preferred = sel.top - h - margin;
@@ -202,6 +224,79 @@ pub(crate) fn hit_top_bar(layout: &TopBarLayout, pt: (i32, i32)) -> Option<TopAc
 
 pub(crate) fn hit_sel_bar(layout: &SelBarLayout, pt: (i32, i32)) -> Option<SelAction> {
     layout.items.iter().find(|(_, r)| r.contains(pt)).map(|(a, _)| *a)
+}
+
+/// Hit-tests the 4 corners and 4 edges of `sel` within `radius` pixels.
+pub(crate) fn hit_handle(sel: Rect, pt: (i32, i32), radius: i32) -> Option<Handle> {
+    let near = |a: i32, b: i32| (a - b).abs() <= radius;
+    let in_x = pt.0 >= sel.left - radius && pt.0 <= sel.right + radius;
+    let in_y = pt.1 >= sel.top - radius && pt.1 <= sel.bottom + radius;
+    if !in_x || !in_y {
+        return None;
+    }
+    match (near(pt.0, sel.left), near(pt.0, sel.right), near(pt.1, sel.top), near(pt.1, sel.bottom)) {
+        (true, _, true, _) => Some(Handle::NW),
+        (_, true, true, _) => Some(Handle::NE),
+        (true, _, _, true) => Some(Handle::SW),
+        (_, true, _, true) => Some(Handle::SE),
+        (_, _, true, _) => Some(Handle::N),
+        (_, _, _, true) => Some(Handle::S),
+        (true, _, _, _) => Some(Handle::W),
+        (_, true, _, _) => Some(Handle::E),
+        _ => None,
+    }
+}
+
+/// Updates `orig` by dragging `handle` to `pt`, clamped inside `bounds`.
+pub(crate) fn apply_resize(orig: Rect, handle: Handle, pt: (i32, i32), bounds: Rect) -> Rect {
+    let (mut l, mut t, mut r, mut b) = (orig.left, orig.top, orig.right, orig.bottom);
+    match handle {
+        Handle::NW => { l = pt.0; t = pt.1; }
+        Handle::N => { t = pt.1; }
+        Handle::NE => { r = pt.0; t = pt.1; }
+        Handle::E => { r = pt.0; }
+        Handle::SE => { r = pt.0; b = pt.1; }
+        Handle::S => { b = pt.1; }
+        Handle::SW => { l = pt.0; b = pt.1; }
+        Handle::W => { l = pt.0; }
+    }
+    Rect::from_corners((l, t), (r, b)).clamp_to(bounds)
+}
+
+/// Moves `orig` by `(pt - start)`, keeping its width and height intact inside `bounds`.
+pub(crate) fn apply_move(orig: Rect, start: (i32, i32), pt: (i32, i32), bounds: Rect) -> Rect {
+    let (w, h) = (orig.w(), orig.h());
+    let max_l = (bounds.right - w).max(bounds.left);
+    let max_t = (bounds.bottom - h).max(bounds.top);
+    let left = (orig.left + pt.0 - start.0).clamp(bounds.left, max_l);
+    let top = (orig.top + pt.1 - start.1).clamp(bounds.top, max_t);
+    Rect { left, top, right: left + w, bottom: top + h }
+}
+
+/// Keeps a pinned preview window's outer rect locked to the source bitmap's aspect ratio (accounting for 4px border).
+/// `edge` uses Win32 `WMSZ_*` values (1: left, 2: right, 3: top, 4: top-left, 5: top-right, 6: bottom, 7: bottom-left, 8: bottom-right).
+pub(crate) fn pin_aspect_rect(edge: u32, r: Rect, src_w: i32, src_h: i32) -> Rect {
+    let (sw, sh) = (src_w.max(1) as f64, src_h.max(1) as f64);
+    let min_dim = 64;
+    let cw = (r.w() - 4).max(min_dim);
+    let ch = (r.h() - 4).max(min_dim);
+    let (new_w, new_h) = match edge {
+        3 | 6 => (((ch as f64) * sw / sh).round() as i32 + 4, ch + 4),
+        _ => (cw + 4, ((cw as f64) * sh / sw).round() as i32 + 4),
+    };
+    let (new_w, new_h) = (new_w.max(min_dim + 4), new_h.max(min_dim + 4));
+    match edge {
+        1 | 4 | 7 => {
+            let left = r.right - new_w;
+            let top = if edge == 4 { r.bottom - new_h } else { r.top };
+            Rect { left, top, right: r.right, bottom: top + new_h }
+        }
+        3 | 5 => {
+            let top = r.bottom - new_h;
+            Rect { left: r.left, top, right: r.left + new_w, bottom: r.bottom }
+        }
+        _ => Rect { left: r.left, top: r.top, right: r.left + new_w, bottom: r.top + new_h },
+    }
 }
 
 /// First (topmost Z-order) window rectangle containing `pt`.
@@ -254,6 +349,35 @@ mod tests {
         for (act, r) in sb_low.items {
             assert_eq!(hit_sel_bar(&sb_low, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
+    }
+
+    #[test]
+    fn handles_resize_and_move_clamp_cleanly() {
+        let bounds = Rect { left: 0, top: 0, right: 1000, bottom: 800 };
+        let sel = Rect { left: 100, top: 100, right: 300, bottom: 250 };
+        assert_eq!(hit_handle(sel, (100, 100), 8), Some(Handle::NW));
+        assert_eq!(hit_handle(sel, (200, 100), 8), Some(Handle::N));
+        assert_eq!(hit_handle(sel, (300, 250), 8), Some(Handle::SE));
+        assert_eq!(hit_handle(sel, (200, 175), 8), None);
+
+        let resized = apply_resize(sel, Handle::SE, (420, 350), bounds);
+        assert_eq!(resized, Rect { left: 100, top: 100, right: 420, bottom: 350 });
+
+        let moved = apply_move(sel, (150, 150), (1500, 1500), bounds);
+        assert_eq!((moved.w(), moved.h()), (200, 150));
+        assert_eq!((moved.right, moved.bottom), (1000, 800));
+    }
+
+    #[test]
+    fn pin_aspect_ratio_and_dim_chip_sizing() {
+        let r = pin_aspect_rect(8, Rect { left: 10, top: 20, right: 414, bottom: 300 }, 400, 200);
+        assert_eq!((r.w(), r.h()), (404, 204));
+
+        let bounds = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let tb = top_bar_layout(bounds, 1.0);
+        let small = dim_chip_rect(Rect { left: 100, top: 200, right: 180, bottom: 260 }, bounds, tb.bar, 1.0);
+        let large = dim_chip_rect(Rect { left: 0, top: 0, right: 1920, bottom: 1080 }, bounds, tb.bar, 1.0);
+        assert!(large.w() > small.w());
     }
 
     #[test]

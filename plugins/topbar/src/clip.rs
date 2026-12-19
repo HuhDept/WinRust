@@ -1,8 +1,8 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
-//! (Pen, Box, Arrow, Blur, Undo), floating Pin preview, external Edit, Save, and Copy.
+//! (Pen, Box, Arrow, Blur, Undo), resizable floating Pin preview, external Edit, Save, and Copy.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod ui;
-use self::ui::{Mode, Rect, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
+use self::ui::{DragKind, Handle, Mode, Rect, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -44,7 +44,7 @@ struct St {
     scale: f32,
     mode: Mode,
     sel: Option<Rect>,
-    drag_from: Option<(i32, i32)>,
+    drag: Option<DragKind>,
     tool: Option<Tool>,
     strokes: Vec<Stroke>,
     active_stroke: Option<Stroke>,
@@ -103,10 +103,19 @@ fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin")),
-        SelAction::Edit => ("\u{E8A7}", t!("Изм.", "Edit")),
+        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit")),
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save")),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy")),
         SelAction::Clear => ("\u{E8BB}", ""),
+    }
+}
+
+fn handle_cursor(h: Handle) -> *const u16 {
+    match h {
+        Handle::NW | Handle::SE => IDC_SIZENWSE,
+        Handle::NE | Handle::SW => IDC_SIZENESW,
+        Handle::N | Handle::S => IDC_SIZENS,
+        Handle::E | Handle::W => IDC_SIZEWE,
     }
 }
 
@@ -180,7 +189,7 @@ unsafe fn run() {
     let top_bar = ui::top_bar_layout(primary, scale);
     let f_ui = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
     let f_ico = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
-    let f_dim = CreateFontW(-((11.0 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
+    let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
 
     ST.set(Some(St {
         orig,
@@ -192,7 +201,7 @@ unsafe fn run() {
         scale,
         mode: Mode::Region,
         sel: None,
-        drag_from: None,
+        drag: None,
         tool: None,
         strokes: Vec::new(),
         active_stroke: None,
@@ -282,14 +291,15 @@ unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_u
         SelectObject(dc, old);
         return;
     }
-    let ico_w = (22.0 * scale).round() as i32;
-    let pad = (6.0 * scale).round() as i32;
+    let ico_w = (20.0 * scale).round() as i32;
+    let pad = (7.0 * scale).round() as i32;
+    let gap = (3.0 * scale).round() as i32;
     let old = SelectObject(dc, f_ico);
     let mut ir = RECT { left: r.left + pad, top: r.top, right: r.left + pad + ico_w, bottom: r.bottom };
     DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, f_ui);
     let wl = super::wide(label);
-    let mut lr = RECT { left: ir.right, top: r.top, right: r.right - pad, bottom: r.bottom };
+    let mut lr = RECT { left: ir.right + gap, top: r.top, right: r.right - pad, bottom: r.bottom };
     DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
 }
@@ -359,7 +369,7 @@ unsafe fn draw_stroke(dc: HDC, orig: HBITMAP, stroke: &Stroke, ox: i32, oy: i32,
 
 unsafe fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     let sel = s.sel?;
-    if s.drag_from.is_some() || sel.w() < 12 || sel.h() < 12 {
+    if s.drag.is_some() || sel.w() < 12 || sel.h() < 12 {
         return None;
     }
     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
@@ -387,46 +397,51 @@ unsafe fn paint(hw: HWND) {
             && r.w() > 2
             && r.h() > 2
         {
-                let (l, t, rr, b) = (r.left.max(p.left), r.top.max(p.top), r.right.min(p.right), r.bottom.min(p.bottom));
-                SelectObject(mem, s.orig);
-                if rr > l && b > t {
-                    BitBlt(hdc, l, t, rr - l, b - t, mem, l, t, SRCCOPY);
-                }
-                let clip_rgn = CreateRectRgn(r.left, r.top, r.right, r.bottom);
-                SelectClipRgn(hdc, clip_rgn);
-                for st in &s.strokes {
-                    draw_stroke(hdc, s.orig, st, 0, 0, s.scale);
-                }
-                if let Some(st) = &s.active_stroke {
-                    draw_stroke(hdc, s.orig, st, 0, 0, s.scale);
-                }
-                SelectClipRgn(hdc, null_mut());
-                DeleteObject(clip_rgn);
+            let (l, t, rr, b) = (r.left.max(p.left), r.top.max(p.top), r.right.min(p.right), r.bottom.min(p.bottom));
+            SelectObject(mem, s.orig);
+            if rr > l && b > t {
+                BitBlt(hdc, l, t, rr - l, b - t, mem, l, t, SRCCOPY);
+            }
+            let clip_rgn = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+            SelectClipRgn(hdc, clip_rgn);
+            for st in &s.strokes {
+                draw_stroke(hdc, s.orig, st, 0, 0, s.scale);
+            }
+            if let Some(st) = &s.active_stroke {
+                draw_stroke(hdc, s.orig, st, 0, 0, s.scale);
+            }
+            SelectClipRgn(hdc, null_mut());
+            DeleteObject(clip_rgn);
 
-                let frame_br = CreateSolidBrush(pal.accent);
-                FrameRect(hdc, &RECT { left: r.left - 1, top: r.top - 1, right: r.right + 1, bottom: r.bottom + 1 }, frame_br);
-                FrameRect(hdc, &RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 }, frame_br);
-                if s.sel.is_some() {
-                    let hs = (3.5 * s.scale).round() as i32;
-                    let wbr = GetStockObject(WHITE_BRUSH) as HBRUSH;
-                    for (hx, hy) in [(r.left, r.top), (r.right, r.top), (r.left, r.bottom), (r.right, r.bottom)] {
-                        let hr = RECT { left: hx - hs, top: hy - hs, right: hx + hs, bottom: hy + hs };
-                        FillRect(hdc, &hr, wbr);
-                        FrameRect(hdc, &hr, frame_br);
-                    }
+            let frame_br = CreateSolidBrush(pal.accent);
+            FrameRect(hdc, &RECT { left: r.left - 1, top: r.top - 1, right: r.right + 1, bottom: r.bottom + 1 }, frame_br);
+            FrameRect(hdc, &RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 }, frame_br);
+            if s.sel.is_some() {
+                let hs = (4.0 * s.scale).round() as i32;
+                let (mx, my) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                let wbr = GetStockObject(WHITE_BRUSH) as HBRUSH;
+                for (hx, hy) in [
+                    (r.left, r.top), (mx, r.top), (r.right, r.top),
+                    (r.left, my), (r.right, my),
+                    (r.left, r.bottom), (mx, r.bottom), (r.right, r.bottom),
+                ] {
+                    let hr = RECT { left: hx - hs, top: hy - hs, right: hx + hs, bottom: hy + hs };
+                    FillRect(hdc, &hr, wbr);
+                    FrameRect(hdc, &hr, frame_br);
                 }
-                DeleteObject(frame_br);
+            }
+            DeleteObject(frame_br);
 
-                let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-                let chip = ui::dim_chip_rect(r, bounds, s.top_bar.bar, s.scale);
-                draw_rrect(hdc, chip, pal.bg, Some(pal.line), (8.0 * s.scale).round() as i32);
-                SetBkMode(hdc, TRANSPARENT as i32);
-                SetTextColor(hdc, pal.text);
-                let old_f = SelectObject(hdc, s.f_dim);
-                let txt = super::wide(&format!("{} x {}", r.w(), r.h()));
-                let mut tr = to_win_rect(chip);
-                DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                SelectObject(hdc, old_f);
+            let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
+            let chip = ui::dim_chip_rect(r, bounds, s.top_bar.bar, s.scale);
+            draw_rrect(hdc, chip, pal.bg, Some(pal.line), (10.0 * s.scale).round() as i32);
+            SetBkMode(hdc, TRANSPARENT as i32);
+            SetTextColor(hdc, pal.text);
+            let old_f = SelectObject(hdc, s.f_dim);
+            let txt = super::wide(&format!("{} \u{00D7} {}", r.w(), r.h()));
+            let mut tr = to_win_rect(chip);
+            DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(hdc, old_f);
         }
         SelectObject(mem, old);
         DeleteDC(mem);
@@ -533,8 +548,14 @@ unsafe fn complete(hw: HWND, kind: CompleteKind) {
     }
 }
 
-/// Spawns a lightweight always-on-top draggable preview window showing the captured snip.
-/// Right-click, double-click, or Esc closes the pinned window and frees its bitmap.
+struct PinState {
+    bmp: HBITMAP,
+    src_w: i32,
+    src_h: i32,
+}
+
+/// Spawns a lightweight always-on-top draggable and resizable preview window showing the captured snip.
+/// Drag edges/corners or scroll wheel to resize; right-click, double-click, or Esc closes it and frees its bitmap.
 fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) {
     let bmp_raw = bmp as isize;
     std::thread::spawn(move || unsafe {
@@ -542,17 +563,32 @@ fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) {
         let (cls, hi) = (super::wide("WinRustSnipPin"), GetModuleHandleW(null()));
         let mut wc: WNDCLASSW = zeroed();
         wc.lpfnWndProc = Some(pin_proc);
-        wc.style = CS_DBLCLKS;
+        wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
         wc.hInstance = hi;
         wc.hCursor = LoadCursorW(null_mut(), IDC_SIZEALL);
         wc.lpszClassName = cls.as_ptr();
         RegisterClassW(&wc);
-        let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP | WS_VISIBLE, x, y, w + 4, h + 4, null_mut(), null_mut(), hi, null());
+        let hw = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            cls.as_ptr(),
+            null(),
+            WS_POPUP | WS_THICKFRAME | WS_VISIBLE,
+            x,
+            y,
+            w + 4,
+            h + 4,
+            null_mut(),
+            null_mut(),
+            hi,
+            null(),
+        );
         if hw.is_null() {
             DeleteObject(bmp_raw as HBITMAP);
             return;
         }
-        SetWindowLongPtrW(hw, GWLP_USERDATA, bmp_raw);
+        let st = Box::new(PinState { bmp: bmp_raw as HBITMAP, src_w: w.max(1), src_h: h.max(1) });
+        SetWindowLongPtrW(hw, GWLP_USERDATA, Box::into_raw(st) as isize);
+        SetWindowPos(hw, null_mut(), x, y, w + 4, h + 4, SWP_NOZORDER | SWP_FRAMECHANGED);
         InvalidateRect(hw, null(), 0);
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
@@ -564,7 +600,57 @@ fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) {
 
 unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_NCCALCSIZE if wp != 0 => 0,
         WM_ERASEBKGND => 1,
+        WM_NCHITTEST => {
+            let mut wr: RECT = zeroed();
+            GetWindowRect(hw, &mut wr);
+            let (px, py) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+            let grip = 8;
+            let (l, r, t, b) = (px < wr.left + grip, px >= wr.right - grip, py < wr.top + grip, py >= wr.bottom - grip);
+            match (l, r, t, b) {
+                (true, _, true, _) => HTTOPLEFT as LRESULT,
+                (_, true, true, _) => HTTOPRIGHT as LRESULT,
+                (true, _, _, true) => HTBOTTOMLEFT as LRESULT,
+                (_, true, _, true) => HTBOTTOMRIGHT as LRESULT,
+                (true, _, _, _) => HTLEFT as LRESULT,
+                (_, true, _, _) => HTRIGHT as LRESULT,
+                (_, _, true, _) => HTTOP as LRESULT,
+                (_, _, _, true) => HTBOTTOM as LRESULT,
+                _ => HTCAPTION as LRESULT,
+            }
+        }
+        WM_SIZING => {
+            let ptr = GetWindowLongPtrW(hw, GWLP_USERDATA) as *const PinState;
+            if !ptr.is_null() && lp != 0 {
+                let st = &*ptr;
+                let r = &mut *(lp as *mut RECT);
+                let out = ui::pin_aspect_rect(wp as u32, Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, st.src_w, st.src_h);
+                r.left = out.left;
+                r.top = out.top;
+                r.right = out.right;
+                r.bottom = out.bottom;
+            }
+            1
+        }
+        WM_MOUSEWHEEL => {
+            let ptr = GetWindowLongPtrW(hw, GWLP_USERDATA) as *const PinState;
+            if !ptr.is_null() {
+                let st = &*ptr;
+                let delta = ((wp >> 16) as u16 as i16) as i32;
+                let factor = if delta > 0 { 1.1f64 } else { 1.0 / 1.1f64 };
+                let mut wr: RECT = zeroed();
+                GetWindowRect(hw, &mut wr);
+                let (cx, cy) = ((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
+                let cur_w = (wr.right - wr.left - 4).max(64) as f64;
+                let nw = (cur_w * factor).round().clamp(64.0, 3840.0) as i32;
+                let nh = ((nw as f64) * (st.src_h as f64) / (st.src_w as f64)).round().clamp(64.0, 2160.0) as i32;
+                let (ow, oh) = (nw + 4, nh + 4);
+                SetWindowPos(hw, null_mut(), cx - ow / 2, cy - oh / 2, ow, oh, SWP_NOZORDER | SWP_NOACTIVATE);
+                InvalidateRect(hw, null(), 0);
+            }
+            0
+        }
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = zeroed();
             let dc = BeginPaint(hw, &mut ps);
@@ -573,23 +659,21 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let br = CreateSolidBrush(pal().accent);
             FillRect(dc, &rc, br);
             DeleteObject(br);
-            let bmp = GetWindowLongPtrW(hw, GWLP_USERDATA) as HBITMAP;
-            if !bmp.is_null() {
+            let ptr = GetWindowLongPtrW(hw, GWLP_USERDATA) as *const PinState;
+            if !ptr.is_null() {
+                let st = &*ptr;
                 let mem = CreateCompatibleDC(dc);
-                let old = SelectObject(mem, bmp);
-                BitBlt(dc, 2, 2, (rc.right - 4).max(1), (rc.bottom - 4).max(1), mem, 0, 0, SRCCOPY);
+                let old = SelectObject(mem, st.bmp);
+                SetStretchBltMode(dc, HALFTONE);
+                SetBrushOrgEx(dc, 0, 0, null_mut());
+                StretchBlt(dc, 2, 2, (rc.right - 4).max(1), (rc.bottom - 4).max(1), mem, 0, 0, st.src_w, st.src_h, SRCCOPY);
                 SelectObject(mem, old);
                 DeleteDC(mem);
             }
             EndPaint(hw, &ps);
             0
         }
-        WM_LBUTTONDOWN => {
-            ReleaseCapture();
-            SendMessageW(hw, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
-            0
-        }
-        WM_LBUTTONDBLCLK | WM_RBUTTONUP => {
+        WM_NCLBUTTONDBLCLK | WM_LBUTTONDBLCLK | WM_NCRBUTTONUP | WM_RBUTTONUP => {
             DestroyWindow(hw);
             0
         }
@@ -598,9 +682,12 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             0
         }
         WM_NCDESTROY => {
-            let bmp = SetWindowLongPtrW(hw, GWLP_USERDATA, 0) as HBITMAP;
-            if !bmp.is_null() {
-                DeleteObject(bmp);
+            let ptr = SetWindowLongPtrW(hw, GWLP_USERDATA, 0) as *mut PinState;
+            if !ptr.is_null() {
+                let st = Box::from_raw(ptr);
+                if !st.bmp.is_null() {
+                    DeleteObject(st.bmp);
+                }
             }
             PostQuitMessage(0);
             0
@@ -616,7 +703,7 @@ unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.tool = None;
         s.strokes.clear();
         s.active_stroke = None;
-        s.drag_from = None;
+        s.drag = None;
         s.sel = if mode == Mode::Full { Some(Rect { left: 0, top: 0, right: s.w, bottom: s.h }) } else { None };
     });
     InvalidateRect(hw, null(), 0);
@@ -644,6 +731,7 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
                     s.sel = None;
+                    s.drag = None;
                     s.strokes.clear();
                     s.active_stroke = None;
                     s.tool = None;
@@ -697,6 +785,19 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     need_capture = true;
                     return;
                 }
+                if let Some(sel) = s.sel {
+                    let radius = (8.0 * s.scale).round() as i32;
+                    if let Some(handle) = ui::hit_handle(sel, pt, radius) {
+                        s.drag = Some(DragKind::Resize { handle, orig: sel });
+                        need_capture = true;
+                        return;
+                    }
+                    if s.tool.is_none() && sel.contains(pt) {
+                        s.drag = Some(DragKind::Move { start: pt, orig: sel });
+                        need_capture = true;
+                        return;
+                    }
+                }
                 if s.mode == Mode::Window {
                     if let Some(win_r) = ui::window_at(&s.windows, pt) {
                         s.sel = Some(win_r);
@@ -705,7 +806,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                     return;
                 }
-                s.drag_from = Some(pt);
+                s.drag = Some(DragKind::New(pt.0, pt.1));
                 s.sel = Some(Rect::from_corners(pt, pt));
                 s.strokes.clear();
                 s.tool = None;
@@ -719,9 +820,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_MOUSEMOVE => {
             let mut changed = false;
-            let mut over_ui = false;
+            let mut cursor = IDC_CROSS;
             ST.with_borrow_mut(|slot| {
                 let Some(s) = slot.as_mut() else { return };
+                let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
                 let clamped = (pt.0.clamp(0, s.w), pt.1.clamp(0, s.h));
                 if let Some(st) = s.active_stroke.as_mut() {
                     match st {
@@ -731,16 +833,38 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     changed = true;
                     return;
                 }
-                if let Some(from) = s.drag_from {
+                if let Some(drag) = s.drag {
                     if wp & 1 != 0 {
-                        s.sel = Some(Rect::from_corners(from, clamped));
+                        match drag {
+                            DragKind::New(ax, ay) => {
+                                s.sel = Some(Rect::from_corners((ax, ay), clamped));
+                            }
+                            DragKind::Resize { handle, orig } => {
+                                s.sel = Some(ui::apply_resize(orig, handle, clamped, bounds));
+                                cursor = handle_cursor(handle);
+                            }
+                            DragKind::Move { start, orig } => {
+                                s.sel = Some(ui::apply_move(orig, start, clamped, bounds));
+                                cursor = IDC_SIZEALL;
+                            }
+                        }
                         changed = true;
                     }
                     return;
                 }
                 let ht = ui::hit_top_bar(&s.top_bar, pt);
                 let hs = current_sel_bar(s).and_then(|sb| ui::hit_sel_bar(&sb, pt));
-                over_ui = ht.is_some() || hs.is_some();
+                let over_ui = ht.is_some() || hs.is_some();
+                if over_ui {
+                    cursor = IDC_HAND;
+                } else if let Some(sel) = s.sel {
+                    let radius = (8.0 * s.scale).round() as i32;
+                    if let Some(handle) = ui::hit_handle(sel, pt, radius) {
+                        cursor = handle_cursor(handle);
+                    } else if s.tool.is_none() && sel.contains(pt) {
+                        cursor = IDC_SIZEALL;
+                    }
+                }
                 if ht != s.hover_top || hs != s.hover_sel {
                     s.hover_top = ht;
                     s.hover_sel = hs;
@@ -754,7 +878,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 }
             });
-            SetCursor(LoadCursorW(null_mut(), if over_ui { IDC_HAND } else { IDC_CROSS }));
+            SetCursor(LoadCursorW(null_mut(), cursor));
             if changed {
                 InvalidateRect(hw, null(), 0);
             }
@@ -770,7 +894,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     changed = true;
                     return;
                 }
-                if s.drag_from.take().is_some() {
+                if s.drag.take().is_some() {
                     if s.sel.is_some_and(|r| r.w() < 12 || r.h() < 12) {
                         s.sel = None;
                     }
