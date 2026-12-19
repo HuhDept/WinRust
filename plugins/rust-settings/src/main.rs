@@ -344,7 +344,11 @@ enum Act {
     Swatch(i32),
     Wifi(wifi::Net),
     Adapter(String),
+    SecCard(usize),
 }
+
+const MSG_TIMER: usize = 5;
+const MSG_MS: u32 = 2500;
 
 const WM_NOTE: u32 = 0x8000 + 3; // WM_APP + 3: lParam is a Box<String> for the bottom bar
 const WM_REFRESH: u32 = 0x8000 + 4; // WM_APP + 4: a thread finished, read the page again
@@ -430,14 +434,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_NOTE => {
                 let m = *Box::from_raw(lp as *mut String);
                 APP.with_borrow_mut(|a| a.msg = Some(m));
+                SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
                 refresh_page(hwnd);
                 0
             }
             WM_REFRESH => {
                 if let Some(m) = bt::take_note() {
                     APP.with_borrow_mut(|a| a.msg = Some(m));
+                    SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
                 }
                 refresh_page(hwnd);
+                0
+            }
+            WM_TIMER if wp == MSG_TIMER => {
+                KillTimer(hwnd, MSG_TIMER);
+                let cleared = APP.with_borrow_mut(|a| a.prompt.is_none() && a.connecting.is_none() && a.msg.take().is_some());
+                if cleared {
+                    InvalidateRect(hwnd, null(), 0);
+                }
                 0
             }
             WM_TIMER if wp == 3 => {

@@ -1,11 +1,12 @@
-//! The Security page: live state via Security Center, Defender WMI (`root\Microsoft\Windows\Defender`), and registry.
-//! Documented Win32/COM/WMI/registry calls only (no shell, no `reg.exe`, no PowerShell).
+//! The Security page: a "Security at a glance" card grid plus focused sub-pages backed by Security Center,
+//! Defender WMI (`root\Microsoft\Windows\Defender`), DeviceGuard WMI (`root\Microsoft\Windows\DeviceGuard`),
+//! `INetFwPolicy2` COM, and the registry. Documented Win32/COM/WMI/registry calls only (no shell, no `reg.exe`, no PowerShell).
 //! Settings locked by Windows Tamper Protection (or without a direct API) open the matching `windowsdefender://` page.
 use super::*;
 use std::{
     ffi::c_void,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering::SeqCst},
     },
 };
@@ -17,8 +18,12 @@ static READING: AtomicBool = AtomicBool::new(false);
 /// Cached Defender status & preferences; None until read on a background thread.
 static DEF: Mutex<Option<DefState>> = Mutex::new(None);
 static DEF_READING: AtomicBool = AtomicBool::new(false);
-const NO_WINDOW: u32 = 0x0800_0000;
+/// Running Memory integrity (HVCI) state from `Win32_DeviceGuard` (fallback: initial registry state captured once).
+static HVCI_RUNNING: OnceLock<Option<bool>> = OnceLock::new();
+static HVCI_BOOT_FALLBACK: OnceLock<Option<bool>> = OnceLock::new();
+thread_local! { static VIEW: std::cell::Cell<SecView> = const { std::cell::Cell::new(SecView::Home) }; }
 
+const NO_WINDOW: u32 = 0x0800_0000;
 const DEFENDER: &str = r"SOFTWARE\Microsoft\Windows Defender";
 const FW_BASE: &str = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
 const EXPLORER_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer";
@@ -28,6 +33,38 @@ const EDGE_POL: &str = r"SOFTWARE\Policies\Microsoft\Edge";
 const HVCI_KEY: &str = r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const LSA_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Lsa";
 const DEFENDER_NS: &str = r"root\Microsoft\Windows\Defender";
+const DEVICE_GUARD_NS: &str = r"root\Microsoft\Windows\DeviceGuard";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SecView {
+    Home,
+    Threats,
+    Firewall,
+    AppBrowser,
+    Device,
+    History,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardTarget {
+    View(SecView),
+    Uri(&'static str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Badge {
+    None,
+    Ok,
+    Warn,
+}
+
+struct CardInfo {
+    glyph: &'static str,
+    title: String,
+    sub: String,
+    badge: Badge,
+    target: CardTarget,
+}
 
 #[derive(Debug, Clone, Default)]
 struct DefState {
@@ -63,6 +100,25 @@ enum SecOp {
     MpU8 { prop: &'static str, value: u8 },
     AddExclusion(String),
     RemoveExclusion(String),
+}
+
+pub(super) fn is_home() -> bool {
+    VIEW.get() == SecView::Home
+}
+
+pub(super) fn close_view() {
+    VIEW.set(SecView::Home);
+}
+
+pub(super) fn page_title() -> String {
+    match VIEW.get() {
+        SecView::Home => t!("Безопасность", "Security at a glance", ja: "セキュリティの概要", pt: "Segurança em detalhes", zh: "安全概览", es: "Seguridad de un vistazo", de: "Sicherheit auf einen Blick", fr: "Sécurité en un coup d’œil", tr: "Bir bakışta güvenlik", tw: "安全性概覽", ko: "한눈에 보는 보안").into(),
+        SecView::Threats => t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지").into(),
+        SecView::Firewall => t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호").into(),
+        SecView::AppBrowser => t!("Управление приложениями и браузером", "App & browser control", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤").into(),
+        SecView::Device => t!("Безопасность устройства", "Device security", ja: "デバイス セキュリティ", pt: "Segurança do dispositivo", zh: "设备安全性", es: "Seguridad del dispositivo", de: "Gerätesicherheit", fr: "Sécurité de l’appareil", tr: "Cihaz güvenliği", tw: "裝置安全性", ko: "장치 보안").into(),
+        SecView::History => t!("Журнал защиты", "Protection history", ja: "保護の履歴", pt: "Histórico de proteção", zh: "保护历史记录", es: "Historial de protección", de: "Schutzverlauf", fr: "Historique de protection", tr: "Koruma geçmişi", tw: "保護歷程記錄", ko: "보호 기록").into(),
+    }
 }
 
 fn mp_bool_prop(key: &str) -> Option<&'static str> {
@@ -176,6 +232,16 @@ fn is_defender_uri(uri: &str) -> bool {
     uri.starts_with("windowsdefender://")
 }
 
+/// True when `Win32_DeviceGuard.SecurityServicesRunning` includes service code `2` (HVCI / Memory integrity).
+fn is_hvci_running_services(services: &[i32]) -> bool {
+    services.contains(&2)
+}
+
+/// True when the configured Memory integrity registry state differs from the currently running boot state.
+fn hvci_needs_restart(reg_on: Option<bool>, running_on: Option<bool>) -> bool {
+    matches!((reg_on, running_on), (Some(r), Some(run)) if r != run)
+}
+
 /// Entry point for elevated helper calls: `rust-settings.exe --sec ...`.
 /// Returns process exit code: 0 ok, 1 refused/failed, 2 invalid arguments.
 pub(super) fn run_cli(args: &[String]) -> i32 {
@@ -236,7 +302,7 @@ fn set_firewall_profile(profile: u8, on: bool) -> bool {
     }
 }
 
-fn wmi_connect() -> Option<windows::Win32::System::Wmi::IWbemServices> {
+fn wmi_connect_ns(ns: &str) -> Option<windows::Win32::System::Wmi::IWbemServices> {
     use windows::{
         Win32::System::{
             Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE},
@@ -248,7 +314,7 @@ fn wmi_connect() -> Option<windows::Win32::System::Wmi::IWbemServices> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let loc: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
-        let svc = loc.ConnectServer(&BSTR::from(DEFENDER_NS), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None).ok()?;
+        let svc = loc.ConnectServer(&BSTR::from(ns), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None).ok()?;
         CoSetProxyBlanket(&svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, None, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE).ok()?;
         Some(svc)
     }
@@ -314,6 +380,34 @@ fn wmi_str(o: &windows::Win32::System::Wmi::IWbemClassObject, prop: &str) -> Opt
     }
 }
 
+fn wmi_i32_list(o: &windows::Win32::System::Wmi::IWbemClassObject, prop: &str) -> Option<Vec<i32>> {
+    use windows::Win32::System::{
+        Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound},
+        Variant::{VT_ARRAY, VT_I4, VT_UI4},
+    };
+    let v = wmi_get(o, prop)?;
+    let vt = v.vt();
+    if vt != (VT_ARRAY | VT_I4) && vt != (VT_ARRAY | VT_UI4) {
+        return None;
+    }
+    unsafe {
+        let sa = v.Anonymous.Anonymous.Anonymous.parray;
+        if sa.is_null() {
+            return Some(vec![]);
+        }
+        let lo = SafeArrayGetLBound(sa, 1).ok()?;
+        let hi = SafeArrayGetUBound(sa, 1).ok()?;
+        let mut out = Vec::new();
+        for i in lo..=hi {
+            let mut val = 0i32;
+            if SafeArrayGetElement(sa, &i, &mut val as *mut _ as *mut c_void).is_ok() {
+                out.push(val);
+            }
+        }
+        Some(out)
+    }
+}
+
 fn wmi_str_list(o: &windows::Win32::System::Wmi::IWbemClassObject, prop: &str) -> Option<Vec<String>> {
     use windows::{
         Win32::System::{
@@ -338,7 +432,10 @@ fn wmi_str_list(o: &windows::Win32::System::Wmi::IWbemClassObject, prop: &str) -
             let mut raw = BSTR::new();
             if SafeArrayGetElement(sa, &i, &mut raw as *mut _ as *mut c_void).is_ok() {
                 let s = raw.to_string();
-                if !s.is_empty() && !s.starts_with("N/A:") {
+                if s.starts_with("N/A:") {
+                    return None; // Defender masks exclusions for non-admin callers
+                }
+                if !s.is_empty() {
                     out.push(s);
                 }
             }
@@ -352,7 +449,7 @@ fn wmi_exec_mp(method: &str, prop: &str, val: windows::Win32::System::Variant::V
         Win32::System::Wmi::IWbemClassObject,
         core::{BSTR, HSTRING},
     };
-    let Some(svc) = wmi_connect() else { return false };
+    let Some(svc) = wmi_connect_ns(DEFENDER_NS) else { return false };
     unsafe {
         let mut cls: Option<IWbemClassObject> = None;
         if svc.GetObject(&BSTR::from("MSFT_MpPreference"), Default::default(), None, Some(&mut cls), None).is_err() {
@@ -492,7 +589,7 @@ fn read_defender() {
     }
     std::thread::spawn(|| {
         let mut st = DefState::default();
-        if let Some(svc) = wmi_connect() {
+        if let Some(svc) = wmi_connect_ns(DEFENDER_NS) {
             if let Some(cs) = wmi_first(&svc, "SELECT IsTamperProtected, RealTimeProtectionEnabled, BehaviorMonitorEnabled, IoavProtectionEnabled, AntivirusSignatureVersion FROM MSFT_MpComputerStatus") {
                 st.available = true;
                 st.tamper = wmi_bool(&cs, "IsTamperProtected").unwrap_or(false);
@@ -514,6 +611,12 @@ fn read_defender() {
                 st.exclusions = wmi_str_list(&pr, "ExclusionPath");
             }
         }
+        // Read live running HVCI state once (does not change until reboot).
+        let _ = HVCI_RUNNING.get_or_init(|| {
+            let dg = wmi_connect_ns(DEVICE_GUARD_NS)?;
+            let obj = wmi_first(&dg, "SELECT SecurityServicesRunning FROM Win32_DeviceGuard")?;
+            wmi_i32_list(&obj, "SecurityServicesRunning").map(|list| is_hvci_running_services(&list))
+        });
         *DEF.lock().unwrap() = Some(st);
         DEF_READING.store(false, SeqCst);
         ping();
@@ -596,18 +699,22 @@ unsafe extern "system" {
 /// wscapi.dll exists (Windows Server has none). It is delay-loaded, so calling into a missing one would end the process.
 fn security_center() -> bool {
     use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static OK: OnceLock<bool> = OnceLock::new();
     *OK.get_or_init(|| !unsafe { LoadLibraryExW(windows_sys::w!("wscapi.dll"), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_null())
 }
 
 /// 1 = firewall, 4 = antivirus; the Security Center counts third-party products too.
-fn health(provider: u32) -> String {
+fn health_code(provider: u32) -> Option<i32> {
     let mut h = -1;
     let result = if security_center() { unsafe { WscGetSecurityProviderHealth(provider, &mut h) } } else { -1 };
-    match (result, h) {
-        (0, 0) => t!("в порядке", "OK", ja: "正常", pt: "OK", zh: "正常", es: "correcto", de: "in Ordnung", fr: "OK", tr: "sorun yok", tw: "正常", ko: "정상").into(),
-        (0, _) => t!("требует внимания", "needs attention", ja: "要確認", pt: "requer atenção", zh: "需要注意", es: "requiere atención", de: "Aufmerksamkeit erforderlich", fr: "attention requise", tr: "dikkat gerekiyor", tw: "需要注意", ko: "확인 필요").into(),
-        _ => t!("неизвестно", "unknown", ja: "不明", pt: "desconhecido", zh: "未知", es: "desconocido", de: "unbekannt", fr: "inconnu", tr: "bilinmiyor", tw: "未知", ko: "알 수 없음").into(),
+    (result == 0).then_some(h)
+}
+
+fn health(provider: u32) -> String {
+    match health_code(provider) {
+        Some(0) => t!("В порядке", "OK", ja: "正常", pt: "OK", zh: "正常", es: "Correcto", de: "In Ordnung", fr: "OK", tr: "Sorun yok", tw: "正常", ko: "정상").into(),
+        Some(_) => t!("Требует внимания", "Needs attention", ja: "要確認", pt: "Requer atenção", zh: "需要注意", es: "Requiere atención", de: "Aufmerksamkeit erforderlich", fr: "Attention requise", tr: "Dikkat gerekiyor", tw: "需要注意", ko: "확인 필요").into(),
+        None => t!("Неизвестно", "Unknown", ja: "不明", pt: "Desconhecido", zh: "未知", es: "Desconocido", de: "Unbekannt", fr: "Inconnu", tr: "Bilinmiyor", tw: "未知", ko: "알 수 없음").into(),
     }
 }
 
@@ -648,8 +755,15 @@ pub(super) fn cfa_on() -> Option<bool> {
     def_snapshot().filter(|d| d.available).and_then(|d| d.cfa).map(|v| v == 1)
 }
 
+/// Configured Memory integrity state (missing `Enabled` means Off so users can still turn it On).
 pub(super) fn hvci_on() -> Option<bool> {
-    sys::dword(HKEY_LOCAL_MACHINE, HVCI_KEY, "Enabled").map(|v| v == 1)
+    let val = Some(sys::dword(HKEY_LOCAL_MACHINE, HVCI_KEY, "Enabled") == Some(1));
+    let _ = HVCI_BOOT_FALLBACK.get_or_init(|| val);
+    val
+}
+
+fn hvci_running() -> Option<bool> {
+    HVCI_RUNNING.get().copied().flatten().or_else(|| HVCI_BOOT_FALLBACK.get().copied().flatten())
 }
 
 pub(super) fn open_uri(hwnd: HWND, uri: &str) {
@@ -681,8 +795,13 @@ pub(super) fn toggle(op: Op) {
         Op::Cfa => if let Some(on) = cfa_on() { dispatch_op(SecOp::MpU8 { prop: "EnableControlledFolderAccess", value: u8::from(!on) }, applied, blocked_text()); },
         Op::MemoryIntegrity => {
             if let Some(on) = hvci_on() {
-                let restart = t!("Применено: требуется перезагрузка", "Applied: restart required", ja: "適用しました: 再起動が必要です", pt: "Aplicado: reinicialização necessária", zh: "已应用：需要重启", es: "Aplicado: es necesario reiniciar", de: "Übernommen: Neustart erforderlich", fr: "Appliqué : redémarrage requis", tr: "Uygulandı: yeniden başlatma gerekiyor", tw: "已套用：需要重新啟動", ko: "적용됨: 다시 시작 필요").into();
-                dispatch_op(SecOp::MemoryIntegrity(!on), restart, blocked_text());
+                let target = !on;
+                let msg = if hvci_needs_restart(Some(target), hvci_running()) {
+                    t!("Применено — требуется перезагрузка", "Applied — restart required", ja: "適用しました — 再起動が必要です", pt: "Aplicado — reinicialização necessária", zh: "已应用 — 需要重启", es: "Aplicado — es necesario reiniciar", de: "Übernommen — Neustart erforderlich", fr: "Appliqué — redémarrage requis", tr: "Uygulandı — yeniden başlatma gerekiyor", tw: "已套用 — 需要重新啟動", ko: "적용됨 — 다시 시작 필요").into()
+                } else {
+                    t!("Применено — перезагрузка не требуется", "Applied — no restart needed", ja: "適用しました — 再起動は不要です", pt: "Aplicado — não precisa reiniciar", zh: "已应用 — 无需重启", es: "Aplicado — no es necesario reiniciar", de: "Übernommen — kein Neustart nötig", fr: "Appliqué — aucun redémarrage requis", tr: "Uygulandı — yeniden başlatma gerekmiyor", tw: "已套用 — 無需重新啟動", ko: "적용됨 — 다시 시작 불필요").into()
+                };
+                dispatch_op(SecOp::MemoryIntegrity(target), msg, blocked_text());
             }
         }
         Op::EdgeSmartScreen => {
@@ -752,132 +871,427 @@ pub(super) fn remove_exclusion(path: String) {
     );
 }
 
+// ---------- "Security at a glance" card grid ----------
+
+fn cards() -> Vec<CardInfo> {
+    if def_snapshot().is_none() {
+        read_defender();
+    }
+    if THREATS.lock().unwrap().is_none() {
+        read_threats();
+    }
+    let def = def_snapshot().unwrap_or_default();
+    let av_ok = health_code(4).is_none_or(|c| c == 0) && def.realtime.unwrap_or(true);
+    let fw_all = [fw_domain(), fw_private(), fw_public()];
+    let fw_ok = health_code(1).is_none_or(|c| c == 0) && fw_all.iter().all(|x| *x != Some(false));
+    let ss_on = smartscreen_on() != Some(false);
+    let pua_enabled = pua_on();
+    let edge_on = edge_smartscreen_on() != Some(false);
+    let app_ok = ss_on && edge_on && pua_enabled != Some(false);
+    let app_sub = if !ss_on {
+        t!("SmartScreen для приложений выключен.", "SmartScreen for apps is off.", ja: "アプリの SmartScreen がオフです。", pt: "O SmartScreen para aplicativos está desativado.", zh: "应用 SmartScreen 已关闭。", es: "SmartScreen para aplicaciones está desactivado.", de: "SmartScreen für Apps ist aus.", fr: "SmartScreen pour les applications est désactivé.", tr: "Uygulamalar için SmartScreen kapalı.", tw: "應用程式的 SmartScreen 已關閉。", ko: "앱 SmartScreen이 꺼져 있습니다.")
+    } else if !edge_on {
+        t!("SmartScreen для Microsoft Edge выключен.", "SmartScreen for Microsoft Edge is off.", ja: "Microsoft Edge の SmartScreen がオフです。", pt: "O SmartScreen para Microsoft Edge está desativado.", zh: "Microsoft Edge 的 SmartScreen 已关闭。", es: "SmartScreen para Microsoft Edge está desactivado.", de: "SmartScreen für Microsoft Edge ist aus.", fr: "SmartScreen pour Microsoft Edge est désactivé.", tr: "Microsoft Edge için SmartScreen kapalı.", tw: "Microsoft Edge 的 SmartScreen 已關閉。", ko: "Microsoft Edge SmartScreen이 꺼져 있습니다.")
+    } else if pua_enabled == Some(false) {
+        t!("Блокировка нежелательных приложений выключена.", "Potentially unwanted app blocking is off.", ja: "PUA ブロックがオフです。", pt: "Bloqueio de apps indesejados desativado.", zh: "潜在不需要的应用阻止已关闭。", es: "Bloqueo de apps no deseadas desactivado.", de: "PUA-Blockierung ist aus.", fr: "Blocage des apps indésirables désactivé.", tr: "PUA engelleme kapalı.", tw: "PUA 封鎖已關閉。", ko: "PUA 차단이 꺼져 있습니다.")
+    } else {
+        t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.")
+    };
+    let hvci_restart = hvci_needs_restart(hvci_on(), hvci_running());
+    let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1);
+    let dev_badge = if hvci_restart || hvci_on() == Some(false) { Badge::Warn } else if sec_boot { Badge::Ok } else { Badge::None };
+    let dev_sub = if hvci_restart {
+        t!("Требуется перезагрузка для целостности памяти.", "Restart required for Memory integrity.", ja: "メモリ整合性の変更には再起動が必要です。", pt: "Reinicialização necessária para Integridade da memória.", zh: "内存完整性更改需要重启。", es: "Se requiere reiniciar para Integridad de memoria.", de: "Neustart für Speicherintegrität erforderlich.", fr: "Redémarrage requis pour l’intégrité de la mémoire.", tr: "Bellek bütünlüğü için yeniden başlatma gerekiyor.", tw: "記憶體完整性需要重新啟動。", ko: "메모리 무결성을 위해 다시 시작이 필요합니다.")
+    } else {
+        t!("Состояние и параметры аппаратной защиты.", "View status and hardware security.", ja: "ハードウェア セキュリティの状態を表示・管理します。", pt: "Ver status e segurança de hardware.", zh: "查看和管理硬件安全功能。", es: "Ver estado y seguridad de hardware.", de: "Hardware-Sicherheitsfunktionen verwalten.", fr: "Afficher et gérer la sécurité matérielle.", tr: "Donanım güvenliği özelliklerini yönetin.", tw: "檢視與管理硬體安全性功能。", ko: "하드웨어 보안 상태를 확인하고 관리합니다.")
+    };
+    let threats = THREATS.lock().unwrap();
+    let (hist_badge, hist_sub) = match threats.as_ref() {
+        Some(list) if list.is_empty() => (Badge::Ok, t!("Недавних угроз не найдено.", "No recent detections.", ja: "最近の検出はありません。", pt: "Nenhuma detecção recente.", zh: "没有最近的检测。", es: "No hay detecciones recientes.", de: "Keine aktuellen Erkennungen.", fr: "Aucune détection récente.", tr: "Yakın zamanda algılama yok.", tw: "沒有近期的偵測項目。", ko: "최근 탐지 항목이 없습니다.").to_string()),
+        Some(list) => (Badge::Warn, tf!("Недавних записей: {}.", "{} recent detection(s).", ja: "最近の検出: {} 件。", pt: "{} detecção(ões) recente(s).", zh: "最近 {} 条检测。", es: "{} detección(es) reciente(s).", de: "{} aktuelle Erkennung(en).", fr: "{} détection(s) récente(s).", tr: "{} yakın algılama.", tw: "近期 {} 筆偵測。", ko: "최근 탐지 {}건.", list.len())),
+        None => (Badge::None, t!("Просмотр последних действий и рекомендаций.", "View latest protection actions.", ja: "最新の保護操作と推奨事項を表示します。", pt: "Ver as ações de proteção mais recentes.", zh: "查看最新的保护操作。", es: "Ver las últimas acciones de protección.", de: "Letzte Schutzaktionen anzeigen.", fr: "Voir les dernières actions de protection.", tr: "Son koruma işlemlerini görüntüle.", tw: "檢視最新的防護動作。", ko: "최신 보호 작업을 확인합니다.").to_string()),
+    };
+    let ok_sub = t!("Действия не требуются.", "No action needed.", ja: "対応は不要です。", pt: "Nenhuma ação necessária.", zh: "无需操作。", es: "No se requiere ninguna acción.", de: "Keine Aktion erforderlich.", fr: "Aucune action requise.", tr: "İşlem gerekmiyor.", tw: "不需要執行任何動作。", ko: "필요한 작업이 없습니다.");
+    let manual_sub = t!("Открыть в Безопасности Windows.", "Open in Windows Security.", ja: "Windows セキュリティで開きます。", pt: "Abrir no Segurança do Windows.", zh: "在 Windows 安全中心中打开。", es: "Abrir en Seguridad de Windows.", de: "In Windows-Sicherheit öffnen.", fr: "Ouvrir dans Sécurité Windows.", tr: "Windows Güvenliği'nde aç.", tw: "在 Windows 安全性中開啟。", ko: "Windows 보안에서 엽니다.");
+    vec![
+        CardInfo {
+            glyph: "\u{E83D}",
+            title: t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지").into(),
+            sub: if av_ok { ok_sub } else { t!("Защита требует внимания.", "Action needed.", ja: "対応が必要です。", pt: "Ação necessária.", zh: "需要操作。", es: "Se requiere una acción.", de: "Aktion erforderlich.", fr: "Action requise.", tr: "İşlem gerekiyor.", tw: "需要執行動作。", ko: "조치가 필요합니다.") }.into(),
+            badge: if av_ok { Badge::Ok } else { Badge::Warn },
+            target: CardTarget::View(SecView::Threats),
+        },
+        CardInfo {
+            glyph: "\u{E77B}",
+            title: t!("Защита учётных записей", "Account protection", ja: "アカウントの保護", pt: "Proteção de conta", zh: "帐户保护", es: "Protección de cuentas", de: "Kontoschutz", fr: "Protection du compte", tr: "Hesap koruması", tw: "帳戶保護", ko: "계정 보호").into(),
+            sub: manual_sub.into(),
+            badge: Badge::None,
+            target: CardTarget::Uri("windowsdefender://account/"),
+        },
+        CardInfo {
+            glyph: "\u{EC05}",
+            title: t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호").into(),
+            sub: if fw_ok { ok_sub } else { t!("Один или несколько профилей выключены.", "One or more profiles are off.", ja: "1 つ以上のプロファイルがオフです。", pt: "Um ou mais perfis estão desativados.", zh: "一个或多个配置文件已关闭。", es: "Uno o más perfiles están desactivados.", de: "Ein oder mehrere Profile sind aus.", fr: "Un ou plusieurs profils sont désactivés.", tr: "Bir veya daha fazla profil kapalı.", tw: "有一或多個設定檔已關閉。", ko: "하나 이상의 프로필이 꺼져 있습니다.") }.into(),
+            badge: if fw_ok { Badge::Ok } else { Badge::Warn },
+            target: CardTarget::View(SecView::Firewall),
+        },
+        CardInfo {
+            glyph: "\u{E737}",
+            title: t!("Управление приложениями и браузером", "App & browser control", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤").into(),
+            sub: app_sub.into(),
+            badge: if app_ok { Badge::Ok } else { Badge::Warn },
+            target: CardTarget::View(SecView::AppBrowser),
+        },
+        CardInfo {
+            glyph: "\u{E7F8}",
+            title: t!("Безопасность устройства", "Device security", ja: "デバイス セキュリティ", pt: "Segurança do dispositivo", zh: "设备安全性", es: "Seguridad del dispositivo", de: "Gerätesicherheit", fr: "Sécurité de l’appareil", tr: "Cihaz güvenliği", tw: "裝置安全性", ko: "장치 보안").into(),
+            sub: dev_sub.into(),
+            badge: dev_badge,
+            target: CardTarget::View(SecView::Device),
+        },
+        CardInfo {
+            glyph: "\u{E95E}",
+            title: t!("Производительность и работоспособность", "Device performance & health", ja: "デバイスのパフォーマンスと正常性", pt: "Desempenho e integridade", zh: "设备性能和运行状况", es: "Rendimiento y estado del dispositivo", de: "Geräteleistung & -integrität", fr: "Performances et intégrité", tr: "Cihaz performansı ve sağlığı", tw: "裝置效能與健康情況", ko: "장치 성능 및 상태").into(),
+            sub: manual_sub.into(),
+            badge: Badge::None,
+            target: CardTarget::Uri("windowsdefender://perfhealth/"),
+        },
+        CardInfo {
+            glyph: "\u{E716}",
+            title: t!("Параметры семьи", "Family options", ja: "ファミリーのオプション", pt: "Opções da família", zh: "家庭选项", es: "Opciones de familia", de: "Familienoptionen", fr: "Options de famille", tr: "Aile seçenekleri", tw: "家庭選項", ko: "가족 옵션").into(),
+            sub: t!("Настройка использования устройств семьёй.", "Manage how your family uses devices.", ja: "家族のデバイス利用を管理します。", pt: "Gerencie o uso dos dispositivos da família.", zh: "管理家庭使用设备的方式。", es: "Administra el uso de dispositivos en familia.", de: "Gerätenutzung der Familie verwalten.", fr: "Gérez l’utilisation familiale des appareils.", tr: "Ailenizin cihaz kullanımını yönetin.", tw: "管理家人使用裝置的方式。", ko: "가족의 장치 사용을 관리합니다.").into(),
+            badge: Badge::None,
+            target: CardTarget::Uri("windowsdefender://family/"),
+        },
+        CardInfo {
+            glyph: "\u{E81C}",
+            title: t!("Журнал защиты", "Protection history", ja: "保護の履歴", pt: "Histórico de proteção", zh: "保护历史记录", es: "Historial de protección", de: "Schutzverlauf", fr: "Historique de protection", tr: "Koruma geçmişi", tw: "保護歷程記錄", ko: "보호 기록").into(),
+            sub: hist_sub,
+            badge: hist_badge,
+            target: CardTarget::View(SecView::History),
+        },
+    ]
+}
+
+fn grid_cols(cw_logical: i32) -> usize {
+    if cw_logical >= 760 { 4 } else { 2 }
+}
+
+fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
+    let p = |v: i32| v * dpi / 96;
+    let cw_l = cw * 96 / dpi.max(1);
+    let cols = grid_cols(cw_l);
+    let area_w = (cw - p(64)).min(p(COL_MAX)).max(p(320));
+    let start_x = (cw - area_w) / 2;
+    let gap = p(14);
+    let card_w = (area_w - gap * (cols as i32 - 1)) / cols as i32;
+    let card_h = p(182);
+    let top0 = p(118 - scroll);
+    let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
+    let left = start_x + c * (card_w + gap);
+    let top = top0 + row * (card_h + gap);
+    RECT { left, top, right: left + card_w, bottom: top + card_h }
+}
+
+pub(super) fn home_max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
+    let cw_l = cw * 96 / dpi.max(1);
+    let ch_l = ch * 96 / dpi.max(1);
+    let cols = grid_cols(cw_l);
+    let rows_n = 8usize.div_ceil(cols) as i32;
+    let content_h = 118 + rows_n * 182 + (rows_n - 1) * 14 + 28;
+    (content_h - ch_l).max(0)
+}
+
+pub(super) fn card_at(cw: i32, dpi: i32, scroll: i32, x: i32, y: i32) -> Option<usize> {
+    let top_clip = (ROWS_TOP - 8) * dpi / 96;
+    if y < top_clip {
+        return None;
+    }
+    (0..8).find(|&i| {
+        let r = card_rect(i, cw, dpi, scroll);
+        x >= r.left && x < r.right && y >= r.top && y < r.bottom
+    })
+}
+
+pub(super) fn click_card(hwnd: HWND, idx: usize) -> bool {
+    let list = cards();
+    let Some(c) = list.get(idx) else { return false };
+    match c.target {
+        CardTarget::View(v) => {
+            VIEW.set(v);
+            true
+        }
+        CardTarget::Uri(uri) => {
+            open_uri(hwnd, uri);
+            false
+        }
+    }
+}
+
+unsafe fn stroke_round(dc: HDC, r: RECT, color: u32, width: f32, d: i32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    let mut g = null_mut();
+    unsafe {
+        if GdipCreateFromHDC(dc, &mut g) != Ok || g.is_null() {
+            return;
+        }
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        let (x, y, w, h) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        let d = (d as f32).min(w).min(h).max(0.0);
+        let mut path = null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path);
+        if d > 0.5 {
+            GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+            GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+            GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+            GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+            GdipClosePathFigure(path);
+        } else {
+            GdipAddPathRectangle(path, x, y, w, h);
+        }
+        let mut pen = null_mut();
+        let argb = 0xFF00_0000 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255);
+        if GdipCreatePen1(argb, width, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+            GdipDrawPath(g, pen, path);
+            GdipDeletePen(pen);
+        }
+        GdipDeletePath(path);
+        GdipDeleteGraphics(g);
+    }
+}
+
+pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
+    let p = |v: i32| v * a.dpi / 96;
+    let rd = |v: i32| if t.square { 0 } else { p(v) };
+    let [_body, title, icon, small, section, icon_s] = a.fonts;
+    let (cl, cr) = col(cw, a.dpi);
+    let lit = home::FX.with_borrow_mut(|f| f.back());
+    let b = home::back_rect(cw, a.dpi);
+    unsafe {
+        shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
+        let nudge = (p(3) as f32 * lit) as i32;
+        text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
+        let (ix, iy, is) = title_icon(cw, a.dpi);
+        let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
+        home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
+        text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        let sub = t!("Состояние безопасности и работоспособности устройства.", "See what's happening with the security and health of your device.", ja: "デバイスのセキュリティと正常性の状態を確認できます。", pt: "Veja a segurança e integridade do seu dispositivo.", zh: "查看设备的安全性和运行状况。", es: "Consulta la seguridad y el estado de tu dispositivo.", de: "Sicherheits- und Integritätsstatus Ihres Geräts.", fr: "Consultez la sécurité et l’état de votre appareil.", tr: "Cihazınızın güvenlik ve sağlık durumunu görün.", tw: "查看裝置的安全性與健康情況。", ko: "장치의 보안 및 상태를 확인하세요.");
+        text(dc, small, sub, RECT { left: cl, top: p(76), right: cr, bottom: p(104) }, t.dim, DT_LEFT);
+
+        let saved = SaveDC(dc);
+        IntersectClipRect(dc, 0, p(108), cw, ch);
+        let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(64, 169, 255) };
+        let ok_green = rgb(34, 164, 71);
+        let warn_amber = rgb(230, 167, 0);
+        let list = cards();
+        for (i, c) in list.iter().enumerate() {
+            let r = card_rect(i, cw, a.dpi, a.scroll);
+            let hot = a.hover == Some(i);
+            let bg = if hot { t.hover } else { t.card };
+            let border = if hot { t.accent } else { t.sep };
+            shape(dc, r, bg, rd(14));
+            stroke_round(dc, r, border, if hot { 1.5 } else { 1.0 }, rd(14));
+
+            // Top-left icon + optional circular status badge
+            let icon_rc = RECT { left: r.left + p(18), top: r.top + p(20), right: r.left + p(58), bottom: r.top + p(60) };
+            text(dc, icon, c.glyph, icon_rc, glyph_blue, DT_CENTER);
+            match c.badge {
+                Badge::Ok => {
+                    let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
+                    shape(dc, badge, ok_green, p(18));
+                    text(dc, icon_s, "\u{E73E}", badge, rgb(255, 255, 255), DT_CENTER);
+                }
+                Badge::Warn => {
+                    let badge = RECT { left: icon_rc.right - p(16), top: icon_rc.bottom - p(16), right: icon_rc.right + p(2), bottom: icon_rc.bottom + p(2) };
+                    shape(dc, badge, warn_amber, p(18));
+                    SelectObject(dc, section as _);
+                    SetBkMode(dc, TRANSPARENT as _);
+                    SetTextColor(dc, rgb(20, 20, 20));
+                    let mut br = badge;
+                    DrawTextW(dc, wide("!").as_ptr(), -1, &mut br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                }
+                Badge::None => {}
+            }
+
+            // Title (up to 2 lines)
+            let mut tr = RECT { left: r.left + p(18), top: r.top + p(74), right: r.right - p(18), bottom: r.top + p(114) };
+            SelectObject(dc, section as _);
+            SetBkMode(dc, TRANSPARENT as _);
+            SetTextColor(dc, t.fg);
+            DrawTextW(dc, wide(&c.title).as_ptr(), -1, &mut tr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+            // Subtitle (wrapped)
+            let mut sr = RECT { left: r.left + p(18), top: r.top + p(114), right: r.right - p(26), bottom: r.bottom - p(16) };
+            SelectObject(dc, small as _);
+            SetTextColor(dc, t.dim);
+            DrawTextW(dc, wide(&c.sub).as_ptr(), -1, &mut sr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+            // Subtle corner hint: chevron for built-in sub-page, open-external for Windows Security
+            let hint_glyph = if matches!(c.target, CardTarget::Uri(_)) { "\u{E8A7}" } else { "\u{E76C}" };
+            text(dc, icon_s, hint_glyph, RECT { left: r.right - p(28), top: r.bottom - p(28), right: r.right - p(10), bottom: r.bottom - p(10) }, if hot { t.accent } else { t.dim }, DT_CENTER);
+        }
+        RestoreDC(dc, saved);
+    }
+}
+
+// ---------- Sub-page rows ----------
+
+fn on_label(x: bool) -> String {
+    if x {
+        t!("Вкл.", "On", ja: "オン", pt: "Ativado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", ko: "켜짐")
+    } else {
+        t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "꺼짐")
+    }.into()
+}
+
 pub(super) fn rows() -> Vec<Row> {
     let def_opt = def_snapshot();
     if def_opt.is_none() {
         read_defender();
     }
     let def = def_opt.unwrap_or_default();
-    let realtime_off = sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Real-Time Protection"), "DisableRealtimeMonitoring") == Some(1);
-    let version = def.version.clone()
-        .or_else(|| sys::string(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Signature Updates"), "AVSignatureVersion"))
-        .unwrap_or_else(|| t!("неизвестно", "unknown", ja: "不明", pt: "desconhecido", zh: "未知", es: "desconocido", de: "unbekannt", fr: "inconnu", tr: "bilinmiyor", tw: "未知", ko: "알 수 없음").into());
-    let busy = |idle: &str| if BUSY.load(SeqCst) { t!("выполняется…", "working…", ja: "実行中…", pt: "em andamento…", zh: "正在进行…", es: "en curso…", de: "läuft …", fr: "en cours…", tr: "sürüyor…", tw: "進行中…", ko: "진행 중…").to_string() } else { idle.to_string() };
-    let on = |x: bool| -> String { if x { t!("включена", "on", ja: "オン", pt: "ativada", zh: "已开启", es: "activada", de: "ein", fr: "activée", tr: "açık", tw: "開啟", ko: "켜짐") } else { t!("выключена", "off", ja: "オフ", pt: "desativada", zh: "已关闭", es: "desactivada", de: "aus", fr: "désactivée", tr: "kapalı", tw: "關閉", ko: "꺼짐") }.into() };
-    let tamper_tag = t!("защита от подделки", "Tamper Protection", ja: "改ざん防止", pt: "proteção contra violação", zh: "篡改防护", es: "protección contra alteraciones", de: "Manipulationsschutz", fr: "protection falsification", tr: "kurcalama koruması", tw: "竄改防護", ko: "변조 방지");
-    let mp_val = |v: Option<bool>| match (v, def.tamper) {
-        (Some(x), true) => format!("{}  ·  {tamper_tag}", on(x)),
-        (Some(x), false) => on(x),
-        (None, _) => t!("неизвестно", "unknown", ja: "不明", pt: "desconhecido", zh: "未知", es: "desconocido", de: "unbekannt", fr: "inconnu", tr: "bilinmiyor", tw: "未知", ko: "알 수 없음").into(),
-    };
-    let maps_val = match (def.maps, def.tamper) {
-        (Some(0), true) => format!("{}  ·  {tamper_tag}", on(false)),
-        (Some(0), false) => on(false),
-        (Some(_), true) => format!("{}  ·  {tamper_tag}", on(true)),
-        (Some(1), false) => t!("базовая", "basic", ja: "基本", pt: "básica", zh: "基本", es: "básica", de: "einfach", fr: "de base", tr: "temel", tw: "基本", ko: "기본").into(),
-        (Some(_), false) => t!("расширенная", "advanced", ja: "詳細", pt: "avançada", zh: "高级", es: "avanzada", de: "erweitert", fr: "avancée", tr: "gelişmiş", tw: "進階", ko: "고급").into(),
-        (None, _) => t!("неизвестно", "unknown", ja: "不明", pt: "desconhecido", zh: "未知", es: "desconocido", de: "unbekannt", fr: "inconnu", tr: "bilinmiyor", tw: "未知", ko: "알 수 없음").into(),
-    };
-    let samples_val = match (def.samples, def.tamper) {
-        (Some(2), true) => format!("{}  ·  {tamper_tag}", on(false)),
-        (Some(2), false) => on(false),
-        (Some(0), false) => t!("всегда спрашивать", "always prompt", ja: "常に確認", pt: "sempre perguntar", zh: "始终提示", es: "preguntar siempre", de: "immer fragen", fr: "toujours demander", tr: "her zaman sor", tw: "一律提示", ko: "항상 묻기").into(),
-        (Some(_), true) => format!("{}  ·  {tamper_tag}", on(true)),
-        (Some(_), false) => on(true),
-        (None, _) => t!("неизвестно", "unknown", ja: "不明", pt: "desconhecido", zh: "未知", es: "desconocido", de: "unbekannt", fr: "inconnu", tr: "bilinmiyor", tw: "未知", ko: "알 수 없음").into(),
-    };
-    let hklm = |key: &str, name: &str| sys::dword(HKEY_LOCAL_MACHINE, key, name);
-    let rt_val = if def.available { mp_val(def.realtime) } else { on(!realtime_off) };
-    let lsa = hklm(LSA_KEY, "RunAsPPL").is_some_and(|v| v != 0);
-    let open_win = t!("в Безопасности Windows", "in Windows Security", ja: "Windows セキュリティで", pt: "no Segurança do Windows", zh: "在 Windows 安全中心", es: "en Seguridad de Windows", de: "in Windows-Sicherheit", fr: "dans Sécurité Windows", tr: "Windows Güvenliği'nde", tw: "在 Windows 安全性中", ko: "Windows 보안에서");
+    let open_win = t!("В Безопасности Windows", "In Windows Security", ja: "Windows セキュリティで", pt: "No Segurança do Windows", zh: "在 Windows 安全中心", es: "En Seguridad de Windows", de: "In Windows-Sicherheit", fr: "Dans Sécurité Windows", tr: "Windows Güvenliği'nde", tw: "在 Windows 安全性中", ko: "Windows 보안에서");
+    let unknown = t!("Неизвестно", "Unknown", ja: "不明", pt: "Desconhecido", zh: "未知", es: "Desconocido", de: "Unbekannt", fr: "Inconnu", tr: "Bilinmiyor", tw: "未知", ko: "알 수 없음");
 
-    let mut rows = vec![
-        Row::Header(t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지").into()),
-        Row::Info(t!("Антивирус", "Antivirus", ja: "ウイルス対策", pt: "Antivírus", zh: "防病毒", es: "Antivirus", de: "Virenschutz", fr: "Antivirus", tr: "Virüsten koruma", tw: "防毒", ko: "바이러스 백신").into(), health(4)),
-        Row::Info(t!("Версия вирусных баз", "Virus definitions", ja: "ウイルス定義", pt: "Definições de vírus", zh: "病毒定义版本", es: "Definiciones de virus", de: "Virendefinitionen", fr: "Définitions de virus", tr: "Virüs tanımları", tw: "病毒定義", ko: "바이러스 정의").into(), version),
-        Row::Item(t!("Защита от подделки", "Tamper Protection", ja: "改ざん防止", pt: "Proteção contra violação", zh: "篡改防护", es: "Protección contra alteraciones", de: "Manipulationsschutz", fr: "Protection contre les falsifications", tr: "Kurcalama koruması", tw: "竄改防護", ko: "변조 방지").into(), if def.available { format!("{}  ·  {open_win}", on(def.tamper)) } else { open_win.into() }, Cmd::DefenderUri("windowsdefender://threatsettings/")),
-        Row::Item(t!("Защита в реальном времени", "Real-time protection", ja: "リアルタイム保護", pt: "Proteção em tempo real", zh: "实时保护", es: "Protección en tiempo real", de: "Echtzeitschutz", fr: "Protection en temps réel", tr: "Gerçek zamanlı koruma", tw: "即時保護", ko: "실시간 보호").into(), rt_val, Cmd::SecToggle("realtime")),
-        Row::Item(t!("Облачная защита", "Cloud-delivered protection", ja: "クラウド提供の保護", pt: "Proteção fornecida pela nuvem", zh: "云提供的保护", es: "Protección en la nube", de: "Cloudbasierter Schutz", fr: "Protection dans le cloud", tr: "Bulut tabanlı koruma", tw: "雲端提供的保護", ko: "클라우드 전송 보호").into(), maps_val, Cmd::SecToggle("maps")),
-        Row::Item(t!("Автоматическая отправка образцов", "Automatic sample submission", ja: "サンプルの自動送信", pt: "Envio automático de amostras", zh: "自动提交样本", es: "Envío automático de muestras", de: "Automatische Übermittlung von Beispielen", fr: "Envoi automatique d’échantillons", tr: "Otomatik örnek gönderimi", tw: "自動提交範例", ko: "자동 샘플 전송").into(), samples_val, Cmd::SecToggle("samples")),
-        Row::Item(t!("Мониторинг поведения", "Behavior monitoring", ja: "動作監視", pt: "Monitoramento de comportamento", zh: "行为监控", es: "Supervisión de comportamiento", de: "Verhaltensüberwachung", fr: "Surveillance comportementale", tr: "Davranış izleme", tw: "行為監視", ko: "동작 모니터링").into(), mp_val(def.behavior), Cmd::SecToggle("behavior")),
-        Row::Item(t!("Проверка загружаемых файлов", "Scan downloaded files (IOAV)", ja: "ダウンロード ファイルのスキャン", pt: "Verificar arquivos baixados", zh: "扫描下载的文件", es: "Examinar archivos descargados", de: "Downloads prüfen (IOAV)", fr: "Analyser les fichiers téléchargés", tr: "İndirilen dosyaları tara", tw: "掃描下載的檔案", ko: "다운로드한 파일 검사").into(), mp_val(def.ioav), Cmd::SecToggle("ioav")),
-        Row::Item(t!("Проверка скриптов", "Script scanning", ja: "スクリプトのスキャン", pt: "Verificação de scripts", zh: "脚本扫描", es: "Análisis de scripts", de: "Skriptprüfung", fr: "Analyse des scripts", tr: "Betik taraması", tw: "指令碼掃描", ko: "스크립트 검사").into(), mp_val(def.script), Cmd::SecToggle("script")),
+    match VIEW.get() {
+        SecView::Home => vec![],
+        SecView::Threats => {
+            let realtime_off = sys::dword(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Real-Time Protection"), "DisableRealtimeMonitoring") == Some(1);
+            let version = def.version.clone()
+                .or_else(|| sys::string(HKEY_LOCAL_MACHINE, &format!(r"{DEFENDER}\Signature Updates"), "AVSignatureVersion"))
+                .unwrap_or_else(|| unknown.into());
+            let busy = |idle: &str| if BUSY.load(SeqCst) { t!("Выполняется…", "Working…", ja: "実行中…", pt: "Em andamento…", zh: "正在进行…", es: "En curso…", de: "Läuft …", fr: "En cours…", tr: "Sürüyor…", tw: "進行中…", ko: "진행 중…").to_string() } else { idle.to_string() };
+            let tamper_tag = t!("Защита от подделки", "Tamper Protection", ja: "改ざん防止", pt: "Proteção contra violação", zh: "篡改防护", es: "Protección contra alteraciones", de: "Manipulationsschutz", fr: "Protection contre les falsifications", tr: "Kurcalama koruması", tw: "竄改防護", ko: "변조 방지");
+            let mp_val = |v: Option<bool>| match (v, def.tamper) {
+                (Some(x), true) => format!("{}  ·  {tamper_tag}", on_label(x)),
+                (Some(x), false) => on_label(x),
+                (None, _) => unknown.into(),
+            };
+            let maps_val = match (def.maps, def.tamper) {
+                (Some(0), true) => format!("{}  ·  {tamper_tag}", on_label(false)),
+                (Some(0), false) => on_label(false),
+                (Some(_), true) => format!("{}  ·  {tamper_tag}", on_label(true)),
+                (Some(1), false) => t!("Базовая", "Basic", ja: "基本", pt: "Básica", zh: "基本", es: "Básica", de: "Einfach", fr: "De base", tr: "Temel", tw: "基本", ko: "기본").into(),
+                (Some(_), false) => t!("Расширенная", "Advanced", ja: "詳細", pt: "Avançada", zh: "高级", es: "Avanzada", de: "Erweitert", fr: "Avancée", tr: "Gelişmiş", tw: "進階", ko: "고급").into(),
+                (None, _) => unknown.into(),
+            };
+            let samples_val = match (def.samples, def.tamper) {
+                (Some(2), true) => format!("{}  ·  {tamper_tag}", on_label(false)),
+                (Some(2), false) => on_label(false),
+                (Some(0), false) => t!("Всегда спрашивать", "Always prompt", ja: "常に確認", pt: "Sempre perguntar", zh: "始终提示", es: "Preguntar siempre", de: "Immer fragen", fr: "Toujours demander", tr: "Her zaman sor", tw: "一律提示", ko: "항상 묻기").into(),
+                (Some(_), true) => format!("{}  ·  {tamper_tag}", on_label(true)),
+                (Some(_), false) => on_label(true),
+                (None, _) => unknown.into(),
+            };
+            let rt_val = if def.available { mp_val(def.realtime) } else { on_label(!realtime_off) };
+            let mut rows = vec![
+                Row::Header(t!("Защита", "Protection", ja: "保護", pt: "Proteção", zh: "保护", es: "Protección", de: "Schutz", fr: "Protection", tr: "Koruma", tw: "保護", ko: "보호").into()),
+                Row::Info(t!("Антивирус", "Antivirus", ja: "ウイルス対策", pt: "Antivírus", zh: "防病毒", es: "Antivirus", de: "Virenschutz", fr: "Antivirus", tr: "Virüsten koruma", tw: "防毒", ko: "바이러스 백신").into(), health(4)),
+                Row::Info(t!("Версия вирусных баз", "Virus definitions", ja: "ウイルス定義", pt: "Definições de vírus", zh: "病毒定义版本", es: "Definiciones de virus", de: "Virendefinitionen", fr: "Définitions de virus", tr: "Virüs tanımları", tw: "病毒定義", ko: "바이러스 정의").into(), version),
+                Row::Item(t!("Защита от подделки", "Tamper Protection", ja: "改ざん防止", pt: "Proteção contra violação", zh: "篡改防护", es: "Protección contra alteraciones", de: "Manipulationsschutz", fr: "Protection contre les falsifications", tr: "Kurcalama koruması", tw: "竄改防護", ko: "변조 방지").into(), if def.available { format!("{}  ·  {open_win}", on_label(def.tamper)) } else { open_win.into() }, Cmd::DefenderUri("windowsdefender://threatsettings/")),
+                Row::Item(t!("Защита в реальном времени", "Real-time protection", ja: "リアルタイム保護", pt: "Proteção em tempo real", zh: "实时保护", es: "Protección en tiempo real", de: "Echtzeitschutz", fr: "Protection en temps réel", tr: "Gerçek zamanlı koruma", tw: "即時保護", ko: "실시간 보호").into(), rt_val, Cmd::SecToggle("realtime")),
+                Row::Item(t!("Облачная защита", "Cloud-delivered protection", ja: "クラウド提供の保護", pt: "Proteção fornecida pela nuvem", zh: "云提供的保护", es: "Protección en la nube", de: "Cloudbasierter Schutz", fr: "Protection dans le cloud", tr: "Bulut tabanlı koruma", tw: "雲端提供的保護", ko: "클라우드 전송 보호").into(), maps_val, Cmd::SecToggle("maps")),
+                Row::Item(t!("Автоматическая отправка образцов", "Automatic sample submission", ja: "サンプルの自動送信", pt: "Envio automático de amostras", zh: "自动提交样本", es: "Envío automático de muestras", de: "Automatische Übermittlung von Beispielen", fr: "Envoi automatique d’échantillons", tr: "Otomatik örnek gönderimi", tw: "自動提交範例", ko: "자동 샘플 전송").into(), samples_val, Cmd::SecToggle("samples")),
+                Row::Item(t!("Мониторинг поведения", "Behavior monitoring", ja: "動作監視", pt: "Monitoramento de comportamento", zh: "行为监控", es: "Supervisión de comportamiento", de: "Verhaltensüberwachung", fr: "Surveillance comportementale", tr: "Davranış izleme", tw: "行為監視", ko: "동작 모니터링").into(), mp_val(def.behavior), Cmd::SecToggle("behavior")),
+                Row::Item(t!("Проверка загружаемых файлов", "Scan downloaded files (IOAV)", ja: "ダウンロード ファイルのスキャン", pt: "Verificar arquivos baixados", zh: "扫描下载的文件", es: "Examinar archivos descargados", de: "Downloads prüfen (IOAV)", fr: "Analyser les fichiers téléchargés", tr: "İndirilen dosyaları tara", tw: "掃描下載的檔案", ko: "다운로드한 파일 검사").into(), mp_val(def.ioav), Cmd::SecToggle("ioav")),
+                Row::Item(t!("Проверка скриптов", "Script scanning", ja: "スクリプトのスキャン", pt: "Verificação de scripts", zh: "脚本扫描", es: "Análisis de scripts", de: "Skriptprüfung", fr: "Analyse des scripts", tr: "Betik taraması", tw: "指令碼掃描", ko: "스크립트 검사").into(), mp_val(def.script), Cmd::SecToggle("script")),
 
-        Row::Header(t!("Действия", "Actions", ja: "操作", pt: "Ações", zh: "操作", es: "Acciones", de: "Aktionen", fr: "Actions", tr: "İşlemler", tw: "動作", ko: "작업").into()),
-        Row::Item(t!("Быстрая проверка", "Quick scan", ja: "クイック スキャン", pt: "Verificação rápida", zh: "快速扫描", es: "Examen rápido", de: "Schnellüberprüfung", fr: "Analyse rapide", tr: "Hızlı tarama", tw: "快速掃描", ko: "빠른 검사").into(), busy(""), Cmd::Defender(&["-Scan", "-ScanType", "1"])),
-        Row::Item(t!("Полная проверка", "Full scan", ja: "フル スキャン", pt: "Verificação completa", zh: "全面扫描", es: "Examen completo", de: "Vollständige Überprüfung", fr: "Analyse complète", tr: "Tam tarama", tw: "完整掃描", ko: "전체 검사").into(), busy(t!("может идти часами", "can take hours", ja: "数時間かかることがあります", pt: "pode levar horas", zh: "可能需要数小时", es: "puede tardar horas", de: "kann Stunden dauern", fr: "peut durer des heures", tr: "saatler sürebilir", tw: "可能需要數小時", ko: "몇 시간이 걸릴 수 있음")), Cmd::Defender(&["-Scan", "-ScanType", "2"])),
-        Row::Item(t!("Проверить папку…", "Scan a folder…", ja: "フォルダーをスキャン…", pt: "Verificar uma pasta…", zh: "扫描文件夹…", es: "Examinar una carpeta…", de: "Ordner überprüfen …", fr: "Analyser un dossier…", tr: "Klasör tara…", tw: "掃描資料夾…", ko: "폴더 검사…").into(), busy(""), Cmd::ScanFolder),
-        Row::Item(t!("Обновить вирусные базы", "Update virus definitions", ja: "ウイルス定義を更新", pt: "Atualizar definições de vírus", zh: "更新病毒定义", es: "Actualizar definiciones de virus", de: "Virendefinitionen aktualisieren", fr: "Mettre à jour les définitions", tr: "Virüs tanımlarını güncelle", tw: "更新病毒定義", ko: "바이러스 정의 업데이트").into(), busy(""), Cmd::Defender(&["-SignatureUpdate"])),
+                Row::Header(t!("Действия", "Actions", ja: "操作", pt: "Ações", zh: "操作", es: "Acciones", de: "Aktionen", fr: "Actions", tr: "İşlemler", tw: "動作", ko: "작업").into()),
+                Row::Item(t!("Быстрая проверка", "Quick scan", ja: "クイック スキャン", pt: "Verificação rápida", zh: "快速扫描", es: "Examen rápido", de: "Schnellüberprüfung", fr: "Analyse rapide", tr: "Hızlı tarama", tw: "快速掃描", ko: "빠른 검사").into(), busy(""), Cmd::Defender(&["-Scan", "-ScanType", "1"])),
+                Row::Item(t!("Полная проверка", "Full scan", ja: "フル スキャン", pt: "Verificação completa", zh: "全面扫描", es: "Examen completo", de: "Vollständige Überprüfung", fr: "Analyse complète", tr: "Tam tarama", tw: "完整掃描", ko: "전체 검사").into(), busy(t!("Может идти часами", "Can take hours", ja: "数時間かかることがあります", pt: "Pode levar horas", zh: "可能需要数小时", es: "Puede tardar horas", de: "Kann Stunden dauern", fr: "Peut durer des heures", tr: "Saatler sürebilir", tw: "可能需要數小時", ko: "몇 시간이 걸릴 수 있음")), Cmd::Defender(&["-Scan", "-ScanType", "2"])),
+                Row::Item(t!("Проверить папку…", "Scan a folder…", ja: "フォルダーをスキャン…", pt: "Verificar uma pasta…", zh: "扫描文件夹…", es: "Examinar una carpeta…", de: "Ordner überprüfen …", fr: "Analyser un dossier…", tr: "Klasör tara…", tw: "掃描資料夾…", ko: "폴더 검사…").into(), busy(""), Cmd::ScanFolder),
+                Row::Item(t!("Обновить вирусные базы", "Update virus definitions", ja: "ウイルス定義を更新", pt: "Atualizar definições de vírus", zh: "更新病毒定义", es: "Actualizar definiciones de virus", de: "Virendefinitionen aktualisieren", fr: "Mettre à jour les définitions", tr: "Virüs tanımlarını güncelle", tw: "更新病毒定義", ko: "바이러스 정의 업데이트").into(), busy(""), Cmd::Defender(&["-SignatureUpdate"])),
 
-        Row::Header(t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호").into()),
-        Row::Info(t!("Брандмауэр", "Firewall", ja: "ファイアウォール", pt: "Firewall", zh: "防火墙", es: "Firewall", de: "Firewall", fr: "Pare-feu", tr: "Güvenlik duvarı", tw: "防火牆", ko: "방화벽").into(), health(1)),
-        Row::Switch(t!("Сеть домена", "Domain network", ja: "ドメイン ネットワーク", pt: "Rede de domínio", zh: "域网络", es: "Red de dominio", de: "Domänennetzwerk", fr: "Réseau de domaine", tr: "Etki alanı ağı", tw: "網域網路", ko: "도메인 네트워크").into(), fw_domain, Op::FwDomain),
-        Row::Switch(t!("Частная сеть", "Private network", ja: "プライベート ネットワーク", pt: "Rede privada", zh: "专用网络", es: "Red privada", de: "Privates Netzwerk", fr: "Réseau privé", tr: "Özel ağ", tw: "私人網路", ko: "개인 네트워크").into(), fw_private, Op::FwPrivate),
-        Row::Switch(t!("Общедоступная сеть", "Public network", ja: "パブリック ネットワーク", pt: "Rede pública", zh: "公用网络", es: "Red pública", de: "Öffentliches Netzwerk", fr: "Réseau public", tr: "Ortak ağ", tw: "公用網路", ko: "공용 네트워크").into(), fw_public, Op::FwPublic),
-        Row::Item(t!("Параметры брандмауэра…", "Firewall settings…", ja: "ファイアウォール設定…", pt: "Configurações do firewall…", zh: "防火墙设置…", es: "Configuración del firewall…", de: "Firewalleinstellungen …", fr: "Paramètres du pare-feu…", tr: "Güvenlik duvarı ayarları…", tw: "防火牆設定…", ko: "방화벽 설정…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://network/")),
-
-        Row::Header(t!("Управление приложениями и браузером", "App & browser control", ja: "アプリとブラウザー コントロール", pt: "Controle de aplicativos e navegador", zh: "应用和浏览器控制", es: "Control de aplicaciones y navegador", de: "App- & Browsersteuerung", fr: "Contrôle des applications et du navigateur", tr: "Uygulama ve tarayıcı denetimi", tw: "應用程式與瀏覽器控制", ko: "앱 및 브라우저 컨트롤").into()),
-        Row::Switch(t!("SmartScreen (приложения и файлы)", "SmartScreen (apps and files)", ja: "SmartScreen (アプリとファイル)", pt: "SmartScreen (aplicativos e arquivos)", zh: "SmartScreen（应用和文件）", es: "SmartScreen (aplicaciones y archivos)", de: "SmartScreen (Apps & Dateien)", fr: "SmartScreen (applications et fichiers)", tr: "SmartScreen (uygulamalar ve dosyalar)", tw: "SmartScreen（應用程式與檔案）", ko: "SmartScreen(앱 및 파일)").into(), smartscreen_on, Op::SmartScreen),
-        Row::Switch(t!("Блокировка нежелательных приложений (PUA)", "Block potentially unwanted apps (PUA)", ja: "望ましくない可能性のあるアプリ (PUA)", pt: "Bloquear apps potencialmente indesejados (PUA)", zh: "阻止潜在不需要的应用 (PUA)", es: "Bloquear apps no deseadas (PUA)", de: "Unerwünschte Apps blockieren (PUA)", fr: "Bloquer les applications indésirables (PUA)", tr: "İstenmeyebilecek uygulamaları engelle (PUA)", tw: "封鎖潛在不需要的應用程式 (PUA)", ko: "사용자 동의 없이 설치되는 앱 차단(PUA)").into(), pua_on, Op::Pua),
-        Row::Switch("SmartScreen (Microsoft Edge)".into(), edge_smartscreen_on, Op::EdgeSmartScreen),
-        Row::Switch("SmartScreen PUA (Microsoft Edge)".into(), edge_pua_on, Op::EdgePua),
-        Row::Item(t!("Интеллектуальное управление приложениями…", "Smart App Control…", ja: "スマート アプリ コントロール…", pt: "Controle Inteligente de Aplicativos…", zh: "智能应用控制…", es: "Control inteligente de aplicaciones…", de: "Intelligente App-Steuerung …", fr: "Contrôle intelligent des applications…", tr: "Akıllı Uygulama Denetimi…", tw: "智慧應用程式控制…", ko: "스마트 앱 제어…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://smartapp/")),
-        Row::Item(t!("Защита от эксплойтов…", "Exploit protection…", ja: "エクスプロイト保護…", pt: "Proteção contra explorações…", zh: "漏洞利用防护…", es: "Protección contra vulnerabilidades…", de: "Exploit-Schutz …", fr: "Protection contre les exploits…", tr: "Açık koruması…", tw: "弱點防護…", ko: "악용 방지…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exploitprotection/")),
-        Row::Item(t!("Репутация и браузер…", "App & browser control…", ja: "アプリとブラウザー コントロール…", pt: "Controle de apps e navegador…", zh: "应用和浏览器控制…", es: "Control de apps y navegador…", de: "App- & Browsersteuerung …", fr: "Contrôle des applications et du navigateur…", tr: "Uygulama ve tarayıcı denetimi…", tw: "應用程式與瀏覽器控制…", ko: "앱 및 브라우저 컨트롤…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://appbrowser/")),
-
-        Row::Header(t!("Защита от программ-вымогателей и исключения", "Ransomware & exclusions", ja: "ランサムウェア対策と除外", pt: "Ransomware e exclusões", zh: "勒索软件防护和排除项", es: "Ransomware y exclusiones", de: "Ransomware & Ausschlüsse", fr: "Rançongiciels et exclusions", tr: "Fidye yazılımı ve dışlamalar", tw: "勒索軟體與排除項目", ko: "랜섬웨어 및 제외").into()),
-        Row::Switch(t!("Контролируемый доступ к папкам", "Controlled folder access", ja: "コントロールされたフォルダー アクセス", pt: "Acesso controlado a pastas", zh: "受控文件夹访问", es: "Acceso controlado a carpetas", de: "Überwachter Ordnerzugriff", fr: "Accès contrôlé aux dossiers", tr: "Denetimli klasör erişimi", tw: "受控資料夾存取", ko: "제어된 폴더 액세스").into(), cfa_on, Op::Cfa),
-        Row::Item(t!("Добавить папку в исключения…", "Add folder exclusion…", ja: "除外フォルダーを追加…", pt: "Adicionar pasta às exclusões…", zh: "添加文件夹排除项…", es: "Añadir carpeta a exclusiones…", de: "Ordnerausschluss hinzufügen …", fr: "Ajouter une exclusion de dossier…", tr: "Klasör dışlaması ekle…", tw: "新增資料夾排除項目…", ko: "폴더 제외 추가…").into(), String::new(), Cmd::AddExclusion),
-    ];
-    if let Some(list) = &def.exclusions {
-        for p in list.iter().take(12) {
-            rows.push(Row::Item(p.clone(), t!("удалить", "remove", ja: "削除", pt: "remover", zh: "移除", es: "quitar", de: "entfernen", fr: "supprimer", tr: "kaldır", tw: "移除", ko: "제거").into(), Cmd::RemoveExclusion(p.clone())));
-        }
-    }
-    rows.extend([
-        Row::Item(t!("Управление исключениями…", "Manage exclusions…", ja: "除外の管理…", pt: "Gerenciar exclusões…", zh: "管理排除项…", es: "Administrar exclusiones…", de: "Ausschlüsse verwalten …", fr: "Gérer les exclusions…", tr: "Dışlamaları yönet…", tw: "管理排除項目…", ko: "제외 관리…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exclusions/")),
-        Row::Item(t!("Защита от вымогателей…", "Ransomware protection…", ja: "ランサムウェアの防止…", pt: "Proteção contra ransomware…", zh: "勒索软件防护…", es: "Protección contra ransomware…", de: "Ransomware-Schutz …", fr: "Protection contre les rançongiciels…", tr: "Fidye yazılımı koruması…", tw: "勒索軟體防護…", ko: "랜섬웨어 방지…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://ransomwareprotection/")),
-
-        Row::Header(t!("Безопасность устройства", "Device security", ja: "デバイス セキュリティ", pt: "Segurança do dispositivo", zh: "设备安全性", es: "Seguridad del dispositivo", de: "Gerätesicherheit", fr: "Sécurité de l’appareil", tr: "Cihaz güvenliği", tw: "裝置安全性", ko: "장치 보안").into()),
-        Row::Switch(t!("Целостность памяти (нужна перезагрузка)", "Memory integrity (restart required)", ja: "メモリ整合性 (要再起動)", pt: "Integridade da memória (requer reinício)", zh: "内存完整性（需要重启）", es: "Integridad de memoria (requiere reinicio)", de: "Speicherintegrität (Neustart erforderlich)", fr: "Intégrité de la mémoire (redémarrage requis)", tr: "Bellek bütünlüğü (yeniden başlatma gerekir)", tw: "記憶體完整性（需要重新啟動）", ko: "메모리 무결성(다시 시작 필요)").into(), hvci_on, Op::MemoryIntegrity),
-        Row::Info(t!("Защита LSA", "LSA protection", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호").into(), on(lsa)),
-        Row::Info(t!("Безопасная загрузка", "Secure Boot", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅").into(), on(hklm(r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1))),
-        Row::Info("TPM".into(), tpm().map_or_else(|| t!("нет", "none", ja: "なし", pt: "ausente", zh: "无", es: "no hay", de: "keins", fr: "absent", tr: "yok", tw: "無", ko: "없음").into(), String::from)),
-        Row::Item(t!("Изоляция ядра и безопасность устройства…", "Core isolation & device security…", ja: "コア分離とデバイス セキュリティ…", pt: "Isolamento de núcleo e segurança…", zh: "内核隔离与设备安全…", es: "Aislamiento del núcleo y seguridad…", de: "Kernisolierung & Gerätesicherheit …", fr: "Isolation du noyau et sécurité…", tr: "Çekirdek yalıtımı ve cihaz güvenliği…", tw: "核心隔離與裝置安全性…", ko: "코어 격리 및 장치 보안…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://coreisolation/")),
-
-        Row::Header(t!("Ещё в Безопасности Windows", "More in Windows Security", ja: "Windows セキュリティのその他の項目", pt: "Mais no Segurança do Windows", zh: "Windows 安全中心更多选项", es: "Más en Seguridad de Windows", de: "Mehr in Windows-Sicherheit", fr: "Plus dans Sécurité Windows", tr: "Windows Güvenliği'nde diğerleri", tw: "Windows 安全性中的更多選項", ko: "Windows 보안의 추가 항목").into()),
-        Row::Item(t!("Открыть Безопасность Windows…", "Open Windows Security…", ja: "Windows セキュリティを開く…", pt: "Abrir Segurança do Windows…", zh: "打开 Windows 安全中心…", es: "Abrir Seguridad de Windows…", de: "Windows-Sicherheit öffnen …", fr: "Ouvrir Sécurité Windows…", tr: "Windows Güvenliği'ni aç…", tw: "開啟 Windows 安全性…", ko: "Windows 보안 열기…").into(), String::new(), Cmd::DefenderUri("windowsdefender://")),
-        Row::Item(t!("Защита учётных записей…", "Account protection…", ja: "アカウントの保護…", pt: "Proteção de conta…", zh: "帐户保护…", es: "Protección de cuentas…", de: "Kontoschutz …", fr: "Protection du compte…", tr: "Hesap koruması…", tw: "帳戶保護…", ko: "계정 보호…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://account/")),
-        Row::Item(t!("Производительность и работоспособность…", "Device performance & health…", ja: "デバイスのパフォーマンスと正常性…", pt: "Desempenho e integridade…", zh: "设备性能和运行状况…", es: "Rendimiento y estado del dispositivo…", de: "Geräteleistung & -integrität …", fr: "Performances et intégrité…", tr: "Cihaz performansı ve sağlığı…", tw: "裝置效能與健康情況…", ko: "장치 성능 및 상태…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://perfhealth/")),
-        Row::Item(t!("Параметры семьи…", "Family options…", ja: "ファミリーのオプション…", pt: "Opções da família…", zh: "家庭选项…", es: "Opciones de familia…", de: "Familienoptionen …", fr: "Options de famille…", tr: "Aile seçenekleri…", tw: "家庭選項…", ko: "가족 옵션…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://family/")),
-        Row::Item(t!("Журнал защиты…", "Protection history…", ja: "保護の履歴…", pt: "Histórico de proteção…", zh: "保护历史记录…", es: "Historial de protección…", de: "Schutzverlauf …", fr: "Historique de protection…", tr: "Koruma geçmişi…", tw: "保護歷程記錄…", ko: "보호 기록…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://history")),
-
-        Row::Header(t!("Журнал угроз", "Threat history", ja: "脅威の履歴", pt: "Histórico de ameaças", zh: "威胁历史记录", es: "Historial de amenazas", de: "Bedrohungsverlauf", fr: "Historique des menaces", tr: "Tehdit geçmişi", tw: "威脅記錄", ko: "위협 기록").into()),
-    ]);
-    match &*THREATS.lock().unwrap() {
-        Some(list) if list.is_empty() => rows.push(Row::Info(t!("Угроз не было", "No threats found", ja: "脅威はありません", pt: "Nenhuma ameaça", zh: "没有发现威胁", es: "Sin amenazas", de: "Keine Bedrohungen", fr: "Aucune menace", tr: "Tehdit yok", tw: "沒有發現威脅", ko: "위협 없음").into(), String::new())),
-        Some(list) => {
-            for t in list {
-                let value = format!("{}  ·  {}", t.date, t.action);
-                rows.push(if t.quarantined {
-                    // the file name in the label: the second click is armed by label
-                    let file = t.path.rsplit('\\').next().unwrap_or("");
-                    Row::Item(format!("{}  ·  {file}", t.name), value, Cmd::Restore(t.path.clone()))
-                } else {
-                    Row::Info(t.name.clone(), value)
-                });
-                // the end of a long path says the most
-                let skip = t.path.chars().count().saturating_sub(70);
-                let tail: String = t.path.chars().skip(skip).collect();
-                rows.push(Row::Info(String::new(), if skip > 0 { format!("…{tail}") } else { tail }));
+                Row::Header(t!("Защита от программ-вымогателей и исключения", "Ransomware & exclusions", ja: "ランサムウェア対策と除外", pt: "Ransomware e exclusões", zh: "勒索软件防护和排除项", es: "Ransomware y exclusiones", de: "Ransomware & Ausschlüsse", fr: "Rançongiciels et exclusions", tr: "Fidye yazılımı ve dışlamalar", tw: "勒索軟體與排除項目", ko: "랜섬웨어 및 제외").into()),
+                Row::Switch(t!("Контролируемый доступ к папкам", "Controlled folder access", ja: "コントロールされたフォルダー アクセス", pt: "Acesso controlado a pastas", zh: "受控文件夹访问", es: "Acceso controlado a carpetas", de: "Überwachter Ordnerzugriff", fr: "Accès contrôlé aux dossiers", tr: "Denetimli klasör erişimi", tw: "受控資料夾存取", ko: "제어된 폴더 액세스").into(), cfa_on, Op::Cfa),
+                Row::Item(t!("Добавить папку в исключения…", "Add folder exclusion…", ja: "除外フォルダーを追加…", pt: "Adicionar pasta às exclusões…", zh: "添加文件夹排除项…", es: "Añadir carpeta a exclusiones…", de: "Ordnerausschluss hinzufügen …", fr: "Ajouter une exclusion de dossier…", tr: "Klasör dışlaması ekle…", tw: "新增資料夾排除項目…", ko: "폴더 제외 추가…").into(), String::new(), Cmd::AddExclusion),
+            ];
+            match &def.exclusions {
+                Some(list) if list.is_empty() => rows.push(Row::Info(t!("Исключений нет", "No folder exclusions", ja: "除外フォルダーはありません", pt: "Sem exclusões de pasta", zh: "无文件夹排除项", es: "Sin exclusiones de carpeta", de: "Keine Ordnerausschlüsse", fr: "Aucune exclusion de dossier", tr: "Klasör dışlaması yok", tw: "沒有資料夾排除項目", ko: "폴더 제외 항목 없음").into(), String::new())),
+                Some(list) => {
+                    for p in list.iter().take(12) {
+                        rows.push(Row::Item(p.clone(), t!("Удалить", "Remove", ja: "削除", pt: "Remover", zh: "移除", es: "Quitar", de: "Entfernen", fr: "Supprimer", tr: "Kaldır", tw: "移除", ko: "제거").into(), Cmd::RemoveExclusion(p.clone())));
+                    }
+                }
+                None if def.available && !is_admin() => {
+                    rows.push(Row::Info(t!("Список исключений", "Saved exclusions", ja: "保存済みの除外", pt: "Exclusões salvas", zh: "已保存的排除项", es: "Exclusiones guardadas", de: "Gespeicherte Ausschlüsse", fr: "Exclusions enregistrées", tr: "Kayıtlı dışlamalar", tw: "已儲存的排除項目", ko: "저장된 제외 항목").into(), t!("Нужны права администратора", "Administrator required", ja: "管理者権限が必要です", pt: "Requer administrador", zh: "需要管理员权限", es: "Requiere administrador", de: "Administrator erforderlich", fr: "Administrateur requis", tr: "Yönetici gerekiyor", tw: "需要系統管理員權限", ko: "관리자 권한 필요").into()));
+                }
+                None => {}
             }
+            rows.push(Row::Item(t!("Управление исключениями…", "Manage exclusions…", ja: "除外の管理…", pt: "Gerenciar exclusões…", zh: "管理排除项…", es: "Administrar exclusiones…", de: "Ausschlüsse verwalten …", fr: "Gérer les exclusions…", tr: "Dışlamaları yönet…", tw: "管理排除項目…", ko: "제외 관리…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exclusions/")));
+            rows.push(Row::Item(t!("Защита от вымогателей…", "Ransomware protection…", ja: "ランサムウェアの防止…", pt: "Proteção contra ransomware…", zh: "勒索软件防护…", es: "Protección contra ransomware…", de: "Ransomware-Schutz …", fr: "Protection contre les rançongiciels…", tr: "Fidye yazılımı koruması…", tw: "勒索軟體防護…", ko: "랜섬웨어 방지…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://ransomwareprotection/")));
+            rows
         }
-        None => {
-            read_threats();
-            rows.push(Row::Info(t!("Читаю журнал…", "Reading the log…", ja: "ログを読み込み中…", pt: "Lendo o registro…", zh: "正在读取日志…", es: "Leyendo el registro…", de: "Protokoll wird gelesen …", fr: "Lecture du journal…", tr: "Günlük okunuyor…", tw: "正在讀取記錄…", ko: "로그를 읽는 중…").into(), String::new()));
+        SecView::Firewall => vec![
+            Row::Header(t!("Профили сети", "Network profiles", ja: "ネットワーク プロファイル", pt: "Perfis de rede", zh: "网络配置文件", es: "Perfiles de red", de: "Netzwerkprofile", fr: "Profils réseau", tr: "Ağ profilleri", tw: "網路設定檔", ko: "네트워크 프로필").into()),
+            Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", de: "Status", fr: "État", tr: "Durum", tw: "狀態", ko: "상태").into(), health(1)),
+            Row::Switch(t!("Сеть домена", "Domain network", ja: "ドメイン ネットワーク", pt: "Rede de domínio", zh: "域网络", es: "Red de dominio", de: "Domänennetzwerk", fr: "Réseau de domaine", tr: "Etki alanı ağı", tw: "網域網路", ko: "도메인 네트워크").into(), fw_domain, Op::FwDomain),
+            Row::Switch(t!("Частная сеть", "Private network", ja: "プライベート ネットワーク", pt: "Rede privada", zh: "专用网络", es: "Red privada", de: "Privates Netzwerk", fr: "Réseau privé", tr: "Özel ağ", tw: "私人網路", ko: "개인 네트워크").into(), fw_private, Op::FwPrivate),
+            Row::Switch(t!("Общедоступная сеть", "Public network", ja: "パブリック ネットワーク", pt: "Rede pública", zh: "公用网络", es: "Red pública", de: "Öffentliches Netzwerk", fr: "Réseau public", tr: "Ortak ağ", tw: "公用網路", ko: "공용 네트워크").into(), fw_public, Op::FwPublic),
+            Row::Header(t!("Дополнительно", "More options", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션").into()),
+            Row::Item(t!("Параметры брандмауэра…", "Firewall settings…", ja: "ファイアウォール設定…", pt: "Configurações do firewall…", zh: "防火墙设置…", es: "Configuración del firewall…", de: "Firewalleinstellungen …", fr: "Paramètres du pare-feu…", tr: "Güvenlik duvarı ayarları…", tw: "防火牆設定…", ko: "방화벽 설정…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://network/")),
+        ],
+        SecView::AppBrowser => vec![
+            Row::Header(t!("Репутация и защита от нежелательных программ", "Reputation-based protection", ja: "評価ベースの保護", pt: "Proteção baseada em reputação", zh: "基于声誉的保护", es: "Protección basada en reputación", de: "Reputationsbasierter Schutz", fr: "Protection basée sur la réputation", tr: "İtibar tabanlı koruma", tw: "信譽評等式防護", ko: "평판 기반 보호").into()),
+            Row::Switch(t!("SmartScreen (приложения и файлы)", "SmartScreen (apps and files)", ja: "SmartScreen (アプリとファイル)", pt: "SmartScreen (aplicativos e arquivos)", zh: "SmartScreen（应用和文件）", es: "SmartScreen (aplicaciones y archivos)", de: "SmartScreen (Apps & Dateien)", fr: "SmartScreen (applications et fichiers)", tr: "SmartScreen (uygulamalar ve dosyalar)", tw: "SmartScreen（應用程式與檔案）", ko: "SmartScreen(앱 및 파일)").into(), smartscreen_on, Op::SmartScreen),
+            Row::Switch(t!("Блокировка нежелательных приложений (PUA)", "Block potentially unwanted apps (PUA)", ja: "望ましくない可能性のあるアプリ (PUA)", pt: "Bloquear apps potencialmente indesejados (PUA)", zh: "阻止潜在不需要的应用 (PUA)", es: "Bloquear apps no deseadas (PUA)", de: "Unerwünschte Apps blockieren (PUA)", fr: "Bloquer les applications indésirables (PUA)", tr: "İstenmeyebilecek uygulamaları engelle (PUA)", tw: "封鎖潛在不需要的應用程式 (PUA)", ko: "사용자 동의 없이 설치되는 앱 차단(PUA)").into(), pua_on, Op::Pua),
+            Row::Switch("SmartScreen (Microsoft Edge)".into(), edge_smartscreen_on, Op::EdgeSmartScreen),
+            Row::Switch("SmartScreen PUA (Microsoft Edge)".into(), edge_pua_on, Op::EdgePua),
+            Row::Header(t!("Дополнительно", "More options", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션").into()),
+            Row::Item(t!("Интеллектуальное управление приложениями…", "Smart App Control…", ja: "スマート アプリ コントロール…", pt: "Controle Inteligente de Aplicativos…", zh: "智能应用控制…", es: "Control inteligente de aplicaciones…", de: "Intelligente App-Steuerung …", fr: "Contrôle intelligent des applications…", tr: "Akıllı Uygulama Denetimi…", tw: "智慧應用程式控制…", ko: "스마트 앱 제어…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://smartapp/")),
+            Row::Item(t!("Защита от эксплойтов…", "Exploit protection…", ja: "エクスプロイト保護…", pt: "Proteção contra explorações…", zh: "漏洞利用防护…", es: "Protección contra vulnerabilidades…", de: "Exploit-Schutz …", fr: "Protection contre les exploits…", tr: "Açık koruması…", tw: "弱點防護…", ko: "악용 방지…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://exploitprotection/")),
+            Row::Item(t!("Репутация и браузер…", "Reputation-based protection…", ja: "評価ベースの保護…", pt: "Proteção baseada em reputação…", zh: "基于声誉的保护…", es: "Protección basada en reputación…", de: "Reputationsbasierter Schutz …", fr: "Protection basée sur la réputation…", tr: "İtibar tabanlı koruma…", tw: "信譽評等式防護…", ko: "평판 기반 보호…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://smartscreenpua/")),
+        ],
+        SecView::Device => {
+            let needs_restart = hvci_needs_restart(hvci_on(), hvci_running());
+            let hvci_label = if needs_restart {
+                t!("Целостность памяти (нужна перезагрузка)", "Memory integrity (restart required)", ja: "メモリ整合性 (要再起動)", pt: "Integridade da memória (requer reinício)", zh: "内存完整性（需要重启）", es: "Integridad de memoria (requiere reinicio)", de: "Speicherintegrität (Neustart erforderlich)", fr: "Intégrité de la mémoire (redémarrage requis)", tr: "Bellek bütünlüğü (yeniden başlatma gerekir)", tw: "記憶體完整性（需要重新啟動）", ko: "메모리 무결성(다시 시작 필요)")
+            } else {
+                t!("Целостность памяти", "Memory integrity", ja: "メモリ整合性", pt: "Integridade da memória", zh: "内存完整性", es: "Integridad de memoria", de: "Speicherintegrität", fr: "Intégrité de la mémoire", tr: "Bellek bütünlüğü", tw: "記憶體完整性", ko: "메모리 무결성")
+            };
+            let lsa = sys::dword(HKEY_LOCAL_MACHINE, LSA_KEY, "RunAsPPL").is_some_and(|v| v != 0);
+            let sec_boot = sys::dword(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") == Some(1);
+            vec![
+                Row::Header(t!("Изоляция ядра", "Core isolation", ja: "コア分離", pt: "Isolamento de núcleo", zh: "内核隔离", es: "Aislamiento del núcleo", de: "Kernisolierung", fr: "Isolation du noyau", tr: "Çekirdek yalıtımı", tw: "核心隔離", ko: "코어 격리").into()),
+                Row::Switch(hvci_label.into(), hvci_on, Op::MemoryIntegrity),
+                Row::Info(t!("Защита LSA", "LSA protection", ja: "LSA 保護", pt: "Proteção LSA", zh: "LSA 保护", es: "Protección LSA", de: "LSA-Schutz", fr: "Protection LSA", tr: "LSA koruması", tw: "LSA 保護", ko: "LSA 보호").into(), on_label(lsa)),
+                Row::Header(t!("Аппаратная защита", "Hardware security", ja: "ハードウェア セキュリティ", pt: "Segurança de hardware", zh: "硬件安全", es: "Seguridad de hardware", de: "Hardware-Sicherheit", fr: "Sécurité matérielle", tr: "Donanım güvenliği", tw: "硬體安全性", ko: "하드웨어 보안").into()),
+                Row::Info(t!("Безопасная загрузка", "Secure Boot", ja: "セキュア ブート", pt: "Inicialização segura", zh: "安全启动", es: "Arranque seguro", de: "Sicherer Start", fr: "Démarrage sécurisé", tr: "Güvenli Önyükleme", tw: "安全開機", ko: "보안 부팅").into(), on_label(sec_boot)),
+                Row::Info("TPM".into(), tpm().map_or_else(|| t!("Нет", "None", ja: "なし", pt: "Ausente", zh: "无", es: "No hay", de: "Keins", fr: "Absent", tr: "Yok", tw: "無", ko: "없음").into(), String::from)),
+                Row::Header(t!("Дополнительно", "More options", ja: "詳細オプション", pt: "Mais opções", zh: "更多选项", es: "Más opciones", de: "Weitere Optionen", fr: "Plus d’options", tr: "Diğer seçenekler", tw: "更多選項", ko: "추가 옵션").into()),
+                Row::Item(t!("Изоляция ядра и безопасность устройства…", "Core isolation & device security…", ja: "コア分離とデバイス セキュリティ…", pt: "Isolamento de núcleo e segurança…", zh: "内核隔离与设备安全…", es: "Aislamiento del núcleo y seguridad…", de: "Kernisolierung & Gerätesicherheit …", fr: "Isolation du noyau et sécurité…", tr: "Çekirdek yalıtımı ve cihaz güvenliği…", tw: "核心隔離與裝置安全性…", ko: "코어 격리 및 장치 보안…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://coreisolation/")),
+            ]
+        }
+        SecView::History => {
+            let mut rows = vec![
+                Row::Item(t!("Открыть полный журнал защиты…", "Open full protection history…", ja: "完全な保護の履歴を開く…", pt: "Abrir histórico completo…", zh: "打开完整保护历史记录…", es: "Abrir historial completo…", de: "Vollständigen Schutzverlauf öffnen …", fr: "Ouvrir l’historique complet…", tr: "Tam koruma geçmişini aç…", tw: "開啟完整保護歷程記錄…", ko: "전체 보호 기록 열기…").into(), open_win.into(), Cmd::DefenderUri("windowsdefender://history")),
+                Row::Header(t!("Недавние обнаружения", "Recent detections", ja: "最近の検出", pt: "Detecções recentes", zh: "最近的检测", es: "Detecciones recientes", de: "Aktuelle Erkennungen", fr: "Détections récentes", tr: "Son algılamalar", tw: "近期的偵測", ko: "최근 탐지").into()),
+            ];
+            match &*THREATS.lock().unwrap() {
+                Some(list) if list.is_empty() => rows.push(Row::Info(t!("Угроз не было", "No threats found", ja: "脅威はありません", pt: "Nenhuma ameaça", zh: "没有发现威胁", es: "Sin amenazas", de: "Keine Bedrohungen", fr: "Aucune menace", tr: "Tehdit yok", tw: "沒有發現威脅", ko: "위협 없음").into(), String::new())),
+                Some(list) => {
+                    for th in list {
+                        let value = format!("{}  ·  {}", th.date, th.action);
+                        rows.push(if th.quarantined {
+                            let file = th.path.rsplit('\\').next().unwrap_or("");
+                            Row::Item(format!("{}  ·  {file}", th.name), value, Cmd::Restore(th.path.clone()))
+                        } else {
+                            Row::Info(th.name.clone(), value)
+                        });
+                        let skip = th.path.chars().count().saturating_sub(70);
+                        let tail: String = th.path.chars().skip(skip).collect();
+                        rows.push(Row::Info(String::new(), if skip > 0 { format!("…{tail}") } else { tail }));
+                    }
+                }
+                None => {
+                    read_threats();
+                    rows.push(Row::Info(t!("Читаю журнал…", "Reading the log…", ja: "ログを読み込み中…", pt: "Lendo o registro…", zh: "正在读取日志…", es: "Leyendo el registro…", de: "Protokoll wird gelesen …", fr: "Lecture du journal…", tr: "Günlük okunuyor…", tw: "正在讀取記錄…", ko: "로그를 읽는 중…").into(), String::new()));
+                }
+            }
+            rows
         }
     }
-    rows
 }
 
 /// Puts a quarantined file back. Defender allows that to an administrator only, so this asks through UAC.
@@ -889,8 +1303,7 @@ pub(super) fn restore(path: String) {
             UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
         };
         let exe = std::path::PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"Windows Defender\MpCmdRun.exe");
-        // a Windows path holds no quote, so quoting is all it needs
-        let (verb, exe, args) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&format!("-Restore -FilePath \"{path}\"")));
+        let (verb, exe, args) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&format!("-Restore -FilePath {}", quote_win_arg(&path))));
         let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
         info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
         info.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -989,5 +1402,40 @@ mod tests {
         assert!(is_defender_uri("windowsdefender://"));
         assert!(!is_defender_uri("https://example.com"));
         assert!(!is_defender_uri("cmd.exe"));
+    }
+
+    #[test]
+    fn hvci_restart_flag_clears_when_reverted() {
+        // Started On: flipping Off asks for restart, flipping back On clears it.
+        assert!(!hvci_needs_restart(Some(true), Some(true)));
+        assert!(hvci_needs_restart(Some(false), Some(true)));
+        assert!(!hvci_needs_restart(Some(true), Some(true)));
+        // Started Off: flipping On asks for restart, flipping back Off clears it.
+        assert!(!hvci_needs_restart(Some(false), Some(false)));
+        assert!(hvci_needs_restart(Some(true), Some(false)));
+        assert!(!hvci_needs_restart(Some(false), Some(false)));
+        assert!(!hvci_needs_restart(None, Some(true)));
+        assert!(!hvci_needs_restart(Some(true), None));
+        assert!(is_hvci_running_services(&[1, 2]));
+        assert!(!is_hvci_running_services(&[1]));
+        assert!(!is_hvci_running_services(&[]));
+    }
+
+    #[test]
+    fn card_grid_lays_out_4x2_and_2x4_without_overlap() {
+        for cw in [940, 620] {
+            let rects: Vec<RECT> = (0..8).map(|i| card_rect(i, cw, 96, 0)).collect();
+            for (i, a) in rects.iter().enumerate() {
+                assert!(a.left >= 0 && a.right <= cw && a.top >= 110 && a.bottom > a.top);
+                for b in &rects[i + 1..] {
+                    let disjoint = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+                    assert!(disjoint, "cards overlapped at cw={cw}");
+                }
+            }
+            let r0 = rects[0];
+            assert_eq!(card_at(cw, 96, 0, r0.left + 10, r0.top + 10), Some(0));
+            assert_eq!(card_at(cw, 96, 0, r0.left + 10, 40), None);
+        }
+        assert_eq!(home_max_scroll(940, 620, 96), 0);
     }
 }
