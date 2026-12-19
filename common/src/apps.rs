@@ -102,6 +102,18 @@ pub fn score_pre(lower: &str, initials: &str, q: &str, q_chars: usize) -> Option
     }
 }
 
+/// The level a [`score_pre`] score ranks at once launches count: the name starting with the query (0) and a later word
+/// doing so (1) are one level, so "ch" puts Google Chrome, started every day, above Character Map, never started; the
+/// order within it is launches first, then the score. The same holds for the scores of a query typed in the other
+/// keyboard layout (Start adds 4 to them).
+pub fn rank_level(score: u8) -> u8 {
+    match score {
+        0 | 1 => 0,
+        4 | 5 => 4,
+        s => s,
+    }
+}
+
 /// [`score_pre`] for the whole query; a query of several words that does not match as a whole still matches (as 3) when
 /// every word does on its own ("code visual").
 fn score_query(lower: &str, initials: &str, terms: &[&str]) -> Option<u8> {
@@ -134,16 +146,24 @@ pub fn join(shortcuts: impl IntoIterator<Item = String>, folder: impl IntoIterat
 /// all-users and the user's Start Menu can both have one). Shortcuts in other accounts' Start Menus stay in `found` as
 /// plain files. Order: match quality, then shorter names.
 pub fn app_rows(found: &mut Vec<String>, apps: &[App], q: &str) -> Vec<String> {
-    app_rows_in(found, apps, q, &own_start_menus())
+    app_rows_in(found, apps, q, &own_start_menus(), |_| 0)
 }
 
-fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String]) -> Vec<String> {
+/// [`app_rows`] with the apps launched more often first among equally good matches ([`rank_level`]), as Start orders
+/// them: `uses` gives the launches of an app by its lower-case name (`usage::count`). A weaker match still comes after:
+/// an app found only by its initials or by letters inside a word stays below any whose word starts with the query.
+pub fn app_rows_by(found: &mut Vec<String>, apps: &[App], q: &str, uses: impl Fn(&str) -> u32) -> Vec<String> {
+    app_rows_in(found, apps, q, &own_start_menus(), uses)
+}
+
+fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String], uses: impl Fn(&str) -> u32) -> Vec<String> {
+    use std::cmp::Reverse;
     let lower_q = q.to_lowercase();
     let terms: Vec<&str> = lower_q.split_whitespace().collect();
     if terms.is_empty() {
         return vec![];
     }
-    let mut rows: Vec<(u8, usize, String, String)> = vec![]; // (score, name length, lower name, row)
+    let mut rows: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = vec![]; // (level, launches, score, name length, lower name, row)
     let mut i = 0;
     while i < found.len() {
         if !is_own_start_menu_app(&found[i], menus) {
@@ -154,20 +174,35 @@ fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String])
         let file = p.rsplit('\\').next().unwrap_or(&p);
         let stem = file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_lowercase();
         let s = score_query(&stem, &initials(&stem), &terms).unwrap_or(3); // the service matched it: at least "inside"
-        rows.push((s, stem.chars().count(), stem, p));
+        rows.push((rank_level(s), Reverse(uses(&stem)), s, stem.chars().count(), stem, p));
     }
-    let mut extra: Vec<(u8, usize, String, String)> = apps
+    let mut extra: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = apps
         .iter()
-        .filter(|a| !rows.iter().any(|r| r.2 == a.lower || r.3.eq_ignore_ascii_case(&a.row)))
-        .filter_map(|a| Some((score_query(&a.lower, &a.initials, &terms)?, a.lower.chars().count(), a.lower.clone(), a.row.clone())))
+        .filter(|a| !rows.iter().any(|r| r.4 == a.lower || r.5.eq_ignore_ascii_case(&a.row)))
+        .filter_map(|a| {
+            let s = score_query(&a.lower, &a.initials, &terms)?;
+            Some((rank_level(s), Reverse(uses(&a.lower)), s, a.lower.chars().count(), a.lower.clone(), a.row.clone()))
+        })
         .collect();
     extra.sort();
-    extra.dedup_by(|a, b| a.2 == b.2); // one row per name: the Apps folder can list a name twice
+    extra.dedup_by(|a, b| a.4 == b.4); // one row per name: the Apps folder can list a name twice
     extra.truncate(MAX_APP_ROWS);
     rows.extend(extra);
     rows.sort();
-    rows.dedup_by(|a, b| a.2 == b.2); // same name, same score: next to each other after the sort
-    rows.into_iter().map(|r| r.3).collect()
+    rows.dedup_by(|a, b| a.4 == b.4); // same name: same score and launches, so next to each other after the sort
+    rows.into_iter().map(|r| r.5).collect()
+}
+
+/// The name a launch of search row `row` is counted under (lower case), as Start counts it: a shortcut's file name, an
+/// Apps folder entry's display name (`name` looks it up). None for a row that is no app.
+pub fn usage_name(row: &str, name: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    if id_of(row).is_some() {
+        return name(row).map(|n| n.to_lowercase());
+    }
+    is_start_menu_app(row).then(|| {
+        let file = row.rsplit('\\').next().unwrap_or(row);
+        file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_lowercase()
+    })
 }
 
 #[cfg(feature = "apps")]
@@ -367,7 +402,7 @@ mod tests {
             r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string(),
         ];
-        let rows = app_rows_in(&mut found, &store_apps(), "code", &alice());
+        let rows = app_rows_in(&mut found, &store_apps(), "code", &alice(), |_| 0);
         // the shortcut wins over the Apps folder entry of the same name, and a Startup entry is no app
         assert_eq!(rows, vec![r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string()]);
         assert_eq!(found, vec![r"D:\Tools\code.exe".to_string(), r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string()]);
@@ -401,7 +436,7 @@ mod tests {
         let apps = join([lnk.to_string()], []);
         assert_eq!(app_rows(&mut vec![], &apps, "vs code"), vec![lnk.to_string()]);
         // and when the search did return it, it is one row, not two
-        assert_eq!(app_rows_in(&mut vec![lnk.to_string()], &apps, "code", &alice()), vec![lnk.to_string()]);
+        assert_eq!(app_rows_in(&mut vec![lnk.to_string()], &apps, "code", &alice(), |_| 0), vec![lnk.to_string()]);
     }
 
     #[test]
@@ -411,11 +446,11 @@ mod tests {
         let bob = r"C:\Users\Bob\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
         let service = r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
         let mut found = vec![bob.to_string(), mine.to_string(), service.to_string(), all.to_string()];
-        let rows = app_rows_in(&mut found, &[], "control", &alice());
+        let rows = app_rows_in(&mut found, &[], "control", &alice(), |_| 0);
         assert_eq!(rows, vec![all.to_string()], "one Control Panel, from this account's Start");
         assert_eq!(found, vec![bob.to_string(), service.to_string()], "the others stay plain file results");
         // no Start Menu known: every one counts, still once
-        assert_eq!(app_rows_in(&mut vec![bob.to_string(), service.to_string()], &[], "control", &[]).len(), 1);
+        assert_eq!(app_rows_in(&mut vec![bob.to_string(), service.to_string()], &[], "control", &[], |_| 0).len(), 1);
     }
 
     #[test]
@@ -425,6 +460,51 @@ mod tests {
         assert_eq!(rows[0], r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
         assert_eq!(rows[1], r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams");
         assert_eq!(app_rows(&mut vec![], &store_apps(), "vsc"), vec![r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\Microsoft VS Code\Code.exe".to_string()]);
+    }
+
+    #[test]
+    fn apps_launched_more_often_lead_among_equal_matches() {
+        let apps = vec![
+            App::new("Termius", "Termius.App!App"),
+            App::new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+            App::new("Microsoft Teams", "MSTeams_8wekyb3d8bbwe!MSTeams"),
+        ];
+        let used = |n: &str| match n { "terminal" => 40, "microsoft teams" => 500, _ => 0 };
+        let rows = app_rows_by(&mut vec![], &apps, "te", used);
+        // a word of each starts with "te": the most launched first, Teams although its name starts with "Microsoft"
+        assert_eq!(rows, vec![
+            r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams".to_string(),
+            r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_string(),
+            r"shell:AppsFolder\Termius.App!App".to_string(),
+        ]);
+        // never launched: the name starting with it first, then shorter names, as before
+        assert_eq!(app_rows(&mut vec![], &apps, "te"), vec![
+            r"shell:AppsFolder\Termius.App!App".to_string(),
+            r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_string(),
+            r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams".to_string(),
+        ]);
+    }
+
+    #[test]
+    fn launches_never_lift_a_weaker_kind_of_match() {
+        let apps = vec![App::new("Google Chrome", "Chrome"), App::new("Character Map", "charmap.exe"), App::new("Snipping Tool", "Snip!App")];
+        let used = |n: &str| match n { "google chrome" => 7, "snipping tool" => 900, _ => 0 };
+        let row = |id: &str| format!("{ROW_PREFIX}{id}");
+        // "ch": Chrome (a word starts with it, 7 launches) above Character Map (the name does, none)
+        assert_eq!(app_rows_by(&mut vec![], &apps, "ch", used), vec![row("Chrome"), row("charmap.exe")]);
+        // "ip" is only inside "Snipping": however often it is started it stays below a word match
+        let apps = vec![App::new("Snipping Tool", "Snip!App"), App::new("IP Scanner", "ipscan.exe")];
+        assert_eq!(app_rows_by(&mut vec![], &apps, "ip", used), vec![row("ipscan.exe"), row("Snip!App")]);
+    }
+
+    #[test]
+    fn launches_count_under_the_name_start_uses() {
+        let lnk = r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk";
+        assert_eq!(usage_name(lnk, |_| None), Some("visual studio code".to_string()));
+        let row = r"shell:AppsFolder\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows";
+        assert_eq!(usage_name(row, |_| Some("Outlook".into())), Some("outlook".to_string()));
+        assert_eq!(usage_name(r"D:\Docs\report.pdf", |_| None), None);
+        assert_eq!(usage_name(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Sync.lnk", |_| None), None);
     }
 
     #[test]

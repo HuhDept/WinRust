@@ -368,9 +368,11 @@ unsafe fn refresh(h: HWND) {
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();
         // apps next, Start Menu shortcuts and Apps folder entries ranked together: Store apps (the new Outlook, Settings,
-        // Calculator) have no file whose name is the app's, so only the Apps folder finds them. A pinned one leads them.
-        let (pinned_apps, apps): (Vec<String>, Vec<String>) =
-            winrust_common::apps::app_rows(&mut found, &winrust_common::apps::catalog(), &q).into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
+        // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
+        // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
+        let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
+        let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
+        let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
         res.extend(pinned_apps);
         res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
@@ -446,6 +448,10 @@ unsafe fn open(h: HWND, reveal: bool) {
     hide(h);
     if let Some((.., act)) = quick::split(&p) {
         return quick_act(h, act);
+    }
+    if !reveal && let Some(name) = winrust_common::apps::usage_name(&p, winrust_common::apps::name_of) {
+        // an app started from here counts like one started from Start: both rank by it
+        std::thread::spawn(move || winrust_common::usage::bump(&name));
     }
     if let Some(id) = winrust_common::apps::id_of(&p) {
         return open_app(id.to_string(), p); // no file: nothing to show in a folder, nothing for the recent files

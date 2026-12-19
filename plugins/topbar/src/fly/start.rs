@@ -860,16 +860,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         let q_chars = q.chars().count();
         let fq_chars = fq.chars().count();
         let same_layout = fq == q;
-        let mut usage_guard = USAGE.lock().unwrap();
-        let usage_map = usage_guard.get_or_insert_with(|| {
-            std::fs::read_to_string(appdata_file("topbar-usage.txt"))
-                .unwrap_or_default()
-                .lines()
-                .filter_map(|l| l.rsplit_once('\t'))
-                .filter_map(|(k, n)| Some((k.to_string(), n.parse().ok()?)))
-                .collect()
-        });
-        let mut v: Vec<(u8, u32, usize)> = apps
+        let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage_map| apps
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.is_group)
@@ -877,12 +868,11 @@ fn filtered_all() -> (Vec<usize>, Seg) {
                 let s = score_pre(&a.lower, &a.initials, &q, q_chars)
                     .or_else(|| if same_layout { None } else { score_pre(&a.lower, &a.initials, &fq, fq_chars).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
-                Some((s, u32::MAX - u, i))
+                Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
             })
-            .collect();
-        drop(usage_guard);
-        v.sort_unstable(); // best match, then most launched, then alphabetical (the list is sorted by name)
-        v.into_iter().map(|x| x.2).collect()
+            .collect());
+        v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)
+        v.into_iter().map(|x| x.3).collect()
     };
     FILTER_CACHE.set(Some((key, res.clone(), seg)));
     (res, seg)
