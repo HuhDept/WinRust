@@ -118,7 +118,7 @@ unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> Vec<Rect> {
         bounds: Rect,
         out: Vec<Rect>,
     }
-    unsafe extern "system" fn cb(w: HWND, lp: LPARAM) -> BOOL {
+    unsafe extern "system" fn cb(w: HWND, lp: LPARAM) -> i32 {
         let ctx = &mut *(lp as *mut Ctx);
         if IsWindowVisible(w) == 0 || IsIconic(w) != 0 {
             return 1;
@@ -308,9 +308,9 @@ unsafe fn draw_stroke(dc: HDC, orig: HBITMAP, stroke: &Stroke, ox: i32, oy: i32,
         let tiny_dc = CreateCompatibleDC(dc);
         let tiny_bmp = CreateCompatibleBitmap(dc, sw, sh);
         let (o1, o2) = (SelectObject(src, orig), SelectObject(tiny_dc, tiny_bmp));
-        SetStretchBltMode(tiny_dc, COLORONCOLOR as i32);
+        SetStretchBltMode(tiny_dc, COLORONCOLOR);
         StretchBlt(tiny_dc, 0, 0, sw, sh, src, r.left, r.top, rw, rh, SRCCOPY);
-        SetStretchBltMode(dc, COLORONCOLOR as i32);
+        SetStretchBltMode(dc, COLORONCOLOR);
         StretchBlt(dc, r.left - ox, r.top - oy, rw, rh, tiny_dc, 0, 0, sw, sh, SRCCOPY);
         SelectObject(src, o1);
         SelectObject(tiny_dc, o2);
@@ -438,7 +438,7 @@ unsafe fn paint(hw: HWND) {
             let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
             let is_hover = s.hover_top == Some(act);
             let bg = if is_active { Some(pal.accent) } else if is_hover { Some(pal.hover) } else { None };
-            let fg = if is_active { on_accent(pal.accent) } else if is_hover { pal.text } else { pal.dim };
+            let fg = if is_active { on_accent() } else if is_hover { pal.text } else { pal.dim };
             draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, fg, bg, s.scale);
         }
 
@@ -451,7 +451,7 @@ unsafe fn paint(hw: HWND) {
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
                 let bg = if is_primary || is_active { Some(pal.accent) } else if is_hover { Some(pal.hover) } else { None };
-                let fg = if is_primary || is_active { on_accent(pal.accent) } else if is_hover { pal.text } else { pal.dim };
+                let fg = if is_primary || is_active { on_accent() } else if is_hover { pal.text } else { pal.dim };
                 draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, fg, bg, s.scale);
             }
         }
