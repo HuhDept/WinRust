@@ -519,7 +519,11 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             second::invalidate(); // the icons kept on the other monitors' bars
             if changed {
                 let bar = BAR.load(Relaxed) as HWND;
-                if !bar.is_null() { super::repaint_if_changed(bar, false); }
+                if IsWindowVisible(TRAYFLY.get()) != 0 {
+                    fly_refresh(); // startup apps can add another row while the overflow is open
+                } else if !bar.is_null() {
+                    super::repaint_if_changed(bar, false);
+                }
             }
             return 1;
         }
