@@ -1,8 +1,10 @@
 //! Direct3D 11 + DXGI composition swap chain + Direct2D + DirectWrite + DirectComposition.
 //! Every COM call of the program is in this file, each wrapped in a small function; colors come only from `Palette`.
 
-use crate::layout::{BarLayout, Bounds};
+use crate::layout::Bounds;
 use crate::palette::{Color, Palette};
+use crate::scene::{Align, Item, Paint, Scene, Weight};
+use std::cell::RefCell;
 use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -23,7 +25,8 @@ use windows::Win32::Graphics::DirectComposition::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_MEDIUM,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
     DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -37,24 +40,6 @@ use windows::Win32::Graphics::Dxgi::{
 use windows_numerics::Vector2;
 use windows::core::{Error, HSTRING, Interface, Result, w};
 
-/// What one pill shows: an optional colored dot, then a line of text.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PillContent {
-    pub text: String,
-    pub dot: Option<Color>,
-    /// Text in `text.muted` instead of `text.primary`.
-    pub muted: bool,
-    /// Measure this text instead of `text`, so a changing value (the clock) does not resize its pill.
-    pub width_template: Option<String>,
-}
-
-/// Pointer state the pills reflect.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Pointer {
-    pub hover: Option<usize>,
-    pub pressed: Option<usize>,
-}
-
 /// Whether a frame reached the screen.
 #[derive(Debug, PartialEq)]
 pub enum Frame {
@@ -63,8 +48,9 @@ pub enum Frame {
     DeviceLost,
 }
 
-/// GPU and text resources of one bar window. Fields drop in order: the target bitmap first, DirectComposition last
-/// but one, so nothing is released while something still uses it. The DirectComposition objects live as long as this.
+/// GPU and text resources of one window (the bar or a flyout). Fields drop in order: the target bitmap first,
+/// DirectComposition last but one, so nothing is released while something still uses it. The DirectComposition
+/// objects live as long as this.
 pub struct Renderer {
     target: Option<ID2D1Bitmap1>,
     dc: ID2D1DeviceContext,
@@ -75,14 +61,15 @@ pub struct Renderer {
     dcomp: IDCompositionDevice,
     _d3d: ID3D11Device,
     dwrite: IDWriteFactory,
-    format: IDWriteTextFormat,
-    scale: f32,
+    family: String,
+    /// Text formats by (size in 1/100 px, weight); a window uses two or three.
+    formats: RefCell<Vec<(u32, Weight, IDWriteTextFormat)>>,
 }
 
 impl Renderer {
     /// Builds everything for `hwnd`, a `WS_EX_NOREDIRECTIONBITMAP` window of `width` x `height` pixels.
     /// Only one renderer per window can exist: drop the old one first.
-    pub fn new(hwnd: HWND, width: u32, height: u32, palette: &Palette, scale: f32) -> Result<Renderer> {
+    pub fn new(hwnd: HWND, width: u32, height: u32, font_family: &str) -> Result<Renderer> {
         let d3d = create_d3d_device()?;
         let dxgi: IDXGIDevice = d3d.cast()?;
         let swap_chain = create_swap_chain(&d3d, &dxgi, width.max(1), height.max(1))?;
@@ -90,7 +77,6 @@ impl Renderer {
         let target = create_target(&dc, &swap_chain)?;
         let (dcomp, comp_target, visual) = create_composition(&dxgi, hwnd, &swap_chain)?;
         let dwrite = create_dwrite()?;
-        let format = create_text_format(&dwrite, &palette.text.font_family, palette.text.font_size * scale)?;
         Ok(Renderer {
             target: Some(target),
             dc,
@@ -101,66 +87,69 @@ impl Renderer {
             dcomp,
             _d3d: d3d,
             dwrite,
-            format,
-            scale,
+            family: font_family.to_string(),
+            formats: RefCell::new(Vec::new()),
         })
     }
 
-    fn dot_space(&self) -> (f32, f32) {
-        let radius = (3.0 * self.scale).round();
-        (radius, 2.0 * radius + (6.0 * self.scale).round())
+    fn format(&self, size_px: f32, weight: Weight) -> Result<IDWriteTextFormat> {
+        let key = (size_px.max(1.0) * 100.0).round() as u32;
+        if let Ok(cache) = self.formats.try_borrow() {
+            if let Some((_, _, f)) = cache.iter().find(|(k, w, _)| *k == key && *w == weight) {
+                return Ok(f.clone());
+            }
+        }
+        let f = create_text_format(&self.dwrite, &self.family, key as f32 / 100.0, weight)?;
+        if let Ok(mut cache) = self.formats.try_borrow_mut() {
+            cache.push((key, weight, f.clone()));
+        }
+        Ok(f)
     }
 
-    /// Width of a pill's content in pixels (dot included), without the pill's padding.
-    pub fn content_width(&self, item: &PillContent) -> Result<f32> {
-        let mut w = measure(&self.dwrite, &self.format, &item.text)?;
-        if let Some(t) = &item.width_template {
-            w = w.max(measure(&self.dwrite, &self.format, t)?);
-        }
-        if item.dot.is_some() {
-            w += self.dot_space().1;
-        }
-        Ok(w.ceil())
+    /// Width of one line of text in pixels.
+    pub fn measure(&self, text: &str, size_px: f32, weight: Weight) -> Result<f32> {
+        measure(&self.dwrite, &self.format(size_px, weight)?, text)
     }
 
-    /// Draws the three pills and presents. A lost device is reported as `Frame::DeviceLost`, not as an error.
-    pub fn draw(&self, layout: &BarLayout, palette: &Palette, items: &[PillContent], ptr: Pointer) -> Result<Frame> {
+    /// Draws `scene` with every color's alpha times `opacity`, and presents. A lost device is reported as
+    /// `Frame::DeviceLost`, not as an error.
+    pub fn draw(&self, scene: &Scene, palette: &Palette, opacity: f32) -> Result<Frame> {
         let Some(target) = &self.target else { return Err(Error::from(E_FAIL)) };
-        let s = &palette.surface;
-        let fill = self.brush(s.bar_bg)?;
-        let hover = self.brush(s.item_hover)?;
-        let active = self.brush(s.item_active)?;
-        let border = self.brush(s.border)?;
-        let primary = self.brush(palette.text.primary)?;
-        let muted = self.brush(palette.text.muted)?;
-        let stroke = (palette.layout.border_width * self.scale).max(0.0);
-        let (dot_r, dot_w) = self.dot_space();
-
+        let o = opacity.clamp(0.0, 1.0);
+        let color = |p: Paint, alpha: f32| {
+            let c = palette.paint(p);
+            Color { a: c.a * alpha * o, ..c }
+        };
         begin(&self.dc, target);
-        for (i, (b, item)) in layout.pills.iter().zip(items).enumerate() {
-            fill_rounded(&self.dc, *b, layout.radius, &fill);
-            if ptr.pressed == Some(i) {
-                fill_rounded(&self.dc, *b, layout.radius, &active);
-            } else if ptr.hover == Some(i) {
-                fill_rounded(&self.dc, *b, layout.radius, &hover);
+        let mut failed = None;
+        for item in &scene.items {
+            let r = match item {
+                Item::Fill { bounds, radius, paint, alpha } => {
+                    self.brush(color(*paint, *alpha)).map(|b| fill_rounded(&self.dc, *bounds, *radius, &b))
+                }
+                Item::Stroke { bounds, radius, paint, width } => {
+                    self.brush(color(*paint, 1.0)).map(|b| stroke_rounded(&self.dc, *bounds, *radius, &b, *width))
+                }
+                Item::Circle { cx, cy, r, paint } => {
+                    self.brush(color(*paint, 1.0)).map(|b| fill_circle(&self.dc, *cx, *cy, *r, &b))
+                }
+                Item::Text { bounds, text, size_px, weight, align, paint } => self.format(*size_px, *weight).and_then(|f| {
+                    let b = self.brush(color(*paint, 1.0))?;
+                    let rect = D2D_RECT_F { left: bounds.x, top: bounds.y, right: bounds.right(), bottom: bounds.bottom() };
+                    draw_text(&self.dc, &f, text, rect, *align, &b)
+                }),
+            };
+            if let Err(e) = r {
+                failed = Some(e);
+                break;
             }
-            if stroke > 0.0 {
-                // Half the stroke inside: a 1px line lands on pixel centres (x + 0.5) and stays crisp.
-                let h = stroke / 2.0;
-                let inner = Bounds { x: b.x + h, y: b.y + h, w: b.w - stroke, h: b.h - stroke };
-                stroke_rounded(&self.dc, inner, (layout.radius - h).max(0.0), &border, stroke);
-            }
-            let content_w = self.content_width(item)?;
-            let mut x = b.x + ((b.w - content_w) / 2.0).max(layout.pad_x.min(b.w / 2.0)).round();
-            if let Some(c) = item.dot {
-                let dot = self.brush(c)?;
-                fill_circle(&self.dc, x + dot_r, b.y + b.h / 2.0, dot_r, &dot);
-                x += dot_w;
-            }
-            let rect = D2D_RECT_F { left: x, top: b.y, right: b.right(), bottom: b.bottom() };
-            draw_text(&self.dc, &self.format, &item.text, rect, if item.muted { &muted } else { &primary });
         }
-        if let Err(e) = end(&self.dc) {
+        // EndDraw always, even after a failed item, so the context is not left mid-frame.
+        let ended = end(&self.dc);
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        if let Err(e) = ended {
             if e.code() == D2DERR_RECREATE_TARGET {
                 return Ok(Frame::DeviceLost);
             }
@@ -309,19 +298,18 @@ fn create_dwrite() -> Result<IDWriteFactory> {
     unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }
 }
 
-fn create_text_format(dwrite: &IDWriteFactory, family: &str, size_px: f32) -> Result<IDWriteTextFormat> {
+fn create_text_format(dwrite: &IDWriteFactory, family: &str, size_px: f32, weight: Weight) -> Result<IDWriteTextFormat> {
     // SAFETY: the HSTRING and the literal outlive the call. A missing family falls back inside DirectWrite.
     unsafe {
         let format = dwrite.CreateTextFormat(
             &HSTRING::from(family),
             None,
-            DWRITE_FONT_WEIGHT_MEDIUM,
+            if weight == Weight::Bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_MEDIUM },
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
             size_px.max(1.0),
             w!(""),
         )?;
-        format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
         format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
         format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
         Ok(format)
@@ -379,10 +367,24 @@ fn fill_circle(dc: &ID2D1DeviceContext, cx: f32, cy: f32, r: f32, brush: &ID2D1S
     unsafe { dc.FillEllipse(&e, brush) }
 }
 
-fn draw_text(dc: &ID2D1DeviceContext, format: &IDWriteTextFormat, text: &str, rect: D2D_RECT_F, brush: &ID2D1SolidColorBrush) {
+fn draw_text(
+    dc: &ID2D1DeviceContext,
+    format: &IDWriteTextFormat,
+    text: &str,
+    rect: D2D_RECT_F,
+    align: Align,
+    brush: &ID2D1SolidColorBrush,
+) -> Result<()> {
     let wide: Vec<u16> = text.encode_utf16().collect();
-    // SAFETY: inside BeginDraw/EndDraw; `wide` outlives the call.
+    let a = match align {
+        Align::Start => DWRITE_TEXT_ALIGNMENT_LEADING,
+        Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+        Align::End => DWRITE_TEXT_ALIGNMENT_TRAILING,
+    };
+    // SAFETY: inside BeginDraw/EndDraw; `wide` outlives the call. Formats are shared, so set the alignment each time.
     unsafe {
-        dc.DrawText(&wide, format, &rect, brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL)
+        format.SetTextAlignment(a)?;
+        dc.DrawText(&wide, format, &rect, brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
+    Ok(())
 }

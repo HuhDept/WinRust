@@ -2,10 +2,11 @@
 //! Direct3D 11 / Direct2D / DirectWrite through DirectComposition. It runs in overlay mode on top of a running
 //! explorer.exe and changes nothing in the system: close it and everything is as before.
 //!
-//! main.rs is the window: DPI awareness, the bar `HWND`, its message procedure and the state it keeps.
-//! The pure parts are `palette` (tokens), `config` (which modules go where), `files` (finding and watching both
-//! files), `layout` (taffy Flexbox, hit tests) and the arithmetic of `modules`; the GPU part is `renderer`.
-//! Saving `palette.toml` or `veloce.toml` applies within about two seconds, no restart needed.
+//! main.rs is the bar window: DPI awareness, the bar `HWND`, its message procedure and the state it keeps.
+//! `popup` is the flyout window a pill opens. Pure and tested: `palette` (tokens), `config` (which modules go
+//! where), `files` (finding and watching both files), `layout` (taffy Flexbox, hit tests), `scene` / `bar` /
+//! `flyout` (what is drawn), `anim` (fades), `calendar` (dates) and the arithmetic of `modules`. The GPU part is
+//! `renderer`. Saving `palette.toml` or `veloce.toml` applies within about two seconds, no restart needed.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -14,13 +15,20 @@
 #[macro_use]
 extern crate winrust_common;
 
+mod anim;
+mod bar;
+mod calendar;
 mod config;
 mod files;
+mod flyout;
 mod layout;
 mod modules;
 mod palette;
 #[cfg(windows)]
+mod popup;
+#[cfg(windows)]
 mod renderer;
+mod scene;
 
 #[cfg(not(windows))]
 fn main() {
@@ -37,13 +45,17 @@ fn main() {
 
 #[cfg(windows)]
 mod win {
-    use super::*;
+    use crate::anim::{self, Fade};
+    use crate::bar::{self, BarStyle, PillContent};
     use crate::config::{Config, ModuleKind};
     use crate::files::{self, Watch};
-    use crate::layout::BarLayout;
+    use crate::flyout;
+    use crate::layout::{self, BarLayout, Bounds};
     use crate::modules::sys::{Sampler, local_time};
     use crate::palette::Palette;
-    use crate::renderer::{Frame, PillContent, Pointer, Renderer};
+    use crate::popup::Flyout;
+    use crate::renderer::{Frame, Renderer};
+    use crate::scene::Weight;
     use std::cell::RefCell;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
@@ -51,52 +63,72 @@ mod win {
         MonitorFromPoint, RGN_OR, ScreenToClient, SetWindowRgn, ValidateRect,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::SystemInformation::GetTickCount64;
     use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext};
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
     use windows::Win32::UI::WindowsAndMessaging::*;
-    use windows::core::{Result, w};
+    use windows::core::{PCWSTR, Result, w};
 
-    const CLASS: windows::core::PCWSTR = w!("WinRustVeloce");
+    const CLASS: PCWSTR = w!("WinRustVeloce");
     const CLOCK_TIMER: usize = 1;
+    const ANIM_TIMER: usize = 2;
     /// From `Win32_UI_Controls`, which this program needs for nothing else.
-    const WM_MOUSELEAVE: u32 = 0x02A3;
+    pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3;
+    /// A click on the pill whose flyout just closed (by that very click) must not open it again.
+    const REOPEN_GUARD_MS: u64 = 400;
 
-    struct App {
+    pub(crate) struct App {
         hwnd: HWND,
-        palette: Palette,
-        config: Config,
-        sampler: Sampler,
+        pub(crate) palette: Palette,
+        pub(crate) config: Config,
+        pub(crate) sampler: Sampler,
         /// Both settings files, polled on every clock tick.
         watch: Watch,
         /// The left, center and right modules, flattened in the order of `layout.pills`.
         modules: Vec<ModuleKind>,
         /// How many of `modules` are in the left, center and right group.
         group_sizes: [usize; 3],
-        scale: f32,
+        pub(crate) scale: f32,
+        monitor: Bounds,
         width: i32,
         height: i32,
         layout: BarLayout,
         renderer: Option<Renderer>,
         items: Vec<PillContent>,
-        ptr: Pointer,
+        /// `bar::content_width` of each pill, from the last layout.
+        widths: Vec<f32>,
+        hovered: Option<usize>,
+        pressed: Option<usize>,
+        /// Hover shade of each pill.
+        hover: Vec<Fade>,
         tracking_leave: bool,
+        pub(crate) flyout: Option<Flyout>,
+        /// The pill whose flyout closed because it lost focus, and when.
+        last_close: Option<(usize, u64)>,
+        anim_running: bool,
+        anim_last: u64,
     }
 
     thread_local! {
         static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     }
 
-    /// Runs `f` on the app state. None while the state is missing or already borrowed: a message sent to the window
-    /// from inside another handler (SetWindowPos, SetWindowRgn) then gets the default handling instead of a panic.
-    fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    /// Runs `f` on the app state. None while the state is missing or already borrowed: a message sent to a window
+    /// from inside another handler (SetWindowPos, DestroyWindow) then gets the default handling instead of a panic.
+    pub(crate) fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
         APP.with(|cell| {
             let mut guard = cell.try_borrow_mut().ok()?;
             guard.as_mut().map(f)
         })
     }
 
-    fn log(what: &str, e: &windows::core::Error) {
+    pub(crate) fn log(what: &str, e: &windows::core::Error) {
         eprintln!("veloce: {what}: {e}");
+    }
+
+    pub(crate) fn now_ms() -> u64 {
+        // SAFETY: plain value out.
+        unsafe { GetTickCount64() }
     }
 
     pub fn run() -> Result<()> {
@@ -106,6 +138,7 @@ mod win {
             log("SetProcessDpiAwarenessContext", &e);
         }
         let hwnd = create_window()?;
+        crate::popup::register()?;
         let mut watched = files::candidates(Palette::FILE);
         watched.extend(files::candidates(Config::FILE));
         let mut app = App {
@@ -117,13 +150,21 @@ mod win {
             sampler: Sampler::default(),
             watch: Watch::new(watched),
             scale: 1.0,
+            monitor: Bounds::default(),
             width: 0,
             height: 0,
             layout: BarLayout::default(),
             renderer: None,
-            items: Default::default(),
-            ptr: Pointer::default(),
+            items: Vec::new(),
+            widths: Vec::new(),
+            hovered: None,
+            pressed: None,
+            hover: Vec::new(),
             tracking_leave: false,
+            flyout: None,
+            last_close: None,
+            anim_running: false,
+            anim_last: 0,
         };
         app.set_modules();
         APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -139,37 +180,51 @@ mod win {
         Ok(())
     }
 
-    fn create_window() -> Result<HWND> {
-        // SAFETY: registering a class whose strings are static, then a popup window of it.
+    /// A borderless, always-on-top, taskbar-less window whose only content is DirectComposition's, so its transparent
+    /// parts stay truly transparent. The bar and the flyouts are made the same way.
+    pub(crate) fn create_layer_window(class: PCWSTR, title: PCWSTR, x: i32, y: i32, w: i32, h: i32) -> Result<HWND> {
+        // SAFETY: a window of a class this program registered; the strings are static.
         unsafe {
             let instance = GetModuleHandleW(None)?;
-            let class = WNDCLASSEXW {
-                cbSize: size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(wnd_proc),
-                hInstance: instance.into(),
-                hCursor: LoadCursorW(None, IDC_ARROW)?,
-                lpszClassName: CLASS,
-                ..Default::default()
-            };
-            if RegisterClassExW(&class) == 0 {
-                return Err(windows::core::Error::from_thread());
-            }
-            // No redirection bitmap: DirectComposition supplies all content, so the gaps stay truly transparent.
             CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                CLASS,
-                w!("veloce"),
+                class,
+                title,
                 WS_POPUP | WS_VISIBLE,
-                0,
-                0,
-                1,
-                1,
+                x,
+                y,
+                w,
+                h,
                 None,
                 None,
                 Some(instance.into()),
                 None,
             )
         }
+    }
+
+    pub(crate) fn register_class(class: PCWSTR, proc: WNDPROC) -> Result<()> {
+        // SAFETY: registering a class whose strings are static.
+        unsafe {
+            let instance = GetModuleHandleW(None)?;
+            let wc = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: proc,
+                hInstance: instance.into(),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                lpszClassName: class,
+                ..Default::default()
+            };
+            if RegisterClassExW(&wc) == 0 {
+                return Err(windows::core::Error::from_thread());
+            }
+        }
+        Ok(())
+    }
+
+    fn create_window() -> Result<HWND> {
+        register_class(CLASS, Some(wnd_proc))?;
+        create_layer_window(CLASS, w!("veloce"), 0, 0, 1, 1)
     }
 
     fn message_loop() {
@@ -189,23 +244,37 @@ mod win {
             let groups = self.config.groups.as_array();
             self.modules = groups.iter().flat_map(|g| g.iter().copied()).collect();
             self.group_sizes = groups.map(|g| g.len());
+            self.hover = vec![Fade::default(); self.modules.len()];
+            self.hovered = None;
+            self.pressed = None;
+        }
+
+        pub(crate) fn font_px(&self) -> f32 {
+            self.palette.text.font_size * self.scale
         }
 
         /// Reads both settings files again and rebuilds what depends on them. A file that does not parse keeps the
         /// settings in use, so a typo while editing does not throw the bar back to its defaults.
         fn reload(&mut self) {
+            self.close_flyout(false);
             self.palette = files::settle(Palette::find(), Some(std::mem::take(&mut self.palette)));
             self.config = files::settle(Config::find(), Some(std::mem::take(&mut self.config)));
             self.set_modules();
-            self.ptr = Pointer::default();
             self.refresh_items();
-            // Font and sizes may have changed: new window height, new text format, new layout.
+            // Font and sizes may have changed: new window height, new text formats, new layout.
             self.place();
         }
 
         /// Moves the window over the top of the primary monitor for the current DPI and rebuilds the GPU resources.
         fn place(&mut self) {
+            self.close_flyout(false);
             let Some(mon) = primary_monitor() else { return };
+            self.monitor = Bounds {
+                x: mon.left as f32,
+                y: mon.top as f32,
+                w: (mon.right - mon.left) as f32,
+                h: (mon.bottom - mon.top) as f32,
+            };
             // SAFETY: a live window of this thread.
             let dpi = unsafe { GetDpiForWindow(self.hwnd) };
             self.scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
@@ -226,7 +295,7 @@ mod win {
 
         fn ensure_renderer(&mut self) -> bool {
             if self.renderer.is_none() {
-                match Renderer::new(self.hwnd, self.width as u32, self.height as u32, &self.palette, self.scale) {
+                match Renderer::new(self.hwnd, self.width as u32, self.height as u32, &self.palette.text.font_family) {
                     Ok(r) => self.renderer = Some(r),
                     Err(e) => log("renderer", &e),
                 }
@@ -238,16 +307,23 @@ mod win {
         /// Measures the pills, lays them out and limits the window's hit area to them.
         fn relayout(&mut self) {
             let Some(r) = &self.renderer else { return };
-            let widths: Vec<f32> = self
-                .items
-                .iter()
-                .map(|item| r.content_width(item).unwrap_or_else(|e| {
+            let font = self.font_px();
+            let measure = |t: &str| {
+                r.measure(t, font, Weight::Regular).unwrap_or_else(|e| {
                     log("measure", &e);
                     0.0
-                }))
+                })
+            };
+            self.widths = self
+                .items
+                .iter()
+                .map(|item| {
+                    let tw = measure(&item.text).max(item.width_template.as_deref().map_or(0.0, measure));
+                    bar::content_width(item, tw, self.scale)
+                })
                 .collect();
             let [l, c, _] = self.group_sizes;
-            let (left, rest) = widths.split_at(l.min(widths.len()));
+            let (left, rest) = self.widths.split_at(l.min(self.widths.len()));
             let (center, right) = rest.split_at(c.min(rest.len()));
             match layout::compute(&self.palette.layout, self.scale, self.width as f32, [left, center, right]) {
                 Ok(l) => {
@@ -266,8 +342,15 @@ mod win {
                 if !self.ensure_renderer() {
                     return;
                 }
+                let style = BarStyle {
+                    scale: self.scale,
+                    font_px: self.font_px(),
+                    border_px: (self.palette.layout.border_width * self.scale).max(0.0),
+                };
+                let hover: Vec<f32> = self.hover.iter().map(Fade::eased).collect();
+                let scene = bar::bar_scene(&self.layout, &self.items, &self.widths, &hover, self.pressed, style);
                 let Some(r) = &self.renderer else { return };
-                match r.draw(&self.layout, &self.palette, &self.items, self.ptr) {
+                match r.draw(&scene, &self.palette, 1.0) {
                     Ok(Frame::Shown) => return,
                     Ok(Frame::DeviceLost) => {
                         eprintln!("veloce: GPU device lost, recreating");
@@ -283,8 +366,7 @@ mod win {
 
         /// Rebuilds every pill's content. True if anything visible changed.
         fn refresh_items(&mut self) -> bool {
-            let items: Vec<PillContent> =
-                self.modules.iter().map(|&k| self.sampler.pill(k, &self.config, &self.palette)).collect();
+            let items: Vec<PillContent> = self.modules.iter().map(|&k| self.sampler.pill(k, &self.config)).collect();
             let changed = items != self.items;
             self.items = items;
             changed
@@ -299,10 +381,108 @@ mod win {
             }
         }
 
-        fn set_pointer(&mut self, ptr: Pointer) {
-            if ptr != self.ptr {
-                self.ptr = ptr;
+        fn clock_tick(&mut self) {
+            self.sampler.tick();
+            if self.watch.poll() {
+                self.reload();
+                return;
+            }
+            // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
+            if self.refresh_items() {
+                self.relayout();
                 self.paint();
+            }
+            if let Some(mut f) = self.flyout.take() {
+                f.refresh(self);
+                self.flyout = Some(f);
+            }
+        }
+
+        /// The pointer moved to `hovered` (None: off every pill).
+        fn set_hovered(&mut self, hovered: Option<usize>) {
+            if hovered == self.hovered {
+                return;
+            }
+            self.hovered = hovered;
+            for (i, f) in self.hover.iter_mut().enumerate() {
+                f.to(if Some(i) == hovered { 1.0 } else { 0.0 });
+            }
+            if self.pressed.is_some() && self.pressed != hovered {
+                self.pressed = None;
+                self.paint();
+            }
+            self.start_anim();
+        }
+
+        /// Runs the 60 Hz animation timer until every fade has arrived.
+        pub(crate) fn start_anim(&mut self) {
+            if self.anim_running {
+                return;
+            }
+            self.anim_running = true;
+            self.anim_last = now_ms();
+            // SAFETY: a timer on a live window of this thread.
+            unsafe { SetTimer(Some(self.hwnd), ANIM_TIMER, anim::FRAME_MS, None) };
+        }
+
+        fn anim_tick(&mut self) {
+            let now = now_ms();
+            let dt = now.saturating_sub(self.anim_last) as f32;
+            self.anim_last = now;
+            let mut bar_moved = false;
+            let mut moving = false;
+            for f in &mut self.hover {
+                if f.moving() {
+                    bar_moved = true;
+                    moving |= f.step(dt);
+                }
+            }
+            if bar_moved {
+                self.paint();
+            }
+            if let Some(mut f) = self.flyout.take() {
+                moving |= f.anim_step(dt, &self.palette);
+                self.flyout = Some(f);
+            }
+            if !moving {
+                self.anim_running = false;
+                // SAFETY: our own timer.
+                let _ = unsafe { KillTimer(Some(self.hwnd), ANIM_TIMER) };
+            }
+        }
+
+        /// A click on pill `i`: opens its flyout, or closes it when it is open.
+        fn click_pill(&mut self, i: usize) {
+            let Some(kind) = self.modules.get(i).and_then(|&k| flyout::for_module(k)) else { return };
+            if self.flyout.as_ref().is_some_and(|f| f.pill == i) {
+                self.close_flyout(false);
+                return;
+            }
+            // The press that activated the bar already closed this pill's flyout: that click was the toggle.
+            if let Some((p, t)) = self.last_close.take() {
+                if p == i && now_ms().saturating_sub(t) < REOPEN_GUARD_MS {
+                    return;
+                }
+            }
+            self.close_flyout(false);
+            let Some(pill) = self.layout.pills.get(i) else { return };
+            let anchor = Bounds { x: pill.x + self.monitor.x, y: pill.y + self.monitor.y, ..*pill };
+            match Flyout::open(self, kind, i, anchor, self.monitor) {
+                Ok(f) => {
+                    self.flyout = Some(f);
+                    self.start_anim();
+                }
+                Err(e) => log("flyout", &e),
+            }
+        }
+
+        /// Closes the open flyout. `lost_focus`: it closed because the user clicked elsewhere.
+        pub(crate) fn close_flyout(&mut self, lost_focus: bool) {
+            if let Some(f) = self.flyout.take() {
+                if lost_focus {
+                    self.last_close = Some((f.pill, now_ms()));
+                }
+                f.close();
             }
         }
     }
@@ -338,7 +518,8 @@ mod win {
         }
     }
 
-    fn client_point(lp: LPARAM) -> (f32, f32) {
+    /// The (signed) coordinates packed in a mouse message's LPARAM.
+    pub(crate) fn client_point(lp: LPARAM) -> (f32, f32) {
         let x = (lp.0 & 0xFFFF) as u16 as i16 as f32;
         let y = ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
         (x, y)
@@ -353,7 +534,8 @@ mod win {
         LRESULT(if inside { HTCLIENT as isize } else { HTTRANSPARENT as isize })
     }
 
-    fn track_leave(hwnd: HWND) {
+    /// Asks for one WM_MOUSELEAVE when the pointer leaves `hwnd`.
+    pub(crate) fn track_leave(hwnd: HWND) {
         let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
         // SAFETY: `t` outlives the call.
         let _ = unsafe { TrackMouseEvent(&mut t) };
@@ -364,27 +546,19 @@ mod win {
             WM_NCHITTEST => return hit_test(hwnd, lp),
             WM_TIMER if wp.0 == CLOCK_TIMER => {
                 with_app(|a| {
-                    a.sampler.tick();
-                    if a.watch.poll() {
-                        a.reload();
-                        a.arm_clock();
-                        return;
-                    }
-                    // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
-                    if a.refresh_items() {
-                        a.relayout();
-                        a.paint();
-                    }
+                    a.clock_tick();
                     a.arm_clock();
                 });
+                return LRESULT(0);
+            }
+            WM_TIMER if wp.0 == ANIM_TIMER => {
+                with_app(App::anim_tick);
                 return LRESULT(0);
             }
             WM_MOUSEMOVE => {
                 let (x, y) = client_point(lp);
                 let start = with_app(|a| {
-                    let hover = a.layout.pill_at(x + 0.5, y + 0.5);
-                    let pressed = a.ptr.pressed.filter(|p| Some(*p) == hover);
-                    a.set_pointer(Pointer { hover, pressed });
+                    a.set_hovered(a.layout.pill_at(x + 0.5, y + 0.5));
                     !std::mem::replace(&mut a.tracking_leave, true)
                 });
                 if start == Some(true) {
@@ -395,21 +569,31 @@ mod win {
             WM_MOUSELEAVE => {
                 with_app(|a| {
                     a.tracking_leave = false;
-                    a.set_pointer(Pointer::default());
+                    a.set_hovered(None);
                 });
                 return LRESULT(0);
             }
             WM_LBUTTONDOWN => {
-                with_app(|a| a.set_pointer(Pointer { pressed: a.ptr.hover, ..a.ptr }));
+                with_app(|a| {
+                    a.pressed = a.hovered;
+                    a.paint();
+                });
                 return LRESULT(0);
             }
             WM_LBUTTONUP => {
-                with_app(|a| a.set_pointer(Pointer { pressed: None, ..a.ptr }));
+                with_app(|a| {
+                    let clicked = a.pressed.take().filter(|p| Some(*p) == a.hovered);
+                    a.paint();
+                    if let Some(i) = clicked {
+                        a.click_pill(i);
+                    }
+                });
                 return LRESULT(0);
             }
             // Escape hatch: Esc closes the bar while it has focus (click a pill first). Kept in release builds too:
             // the bar has no taskbar button and no close control.
             WM_KEYDOWN if wp.0 == usize::from(VK_ESCAPE.0) => {
+                with_app(|a| a.close_flyout(false));
                 // SAFETY: our own window, outside any borrow of the app state.
                 let _ = unsafe { DestroyWindow(hwnd) };
                 return LRESULT(0);

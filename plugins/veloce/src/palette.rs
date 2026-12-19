@@ -1,6 +1,7 @@
 //! Design tokens: the only place colors, fonts and sizes come from. Pure (no Windows call), tested.
 
 use crate::files::{self, Found};
+use crate::scene::Paint;
 use serde::Deserialize;
 
 /// Straight (not premultiplied) RGBA, each channel in `0.0..=1.0`.
@@ -130,6 +131,23 @@ impl Palette {
         files::find(&files::candidates(Self::FILE), |t| Palette::parse(t).map(|p| (p, Vec::new())).map_err(|e| e.to_string()))
     }
 
+    /// The color of a token.
+    pub fn paint(&self, p: Paint) -> Color {
+        let s = &self.surface;
+        match p {
+            Paint::Surface => s.bar_bg,
+            Paint::Hover => s.item_hover,
+            Paint::Active => s.item_active,
+            Paint::Border => s.border,
+            Paint::Accent => s.accent,
+            Paint::Danger => s.danger,
+            Paint::Success => s.success,
+            Paint::Primary => self.text.primary,
+            Paint::Muted => self.text.muted,
+            Paint::OnAccent => Color { a: 1.0, ..s.bar_bg },
+        }
+    }
+
     /// Sizes that would break the layout (zero, negative, NaN) fall back to the defaults.
     fn sanitize(&mut self) {
         let d = LayoutTokens::default();
@@ -195,6 +213,15 @@ mod tests {
     fn repo_palette_matches_defaults() {
         let text = include_str!("../../../palette.toml");
         assert_eq!(Palette::parse(text).unwrap(), Palette::default());
+    }
+
+    #[test]
+    fn tokens_resolve_to_palette_colors() {
+        let p = Palette::default();
+        assert_eq!(p.paint(Paint::Accent), p.surface.accent);
+        assert_eq!(p.paint(Paint::Muted), p.text.muted);
+        let on = p.paint(Paint::OnAccent);
+        assert_eq!((on.r, on.a), (p.surface.bar_bg.r, 1.0));
     }
 
     #[test]

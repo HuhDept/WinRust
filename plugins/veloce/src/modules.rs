@@ -46,15 +46,35 @@ pub fn is_danger(percent: u32, danger_percent: u32) -> bool {
     percent >= danger_percent
 }
 
+/// The dot / meter color of a load: `Danger` at the threshold, else `Success` (also while unknown).
+pub fn load_paint(percent: Option<u32>, danger_percent: u32) -> crate::scene::Paint {
+    match percent {
+        Some(p) if is_danger(p, danger_percent) => crate::scene::Paint::Danger,
+        _ => crate::scene::Paint::Success,
+    }
+}
+
+/// Bytes in GiB, as Windows Task Manager shows "GB".
+pub fn gib(bytes: u64) -> f64 {
+    bytes as f64 / (1u64 << 30) as f64
+}
+
+/// Whole days, hours and minutes of an uptime in milliseconds.
+pub fn uptime_parts(ms: u64) -> (u64, u64, u64) {
+    let min = ms / 60_000;
+    (min / 1440, min / 60 % 24, min % 60)
+}
+
 #[cfg(windows)]
 pub mod sys {
     use super::*;
     use crate::config::{Config, ModuleKind};
-    use crate::palette::Palette;
-    use crate::renderer::PillContent;
+    use crate::bar::PillContent;
+    use crate::flyout::{CalendarView, SystemRow};
+    use crate::scene::Paint;
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows::Win32::Globalization::GetDateFormatEx;
-    use windows::Win32::System::SystemInformation::{GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows::Win32::Globalization::{GetDateFormatEx, GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK};
+    use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::System::Threading::GetSystemTimes;
     use windows::core::{HSTRING, PCWSTR};
 
@@ -76,14 +96,15 @@ pub mod sys {
             self.prev_cpu = now;
         }
 
-        pub fn pill(&self, kind: ModuleKind, cfg: &Config, palette: &Palette) -> PillContent {
-            let s = &palette.surface;
+        /// The latest processor load, if two samples exist yet.
+        pub fn cpu(&self) -> Option<u32> {
+            self.cpu
+        }
+
+        pub fn pill(&self, kind: ModuleKind, cfg: &Config) -> PillContent {
             let load = |pct: Option<u32>, danger: u32, text: String, template: String| PillContent {
                 text,
-                dot: Some(match pct {
-                    Some(p) if is_danger(p, danger) => s.danger,
-                    _ => s.success,
-                }),
+                dot: Some(load_paint(pct, danger)),
                 muted: true,
                 width_template: Some(template),
             };
@@ -91,7 +112,7 @@ pub mod sys {
                 ModuleKind::Launcher => PillContent {
                     text: t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", tw: "開始", ko: "시작",
                         cs: "Start", es: "Inicio", de: "Start", fr: "Démarrer", tr: "Başlat").to_string(),
-                    dot: Some(s.accent),
+                    dot: Some(Paint::Accent),
                     ..Default::default()
                 },
                 ModuleKind::Clock => {
@@ -132,10 +153,14 @@ pub mod sys {
         unsafe { GetLocalTime() }
     }
 
-    fn memory_load() -> Option<u32> {
+    fn memory_status() -> Option<MEMORYSTATUSEX> {
         let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         // SAFETY: `m` outlives the call and carries its size.
-        unsafe { GlobalMemoryStatusEx(&mut m) }.ok().map(|()| m.dwMemoryLoad)
+        unsafe { GlobalMemoryStatusEx(&mut m) }.ok().map(|()| m)
+    }
+
+    fn memory_load() -> Option<u32> {
+        memory_status().map(|m| m.dwMemoryLoad)
     }
 
     fn cpu_times() -> Option<CpuTimes> {
@@ -146,17 +171,82 @@ pub mod sys {
         Some(CpuTimes { idle: n(idle), kernel: n(kernel), user: n(user) })
     }
 
-    /// Today in the user's locale with a Windows date picture such as `ddd d MMM`.
+    /// `st` with a Windows date picture such as `ddd d MMM`, in the user's locale.
+    fn format_date(st: &SYSTEMTIME, picture: &str) -> Option<String> {
+        let picture = HSTRING::from(picture);
+        let mut buf = [0u16; 128];
+        // SAFETY: `st`, `picture` and `buf` outlive the call; a null locale name is the user's default locale.
+        let n = unsafe { GetDateFormatEx(PCWSTR::null(), Default::default(), Some(st), &picture, Some(&mut buf), None) };
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+    }
+
+    /// Today with the date module's picture.
     fn date_text(format: &str) -> String {
         let now = local_time();
-        let picture = HSTRING::from(format);
-        let mut buf = [0u16; 128];
-        // SAFETY: `now`, `picture` and `buf` outlive the call; a null locale name is the user's default locale.
-        let n = unsafe { GetDateFormatEx(PCWSTR::null(), Default::default(), Some(&now), &picture, Some(&mut buf), None) };
-        if n <= 1 {
-            return format!("{:02}.{:02}", now.wDay, now.wMonth);
+        format_date(&now, format).unwrap_or_else(|| format!("{:02}.{:02}", now.wDay, now.wMonth))
+    }
+
+    fn day(year: i32, month: u32, day: u32) -> SYSTEMTIME {
+        SYSTEMTIME { wYear: year as u16, wMonth: month as u16, wDay: day as u16, ..Default::default() }
+    }
+
+    /// The user's first day of the week, 0 = Monday .. 6 = Sunday.
+    fn first_weekday() -> u32 {
+        let mut buf = [0u16; 4];
+        // SAFETY: `buf` outlives the call; a null locale name is the user's default locale.
+        let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_IFIRSTDAYOFWEEK, Some(&mut buf)) };
+        if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]).trim().parse().unwrap_or(0) % 7 } else { 0 }
+    }
+
+    /// The calendar flyout's month, with today, names and week start from the user's locale.
+    pub fn calendar_view(year: i32, month: u32) -> CalendarView {
+        let now = local_time();
+        // 1 January 2024 was a Monday: its week gives the names, Monday first.
+        let weekday_names = std::array::from_fn(|i| format_date(&day(2024, 1, 1 + i as u32), "ddd").unwrap_or_default());
+        CalendarView {
+            year,
+            month,
+            today: (i32::from(now.wYear), u32::from(now.wMonth), u32::from(now.wDay)),
+            first_weekday: first_weekday(),
+            title: format_date(&day(year, month, 1), "MMMM yyyy").unwrap_or_else(|| format!("{month:02}.{year}")),
+            weekday_names,
         }
-        String::from_utf16_lossy(&buf[..n as usize - 1])
+    }
+
+    /// The system flyout's lines.
+    pub fn system_rows(sampler: &Sampler, cfg: &Config) -> Vec<SystemRow> {
+        let mut rows = Vec::new();
+        let cpu = sampler.cpu();
+        rows.push(SystemRow {
+            label: t!("Процессор", "Processor", ja: "プロセッサ", zh: "处理器", tw: "處理器", ko: "프로세서", de: "Prozessor",
+                fr: "Processeur", es: "Procesador", pt: "Processador", cs: "Procesor", tr: "İşlemci").to_string(),
+            value: cpu.map_or("–".to_string(), |p| format!("{p}%")),
+            meter: Some((cpu.unwrap_or(0) as f32 / 100.0, load_paint(cpu, cfg.cpu.danger_percent))),
+        });
+        if let Some(m) = memory_status() {
+            let used = m.ullTotalPhys.saturating_sub(m.ullAvailPhys);
+            let pct = Some(m.dwMemoryLoad);
+            rows.push(SystemRow {
+                label: t!("Память", "Memory", ja: "メモリ", zh: "内存", tw: "記憶體", ko: "메모리", de: "Arbeitsspeicher",
+                    fr: "Mémoire", es: "Memoria", pt: "Memória", cs: "Paměť", tr: "Bellek").to_string(),
+                value: tf!("{:.1} / {:.1} ГБ", "{:.1} / {:.1} GB", gib(used), gib(m.ullTotalPhys)),
+                meter: Some((m.dwMemoryLoad as f32 / 100.0, load_paint(pct, cfg.memory.danger_percent))),
+            });
+        }
+        // SAFETY: plain value out.
+        let (d, h, min) = uptime_parts(unsafe { GetTickCount64() });
+        rows.push(SystemRow {
+            label: t!("Время работы", "Uptime", ja: "稼働時間", zh: "运行时间", tw: "運行時間", ko: "작동 시간",
+                de: "Betriebszeit", fr: "Disponibilité", es: "Tiempo activo", pt: "Tempo ativo", cs: "Doba provozu",
+                tr: "Çalışma süresi").to_string(),
+            value: if d > 0 {
+                tf!("{} д {} ч", "{}d {}h", d, h)
+            } else {
+                tf!("{} ч {} мин", "{}h {}m", h, min)
+            },
+            meter: None,
+        });
+        rows
     }
 }
 
@@ -199,6 +289,21 @@ mod tests {
         assert_eq!(cpu_percent(b, a), None, "counters went back");
         let idle_all = CpuTimes { idle: 2000, kernel: 2500, user: 500 };
         assert_eq!(cpu_percent(a, idle_all), Some(0));
+    }
+
+    #[test]
+    fn sizes_and_uptime() {
+        assert_eq!(gib(16 << 30), 16.0);
+        assert_eq!(uptime_parts(0), (0, 0, 0));
+        assert_eq!(uptime_parts(((3 * 24 + 4) * 60 + 5) * 60_000 + 59_999), (3, 4, 5));
+    }
+
+    #[test]
+    fn load_colors() {
+        use crate::scene::Paint;
+        assert_eq!(load_paint(Some(90), 85), Paint::Danger);
+        assert_eq!(load_paint(Some(10), 85), Paint::Success);
+        assert_eq!(load_paint(None, 85), Paint::Success);
     }
 
     #[test]
