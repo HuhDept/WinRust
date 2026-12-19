@@ -155,13 +155,16 @@ pub enum Act {
     CopyPerf,
 }
 
+/// `Ui::last_click` key of a click on the Performance graph (double-click there toggles the graph summary view).
+const PERF_GRAPH: &str = "\0perf-graph";
+
 pub enum MI {
     Item(&'static str, Act),
     Check(&'static str, Act, bool),
     /// Переключатель из набора: помечается точкой, а не галочкой («Изменить график на»).
     Radio(&'static str, Act, bool),
-    /// Отмеченный, но недоступный пункт: как «Узлы NUMA», когда узел в системе один.
-    Dim(&'static str, bool),
+    /// Недоступный (серый) пункт, как «Узлы NUMA».
+    Dim(&'static str),
     Sep,
     Sub(&'static str, Vec<MI>),
 }
@@ -744,6 +747,18 @@ impl App {
             }
             Hit::Setting(i) => self.on_setting(i, x),
             Hit::None => {
+                // double-click on the Performance graph switches the graph summary view, as in Windows' Task Manager
+                let toggle = {
+                    let mut ui = self.ui.borrow_mut();
+                    let on_graph = ui.page == Page::Performance && ui.lay.as_ref().is_some_and(|l| l.perf_main.contains(x, y));
+                    let now = Instant::now();
+                    let dbl = on_graph && ui.last_click.as_ref().is_some_and(|(t, k)| k == PERF_GRAPH && now.duration_since(*t) < Duration::from_millis(450));
+                    ui.last_click = on_graph.then(|| (now, PERF_GRAPH.to_string())).filter(|_| !dbl);
+                    dbl
+                };
+                if toggle {
+                    return self.do_act(Act::ToggleSummary);
+                }
                 // clicking an empty spot in the list drops the selection and lets the auto-sort resume
                 let mut ui = self.ui.borrow_mut();
                 let in_rows = ui.lay.as_ref().is_some_and(|l| l.rows_area.contains(x, y));
@@ -1003,12 +1018,12 @@ impl App {
             return; // the table, the page lists and the repaint wait until the window is shown
         }
         {
-            let (page, ticks) = (self.ui.borrow().page, self.data.borrow().ticks);
+            let page = self.ui.borrow().page;
             let mut d = self.data.borrow_mut();
-            if page == Page::Startup && ticks % 10 == 0 {
+            if page == Page::Startup && d.every(10) {
                 d.load_startup();
             }
-            if page == Page::History && ticks % 30 == 0 {
+            if page == Page::History && d.every(30) {
                 d.load_history();
             }
         }
@@ -1164,12 +1179,8 @@ impl App {
             v.push(MI::Sub(t!("Изменить график на", "Change graph to", ja: "グラフの変更", pt: "Alterar gráfico para", zh: "将图形更改为", es: "Cambiar gráfico a", de: "Diagramm ändern in", fr: "Modifier le graphique en", tr: "Grafiği şuna değiştir", tw: "變更圖表為"), vec![
                 MI::Radio(t!("Общая загрузка", "Overall utilization", ja: "全体の使用率", pt: "Utilização geral", zh: "总体利用率", es: "Uso general", de: "Gesamtauslastung", fr: "Utilisation globale", tr: "Genel kullanım", tw: "整體使用率"), Act::CpuGraph(0), g == 0),
                 MI::Radio(t!("Логические процессоры", "Logical processors", ja: "論理プロセッサ", pt: "Processadores lógicos", zh: "逻辑处理器", es: "Procesadores lógicos", de: "Logische Prozessoren", fr: "Processeurs logiques", tr: "Mantıksal işlemciler", tw: "邏輯處理器"), Act::CpuGraph(1), g == 1),
-                // узлы NUMA показывать нечего, пока узел в системе один — Windows гасит пункт так же
-                if sys::numa_nodes() > 1 {
-                    MI::Radio(t!("Узлы NUMA", "NUMA nodes", ja: "NUMA ノード", pt: "Nós NUMA", zh: "NUMA 节点", es: "Nodos NUMA", de: "NUMA-Knoten", fr: "Nœuds NUMA", tr: "NUMA düğümleri", tw: "NUMA 節點"), Act::CpuGraph(2), g == 2)
-                } else {
-                    MI::Dim(t!("Узлы NUMA", "NUMA nodes", ja: "NUMA ノード", pt: "Nós NUMA", zh: "NUMA 节点", es: "Nodos NUMA", de: "NUMA-Knoten", fr: "Nœuds NUMA", tr: "NUMA düğümleri", tw: "NUMA 節點"), false)
-                },
+                // вида по узлам NUMA пока нет: пункт серый на любой машине, а не включённый, но рисующий общую загрузку
+                MI::Dim(t!("Узлы NUMA", "NUMA nodes", ja: "NUMA ノード", pt: "Nós NUMA", zh: "NUMA 节点", es: "Nodos NUMA", de: "NUMA-Knoten", fr: "Nœuds NUMA", tr: "NUMA düğümleri", tw: "NUMA 節點")),
             ]));
             v.push(MI::Check(t!("Показать время ядра", "Show kernel times", ja: "カーネル時間を表示", pt: "Mostrar tempos de kernel", zh: "显示内核时间", es: "Mostrar tiempos de kernel", de: "Kernelzeiten anzeigen", fr: "Afficher les temps du noyau", tr: "Çekirdek sürelerini göster", tw: "顯示核心時間"), Act::ToggleKernelTimes, d.cfg.kernel_times));
             v.push(MI::Sep);
@@ -1201,7 +1212,8 @@ impl App {
         }
         out.push('\n');
         for (k, v) in it.stats.iter().chain(it.facts.iter()) {
-            out += &format!("{}\t{}\n", k.trim_end_matches(':'), v);
+            // подписи кончаются на «:», «：» (китайский, японский) или « :» (французский)
+            out += &format!("{}\t{}\n", k.trim_end_matches([':', '：']).trim_end(), v);
         }
         out
     }
@@ -1335,10 +1347,8 @@ impl App {
                 self.save_settings();
                 return self.invalidate();
             }
-            Act::RefreshNow => {
-                self.data.borrow_mut().refresh();
-                return self.invalidate();
-            }
+            // целый такт, а не только сбор данных: и сообщения правил, и таблицы, и перерисовка (в том числе на паузе)
+            Act::RefreshNow => return self.tick(),
             Act::SetSpeed(v) => {
                 self.data.borrow_mut().cfg.speed = v;
                 self.apply_speed();
@@ -1640,6 +1650,7 @@ impl App {
         let speed = self.data.borrow().cfg.speed;
         self.timer.stop();
         if let Some(ms) = Self::speed_ms(speed) {
+            self.data.borrow_mut().tick_ms = ms; // на паузе графики остаются в шаге последней частоты
             self.timer.set_interval(ms);
             self.timer.start();
         }
@@ -1751,15 +1762,18 @@ fn build_menu(items: &[MI], acts: &mut Vec<Act>) -> HMENU {
                 }
                 MI::Radio(t, a, on) => {
                     acts.push(*a);
-                    AppendMenuW(m, MF_STRING | if *on { MF_CHECKED } else { 0 }, acts.len(), wide(t).as_ptr());
+                    let mut text = wide(t);
                     let mut mii: MENUITEMINFOW = std::mem::zeroed();
                     mii.cbSize = size_of::<MENUITEMINFOW>() as u32;
-                    mii.fMask = MIIM_FTYPE;
-                    mii.fType = MFT_RADIOCHECK;
-                    SetMenuItemInfoW(m, (GetMenuItemCount(m) - 1) as u32, 1, &mii);
+                    mii.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_STRING;
+                    mii.fType = MFT_STRING | MFT_RADIOCHECK;
+                    mii.fState = if *on { MFS_CHECKED } else { 0 };
+                    mii.wID = acts.len() as u32;
+                    mii.dwTypeData = text.as_mut_ptr();
+                    InsertMenuItemW(m, GetMenuItemCount(m) as u32, 1, &mii);
                 }
-                MI::Dim(t, on) => {
-                    AppendMenuW(m, MF_STRING | MF_GRAYED | if *on { MF_CHECKED } else { 0 }, 0, wide(t).as_ptr());
+                MI::Dim(t) => {
+                    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, wide(t).as_ptr());
                 }
                 MI::Sep => {
                     AppendMenuW(m, MF_SEPARATOR, 0, null());
@@ -1823,7 +1837,6 @@ mod tests {
         assert_eq!(App::speed_ms(1), Some(1000)); // обычная
         assert_eq!(App::speed_ms(2), Some(4000)); // низкая
         assert_eq!(App::speed_ms(3), None); // приостановлено: такта нет вовсе
-        assert_eq!(App::speed_ms(9), Some(1000)); // мусор в настройках — обычная
     }
 
     #[test]

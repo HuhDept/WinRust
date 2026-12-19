@@ -445,20 +445,27 @@ pub struct Spi {
     pub count: u32,
 }
 
-/// Счётчики по каждому логическому процессору (их порядок — порядок номеров ЦП).
-pub fn cpu_times_each() -> Option<Vec<Spi>> {
+/// Счётчики по каждому логическому процессору (их порядок — порядок номеров ЦП), в `buf`, который переиспользуется
+/// между тактами; false — ядро не ответило.
+///
+/// Класс 8 (SystemProcessorPerformanceInformation) отдаёт только группу процессоров вызывающего потока, то есть не больше
+/// 64 логических процессоров: на машинах с несколькими группами плитки и общая загрузка видят только её. Для всех групп
+/// нужен SystemProcessorPerformanceInformationEx (класс 100) по каждой группе.
+pub fn cpu_times_each(buf: &mut Vec<Spi>) -> bool {
     #[link(name = "ntdll")]
     unsafe extern "system" {
         fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, ret: *mut u32) -> i32;
     }
-    let mut buf = vec![Spi::default(); 1024];
+    const GROUP_MAX: usize = 64; // больше одна группа не вмещает
+    buf.clear();
+    buf.resize(GROUP_MAX, Spi::default());
     let mut ret = 0u32;
     let st = unsafe { NtQuerySystemInformation(8 /*SystemProcessorPerformanceInformation*/, buf.as_mut_ptr() as *mut _, (buf.len() * size_of::<Spi>()) as u32, &mut ret) };
     if st < 0 {
-        return None;
+        return false;
     }
     buf.truncate(ret as usize / size_of::<Spi>());
-    Some(buf)
+    true
 }
 
 /// Счётчики всех процессоров, сложенные в один: так же считается загрузка системы целиком.
@@ -475,7 +482,8 @@ pub fn totals(s: &Spi) -> CpuTimes {
 
 #[cfg(test)]
 pub fn cpu_times() -> Option<CpuTimes> {
-    Some(totals(&fold_cpu_times(&cpu_times_each()?)))
+    let mut buf = vec![];
+    cpu_times_each(&mut buf).then(|| totals(&fold_cpu_times(&buf)))
 }
 
 /// Загрузка одного ядра между двумя замерами: (всего %, из них в режиме ядра %).
@@ -489,16 +497,6 @@ pub fn core_load(a: &Spi, b: &Spi) -> (f32, f32) {
     let busy = (span - idle).clamp(0.0, span);
     let krnl = ((b.kernel - a.kernel) as f64 - idle).clamp(0.0, busy);
     ((busy / span * 100.0) as f32, (krnl / span * 100.0) as f32)
-}
-
-/// Сколько в системе узлов NUMA: пункт «Узлы NUMA» в меню включается только когда их больше одного.
-pub fn numa_nodes() -> u32 {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetNumaHighestNodeNumber(n: *mut u32) -> i32;
-    }
-    let mut high = 0u32;
-    if unsafe { GetNumaHighestNodeNumber(&mut high) } == 0 { 1 } else { high + 1 }
 }
 
 /// (DPC %, прерывания %) между двумя замерами.
