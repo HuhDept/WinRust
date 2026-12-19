@@ -1,0 +1,26 @@
+# veloce: which modules the bar shows, and where. Looked up in .\veloce.toml first, then
+# %ProgramData%\WinRust\veloce.toml. A key left out keeps its default; a typo in a key name makes veloce ignore the file
+# (the reason is printed in a debug build's console).
+#
+# Modules: launcher, clock, date, cpu, memory (also "ram"). A module may appear more than once.
+# Each group is listed in order; [] leaves a group empty. The center group stays centered on the screen.
+
+[bar]
+left = ["launcher"]
+center = ["clock"]
+right = ["cpu", "memory"]
+
+[clock]
+seconds = true
+hour12 = false
+
+[date]
+# Windows date picture: d / dd day, ddd / dddd weekday, M / MM / MMM / MMMM month, yy / yyyy year.
+format = "ddd d MMM"
+
+# The dot turns from the success to the danger color at this load.
+[cpu]
+danger_percent = 85
+
+[memory]
+danger_percent = 85

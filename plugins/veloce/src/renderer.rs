@@ -124,7 +124,7 @@ impl Renderer {
     }
 
     /// Draws the three pills and presents. A lost device is reported as `Frame::DeviceLost`, not as an error.
-    pub fn draw(&self, layout: &BarLayout, palette: &Palette, items: &[PillContent; 3], ptr: Pointer) -> Result<Frame> {
+    pub fn draw(&self, layout: &BarLayout, palette: &Palette, items: &[PillContent], ptr: Pointer) -> Result<Frame> {
         let Some(target) = &self.target else { return Err(Error::from(E_FAIL)) };
         let s = &palette.surface;
         let fill = self.brush(s.bar_bg)?;

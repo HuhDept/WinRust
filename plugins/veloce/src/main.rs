@@ -1,9 +1,10 @@
-//! veloce: a floating bar of three pills (launcher, clock, status) at the top of the primary monitor, drawn with
+//! veloce: a floating bar of pills (launcher, clock, date, cpu, memory) at the top of the primary monitor, drawn with
 //! Direct3D 11 / Direct2D / DirectWrite through DirectComposition. It runs in overlay mode on top of a running
 //! explorer.exe and changes nothing in the system: close it and everything is as before.
 //!
 //! main.rs is the window: DPI awareness, the bar `HWND`, its message procedure and the state it keeps.
-//! The pure parts are `palette` (tokens) and `layout` (taffy Flexbox, hit tests); the GPU part is `renderer`.
+//! The pure parts are `palette` (tokens), `config` (which modules go where), `layout` (taffy Flexbox, hit tests) and
+//! the arithmetic of `modules`; the GPU part is `renderer`.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -12,7 +13,9 @@
 #[macro_use]
 extern crate winrust_common;
 
+mod config;
 mod layout;
+mod modules;
 mod palette;
 #[cfg(windows)]
 mod renderer;
@@ -30,18 +33,12 @@ fn main() {
     }
 }
 
-/// `HH:MM:SS`
-fn clock_text(h: u16, m: u16, s: u16) -> String {
-    format!("{h:02}:{m:02}:{s:02}")
-}
-
-/// Memory load at or above this is shown with the `danger` dot.
-const MEMORY_DANGER_PCT: u32 = 85;
-
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::layout::{BarLayout, CENTER, LEFT, RIGHT};
+    use crate::config::{Config, ModuleKind};
+    use crate::layout::BarLayout;
+    use crate::modules::sys::{Sampler, local_time};
     use crate::palette::Palette;
     use crate::renderer::{Frame, PillContent, Pointer, Renderer};
     use std::cell::RefCell;
@@ -51,7 +48,6 @@ mod win {
         MonitorFromPoint, RGN_OR, ScreenToClient, SetWindowRgn, ValidateRect,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::SystemInformation::{GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext};
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -65,12 +61,18 @@ mod win {
     struct App {
         hwnd: HWND,
         palette: Palette,
+        config: Config,
+        sampler: Sampler,
+        /// The left, center and right modules, flattened in the order of `layout.pills`.
+        modules: Vec<ModuleKind>,
+        /// How many of `modules` are in the left, center and right group.
+        group_sizes: [usize; 3],
         scale: f32,
         width: i32,
         height: i32,
         layout: BarLayout,
         renderer: Option<Renderer>,
-        items: [PillContent; 3],
+        items: Vec<PillContent>,
         ptr: Pointer,
         tracking_leave: bool,
     }
@@ -99,9 +101,15 @@ mod win {
             log("SetProcessDpiAwarenessContext", &e);
         }
         let hwnd = create_window()?;
+        let config = Config::load();
+        let groups = config.groups.as_array();
         let app = App {
             hwnd,
             palette: Palette::load(),
+            modules: groups.iter().flat_map(|g| g.iter().copied()).collect(),
+            group_sizes: groups.map(|g| g.len()),
+            config,
+            sampler: Sampler::default(),
             scale: 1.0,
             width: 0,
             height: 0,
@@ -113,6 +121,7 @@ mod win {
         };
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         with_app(|a| {
+            a.sampler.tick();
             a.refresh_items();
             a.place();
             a.arm_clock();
@@ -203,14 +212,18 @@ mod win {
         /// Measures the pills, lays them out and limits the window's hit area to them.
         fn relayout(&mut self) {
             let Some(r) = &self.renderer else { return };
-            let mut widths = [0.0f32; 3];
-            for (w, item) in widths.iter_mut().zip(&self.items) {
-                match r.content_width(item) {
-                    Ok(v) => *w = v,
-                    Err(e) => log("measure", &e),
-                }
-            }
-            match layout::compute(&self.palette.layout, self.scale, self.width as f32, widths) {
+            let widths: Vec<f32> = self
+                .items
+                .iter()
+                .map(|item| r.content_width(item).unwrap_or_else(|e| {
+                    log("measure", &e);
+                    0.0
+                }))
+                .collect();
+            let [l, c, _] = self.group_sizes;
+            let (left, rest) = widths.split_at(l.min(widths.len()));
+            let (center, right) = rest.split_at(c.min(rest.len()));
+            match layout::compute(&self.palette.layout, self.scale, self.width as f32, [left, center, right]) {
                 Ok(l) => {
                     if l != self.layout {
                         self.layout = l;
@@ -242,40 +255,20 @@ mod win {
             }
         }
 
-        fn refresh_items(&mut self) {
-            // SAFETY: plain value out.
-            let now = unsafe { GetLocalTime() };
-            let s = &self.palette.surface;
-            self.items[LEFT] = PillContent {
-                text: t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", tw: "開始", ko: "시작", cs: "Start",
-                    es: "Inicio", de: "Start", fr: "Démarrer", tr: "Başlat").to_string(),
-                dot: Some(s.accent),
-                ..Default::default()
-            };
-            self.items[CENTER] = PillContent {
-                text: clock_text(now.wHour, now.wMinute, now.wSecond),
-                width_template: Some(clock_text(0, 0, 0)),
-                ..Default::default()
-            };
-            self.items[RIGHT] = match memory_load() {
-                Some(pct) => PillContent {
-                    text: tf!("ОЗУ {}%", "RAM {}%", ja: "メモリ {}%", pt: "RAM {}%", zh: "内存 {}%", tw: "記憶體 {}%",
-                        ko: "메모리 {}%", cs: "RAM {}%", es: "RAM {}%", de: "RAM {}%", fr: "RAM {}%", tr: "RAM %{}", pct),
-                    dot: Some(if pct >= MEMORY_DANGER_PCT { s.danger } else { s.success }),
-                    muted: true,
-                    width_template: Some(tf!("ОЗУ {}%", "RAM {}%", ja: "メモリ {}%", pt: "RAM {}%", zh: "内存 {}%",
-                        tw: "記憶體 {}%", ko: "메모리 {}%", cs: "RAM {}%", es: "RAM {}%", de: "RAM {}%", fr: "RAM {}%",
-                        tr: "RAM %{}", 100)),
-                },
-                None => PillContent { text: "—".into(), muted: true, ..Default::default() },
-            };
+        /// Rebuilds every pill's content. True if anything visible changed.
+        fn refresh_items(&mut self) -> bool {
+            let items: Vec<PillContent> =
+                self.modules.iter().map(|&k| self.sampler.pill(k, &self.config, &self.palette)).collect();
+            let changed = items != self.items;
+            self.items = items;
+            changed
         }
 
         /// Next tick just after the next whole second, so the clock does not lag behind the system one.
         fn arm_clock(&self) {
             // SAFETY: plain value out; a timer on a live window of this thread.
             unsafe {
-                let ms = 1000 - u32::from(GetLocalTime().wMilliseconds).min(999) + 15;
+                let ms = 1000 - u32::from(local_time().wMilliseconds).min(999) + 15;
                 SetTimer(Some(self.hwnd), CLOCK_TIMER, ms, None);
             }
         }
@@ -295,12 +288,6 @@ mod win {
             let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
             GetMonitorInfoW(mon, &mut info).as_bool().then_some(info.rcMonitor)
         }
-    }
-
-    fn memory_load() -> Option<u32> {
-        let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        // SAFETY: `m` outlives the call and carries its size.
-        unsafe { GlobalMemoryStatusEx(&mut m) }.ok().map(|()| m.dwMemoryLoad)
     }
 
     /// The window region is the union of the pill rectangles: outside it clicks go to the windows below, in any
@@ -351,9 +338,12 @@ mod win {
             WM_NCHITTEST => return hit_test(hwnd, lp),
             WM_TIMER if wp.0 == CLOCK_TIMER => {
                 with_app(|a| {
-                    a.refresh_items();
-                    a.relayout();
-                    a.paint();
+                    a.sampler.tick();
+                    // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
+                    if a.refresh_items() {
+                        a.relayout();
+                        a.paint();
+                    }
                     a.arm_clock();
                 });
                 return LRESULT(0);
@@ -413,16 +403,5 @@ mod win {
         }
         // SAFETY: default handling of a message for our own window.
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clock_is_zero_padded() {
-        assert_eq!(clock_text(7, 5, 9), "07:05:09");
-        assert_eq!(clock_text(23, 59, 0), "23:59:00");
     }
 }
