@@ -468,7 +468,7 @@ pub(super) fn composite_pixel(bg: u32, fg: u32, a: u8) -> u32 {
         let less = ((bg >> s) & 255) * (255 - fa) * (255 - a) / (255 * 255);
         ((rgb >> s) & 255).saturating_sub(less).min(out) << s
     };
-    (out << 24) | ch(16) | ch(8) | ch(0);
+    (out << 24) | ch(16) | ch(8) | ch(0)
 }
 
 /// Puts the back buffer on screen: a plain copy, or with per-pixel alpha `alpha` of 255 for the background.
