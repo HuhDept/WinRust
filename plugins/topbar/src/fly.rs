@@ -387,7 +387,19 @@ struct NetworkSnapshot {
 
 // ---------- geometry ----------
 
+const CAL_W: i32 = 330; // the calendar panel, which the month's layout is made for
 const CAL_H: i32 = 340; // the month
+const MONTH_PCT: i32 = 115; // the island's month alone is a little larger than the bar's calendar
+
+/// A length of the month, logical px: larger in the island's month alone, as it is in the bar's calendar otherwise.
+fn mz(v: i32) -> i32 {
+    if CAL_MINI.get() { v * MONTH_PCT / 100 } else { v }
+}
+
+/// r() for the month's layout (made for CAL_W), zoomed by mz().
+fn rm(l: i32, t: i32, rr: i32, b: i32) -> RECT {
+    r(mz(l), mz(t), mz(rr), mz(b))
+}
 const REM_ROWS: usize = 3; // the reminders of the picked day that fit under the month
 const REM_H: i32 = 76 + 30 * REM_ROWS as i32 + 8; // the reminders: title, input, rows
 const NOTE_Y: i32 = CAL_H + REM_H; // the notifications start below the reminders
@@ -469,12 +481,12 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Cal => {
-            let mut v = vec![(r(w - 84, 10, w - 52, 42), Act::CalPrev), (r(w - 48, 10, w - 16, 42), Act::CalNext), (r(16, 10, w - 100, 42), Act::CalToday)];
+            let mut v = vec![(rm(CAL_W - 84, 10, CAL_W - 52, 42), Act::CalPrev), (rm(CAL_W - 48, 10, CAL_W - 16, 42), Act::CalNext), (rm(16, 10, CAL_W - 100, 42), Act::CalToday)];
             let (y, m) = CAL.get();
             let (first, dim) = cal_grid(y, m);
             v.extend((1..=dim).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
-                (r(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row), Act::CalDay(d))
+                (rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row), Act::CalDay(d))
             }));
             if CAL_MINI.get() {
                 return v; // the month alone: no reminders, no notifications under it
