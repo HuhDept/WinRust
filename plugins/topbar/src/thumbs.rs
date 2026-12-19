@@ -124,7 +124,9 @@ pub(crate) unsafe fn register(host: HWND, wins: &[HWND], rects: &[RECT]) -> Vec<
 
 unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: bool) -> Vec<Option<Thumbnail>> {
     let icons = wins.iter().map(|&w| load_card_icon(w)).collect();
-    CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, icons); });
+    if let Some(old) = CARD_ICONS.with_borrow_mut(|all| all.insert(host as usize, icons)) {
+        for icon in old { if !icon.is_null() { DestroyIcon(icon); } }
+    }
     wins.iter().zip(rects).map(|(&w, r)| {
         let mut affinity = WDA_NONE;
         if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }

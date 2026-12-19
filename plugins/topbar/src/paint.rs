@@ -108,14 +108,7 @@ pub(super) unsafe fn icon_of(h: HWND) -> HICON {
         }
     }
     let c = GetClassLongPtrW(h, GCLP_HICON);
-    let ic = (if c != 0 { c } else { GetClassLongPtrW(h, GCLP_HICONSM) }) as HICON;
-    if !ic.is_null() {
-        return ic;
-    }
-    if is_app_frame(&exe_of(h)) {
-        return store_icon(h, &win_aumid(h));
-    }
-    null_mut()
+    (if c != 0 { c } else { GetClassLongPtrW(h, GCLP_HICONSM) }) as HICON
 }
 
 /// Anchor the attention marker to the icon so it follows hover, press and DPI scaling.
