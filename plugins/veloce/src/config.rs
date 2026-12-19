@@ -28,11 +28,25 @@ pub enum ModuleKind {
     Cpu,
     /// Physical memory load.
     Memory,
+    /// The connection in use: Wi-Fi signal or cable; red without internet.
+    Network,
+    /// Output volume: the wheel changes it, a click mutes.
+    Volume,
+    /// Charge and charging; hidden on a PC without a battery.
+    Battery,
 }
 
 impl ModuleKind {
-    pub const ALL: [ModuleKind; 5] =
-        [ModuleKind::Launcher, ModuleKind::Clock, ModuleKind::Date, ModuleKind::Cpu, ModuleKind::Memory];
+    pub const ALL: [ModuleKind; 8] = [
+        ModuleKind::Launcher,
+        ModuleKind::Clock,
+        ModuleKind::Date,
+        ModuleKind::Cpu,
+        ModuleKind::Memory,
+        ModuleKind::Network,
+        ModuleKind::Volume,
+        ModuleKind::Battery,
+    ];
 
     /// The name used in `veloce.toml`.
     pub fn name(self) -> &'static str {
@@ -42,14 +56,21 @@ impl ModuleKind {
             ModuleKind::Date => "date",
             ModuleKind::Cpu => "cpu",
             ModuleKind::Memory => "memory",
+            ModuleKind::Network => "network",
+            ModuleKind::Volume => "volume",
+            ModuleKind::Battery => "battery",
         }
     }
 
-    /// Case and surrounding spaces are ignored; `ram` is accepted for `memory`.
+    /// Case and surrounding spaces are ignored; a few other words are accepted (`ram`, `wifi`, `sound`, `power`).
     pub fn from_name(s: &str) -> Option<ModuleKind> {
         let s = s.trim().to_ascii_lowercase();
-        if s == "ram" {
-            return Some(ModuleKind::Memory);
+        match s.as_str() {
+            "ram" => return Some(ModuleKind::Memory),
+            "wifi" | "net" => return Some(ModuleKind::Network),
+            "sound" | "audio" => return Some(ModuleKind::Volume),
+            "power" => return Some(ModuleKind::Battery),
+            _ => {}
         }
         ModuleKind::ALL.into_iter().find(|k| k.name() == s)
     }
@@ -74,7 +95,7 @@ impl Default for Groups {
         Groups {
             left: vec![ModuleKind::Launcher],
             center: vec![ModuleKind::Clock],
-            right: vec![ModuleKind::Cpu, ModuleKind::Memory],
+            right: vec![ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery, ModuleKind::Memory],
         }
     }
 }
@@ -228,6 +249,8 @@ mod tests {
     fn names_are_forgiving() {
         assert_eq!(ModuleKind::from_name(" Clock "), Some(Clock));
         assert_eq!(ModuleKind::from_name("RAM"), Some(Memory));
+        assert_eq!(ModuleKind::from_name("wifi"), Some(Network));
+        assert_eq!(ModuleKind::from_name("Sound"), Some(Volume));
         for k in ModuleKind::ALL {
             assert_eq!(ModuleKind::from_name(k.name()), Some(k));
         }

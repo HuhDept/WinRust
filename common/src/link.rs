@@ -1,8 +1,8 @@
-//! Which network icon the bar shows: the connection in use, not just any adapter that happens to be connected.
-//! Pure, so the rule can be tested on the host (see the tests at the bottom).
+//! Which network icon a bar shows: the connection in use, not just any adapter that happens to be connected.
+//! Pure, so the rule can be tested on the host (see the tests at the bottom). Used by topbar and veloce.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Link {
+pub enum Link {
     Wifi(i32),       // on wifi with internet, signal 0..100
     NoInternet(i32), // on wifi, but no way out
     Cable,           // internet over a wired (non-Wi-Fi) connection
@@ -13,7 +13,7 @@ pub(crate) enum Link {
 /// `wifi`: Wi-Fi signal 0..100, -1 when no Wi-Fi interface is connected.
 /// `online`: Windows sees a way to the internet.
 /// `wired`: the interface that carries the default route is not Wi-Fi.
-pub(crate) fn link(wifi: i32, online: bool, wired: bool) -> Link {
+pub fn link(wifi: i32, online: bool, wired: bool) -> Link {
     if wired {
         // A cable in use outranks a Wi-Fi adapter that is still connected: Windows' own tray icon shows
         // the connection it actually routes over (#555).

@@ -35,7 +35,7 @@ mod fade; // the glass going over from one look to the next, pure
 mod quick;
 mod tray;
 mod tray_icon; // the NIF_ICON rule, testable without Windows
-mod link; // the network icon's state: which connection is in use (pure, tested on the host)
+use winrust_common::link; // the network icon's state: which connection is in use (pure, tested on the host)
 mod status;
 mod run;
 mod snip; // which capture hotkey the bar owns (pure: host-tested)

@@ -22,6 +22,10 @@ mod config;
 mod files;
 mod flyout;
 mod layout;
+// The network rule shared with topbar. Included by path, not through winrust-common, because that crate builds only
+// on Windows and the status tests run anywhere.
+#[path = "../../../common/src/link.rs"]
+mod link;
 mod modules;
 mod palette;
 #[cfg(windows)]
@@ -29,6 +33,7 @@ mod popup;
 #[cfg(windows)]
 mod renderer;
 mod scene;
+mod status;
 
 #[cfg(not(windows))]
 fn main() {
@@ -46,7 +51,7 @@ fn main() {
 #[cfg(windows)]
 mod win {
     use crate::anim::{self, Fade};
-    use crate::bar::{self, BarStyle, PillContent};
+    use crate::bar::{self, BarStyle, Measured, PillContent};
     use crate::config::{Config, ModuleKind};
     use crate::files::{self, Watch};
     use crate::flyout;
@@ -55,13 +60,14 @@ mod win {
     use crate::palette::Palette;
     use crate::popup::Flyout;
     use crate::renderer::{Frame, Renderer};
-    use crate::scene::Weight;
+    use crate::scene::{Font, Weight};
     use std::cell::RefCell;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
         MonitorFromPoint, RGN_OR, ScreenToClient, SetWindowRgn, ValidateRect,
     };
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::SystemInformation::GetTickCount64;
     use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext};
@@ -86,7 +92,11 @@ mod win {
         watch: Watch,
         /// The left, center and right modules, flattened in the order of `layout.pills`.
         modules: Vec<ModuleKind>,
-        /// How many of `modules` are in the left, center and right group.
+        /// The group (0 left, 1 center, 2 right) of each of `modules`.
+        module_group: Vec<usize>,
+        /// The module index of each shown pill: a module with nothing to show (no battery) has no pill.
+        visible: Vec<usize>,
+        /// How many shown pills are in the left, center and right group.
         group_sizes: [usize; 3],
         pub(crate) scale: f32,
         monitor: Bounds,
@@ -95,8 +105,8 @@ mod win {
         layout: BarLayout,
         renderer: Option<Renderer>,
         items: Vec<PillContent>,
-        /// `bar::content_width` of each pill, from the last layout.
-        widths: Vec<f32>,
+        /// Measured icon and text widths of each pill, from the last layout.
+        measured: Vec<Measured>,
         hovered: Option<usize>,
         pressed: Option<usize>,
         /// Hover shade of each pill.
@@ -137,6 +147,9 @@ mod win {
         if let Err(e) = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
             log("SetProcessDpiAwarenessContext", &e);
         }
+        // Core Audio (the volume pill) needs COM on this thread.
+        // SAFETY: once, on the UI thread, before any COM object exists.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let hwnd = create_window()?;
         crate::popup::register()?;
         let mut watched = files::candidates(Palette::FILE);
@@ -146,6 +159,8 @@ mod win {
             palette: files::settle(Palette::find(), None),
             config: files::settle(Config::find(), None),
             modules: Vec::new(),
+            module_group: Vec::new(),
+            visible: Vec::new(),
             group_sizes: [0; 3],
             sampler: Sampler::default(),
             watch: Watch::new(watched),
@@ -156,7 +171,7 @@ mod win {
             layout: BarLayout::default(),
             renderer: None,
             items: Vec::new(),
-            widths: Vec::new(),
+            measured: Vec::new(),
             hovered: None,
             pressed: None,
             hover: Vec::new(),
@@ -169,7 +184,7 @@ mod win {
         app.set_modules();
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         with_app(|a| {
-            a.sampler.tick();
+            a.sampler.tick(&a.modules);
             a.refresh_items();
             a.place();
             a.arm_clock();
@@ -243,10 +258,9 @@ mod win {
         fn set_modules(&mut self) {
             let groups = self.config.groups.as_array();
             self.modules = groups.iter().flat_map(|g| g.iter().copied()).collect();
-            self.group_sizes = groups.map(|g| g.len());
-            self.hover = vec![Fade::default(); self.modules.len()];
-            self.hovered = None;
-            self.pressed = None;
+            self.module_group = groups.iter().enumerate().flat_map(|(gi, g)| std::iter::repeat_n(gi, g.len())).collect();
+            self.visible.clear();
+            self.items.clear();
         }
 
         pub(crate) fn font_px(&self) -> f32 {
@@ -308,22 +322,28 @@ mod win {
         fn relayout(&mut self) {
             let Some(r) = &self.renderer else { return };
             let font = self.font_px();
-            let measure = |t: &str| {
-                r.measure(t, font, Weight::Regular).unwrap_or_else(|e| {
+            let measure = |t: &str, f: Font, px: f32| {
+                if t.is_empty() {
+                    return 0.0;
+                }
+                r.measure(t, f, px, Weight::Regular).unwrap_or_else(|e| {
                     log("measure", &e);
                     0.0
                 })
             };
-            self.widths = self
+            self.measured = self
                 .items
                 .iter()
-                .map(|item| {
-                    let tw = measure(&item.text).max(item.width_template.as_deref().map_or(0.0, measure));
-                    bar::content_width(item, tw, self.scale)
+                .map(|item| Measured {
+                    icon: item.icon.map_or(0.0, |(g, _)| measure(&g.to_string(), Font::Icons, font * bar::ICON_SCALE)),
+                    text: measure(&item.text, Font::Ui, font)
+                        .max(item.width_template.as_deref().map_or(0.0, |t| measure(t, Font::Ui, font))),
                 })
                 .collect();
+            let widths: Vec<f32> =
+                self.items.iter().zip(&self.measured).map(|(i, m)| bar::content_width(i, *m, self.scale)).collect();
             let [l, c, _] = self.group_sizes;
-            let (left, rest) = self.widths.split_at(l.min(self.widths.len()));
+            let (left, rest) = widths.split_at(l.min(widths.len()));
             let (center, right) = rest.split_at(c.min(rest.len()));
             match layout::compute(&self.palette.layout, self.scale, self.width as f32, [left, center, right]) {
                 Ok(l) => {
@@ -348,7 +368,7 @@ mod win {
                     border_px: (self.palette.layout.border_width * self.scale).max(0.0),
                 };
                 let hover: Vec<f32> = self.hover.iter().map(Fade::eased).collect();
-                let scene = bar::bar_scene(&self.layout, &self.items, &self.widths, &hover, self.pressed, style);
+                let scene = bar::bar_scene(&self.layout, &self.items, &self.measured, &hover, self.pressed, style);
                 let Some(r) = &self.renderer else { return };
                 match r.draw(&scene, &self.palette, 1.0) {
                     Ok(Frame::Shown) => return,
@@ -364,12 +384,50 @@ mod win {
             }
         }
 
-        /// Rebuilds every pill's content. True if anything visible changed.
+        /// Rebuilds every pill's content and which modules have a pill. True if anything visible changed.
         fn refresh_items(&mut self) -> bool {
-            let items: Vec<PillContent> = self.modules.iter().map(|&k| self.sampler.pill(k, &self.config)).collect();
-            let changed = items != self.items;
+            let (mut items, mut visible, mut sizes) = (Vec::new(), Vec::new(), [0usize; 3]);
+            for (i, &k) in self.modules.iter().enumerate() {
+                if let Some(p) = self.sampler.pill(k, &self.config) {
+                    items.push(p);
+                    visible.push(i);
+                    sizes[self.module_group[i]] += 1;
+                }
+            }
+            if visible != self.visible {
+                // Pills came or went (a battery appeared): indexes moved, so pointer state and flyout start over.
+                self.close_flyout(false);
+                self.hover = vec![Fade::default(); visible.len()];
+                self.hovered = None;
+                self.pressed = None;
+            }
+            let changed = items != self.items || visible != self.visible;
             self.items = items;
+            self.visible = visible;
+            self.group_sizes = sizes;
             changed
+        }
+
+        /// The module of shown pill `i`.
+        fn module_of(&self, i: usize) -> Option<ModuleKind> {
+            self.visible.get(i).and_then(|&m| self.modules.get(m)).copied()
+        }
+
+        /// After the volume changed by a click or the wheel: read it back and show it now, not at the next tick.
+        fn status_changed(&mut self) {
+            self.sampler.read_status(&self.modules);
+            if self.refresh_items() {
+                self.relayout();
+                self.paint();
+            }
+        }
+
+        /// The wheel over pill `i`: the volume pill changes the volume.
+        fn wheel_pill(&mut self, i: usize, delta: i32) {
+            if self.module_of(i) == Some(ModuleKind::Volume) {
+                self.sampler.devices().wheel_volume(delta);
+                self.status_changed();
+            }
         }
 
         /// Next tick just after the next whole second, so the clock does not lag behind the system one.
@@ -382,7 +440,7 @@ mod win {
         }
 
         fn clock_tick(&mut self) {
-            self.sampler.tick();
+            self.sampler.tick(&self.modules);
             if self.watch.poll() {
                 self.reload();
                 return;
@@ -453,7 +511,12 @@ mod win {
 
         /// A click on pill `i`: opens its flyout, or closes it when it is open.
         fn click_pill(&mut self, i: usize) {
-            let Some(kind) = self.modules.get(i).and_then(|&k| flyout::for_module(k)) else { return };
+            if self.module_of(i) == Some(ModuleKind::Volume) {
+                self.sampler.devices().toggle_mute();
+                self.status_changed();
+                return;
+            }
+            let Some(kind) = self.module_of(i).and_then(flyout::for_module) else { return };
             if self.flyout.as_ref().is_some_and(|f| f.pill == i) {
                 self.close_flyout(false);
                 return;
@@ -596,6 +659,20 @@ mod win {
                 with_app(|a| a.close_flyout(false));
                 // SAFETY: our own window, outside any borrow of the app state.
                 let _ = unsafe { DestroyWindow(hwnd) };
+                return LRESULT(0);
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                // The wheel message carries screen coordinates.
+                let (sx, sy) = client_point(lp);
+                let mut pt = POINT { x: sx as i32, y: sy as i32 };
+                // SAFETY: a live window; `pt` outlives the call.
+                let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
+                with_app(|a| {
+                    if let Some(i) = a.layout.pill_at(pt.x as f32 + 0.5, pt.y as f32 + 0.5) {
+                        a.wheel_pill(i, delta);
+                    }
+                });
                 return LRESULT(0);
             }
             WM_DPICHANGED | WM_DISPLAYCHANGE => {

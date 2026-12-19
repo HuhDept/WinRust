@@ -3,7 +3,7 @@
 
 use crate::layout::Bounds;
 use crate::palette::{Color, Palette};
-use crate::scene::{Align, Item, Paint, Scene, Weight};
+use crate::scene::{Align, Font, Item, Paint, Scene, Weight};
 use std::cell::RefCell;
 use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -62,8 +62,10 @@ pub struct Renderer {
     _d3d: ID3D11Device,
     dwrite: IDWriteFactory,
     family: String,
-    /// Text formats by (size in 1/100 px, weight); a window uses two or three.
-    formats: RefCell<Vec<(u32, Weight, IDWriteTextFormat)>>,
+    /// The installed icon font: Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10).
+    icon_family: String,
+    /// Text formats by (font, size in 1/100 px, weight); a window uses a handful.
+    formats: RefCell<Vec<(Font, u32, Weight, IDWriteTextFormat)>>,
 }
 
 impl Renderer {
@@ -77,6 +79,7 @@ impl Renderer {
         let target = create_target(&dc, &swap_chain)?;
         let (dcomp, comp_target, visual) = create_composition(&dxgi, hwnd, &swap_chain)?;
         let dwrite = create_dwrite()?;
+        let icon_family = icon_family(&dwrite);
         Ok(Renderer {
             target: Some(target),
             dc,
@@ -88,27 +91,32 @@ impl Renderer {
             _d3d: d3d,
             dwrite,
             family: font_family.to_string(),
+            icon_family,
             formats: RefCell::new(Vec::new()),
         })
     }
 
-    fn format(&self, size_px: f32, weight: Weight) -> Result<IDWriteTextFormat> {
+    fn format(&self, font: Font, size_px: f32, weight: Weight) -> Result<IDWriteTextFormat> {
         let key = (size_px.max(1.0) * 100.0).round() as u32;
         if let Ok(cache) = self.formats.try_borrow() {
-            if let Some((_, _, f)) = cache.iter().find(|(k, w, _)| *k == key && *w == weight) {
+            if let Some((.., f)) = cache.iter().find(|(fo, k, w, _)| *fo == font && *k == key && *w == weight) {
                 return Ok(f.clone());
             }
         }
-        let f = create_text_format(&self.dwrite, &self.family, key as f32 / 100.0, weight)?;
+        let family = match font {
+            Font::Ui => &self.family,
+            Font::Icons => &self.icon_family,
+        };
+        let f = create_text_format(&self.dwrite, family, key as f32 / 100.0, weight)?;
         if let Ok(mut cache) = self.formats.try_borrow_mut() {
-            cache.push((key, weight, f.clone()));
+            cache.push((font, key, weight, f.clone()));
         }
         Ok(f)
     }
 
     /// Width of one line of text in pixels.
-    pub fn measure(&self, text: &str, size_px: f32, weight: Weight) -> Result<f32> {
-        measure(&self.dwrite, &self.format(size_px, weight)?, text)
+    pub fn measure(&self, text: &str, font: Font, size_px: f32, weight: Weight) -> Result<f32> {
+        measure(&self.dwrite, &self.format(font, size_px, weight)?, text)
     }
 
     /// Draws `scene` with every color's alpha times `opacity`, and presents. A lost device is reported as
@@ -133,7 +141,7 @@ impl Renderer {
                 Item::Circle { cx, cy, r, paint } => {
                     self.brush(color(*paint, 1.0)).map(|b| fill_circle(&self.dc, *cx, *cy, *r, &b))
                 }
-                Item::Text { bounds, text, size_px, weight, align, paint } => self.format(*size_px, *weight).and_then(|f| {
+                Item::Text { bounds, text, font, size_px, weight, align, paint } => self.format(*font, *size_px, *weight).and_then(|f| {
                     let b = self.brush(color(*paint, 1.0))?;
                     let rect = D2D_RECT_F { left: bounds.x, top: bounds.y, right: bounds.right(), bottom: bounds.bottom() };
                     draw_text(&self.dc, &f, text, rect, *align, &b)
@@ -291,6 +299,25 @@ fn create_composition(
         dcomp.Commit()?;
         Ok((dcomp, target, visual))
     }
+}
+
+/// The first installed of the Windows icon fonts; their code points for the bar's glyphs are the same.
+fn icon_family(dwrite: &IDWriteFactory) -> String {
+    const FAMILIES: [&str; 2] = ["Segoe Fluent Icons", "Segoe MDL2 Assets"];
+    let mut collection = None;
+    // SAFETY: out pointer to a local Option; no update check.
+    if unsafe { dwrite.GetSystemFontCollection(&mut collection, false) }.is_ok() {
+        if let Some(c) = collection {
+            for name in FAMILIES {
+                let (mut index, mut exists) = (0u32, false.into());
+                // SAFETY: the HSTRING and the out values outlive the call.
+                if unsafe { c.FindFamilyName(&HSTRING::from(name), &mut index, &mut exists) }.is_ok() && exists.as_bool() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    FAMILIES[1].to_string()
 }
 
 fn create_dwrite() -> Result<IDWriteFactory> {

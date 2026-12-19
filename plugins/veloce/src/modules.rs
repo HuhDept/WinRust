@@ -71,6 +71,8 @@ pub mod sys {
     use crate::config::{Config, ModuleKind};
     use crate::bar::PillContent;
     use crate::flyout::{CalendarView, SystemRow};
+    use crate::status::sys::{Devices, Status};
+    use crate::status::{battery_icon, network_icon, percent_text, volume_icon};
     use crate::scene::Paint;
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::Globalization::{GetDateFormatEx, GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK};
@@ -83,17 +85,31 @@ pub mod sys {
     pub struct Sampler {
         prev_cpu: Option<CpuTimes>,
         cpu: Option<u32>,
+        devices: Devices,
+        status: Status,
     }
 
     impl Sampler {
-        /// One reading per tick, before the pills are built.
-        pub fn tick(&mut self) {
+        /// One reading per tick, before the pills are built. Reads only what `modules` show.
+        pub fn tick(&mut self, modules: &[ModuleKind]) {
             let now = cpu_times();
             self.cpu = match (self.prev_cpu, now) {
                 (Some(p), Some(n)) => cpu_percent(p, n),
                 _ => None,
             };
             self.prev_cpu = now;
+            self.read_status(modules);
+        }
+
+        /// Reads the network, volume and battery again (after a click or wheel on the volume pill, say).
+        pub fn read_status(&mut self, modules: &[ModuleKind]) {
+            let has = |k| modules.contains(&k);
+            self.status = self.devices.read(has(ModuleKind::Network), has(ModuleKind::Volume), has(ModuleKind::Battery));
+        }
+
+        /// The audio, network and power handles, for the volume pill's wheel and click.
+        pub fn devices(&mut self) -> &mut Devices {
+            &mut self.devices
         }
 
         /// The latest processor load, if two samples exist yet.
@@ -101,14 +117,17 @@ pub mod sys {
             self.cpu
         }
 
-        pub fn pill(&self, kind: ModuleKind, cfg: &Config) -> PillContent {
+        /// The pill of module `kind`; None when it has nothing to show (battery on a desktop PC).
+        pub fn pill(&self, kind: ModuleKind, cfg: &Config) -> Option<PillContent> {
             let load = |pct: Option<u32>, danger: u32, text: String, template: String| PillContent {
                 text,
                 dot: Some(load_paint(pct, danger)),
                 muted: true,
                 width_template: Some(template),
+                ..Default::default()
             };
-            match kind {
+            let st = &self.status;
+            Some(match kind {
                 ModuleKind::Launcher => PillContent {
                     text: t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", tw: "開始", ko: "시작",
                         cs: "Start", es: "Inicio", de: "Start", fr: "Démarrer", tr: "Başlat").to_string(),
@@ -129,7 +148,27 @@ pub mod sys {
                     let pct = memory_load();
                     load(pct, cfg.memory.danger_percent, memory_label(pct), memory_label(Some(100)))
                 }
-            }
+                ModuleKind::Network => PillContent { icon: st.network.map(network_icon), ..Default::default() },
+                ModuleKind::Volume => {
+                    let (level, muted) = st.volume.map_or((None, false), |(v, m)| (Some(v), m));
+                    PillContent {
+                        icon: Some(volume_icon(level, muted)),
+                        text: level.map(percent_text).unwrap_or_default(),
+                        width_template: level.map(|_| percent_text(100)),
+                        muted: muted || level.is_none(),
+                        ..Default::default()
+                    }
+                }
+                ModuleKind::Battery => {
+                    let (pct, charging) = st.battery?;
+                    PillContent {
+                        icon: Some(battery_icon(pct, charging)),
+                        text: percent_text(pct),
+                        width_template: Some(percent_text(100)),
+                        ..Default::default()
+                    }
+                }
+            })
         }
     }
 

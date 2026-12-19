@@ -26,6 +26,13 @@ pub enum Weight {
     Bold,
 }
 
+/// The UI font of `palette.toml`, or the Windows icon font (Segoe Fluent Icons / Segoe MDL2 Assets).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Font {
+    Ui,
+    Icons,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     Start,
@@ -41,7 +48,7 @@ pub enum Item {
     Stroke { bounds: Bounds, radius: f32, paint: Paint, width: f32 },
     Circle { cx: f32, cy: f32, r: f32, paint: Paint },
     /// One line, vertically centred in `bounds`, aligned horizontally by `align`.
-    Text { bounds: Bounds, text: String, size_px: f32, weight: Weight, align: Align, paint: Paint },
+    Text { bounds: Bounds, text: String, font: Font, size_px: f32, weight: Weight, align: Align, paint: Paint },
 }
 
 /// What a click on part of a window does. (Only the calendar's for now, hence the shared suffix.)

@@ -1,13 +1,15 @@
 //! The bar's pills as a `Scene`: surface, hover / pressed shade, hairline border, optional dot, text. Pure, tested.
 
 use crate::layout::BarLayout;
-use crate::scene::{Align, Item, Paint, Scene, Weight, inset_stroke};
+use crate::scene::{Align, Font, Item, Paint, Scene, Weight, inset_stroke};
 
-/// What one pill shows: an optional colored dot, then a line of text.
+/// What one pill shows: an optional colored dot, an optional icon, then a line of text (may be empty).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PillContent {
     pub text: String,
     pub dot: Option<Paint>,
+    /// A glyph of the icon font and its color.
+    pub icon: Option<(char, Paint)>,
     /// Text in `text.muted` instead of `text.primary`.
     pub muted: bool,
     /// Measure this text too and keep the wider, so a changing value (the clock) does not resize its pill.
@@ -28,16 +30,34 @@ pub fn dot_geometry(scale: f32) -> (f32, f32) {
     (r, 2.0 * r + (6.0 * scale).round())
 }
 
-/// `text_width` is the measured width of the text (the wider of text and template); adds the dot's room.
-pub fn content_width(item: &PillContent, text_width: f32, scale: f32) -> f32 {
-    (text_width + if item.dot.is_some() { dot_geometry(scale).1 } else { 0.0 }).ceil()
+/// Icons are drawn this much larger than the text.
+pub const ICON_SCALE: f32 = 1.15;
+
+/// Room between an icon and the text after it.
+pub fn icon_gap(scale: f32) -> f32 {
+    (6.0 * scale).round()
 }
 
-/// `widths[i]` is `content_width` of pill i; `hover[i]` its eased hover amount (0..=1).
+/// Measured widths of a pill's parts in pixels: its icon (0 without one) and its text (the wider of text and
+/// template; 0 when empty).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Measured {
+    pub icon: f32,
+    pub text: f32,
+}
+
+/// The pill's content width: dot, icon, gap, text.
+pub fn content_width(item: &PillContent, m: Measured, scale: f32) -> f32 {
+    let dot = if item.dot.is_some() { dot_geometry(scale).1 } else { 0.0 };
+    let gap = if m.icon > 0.0 && m.text > 0.0 { icon_gap(scale) } else { 0.0 };
+    (dot + m.icon + gap + m.text).ceil()
+}
+
+/// `measured[i]` are pill i's measured parts; `hover[i]` its eased hover amount (0..=1).
 pub fn bar_scene(
     layout: &BarLayout,
     items: &[PillContent],
-    widths: &[f32],
+    measured: &[Measured],
     hover: &[f32],
     pressed: Option<usize>,
     style: BarStyle,
@@ -59,16 +79,33 @@ pub fn bar_scene(
             let (sb, sr) = inset_stroke(b, layout.radius, style.border_px);
             s.items.push(Item::Stroke { bounds: sb, radius: sr, paint: Paint::Border, width: style.border_px });
         }
-        let w = widths.get(i).copied().unwrap_or(0.0);
+        let m = measured.get(i).copied().unwrap_or_default();
+        let w = content_width(item, m, style.scale);
         // Centred content, never closer to the edge than the padding allows.
         let mut x = b.x + ((b.w - w) / 2.0).max(layout.pad_x.min(b.w / 2.0)).round();
         if let Some(paint) = item.dot {
             s.items.push(Item::Circle { cx: x + dot_r, cy: b.y + b.h / 2.0, r: dot_r, paint });
             x += dot_w;
         }
+        if let Some((glyph, paint)) = item.icon {
+            s.items.push(Item::Text {
+                bounds: crate::layout::Bounds { x, y: b.y, w: m.icon.ceil().max(1.0), h: b.h },
+                text: glyph.to_string(),
+                font: Font::Icons,
+                size_px: style.font_px * ICON_SCALE,
+                weight: Weight::Regular,
+                align: Align::Start,
+                paint,
+            });
+            x += m.icon + if m.text > 0.0 { icon_gap(style.scale) } else { 0.0 };
+        }
+        if item.text.is_empty() {
+            continue;
+        }
         s.items.push(Item::Text {
             bounds: crate::layout::Bounds { x, y: b.y, w: (b.right() - x).max(0.0), h: b.h },
             text: item.text.clone(),
+            font: Font::Ui,
             size_px: style.font_px,
             weight: Weight::Regular,
             align: Align::Start,
@@ -89,14 +126,19 @@ mod tests {
         BarStyle { scale: 1.0, font_px: 13.0, border_px: 1.0 }
     }
 
-    fn two_pills() -> (BarLayout, Vec<PillContent>, Vec<f32>) {
+    fn text(w: f32) -> Measured {
+        Measured { icon: 0.0, text: w }
+    }
+
+    fn two_pills() -> (BarLayout, Vec<PillContent>, Vec<Measured>) {
         let items = vec![
             PillContent { text: "Start".into(), dot: Some(Paint::Accent), ..Default::default() },
             PillContent { text: "12:00".into(), muted: true, ..Default::default() },
         ];
-        let widths = vec![content_width(&items[0], 40.0, 1.0), content_width(&items[1], 50.0, 1.0)];
+        let measured = vec![text(40.0), text(50.0)];
+        let widths: Vec<f32> = items.iter().zip(&measured).map(|(i, m)| content_width(i, *m, 1.0)).collect();
         let l = layout::compute(&LayoutTokens::default(), 1.0, 800.0, [&widths[..1], &widths[1..], &[]]).unwrap();
-        (l, items, widths)
+        (l, items, measured)
     }
 
     fn fills(s: &Scene) -> Vec<(Paint, f32)> {
@@ -112,8 +154,32 @@ mod tests {
     #[test]
     fn dot_adds_room() {
         let p = PillContent { dot: Some(Paint::Success), ..Default::default() };
-        assert_eq!(content_width(&p, 40.2, 1.0), 41.0 + 12.0);
-        assert_eq!(content_width(&PillContent::default(), 40.2, 1.0), 41.0);
+        assert_eq!(content_width(&p, text(40.2), 1.0), 41.0 + 12.0);
+        assert_eq!(content_width(&PillContent::default(), text(40.2), 1.0), 41.0);
+    }
+
+    #[test]
+    fn icon_then_text() {
+        let p = PillContent { text: "42%".into(), icon: Some(('\u{E995}', Paint::Primary)), ..Default::default() };
+        let m = Measured { icon: 15.0, text: 25.0 };
+        assert_eq!(content_width(&p, m, 1.0), 15.0 + 6.0 + 25.0);
+        let only = PillContent { icon: Some(('\u{E701}', Paint::Primary)), ..Default::default() };
+        assert_eq!(content_width(&only, Measured { icon: 15.0, text: 0.0 }, 1.0), 15.0);
+
+        let l = layout::compute(&LayoutTokens::default(), 1.0, 800.0, [&[], &[], &[46.0, 15.0]]).unwrap();
+        let s = bar_scene(&l, &[p, only], &[m, Measured { icon: 15.0, text: 0.0 }], &[], None, style());
+        let texts: Vec<(Font, f32, String)> = s
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text { font, bounds, text, .. } => Some((*font, bounds.x, text.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts.len(), 3, "an icon-only pill draws no empty text: {texts:?}");
+        assert_eq!(texts[0].0, Font::Icons);
+        assert_eq!(texts[1], (Font::Ui, texts[0].1 + 15.0 + 6.0, "42%".to_string()));
+        assert_eq!(texts[2].0, Font::Icons);
     }
 
     #[test]

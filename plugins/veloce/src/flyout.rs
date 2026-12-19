@@ -4,7 +4,7 @@
 use crate::calendar;
 use crate::config::ModuleKind;
 use crate::layout::Bounds;
-use crate::scene::{Action, Align, Item, Paint, Scene, Weight, inset_stroke};
+use crate::scene::{Action, Align, Font, Item, Paint, Scene, Weight, inset_stroke};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlyoutKind {
@@ -17,7 +17,7 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
     match kind {
         ModuleKind::Clock | ModuleKind::Date => Some(FlyoutKind::Calendar),
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
-        ModuleKind::Launcher => None,
+        ModuleKind::Launcher | ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
     }
 }
 
@@ -51,7 +51,7 @@ fn frame(s: &mut Scene, m: &Metrics) {
 }
 
 fn text(bounds: Bounds, t: &str, size_px: f32, weight: Weight, align: Align, paint: Paint) -> Item {
-    Item::Text { bounds, text: t.to_string(), size_px, weight, align, paint }
+    Item::Text { bounds, text: t.to_string(), font: Font::Ui, size_px, weight, align, paint }
 }
 
 /// What the calendar shows; names come from the user's locale (Windows side).

@@ -22,6 +22,7 @@ pub mod icons;
 pub mod install;
 pub mod journal;
 pub mod launch;
+pub mod link;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;

@@ -3,7 +3,9 @@
 # A key left out keeps its default. A file that does not parse (a typo in a key name, say) is ignored: veloce keeps
 # the settings it has, or uses the defaults at startup. The reason is printed in a debug build's console.
 #
-# Modules: launcher, clock, date, cpu, memory (also "ram"). A module may appear more than once.
+# Modules: launcher, clock, date, cpu, memory (also "ram"), network (also "wifi"), volume (also "sound"),
+# battery (hidden on a PC without one). A module may appear more than once.
+# On the volume pill the wheel changes the volume and a click mutes.
 # A click on clock or date opens a calendar (wheel or arrow keys change the month), on cpu or memory the system
 # details. A click elsewhere, Esc or a second click on the pill closes it.
 # Each group is listed in order; [] leaves a group empty. The center group stays centered on the screen.
@@ -11,7 +13,7 @@
 [bar]
 left = ["launcher"]
 center = ["clock"]
-right = ["cpu", "memory"]
+right = ["network", "volume", "battery", "memory"]
 
 [clock]
 seconds = true
