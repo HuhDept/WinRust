@@ -208,11 +208,12 @@ pub(super) fn labeled_icon_cap() -> i32 {
 pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::{
         Foundation::SIZE,
-        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY},
+        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT},
     };
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
-    let Ok(bmp) = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY) else { return null_mut() };
+    let size = SIZE { cx: px, cy: px };
+    let Ok(bmp) = f.GetImage(size, SIIGBF_ICONONLY).or_else(|_| f.GetImage(size, SIIGBF_RESIZETOFIT)) else { return null_mut() };
     let color = bmp.0 as HBITMAP;
     let mask = CreateBitmap(px, px, 1, 1, null()); // ignored: the 32-bit colour bitmap carries the alpha
     let ii = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
@@ -377,7 +378,7 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     // two profiles of one app (Claude Desktop, browser profiles) then look apart, without a pin for each
     let res = win_relaunch_icon(w);
     if !res.is_empty() {
-        let ic = EXE_ICONS.with_borrow_mut(|m| *m.entry(format!("relaunch:{res}")).or_insert_with(|| relaunch_icon(&res, icon_px())));
+        let ic = cached_icon(format!("relaunch:{res}"), || relaunch_icon(&res, icon_px()));
         if !ic.is_null() {
             return ic;
         }
@@ -388,9 +389,9 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
         if i.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { i } // never a blank button (#91)
     };
     if exe.is_empty() || is_host(&exe) {
-        // a Store app lives in ApplicationFrameHost: the shell draws the icon of the app id of the frame's CoreWindow
+        // a Store app lives in ApplicationFrameHost: the shell draws the icon of the CoreWindow's app id or the frame's AUMID (#518)
         if exe.ends_with("applicationframehost.exe") {
-            let ic = store_icon(w);
+            let ic = store_icon(w, aumid);
             if !ic.is_null() {
                 return ic;
             }
@@ -420,22 +421,57 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
             return ic;
         }
     }
-    let ic = EXE_ICONS.with_borrow_mut(|m| *m.entry(exe.clone()).or_insert_with(|| {
+    let ic = cached_icon(exe.clone(), || {
         let ic = msix_exe_icon(&exe);
         if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
-    }));
+    });
     if ic.is_null() { own(w) } else { ic }
 }
 
-/// Icon of the Store app behind an ApplicationFrameHost window (cached by app id), null if it cannot be found.
-pub(super) unsafe fn store_icon(frame: HWND) -> HICON {
-    let core = FindWindowExW(frame, null_mut(), wide("Windows.UI.Core.CoreWindow").as_ptr(), null());
-    if core.is_null() {
-        return null_mut();
+/// Cached icon lookup in `EXE_ICONS`: never caches a null handle so transient shell or startup failures can recover.
+fn cached_icon(key: String, load: impl FnOnce() -> HICON) -> HICON {
+    if let Some(ic) = EXE_ICONS.with_borrow(|m| m.get(&key).copied()) {
+        return ic;
     }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(core, &mut pid);
-    app_id_icon(pid)
+    let ic = load();
+    if !ic.is_null() {
+        EXE_ICONS.with_borrow_mut(|m| { m.insert(key, ic); });
+    }
+    ic
+}
+
+/// Picks the Store app id for an ApplicationFrameHost window: the CoreWindow's process id first,
+/// falling back to the frame window's own AppUserModelID when CoreWindow is detached or suspended (#518).
+pub(super) fn store_aumid<'a>(core_aumid: &'a str, win_aumid: &'a str) -> Option<&'a str> {
+    if !core_aumid.is_empty() {
+        Some(core_aumid)
+    } else if !win_aumid.is_empty() {
+        Some(win_aumid)
+    } else {
+        None
+    }
+}
+
+unsafe fn store_frame_aumid(frame: HWND, aumid: &str) -> Option<String> {
+    let core = FindWindowExW(frame, null_mut(), wide("Windows.UI.Core.CoreWindow").as_ptr(), null());
+    let core_id = if core.is_null() {
+        String::new()
+    } else {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(core, &mut pid);
+        proc_aumid(pid)
+    };
+    store_aumid(&core_id, aumid).map(str::to_string)
+}
+
+/// Icon of the Store app behind an ApplicationFrameHost window (cached by app id), null if it cannot be found.
+pub(super) unsafe fn store_icon(frame: HWND, aumid: &str) -> HICON {
+    store_frame_aumid(frame, aumid).map_or(null_mut(), |app| app_aumid_icon(&app))
+}
+
+/// Owned icon of the Store app behind an ApplicationFrameHost window at `px` pixels (for preview cards).
+pub(super) unsafe fn store_icon_at(frame: HWND, aumid: &str, px: i32) -> HICON {
+    store_frame_aumid(frame, aumid).map_or(null_mut(), |app| item_icon(&format!(r"shell:AppsFolder\{app}"), px))
 }
 
 /// Icon of the packaged app that process `pid` runs (cached by app id), null if it is not one.
@@ -444,14 +480,13 @@ unsafe fn app_id_icon(pid: u32) -> HICON {
     if app.is_empty() {
         return null_mut();
     }
-    let id = format!(r"shell:AppsFolder\{app}");
-    EXE_ICONS.with_borrow_mut(|m| *m.entry(id.clone()).or_insert_with(|| item_icon(&id, icon_px())))
+    app_aumid_icon(&app)
 }
 
 /// Icon of the app a window's AppUserModelID names, from its Start menu entry, cached by id: null if the shell has none.
 unsafe fn app_aumid_icon(aumid: &str) -> HICON {
     let id = format!(r"shell:AppsFolder\{aumid}");
-    EXE_ICONS.with_borrow_mut(|m| *m.entry(format!("aumid:{aumid}")).or_insert_with(|| item_icon(&id, icon_px())))
+    cached_icon(format!("aumid:{}", aumid.to_lowercase()), || item_icon(&id, icon_px()))
 }
 
 /// The app id of a store app's process ("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"), "" for any other program.
@@ -621,5 +656,34 @@ mod tests {
     fn a_window_named_like_its_process_is_the_process() {
         assert!(!own_app_id("microsoft.windowscalculator_8wekyb3d8bbwe!app", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(!own_app_id("", "chrome"), "a window with no id has nothing to tell");
+    }
+
+    #[test]
+    fn store_aumid_falls_back_to_window_id() {
+        assert_eq!(store_aumid("Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App", "fallback"), Some("Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App"));
+        assert_eq!(store_aumid("", "microsoft.microsoftstickynotes_8wekyb3d8bbwe!app"), Some("microsoft.microsoftstickynotes_8wekyb3d8bbwe!app"));
+        assert_eq!(store_aumid("", ""), None);
+    }
+
+    #[test]
+    fn cached_icon_retries_after_null_and_caches_non_null() {
+        let key = "test:sticky-notes-icon".to_string();
+        EXE_ICONS.with_borrow_mut(|m| { m.remove(&key); });
+        let mut calls = 0;
+        let first = cached_icon(key.clone(), || { calls += 1; null_mut() });
+        assert!(first.is_null());
+        assert_eq!(calls, 1);
+
+        let (mut a, mut b) = (1u8, 2u8);
+        let fake: HICON = std::ptr::from_mut(&mut a).cast();
+        let other: HICON = std::ptr::from_mut(&mut b).cast();
+        let second = cached_icon(key.clone(), || { calls += 1; fake });
+        assert_eq!(second, fake);
+        assert_eq!(calls, 2, "a null result must not be cached permanently");
+
+        let third = cached_icon(key.clone(), || { calls += 1; other });
+        assert_eq!(third, fake);
+        assert_eq!(calls, 2, "a loaded icon should be served from cache");
+        EXE_ICONS.with_borrow_mut(|m| { m.remove(&key); });
     }
 }

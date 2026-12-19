@@ -23,60 +23,61 @@ pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (V
     let mut s = 1.0f32;
     let (w, h, rows, cols) = loop {
         let (w, h) = ((cw as f32 * s) as i32, (ch as f32 * s) as i32);
-        let fit = ((aw + gap) / (w + gap)).max(1) as usize;
-        let rows = n.div_ceil(fit);
-        if rows as i32 * (h + gap) - gap <= ah || s < 0.35 {
-            break (w, h, rows, n.div_ceil(rows));
+        let max_c = ((aw + gap) / (w + gap)).max(1) as usize;
+        let rows = n.div_ceil(max_c);
+        let cols = n.div_ceil(rows);
+        if rows as i32 * h + (rows as i32 - 1) * gap <= ah || s <= 0.36 {
+            break (w, h, rows, cols);
         }
         s *= 0.9;
     };
-    let (tw, th) = (cols as i32 * (w + gap) - gap, rows as i32 * (h + gap) - gap);
-    let mut out = Vec::with_capacity(n);
-    for r in 0..rows {
-        let count = cols.min(n - r * cols);
-        let x0 = (tw - (count as i32 * (w + gap) - gap)) / 2;
-        for c in 0..count {
-            let (x, y) = (x0 + c as i32 * (w + gap), r as i32 * (h + gap));
-            out.push(RECT { left: x, top: y, right: x + w, bottom: y + h });
-        }
+    let (tw, th) = (cols as i32 * w + (cols as i32 - 1) * gap, rows as i32 * h + (rows as i32 - 1) * gap);
+    let mut rects = Vec::with_capacity(n);
+    for i in 0..n {
+        let (row, col) = (i / cols, i % cols);
+        let in_row = if row + 1 == rows { n - row * cols } else { cols };
+        let rw = in_row as i32 * w + (in_row as i32 - 1) * gap;
+        let x = (tw - rw) / 2 + col as i32 * (w + gap);
+        let y = row as i32 * (h + gap);
+        rects.push(RECT { left: x, top: y, right: x + w, bottom: y + h });
     }
-    (out, tw, th)
+    (rects, tw, th)
 }
 
-/// The little × in a card's top right corner.
-pub(crate) fn close_rect(r: &RECT) -> RECT {
-    let s = sc(TITLE) - sc(8);
-    RECT { left: r.right - s - sc(4), top: r.top + sc(4), right: r.right - sc(4), bottom: r.top + sc(4) + s }
+/// The area of a card that holds the live window thumbnail (below the title bar and above any media strip).
+fn preview_area_with(c: &RECT, media: bool) -> RECT {
+    let bottom = if media { c.bottom - sc(MEDIA_H + 4) } else { c.bottom - sc(8) };
+    RECT { left: c.left + sc(8), top: c.top + sc(TITLE + 2), right: c.right - sc(8), bottom }
 }
 
-/// The pointer is on the close box of card `c`.
-unsafe fn close_hot(host: HWND, c: &RECT) -> bool {
+/// The close box in the top-right corner of a card.
+pub(crate) fn close_rect(c: &RECT) -> RECT {
+    let s = sc(20);
+    RECT { left: c.right - s - sc(4), top: c.top + (sc(TITLE) - s) / 2, right: c.right - sc(4), bottom: c.top + (sc(TITLE) + s) / 2 }
+}
+
+fn close_hot(host: HWND, c: &RECT) -> bool {
     let mut pt = POINT { x: 0, y: 0 };
-    GetCursorPos(&mut pt);
-    windows_sys::Win32::Graphics::Gdi::ScreenToClient(host, &mut pt);
+    unsafe {
+        GetCursorPos(&mut pt);
+        ScreenToClient(host, &mut pt);
+    }
     let x = close_rect(c);
     pt.x >= x.left && pt.x < x.right && pt.y >= x.top && pt.y < x.bottom
 }
 
-/// Where the preview goes inside a card: under the title row (and above the media strip when present).
-fn preview_area_with(r: &RECT, media: bool) -> RECT {
-    let bottom_pad = sc(8) + if media { sc(MEDIA_H) } else { 0 };
-    RECT { left: r.left + sc(8), top: r.top + sc(TITLE), right: r.right - sc(8), bottom: r.bottom - bottom_pad }
-}
-
-/// Previous / Play-Pause / Next button rects in the bottom `MEDIA_H` strip of card `r`.
+/// Three transport buttons (prev, play/pause, next) centered in a card's bottom media strip.
 fn media_rects(r: &RECT) -> [RECT; 3] {
-    let mh = sc(MEDIA_H);
-    let cy = r.bottom - mh / 2;
-    let cx = (r.left + r.right) / 2;
-    let bh = sc(24);
-    let bw = sc(30);
-    let mid_w = sc(34);
-    let step = sc(40);
-    let mk = |x: i32, w: i32| RECT { left: x - w / 2, top: cy - bh / 2, right: x - w / 2 + w, bottom: cy - bh / 2 + bh };
-    [mk(cx - step, bw), mk(cx, mid_w), mk(cx + step, bw)]
+    let (s, g) = (sc(24), sc(10));
+    let x0 = (r.left + r.right - (3 * s + 2 * g)) / 2;
+    let y = r.bottom - sc(MEDIA_H) + (sc(MEDIA_H) - s) / 2;
+    [0, 1, 2].map(|j| {
+        let x = x0 + j * (s + g);
+        RECT { left: x, top: y, right: x + s, bottom: y + s }
+    })
 }
 
+/// Index (0 prev, 1 play/pause, 2 next) of the media button under `(x, y)` in a card.
 fn media_hit(r: &RECT, x: i32, y: i32) -> Option<u8> {
     media_rects(r).iter().position(|b| x >= b.left && x < b.right && y >= b.top && y < b.bottom).map(|i| i as u8)
 }
@@ -92,6 +93,10 @@ thread_local! {
 
 unsafe fn load_card_icon(w: HWND) -> HICON {
     let exe = exe_of(w);
+    if exe.ends_with("applicationframehost.exe") {
+        let ic = store_icon_at(w, &win_aumid(w), sc(48));
+        if !ic.is_null() { return ic; }
+    }
     // Generic hosts represent many unrelated applications; preserve the window's icon.
     let shell_icon = if exe.is_empty() || is_host(&exe) { null_mut() } else { item_icon(&exe, sc(48)) };
     if !shell_icon.is_null() { return shell_icon; }
