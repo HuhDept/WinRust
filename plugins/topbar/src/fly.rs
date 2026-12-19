@@ -2104,7 +2104,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
             }
         }
-        WM_KEYDOWN if k == Kind::Confirm && wp as u16 == VK_RETURN && now_ms().saturating_sub(T0.get()) >= 150 => {
+        WM_KEYDOWN if k == Kind::Confirm && wp as u16 == VK_RETURN && (lp & (1 << 30)) == 0 && now_ms().saturating_sub(T0.get()) >= 150 => {
             confirm_yes();
             return 0;
         }
