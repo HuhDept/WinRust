@@ -131,7 +131,7 @@ pub(crate) unsafe fn desktops_menu(x: i32) {
     }
     items.push(fly::MItem::new(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aktive Anwendungen", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기")).hint("Win+Tab").sep());
     let title = t!("Рабочие столы", "Desktops", ja: "デスクトップ", pt: "Áreas de trabalho", zh: "桌面", es: "Escritorios", de: "Desktops", fr: "Bureaux", tr: "Masaüstleri", tw: "桌面", ko: "데스크톱");
-    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Das Mausrad auf der Schaltfläche wechselt auch", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환");
+    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Das Mausrad auf der Schaltfläche wechselt auch", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "在按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환");
     fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| match i {
         i if i < count => step_desktops(i as isize - cur as isize),
         i if i == count => keys(&[VK_CONTROL, VK_LWIN, b'D' as u16]),
