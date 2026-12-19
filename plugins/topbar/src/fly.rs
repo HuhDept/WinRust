@@ -762,7 +762,9 @@ unsafe fn anim_step(hw: HWND) {
 /// plain toggle then opened it again with its animation (#140): a panel of this kind closed that way just now stays closed.
 pub fn toggle_click(k: Kind) {
     let (dk, t) = DEACT.replace((None, 0));
-    if dk == Some(k) && unsafe { now_ms() }.saturating_sub(t) < 400 {
+    // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
+    let island_month = k == Kind::Cal && CAL_MINI.get();
+    if dk == Some(k) && !island_month && unsafe { now_ms() }.saturating_sub(t) < 400 {
         return;
     }
     toggle(k);
