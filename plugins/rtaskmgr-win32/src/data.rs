@@ -34,6 +34,7 @@ pub struct Proc {
 pub struct Series {
     pub cpu: VecDeque<f32>,
     pub mem: VecDeque<f32>,
+    pub kernel: VecDeque<f32>, // из загрузки ЦП — доля в режиме ядра
     pub disk: VecDeque<f32>, // активность, %
     pub rd: VecDeque<f32>,   // МБ/с
     pub wr: VecDeque<f32>,
@@ -41,6 +42,8 @@ pub struct Series {
     pub tx: VecDeque<f32>,
     pub gpu: VecDeque<f32>, // общая загрузка (максимум по адаптерам)
     pub cores: Vec<VecDeque<f32>>,
+    /// То же по каждому логическому процессору, но только время в режиме ядра.
+    pub core_kernel: Vec<VecDeque<f32>>,
 }
 
 pub fn push(q: &mut VecDeque<f32>, v: f32) {
@@ -130,6 +133,8 @@ pub struct Data {
     pub meminfo: perf::MemInfo,
     pub res: ResCache,
     pub cpu_total: f32,
+    /// Доля загрузки ЦП, пришедшаяся на режим ядра (счётчики ядра), % за такт.
+    pub cpu_kernel: f32,
     pub mem_pct: f32,
     pub ticks: u32,
     prev: Instant,
@@ -147,7 +152,9 @@ pub struct Data {
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
     pub want_gpu_temp: bool,
-    cpu_times: Option<sys::CpuTimes>,
+    cpu_each: Option<Vec<sys::Spi>>,
+    /// Загрузка каждого логического процессора за такт: (всего %, из них в режиме ядра %).
+    pub core_load: Vec<(f32, f32)>,
     /// Доля времени ЦП в DPC и прерываниях (работа драйверов), % за последний такт
     pub dpc_pct: f32,
     pub intr_pct: f32,
@@ -205,6 +212,7 @@ impl Data {
             meminfo: perf::MemInfo::default(),
             res: ResCache::new(),
             cpu_total: 0.0,
+            cpu_kernel: 0.0,
             mem_pct: 0.0,
             ticks: 0,
             prev: Instant::now(),
@@ -220,7 +228,8 @@ impl Data {
             nvml_tried: false,
             user_cache: HashMap::new(),
             want_gpu_temp: false,
-            cpu_times: None,
+            cpu_each: None,
+            core_load: vec![],
             dpc_pct: 0.0,
             intr_pct: 0.0,
             hung: vec![],
@@ -269,11 +278,15 @@ impl Data {
         }
         self.sample = self.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
         self.meminfo = perf::mem_info();
-        let now = sys::cpu_times();
-        if let (Some(a), Some(b)) = (self.cpu_times, now) {
-            (self.dpc_pct, self.intr_pct) = sys::dpc_share(a, b);
+        // один запрос к ядру на такт: из него и доля драйверов, и загрузка каждого процессора с временем ядра
+        let now = sys::cpu_times_each();
+        if let (Some(a), Some(b)) = (&self.cpu_each, &now) {
+            let (fa, fb) = (sys::fold_cpu_times(a), sys::fold_cpu_times(b));
+            (self.dpc_pct, self.intr_pct) = sys::dpc_share(sys::totals(&fa), sys::totals(&fb));
+            self.cpu_kernel = sys::core_load(&fa, &fb).1;
+            self.core_load = a.iter().zip(b).map(|(x, y)| sys::core_load(x, y)).collect();
         }
-        self.cpu_times = now;
+        self.cpu_each = now;
         self.hung = sys::hung_windows();
         if self.want_gpu_temp || self.cfg.gpu_temp_always {
             for g in self.gpus.iter_mut() {
@@ -379,10 +392,13 @@ impl Data {
             },
             |n| (n.rx, n.tx),
         );
-        let per_core: Vec<f32> = self.sys.cpus().iter().map(|c| c.usage()).collect();
+        // счётчики ядра точнее и дают время в режиме ядра; без них остаётся sysinfo, но тогда и слоя ядра нет
+        let per_core: Vec<f32> = if self.core_load.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.core_load.iter().map(|c| c.0).collect() };
+        let per_core_kernel: Vec<f32> = self.core_load.iter().map(|c| c.1).collect();
         if !first {
             let s = &mut self.series;
             push(&mut s.cpu, self.cpu_total);
+            push(&mut s.kernel, self.cpu_kernel.min(self.cpu_total));
             push(&mut s.mem, self.mem_pct);
             push(&mut s.disk, self.sample.disk_active);
             push(&mut s.rd, (self.sample.disk_read / 1_048_576.0) as f32);
@@ -393,6 +409,10 @@ impl Data {
             let _ = &s;
             s.cores.resize_with(per_core.len(), VecDeque::new);
             for (q, v) in s.cores.iter_mut().zip(per_core) {
+                push(q, v);
+            }
+            s.core_kernel.resize_with(per_core_kernel.len(), VecDeque::new);
+            for (q, v) in s.core_kernel.iter_mut().zip(per_core_kernel) {
                 push(q, v);
             }
         }
@@ -599,7 +619,7 @@ impl Data {
         if out.is_empty() {
             out.push(t!("Всё в порядке: ни один процесс не потребляет заметно больше обычного.", "All good: no process uses noticeably more than usual.", ja: "問題なし: 通常より大幅に多く使用しているプロセスはありません。", pt: "Tudo certo: nenhum processo usa visivelmente mais que o normal.", zh: "一切正常：没有进程的占用明显高于平时。", es: "Todo bien: ningún proceso usa bastante más de lo normal.", de: "Alles in Ordnung: Kein Prozess verbraucht spürbar mehr als üblich.", fr: "Tout va bien : aucun processus n’utilise sensiblement plus de ressources que d’habitude.", tr: "Her şey yolunda: hiçbir işlem normalden belirgin biçimde fazla kaynak kullanmıyor.", tw: "一切正常：沒有任何處理程序的資源佔用明顯高於平時。").into());
         }
-        if self.cpu_times.is_some() && drv < 5.0 {
+        if self.cpu_each.is_some() && drv < 5.0 {
             out.push(tf!("Драйверы в норме: DPC {:.1}%, прерывания {:.1}% времени ЦП.", "Drivers are fine: DPC {:.1}%, interrupts {:.1}% of CPU time.", ja: "ドライバーは正常: DPC {:.1}%、割り込み {:.1}% (CPU 時間に対して)。", pt: "Drivers em ordem: DPC {:.1}%, interrupções {:.1}% do tempo da CPU.", zh: "驱动程序正常：DPC 占 {:.1}%，中断占 CPU 时间的 {:.1}%。", es: "Los controladores están bien: DPC {:.1}%, interrupciones {:.1}% del tiempo de CPU.", de: "Treiber sind in Ordnung: DPC {:.1} %, Interrupts {:.1} % der CPU-Zeit.", fr: "Les pilotes fonctionnent normalement : DPC { :.1} %, interruptions { :.1} % du temps processeur.", tr: "Sürücüler iyi durumda: DPC %{:.1}, kesmeler CPU süresinin %{:.1} kadarı.", tw: "驅動程式正常：DPC 佔 {:.1}%，中斷佔 CPU 時間的 {:.1}%。", self.dpc_pct, self.intr_pct));
         }
         if self.is_admin {

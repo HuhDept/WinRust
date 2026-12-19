@@ -314,6 +314,8 @@ impl App {
         let th = g.th;
         let items = perf_items(d);
         let sel_idx = items.iter().position(|i| i.kind == ui.perf_sel).unwrap_or(0);
+        // «Сводка графиков»: только графики, без списка слева и без чисел под ними
+        let summary = d.cfg.summary;
         g.fill(lay.perf_list, th.bg);
         for (i, r) in lay.perf_items.iter().enumerate() {
             let it = &items[i];
@@ -323,13 +325,15 @@ impl App {
                 g.round(r.inset(g.px(2.0)), g.px(6.0), Some(if sel { th.sel } else { th.hover }), None);
             }
             let thumb = R::new(r.l + g.px(10.0), r.t + g.px(10.0), r.l + g.px(10.0) + g.px(72.0), r.b - g.px(10.0));
-            draw_graph(g, thumb, &it.graphs[0].series, it.graphs[0].ymax, false);
+            draw_graph(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), it.graphs[0].ymax, false);
             let tx = thumb.r + g.px(10.0);
             g.text(R::new(tx, r.t + g.px(10.0), r.r - g.px(6.0), r.t + g.px(30.0)), &it.title, Font::Ui, th.text);
             g.text(R::new(tx, r.t + g.px(30.0), r.r - g.px(6.0), r.t + g.px(48.0)), &it.line1, Font::Small, th.dim);
             g.text(R::new(tx, r.t + g.px(46.0), r.r - g.px(6.0), r.t + g.px(64.0)), &it.line2, Font::Small, th.dim);
         }
-        g.vline(lay.perf_list.r, lay.perf_list.t, lay.perf_list.b, th.border);
+        if !summary {
+            g.vline(lay.perf_list.r, lay.perf_list.t, lay.perf_list.b, th.border);
+        }
 
         let m = lay.perf_main;
         let it = &items[sel_idx];
@@ -340,12 +344,16 @@ impl App {
             GLayout::Single => 0.50,
             GLayout::Stack => 0.50,
             GLayout::Grid => 0.56,
+            GLayout::Tiles => 0.56,
         };
-        let block_h = ((m.h() as f64 * frac) as i32).max(g.px(180.0));
+        let block_h = if summary { m.h() - g.px(78.0) } else { ((m.h() as f64 * frac) as i32).max(g.px(180.0)) };
         let block = R::new(m.l, m.t + g.px(56.0), m.r, m.t + g.px(56.0) + block_h);
         self.draw_graph_block(g, it, block);
         g.text(R::new(m.l, block.b + g.px(2.0), m.l + g.px(200.0), block.b + g.px(20.0)), t!("60 секунд", "60 seconds", ja: "60 秒", pt: "60 segundos", zh: "60 秒", es: "60 segundos", de: "60 Sekunden", fr: "60 secondes", tr: "60 saniye", tw: "60 秒"), Font::Small, th.dim);
         g.text_right(R::new(m.r - g.px(100.0), block.b + g.px(2.0), m.r, block.b + g.px(20.0)), "0", Font::Small, th.dim);
+        if summary {
+            return;
+        }
         let mut y = block.b + g.px(30.0);
         if let Some((cap, segs)) = &it.composition {
             g.text(R::new(m.l, y, m.r, y + g.px(18.0)), cap, Font::Small, th.dim);
@@ -410,6 +418,23 @@ impl App {
                 for (i, gs) in it.graphs.iter().enumerate() {
                     let (cx, cy) = (r.l + (i as i32 % 2) * (cw + gap), r.t + (i as i32 / 2) * (ch + gap));
                     one(gs, R::new(cx, cy, cx + cw, cy + ch));
+                }
+            }
+            GLayout::Tiles => {
+                // подпись одна на всю сетку, у плиток её нет: иначе на 32 процессорах от графика ничего не останется
+                let lab = g.px(18.0);
+                let head = it.graphs.first();
+                g.text(R::new(r.l, r.t, r.r - g.px(120.0), r.t + lab), head.map_or("", |h| h.label.as_str()), Font::Small, g.th.dim);
+                g.text_right(R::new(r.r - g.px(160.0), r.t, r.r, r.t + lab), head.map_or("", |h| h.right.as_str()), Font::Small, g.th.dim);
+                let area = R::new(r.l, r.t + lab + g.px(2.0), r.r, r.b);
+                let n = it.graphs.len() as i32;
+                let tgap = g.px(4.0);
+                let cols = tile_cols(n, area.w(), area.h());
+                let rows = (n + cols - 1) / cols;
+                let (cw, ch) = ((area.w() - tgap * (cols - 1)) / cols, (area.h() - tgap * (rows - 1)) / rows);
+                for (i, gs) in it.graphs.iter().enumerate() {
+                    let (cx, cy) = (area.l + (i as i32 % cols) * (cw + tgap), area.t + (i as i32 / cols) * (ch + tgap));
+                    draw_graph(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.ymax, false);
                 }
             }
         }
@@ -534,6 +559,24 @@ pub enum GLayout {
     Single,
     Stack,
     Grid,
+    /// Плитки одного размера под общей подписью: по графику на логический процессор.
+    Tiles,
+}
+
+/// Сколько колонок у сетки из `n` плиток в области `w`×`h`: берём ту, при которой плитка ближе всего к квадрату.
+/// Для 8 процессоров в широкой области это 4×2, как в диспетчере задач Windows.
+pub fn tile_cols(n: i32, w: i32, h: i32) -> i32 {
+    if n <= 1 || w <= 0 || h <= 0 {
+        return 1;
+    }
+    // счёт = «насколько плитка далека от квадрата» плюс штраф за пустые клетки: без штрафа четыре процессора
+    // в широкой области встали бы как 3+1, а не 2×2
+    let score = |c: i32| {
+        let rows = (n + c - 1) / c;
+        let (tw, th) = (w as f64 / c as f64, h as f64 / rows as f64);
+        (tw / th).max(th / tw) + 0.35 * (c * rows - n) as f64
+    };
+    (1..=n).min_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap_or(1)
 }
 
 /// Какой ресурс показывает пункт списка слева.
@@ -568,6 +611,8 @@ pub struct PerfItem<'a> {
     pub stats: Vec<(String, String)>,
     pub stat_cols: usize,
     pub facts: Vec<(String, String)>,
+    /// Что рисовать в миниатюре слева, когда это не первый график (ЦП по логическим процессорам).
+    pub thumb: Option<Vec<(&'a VecDeque<f32>, Rgb)>>,
     pub composition: Option<(String, Vec<(f32, Rgb)>)>,
 }
 
@@ -605,7 +650,7 @@ pub fn conn_name(adapter: &str) -> &'static str {
     }
 }
 
-pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
+pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
     let dark = d.cfg.theme != 0 && (d.cfg.theme == 1 || crate::sys::system_dark());
     let col = |i| series_color(i, dark);
     let s = &d.series;
@@ -618,7 +663,16 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
     let m = &d.meminfo;
     let ms = |x: f64| tf!("{} МБ/с", "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", dec(x / 1_048_576.0, 1));
     let gspec = |label: &str, right: &str, q, color, ymax| GraphSpec { label: label.into(), right: right.into(), series: vec![(q, color)], ymax };
+    // «Показать время ядра»: тот же график тёмным слоем поверх заливки, как в диспетчере задач Windows
+    let kernel_col = col(0).lerp(Rgb(0, 0, 0), if dark { 0.45 } else { 0.30 });
+    let with_kernel = |mut gs: GraphSpec<'a>, k: Option<&'a VecDeque<f32>>| {
+        if let Some(k) = k.filter(|k| d.cfg.kernel_times && !k.is_empty()) {
+            gs.series.push((k, kernel_col));
+        }
+        gs
+    };
     let kinds = perf_kinds(d);
+    let logical_cpu = d.cfg.cpu_graph == 1 && !s.cores.is_empty();
     let mut v = vec![];
 
     // для одинаковых названий подключений добавляем номер: «Wi-Fi», «Wi-Fi 2»
@@ -642,8 +696,16 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                 title: t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", fr: "Processeur").into(),
                 line1: tf!("{:.0}%  {} ГГц", "{:.0}%  {} GHz", ja: "{:.0}%  {} GHz", pt: "{:.0}%  {} GHz", zh: "{:.0}%  {} GHz", de: "{:.0} %  {} GHz", fr: "{ :.0} %  {} GHz", tr: "%{:.0}  {} GHz", last(&s.cpu), dec(speed as f64, 2)),
                 line2: String::new(),
-                graphs: vec![gspec(t!("% использования", "% utilization", ja: "使用率 (%)", pt: "% de utilização", zh: "% 利用率", es: "% de uso", de: "% Auslastung", fr: " % d’utilisation", tr: "% kullanım", tw: "% 使用率"), "100%", &s.cpu, col(0), 100.0)],
-                layout: GLayout::Single,
+                graphs: {
+                    let util = t!("% использования", "% utilization", ja: "使用率 (%)", pt: "% de utilização", zh: "% 利用率", es: "% de uso", de: "% Auslastung", fr: " % d’utilisation", tr: "% kullanım", tw: "% 使用率");
+                    // узлы NUMA показываем как общую загрузку, пока узел в системе один
+                    if logical_cpu {
+                        s.cores.iter().enumerate().map(|(i, q)| with_kernel(GraphSpec { label: util.into(), right: "100%".into(), series: vec![(q, col(0))], ymax: 100.0 }, s.core_kernel.get(i))).collect()
+                    } else {
+                        vec![with_kernel(gspec(util, "100%", &s.cpu, col(0), 100.0), Some(&s.kernel))]
+                    }
+                },
+                layout: if logical_cpu { GLayout::Tiles } else { GLayout::Single },
                 big_title: t!("ЦП", "CPU", ja: "CPU", pt: "CPU", zh: "CPU", fr: "Processeur").into(),
                 device: cpu_brand.clone(),
                 stats: vec![
@@ -665,6 +727,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                     (t!("Кэш L2:", "L2 cache:", ja: "L2 キャッシュ:", pt: "Cache L2:", zh: "L2 缓存：", es: "Caché L2:", de: "L2-Cache:", fr: "Cache L2 :", tr: "L2 önbellek:", tw: "L2 快取：").into(), mb_cache(si.l2)),
                     (t!("Кэш L3:", "L3 cache:", ja: "L3 キャッシュ:", pt: "Cache L3:", zh: "L3 缓存：", es: "Caché L3:", de: "L3-Cache:", fr: "Cache L3 :", tr: "L3 önbellek:", tw: "L3 快取：").into(), mb_cache(si.l3)),
                 ],
+                thumb: Some(vec![(&s.cpu, col(0))]),
                 composition: None,
             }),
 
@@ -722,6 +785,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                     ],
                     stat_cols: 2,
                     facts,
+                    thumb: None,
                     composition: Some((tf!("Состав памяти: {}", "Memory composition: {}", ja: "メモリの構成: {}", pt: "Composição da memória: {}", zh: "内存构成：{}", es: "Composición de la memoria: {}", de: "Speicherzusammensetzung: {}", fr: "Composition de la mémoire : {}", tr: "Bellek bileşimi: {}", tw: "記憶體組成：{}", parts.join(" · ")), seg)),
                 });
             }
@@ -765,6 +829,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                         (t!("Файл подкачки:", "Page file:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange :", tr: "Sayfalama dosyası:", tw: "分頁檔：").into(), if system { t!("Да", "Yes", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是") } else { t!("Нет", "No", ja: "いいえ", pt: "Não", zh: "否", de: "Nein", fr: "Non", tr: "Hayır", tw: "否") }.into()),
                         (t!("Тип:", "Type:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type :", tr: "Tür:", tw: "類型：").into(), kind_txt),
                     ],
+                    thumb: None,
                     composition: None,
                 });
             }
@@ -787,6 +852,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                     stats: vec![(t!("Отправка", "Send", ja: "送信", pt: "Enviar", zh: "发送", es: "Enviar", de: "Senden", fr: "Envoyés", tr: "Gönder", tw: "傳送").into(), rate(tx)), (t!("Получение", "Receive", ja: "受信", pt: "Receber", zh: "接收", es: "Recibir", de: "Empfangen", fr: "Reçus", tr: "Al", tw: "接收").into(), rate(rx))],
                     stat_cols: 2,
                     facts: vec![(t!("Имя адаптера:", "Adapter name:", ja: "アダプター名:", pt: "Nome do adaptador:", zh: "适配器名称：", es: "Nombre del adaptador:", de: "Adaptername:", fr: "Nom de l’adaptateur :", tr: "Bağdaştırıcı adı:", tw: "介面卡名稱：").into(), n.name.clone()), (t!("Тип подключения:", "Connection type:", ja: "接続の種類:", pt: "Tipo de conexão:", zh: "连接类型：", es: "Tipo de conexión:", de: "Verbindungstyp:", fr: "Type de connexion :", tr: "Bağlantı türü:", tw: "連線類型：").into(), conn.into()), (t!("Скорость канала:", "Link speed:", ja: "リンク速度:", pt: "Velocidade do link:", zh: "链接速度：", es: "Velocidad de vínculo:", de: "Verbindungsgeschwindigkeit:", fr: "Vitesse de liaison :", tr: "Bağlantı hızı:", tw: "連結速度：").into(), tf!("{:.0} Мбит/с", "{:.0} Mbps", ja: "{:.0} Mbps", pt: "{:.0} Mbps", zh: "{:.0} Mbps", de: "{:.0} Mbit/s", fr: "{ :.0} Mbps", n.bw / 1e6))],
+                    thumb: None,
                     composition: None,
                 });
             }
@@ -836,6 +902,7 @@ pub fn perf_items(d: &Data) -> Vec<PerfItem<'_>> {
                             (t!("Физическое расположение:", "Physical location:", ja: "物理的な場所:", pt: "Local físico:", zh: "物理位置：", es: "Ubicación física:", de: "Physischer Standort:", fr: "Emplacement physique :", tr: "Fiziksel konum:", tw: "實體位置：").into(), dash(&a.location)),
                         ]
                     },
+                    thumb: None,
                     composition: None,
                 });
             }
@@ -853,6 +920,28 @@ pub fn ru_date(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logical_processor_tiles_stay_close_to_square() {
+        use super::tile_cols;
+        // 8 процессоров в широкой области — 4×2, как в диспетчере задач Windows
+        assert_eq!(tile_cols(8, 1200, 600), 4);
+        assert_eq!(tile_cols(4, 1200, 600), 2);
+        assert_eq!(tile_cols(1, 1200, 600), 1);
+        assert_eq!(tile_cols(2, 1200, 600), 2);
+        // узкая высокая область укладывает их в колонку
+        assert_eq!(tile_cols(4, 300, 1200), 1);
+        // вырожденные размеры не делят на ноль
+        assert_eq!(tile_cols(8, 0, 600), 1);
+        assert_eq!(tile_cols(0, 1200, 600), 1);
+        // плитка всегда не «уже» и не «ниже» разумного: отношение сторон не хуже 2:1 при 64 процессорах
+        for n in [6, 12, 16, 24, 32, 64] {
+            let c = tile_cols(n, 1200, 600);
+            let rows = (n + c - 1) / c;
+            let (w, h) = (1200.0 / c as f64, 600.0 / rows as f64);
+            assert!((w / h).max(h / w) < 2.0, "n={n} cols={c} rows={rows}");
+        }
+    }
 
     #[test]
     fn rates_switch_units_like_windows() {
