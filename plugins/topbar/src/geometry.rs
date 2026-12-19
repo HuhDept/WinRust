@@ -154,7 +154,7 @@ pub(super) fn bar_h() -> i32 {
 
 pub(super) fn lang_slot() -> i32 {
     // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
+    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
 }
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
