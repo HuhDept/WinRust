@@ -449,27 +449,15 @@ fn topbar_installed() -> bool {
 }
 
 pub(super) fn winrust_home() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("WinRust")
+    winrust_common::install::home()
 }
 
 pub(super) fn winrust_version() -> String {
-    if let Ok(v) = std::fs::read_to_string(winrust_home().join("version.txt")) {
-        let v = v.trim();
-        if !v.is_empty() {
-            return v.to_string();
-        }
-    }
-    if let Some(v) = sys::string(HKEY_LOCAL_MACHINE, WINRUST_ARP, "DisplayVersion") {
-        let v = v.trim();
-        if !v.is_empty() {
-            return if v.starts_with('v') { v.to_string() } else { format!("v{v}") };
-        }
-    }
-    "-".into()
+    winrust_common::install::installed_version().unwrap_or_else(|| "-".into())
 }
 
 pub(super) fn winrust_autoupdate_on() -> Option<bool> {
-    winrust_home().join("WinRust.exe").is_file().then(|| sys::dword(HKEY_LOCAL_MACHINE, WINRUST_ARP, "AutoUpdate") != Some(0))
+    winrust_common::install::autoupdate_state()
 }
 
 pub(super) fn set_winrust_autoupdate(on: bool) {
