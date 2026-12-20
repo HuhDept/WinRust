@@ -1,12 +1,14 @@
 //! Safety net for topbar: if the bar process is gone while the real taskbar is still hidden (crash, kill, bad boot),
-//! the user would have no taskbar at all. reshell is already running from the Run key, so it watches: first
+//! the user would have no taskbar at all. reshell is already running from its logon task (or the Run key), so it watches: first
 //! `topbar.exe --restore` (the taskbar is back at once), then it starts the bar again. A bar that keeps dying is given up
 //! after `MAX_RESTARTS` tries in a row, so a bar that crashes on start cannot loop forever; the taskbar then stays.
-use std::{os::windows::process::CommandExt, process::Command, thread, time::Duration};
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
+//! What each try did goes to `%LOCALAPPDATA%\reshell\log.txt`.
+use std::{io::{self, Write}, os::windows::process::CommandExt, path::Path, process::{Command, ExitStatus}, thread, time::Duration};
+use windows_sys::Win32::{System::SystemInformation::GetLocalTime, UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible}};
 
 const MAX_RESTARTS: u32 = 3;
 const STABLE_CHECKS: u32 = 12; // ~60 s of a running bar: it was a one-off crash, the tries start over
+const NO_WINDOW: u32 = 0x0800_0000;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -57,11 +59,36 @@ pub fn run() {
         let broke = broken(!bar.is_null(), !tray.is_null(), !tray.is_null() && unsafe { IsWindowVisible(tray) } != 0);
         if g.step(!bar.is_null(), broke) == Act::Recover {
             if let Ok(exe) = std::env::current_exe() {
-                let topbar = exe.with_file_name("topbar.exe");
-                let _ = Command::new(&topbar).arg("--restore").creation_flags(0x0800_0000).status();
-                let _ = Command::new(&topbar).creation_flags(0x0800_0000).spawn(); // detached: the bar outlives this call
+                log(&recover(&exe.with_file_name("topbar.exe")));
             }
         }
+    }
+}
+
+/// One try: the taskbar back, then the bar. The bar's own logon task (`topbar`, made by the installer) starts it elevated, as
+/// at sign-in, and the user may run their own task without elevation. Without that task (a Run-key install, user mode) the
+/// exe itself, with this process's normal rights. Returns what happened, for the log.
+fn recover(topbar: &Path) -> String {
+    let restore = Command::new(topbar).arg("--restore").creation_flags(NO_WINDOW).status();
+    let start = match Command::new("schtasks").args(["/run", "/tn", "topbar"]).creation_flags(NO_WINDOW).status() {
+        Ok(s) if s.success() => "bar started by its task".to_string(),
+        task => {
+            let exe = Command::new(topbar).creation_flags(NO_WINDOW).spawn(); // detached: the bar outlives this call
+            format!("task: {}, bar started from the exe: {}", shown(&task), exe.map_or_else(|e| e.to_string(), |_| "yes".into()))
+        }
+    };
+    format!("topbar gone, taskbar hidden: --restore {}, {start}", shown(&restore))
+}
+
+fn shown(r: &io::Result<ExitStatus>) -> String {
+    r.as_ref().map_or_else(|e| e.to_string(), |s| s.to_string())
+}
+
+fn log(line: &str) {
+    let mut t = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::data_dir().join("log.txt")) {
+        let _ = writeln!(f, "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {line}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     }
 }
 
