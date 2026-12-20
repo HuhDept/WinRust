@@ -45,6 +45,8 @@ impl TryFrom<String> for Color {
 #[serde(default)]
 pub struct SurfaceTokens {
     pub bar_bg: Color,
+    /// Behind the flyouts, the launcher and tooltips: nearly opaque, since nothing blurs what is under them.
+    pub flyout_bg: Color,
     pub item_hover: Color,
     pub item_active: Color,
     pub border: Color,
@@ -57,6 +59,7 @@ impl Default for SurfaceTokens {
     fn default() -> Self {
         SurfaceTokens {
             bar_bg: Color::hex("#17171CE0"),
+            flyout_bg: Color::hex("#17171CF7"),
             item_hover: Color::hex("#FFFFFF14"),
             item_active: Color::hex("#FFFFFF22"),
             border: Color::hex("#FFFFFF1F"),
@@ -136,6 +139,7 @@ impl Palette {
         let s = &self.surface;
         match p {
             Paint::Surface => s.bar_bg,
+            Paint::Panel => s.flyout_bg,
             Paint::Hover => s.item_hover,
             Paint::Active => s.item_active,
             Paint::Border => s.border,

@@ -53,7 +53,7 @@ pub struct Metrics {
 /// The surface every flyout stands on.
 pub(crate) fn frame(s: &mut Scene, m: &Metrics) {
     let all = Bounds { x: 0.0, y: 0.0, w: s.width, h: s.height };
-    s.items.push(Item::Fill { bounds: all, radius: m.radius, paint: Paint::Surface, alpha: 1.0 });
+    s.items.push(Item::Fill { bounds: all, radius: m.radius, paint: Paint::Panel, alpha: 1.0 });
     if m.border_px > 0.0 {
         let (b, r) = inset_stroke(all, m.radius, m.border_px);
         s.items.push(Item::Stroke { bounds: b, radius: r, paint: Paint::Border, width: m.border_px });
@@ -349,7 +349,7 @@ pub fn tip_scene(text: &str, text_w: f32, font_px: f32, scale: f32, radius: f32,
     let height = (font_px * 2.0).round();
     let all = Bounds { x: 0.0, y: 0.0, w: width, h: height };
     let mut s = Scene { width, height, ..Default::default() };
-    s.items.push(Item::Fill { bounds: all, radius, paint: Paint::Surface, alpha: 1.0 });
+    s.items.push(Item::Fill { bounds: all, radius, paint: Paint::Panel, alpha: 1.0 });
     if border > 0.0 {
         let (b, r) = inset_stroke(all, radius, border);
         s.items.push(Item::Stroke { bounds: b, radius: r, paint: Paint::Border, width: border });
@@ -603,7 +603,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             })
             .collect();
         // surface, field, caret, then the selected row and the hovered one
-        assert_eq!(fills, [Paint::Surface, Paint::Hover, Paint::Accent, Paint::Active, Paint::Hover]);
+        assert_eq!(fills, [Paint::Panel, Paint::Hover, Paint::Accent, Paint::Active, Paint::Hover]);
         let caret = sc.items.iter().find_map(|i| match i {
             Item::Fill { bounds, paint: Paint::Accent, .. } => Some(*bounds),
             _ => None,

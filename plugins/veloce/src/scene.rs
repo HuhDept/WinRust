@@ -8,6 +8,8 @@ use crate::layout::Bounds;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
     Surface,
+    /// The flyouts' background (`flyout_bg`).
+    Panel,
     Hover,
     Active,
     Border,
