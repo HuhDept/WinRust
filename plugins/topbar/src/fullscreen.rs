@@ -311,6 +311,9 @@ pub(super) unsafe fn fs_update(hwnd: HWND) {
             SetTimer(hwnd, 44, 20, None);
         }
         EDGE.set((watch, delay));
+    } else if EDGE.get().0 {
+        KillTimer(hwnd, 44);
+        EDGE.set((false, 0));
     }
     let desk = !fs && hides && now.saturating_sub(DESK_T.get()) >= delay;
     if DESK_HIDE.swap(desk, Relaxed) != desk {
