@@ -621,6 +621,12 @@ mod win {
     /// The window region is the union of the pill rectangles: outside it clicks go to the windows below, in any
     /// process. (`HTTRANSPARENT` alone passes them only to windows of this thread.)
     fn set_hit_region(hwnd: HWND, l: &BarLayout) {
+        // Diagnosis switch: `set VELOCE_NO_REGION=1` leaves the window without a region (clicks in the gaps then
+        // stay on the bar), to tell whether the region is what hides the bar on some machines.
+        if std::env::var_os("VELOCE_NO_REGION").is_some() {
+            trace!("VELOCE_NO_REGION set: no window region");
+            return;
+        }
         // SAFETY: regions are created, combined and deleted here; SetWindowRgn takes ownership of the result.
         unsafe {
             let all = CreateRectRgn(0, 0, 0, 0);
