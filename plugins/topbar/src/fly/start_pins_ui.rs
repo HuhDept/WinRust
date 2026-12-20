@@ -131,6 +131,7 @@ pub(super) struct StartLayout {
     pub(super) content_h: i32,
     pub(super) pin_count: usize,
     pub(super) recent_count: usize,
+    pub(super) horizontal_recent: bool,
     pub(super) app_count: usize,
     pub(super) all_grid: bool,
 }
@@ -182,6 +183,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
     let pin_count = visible_pin_count(query_empty);
     let f = filtered();
     let recent_count = SEG.get().n;
+    let horizontal_recent = crate::start_recent_layout() == crate::StartRecentLayout::Horizontal;
     let app_count = f.len();
     let mut nodes = Vec::with_capacity(pin_count + app_count + 32);
     let mut y = 0;
@@ -230,10 +232,21 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
         });
         y += START_HEADER_H;
         for idx in 0..recent_count {
-            let (left, right) = recent_column(w, idx);
-            nodes.push(StartNode::AppRow { idx, left, top: y, right, bottom: y + RECENT_H, tile: true });
+            let (left, right, height) = if horizontal_recent {
+                let (left, right) = recent_column(w, idx);
+                (left, right, RECENT_H)
+            } else {
+                (12, w - 12, LIST_H)
+            };
+            nodes.push(StartNode::AppRow { idx, left, top: y, right, bottom: y + height, tile: horizontal_recent });
+            if !horizontal_recent {
+                y += height;
+            }
         }
-        y += RECENT_H + SECTION_GAP;
+        if horizontal_recent {
+            y += RECENT_H;
+        }
+        y += SECTION_GAP;
     }
 
     if query_empty {
@@ -299,7 +312,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
         }
     }
 
-    StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, app_count, all_grid: grid_all }
+    StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all }
 }
 
 pub(super) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
@@ -339,7 +352,8 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
     let in_pin = cur < layout.pin_count;
     let is_lr = wp == VK_LEFT as usize || wp == VK_RIGHT as usize;
     let in_recent = !in_pin && cur - layout.pin_count < layout.recent_count;
-    if is_lr && !in_pin && !in_recent && !layout.all_grid {
+    let horizontal_keys = in_pin || if in_recent { layout.horizontal_recent } else { layout.all_grid };
+    if is_lr && !horizontal_keys {
         return false;
     }
     let next = if in_recent && is_lr {

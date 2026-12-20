@@ -1001,7 +1001,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 if sel && !*tile {
                     fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
                 }
-                let recent = *idx < layout.recent_count;
+                let recent = layout.horizontal_recent && *idx < layout.recent_count;
                 let icon_size = if recent { px.min(sc(28)).min((rc.right - rc.left - sc(8)).max(1)) } else { px };
                 let folder = app.path_str.strip_prefix(GROUP);
                 if folder.is_some() {
