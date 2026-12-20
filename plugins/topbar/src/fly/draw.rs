@@ -93,8 +93,15 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
-    let (bmp, bits) = if matches!(k, Kind::Start | Kind::Menu) || style().glass() { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
+    let (bmp, bits) = if needs_dib { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
     let dc = CreateCompatibleDC(wdc);
+    if dc.is_null() || bmp.is_null() || (needs_dib && bits.is_null()) {
+        if !bmp.is_null() { DeleteObject(bmp); }
+        if !dc.is_null() { DeleteDC(dc); }
+        EndPaint(hw, &ps);
+        return;
+    }
     let old = SelectObject(dc, bmp);
     let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");

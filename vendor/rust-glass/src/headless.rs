@@ -68,7 +68,7 @@ impl Headless {
     pub fn resize(&mut self, width: u32, height: u32, pixels_per_point: f32) {
         let max = self.gpu.device.limits().max_texture_dimension_2d.max(1);
         let (width, height) = (width.clamp(1, max), height.clamp(1, max));
-        self.ppp = pixels_per_point.max(0.5);
+        self.ppp = if pixels_per_point.is_finite() { pixels_per_point.max(0.5) } else { 1.0 };
         if (width, height) == self.size {
             return;
         }
