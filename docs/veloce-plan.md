@@ -1,7 +1,7 @@
 # Veloce: plan
 
 What is built, what comes next, and ideas still being researched. The code is in `plugins/veloce`; how it was built is
-in `docs/veloce-how-it-was-built.md`.
+in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the example) is studied in `docs/veloce-linux.md`.
 
 ## Built and tried on Windows
 
