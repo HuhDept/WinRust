@@ -71,13 +71,43 @@ impl Progress {
     }
 }
 
-static JOB: Mutex<Option<Arc<Progress>>> = Mutex::new(None);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JobOutcome { Completed, Cancelled, Failed }
+
+#[derive(Default)]
+struct JobState {
+    active: Option<Arc<Progress>>,
+    outcome: Option<JobOutcome>,
+}
+
+impl JobState {
+    fn start(&mut self, p: Arc<Progress>) {
+        self.active = Some(p);
+        self.outcome = None;
+    }
+
+    fn finish(&mut self, r: &Result<JobProduct, JobError>) {
+        let cancelled = self.active.take().is_some_and(|p| p.cancelled());
+        self.outcome = Some(if r.is_err() { JobOutcome::Failed }
+            else if cancelled { JobOutcome::Cancelled }
+            else { JobOutcome::Completed });
+    }
+
+    fn dialog_progress(&self) -> DialogProgress {
+        match (&self.active, self.outcome) {
+            (Some(p), _) => DialogProgress::Running(snapshot(p)),
+            (_, Some(outcome)) => DialogProgress::Finished(outcome),
+            _ => DialogProgress::Idle,
+        }
+    }
+}
+
+static JOB: Mutex<JobState> = Mutex::new(JobState { active: None, outcome: None });
 static RUNNING: AtomicBool = AtomicBool::new(false);
-static LAST_CANCELLED: AtomicBool = AtomicBool::new(false); // the last finished job was cancelled: the dialog says so
 
 /// The status line text while a job runs.
 pub fn status_text() -> Option<String> {
-    let p = JOB.lock().unwrap().clone()?;
+    let p = JOB.lock().unwrap().active.clone()?;
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
@@ -113,10 +143,14 @@ pub struct Snapshot {
     pub eta: Option<u64>, // seconds
 }
 
-/// A snapshot of the running job for the progress dialog; None while nothing runs.
-pub fn progress() -> Option<Snapshot> {
-    let j = JOB.lock().unwrap();
-    let p = j.as_ref()?;
+pub(super) enum DialogProgress { Idle, Running(Snapshot), Finished(JobOutcome) }
+
+/// Read progress and the terminal outcome under the same lock.
+pub(super) fn progress() -> DialogProgress {
+    JOB.lock().unwrap().dialog_progress()
+}
+
+fn snapshot(p: &Progress) -> Snapshot {
     let (b, tb) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed));
     let (f, tf) = (p.files.load(Relaxed), p.total_files.load(Relaxed));
     let pct = if tb > 0 { (b * 100 / tb) as u32 } else if tf > 0 { (f * 100 / tf) as u32 } else { 0 };
@@ -131,35 +165,31 @@ pub fn progress() -> Option<Snapshot> {
             if rate > 0.0 { eta = Some(((tf.saturating_sub(f) as f64 / rate).ceil() as u64).min(359_999)); }
         }
     }
-    Some(Snapshot {
+    Snapshot {
         what: p.what.clone(),
         current: p.current.lock().ok().map(|s| s.clone()).unwrap_or_default(),
         files: f, total_files: tf, bytes: b, total_bytes: tb,
         pct: pct.min(100), paused: p.is_paused(), speed, eta,
-    })
+    }
 }
 
 /// Asks the running job to stop (copy/move, delete, pack, unpack). Half-made files or archives are cleaned up.
 pub fn cancel() {
-    if let Some(p) = JOB.lock().unwrap().as_ref() {
+    if let Some(p) = JOB.lock().unwrap().active.as_ref() {
         p.cancel.store(true, Relaxed);
     }
 }
 
-/// Whether the last finished job stopped because it was cancelled.
-pub fn last_cancelled() -> bool {
-    LAST_CANCELLED.load(Relaxed)
-}
 
 /// Whether the running job is paused.
 pub fn paused() -> bool {
-    JOB.lock().unwrap().as_ref().is_some_and(|p| p.is_paused())
+    JOB.lock().unwrap().active.as_ref().is_some_and(|p| p.is_paused())
 }
 
 /// Pauses or resumes the running job.
 pub fn set_paused(on: bool) {
     let j = JOB.lock().unwrap();
-    let Some(p) = j.as_ref() else { return };
+    let Some(p) = j.active.as_ref() else { return };
     let was = p.pause.swap(on, Relaxed);
     let elapsed = p.started.elapsed().as_millis() as u64;
     if on && !was {
@@ -196,8 +226,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
         return false;
     }
     let p = Progress::new(what);
-    LAST_CANCELLED.store(false, Relaxed);
-    *JOB.lock().unwrap() = Some(p.clone());
+    JOB.lock().unwrap().start(p.clone());
     unsafe { super::progress::show(&p.what); } // the progress dialog reads JOB on its own timer
     let ticker = std::thread::spawn({
         let p = p.clone();
@@ -212,8 +241,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
     });
     std::thread::spawn(move || {
         let r = f(&p);
-        LAST_CANCELLED.store(p.cancelled(), Relaxed);
-        *JOB.lock().unwrap() = None;
+        JOB.lock().unwrap().finish(&r);
         RUNNING.store(false, Relaxed);
         let _ = ticker.join();
         let (err, undo, invalidate_undo) = match r {
@@ -1147,5 +1175,34 @@ mod tests {
         assert!(seek_penalty(Path::new(r"D:\Games")));
         clear_seek_cache();
         assert_eq!(SEEK_CACHE[3].load(Relaxed), 0);
+    }
+}
+
+#[cfg(test)]
+mod progress_outcome_tests {
+    use super::*;
+
+    #[test]
+    fn worker_outcome_replaces_active_job_and_is_cleared_when_the_next_starts() {
+        let mut state = JobState::default();
+        assert!(matches!(state.dialog_progress(), DialogProgress::Idle));
+        let p = Progress::new("Synthetic copy".to_string());
+        p.bytes.store(30, Relaxed);
+        p.total_bytes.store(100, Relaxed);
+        state.start(p.clone());
+        assert!(matches!(state.dialog_progress(), DialogProgress::Running(s) if s.pct == 30));
+        state.finish(&Err("Synthetic copy error".to_string().into()));
+        assert!(matches!(state.dialog_progress(), DialogProgress::Finished(JobOutcome::Failed)));
+
+        let p = Progress::new("Next synthetic copy".to_string());
+        state.start(p.clone());
+        assert!(matches!(state.dialog_progress(), DialogProgress::Running(s) if s.pct == 0));
+        p.cancel.store(true, Relaxed);
+        state.finish(&Ok(JobProduct::None));
+        assert!(matches!(state.dialog_progress(), DialogProgress::Finished(JobOutcome::Cancelled)));
+
+        state.start(Progress::new("Successful synthetic copy".to_string()));
+        state.finish(&Ok(JobProduct::None));
+        assert!(matches!(state.dialog_progress(), DialogProgress::Finished(JobOutcome::Completed)));
     }
 }
