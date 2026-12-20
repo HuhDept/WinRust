@@ -57,13 +57,52 @@ pub(crate) fn read_file(name: &str) -> Option<String> {
     read_file_in(data_dir().as_deref(), name)
 }
 
+#[cfg(windows)]
+fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    let to_wide = |p: &Path| -> Vec<u16> {
+        p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let t = to_wide(target);
+    let r = to_wide(tmp);
+    let ok = unsafe {
+        ReplaceFileW(
+            t.as_ptr(),
+            r.as_ptr(),
+            std::ptr::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
 fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+    use std::io::Write;
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
     let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
-    match std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &target)) {
+    let write_tmp = || -> io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())
+    };
+    let res = write_tmp().and_then(|()| {
+        #[cfg(windows)]
+        if target.exists() {
+            // Preserve the target file's existing per-file ACL when replacing a shared file.
+            return match replace_preserving_acl(&target, &tmp) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(&tmp, &target),
+                Err(e) => Err(e),
+            };
+        }
+        std::fs::rename(&tmp, &target)
+    });
+    match res {
         Ok(()) => Ok(()),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
@@ -255,7 +294,7 @@ impl<T: Clone> Cached<T> {
         Cached { file, val: std::sync::Mutex::new(init), at: AtomicU64::new(0) }
     }
     fn get_in(&self, dir: Option<&Path>, parse: impl FnOnce(Option<&str>) -> T) -> T {
-        let mut slot = self.val.lock().unwrap();
+        let mut slot = self.val.lock().unwrap_or_else(|e| e.into_inner());
         let at = self.at.load(Relaxed);
         if at == 0 || now_ms().saturating_sub(at) > 1000 {
             *slot = parse(read_file_in(dir, self.file).as_deref());
@@ -267,7 +306,7 @@ impl<T: Clone> Cached<T> {
         self.get_in(data_dir().as_deref(), parse)
     }
     fn store(&self, val: T) {
-        *self.val.lock().unwrap() = val;
+        *self.val.lock().unwrap_or_else(|e| e.into_inner()) = val;
         self.at.store(now_ms().max(1), Relaxed);
     }
     fn invalidate(&self) {
@@ -1125,23 +1164,26 @@ fn set_custom_ui_font_in(
     let clean = parse_font_substitute(face).map(str::to_string);
     let mut g = glass_cache.get_in(dir, |t| parse_glass(t.unwrap_or_default()));
     match &clean {
-        Some(name) => {
-            write_file_in(dir, "ui-font.txt", name).map_err(|e| e.to_string())?;
-            if g.font != 3 {
-                g.font = 3;
-                let _ = write_file_in(dir, "glass.txt", &glass_text(&g));
-                glass_cache.store(g);
-            }
-        }
+        Some(name) => write_file_in(dir, "ui-font.txt", name).map_err(|e| e.to_string())?,
         None => {
             if let Some(p) = dir.map(|d| d.join("ui-font.txt")) {
-                let _ = std::fs::remove_file(p);
+                match std::fs::remove_file(p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.to_string()),
+                }
             }
-            if g.font == 3 {
-                g.font = 0;
-                let _ = write_file_in(dir, "glass.txt", &glass_text(&g));
-                glass_cache.store(g);
-            }
+        }
+    }
+    let next_font = match (&clean, g.font) {
+        (Some(_), f) if f != 3 => Some(3),
+        (None, 3) => Some(0),
+        _ => None,
+    };
+    if let Some(f) = next_font {
+        g.font = f;
+        if write_file_in(dir, "glass.txt", &glass_text(&g)).is_ok() {
+            glass_cache.store(g);
         }
     }
     font_cache.store(clean);
