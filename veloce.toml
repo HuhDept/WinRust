@@ -25,7 +25,8 @@ hide_taskbar = true
 # ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"). Right-click the bar or the dock to switch to the Windows taskbar.
 # WinRust's own programs come first where they are installed: "explorer.exe" opens rust-explorer and "taskmgr.exe"
 # WinRust's task manager. Others by name: "winrust:settings", "winrust:taskmgr", "winrust:search", "winrust:disk",
-# "winrust:photos", "winrust:files"; one that is not installed is left out.
+# "winrust:photos", "winrust:files". They are looked for in Program Files (installed by plugin-launcher), then next to
+# veloce.exe (built from this repository: cargo build -p rust-explorer ...); one found in neither is left out.
 [dock]
 enabled = true
 pinned = ["explorer.exe", "msedge.exe", "winrust:settings", "winrust:taskmgr"]

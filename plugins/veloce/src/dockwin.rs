@@ -94,7 +94,12 @@ impl Dock {
         self.metrics = DockMetrics::new(icon_size, scale, palette.layout.pill_radius * 1.4, palette.layout.border_width);
         let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
         let exists = |p: &str| std::path::Path::new(p).is_file();
-        self.pins = pins.iter().filter_map(|p| dock::resolve_pin(p, &program_files, exists)).map(|p| Pin::new(&p)).collect();
+        let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
+        self.pins = pins
+            .iter()
+            .filter_map(|p| dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists))
+            .map(|p| Pin::new(&p))
+            .collect();
         self.keys.clear();
         self.failed.clear();
         self.renderer = None;

@@ -41,14 +41,18 @@ const WINRUST_APPS: &[(&[&str], &str)] = &[
     (&["winrust:photos"], r"photoview\photoview.exe"),
 ];
 
-/// What a pin from the settings stands for: a WinRust program when it names one that is installed (`installed` says
-/// whether a path exists), the pin as written otherwise. A `winrust:` name whose program is not installed is dropped.
-pub fn resolve_pin(spec: &str, program_files: &str, installed: impl Fn(&str) -> bool) -> Option<String> {
+/// What a pin from the settings stands for: a WinRust program when it names one that is there (`exists` says whether
+/// a path is a file), the pin as written otherwise. A WinRust program is looked for where the installer puts it, then
+/// next to veloce's own exe (`own_dir`: a build of the repository puts every program in one `target` folder). A
+/// `winrust:` name whose program is nowhere is dropped.
+pub fn resolve_pin(spec: &str, program_files: &str, own_dir: Option<&str>, exists: impl Fn(&str) -> bool) -> Option<String> {
     let spec = spec.trim();
     let lower = spec.to_lowercase();
     if let Some((_, rel)) = WINRUST_APPS.iter().find(|(names, _)| names.contains(&lower.as_str())) {
-        let path = format!(r"{}\{rel}", program_files.trim_end_matches('\\'));
-        if installed(&path) {
+        let installed = format!(r"{}\{rel}", program_files.trim_end_matches('\\'));
+        let file = rel.rsplit('\\').next().unwrap_or(rel);
+        let built = own_dir.map(|d| format!(r"{}\{file}", d.trim_end_matches('\\')));
+        if let Some(path) = std::iter::once(installed).chain(built).find(|p| exists(p)) {
             return Some(path);
         }
     }
@@ -352,13 +356,26 @@ mod tests {
         let pf = r"C:\Program Files";
         let all = |_: &str| true;
         let none = |_: &str| false;
-        assert_eq!(resolve_pin("explorer.exe", pf, all).as_deref(), Some(r"C:\Program Files\rust-explorer\rust-explorer.exe"));
-        assert_eq!(resolve_pin("explorer.exe", pf, none).as_deref(), Some("explorer.exe"));
-        assert_eq!(resolve_pin("WinRust:Settings", pf, all).as_deref(), Some(r"C:\Program Files\rust-settings\rust-settings.exe"));
-        assert_eq!(resolve_pin("winrust:settings", pf, none), None, "not installed: no pin");
-        assert_eq!(resolve_pin("msedge.exe", pf, all).as_deref(), Some("msedge.exe"));
-        assert_eq!(resolve_pin("  ", pf, all), None);
+        assert_eq!(resolve_pin("explorer.exe", pf, None, all).as_deref(), Some(r"C:\Program Files\rust-explorer\rust-explorer.exe"));
+        assert_eq!(resolve_pin("explorer.exe", pf, None, none).as_deref(), Some("explorer.exe"));
+        assert_eq!(resolve_pin("WinRust:Settings", pf, None, all).as_deref(), Some(r"C:\Program Files\rust-settings\rust-settings.exe"));
+        assert_eq!(resolve_pin("winrust:settings", pf, None, none), None, "not there: no pin");
+        assert_eq!(resolve_pin("msedge.exe", pf, None, all).as_deref(), Some("msedge.exe"));
+        assert_eq!(resolve_pin("  ", pf, None, all), None);
         // the resolved pin groups the WinRust program's windows
-        assert_eq!(Pin::new(&resolve_pin("explorer.exe", pf, all).unwrap()).exe, "rust-explorer.exe");
+        assert_eq!(Pin::new(&resolve_pin("explorer.exe", pf, None, all).unwrap()).exe, "rust-explorer.exe");
+    }
+
+    #[test]
+    fn a_built_but_not_installed_program_is_found_next_to_veloce() {
+        let dir = r"C:\src\veloce\target\debug";
+        let built_only = |p: &str| p.starts_with(dir);
+        assert_eq!(
+            resolve_pin("winrust:taskmgr", r"C:\Program Files", Some(dir), built_only).as_deref(),
+            Some(r"C:\src\veloce\target\debug\rtaskmgr-win32.exe")
+        );
+        // installed wins over built
+        let both = |_: &str| true;
+        assert!(resolve_pin("explorer.exe", r"C:\Program Files", Some(dir), both).unwrap().starts_with(r"C:\Program Files"));
     }
 }
