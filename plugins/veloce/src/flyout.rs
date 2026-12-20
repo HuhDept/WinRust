@@ -374,10 +374,48 @@ pub struct SystemRow {
     pub meter: Option<(f32, Paint)>,
 }
 
-pub fn system_scene(rows: &[SystemRow], m: &Metrics) -> Scene {
+/// A power button of the system flyout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    Lock,
+    Sleep,
+    SignOut,
+    Restart,
+    ShutDown,
+}
+
+impl Power {
+    pub const ALL: [Power; 5] = [Power::Lock, Power::Sleep, Power::SignOut, Power::Restart, Power::ShutDown];
+
+    fn glyph(self) -> char {
+        match self {
+            Power::Lock => '\u{E72E}',
+            Power::Sleep => '\u{E708}',
+            Power::SignOut => '\u{E748}',
+            Power::Restart => '\u{E72C}',
+            Power::ShutDown => '\u{E7E8}',
+        }
+    }
+
+    /// Ends the session or turns the PC off: a first click only asks to be clicked again.
+    pub fn needs_confirm(self) -> bool {
+        matches!(self, Power::SignOut | Power::Restart | Power::ShutDown)
+    }
+}
+
+/// The power buttons under the system rows: labels in `Power::ALL` order, the button waiting for its second click.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerView {
+    pub labels: Vec<String>,
+    pub armed: Option<Power>,
+    /// Shown on the armed button ("Confirm").
+    pub confirm: String,
+}
+
+pub fn system_scene(rows: &[SystemRow], m: &Metrics, power: Option<&PowerView>, hover: Option<Action>) -> Scene {
     let s = m.scale;
     let pad = (14.0 * s).round();
-    let width = (280.0 * s).round();
+    let width = (if power.is_some() { 340.0 } else { 280.0 } * s).round();
     let line = (22.0 * s).round();
     let meter_h = (4.0 * s).round().max(2.0);
     let meter_gap = (6.0 * s).round();
@@ -387,7 +425,10 @@ pub fn system_scene(rows: &[SystemRow], m: &Metrics) -> Scene {
         .map(|r| line + if r.meter.is_some() { meter_gap + meter_h } else { 0.0 })
         .sum::<f32>()
         + row_gap * rows.len().saturating_sub(1) as f32;
-    let mut sc = Scene { width, height: 2.0 * pad + rows_h, ..Default::default() };
+    // The power buttons: a separator, then a row of buttons this tall.
+    let power_h = (58.0 * s).round();
+    let power_extra = if power.is_some() { 2.0 * row_gap + power_h } else { 0.0 };
+    let mut sc = Scene { width, height: 2.0 * pad + rows_h + power_extra, ..Default::default() };
     frame(&mut sc, m);
     let inner = width - 2.0 * pad;
     let mut y = pad;
@@ -408,6 +449,29 @@ pub fn system_scene(rows: &[SystemRow], m: &Metrics) -> Scene {
             y += meter_h;
         }
         y += row_gap;
+    }
+    if let Some(p) = power {
+        let gap = (4.0 * s).round();
+        let h = power_h;
+        let r = (m.radius * 0.6).round();
+        let line = s.round().max(1.0);
+        sc.items.push(Item::Fill { bounds: Bounds { x: pad, y, w: inner, h: line }, radius: 0.0, paint: Paint::Border, alpha: 1.0 });
+        y += row_gap;
+        let n = Power::ALL.len() as f32;
+        let w = ((inner - gap * (n - 1.0)) / n).floor();
+        for (k, kind) in Power::ALL.into_iter().enumerate() {
+            let b = Bounds { x: pad + k as f32 * (w + gap), y, w, h };
+            let armed = p.armed == Some(kind);
+            let fill = if armed { Paint::Danger } else if hover == Some(Action::Power(kind)) { Paint::Active } else { Paint::Hover };
+            sc.items.push(Item::Fill { bounds: b, radius: r, paint: fill, alpha: 1.0 });
+            let ink = if armed { Paint::OnAccent } else { Paint::Primary };
+            sc.items.push(Item::Text { bounds: Bounds { h: (h * 0.58).round(), ..b }, text: kind.glyph().to_string(), font: Font::Icons,
+                size_px: (m.font_px * 1.15).round(), weight: Weight::Regular, align: Align::Center, paint: ink });
+            let label = if armed { &p.confirm } else { p.labels.get(k).map_or("", |l| l.as_str()) };
+            let lb = Bounds { x: b.x + (2.0 * s).round(), y: b.y + (h * 0.52).round(), w: b.w - (4.0 * s).round(), h: (h * 0.4).round() };
+            sc.items.push(text(lb, label, (m.font_px * 0.78).round(), Weight::Regular, Align::Center, ink));
+            sc.hits.push((b, Action::Power(kind)));
+        }
     }
     sc
 }
@@ -630,7 +694,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             SystemRow { label: "Memory".into(), value: "7.9 / 16.0 GB".into(), meter: Some((0.9, Paint::Danger)) },
             SystemRow { label: "Uptime".into(), value: "3 d 4 h".into(), meter: None },
         ];
-        let sc = system_scene(&rows, &metrics());
+        let sc = system_scene(&rows, &metrics(), None, None);
         assert_eq!(sc.width, 280.0);
         assert_eq!(sc.height, 28.0 + 3.0 * 22.0 + 2.0 * (6.0 + 4.0) + 2.0 * 12.0);
         assert_eq!(sc.texts(), ["CPU", "23%", "Memory", "7.9 / 16.0 GB", "Uptime", "3 d 4 h"]);
@@ -643,5 +707,25 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             })
             .collect();
         assert_eq!(meter_widths, [(252.0f32 * 0.23).round(), (252.0f32 * 0.9).round()]);
+    }
+
+    #[test]
+    fn power_buttons_under_the_rows() {
+        let rows = [SystemRow { label: "CPU".into(), value: "23%".into(), meter: None }];
+        let labels: Vec<String> = ["Lock", "Sleep", "Sign out", "Restart", "Shut down"].map(String::from).to_vec();
+        let p = PowerView { labels, armed: Some(Power::Restart), confirm: "Confirm".into() };
+        let sc = system_scene(&rows, &metrics(), Some(&p), None);
+        let kinds: Vec<Action> = sc.hits.iter().map(|(_, a)| *a).collect();
+        assert_eq!(kinds, Power::ALL.map(Action::Power));
+        for (b, _) in &sc.hits {
+            assert!(b.right() <= sc.width && b.bottom() <= sc.height, "{b:?}");
+        }
+        assert!(sc.texts().contains(&"Confirm") && !sc.texts().contains(&"Restart"), "the armed button asks again");
+        assert!(sc.items.iter().any(|i| matches!(i, Item::Fill { paint: Paint::Danger, .. })));
+        match sc.items.first() {
+            Some(Item::Fill { bounds, .. }) => assert_eq!(bounds.h, sc.height, "the surface covers the buttons"),
+            other => panic!("{other:?}"),
+        }
+        assert!(Power::ShutDown.needs_confirm() && !Power::Lock.needs_confirm() && !Power::Sleep.needs_confirm());
     }
 }

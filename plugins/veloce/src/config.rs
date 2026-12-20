@@ -174,6 +174,95 @@ impl Default for DockConfig {
 
 impl Eq for DockConfig {}
 
+/// The pins after a "Pin to dock" (`pin`) or "Unpin from dock" of `spec`; names are compared without case. A new pin
+/// goes last.
+pub fn change_pins(pins: &[String], spec: &str, pin: bool) -> Vec<String> {
+    let same = |p: &String| p.trim().eq_ignore_ascii_case(spec.trim());
+    let mut out: Vec<String> = pins.iter().filter(|p| !same(p)).cloned().collect();
+    if pin {
+        out.push(spec.trim().to_string());
+    }
+    out
+}
+
+/// A TOML string for `s`: a literal one ('C:\path') when it has no quote of its own, else an escaped one.
+fn toml_string(s: &str) -> String {
+    if s.contains('\'') || s.contains('\n') {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', ""))
+    } else {
+        format!("'{s}'")
+    }
+}
+
+/// The settings text with `[dock] pinned` set to `pins`, everything else (comments, order, other keys) left as it is:
+/// the `pinned = [...]` entry (one line or several) is replaced, added under `[dock]`, or added with a `[dock]` section.
+pub fn write_pins(text: &str, pins: &[String]) -> String {
+    let line = format!("pinned = [{}]", pins.iter().map(|p| toml_string(p)).collect::<Vec<_>>().join(", "));
+    let lines: Vec<&str> = text.lines().collect();
+    let header = |l: &str| l.trim_start().starts_with('[') && !l.trim_start().starts_with("[[");
+    let Some(dock) = lines.iter().position(|l| l.trim() == "[dock]") else {
+        let mut out = text.trim_end().to_string();
+        out.push_str(&format!("\n\n[dock]\n{line}\n"));
+        return out;
+    };
+    let end = lines[dock + 1..].iter().position(|l| header(l)).map_or(lines.len(), |i| dock + 1 + i);
+    let key = (dock + 1..end).find(|&i| {
+        let t = lines[i].trim_start();
+        t.strip_prefix("pinned").is_some_and(|r| r.trim_start().starts_with('='))
+    });
+    let mut out: Vec<String> = Vec::new();
+    match key {
+        Some(k) => {
+            // The array may run over several lines: up to the line where its brackets close (outside strings).
+            let mut depth = 0i32;
+            let mut last = k;
+            'scan: for (i, l) in lines.iter().enumerate().skip(k) {
+                let mut quote: Option<char> = None;
+                let mut escaped = false;
+                for c in l.split_once('=').filter(|_| i == k).map_or(*l, |(_, r)| r).chars() {
+                    match quote {
+                        Some(q) => {
+                            if q == '"' && c == '\\' && !escaped {
+                                escaped = true;
+                                continue;
+                            }
+                            if c == q && !escaped {
+                                quote = None;
+                            }
+                            escaped = false;
+                        }
+                        None => match c {
+                            '"' | '\'' => quote = Some(c),
+                            '[' => depth += 1,
+                            ']' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    last = i;
+                                    break 'scan;
+                                }
+                            }
+                            '#' => break,
+                            _ => {}
+                        },
+                    }
+                }
+                last = i;
+            }
+            out.extend(lines[..k].iter().map(|l| l.to_string()));
+            out.push(line);
+            out.extend(lines[last + 1..].iter().map(|l| l.to_string()));
+        }
+        None => {
+            out.extend(lines[..=dock].iter().map(|l| l.to_string()));
+            out.push(line);
+            out.extend(lines[dock + 1..].iter().map(|l| l.to_string()));
+        }
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
+}
+
 /// The tray module (`[tray]`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -299,6 +388,35 @@ impl Config {
 mod tests {
     use super::*;
     use ModuleKind::*;
+
+    #[test]
+    fn pins_are_written_back_keeping_the_rest() {
+        let pins = |t: &str| Config::parse(t).unwrap().0.dock.pinned;
+        let new = vec!["msedge.exe".to_string(), r"C:\Tools\it's.exe".to_string(), "Family_x!App".to_string()];
+        // one line, comments kept
+        let t = "# top\n[bar]\nwin_key = true\n\n[dock]\n# which apps\npinned = [\"explorer.exe\"] # trailing\nicon_size = 40.0\n";
+        let w = write_pins(t, &new);
+        assert_eq!(pins(&w), new);
+        assert!(w.contains("# which apps") && w.contains("icon_size = 40.0") && w.contains("# top"));
+        // several lines, a bracket inside a string
+        let t = "[dock]\npinned = [\n  'a].exe',\n  \"b.exe\",\n]\nicon_size = 32.0\n[tray]\nmax_icons = 4\n";
+        let w = write_pins(t, &new);
+        assert_eq!(pins(&w), new);
+        assert_eq!(Config::parse(&w).unwrap().0.dock.icon_size, 32.0);
+        assert_eq!(Config::parse(&w).unwrap().0.tray.max_icons, 4);
+        // no key, no section
+        assert_eq!(pins(&write_pins("[dock]\nicon_size = 32.0\n", &new)), new);
+        assert_eq!(pins(&write_pins("[bar]\nwin_key = false\n", &new)), new);
+        assert_eq!(pins(&write_pins("", &[])), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pin_and_unpin() {
+        let p = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(change_pins(&p(&["a.exe", "b.exe"]), "c.exe", true), p(&["a.exe", "b.exe", "c.exe"]));
+        assert_eq!(change_pins(&p(&["a.exe", "B.EXE"]), "b.exe", true), p(&["a.exe", "b.exe"]), "no duplicate");
+        assert_eq!(change_pins(&p(&["a.exe", "B.EXE"]), "b.exe", false), p(&["a.exe"]));
+    }
 
     #[test]
     fn empty_file_is_default() {

@@ -81,6 +81,8 @@ pub enum Action {
     DismissNote(usize),
     ClearNotes,
     NotesAccess,
+    /// A power button of the system flyout.
+    Power(crate::flyout::Power),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

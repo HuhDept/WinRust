@@ -32,6 +32,8 @@ pub struct Dock {
     rect: RECT,
     renderer: Option<Renderer>,
     pins: Vec<Pin>,
+    /// Each pin as `veloce.toml` writes it (before WinRust names are resolved), for "Unpin from dock".
+    specs: Vec<String>,
     items: Vec<DockItem>,
     /// Picture key of each item's icon.
     keys: Vec<u64>,
@@ -73,6 +75,7 @@ impl Dock {
             rect: RECT::default(),
             renderer: None,
             pins: Vec::new(),
+            specs: Vec::new(),
             items: Vec::new(),
             keys: Vec::new(),
             failed: HashSet::new(),
@@ -95,16 +98,30 @@ impl Dock {
         let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
         let exists = |p: &str| std::path::Path::new(p).is_file();
         let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
-        self.pins = pins
+        let resolved: Vec<(String, Pin)> = pins
             .iter()
-            .filter_map(|p| dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists))
-            .map(|p| Pin::new(&p))
+            .filter_map(|p| dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists).map(|r| (p.clone(), Pin::new(&r))))
             .collect();
+        (self.specs, self.pins) = resolved.into_iter().unzip();
         self.keys.clear();
         self.failed.clear();
         self.renderer = None;
         self.refresh();
         self.relayout();
+    }
+
+    /// What the right-clicked icon can do: unpin its pin (true), or pin its running app by its exe (false).
+    pub fn menu_pin(&self) -> Option<(String, bool)> {
+        let item = self.items.get(self.hovered?)?;
+        match item.pin {
+            Some(p) => self.specs.get(p).map(|s| (s.clone(), true)),
+            None => {
+                let exe = item.icon.trim();
+                // A Store app's frame host is not the app: it cannot be pinned by its exe.
+                let frame = dock::exe_key(exe) == "applicationframehost.exe";
+                (!exe.is_empty() && !frame).then(|| (exe.to_string(), false))
+            }
+        }
     }
 
     /// The strip at the bottom of the screen the dock keeps.
@@ -569,7 +586,10 @@ extern "system" fn dock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_RBUTTONUP => {
-            with_app(App::show_menu);
+            with_app(|a| {
+                let pin = a.dock.as_ref().and_then(|d| d.menu_pin());
+                a.show_menu(pin);
+            });
             return LRESULT(0);
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),

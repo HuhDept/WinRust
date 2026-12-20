@@ -512,8 +512,11 @@ mod win {
 
         /// The right-click menu of the bar and the dock: veloce in the taskbar's place, or the Windows taskbar back;
         /// and quitting.
-        pub(crate) fn show_menu(&mut self) {
+        /// The bar's and the dock's right-click menu. `pin`: the dock icon right-clicked, its pin and whether it is
+        /// pinned now, for "Pin to dock" / "Unpin from dock" at the top.
+        pub(crate) fn show_menu(&mut self, pin: Option<(String, bool)>) {
             let Some(owner) = self.pills.first().map(|p| p.hwnd) else { return };
+            let pin_label = HSTRING::from(pin_label(pin.as_ref().is_some_and(|(_, on)| *on)));
             let veloce = HSTRING::from("Veloce");
             let windows = HSTRING::from(t!("Панель задач Windows", "Windows taskbar", ja: "Windows タスクバー",
                 pt: "Barra de tarefas do Windows", zh: "Windows 任务栏", tw: "Windows 工作列", ko: "Windows 작업 표시줄",
@@ -527,6 +530,10 @@ mod win {
             // menu to close on a click elsewhere, and gets a WM_NULL afterwards (both as Windows documents).
             let cmd = unsafe {
                 let Ok(menu) = CreatePopupMenu() else { return };
+                if pin.is_some() {
+                    let _ = AppendMenuW(menu, MF_STRING, 10, &pin_label);
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+                }
                 let _ = AppendMenuW(menu, check(!self.windows_mode), 1, &veloce);
                 let _ = AppendMenuW(menu, check(self.windows_mode), 2, &windows);
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -548,11 +555,29 @@ mod win {
                         self.place();
                     }
                 }
+                10 => {
+                    if let Some((spec, pinned)) = pin {
+                        self.set_pin(&spec, !pinned);
+                    }
+                }
                 3 => {
                     // SAFETY: posting to our own window; it closes once this handler has returned.
                     let _ = unsafe { PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
                 }
                 _ => {}
+            }
+        }
+
+        /// Pins `spec` to the dock or unpins it: writes `[dock] pinned` in the settings file in use (or a new
+        /// `.\veloce.toml`), keeping its comments; the file watcher then reloads the settings.
+        pub(crate) fn set_pin(&mut self, spec: &str, pin: bool) {
+            let candidates = files::candidates(Config::FILE);
+            let Some(path) = candidates.iter().find(|p| p.is_file()).or(candidates.first()).cloned() else { return };
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let pins = crate::config::change_pins(&self.config.dock.pinned, spec, pin);
+            match std::fs::write(&path, crate::config::write_pins(&text, &pins)) {
+                Ok(()) => trace!("{} {spec} in {}", if pin { "pinned" } else { "unpinned" }, path.display()),
+                Err(e) => eprintln!("veloce: could not write {}: {e}", path.display()),
             }
         }
 
@@ -1052,6 +1077,19 @@ mod win {
         }
     }
 
+    /// "Pin to dock", or "Unpin from dock" for an app that is pinned.
+    pub(crate) fn pin_label(pinned: bool) -> &'static str {
+        if pinned {
+            t!("Открепить от дока", "Unpin from dock", ja: "ドックからピン留めを外す", pt: "Desafixar do dock", zh: "从程序坞取消固定",
+                tw: "從 Dock 取消釘選", ko: "독에서 고정 해제", cs: "Odepnout z doku", es: "Desanclar del dock", de: "Vom Dock lösen",
+                fr: "Détacher du dock", tr: "Dock'tan ayır")
+        } else {
+            t!("Закрепить в доке", "Pin to dock", ja: "ドックにピン留め", pt: "Fixar no dock", zh: "固定到程序坞", tw: "釘選到 Dock",
+                ko: "독에 고정", cs: "Připnout do doku", es: "Anclar al dock", de: "An Dock anheften", fr: "Épingler au dock",
+                tr: "Dock'a sabitle")
+        }
+    }
+
     /// Where a settings file came from, for the debug trace.
     fn source<T>(f: files::Found<T>) -> String {
         match f {
@@ -1262,7 +1300,7 @@ mod win {
                     let icon = a.pill_of(hwnd).and_then(|i| a.tray_icon_at(i, a.bar_point(i, lp).0));
                     match icon {
                         Some(icon) => crate::traywin::click(icon, false),
-                        None => a.show_menu(),
+                        None => a.show_menu(None),
                     }
                 });
                 return LRESULT(0);

@@ -12,8 +12,8 @@
 # On the volume and status pills the wheel changes the volume. A click on the status, network, volume or battery pill
 # opens quick settings.
 # A click on clock or date opens a calendar (wheel or arrow keys change the month), on cpu or memory the system
-# details, on launcher an app search (type to filter, Up/Down and Enter or a click to start, empty shows the most
-# used). A click elsewhere, Esc or a second click on the pill closes it.
+# details and power buttons (lock, sleep, sign out, restart, shut down; the last three ask for a second click),
+# on launcher an app search (type to filter, Up/Down and Enter or a click to start, empty shows the most used). A click elsewhere, Esc or a second click on the pill closes it.
 # Each group is listed in order; [] leaves a group empty. The center group stays centered on the screen.
 
 [bar]
@@ -31,6 +31,8 @@ win_key = true
 # brings an app's window to the front, minimizes it when it is already in front, or goes to its next window.
 # A pin is an exe name ("msedge.exe", found the way the Run box finds it), a full exe path, or a Store app id
 # ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"). Right-click the bar or the dock to switch to the Windows taskbar.
+# Right-click a dock icon or a launcher app for "Pin to dock" / "Unpin from dock": veloce rewrites the pinned line
+# below (this file's comments stay).
 # WinRust's own programs come first where they are installed: "explorer.exe" opens rust-explorer and "taskmgr.exe"
 # WinRust's task manager. Others by name: "winrust:settings", "winrust:taskmgr", "winrust:search", "winrust:disk",
 # "winrust:photos", "winrust:files". They are looked for in Program Files (installed by plugin-launcher), then next to

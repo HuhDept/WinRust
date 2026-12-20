@@ -67,6 +67,8 @@ pub struct Flyout {
     link: Option<crate::link::Link>,
     drag: Option<Action>,
     radio_age: u32,
+    /// The power button waiting for its second click, and when the first came (ms).
+    armed: Option<(flyout::Power, u64)>,
 }
 
 impl Flyout {
@@ -100,6 +102,7 @@ impl Flyout {
             link: None,
             drag: None,
             radio_age: 0,
+            armed: None,
         };
         if kind == FlyoutKind::Notifications {
             crate::notif::refresh();
@@ -137,7 +140,27 @@ impl Flyout {
         let m = Self::metrics(app);
         match self.kind {
             FlyoutKind::Calendar => flyout::calendar_scene(&calendar_view(self.month.0, self.month.1), &m, self.hover),
-            FlyoutKind::System => flyout::system_scene(&system_rows(&app.sampler, &app.config), &m),
+            FlyoutKind::System => {
+                let labels = [
+                    t!("Блокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", ko: "잠금", cs: "Zamknout",
+                        es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle"),
+                    t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", tw: "睡眠", ko: "절전", cs: "Režim spánku",
+                        es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku"),
+                    t!("Выйти", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", tw: "登出", ko: "로그아웃", cs: "Odhlásit",
+                        es: "Cerrar sesión", de: "Abmelden", fr: "Se déconnecter", tr: "Oturumu kapat"),
+                    t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", ko: "다시 시작",
+                        cs: "Restartovat", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat"),
+                    t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", ko: "시스템 종료",
+                        cs: "Vypnout", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat"),
+                ];
+                let power = flyout::PowerView {
+                    labels: labels.iter().map(|l| l.to_string()).collect(),
+                    armed: self.armed.map(|(p, _)| p),
+                    confirm: t!("Ещё раз", "Confirm", ja: "確認", pt: "Confirmar", zh: "确认", tw: "確認", ko: "확인", cs: "Potvrdit",
+                        es: "Confirmar", de: "Bestätigen", fr: "Confirmer", tr: "Onayla").to_string(),
+                };
+                flyout::system_scene(&system_rows(&app.sampler, &app.config), &m, Some(&power), self.hover)
+            }
             FlyoutKind::Launcher => {
                 let v = LauncherView {
                     query: self.query.clone(),
@@ -218,6 +241,10 @@ impl Flyout {
 
     /// Once a second: new loads in the system flyout, a new day in the calendar, the app list once it is read.
     pub fn refresh(&mut self, app: &mut App) {
+        // A power button armed and not clicked again within four seconds goes back to normal.
+        if self.armed.is_some_and(|(_, t)| crate::win::now_ms().saturating_sub(t) > 4000) {
+            self.armed = None;
+        }
         if self.kind == FlyoutKind::Launcher && !self.apps_loaded {
             self.search();
         }
@@ -455,6 +482,29 @@ impl Flyout {
         self.update(app);
     }
 
+    /// Locks, sleeps, signs out, restarts or shuts down, and closes the flyout.
+    fn power(&mut self, p: flyout::Power) {
+        use winrust_common::power::Action as Do;
+        self.closing = true;
+        let what = match p {
+            flyout::Power::Lock => {
+                // SAFETY: plain call.
+                let _ = unsafe { windows::Win32::System::Shutdown::LockWorkStation() };
+                return;
+            }
+            flyout::Power::Sleep => Do::Sleep,
+            flyout::Power::SignOut => Do::SignOut,
+            flyout::Power::Restart => Do::Restart,
+            flyout::Power::ShutDown => Do::ShutDown,
+        };
+        // Sleep returns only after the PC wakes up: off the UI thread.
+        let _ = std::thread::Builder::new().name("power".into()).spawn(move || {
+            if let Err(e) = what.run() {
+                eprintln!("veloce: {what:?} failed: {e}");
+            }
+        });
+    }
+
     /// Opens a page of Settings and closes the flyout.
     fn open_settings(&mut self, page: &'static str) {
         let _ = std::thread::Builder::new().name("settings".into()).spawn(move || {
@@ -516,6 +566,14 @@ impl Flyout {
                 self.month
             }
             Action::NotesAccess => return self.open_settings("ms-settings:privacy-notifications"),
+            Action::Power(p) => {
+                if p.needs_confirm() && self.armed.map(|(a, _)| a) != Some(p) {
+                    self.armed = Some((p, crate::win::now_ms()));
+                    self.update(app);
+                    return;
+                }
+                return self.power(p);
+            }
             Action::VolumeSlider | Action::BrightnessSlider => return,
         };
         self.update(app);
@@ -536,6 +594,27 @@ impl Flyout {
         crate::tip::schedule(app.host(), None);
         crate::traywin::click(app.tray_on_bar() + i, left);
         self.closing = true;
+    }
+
+    /// The launcher row `i`'s right-click menu: "Pin to dock" or "Unpin from dock".
+    fn pin_menu(&mut self, i: usize, app: &mut App) {
+        let Some((_, row)) = self.results.get(i) else { return };
+        let Some(spec) = pin_spec(row) else { return };
+        let pinned = app.config.dock.pinned.iter().any(|p| p.trim().eq_ignore_ascii_case(&spec));
+        let label = windows::core::HSTRING::from(crate::win::pin_label(pinned));
+        // SAFETY: a menu made, shown and destroyed here; the label outlives it.
+        let cmd = unsafe {
+            let Ok(menu) = CreatePopupMenu() else { return };
+            let _ = AppendMenuW(menu, MF_STRING, 1, &label);
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, None, self.hwnd, None).0;
+            let _ = DestroyMenu(menu);
+            cmd
+        };
+        if cmd == 1 {
+            app.set_pin(&spec, !pinned);
+        }
     }
 
     /// The tooltip of the overflow icon under the pointer.
@@ -560,6 +639,36 @@ impl Flyout {
         self.renderer = None;
         // SAFETY: our own window; any message it sends meanwhile finds the app state busy and gets the default.
         let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// What a launcher row is pinned as: a Store app's id, a desktop app's exe path (a Start menu shortcut's target), or
+/// the shortcut itself when it does not point at a program. None for what the dock cannot start (a Windows component).
+fn pin_spec(row: &str) -> Option<String> {
+    use winrust_common::apps;
+    match apps::id_of(row) {
+        Some(id) if id.contains('!') => Some(id.to_string()),
+        Some(id) => apps::program_path(id).filter(|p| p.to_ascii_lowercase().ends_with(".exe")),
+        None if row.to_ascii_lowercase().ends_with(".lnk") => {
+            Some(shortcut_target(row).filter(|t| t.to_ascii_lowercase().ends_with(".exe")).unwrap_or_else(|| row.to_string()))
+        }
+        None => Some(row.to_string()),
+    }
+}
+
+/// The file a shortcut points at.
+fn shortcut_target(lnk: &str) -> Option<String> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::{HSTRING, Interface};
+    // SAFETY: COM on this STA thread; the buffer outlives the call.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(lnk), STGM_READ).ok()?;
+        let mut buf = [0u16; 260];
+        link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n])).filter(|s| !s.is_empty())
     }
 }
 
@@ -771,8 +880,10 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_RBUTTONUP => {
             let (x, y) = client_point(lp);
             with_flyout(hwnd, |f, a| {
-                if let Some(Action::TrayIcon(i)) = f.scene.hit(x + 0.5, y + 0.5) {
-                    f.tray_click(i, false, a);
+                match f.scene.hit(x + 0.5, y + 0.5) {
+                    Some(Action::TrayIcon(i)) => f.tray_click(i, false, a),
+                    Some(Action::Launch(i)) => f.pin_menu(i, a),
+                    _ => {}
                 }
             });
             return LRESULT(0);
