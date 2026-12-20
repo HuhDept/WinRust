@@ -36,6 +36,10 @@ mod modules;
 mod palette;
 #[cfg(windows)]
 mod popup;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod quick;
+#[cfg(windows)]
+mod radio;
 #[cfg(windows)]
 mod renderer;
 mod scene;
@@ -778,7 +782,7 @@ mod win {
         }
 
         /// After the volume changed by a click or the wheel: read it back and show it now, not at the next tick.
-        fn status_changed(&mut self) {
+        pub(crate) fn status_changed(&mut self) {
             self.sampler.read_status(&self.modules);
             if self.refresh_items() {
                 self.relayout();
@@ -889,11 +893,6 @@ mod win {
             self.no_tip();
             // The tray pill opens its overflow only when some icons do not fit.
             if self.module_of(i) == Some(ModuleKind::Tray) && crate::traywin::image_keys().len() <= self.tray_on_bar() {
-                return;
-            }
-            if self.module_of(i) == Some(ModuleKind::Volume) {
-                self.sampler.devices().toggle_mute();
-                self.status_changed();
                 return;
             }
             let Some(kind) = self.module_of(i).and_then(flyout::for_module) else { return };

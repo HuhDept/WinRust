@@ -47,6 +47,7 @@ dock.rs  dockwin.rs                  the bottom dock: pure items/click/layout/sc
 shell.rs                             hiding the taskbar, appbar + work area, restore on every way out
 keys.rs                              lone Win key -> launcher: pure WinKey state machine + low-level hook thread
 tray.rs  traywin.rs                  tray icons: pure NOTIFYICONDATA parsing/list/click messages + our Shell_TrayWnd
+quick.rs radio.rs                    quick settings: pure scene/slider/network ranking + radios, WLAN list, \\.\LCD brightness
 renderer.rs  popup.rs  main.rs       Windows only: drawing, flyout window, bar window and App state
 ```
 
@@ -59,6 +60,9 @@ Key ideas (details and code anchors in `reference.md`):
 - **Each pill is its own window** (`PillWindow` in `main.rs`) drawing its part of the bar scene with an offset
   (`Renderer::draw_at`); all share one `Gpu`. A hidden host window owns the timers. Flyouts use
   `Renderer::standalone`.
+- **Quick settings** (`quick.rs`, `radio.rs`): network/volume/battery pills open it. Radio and WLAN reads run on a
+  thread into atomics; the flyout reads them each second. Sliders drag with SetCapture (`Flyout::drag`); their hit
+  area is the track widened by the knob radius, so `drag_to` insets it back before `slider_value`.
 - **Tray** (`traywin.rs`): veloce owns a hidden topmost "Shell_TrayWnd" so apps' Shell_NotifyIcon reaches it first, and
   hands every call on to Explorer's tray too (Explorer keeps all icons: nothing lost on a crash or a switch, balloons
   still show). Anything that looks for Explorer's taskbar must use `shell::explorer_tray()`, never FindWindow, or it

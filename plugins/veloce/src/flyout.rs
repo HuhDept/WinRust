@@ -13,6 +13,8 @@ pub enum FlyoutKind {
     Launcher,
     /// The tray icons that do not fit on the bar.
     TrayOverflow,
+    /// Radios, volume, brightness, Wi-Fi networks.
+    Quick,
 }
 
 /// The flyout a module's pill opens, if any.
@@ -22,7 +24,7 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
         ModuleKind::Launcher => Some(FlyoutKind::Launcher),
         ModuleKind::Tray => Some(FlyoutKind::TrayOverflow),
-        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
+        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => Some(FlyoutKind::Quick),
     }
 }
 
@@ -46,7 +48,7 @@ pub struct Metrics {
 }
 
 /// The surface every flyout stands on.
-fn frame(s: &mut Scene, m: &Metrics) {
+pub(crate) fn frame(s: &mut Scene, m: &Metrics) {
     let all = Bounds { x: 0.0, y: 0.0, w: s.width, h: s.height };
     s.items.push(Item::Fill { bounds: all, radius: m.radius, paint: Paint::Surface, alpha: 1.0 });
     if m.border_px > 0.0 {
@@ -55,7 +57,7 @@ fn frame(s: &mut Scene, m: &Metrics) {
     }
 }
 
-fn text(bounds: Bounds, t: &str, size_px: f32, weight: Weight, align: Align, paint: Paint) -> Item {
+pub(crate) fn text(bounds: Bounds, t: &str, size_px: f32, weight: Weight, align: Align, paint: Paint) -> Item {
     Item::Text { bounds, text: t.to_string(), font: Font::Ui, size_px, weight, align, paint }
 }
 
@@ -372,7 +374,8 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
         assert_eq!(for_module(ModuleKind::Memory), Some(FlyoutKind::System));
         assert_eq!(for_module(ModuleKind::Launcher), Some(FlyoutKind::Launcher));
         assert_eq!(for_module(ModuleKind::Tray), Some(FlyoutKind::TrayOverflow));
-        assert_eq!(for_module(ModuleKind::Volume), None);
+        assert_eq!(for_module(ModuleKind::Volume), Some(FlyoutKind::Quick));
+        assert_eq!(for_module(ModuleKind::Network), Some(FlyoutKind::Quick));
     }
 
     #[test]

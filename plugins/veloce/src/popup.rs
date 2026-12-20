@@ -5,6 +5,7 @@
 use crate::anim::Fade;
 use crate::calendar;
 use crate::flyout::{self, FlyoutKind, LauncherView, Metrics};
+use crate::quick::QuickView;
 use crate::launcher::{self, MAX_ROWS};
 use crate::layout::Bounds;
 use crate::modules::sys::{calendar_view, local_time, system_rows};
@@ -18,7 +19,7 @@ use crate::win::{App, WM_MOUSELEAVE, client_point, create_layer_window, log, reg
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -57,12 +58,17 @@ pub struct Flyout {
     gpu: Option<Rc<Gpu>>,
     /// Picture keys of app icons the shell could not give.
     no_icon: RefCell<HashSet<u64>>,
+    /// Quick settings: the volume and brightness read last, the slider being dragged, seconds since the radios were read.
+    volume: Option<(u32, bool)>,
+    brightness: Option<u32>,
+    drag: Option<Action>,
+    radio_age: u32,
 }
 
 impl Flyout {
     /// Builds the content, creates the window under `anchor` (screen pixels) and gives it focus, so a click elsewhere
     /// closes it.
-    pub fn open(app: &App, kind: FlyoutKind, pill: usize, anchor: Bounds, monitor: Bounds) -> Result<Flyout> {
+    pub fn open(app: &mut App, kind: FlyoutKind, pill: usize, anchor: Bounds, monitor: Bounds) -> Result<Flyout> {
         let now = local_time();
         let mut f = Flyout {
             hwnd: HWND::default(),
@@ -83,7 +89,15 @@ impl Flyout {
             closing: false,
             gpu: app.gpu(),
             no_icon: RefCell::new(HashSet::new()),
+            volume: None,
+            brightness: None,
+            drag: None,
+            radio_age: 0,
         };
+        if kind == FlyoutKind::Quick {
+            crate::radio::refresh(true);
+            f.read_levels(app);
+        }
         if kind == FlyoutKind::Launcher {
             // Apps get installed while the bar runs: read the list again when it is older than ten minutes.
             winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(600));
@@ -142,6 +156,7 @@ impl Flyout {
                 };
                 flyout::launcher_scene(&v, &m, hover)
             }
+            FlyoutKind::Quick => crate::quick::quick_scene(&self.quick_view(), &m, self.hover),
             FlyoutKind::TrayOverflow => {
                 let keys = crate::traywin::image_keys();
                 let hover = match self.hover {
@@ -178,9 +193,18 @@ impl Flyout {
     }
 
     /// Once a second: new loads in the system flyout, a new day in the calendar, the app list once it is read.
-    pub fn refresh(&mut self, app: &App) {
+    pub fn refresh(&mut self, app: &mut App) {
         if self.kind == FlyoutKind::Launcher && !self.apps_loaded {
             self.search();
+        }
+        if self.kind == FlyoutKind::Quick && self.drag.is_none() {
+            self.read_levels(app);
+            // Radios and networks every few seconds: a scan finds new networks, the list follows.
+            self.radio_age += 1;
+            if self.radio_age >= 3 {
+                self.radio_age = 0;
+                crate::radio::refresh(false);
+            }
         }
         self.update(app);
     }
@@ -297,7 +321,72 @@ impl Flyout {
         }
     }
 
-    fn act(&mut self, action: Action, app: &App) {
+    /// The volume from the device itself (the volume pill may not be on the bar), the panel's brightness.
+    fn read_levels(&mut self, app: &mut App) {
+        self.volume = app.sampler.devices().volume();
+        self.brightness = crate::radio::brightness();
+    }
+
+    fn quick_view(&self) -> QuickView {
+        use crate::quick::Tile;
+        let tiles = [
+            (Tile::Wifi, t!("Wi-Fi", "Wi-Fi", ja: "Wi-Fi", pt: "Wi-Fi", zh: "WLAN", tw: "Wi-Fi", ko: "Wi-Fi", cs: "Wi-Fi", es: "Wi-Fi",
+                de: "WLAN", fr: "Wi-Fi", tr: "Wi-Fi")),
+            (Tile::Bluetooth, t!("Bluetooth", "Bluetooth", ja: "Bluetooth", pt: "Bluetooth", zh: "蓝牙", tw: "藍牙", ko: "Bluetooth",
+                cs: "Bluetooth", es: "Bluetooth", de: "Bluetooth", fr: "Bluetooth", tr: "Bluetooth")),
+            (Tile::Airplane, t!("Режим «в самолёте»", "Airplane mode", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", tw: "飛航模式",
+                ko: "비행기 모드", cs: "Režim v letadle", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu")),
+        ];
+        QuickView {
+            tiles: tiles.into_iter().filter_map(|(t, label)| crate::radio::tile(t).map(|on| (t, on, label.to_string()))).collect(),
+            volume: self.volume,
+            brightness: self.brightness,
+            networks: crate::radio::networks(),
+            networks_title: t!("Сети Wi-Fi", "Wi-Fi networks", ja: "Wi-Fi ネットワーク", pt: "Redes Wi-Fi", zh: "WLAN 网络",
+                tw: "Wi-Fi 網路", ko: "Wi-Fi 네트워크", cs: "Sítě Wi-Fi", es: "Redes Wi-Fi", de: "WLAN-Netzwerke", fr: "Réseaux Wi-Fi",
+                tr: "Wi-Fi ağları").to_string(),
+            connected_label: t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", tw: "已連線", ko: "연결됨",
+                cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı").to_string(),
+            settings_label: t!("Все параметры", "All settings", ja: "すべての設定", pt: "Todas as configurações", zh: "所有设置",
+                tw: "所有設定", ko: "모든 설정", cs: "Všechna nastavení", es: "Toda la configuración", de: "Alle Einstellungen",
+                fr: "Tous les paramètres", tr: "Tüm ayarlar").to_string(),
+        }
+    }
+
+    /// The value a dragged slider takes at `x`, applied at once.
+    fn drag_to(&mut self, x: f32, app: &mut App) {
+        let Some(action) = self.drag else { return };
+        let Some((b, _)) = self.scene.hits.iter().find(|(_, a)| *a == action).copied() else { return };
+        let knob = (7.0 * app.scale).round();
+        let v = crate::quick::slider_value(Bounds { x: b.x + knob, w: b.w - 2.0 * knob, ..b }, x);
+        match action {
+            Action::VolumeSlider => {
+                app.sampler.devices().set_volume(v);
+                self.volume = Some((v, v == 0));
+                app.status_changed();
+            }
+            Action::BrightnessSlider => {
+                if self.brightness != Some(v) {
+                    crate::radio::set_brightness(v);
+                    self.brightness = Some(v);
+                }
+            }
+            _ => return,
+        }
+        self.update(app);
+    }
+
+    /// Opens a page of Settings and closes the flyout.
+    fn open_settings(&mut self, page: &'static str) {
+        let _ = std::thread::Builder::new().name("settings".into()).spawn(move || {
+            // SAFETY: this thread's own apartment, for ShellExecute.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            shell_open(page)
+        });
+        self.closing = true;
+    }
+
+    fn act(&mut self, action: Action, app: &mut App) {
         let now = local_time();
         self.month = match action {
             Action::PrevMonth => calendar::add_months(self.month.0, self.month.1, -1),
@@ -305,6 +394,26 @@ impl Flyout {
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
             Action::Launch(i) => return self.launch(i),
             Action::TrayIcon(i) => return self.tray_click(i, true, app),
+            Action::Tile(t) => {
+                crate::radio::set_tile(t, !crate::radio::tile(t).unwrap_or(false));
+                self.month
+            }
+            Action::Mute => {
+                app.sampler.devices().toggle_mute();
+                self.read_levels(app);
+                app.status_changed();
+                self.month
+            }
+            Action::Network(i) => {
+                let Some(n) = self.quick_view().networks.get(i).cloned() else { return };
+                if !n.connected && !crate::radio::connect(&n) {
+                    // No saved profile: Settings asks for the password.
+                    self.open_settings("ms-settings:network-wifi");
+                }
+                return;
+            }
+            Action::AllSettings => return self.open_settings("ms-settings:"),
+            Action::VolumeSlider | Action::BrightnessSlider => return,
         };
         self.update(app);
     }
@@ -427,7 +536,7 @@ fn trace_route(how: &str) {
 }
 
 /// ShellExecute "open", in the program's own folder. True when the shell took it.
-fn shell_open(target: &str) -> bool {
+pub(crate) fn shell_open(target: &str) -> bool {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, w};
@@ -475,16 +584,36 @@ fn via_explorer(target: &str) -> windows::core::Result<()> {
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_LBUTTONDOWN => {
+            let (x, y) = client_point(lp);
+            with_flyout(hwnd, |f, a| {
+                if let Some(action @ (Action::VolumeSlider | Action::BrightnessSlider)) = f.scene.hit(x + 0.5, y + 0.5) {
+                    f.drag = Some(action);
+                    // SAFETY: our own window; the drag goes on outside it.
+                    unsafe { SetCapture(hwnd) };
+                    f.drag_to(x, a);
+                }
+            });
+            return LRESULT(0);
+        }
         WM_MOUSEMOVE => {
             let (x, y) = client_point(lp);
             let mut start = false;
             with_flyout(hwnd, |f, a| {
+                if f.drag.is_some() {
+                    f.drag_to(x, a);
+                    return;
+                }
                 f.set_hover(f.scene.hit(x + 0.5, y + 0.5), a);
                 start = !std::mem::replace(&mut f.tracking_leave, true);
             });
             if start {
                 track_leave(hwnd);
             }
+            return LRESULT(0);
+        }
+        WM_CAPTURECHANGED => {
+            with_flyout(hwnd, |f, _| f.drag = None);
             return LRESULT(0);
         }
         WM_MOUSELEAVE => {
@@ -497,6 +626,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_LBUTTONUP => {
             let (x, y) = client_point(lp);
             with_flyout(hwnd, |f, a| {
+                if f.drag.take().is_some() {
+                    // SAFETY: plain call.
+                    let _ = unsafe { ReleaseCapture() };
+                    return;
+                }
                 if let Some(action) = f.scene.hit(x + 0.5, y + 0.5) {
                     f.act(action, a);
                 }
@@ -517,6 +651,13 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             with_flyout(hwnd, |f, a| {
                 if f.kind == FlyoutKind::Calendar && delta != 0 {
                     f.act(if delta > 0 { Action::PrevMonth } else { Action::NextMonth }, a);
+                }
+                // The wheel anywhere on quick settings changes the volume, as on the volume pill.
+                if f.kind == FlyoutKind::Quick && delta != 0 {
+                    a.sampler.devices().wheel_volume(i32::from(delta));
+                    f.read_levels(a);
+                    a.status_changed();
+                    f.update(a);
                 }
             });
             return LRESULT(0);

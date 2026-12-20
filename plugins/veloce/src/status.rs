@@ -164,7 +164,7 @@ pub mod sys {
             self.endpoint.as_ref().map(|(_, ep)| ep.clone())
         }
 
-        fn volume(&mut self) -> Option<(u32, bool)> {
+        pub fn volume(&mut self) -> Option<(u32, bool)> {
             let ep = self.endpoint()?;
             // SAFETY: a live endpoint.
             let v = unsafe { Some(((ep.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as u32, ep.GetMute().ok()?.as_bool())) };

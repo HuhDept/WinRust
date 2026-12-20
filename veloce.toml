@@ -7,7 +7,7 @@
 # battery (hidden on a PC without one), tray (the apps' tray icons; hidden while there are none).
 # A module may appear more than once (tray only once).
 # On a tray icon a click and a right-click go to its app, as on the Windows taskbar.
-# On the volume pill the wheel changes the volume and a click mutes.
+# On the volume pill the wheel changes the volume. A click on the network, volume or battery pill opens quick settings.
 # A click on clock or date opens a calendar (wheel or arrow keys change the month), on cpu or memory the system
 # details, on launcher an app search (type to filter, Up/Down and Enter or a click to start, empty shows the most
 # used). A click elsewhere, Esc or a second click on the pill closes it.

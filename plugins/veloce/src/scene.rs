@@ -63,6 +63,13 @@ pub enum Action {
     Launch(usize),
     /// The tray overflow's icon n.
     TrayIcon(usize),
+    /// Quick settings: a radio tile, the mute button, a slider (dragged), a Wi-Fi network, the way to Settings.
+    Tile(crate::quick::Tile),
+    Mute,
+    VolumeSlider,
+    BrightnessSlider,
+    Network(usize),
+    AllSettings,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

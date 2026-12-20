@@ -30,7 +30,7 @@ pub enum ModuleKind {
     Memory,
     /// The connection in use: Wi-Fi signal or cable; red without internet.
     Network,
-    /// Output volume: the wheel changes it, a click mutes.
+    /// Output volume: the wheel changes it, a click opens quick settings.
     Volume,
     /// Charge and charging; hidden on a PC without a battery.
     Battery,
