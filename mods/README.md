@@ -68,6 +68,7 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 | `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file | |
 | `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts | |
 | `print(x)` | a line in the mod's log | |
+| `taskbar_style(#{ ... })` | overrides the WinRust taskbar palette and app-button shape when the mod loads | `taskbar` |
 | `copy(text)`, `paste()` | the clipboard | `clipboard` |
 | `windows()`, `active()` | the open windows / the one in front: `w.title`, `w.app` (`"chrome"`), `w.pid` | `windows` |
 | `w.focus()`, `w.close()`, `w.minimize()`, `w.maximize()`, `w.restore()` | | `windows` |
@@ -80,6 +81,31 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 | `fetch(url)` | the text of an https page, only from hosts in the permission; `parse_json(text)` turns JSON into a map | `net:host` |
 
 Everything else is plain Rhai: `let`, `if`, `for`, `while`, functions (`fn name(x) { ... }`), strings (`` `text ${expr}` ``), numbers, arrays, maps.
+
+### Styling the taskbar
+
+Save this as a `.rhai` mod and open the search card to load it. This function requires a WinRust build with the taskbar styling API.
+
+```rhai
+// name: Midnight taskbar
+// description: A dark blue palette with rounded app buttons
+// permissions: taskbar
+
+taskbar_style(#{
+    background: "#111827",
+    border: "#334155",
+    hover: "#263449",
+    active: "#334C68",
+    accent: "#7DD3FC",
+    text: "#F0F9FF",
+    muted: "#AFC4D8",
+    button_radius: 6
+});
+```
+
+All fields are optional. Colors are opaque `#RRGGBB` strings, and `button_radius` is an integer from 0 to 24 in logical pixels. Zero squares the app buttons. The radius applies to standard app buttons, and WinRust's square style still keeps them square. Native glass and Dock rendering keep their own material and shape. Flyouts and settings keep their regular WinRust style.
+
+Call the function at the top level. Within one mod, later calls replace the properties they specify. When multiple installed mods set a style, the first valid style in filename order wins. Unspecified fields follow the regular style. After editing or removing a mod, reopen the search card to reload it. Removing the last style restores the regular taskbar appearance.
 
 ### Permissions
 

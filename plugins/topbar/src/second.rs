@@ -543,6 +543,7 @@ pub(super) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
 }
 
 unsafe fn paint(hwnd: HWND) {
+    let _style = taskbar_style::scope();
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
@@ -576,13 +577,13 @@ unsafe fn paint(hwnd: HWND) {
             let act = !away && b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w)));
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4), taskbar_style::button_diameter());
             } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), sc(8));
+                fill(dc, r, mix(pal().active, pal().accent, 0.12), taskbar_style::button_diameter());
             } else if hot == i as i32 {
-                fill(dc, r, pal().hover, sc(8));
+                fill(dc, r, pal().hover, taskbar_style::button_diameter());
             } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
+                fill(dc, r, mix(pal().bg, pal().text, 0.05), taskbar_style::button_diameter());
             }
             if i == 0 {
                 // four tiles, about as large as the app icons

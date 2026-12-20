@@ -219,10 +219,10 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
+                fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), taskbar_style::button_diameter());
             }
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4), taskbar_style::button_diameter());
             }
             if i == 0 {
                 let t = ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * tp)) as i32;
@@ -332,19 +332,22 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
     let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
-    let (mut dc, mut bmp, k) = BG.get();
+    let (mut dc, bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
     }
     if dc.is_null() {
         dc = CreateCompatibleDC(wdc);
     }
+    let next = CreateCompatibleBitmap(wdc, cr.right, h);
+    if next.is_null() {
+        return dc;
+    }
+    SelectObject(dc, next); // the DC's first bitmap is the stock 1x1 one: nothing to give back
     if !bmp.is_null() {
         DeleteObject(bmp);
     }
-    bmp = CreateCompatibleBitmap(wdc, cr.right, h);
-    SelectObject(dc, bmp); // the DC's first bitmap is the stock 1x1 one: nothing to give back
-    BG.set((dc, bmp, key));
+    BG.set((dc, next, key));
     if style().glass() {
         // clear glass: DWM shows its blur where the bar is black, and draws the rim
         fill(dc, cr, 0, 0);
@@ -484,6 +487,7 @@ pub(crate) fn bar_alpha() -> u8 {
 }
 
 pub(super) unsafe fn paint(hwnd: HWND) {
+    let _style = taskbar_style::scope();
     let _t = liquid::Span::new("bar-frame");
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
@@ -566,12 +570,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
-                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
+                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), taskbar_style::button_diameter());
             } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
+                fill(dc, r, mix(pal().bg, pal().text, 0.05), taskbar_style::button_diameter());
             }
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4), taskbar_style::button_diameter());
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click

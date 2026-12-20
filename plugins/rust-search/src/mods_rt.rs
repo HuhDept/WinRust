@@ -66,10 +66,39 @@ fn write_widgets() {
     }
 }
 
-/// After the mods (re)load: timers, hooks and listeners for what the loaded mods use, nothing else.
+fn publish_taskbar_style(all: &Scripts) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Read};
+    use winrust_common::taskbar_style::{TaskbarStyle, path};
+    let Some(file) = path() else { return Ok(()) };
+    let style = all.iter().flatten().map(|script| script.taskbar_style)
+        .find(|style| *style != TaskbarStyle::default()).unwrap_or_default();
+    let body = style.encode();
+    match fs::File::open(&file) {
+        Ok(current) => {
+            let mut old = Vec::with_capacity(body.len() + 1);
+            if current.take(body.len() as u64 + 1).read_to_end(&mut old).is_ok() && old == body.as_bytes() {
+                return Ok(());
+            }
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound && body.is_empty() => return Ok(()),
+        Err(_) => {}
+    }
+    fs::create_dir_all(file.parent().unwrap())?;
+    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let result = fs::write(&temp, body).and_then(|()| fs::rename(&temp, &file));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
+/// After the mods (re)load: refresh their style, timers, hooks and listeners.
 pub unsafe fn reset(h: HWND) {
     MAIN.store(h as isize, Relaxed);
     let all = scripts();
+    if let Err(err) = publish_taskbar_style(&all) {
+        eprintln!("Could not publish taskbar style: {err}");
+    }
     let now = Instant::now();
     let (mut every, mut at, mut widgets, mut expand) = (vec![], vec![], vec![], vec![]);
     let (mut win_events, mut battery, mut clip) = (false, false, false);

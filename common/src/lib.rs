@@ -29,6 +29,7 @@ pub mod mem;
 pub mod mft;
 pub mod mft_runs;
 pub mod mods;
+pub mod taskbar_style;
 pub mod place;
 pub mod power;
 pub mod proc;
