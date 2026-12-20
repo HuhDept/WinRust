@@ -285,7 +285,7 @@ fn with_flyout(hwnd: HWND, f: impl FnOnce(&mut Flyout, &mut App)) {
 /// shell's `shell:AppsFolder` address fails when Explorer is not the shell), a desktop app by the program its id
 /// names, a Start Menu shortcut through the shell. Counts the launch, so Start, rust-search and the launcher rank
 /// the app alike. Runs on a thread of its own.
-fn launch_row(row: String) {
+pub(crate) fn launch_row(row: String) {
     use winrust_common::{apps, launch, usage};
     if let Some(name) = apps::usage_name(&row, apps::name_of) {
         usage::bump(&name);

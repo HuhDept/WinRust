@@ -43,6 +43,8 @@ layout.rs  bar.rs                    where pills go (taffy) and the bar's scene
 scene.rs                             Item list + hit areas; colours as Paint tokens
 flyout.rs  calendar.rs  launcher.rs  flyout scenes and their pure logic
 anim.rs                              Fade (120 ms) driven by a 16 ms timer
+dock.rs  dockwin.rs                  the bottom dock: pure items/click/layout/scene + its window, windows, icons
+shell.rs                             hiding the taskbar, appbar + work area, restore on every way out
 renderer.rs  popup.rs  main.rs       Windows only: drawing, flyout window, bar window and App state
 ```
 

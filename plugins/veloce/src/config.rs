@@ -140,12 +140,32 @@ impl Default for LoadConfig {
     }
 }
 
+/// The dock at the bottom (`[dock]`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DockConfig {
+    pub enabled: bool,
+    /// Pinned apps, in order: an exe name (`msedge.exe`), a full exe path, or a Store app id (`Family!App`).
+    pub pinned: Vec<String>,
+    /// Icon size in pixels at 100 % scale.
+    pub icon_size: f32,
+}
+
+impl Default for DockConfig {
+    fn default() -> Self {
+        DockConfig { enabled: true, pinned: vec!["explorer.exe".into(), "msedge.exe".into()], icon_size: 40.0 }
+    }
+}
+
+impl Eq for DockConfig {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub groups: Groups,
     /// Hide the Windows taskbar while veloce runs and reserve the bar's strip, so maximized windows start below it.
     /// The taskbar comes back when veloce ends.
     pub hide_taskbar: bool,
+    pub dock: DockConfig,
     pub clock: ClockConfig,
     pub date: DateConfig,
     pub cpu: LoadConfig,
@@ -157,6 +177,7 @@ impl Default for Config {
         Config {
             groups: Groups::default(),
             hide_taskbar: true,
+            dock: DockConfig::default(),
             clock: ClockConfig::default(),
             date: DateConfig::default(),
             cpu: LoadConfig::default(),
@@ -170,6 +191,7 @@ impl Default for Config {
 #[serde(default, deny_unknown_fields)]
 struct RawConfig {
     bar: RawBar,
+    dock: DockConfig,
     clock: ClockConfig,
     date: DateConfig,
     cpu: LoadConfig,
@@ -211,7 +233,11 @@ impl Config {
             right: group(raw.bar.right, d.right, "right"),
         };
         let hide_taskbar = raw.bar.hide_taskbar.unwrap_or(true);
-        let mut cfg = Config { groups, hide_taskbar, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let mut dock = raw.dock;
+        if !(16.0..=128.0).contains(&dock.icon_size) {
+            dock.icon_size = DockConfig::default().icon_size;
+        }
+        let mut cfg = Config { groups, hide_taskbar, dock, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }
@@ -309,5 +335,14 @@ mod tests {
     fn the_taskbar_is_hidden_unless_asked_not_to() {
         assert!(Config::parse("").unwrap().0.hide_taskbar);
         assert!(!Config::parse("[bar]\nhide_taskbar = false").unwrap().0.hide_taskbar);
+    }
+
+    #[test]
+    fn the_dock_reads_its_pins_and_keeps_a_sane_icon_size() {
+        let (c, _) = Config::parse("[dock]\npinned = [\"code.exe\"]\nicon_size = 4.0").unwrap();
+        assert_eq!(c.dock.pinned, vec!["code.exe".to_string()]);
+        assert_eq!(c.dock.icon_size, 40.0);
+        assert!(c.dock.enabled);
+        assert!(Config::parse("[dock]\npined = []").is_err(), "a typo in a dock key is an error");
     }
 }

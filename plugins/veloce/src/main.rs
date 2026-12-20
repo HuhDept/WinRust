@@ -19,6 +19,9 @@ mod anim;
 mod bar;
 mod calendar;
 mod config;
+mod dock;
+#[cfg(windows)]
+mod dockwin;
 mod files;
 mod flyout;
 mod launcher;
@@ -60,6 +63,7 @@ mod win {
     use crate::anim::{self, Fade};
     use crate::bar::{self, BarStyle, Measured, PillContent};
     use crate::config::{Config, ModuleKind};
+    use crate::dockwin::Dock;
     use crate::files::{self, Watch};
     use crate::flyout;
     use crate::layout::{self, BarLayout, Bounds};
@@ -81,12 +85,15 @@ mod win {
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
     use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
     use windows::Win32::UI::WindowsAndMessaging::*;
-    use windows::core::{PCWSTR, Result, w};
+    use windows::core::{HSTRING, PCWSTR, Result, w};
 
     const CLASS: PCWSTR = w!("WinRustVeloce");
     const PILL_CLASS: PCWSTR = w!("WinRustVelocePill");
     /// Posted to the host window: monitor or DPI changed, lay the bar out again (not from inside a pill's handler).
     const WM_APP_PLACE: u32 = WM_APP + 1;
+    /// Windows opened, closed or came to the front: the dock is read again once they settle.
+    const DOCK_TIMER: usize = 3;
+    const DOCK_SETTLE_MS: u32 = 60;
     /// "TaskbarCreated": explorer (re)started; its appbar list is empty and its taskbar visible again.
     static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
     const CLOCK_TIMER: usize = 1;
@@ -147,6 +154,9 @@ mod win {
         shown_once: bool,
         /// Registered as an appbar with the taskbar hidden (`hide_taskbar`).
         took_taskbar: bool,
+        pub(crate) dock: Option<Dock>,
+        /// Switched to the Windows taskbar from the menu: taskbar shown, no dock, until switched back.
+        windows_mode: bool,
     }
 
     thread_local! {
@@ -197,6 +207,8 @@ mod win {
         // SAFETY: a static string.
         TASKBAR_CREATED.store(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }, Ordering::SeqCst);
         crate::popup::register()?;
+        crate::dockwin::register()?;
+        crate::dockwin::watch_windows();
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
@@ -229,6 +241,8 @@ mod win {
             anim_last: 0,
             shown_once: false,
             took_taskbar: false,
+            dock: None,
+            windows_mode: false,
         };
         trace!("settings: {} / {}", source(Palette::find()), source(Config::find()));
         app.set_modules();
@@ -372,15 +386,16 @@ mod win {
                 "bar at {},{} size {}x{} (dpi scale {}), monitor {}x{}",
                 mon.left, mon.top, self.width, self.height, self.scale, mon.right - mon.left, mon.bottom - mon.top
             );
-            self.take_taskbar(mon);
+            let bottom = self.place_dock();
+            self.take_taskbar(mon, bottom);
             // Size, DPI or font changed: new GPU resources, text formats and pill windows' surfaces.
             self.drop_gpu();
             self.paint();
         }
 
         /// With `hide_taskbar`: hides the Windows taskbar and reserves the bar's strip; without it, gives both back.
-        fn take_taskbar(&mut self, mon: RECT) {
-            if !self.config.hide_taskbar {
+        fn take_taskbar(&mut self, mon: RECT, bottom: i32) {
+            if !self.config.hide_taskbar || self.windows_mode {
                 if self.took_taskbar {
                     shell::restore();
                     self.took_taskbar = false;
@@ -395,8 +410,106 @@ mod win {
             // Hide first: setting the taskbar to auto-hide makes explorer work out the work area again, and the strip
             // reserved after that is the one that stays.
             shell::hide_taskbar();
-            shell::reserve(self.hwnd, (mon.left, mon.top, mon.right, mon.bottom), self.height, 0);
-            trace!("taskbar hidden, top {} px reserved", self.height);
+            shell::reserve(self.hwnd, (mon.left, mon.top, mon.right, mon.bottom), self.height, bottom);
+            trace!("taskbar hidden, top {} px and bottom {bottom} px reserved", self.height);
+        }
+
+        /// Creates, places or removes the dock; returns the strip it keeps at the bottom of the screen.
+        fn place_dock(&mut self) -> i32 {
+            if !self.config.dock.enabled || self.windows_mode {
+                if let Some(d) = self.dock.take() {
+                    // SAFETY: our own window; its handler finds no dock any more.
+                    let _ = unsafe { DestroyWindow(d.hwnd) };
+                }
+                return 0;
+            }
+            if self.dock.is_none() {
+                match Dock::new() {
+                    Ok(d) => self.dock = Some(d),
+                    Err(e) => {
+                        log("dock", &e);
+                        return 0;
+                    }
+                }
+            }
+            let Some(d) = self.dock.as_mut() else { return 0 };
+            let c = &self.config.dock;
+            d.place(self.monitor, self.scale, &self.palette, c.icon_size, &c.pinned);
+            d.reserved()
+        }
+
+        /// A window opened, closed, or came to the front: read the dock again once things settle.
+        pub(crate) fn dock_changed(&mut self) {
+            if self.dock.is_some() {
+                // SAFETY: a timer on our own window; setting it again pushes it back (events come in bursts).
+                unsafe { SetTimer(Some(self.hwnd), DOCK_TIMER, DOCK_SETTLE_MS, None) };
+            }
+        }
+
+        fn refresh_dock(&mut self) {
+            if self.dock.as_mut().is_some_and(Dock::refresh) {
+                self.paint_dock();
+            }
+        }
+
+        /// Draws the dock; on a lost device builds the GPU objects again and draws everything.
+        pub(crate) fn paint_dock(&mut self) {
+            if !self.ensure_gpu() {
+                return;
+            }
+            let Some(gpu) = self.gpu.clone() else { return };
+            let Some(d) = self.dock.as_mut() else { return };
+            if !d.paint(&gpu, &self.palette) {
+                eprintln!("veloce: GPU device lost, recreating");
+                self.drop_gpu();
+                self.paint();
+            }
+        }
+
+        /// The right-click menu of the bar and the dock: veloce in the taskbar's place, or the Windows taskbar back;
+        /// and quitting.
+        pub(crate) fn show_menu(&mut self) {
+            let Some(owner) = self.pills.first().map(|p| p.hwnd) else { return };
+            let veloce = HSTRING::from("Veloce");
+            let windows = HSTRING::from(t!("Панель задач Windows", "Windows taskbar", ja: "Windows タスクバー",
+                pt: "Barra de tarefas do Windows", zh: "Windows 任务栏", tw: "Windows 工作列", ko: "Windows 작업 표시줄",
+                cs: "Hlavní panel Windows", es: "Barra de tareas de Windows", de: "Windows-Taskleiste",
+                fr: "Barre des tâches Windows", tr: "Windows görev çubuğu"));
+            let quit = HSTRING::from(t!("Закрыть veloce", "Quit veloce", ja: "veloce を終了", pt: "Sair do veloce",
+                zh: "退出 veloce", tw: "結束 veloce", ko: "veloce 종료", cs: "Ukončit veloce", es: "Salir de veloce",
+                de: "veloce beenden", fr: "Quitter veloce", tr: "veloce'dan çık"));
+            let check = |on: bool| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
+            // SAFETY: a menu made, shown and destroyed here; the strings outlive it. The owner must be in front for the
+            // menu to close on a click elsewhere, and gets a WM_NULL afterwards (both as Windows documents).
+            let cmd = unsafe {
+                let Ok(menu) = CreatePopupMenu() else { return };
+                let _ = AppendMenuW(menu, check(!self.windows_mode), 1, &veloce);
+                let _ = AppendMenuW(menu, check(self.windows_mode), 2, &windows);
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+                let _ = AppendMenuW(menu, MF_STRING, 3, &quit);
+                let mut pt = POINT::default();
+                let _ = GetCursorPos(&mut pt);
+                let _ = SetForegroundWindow(owner);
+                let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, None, owner, None).0;
+                let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
+                let _ = DestroyMenu(menu);
+                cmd
+            };
+            match cmd {
+                1 | 2 => {
+                    let windows = cmd == 2;
+                    if windows != self.windows_mode {
+                        self.windows_mode = windows;
+                        trace!("switched to {}", if windows { "the Windows taskbar" } else { "veloce" });
+                        self.place();
+                    }
+                }
+                3 => {
+                    // SAFETY: posting to our own window; it closes once this handler has returned.
+                    let _ = unsafe { PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                }
+                _ => {}
+            }
         }
 
         /// A fullscreen app (a game, a video) came up or went away on the bar's monitor: get out of its way.
@@ -407,6 +520,9 @@ mod win {
             for p in &self.pills {
                 // SAFETY: our own windows.
                 let _ = unsafe { ShowWindow(p.hwnd, if fullscreen { SW_HIDE } else { SW_SHOWNA }) };
+            }
+            if let Some(d) = &self.dock {
+                d.show(!fullscreen);
             }
         }
 
@@ -428,6 +544,9 @@ mod win {
         fn drop_gpu(&mut self) {
             for p in &mut self.pills {
                 p.renderer = None;
+            }
+            if let Some(d) = self.dock.as_mut() {
+                d.drop_renderer();
             }
             self.gpu = None;
         }
@@ -566,6 +685,11 @@ mod win {
                     }
                 }
                 if !lost {
+                    if let Some(d) = self.dock.as_mut() {
+                        lost = !d.paint(&gpu, &self.palette);
+                    }
+                }
+                if !lost {
                     if !self.shown_once && shown > 0 {
                         self.shown_once = true;
                         trace!("first frame shown in {shown} pill windows");
@@ -641,6 +765,8 @@ mod win {
                 self.reload();
                 return;
             }
+            // Events cover windows coming and going; this catches anything they missed.
+            self.refresh_dock();
             // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
             if self.refresh_items() {
                 self.relayout();
@@ -693,6 +819,12 @@ mod win {
             }
             if bar_moved {
                 self.paint();
+            }
+            if self.dock.as_ref().is_some_and(Dock::fading) {
+                if let Some(d) = self.dock.as_mut() {
+                    moving |= d.anim_step(dt);
+                }
+                self.paint_dock();
             }
             if let Some(mut f) = self.flyout.take() {
                 moving |= f.anim_step(dt, &self.palette);
@@ -807,6 +939,12 @@ mod win {
                 });
                 return LRESULT(0);
             }
+            WM_TIMER if wp.0 == DOCK_TIMER => {
+                // SAFETY: our own timer.
+                let _ = unsafe { KillTimer(Some(hwnd), DOCK_TIMER) };
+                with_app(App::refresh_dock);
+                return LRESULT(0);
+            }
             WM_TIMER if wp.0 == ANIM_TIMER => {
                 with_app(App::anim_tick);
                 return LRESULT(0);
@@ -910,6 +1048,10 @@ mod win {
                         a.wheel_pill(i, delta);
                     }
                 });
+                return LRESULT(0);
+            }
+            WM_RBUTTONUP => {
+                with_app(App::show_menu);
                 return LRESULT(0);
             }
             WM_DPICHANGED => {

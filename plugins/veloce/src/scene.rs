@@ -49,6 +49,8 @@ pub enum Item {
     Circle { cx: f32, cy: f32, r: f32, paint: Paint },
     /// One line, vertically centred in `bounds`, aligned horizontally by `align`.
     Text { bounds: Bounds, text: String, font: Font, size_px: f32, weight: Weight, align: Align, paint: Paint },
+    /// A picture the renderer holds under the key `image` (an app icon), scaled into `bounds`. Nothing when it has none.
+    Image { bounds: Bounds, image: u64 },
 }
 
 /// What a click on part of a window does.

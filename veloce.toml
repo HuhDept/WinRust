@@ -19,6 +19,15 @@ right = ["network", "volume", "battery", "memory"]
 # veloce ends (Esc on a pill, Ctrl+C in its console); after a crash, run "veloce --restore".
 hide_taskbar = true
 
+# The dock at the bottom: pinned apps first, then every other app with open windows. A click starts a pinned app,
+# brings an app's window to the front, minimizes it when it is already in front, or goes to its next window.
+# A pin is an exe name ("msedge.exe", found the way the Run box finds it), a full exe path, or a Store app id
+# ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"). Right-click the bar or the dock to switch to the Windows taskbar.
+[dock]
+enabled = true
+pinned = ["explorer.exe", "msedge.exe"]
+icon_size = 40.0
+
 [clock]
 seconds = true
 hour12 = false

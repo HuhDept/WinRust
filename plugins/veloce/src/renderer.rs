@@ -5,6 +5,7 @@ use crate::layout::Bounds;
 use crate::palette::{Color, Palette};
 use crate::scene::{Align, Font, Item, Paint, Scene, Weight};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -12,7 +13,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEBUG_LEVEL_NONE,
-    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_OPTIONS,
+    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_FACTORY_OPTIONS,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
     ID2D1Bitmap1, ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1Image,
     ID2D1SolidColorBrush,
@@ -38,6 +39,13 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2,
     IDXGISurface, IDXGISwapChain1,
 };
+use windows::Win32::Graphics::Gdi::{HBITMAP, HPALETTE};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone,
+    WICBitmapPaletteTypeMedianCut, WICBitmapUseAlpha,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::UI::WindowsAndMessaging::HICON;
 use windows_numerics::{Matrix3x2, Vector2};
 use windows::core::{Error, HSTRING, Interface, Result, w};
 
@@ -64,6 +72,9 @@ pub struct Gpu {
     icon_family: String,
     /// Text formats by (font, size in 1/100 px, weight); a window uses a handful.
     formats: RefCell<Vec<(Font, u32, Weight, IDWriteTextFormat)>>,
+    /// Pictures by key (`Item::Image`): the dock's app icons.
+    images: RefCell<HashMap<u64, ID2D1Bitmap1>>,
+    wic: RefCell<Option<IWICImagingFactory>>,
 }
 
 impl Gpu {
@@ -85,6 +96,8 @@ impl Gpu {
             family: font_family.to_string(),
             icon_family,
             formats: RefCell::new(Vec::new()),
+            images: RefCell::new(HashMap::new()),
+            wic: RefCell::new(None),
         }))
     }
 
@@ -109,6 +122,58 @@ impl Gpu {
     /// Width of one line of text in pixels.
     pub fn measure(&self, text: &str, font: Font, size_px: f32, weight: Weight) -> Result<f32> {
         measure(&self.dwrite, &self.format(font, size_px, weight)?, text)
+    }
+
+    pub fn has_image(&self, key: u64) -> bool {
+        self.images.try_borrow().is_ok_and(|m| m.contains_key(&key))
+    }
+
+    fn wic(&self) -> Result<IWICImagingFactory> {
+        if let Some(f) = self.wic.try_borrow().ok().and_then(|w| w.clone()) {
+            return Ok(f);
+        }
+        // SAFETY: an in-process COM object; COM is initialized on this (the UI) thread.
+        let f: IWICImagingFactory = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? };
+        if let Ok(mut w) = self.wic.try_borrow_mut() {
+            *w = Some(f.clone());
+        }
+        Ok(f)
+    }
+
+    /// Keeps a 32-bit bitmap with alpha (what the shell's icon extraction gives) as picture `key`. The caller keeps
+    /// owning `bitmap`.
+    pub fn add_image_from_hbitmap(&self, key: u64, bitmap: HBITMAP) -> Result<()> {
+        let wic = self.wic()?;
+        // SAFETY: a live bitmap; WIC copies its pixels.
+        let source: IWICBitmapSource = unsafe { wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUseAlpha)?.cast()? };
+        self.add_wic(key, &wic, &source)
+    }
+
+    /// Keeps an icon as picture `key`. The caller keeps owning `icon`.
+    pub fn add_image_from_hicon(&self, key: u64, icon: HICON) -> Result<()> {
+        let wic = self.wic()?;
+        // SAFETY: a live icon; WIC copies its pixels.
+        let source: IWICBitmapSource = unsafe { wic.CreateBitmapFromHICON(icon)?.cast()? };
+        self.add_wic(key, &wic, &source)
+    }
+
+    fn add_wic(&self, key: u64, wic: &IWICImagingFactory, source: &IWICBitmapSource) -> Result<()> {
+        // SAFETY: plain conversions of live WIC objects into a bitmap of this device.
+        let bitmap = unsafe {
+            let converter = wic.CreateFormatConverter()?;
+            converter.Initialize(source, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                ..Default::default()
+            };
+            self.dc.CreateBitmapFromWicBitmap(&converter, Some(&props))?
+        };
+        if let Ok(mut m) = self.images.try_borrow_mut() {
+            m.insert(key, bitmap);
+        }
+        Ok(())
     }
 }
 
@@ -164,6 +229,14 @@ impl Renderer {
                 }
                 Item::Circle { cx, cy, r, paint } => {
                     self.brush(color(*paint, 1.0)).map(|b| fill_circle(dc, *cx, *cy, *r, &b))
+                }
+                Item::Image { bounds, image } => {
+                    if let Some(b) = self.gpu.images.try_borrow().ok().and_then(|m| m.get(image).cloned()) {
+                        let rect = D2D_RECT_F { left: bounds.x, top: bounds.y, right: bounds.right(), bottom: bounds.bottom() };
+                        // SAFETY: inside BeginDraw/EndDraw; a bitmap of this device.
+                        unsafe { dc.DrawBitmap(&b, Some(&rect), o, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None) };
+                    }
+                    Ok(())
                 }
                 Item::Text { bounds, text, font, size_px, weight, align, paint } => self.gpu.format(*font, *size_px, *weight).and_then(|f| {
                     let b = self.brush(color(*paint, 1.0))?;

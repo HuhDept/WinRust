@@ -1,0 +1,320 @@
+//! The dock at the bottom of the screen: pinned apps and the apps with open windows, one icon per app. A dot under an
+//! icon marks an app with windows, a wider bar the app in front.
+//!
+//! This file is pure and tested: which icons there are, what a click does, where everything goes and what is drawn.
+//! Reading windows, icons and starting apps is in `dockwin.rs`.
+
+use crate::layout::Bounds;
+use crate::scene::{Item, Paint, Scene};
+
+/// A pinned app from `veloce.toml`: an exe name (`msedge.exe`, found through the App Paths), a full exe path, or a
+/// Store app's id (`Microsoft.WindowsTerminal_8wekyb3d8bbwe!App`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pin {
+    /// What the user wrote.
+    pub spec: String,
+    /// Windows of this exe (lower-case file name) belong to the pin; empty for a Store app id.
+    pub exe: String,
+}
+
+impl Pin {
+    pub fn new(spec: &str) -> Pin {
+        let spec = spec.trim().to_string();
+        let exe = if is_app_id(&spec) { String::new() } else { exe_key(&spec) };
+        Pin { spec, exe }
+    }
+
+    pub fn is_app_id(&self) -> bool {
+        is_app_id(&self.spec)
+    }
+}
+
+/// A Store app id has a `!` between the package family and the app (`Family!App`).
+fn is_app_id(spec: &str) -> bool {
+    spec.contains('!') && !spec.contains('\\')
+}
+
+/// The lower-case file name of an exe path: what windows are grouped by.
+pub fn exe_key(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or(path).trim().to_lowercase()
+}
+
+/// An open window that belongs on the dock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Win {
+    pub hwnd: isize,
+    /// Full path of its exe ("" when the process cannot be read).
+    pub path: String,
+}
+
+/// One icon on the dock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DockItem {
+    /// Index in the pins, for a pinned app.
+    pub pin: Option<usize>,
+    /// Its open windows, most recently seen in front first, as listed.
+    pub windows: Vec<isize>,
+    /// What the icon is read from: an exe path, or a pin's spec when the app is not running.
+    pub icon: String,
+}
+
+/// The pins in their order, then every other app with windows, in the order its first window was listed. Windows of
+/// one exe share an icon; a window whose exe is unknown gets one of its own.
+pub fn items(pins: &[Pin], wins: &[Win]) -> Vec<DockItem> {
+    let mut out: Vec<DockItem> =
+        pins.iter().enumerate().map(|(i, p)| DockItem { pin: Some(i), windows: Vec::new(), icon: p.spec.clone() }).collect();
+    let mut keys: Vec<String> = pins.iter().map(|p| p.exe.clone()).collect();
+    for w in wins {
+        let key = exe_key(&w.path);
+        let at = if key.is_empty() { None } else { keys.iter().position(|k| *k == key) };
+        match at {
+            Some(i) => {
+                if out[i].windows.is_empty() && !w.path.is_empty() {
+                    // A running pin's icon comes from the very exe that runs.
+                    out[i].icon = w.path.clone();
+                }
+                out[i].windows.push(w.hwnd);
+            }
+            None => {
+                out.push(DockItem { pin: None, windows: vec![w.hwnd], icon: w.path.clone() });
+                keys.push(key);
+            }
+        }
+    }
+    out
+}
+
+/// What a click on an icon does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// Start the pinned app.
+    Launch(usize),
+    /// Bring this window to the front (restoring it when minimized).
+    Activate(isize),
+    /// The app's only window is in front: minimize it, as the taskbar does.
+    Minimize(isize),
+}
+
+/// No windows: start it. One of its windows in front: with one window minimize it, with more go to the next one.
+/// Otherwise bring its first window to the front.
+pub fn click(item: &DockItem, foreground: isize) -> Option<Click> {
+    if item.windows.is_empty() {
+        return item.pin.map(Click::Launch);
+    }
+    match item.windows.iter().position(|&w| w == foreground) {
+        Some(_) if item.windows.len() == 1 => Some(Click::Minimize(foreground)),
+        Some(i) => Some(Click::Activate(item.windows[(i + 1) % item.windows.len()])),
+        None => Some(Click::Activate(item.windows[0])),
+    }
+}
+
+/// Sizes of the dock in pixels (already scaled).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DockMetrics {
+    pub icon: f32,
+    /// Room around each icon inside its hover cell.
+    pub pad: f32,
+    pub gap: f32,
+    /// From the screen's bottom edge to the dock.
+    pub margin: f32,
+    pub radius: f32,
+    pub border: f32,
+}
+
+impl DockMetrics {
+    pub fn new(icon_size: f32, scale: f32, radius: f32, border: f32) -> DockMetrics {
+        DockMetrics {
+            icon: (icon_size * scale).round(),
+            pad: (8.0 * scale).round(),
+            gap: (4.0 * scale).round(),
+            margin: (8.0 * scale).round(),
+            radius: radius * scale,
+            border: border * scale,
+        }
+    }
+
+    fn cell(&self) -> f32 {
+        self.icon + 2.0 * self.pad
+    }
+
+    /// The dock's height.
+    pub fn height(&self) -> f32 {
+        self.cell() + 2.0 * self.pad
+    }
+
+    /// How much of the screen's bottom the dock keeps for itself: its height and the margin under it.
+    pub fn reserved(&self) -> i32 {
+        (self.height() + self.margin).ceil() as i32
+    }
+}
+
+/// Where the dock goes on a monitor `width` x `height` (its own pixels), and its icon cells inside the dock window.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DockLayout {
+    /// The dock window on the monitor.
+    pub frame: Bounds,
+    /// Icon cells in the dock window's own coordinates.
+    pub cells: Vec<Bounds>,
+}
+
+impl DockLayout {
+    pub fn cell_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.cells.iter().position(|c| x >= c.x && x < c.right() && y >= c.y && y < c.bottom())
+    }
+}
+
+/// `n` icons centered at the bottom of the monitor. An empty dock still has the size of one cell, so it does not vanish.
+pub fn layout(n: usize, m: &DockMetrics, width: f32, height: f32) -> DockLayout {
+    let cell = m.cell();
+    let slots = n.max(1) as f32;
+    let w = 2.0 * m.pad + slots * cell + (slots - 1.0) * m.gap;
+    let h = m.height();
+    let frame = Bounds { x: ((width - w) / 2.0).round(), y: (height - m.margin - h).round(), w: w.round(), h: h.round() };
+    let cells = (0..n).map(|i| Bounds { x: m.pad + i as f32 * (cell + m.gap), y: m.pad, w: cell, h: cell }).collect();
+    DockLayout { frame, cells }
+}
+
+/// What one icon looks like right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct IconState {
+    /// The image to draw (see `Item::Image`); 0 = none loaded yet.
+    pub image: u64,
+    pub running: bool,
+    /// One of its windows is in front.
+    pub active: bool,
+    /// Hover shade, 0..1.
+    pub hover: f32,
+    pub pressed: bool,
+}
+
+/// The dock: a rounded surface with a hairline border, a cell per icon with its hover shade, the icon, and under a
+/// running app a dot (a short bar for the app in front).
+pub fn dock_scene(l: &DockLayout, icons: &[IconState], m: &DockMetrics) -> Scene {
+    let mut s = Scene { width: l.frame.w, height: l.frame.h, ..Default::default() };
+    let all = Bounds { x: 0.0, y: 0.0, w: l.frame.w, h: l.frame.h };
+    s.items.push(Item::Fill { bounds: all, radius: m.radius, paint: Paint::Surface, alpha: 1.0 });
+    if m.border > 0.0 {
+        let (bounds, radius) = crate::scene::inset_stroke(all, m.radius, m.border);
+        s.items.push(Item::Stroke { bounds, radius, paint: Paint::Border, width: m.border });
+    }
+    let cell_radius = (m.radius - m.pad / 2.0).max(m.pad);
+    for (c, st) in l.cells.iter().zip(icons) {
+        if st.pressed {
+            s.items.push(Item::Fill { bounds: *c, radius: cell_radius, paint: Paint::Active, alpha: 1.0 });
+        } else if st.hover > 0.0 {
+            s.items.push(Item::Fill { bounds: *c, radius: cell_radius, paint: Paint::Hover, alpha: st.hover });
+        }
+        if st.image != 0 {
+            let icon = Bounds { x: c.x + m.pad, y: c.y + m.pad, w: m.icon, h: m.icon };
+            s.items.push(Item::Image { bounds: icon, image: st.image });
+        }
+        if st.running {
+            let r = (m.pad / 4.0).max(1.5);
+            let cy = c.bottom() + (m.pad / 2.0).min(r * 2.0);
+            if st.active {
+                let w = m.icon / 3.0;
+                let bar = Bounds { x: c.x + (c.w - w) / 2.0, y: cy - r, w, h: 2.0 * r };
+                s.items.push(Item::Fill { bounds: bar, radius: r, paint: Paint::Accent, alpha: 1.0 });
+            } else {
+                s.items.push(Item::Circle { cx: c.x + c.w / 2.0, cy, r, paint: Paint::Muted });
+            }
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn win(hwnd: isize, path: &str) -> Win {
+        Win { hwnd, path: path.into() }
+    }
+
+    #[test]
+    fn a_pin_is_an_exe_or_a_store_app() {
+        assert_eq!(Pin::new("msedge.exe").exe, "msedge.exe");
+        assert_eq!(Pin::new(r"C:\Program Files\App\App.EXE").exe, "app.exe");
+        let store = Pin::new("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        assert!(store.is_app_id());
+        assert_eq!(store.exe, "");
+    }
+
+    #[test]
+    fn windows_join_their_pin_and_others_get_an_icon_each_app() {
+        let pins = [Pin::new("explorer.exe"), Pin::new("msedge.exe")];
+        let wins = [
+            win(1, r"C:\Program Files\Code\Code.exe"),
+            win(2, r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+            win(3, r"C:\Program Files\Code\Code.exe"),
+            win(4, ""),
+        ];
+        let it = items(&pins, &wins);
+        assert_eq!(it.len(), 4);
+        assert_eq!(it[0], DockItem { pin: Some(0), windows: vec![], icon: "explorer.exe".into() });
+        assert_eq!(it[1].windows, vec![2]);
+        assert!(it[1].icon.ends_with("msedge.exe") && it[1].icon.contains("Edge"), "the running exe's icon");
+        assert_eq!(it[2], DockItem { pin: None, windows: vec![1, 3], icon: r"C:\Program Files\Code\Code.exe".into() });
+        assert_eq!(it[3].windows, vec![4]);
+    }
+
+    #[test]
+    fn two_unknown_exes_do_not_share_an_icon() {
+        let it = items(&[], &[win(1, ""), win(2, "")]);
+        assert_eq!(it.len(), 2);
+    }
+
+    #[test]
+    fn a_click_starts_activates_cycles_or_minimizes() {
+        let pinned = DockItem { pin: Some(3), windows: vec![], icon: String::new() };
+        assert_eq!(click(&pinned, 0), Some(Click::Launch(3)));
+        let one = DockItem { pin: None, windows: vec![7], icon: String::new() };
+        assert_eq!(click(&one, 9), Some(Click::Activate(7)));
+        assert_eq!(click(&one, 7), Some(Click::Minimize(7)));
+        let three = DockItem { pin: None, windows: vec![7, 8, 9], icon: String::new() };
+        assert_eq!(click(&three, 8), Some(Click::Activate(9)));
+        assert_eq!(click(&three, 9), Some(Click::Activate(7)));
+        assert_eq!(click(&three, 1), Some(Click::Activate(7)));
+    }
+
+    #[test]
+    fn the_dock_sits_centered_above_the_bottom_edge() {
+        let m = DockMetrics::new(40.0, 1.0, 12.0, 1.0);
+        let l = layout(3, &m, 1920.0, 1080.0);
+        // cell 56, dock 8 + 3*56 + 2*4 + 8 = 192 wide, 56 + 16 = 72 high, 8 above the edge
+        assert_eq!(l.frame, Bounds { x: 864.0, y: 1000.0, w: 192.0, h: 72.0 });
+        assert_eq!(l.cells[1], Bounds { x: 68.0, y: 8.0, w: 56.0, h: 56.0 });
+        assert_eq!(m.reserved(), 80);
+        assert_eq!(l.cell_at(70.0, 30.0), Some(1));
+        assert_eq!(l.cell_at(65.0, 30.0), None, "the gap between cells");
+    }
+
+    #[test]
+    fn an_empty_dock_keeps_one_cell() {
+        let m = DockMetrics::new(40.0, 2.0, 12.0, 1.0);
+        let l = layout(0, &m, 2904.0, 1624.0);
+        assert!(l.frame.w > 0.0 && l.cells.is_empty());
+    }
+
+    #[test]
+    fn the_scene_marks_running_and_active_apps() {
+        let m = DockMetrics::new(40.0, 1.0, 12.0, 1.0);
+        let l = layout(3, &m, 1920.0, 1080.0);
+        let icons = [
+            IconState { image: 11, ..Default::default() },
+            IconState { image: 12, running: true, ..Default::default() },
+            IconState { image: 0, running: true, active: true, hover: 0.5, ..Default::default() },
+        ];
+        let s = dock_scene(&l, &icons, &m);
+        let images = s.items.iter().filter(|i| matches!(i, Item::Image { .. })).count();
+        assert_eq!(images, 2, "an icon not loaded yet draws nothing");
+        assert!(s.items.iter().any(|i| matches!(i, Item::Circle { paint: Paint::Muted, .. })));
+        assert!(s.items.iter().any(|i| matches!(i, Item::Fill { paint: Paint::Accent, .. })));
+        assert!(s.items.iter().any(|i| matches!(i, Item::Fill { paint: Paint::Hover, alpha, .. } if *alpha == 0.5)));
+        for i in &s.items {
+            if let Item::Image { bounds, .. } = i {
+                assert!(bounds.bottom() <= s.height && bounds.right() <= s.width);
+            }
+        }
+    }
+}
