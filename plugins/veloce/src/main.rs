@@ -118,6 +118,8 @@ mod win {
         last_close: Option<(usize, u64)>,
         anim_running: bool,
         anim_last: u64,
+        /// The first frame reached the screen (for the debug trace).
+        shown_once: bool,
     }
 
     thread_local! {
@@ -137,6 +139,15 @@ mod win {
         eprintln!("veloce: {what}: {e}");
     }
 
+    /// Startup and drawing steps, printed in a debug build's console only, so a bar that does not show can be traced.
+    macro_rules! trace {
+        ($($t:tt)*) => {
+            if cfg!(debug_assertions) {
+                eprintln!("veloce: {}", format_args!($($t)*));
+            }
+        };
+    }
+
     pub(crate) fn now_ms() -> u64 {
         // SAFETY: plain value out.
         unsafe { GetTickCount64() }
@@ -151,7 +162,9 @@ mod win {
         // Core Audio (the volume pill) needs COM on this thread.
         // SAFETY: once, on the UI thread, before any COM object exists.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        trace!("starting in {}", std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default());
         let hwnd = create_window()?;
+        trace!("bar window created");
         crate::popup::register()?;
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
@@ -183,16 +196,22 @@ mod win {
             last_close: None,
             anim_running: false,
             anim_last: 0,
+            shown_once: false,
         };
+        trace!("settings: {} / {}", source(Palette::find()), source(Config::find()));
         app.set_modules();
+        trace!("modules: {:?}", app.modules);
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         with_app(|a| {
             a.sampler.tick(&a.modules);
             a.refresh_items();
+            trace!("{} pills to show", a.items.len());
             a.place();
             a.arm_clock();
         });
+        trace!("running; Esc on the bar quits");
         message_loop();
+        trace!("message loop ended");
         // Release the GPU and composition objects while the thread that made them still runs.
         APP.with(|cell| cell.borrow_mut().take());
         Ok(())
@@ -293,7 +312,10 @@ mod win {
         /// Moves the window over the top of the primary monitor for the current DPI and rebuilds the GPU resources.
         fn place(&mut self) {
             self.close_flyout(false);
-            let Some(mon) = primary_monitor() else { return };
+            let Some(mon) = primary_monitor() else {
+                eprintln!("veloce: no primary monitor found");
+                return;
+            };
             self.monitor = Bounds {
                 x: mon.left as f32,
                 y: mon.top as f32,
@@ -313,6 +335,10 @@ mod win {
             if let Err(e) = moved {
                 log("SetWindowPos", &e);
             }
+            trace!(
+                "placed at {},{} size {}x{} (dpi scale {}), monitor {}x{}",
+                mon.left, mon.top, self.width, self.height, self.scale, mon.right - mon.left, mon.bottom - mon.top
+            );
             // Size or DPI changed: one DirectComposition target per window, so the old renderer goes first.
             self.renderer = None;
             self.paint();
@@ -321,7 +347,10 @@ mod win {
         fn ensure_renderer(&mut self) -> bool {
             if self.renderer.is_none() {
                 match Renderer::new(self.hwnd, self.width as u32, self.height as u32, &self.palette.text.font_family) {
-                    Ok(r) => self.renderer = Some(r),
+                    Ok(r) => {
+                        trace!("renderer ready ({}x{})", self.width, self.height);
+                        self.renderer = Some(r);
+                    }
                     Err(e) => log("renderer", &e),
                 }
                 self.relayout();
@@ -359,6 +388,10 @@ mod win {
             match layout::compute(&self.palette.layout, self.scale, self.width as f32, [left, center, right]) {
                 Ok(l) => {
                     if l != self.layout {
+                        trace!(
+                            "layout: {}",
+                            l.pills.iter().map(|p| format!("[{:.0},{:.0} {:.0}x{:.0}]", p.x, p.y, p.w, p.h)).collect::<Vec<_>>().join(" ")
+                        );
                         self.layout = l;
                         set_hit_region(self.hwnd, &self.layout);
                     }
@@ -382,7 +415,13 @@ mod win {
                 let scene = bar::bar_scene(&self.layout, &self.items, &self.measured, &hover, self.pressed, style);
                 let Some(r) = &self.renderer else { return };
                 match r.draw(&scene, &self.palette, 1.0) {
-                    Ok(Frame::Shown) => return,
+                    Ok(Frame::Shown) => {
+                        if !self.shown_once {
+                            self.shown_once = true;
+                            trace!("first frame shown");
+                        }
+                        return;
+                    }
                     Ok(Frame::DeviceLost) => {
                         eprintln!("veloce: GPU device lost, recreating");
                         self.renderer = None;
@@ -561,6 +600,15 @@ mod win {
         }
     }
 
+    /// Where a settings file came from, for the debug trace.
+    fn source<T>(f: files::Found<T>) -> String {
+        match f {
+            files::Found::Parsed { path, .. } => path.display().to_string(),
+            files::Found::Invalid { path, .. } => format!("{} (invalid)", path.display()),
+            files::Found::Missing => "defaults".into(),
+        }
+    }
+
     fn primary_monitor() -> Option<RECT> {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: `info` outlives the call and carries its size.
@@ -698,6 +746,7 @@ mod win {
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                trace!("bar window destroyed");
                 // SAFETY: ends this thread's message loop.
                 unsafe { PostQuitMessage(0) };
                 return LRESULT(0);
