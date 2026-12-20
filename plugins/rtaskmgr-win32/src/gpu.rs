@@ -10,6 +10,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Adapter {
+    pub(crate) pci_address: Option<[u32; 3]>,
     pub name: String,
     pub vendor: u32,
     pub luid: (u32, i32), // (младшая часть, старшая часть)
@@ -147,6 +148,39 @@ fn locations() -> Vec<(String, String)> {
     out
 }
 
+fn pci_address(luid: (u32, i32)) -> Option<[u32; 3]> {
+    unsafe {
+        let mut open = OpenFromLuid { low: luid.0, high: luid.1, handle: 0 };
+        if D3DKMTOpenAdapterFromLuid(&mut open) != 0 {
+            return None;
+        }
+        let mut address = [0u32; 3];
+        let mut query = QueryInfo {
+            handle: open.handle,
+            ty: 6, // KMTQAITYPE_ADAPTERADDRESS
+            data: address.as_mut_ptr().cast(),
+            size: std::mem::size_of_val(&address) as u32,
+        };
+        let ok = D3DKMTQueryAdapterInfo(&mut query) == 0;
+        D3DKMTCloseAdapter(&mut open.handle);
+        (ok && address != [0, 0, 0] && !address.contains(&u32::MAX)).then_some(address)
+    }
+}
+
+fn is_duplicate(seen: &Adapter, candidate: &Adapter) -> bool {
+    if seen.luid == candidate.luid {
+        return true;
+    }
+    if seen.name != candidate.name || seen.dedicated != candidate.dedicated || seen.shared != candidate.shared {
+        return false;
+    }
+    match (seen.pci_address, candidate.pci_address) {
+        (Some(left), Some(right)) => left == right,
+        // Keep existing alias deduplication when the driver cannot distinguish the slots.
+        _ => true,
+    }
+}
+
 /// Видеоадаптеры (кроме программного Microsoft Basic Render Driver) в порядке DXGI.
 pub fn adapters() -> Vec<Adapter> {
     let mut out = vec![];
@@ -172,18 +206,24 @@ pub fn adapters() -> Vec<Adapter> {
                 let name = String::from_utf16_lossy(&w);
                 let u64_at = |o: usize| u64::from_le_bytes(d[o..o + 8].try_into().unwrap());
                 let flags = u32::from_le_bytes([d[304], d[305], d[306], d[307]]);
-                // shortcut: one card can show up under several LUIDs (virtual displays); identical twin cards get merged too
-                let dup = out.iter().any(|a: &Adapter| a.name == name && a.dedicated == u64_at(272) && a.shared == u64_at(288));
-                if flags & 2 == 0 && !dup && !name.to_lowercase().contains("basic render") {
-                    out.push(Adapter {
-                        location: locs.iter().find(|l| l.0.eq_ignore_ascii_case(&name)).map(|l| l.1.clone()).unwrap_or_default(),
-                        dx: directx_level(ad),
+                let luid = (u32::from_le_bytes([d[296], d[297], d[298], d[299]]), i32::from_le_bytes([d[300], d[301], d[302], d[303]]));
+                if flags & 2 == 0 && !name.to_ascii_lowercase().contains("basic render") {
+                    let mut matches = locs.iter().filter(|l| l.0.eq_ignore_ascii_case(&name));
+                    let location = matches.next().filter(|_| matches.next().is_none()).map(|l| l.1.clone()).unwrap_or_default();
+                    let mut candidate = Adapter {
+                        location,
+                        pci_address: pci_address(luid),
                         vendor: u32::from_le_bytes([d[256], d[257], d[258], d[259]]),
-                        luid: (u32::from_le_bytes([d[296], d[297], d[298], d[299]]), i32::from_le_bytes([d[300], d[301], d[302], d[303]])),
+                        luid,
                         dedicated: u64_at(272),
                         shared: u64_at(288),
                         name,
-                    });
+                        ..Adapter::default()
+                    };
+                    if !out.iter().any(|existing| is_duplicate(existing, &candidate)) {
+                        candidate.dx = directx_level(ad);
+                        out.push(candidate);
+                    }
                 }
             }
             release(ad);
@@ -196,6 +236,29 @@ pub fn adapters() -> Vec<Adapter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_cards_in_different_pci_slots_are_not_duplicates() {
+        let first = Adapter { name: "Intel Arc B580".into(), luid: (42, 0), pci_address: Some([1, 0, 0]), dedicated: 12 << 30, shared: 32 << 30, ..Adapter::default() };
+        let second = Adapter { luid: (43, 0), pci_address: Some([2, 0, 0]), ..first.clone() };
+        assert!(!is_duplicate(&first, &second));
+        assert!(is_duplicate(&first, &Adapter { luid: (44, 0), ..first.clone() }));
+        assert!(is_duplicate(&first, &Adapter { luid: (44, 0), pci_address: None, ..first.clone() }));
+        assert!(is_duplicate(&first, &Adapter { luid: first.luid, ..second }));
+    }
+
+    #[test]
+    fn validate_dual_arc_cards_on_requested_host() {
+        if std::env::var_os("WINRUST_EXPECT_DUAL_ARC").is_none() {
+            return;
+        }
+        let cards: Vec<_> = adapters().into_iter().filter(|a| a.name.contains("B580")).collect();
+        assert_eq!(cards.len(), 2);
+        assert!(cards[0].pci_address.is_some() && cards[1].pci_address.is_some());
+        assert_ne!(cards[0].pci_address, cards[1].pci_address);
+        assert_ne!(cards[0].luid, cards[1].luid);
+        println!("Two Intel Arc B580 cards with distinct physical PCI addresses and DXGI LUIDs");
+    }
 
     #[test]
     fn real_adapters_have_names_and_directx() {
