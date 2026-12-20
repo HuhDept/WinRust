@@ -20,7 +20,7 @@
 //! on operations. Anything that touches more needs a permission declared in the head comment, which the store shows
 //! before installing: `clipboard`, `windows`, `system`, `keyboard`, `net:<host> <host>...`.
 use rhai::{AST, Array, Dynamic, Engine, EvalAltResult, FnPtr, Map};
-use winrust_common::taskbar_style::{MAX_RADIUS, TaskbarStyle};
+use winrust_common::taskbar_style::TaskbarStyle;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -741,18 +741,13 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         let mut r = reg.lock().unwrap();
         let mut style = r.taskbar_style;
         for (key, value) in values {
-            if key == "button_radius" {
-                let radius = value.as_int().ok().and_then(|n| u8::try_from(n).ok()).filter(|&n| n <= MAX_RADIUS);
-                style.button_radius = Some(radius.ok_or_else(|| -> Box<EvalAltResult> {
-                    format!("taskbar_style: button_radius must be an integer from 0 to {MAX_RADIUS}").into()
-                })?);
+            let fail = |err: &str| -> Box<EvalAltResult> { format!("taskbar_style: {key}: {err}").into() };
+            if TaskbarStyle::number_key(&key) {
+                let n = value.as_int().map_err(|_| fail("expected an integer"))?;
+                style.set_number(&key, n).map_err(|err| fail(&err))?;
             } else {
-                let color = value.into_immutable_string().map_err(|_| -> Box<EvalAltResult> {
-                    format!("taskbar_style: {key} must be a color string").into()
-                })?;
-                style.set_color(&key, &color).map_err(|err| -> Box<EvalAltResult> {
-                    format!("taskbar_style: {key}: {err}").into()
-                })?;
+                let text = value.into_immutable_string().map_err(|_| fail("expected a string"))?;
+                style.set_text(&key, &text).map_err(fail)?;
             }
         }
         r.taskbar_style = style;

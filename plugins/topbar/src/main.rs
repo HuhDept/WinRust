@@ -1053,8 +1053,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             refresh_status();
             note_front();
             if wp == 1 && taskbar_style::poll() {
-                InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
-                second::invalidate();
+                place(BAR.load(Relaxed) as HWND);
             }
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {

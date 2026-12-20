@@ -68,7 +68,7 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 | `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file | |
 | `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts | |
 | `print(x)` | a line in the mod's log | |
-| `taskbar_style(#{ ... })` | overrides the WinRust taskbar palette and app-button shape when the mod loads | `taskbar` |
+| `taskbar_style(#{ ... })` | styles the WinRust taskbar surface, app buttons and running indicators when the mod loads | `taskbar` |
 | `copy(text)`, `paste()` | the clipboard | `clipboard` |
 | `windows()`, `active()` | the open windows / the one in front: `w.title`, `w.app` (`"chrome"`), `w.pid` | `windows` |
 | `w.focus()`, `w.close()`, `w.minimize()`, `w.maximize()`, `w.restore()` | | `windows` |
@@ -99,11 +99,31 @@ taskbar_style(#{
     accent: "#7DD3FC",
     text: "#F0F9FF",
     muted: "#AFC4D8",
-    button_radius: 6
+    layout: "split",
+    material: "glass",
+    bar_opacity: 82,
+    bar_radius: 12,
+    bar_inset: 3,
+    border_width: 1,
+    button_radius: 6,
+    indicator: "dot"
 });
 ```
 
-All fields are optional. Colors are opaque `#RRGGBB` strings, and `button_radius` is an integer from 0 to 24 in logical pixels. Zero squares the app buttons. The radius applies to standard app buttons, and WinRust's square style still keeps them square. Native glass and Dock rendering keep their own material and shape. Flyouts and settings keep their regular WinRust style.
+All fields are optional. Sizes are in logical pixels. The same settings apply on the primary and secondary bars.
+
+| Properties | Values |
+| --- | --- |
+| `background`, `border`, `hover`, `active`, `accent`, `text`, `muted` | `#RRGGBB` colors for the bar palette |
+| `layout` | `full`, `inset`, `dock` (joins nearby app and tray groups), `split` (separate group surfaces), `tiles` (no shared app surface), or `clear` |
+| `material` | `solid`, `gradient`, `glass` (a translucent gradient), or `liquid_glass` (WinRust's backdrop renderer on a full surface with zero inset) |
+| `gradient_end` | Optional `#RRGGBB` color at the far edge of the gradient |
+| `bar_opacity`, `bar_radius`, `bar_inset`, `border_width` | Integers 0–100 percent, 0–32 px, 0–16 px, and 0–4 px respectively |
+| `button_background`, `button_border`, `pressed`, `attention` | Optional `#RRGGBB` colors for app button states and borders |
+| `button_radius`, `button_inset` | Integers 0–24 px and 0–6 px respectively |
+| `indicator`, `indicator_active`, `indicator_inactive` | `pill`, `dot`, `line`, or `none`, plus optional `#RRGGBB` indicator colors |
+
+The visual layouts follow WinRust's current button positions. The `glass` material uses the bar opacity supplied by the mod, and other layouts with `liquid_glass` use the `glass` surface. Full native Liquid Glass uses WinRust's existing glass settings. Flyouts and the settings window use their regular WinRust style.
 
 Call the function at the top level. Within one mod, later calls replace the properties they specify. When multiple installed mods set a style, the first valid style in filename order wins. Unspecified fields follow the regular style. After editing or removing a mod, reopen the search card to reload it. Removing the last style restores the regular taskbar appearance.
 
