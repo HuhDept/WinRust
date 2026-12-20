@@ -147,6 +147,30 @@ fn locations() -> Vec<(String, String)> {
     out
 }
 
+/// Distinct PCI locations reported by SetupAPI for adapters matching `name`.
+fn matching_locations<'a>(locs: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+    let mut out: Vec<&'a str> = Vec::new();
+    for (desc, loc) in locs {
+        if desc.eq_ignore_ascii_case(name) && !out.contains(&loc.as_str()) {
+            out.push(loc.as_str());
+        }
+    }
+    out
+}
+
+/// True when a DXGI adapter entry should be skipped as a duplicate.
+/// Preserves #59 (one physical GPU exposed under multiple LUIDs) while keeping identical physical cards (#1152).
+fn is_duplicate_adapter(existing: &[Adapter], name: &str, dedicated: u64, shared: u64, luid: (u32, i32), physical_count: usize) -> bool {
+    if existing.iter().any(|a| a.luid == luid) {
+        return true;
+    }
+    let same_spec = existing.iter().filter(|a| a.name == name && a.dedicated == dedicated && a.shared == shared).count();
+    if same_spec == 0 {
+        return false;
+    }
+    if physical_count == 0 { true } else { same_spec >= physical_count }
+}
+
 /// Видеоадаптеры (кроме программного Microsoft Basic Render Driver) в порядке DXGI.
 pub fn adapters() -> Vec<Adapter> {
     let mut out = vec![];
@@ -172,16 +196,20 @@ pub fn adapters() -> Vec<Adapter> {
                 let name = String::from_utf16_lossy(&w);
                 let u64_at = |o: usize| u64::from_le_bytes(d[o..o + 8].try_into().unwrap());
                 let flags = u32::from_le_bytes([d[304], d[305], d[306], d[307]]);
-                // shortcut: one card can show up under several LUIDs (virtual displays); identical twin cards get merged too
-                let dup = out.iter().any(|a: &Adapter| a.name == name && a.dedicated == u64_at(272) && a.shared == u64_at(288));
+                let dedicated = u64_at(272);
+                let shared = u64_at(288);
+                let luid = (u32::from_le_bytes([d[296], d[297], d[298], d[299]]), i32::from_le_bytes([d[300], d[301], d[302], d[303]]));
+                let matches = matching_locations(&locs, &name);
+                let dup = is_duplicate_adapter(&out, &name, dedicated, shared, luid, matches.len());
                 if flags & 2 == 0 && !dup && !name.to_lowercase().contains("basic render") {
+                    let slot = out.iter().filter(|a| a.name == name && a.dedicated == dedicated && a.shared == shared).count();
                     out.push(Adapter {
-                        location: locs.iter().find(|l| l.0.eq_ignore_ascii_case(&name)).map(|l| l.1.clone()).unwrap_or_default(),
+                        location: matches.get(slot).copied().unwrap_or_default().to_string(),
                         dx: directx_level(ad),
                         vendor: u32::from_le_bytes([d[256], d[257], d[258], d[259]]),
-                        luid: (u32::from_le_bytes([d[296], d[297], d[298], d[299]]), i32::from_le_bytes([d[300], d[301], d[302], d[303]])),
-                        dedicated: u64_at(272),
-                        shared: u64_at(288),
+                        luid,
+                        dedicated,
+                        shared,
                         name,
                     });
                 }
@@ -196,6 +224,39 @@ pub fn adapters() -> Vec<Adapter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identical_physical_gpus_are_kept_while_virtual_luid_duplicates_are_merged() {
+        let mk = |name: &str, luid: (u32, i32)| Adapter {
+            name: name.into(),
+            vendor: 0x8086,
+            luid,
+            dedicated: 12 << 30,
+            shared: 16 << 30,
+            dx: "DirectX 12 (FL 12_2)".into(),
+            location: String::new(),
+        };
+        let locs = vec![
+            ("Intel(R) Arc(TM) B580 Graphics".into(), "PCI bus 3, device 0, function 0".into()),
+            ("Intel(R) Arc(TM) B580 Graphics".into(), "PCI bus 6, device 0, function 0".into()),
+            ("Intel(R) Arc(TM) B580 Graphics".into(), "PCI bus 6, device 0, function 0".into()),
+        ];
+        let matched = matching_locations(&locs, "Intel(R) Arc(TM) B580 Graphics");
+        assert_eq!(matched.len(), 2);
+
+        let name = "Intel(R) Arc(TM) B580 Graphics";
+        let (ded, shr) = (12 << 30, 16 << 30);
+        // Same LUID is always a duplicate.
+        assert!(is_duplicate_adapter(&[mk(name, (1, 0))], name, ded, shr, (1, 0), 2));
+        // Two identical physical cards with distinct PCI locations and LUIDs are both kept (#1152).
+        assert!(!is_duplicate_adapter(&[mk(name, (1, 0))], name, ded, shr, (2, 0), matched.len()));
+        // A third DXGI entry beyond the two physical PCI slots is merged (#59).
+        assert!(is_duplicate_adapter(&[mk(name, (1, 0)), mk(name, (2, 0))], name, ded, shr, (3, 0), matched.len()));
+        // Single physical card exposed under multiple LUIDs stays collapsed to one (#59).
+        assert!(is_duplicate_adapter(&[mk(name, (1, 0))], name, ded, shr, (2, 0), 1));
+        // When SetupAPI has no matching PCI location, keep the conservative #59 dedup.
+        assert!(is_duplicate_adapter(&[mk(name, (1, 0))], name, ded, shr, (2, 0), 0));
+    }
 
     #[test]
     fn real_adapters_have_names_and_directx() {
