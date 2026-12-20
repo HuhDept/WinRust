@@ -417,7 +417,7 @@ pub(super) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> V
 /// Starts on-demand folder-size walks for the current listing (`unknown_only`: skip folders with a known size).
 pub(super) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool) {
     let (dir, names) = ST.with_borrow(|st| {
-        let names = st.rows.iter().chain(st.hidden.iter().flatten())
+        let names: Vec<String> = st.rows.iter().chain(st.hidden.iter().flatten())
             .filter(|r| r.dir && !r.hdr && (!unknown_only || r.size == SIZE_UNKNOWN))
             .map(|r| r.name.clone())
             .collect();

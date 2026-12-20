@@ -641,7 +641,7 @@ pub(super) fn remember_size(path: &Path, time: u64, bytes: u64) {
 
 /// True when `dir` is a local folder where on-demand folder size walks make sense.
 pub(super) fn can_calc_folder_sizes(dir: &Path) -> bool {
-    !desk() && !this_pc(dir) && !sh::is_portable(dir)
+    !desk() && !this_pc(dir) && !sh::is_portable(&dir.to_path_buf())
         && !dir.to_string_lossy().starts_with(r"\\") && zipx::split_zip(dir).is_none()
 }
 
