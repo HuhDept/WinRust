@@ -18,7 +18,9 @@ use std::{
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
-use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
+use winrust_common::style::{Style, card, on_accent, rgb, style, ui_face};
+use taskbar_style::pal;
+mod taskbar_style;
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod icon_contrast;
@@ -1051,6 +1053,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             refresh_status();
             note_front();
+            if wp == 1 && taskbar_style::poll() {
+                place(BAR.load(Relaxed) as HWND);
+            }
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER));

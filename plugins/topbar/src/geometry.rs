@@ -37,7 +37,7 @@ pub(super) fn mac() -> bool {
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {
-    mac() && dock()
+    mac() && dock() && !taskbar_style::decorator_active()
 }
 
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.

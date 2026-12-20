@@ -543,21 +543,22 @@ pub(super) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
 }
 
 unsafe fn paint(hwnd: HWND) {
+    let _style = taskbar_style::scope();
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
-    let alpha = bar_alpha();
+    let taskbar = taskbar_style::current();
+    let glass = taskbar_style::native_glass(taskbar);
+    let alpha = taskbar_style::opacity();
+    let per_pixel = taskbar_style::needs_layer();
     let dc = CreateCompatibleDC(wdc);
-    let (bmp, bits) = back_buffer(wdc, cr.right, cr.bottom, alpha < 255);
+    let (bmp, bits) = back_buffer(wdc, cr.right, cr.bottom, per_pixel);
+    let _frame = glass.then(|| liquid::frame(dc, bits, cr.right, cr.bottom));
     let old = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
-    fill(dc, cr, pal().bg, 0);
-    let edge = if at_top() { cr.bottom - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
-    let bg = background(bits, cr.right, cr.bottom);
 
     let (top, bot) = (sc(4), cr.bottom - sc(4));
     let mid = (top + bot) / 2;
@@ -566,6 +567,23 @@ unsafe fn paint(hwnd: HWND) {
     let list = shown(hwnd);
     let kept = icons(hwnd);
     let slots = slots(cr.right, &list, kept.len());
+    let bg = if glass {
+        liquid::base(hwnd, bits, cr.right, cr.bottom, sc(i32::from(taskbar.bar_radius())), liquid::Mat::Bar, true);
+        Vec::new()
+    } else {
+        if taskbar.custom_surface() {
+            let start = slots.first().map_or(0, |&(x, _)| x);
+            let end = slots.last().map_or(start, |&(x, w)| x + w);
+            let bands = [(0, 0), (start, end), (tray_x(cr.right, kept.len(), 0), cr.right - sc(6))];
+            taskbar_style::surface(dc, cr, false, bands);
+        } else {
+            fill(dc, cr, pal().bg, 0);
+            let edge = if at_top() { cr.bottom - 1 } else { 0 };
+            fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+        }
+        background(bits, cr.right, cr.bottom)
+    };
+    let _pm = i18n::dwrite::premultiplied_scope(!glass && per_pixel);
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
@@ -575,15 +593,11 @@ unsafe fn paint(hwnd: HWND) {
             let labeled = crate::uncombine() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w)));
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
-            } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), sc(8));
-            } else if hot == i as i32 {
-                fill(dc, r, pal().hover, sc(8));
-            } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
-            }
+            let color = if att { Some(taskbar_style::attention()) }
+                else if act { Some(mix(pal().active, pal().accent, 0.12)) }
+                else if hot == i as i32 { Some(pal().hover) }
+                else if labeled { Some(mix(pal().bg, pal().text, 0.05)) } else { None };
+            taskbar_style::button(dc, r, color);
             if i == 0 {
                 // the main bar's logo, at the Icons size: fixed 10 px tiles drew it twice as large on a bar at 50 %
                 crate::paint::start_logo(dc, (r.left + r.right) / 2, mid, icon_sc(8));
@@ -646,7 +660,8 @@ unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, f_small);
     text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
 
-    present(hwnd, wdc, dc, bits, &bg, cr, alpha);
+    if glass { liquid::present(hwnd, dc, bits, cr.right, cr.bottom); }
+    else { present(hwnd, wdc, dc, bits, &bg, cr, alpha); }
     SelectObject(dc, of);
     SelectObject(dc, old);
     DeleteObject(bmp);

@@ -207,11 +207,15 @@ pub(crate) unsafe fn relook(moved: bool) {
 
 /// Bar transparency. Below 100 % only the background fades: the bar is then drawn with per-pixel alpha (see `present`).
 pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
-    // a window of Liquid Glass shows its frames with UpdateLayeredWindow itself (liquid.rs)
-    if !GetPropW(hwnd, crate::wide("liquid").as_ptr()).is_null() {
-        return;
+    let taskbar = taskbar_style::current();
+    let native = taskbar_style::native_glass(taskbar);
+    let built_in = hwnd == BAR.load(Relaxed) as HWND && !taskbar.custom_surface() && style().glass();
+    if native || built_in {
+        liquid::adopt(hwnd);
+    } else {
+        liquid::release(hwnd);
+        layer(hwnd, taskbar_style::needs_layer());
     }
-    layer(hwnd, i18n::style::bar_opacity() < 100);
 }
 
 fn pct(v: impl std::fmt::Display) -> String {

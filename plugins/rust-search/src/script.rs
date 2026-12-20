@@ -20,6 +20,7 @@
 //! on operations. Anything that touches more needs a permission declared in the head comment, which the store shows
 //! before installing: `clipboard`, `windows`, `system`, `keyboard`, `net:<host> <host>...`.
 use rhai::{AST, Array, Dynamic, Engine, EvalAltResult, FnPtr, Map};
+use winrust_common::taskbar_style::TaskbarStyle;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -122,6 +123,7 @@ pub struct Perms {
     pub windows: bool,
     pub system: bool,
     pub keyboard: bool,
+    pub taskbar: bool,
     pub net: Vec<String>, // hosts `fetch` may reach
 }
 
@@ -143,6 +145,7 @@ pub fn perms_of(src: &str) -> Perms {
             _ if w == "windows" => p.windows = true,
             _ if w == "system" => p.system = true,
             _ if w == "keyboard" => p.keyboard = true,
+            _ if w == "taskbar" => p.taskbar = true,
             _ if net && w.contains('.') => p.net.push(w), // further hosts after net:
             _ => net = false,
         }
@@ -165,6 +168,9 @@ impl Perms {
         }
         if self.keyboard {
             v.push(t!("клавиатура: нажимать клавиши и печатать текст, сокращения", "keyboard: press keys and type text, text expansions", ja: "キーボード: キー入力と文字入力、テキスト展開", pt: "teclado: pressionar teclas e digitar texto, expansões", zh: "键盘：按键和输入文字、文本扩展", es: "teclado: pulsar teclas, escribir texto y expansiones de texto", de: "Tastatur: Tasten drücken und Text eingeben, Textkürzel", fr: "clavier : appuyer sur des touches, saisir du texte et développer du texte", tr: "klavye: tuşlara bas, yazı yaz, metin genişlet", tw: "鍵盤：按鍵與輸入文字、文字擴展").to_string());
+        }
+        if self.taskbar {
+            v.push(t!("панель задач: менять оформление", "taskbar: change appearance").to_string());
         }
         if !self.net.is_empty() {
             v.push(tf!("сеть: только {}", "network: only {}", ja: "ネットワーク: {} のみ", pt: "rede: apenas {}", zh: "网络：仅 {}", es: "red: solo {}", de: "Netzwerk: nur {}", fr: "réseau : uniquement {}", tr: "ağ: yalnızca {}", tw: "網路：僅限 {}", self.net.join(", ")));
@@ -440,6 +446,7 @@ struct Reg {
     at: Vec<(String, FnPtr)>,
     on: Vec<(String, FnPtr)>,
     widgets: Vec<(String, f64, FnPtr)>,
+    taskbar_style: TaskbarStyle,
     search: Vec<FnPtr>,
     expand: Vec<(String, FnPtr)>,
 }
@@ -459,6 +466,7 @@ pub struct Script {
     pub at: Vec<(String, FnPtr)>,
     pub on: Vec<(String, FnPtr)>,
     pub widgets: Vec<(String, f64, FnPtr)>,
+    pub taskbar_style: TaskbarStyle,
     pub search: Vec<FnPtr>,
     pub expand: Vec<(String, FnPtr)>,
 }
@@ -726,6 +734,25 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
         Ok(())
     });
+    let taskbar = p2.taskbar;
+    e.register_fn("taskbar_style", move |values: Map| -> Res<()> {
+        need(taskbar, "taskbar")?;
+        let Some(reg) = &reg else { return Err("taskbar_style must be called when the mod loads".into()) };
+        let mut r = reg.lock().unwrap();
+        let mut style = r.taskbar_style;
+        for (key, value) in values {
+            let fail = |err: &str| -> Box<EvalAltResult> { format!("taskbar_style: {key}: {err}").into() };
+            if TaskbarStyle::number_key(&key) {
+                let n = value.as_int().map_err(|_| fail("expected an integer"))?;
+                style.set_number(&key, n).map_err(|err| fail(&err))?;
+            } else {
+                let text = value.into_immutable_string().map_err(|_| fail("expected a string"))?;
+                style.set_text(&key, &text).map_err(fail)?;
+            }
+        }
+        r.taskbar_style = style;
+        Ok(())
+    });
     let a = add.clone();
     e.register_fn("search", move |f: FnPtr| a(&|r| r.search.push(f.clone())));
     let (a, pp) = (add.clone(), p2.clone());
@@ -742,7 +769,7 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
 
 /// Every name a script can call: for "did you mean" in errors.
 const API: &[&str] = &[
-    "open", "say", "now", "time", "today", "setting", "save", "load", "copy", "paste", "windows", "active", "focus", "close", "minimize", "maximize", "restore", "snap", "move", "cpu", "ram", "battery", "play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute", "keys", "type", "fetch", "hotkey", "command", "every", "at", "on", "widget", "search", "expand", "print", "parse_json", "to_json",
+    "open", "say", "now", "time", "today", "setting", "save", "load", "copy", "paste", "windows", "active", "focus", "close", "minimize", "maximize", "restore", "snap", "move", "cpu", "ram", "battery", "play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute", "keys", "type", "fetch", "hotkey", "command", "every", "at", "on", "widget", "taskbar_style", "search", "expand", "print", "parse_json", "to_json",
 ];
 
 fn distance(a: &str, b: &str) -> usize {
@@ -807,6 +834,7 @@ pub fn load(src: &str, host: Arc<dyn Host>, ctx: Ctx) -> Result<Script, String> 
         at: r.at,
         on: r.on,
         widgets: r.widgets,
+        taskbar_style: r.taskbar_style,
         search: r.search,
         expand: r.expand,
     })
@@ -901,6 +929,20 @@ command "Hello from my mod" {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn taskbar_style_requires_permission_and_valid_values() {
+        let (result, _) = run(r##"taskbar_style(#{ accent: "#80C0FA" });"##);
+        assert!(result.err().unwrap().contains("taskbar"));
+        let (result, _) = run(r##"// permissions: taskbar
+taskbar_style(#{ accent: "#80C0FA", button_radius: 6 });
+taskbar_style(#{ border: "#263140" });"##);
+        assert_eq!(result.ok().unwrap().taskbar_style.encode(), "border=#263140\naccent=#80C0FA\nbutton_radius=6\n");
+
+        for src in [r##"#{ typo: "#123456" }"##, r##"#{ accent: "#000" }"##, "#{ accent: 1 }", "#{ button_radius: -1 }", "#{ button_radius: 25 }"] {
+            let (result, _) = run(&format!("// permissions: taskbar\ntaskbar_style({src});"));
+            assert!(result.err().unwrap().contains("taskbar_style"));
+        }
+    }
     use super::*;
     use std::sync::Mutex as M;
 

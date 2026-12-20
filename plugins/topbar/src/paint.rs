@@ -165,10 +165,11 @@ pub(super) fn set_mark_color(exe: &str, c: Option<u32>) {
 /// The running-app mark in the chosen style (Settings: Running app mark). `r` is the default pill, `along` the button's
 /// length along the bar. Returns false when nothing was drawn or the mark is not the pill (no second pill next to it).
 pub(crate) unsafe fn app_mark(dc: HDC, mut r: RECT, along: i32, wins: &[HWND], col: u32, active: bool, vertical: bool) -> bool {
-    let style = opt(Opt::IndicatorStyle);
+    let style = taskbar_style::indicator(opt(Opt::IndicatorStyle));
     if style >= 3 || wins.is_empty() {
         return false;
     }
+    let col = taskbar_style::indicator_color(active, col);
     let col = mark_color(wins).map_or(col, |c| if active { c } else { mix(pal().bg, c, 0.65) });
     if style != 0 {
         let len = if style == 1 { sc(if active { 6 } else { 4 }) } else { along - sc(10) }.max(1);
@@ -218,12 +219,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let act = b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
-            if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
-            }
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
-            }
+            let color = if att { Some(taskbar_style::attention()) }
+                else if th > 0.01 || ta > 0.01 || tp > 0.0 {
+                    Some(mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), taskbar_style::pressed(), 0.5 * tp))
+                } else { None };
+            taskbar_style::button(dc, r, color);
             if i == 0 {
                 let t = ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * tp)) as i32;
                 let g = sc(1).max(1);
@@ -328,23 +328,32 @@ pub(super) fn key_of(v: impl std::hash::Hash) -> u64 {
 }
 
 /// The bar's background for this size, side and style, redrawn only when one of them changes.
-pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
+unsafe fn bg_layer(wdc: HDC, cr: RECT, bands: taskbar_style::Bands) -> HDC {
     let h = cr.bottom;
     let p = pal();
-    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
-    let (mut dc, mut bmp, k) = BG.get();
+    let decorator = taskbar_style::current();
+    let surface_key = decorator.custom_surface().then_some((decorator, bands));
+    let key = key_of((surface_key, cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
+    let (mut dc, bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
     }
     if dc.is_null() {
         dc = CreateCompatibleDC(wdc);
     }
+    let next = CreateCompatibleBitmap(wdc, cr.right, h);
+    if next.is_null() {
+        return dc;
+    }
+    SelectObject(dc, next); // the DC's first bitmap is the stock 1x1 one: nothing to give back
     if !bmp.is_null() {
         DeleteObject(bmp);
     }
-    bmp = CreateCompatibleBitmap(wdc, cr.right, h);
-    SelectObject(dc, bmp); // the DC's first bitmap is the stock 1x1 one: nothing to give back
-    BG.set((dc, bmp, key));
+    BG.set((dc, next, key));
+    if decorator.custom_surface() {
+        taskbar_style::surface(dc, cr, vert(), bands);
+        return dc;
+    }
     if style().glass() {
         // clear glass: DWM shows its blur where the bar is black, and draws the rim
         fill(dc, cr, 0, 0);
@@ -471,7 +480,12 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     }
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, bg.len());
-    px.iter_mut().zip(bg).for_each(|(p, &b)| *p = composite_pixel(b, *p, alpha));
+    let masked = taskbar_style::masked(taskbar_style::current());
+    px.iter_mut().zip(bg).for_each(|(p, &b)| {
+        // Keep the transparent pixels hit-testable. The normal taskbar interaction area follows the layout.
+        let a = if masked && b == taskbar_style::MASK_RGB { 1 } else { alpha };
+        *p = composite_pixel(b, *p, a);
+    });
     let size = SIZE { cx: cr.right, cy: cr.bottom };
     let from = POINT { x: 0, y: 0 };
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -484,6 +498,7 @@ pub(crate) fn bar_alpha() -> u8 {
 }
 
 pub(super) unsafe fn paint(hwnd: HWND) {
+    let _style = taskbar_style::scope();
     let _t = liquid::Span::new("bar-frame");
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
@@ -491,25 +506,37 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     BUSY.set(false);
-    let alpha = bar_alpha();
+    let taskbar = taskbar_style::current();
+    let native_glass = taskbar_style::native_glass(taskbar);
+    let glass = native_glass || (!taskbar.custom_surface() && style().glass());
+    let alpha = taskbar_style::opacity();
+    let per_pixel = taskbar_style::needs_layer();
     let dc = CreateCompatibleDC(wdc);
-    // glass: a DIB whose alpha the mask of solid shapes fills in before it is shown (mac.rs)
-    let (bmp, bits) = if style().glass() { mac::dib(wdc, cr.right, h) } else { back_buffer(wdc, cr.right, h, alpha < 255) };
+    let (bmp, bits) = if glass { mac::dib(wdc, cr.right, h) } else { back_buffer(wdc, cr.right, h, per_pixel) };
     let old = SelectObject(dc, bmp);
-    let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
-    let bg = if style().glass() {
+    let _frame = glass.then(|| liquid::frame(dc, bits, cr.right, h));
+    let horizontal = (!vert() && !mac_dock()).then(|| layout(cr.right));
+    let bg = if glass {
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
         liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));
-        liquid::base(hwnd, bits, cr.right, h, mac::radius(h), liquid::Mat::Bar, true);
+        let radius = if native_glass { sc(i32::from(taskbar.bar_radius())) } else { mac::radius(h) };
+        liquid::base(hwnd, bits, cr.right, h, radius, liquid::Mat::Bar, true);
         liquid::home(None);
         Vec::new()
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
-        BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
+        let bands = if taskbar.custom_surface() {
+            if let Some(l) = &horizontal {
+                taskbar_style::bands(l, primary_n())
+            } else {
+                taskbar_style::bands(&layout(h), primary_n())
+            }
+        } else { [(0, 0); 3] };
+        BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr, bands), 0, 0, SRCCOPY);
         background(bits, cr.right, h)
     };
-    let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
+    let _pm = winrust_common::dwrite::premultiplied_scope(!glass && per_pixel);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -529,7 +556,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         mac::follow_width(hwnd);
         break 'horiz;
     }
-    let l = layout(cr.right);
+    let l = horizontal.as_ref().unwrap();
     let fg = GetForegroundWindow();
     let (top, bot) = (sc(4), h - sc(4));
     let mid = (top + bot) / 2;
@@ -539,7 +566,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
 
-    paint_lead(dc, &l, hot, f_glyph, cell);
+    paint_lead(dc, l, hot, f_glyph, cell);
 
     // Start, pinned apps, open windows (center)
     SelectObject(dc, f_txt);
@@ -564,15 +591,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let act = b.wins.contains(&fg);
             let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
             let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
-            if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
-                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
-            } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
-            }
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
-            }
+            let color = if att { Some(taskbar_style::attention()) }
+                else if th > 0.01 || ta > 0.01 || tp > 0.0 {
+                    let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
+                    Some(mix(mix(mix(base, pal().hover, th), active_bg, ta), taskbar_style::pressed(), 0.5 * tp))
+                } else if labeled { Some(mix(pal().bg, pal().text, 0.05)) } else { None };
+            taskbar_style::button(dc, r, color);
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
                 start_logo(dc, (r.left + r.right) / 2, mid, ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * tp)) as i32);
@@ -645,7 +669,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
 
     widgets::paint(dc, l.wid.0, top, bot);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
-    paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
+    paint_power(dc, l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
     if lang_slot() > 0 {
         glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
@@ -690,7 +714,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
 
-    if style().glass() {
+    if glass {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha);
