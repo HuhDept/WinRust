@@ -27,6 +27,24 @@ in `docs/veloce-how-it-was-built.md`.
    the app's id yet.
 4. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
 
+## Clipboard history with multi-paste (idea)
+
+What exists: WinRust's topbar has its own Win+V clipboard panel (`plugins/topbar/src/hist.rs`): the last texts and
+images copied, pin / unpin, remove one, clear all (pins stay). It is kept in memory only, and copies a password manager
+marks as private are left out. Under veloce, Explorer still runs, so Win+V opens Windows' own clipboard history. Neither
+one has Android-style multi-paste.
+
+Plan for veloce: a clipboard flyout (Win+V, and a pill or a dock button), built on topbar's `hist.rs` logic, with what
+Android's keyboard clipboard offers:
+
+- **Recent clips as chips/cards**, newest first, text and images, pinned ones kept on top.
+- **Multi-paste**: tick several clips and paste them in one go, joined by a new line (or a separator chosen in the
+  settings), or one after another in the order they were ticked.
+- **Paste as plain text** (no formatting), and quick edit of a clip before pasting.
+- **Pins survive a restart** (an option, off by default: only pinned clips would be saved, never the rest).
+- **Privacy as in topbar**: private copies (password managers) are never kept; "Clear all" keeps only pins.
+- **Pasting**: the clip goes on the clipboard and Ctrl+V is sent to the window that had focus before the flyout opened.
+
 ## The right-click menu (being researched)
 
 Windows 11's menu is too long and hides most entries behind "Show more options". Ways to change it:
