@@ -907,6 +907,11 @@ mod win {
             }
         }
 
+        /// The bar's GPU objects, shared with the flyouts (so their pictures stay cached between openings).
+        pub(crate) fn gpu(&self) -> Option<Rc<Gpu>> {
+            self.gpu.clone()
+        }
+
         /// The shown pill of the tray, if any.
         fn tray_pill(&self) -> Option<usize> {
             (0..self.visible.len()).find(|&i| self.module_of(i) == Some(ModuleKind::Tray))

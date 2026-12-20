@@ -137,6 +137,8 @@ pub struct LauncherView {
     pub placeholder: String,
     /// App names, best first.
     pub rows: Vec<String>,
+    /// Each row's icon in the renderer's picture cache; 0 (or missing) draws the app glyph instead.
+    pub images: Vec<u64>,
     pub selected: usize,
     /// Shown instead of rows when there are none ("No apps found", "Loading apps…").
     pub empty: String,
@@ -146,6 +148,11 @@ pub struct LauncherView {
 const SEARCH_GLYPH: &str = "\u{E721}";
 /// App glyph of the icon font, before each row.
 const APP_GLYPH: &str = "\u{ECAA}";
+
+/// Side of an app icon in the launcher's rows.
+pub fn launcher_icon_px(scale: f32) -> f32 {
+    (20.0 * scale).round()
+}
 
 /// A search box over `crate::launcher::MAX_ROWS` rows. The height does not change with the number of results, so the
 /// window does not jump while typing. `hover` is the row under the pointer.
@@ -206,15 +213,27 @@ pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Sc
             sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
         }
         let glyph = Bounds { x: b.x + (4.0 * s).round(), y: b.y, w: icon_w, h: row_h };
-        sc.items.push(Item::Text {
-            bounds: glyph,
-            text: APP_GLYPH.to_string(),
-            font: Font::Icons,
-            size_px: m.font_px,
-            weight: Weight::Regular,
-            align: Align::Center,
-            paint: if i == v.selected { Paint::Accent } else { Paint::Muted },
-        });
+        match v.images.get(i).copied().filter(|&k| k != 0) {
+            Some(image) => {
+                let size = launcher_icon_px(s);
+                let bounds = Bounds {
+                    x: (glyph.x + (glyph.w - size) / 2.0).round(),
+                    y: (glyph.y + (glyph.h - size) / 2.0).round(),
+                    w: size,
+                    h: size,
+                };
+                sc.items.push(Item::Image { bounds, image });
+            }
+            None => sc.items.push(Item::Text {
+                bounds: glyph,
+                text: APP_GLYPH.to_string(),
+                font: Font::Icons,
+                size_px: m.font_px,
+                weight: Weight::Regular,
+                align: Align::Center,
+                paint: if i == v.selected { Paint::Accent } else { Paint::Muted },
+            }),
+        }
         let nb = Bounds { x: glyph.right() + (4.0 * s).round(), w: b.right() - glyph.right() - pad, ..b };
         sc.items.push(text(nb, name, m.font_px, Weight::Regular, Align::Start, Paint::Primary));
         sc.hits.push((b, Action::Launch(i)));
@@ -368,9 +387,20 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             query_width: 7.0 * query.chars().count() as f32,
             placeholder: "Search apps".into(),
             rows: rows.iter().map(|r| r.to_string()).collect(),
+            images: Vec::new(),
             selected: 0,
             empty: "No apps found".into(),
         }
+    }
+
+    #[test]
+    fn launcher_rows_show_app_icons() {
+        let mut v = launcher(&["Edge", "Calculator"], "");
+        v.images = vec![42, 0];
+        let sc = launcher_scene(&v, &metrics(), None);
+        let images: Vec<u64> = sc.items.iter().filter_map(|i| if let Item::Image { image, .. } = i { Some(*image) } else { None }).collect();
+        assert_eq!(images, [42], "a row without an icon keeps the glyph");
+        assert!(sc.items.iter().any(|i| matches!(i, Item::Text { text, .. } if text == APP_GLYPH)));
     }
 
     #[test]

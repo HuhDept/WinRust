@@ -9,7 +9,10 @@ use crate::launcher::{self, MAX_ROWS};
 use crate::layout::Bounds;
 use crate::modules::sys::{calendar_view, local_time, system_rows};
 use crate::palette::Palette;
-use crate::renderer::{Frame, Renderer};
+use crate::renderer::{Frame, Gpu, Renderer};
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::rc::Rc;
 use crate::scene::{Action, Scene};
 use crate::win::{App, WM_MOUSELEAVE, client_point, create_layer_window, log, register_class, track_leave, with_app};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -50,6 +53,10 @@ pub struct Flyout {
     apps_loaded: bool,
     /// Set by an action that ends the flyout (an app was started): closed once the handler returns.
     closing: bool,
+    /// The bar's GPU objects: the flyout draws with them and keeps the launcher's app icons in their cache.
+    gpu: Option<Rc<Gpu>>,
+    /// Picture keys of app icons the shell could not give.
+    no_icon: RefCell<HashSet<u64>>,
 }
 
 impl Flyout {
@@ -74,6 +81,8 @@ impl Flyout {
             selected: 0,
             apps_loaded: false,
             closing: false,
+            gpu: app.gpu(),
+            no_icon: RefCell::new(HashSet::new()),
         };
         if kind == FlyoutKind::Launcher {
             // Apps get installed while the bar runs: read the list again when it is older than ten minutes.
@@ -113,6 +122,7 @@ impl Flyout {
                         tw: "搜尋應用程式", ko: "앱 검색", cs: "Hledat aplikace", es: "Buscar aplicaciones", de: "Apps suchen",
                         fr: "Rechercher des applications", tr: "Uygulama ara").to_string(),
                     rows: self.results.iter().map(|(n, _)| n.clone()).collect(),
+                    images: self.results.iter().map(|(_, row)| self.app_icon(row, app.scale)).collect(),
                     selected: self.selected,
                     empty: if self.apps_loaded {
                         t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado",
@@ -217,10 +227,45 @@ impl Flyout {
         moving
     }
 
+    /// The picture key of a launcher row's app icon, read from the shell the first time (as the dock reads its icons);
+    /// 0 when there is none.
+    fn app_icon(&self, row: &str, scale: f32) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let Some(gpu) = &self.gpu else { return 0 };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        row.hash(&mut h);
+        let key = (h.finish() >> 3) | (1 << 61); // apart from the dock's and the tray's keys
+        if gpu.has_image(key) {
+            return key;
+        }
+        if self.no_icon.borrow().contains(&key) {
+            return 0;
+        }
+        // Asked for twice the drawn size: the shell then picks a sharper image to scale down.
+        let px = (flyout::launcher_icon_px(scale) * 2.0) as i32;
+        let ok = crate::dockwin::shell_image(row, px).is_some_and(|bitmap| {
+            let ok = gpu.add_image_from_hbitmap(key, bitmap).is_ok();
+            // SAFETY: the bitmap the shell made for us; WIC copied it.
+            let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(bitmap.0)) };
+            ok
+        });
+        if ok {
+            key
+        } else {
+            self.no_icon.borrow_mut().insert(key);
+            0
+        }
+    }
+
     fn paint(&mut self, palette: &Palette) {
         for _ in 0..2 {
             if self.renderer.is_none() {
-                match Renderer::standalone(self.hwnd, self.scene.width.ceil() as u32, self.scene.height.ceil() as u32, &palette.text.font_family) {
+                let (w, h) = (self.scene.width.ceil() as u32, self.scene.height.ceil() as u32);
+                let made = match &self.gpu {
+                    Some(gpu) => Renderer::new(gpu, self.hwnd, w, h),
+                    None => Renderer::standalone(self.hwnd, w, h, &palette.text.font_family),
+                };
+                match made {
                     Ok(r) => self.renderer = Some(r),
                     Err(e) => {
                         log("flyout renderer", &e);
@@ -231,7 +276,11 @@ impl Flyout {
             let Some(r) = &self.renderer else { return };
             match r.draw(&self.scene, palette, self.opacity.eased()) {
                 Ok(Frame::Shown) => return,
-                Ok(Frame::DeviceLost) => self.renderer = None,
+                Ok(Frame::DeviceLost) => {
+                    // The shared device is gone: draw with one of our own until the bar makes a new one.
+                    self.renderer = None;
+                    self.gpu = None;
+                }
                 Err(e) => {
                     log("flyout draw", &e);
                     return;

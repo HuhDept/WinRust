@@ -429,7 +429,7 @@ fn expand(s: &str) -> String {
 }
 
 /// The shell's icon of a file, a shortcut or an Apps folder entry, at `px` pixels, as a 32-bit bitmap with alpha.
-fn shell_image(path: &str, px: i32) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+pub(crate) fn shell_image(path: &str, px: i32) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
     // SAFETY: shell COM objects on this STA thread; the HSTRING outlives the call.
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
