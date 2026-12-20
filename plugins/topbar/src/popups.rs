@@ -417,6 +417,11 @@ unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
     }
     let bmp = CreateCompatibleBitmap(wdc, r.right, r.bottom);
     let dc = CreateCompatibleDC(wdc);
+    if dc.is_null() || bmp.is_null() {
+        if !bmp.is_null() { DeleteObject(bmp); }
+        if !dc.is_null() { DeleteDC(dc); }
+        return;
+    }
     let old = SelectObject(dc, bmp);
     let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
     let rad = rr(16);
