@@ -45,6 +45,25 @@ Android's keyboard clipboard offers:
 - **Privacy as in topbar**: private copies (password managers) are never kept; "Clear all" keeps only pins.
 - **Pasting**: the clip goes on the clipboard and Ctrl+V is sent to the window that had focus before the flyout opened.
 
+## Alt+Tab (plan: reuse WinRust's switcher)
+
+What exists: WinRust's topbar has its own Alt+Tab switcher (#92): a grid of the open windows with live DWM previews,
+most recently used first, normal windows before always-on-top overlays (`plugins/topbar/src/alt_order.rs`, pure and
+tested), cards drawn in `thumbs.rs`, opened from topbar's keyboard hook. It has options of its own: big cards
+(`topbar-big-alttab.txt`), no switch on hover (`topbar-no-alttab-hover.txt`), a transparent preview background.
+It also takes care of fullscreen games (it does not steal the switch back to one).
+
+Under veloce, Explorer runs, so Alt+Tab is Windows' own. Plan: **reuse topbar's switcher, not write a new one.**
+topbar and veloce never run together (both take the taskbar's place), so the code has to be shared, not called:
+
+1. Move the switcher out of topbar into `common/` (`winrust_common`): the window order (`alt_order.rs`), the list of
+   windows, the DWM preview cards and the key handling. topbar then calls it from `common`, unchanged for its users.
+2. veloce turns it on from its own keyboard hook (`keys.rs`, which already handles the Win key), only while veloce holds
+   the taskbar's place, so the Windows taskbar mode keeps Windows' Alt+Tab.
+3. **Same settings as topbar**: the switcher reads the options topbar already writes (big cards, no hover switch,
+   transparent preview background), so one change in WinRust's bar settings applies to both. No copy in `veloce.toml`.
+4. Drawn in veloce's palette where the colors can be passed in; otherwise it keeps topbar's look.
+
 ## The right-click menu (being researched)
 
 Windows 11's menu is too long and hides most entries behind "Show more options". Ways to change it:
@@ -64,7 +83,14 @@ Ideas collected for our own menu: _(to fill in)_
 
 ## A DirectX desktop (idea, being researched)
 
-A desktop drawn with DirectX: a dashboard, later a 3D scene. **Only on mains power**: it is an option the user turns
+A desktop drawn with DirectX: a dashboard, later a 3D scene. **It reuses WinRust's own wallpaper settings and player, so
+nothing about the desktop is set up twice:** rust-settings' Personalization page already chooses live wallpapers
+(written to `%APPDATA%\WinRust\wallpaper.txt` through `winrust_common::live_wallpaper`), and `rs-wallpaper.exe` already
+plays them behind the icons, one window per display in the desktop's WorkerW, pausing for fullscreen windows and games.
+The DirectX desktop becomes one more choice on that page, played by that same player (or a sibling of it), with its
+options next to the video ones. veloce itself does not set it.
+
+**Only on mains power**: it is an option the user turns
 on, it runs while the PC is plugged in, and it gives way to the normal desktop (the user's wallpaper) as soon as the
 power is unplugged. Plugged in again, it comes back.
 
@@ -73,8 +99,9 @@ power is unplugged. Plugged in again, it comes back.
   as always plugged in. Battery saver on also turns it off.
 - **Also pauses** (draws nothing, no GPU use) when a window covers the desktop, during a fullscreen game or video, while
   the screen is locked or off, and on a remote desktop session.
-- **Stage 1, a dashboard behind the icons**: a full-screen layer under the desktop icons, where the live wallpapers of
-  rust-settings already play videos. The icons stay on top and work as before. Drawn with veloce's Direct2D code
+- **Stage 1, a dashboard behind the icons**: a full-screen layer under the desktop icons, in the same place and through
+  the same player code as rust-settings' live wallpapers (the power rule is added there, so video wallpapers can use it
+  too). The icons stay on top and work as before. Drawn with veloce's Direct2D code
   (`renderer.rs`, the shared GPU): big clock, calendar, CPU / memory / network graphs, notifications, now playing.
   It redraws at most once a second. The layer gets no clicks (they go to the icons), so it shows things and has no buttons.
 - **Stage 2, a 3D scene** behind the same dashboard (Direct3D 11 with shaders): a scene that follows the system, such
@@ -82,6 +109,7 @@ power is unplugged. Plugged in again, it comes back.
 - **Stage 3, interactive**: widgets with buttons need our own desktop, so that we draw the icons too (an extension of
   `rust-explorer --desktop`).
 - **Risks**: the trick for getting behind the icons relies on how Windows arranges its desktop windows (it has changed
-  between versions), and the layer has to attach again when Explorer restarts; the live wallpaper code solves the same
-  problem. Each monitor gets its own layout at its own scale.
-- **Settings**: on/off (off by default), which widgets, frame rate cap; in `veloce.toml` like the rest.
+  between versions), and the layer has to attach again when Explorer restarts; `rs-wallpaper` already solves this.
+  Each monitor gets its own layout at its own scale.
+- **Settings**: on rust-settings' Personalization page, next to the live wallpapers: on/off (off by default), which
+  widgets, frame rate cap. Saved with the wallpaper settings (`live_wallpaper`), not in `veloce.toml`.
