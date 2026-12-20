@@ -1,32 +1,97 @@
 name: comment guard
-# Hides comments from outsiders that ask people to run remote or encoded commands, and warns under them.
+# Deletes comments/issues from outsiders that ask people to run remote or
+# encoded commands, and warns under them. Maintainers only may post those.
 on:
   issue_comment:
+    types: [created, edited]
+  issues:
+    types: [opened, edited, reopened]
+  pull_request_review_comment:
+    types: [created, edited]
+  # pull_request_target is safe here: nothing from the PR is checked out or
+  # executed, only the PR body text is read from the payload.
+  pull_request_target:
+    types: [opened, edited, reopened]
+  discussion:
+    types: [created, edited]
+  discussion_comment:
     types: [created, edited]
 
 permissions:
   issues: write
   pull-requests: write
+  discussions: write
 
 jobs:
   guard:
-    if: ${{ !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.comment.author_association) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
         with:
-          # the comment text is read from the payload, never pasted into the script
+          # comment text is read from the payload, never pasted into the script
           script: |
-            const bad = /\b(iex|irm|invoke-expression|invoke-restmethod|downloadstring|frombase64string)\b|\s-e(c|nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|\bmshta\s+["']?https?:/i;
-            const c = context.payload.comment;
-            if (!bad.test(c.body)) return;
-            const { node } = await github.graphql(
-              'query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized } } }', { id: c.node_id });
-            if (node.isMinimized) return;
-            await github.graphql(
-              'mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: SPAM }) { clientMutationId } }', { id: c.node_id });
-            await github.rest.issues.createComment({
-              ...context.repo,
-              issue_number: context.issue.number,
-              body: '⚠️ A comment here was hidden automatically: it asks you to run a command that may be malware. **Do not run commands posted in comments.** Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan.',
-            });
+            const p = context.payload;
+            const obj = p.comment || p.issue || p.pull_request || p.discussion;
+            if (!obj) return;
+            const assoc = obj.author_association || '';
+            if (['OWNER', 'MEMBER', 'COLLABORATOR'].includes(assoc)) return;
+            if (obj.user && obj.user.type === 'Bot') return;
+
+            const raw = `${obj.title || ''}\n${obj.body || ''}`.toLowerCase();
+            // squashed copy defeats backticks, quotes, concatenation and spacing tricks
+            const squashed = raw.replace(/[`'"\s+&;]/g, '');
+            const patterns = [
+              /\b(iex|irm|iwr)\b/,
+              /invoke-(expression|restmethod|webrequest|command)\b/,
+              /download(string|file|data)\b/,
+              /frombase64string/,
+              /net\.webclient/,
+              /\b(certutil|bitsadmin)\b.{0,80}https?:/s,
+              /\b(mshta|rundll32|regsvr32|wscript|cscript|msiexec)\b.{0,80}https?:/s,
+              /\b(curl|wget)(\.exe)?\b.{0,120}(\||-o\b|--output|https?:\/\/\S+\.(ps1|bat|cmd|exe|msi|zip))/s,
+              /\b(powershell|pwsh)(\.exe)?\b.{0,80}(-e\b|-enc\b|-encodedcommand|-w\s+hidden|-windowstyle\s+hidden|-ep\s+bypass|-executionpolicy\s+bypass|-nop\b)/s,
+              /start-process\s+["']?https?:/,
+              /https?:\/\/\S+\.(ps1|bat|cmd|scr|hta)(\?|\s|$|\)|\])/,
+            ];
+            const squashedPatterns = [
+              /iex\(irm/, /invokeexpression/, /invokerestmethod/,
+              /downloadstring/, /frombase64string/, /net\.webclient/,
+            ];
+            const bad = patterns.some(r => r.test(raw)) ||
+                        squashedPatterns.some(r => r.test(squashed));
+            if (!bad) return;
+
+            const warning = '<!-- comment-guard -->\n⚠️ Content here was removed automatically: it asked you to run a command that may be malware. **Do not run commands posted in comments.** Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan.';
+            const event = context.eventName;
+
+            if (event === 'issue_comment') {
+              await github.rest.issues.deleteComment({ ...context.repo, comment_id: obj.id });
+              const { data: comments } = await github.rest.issues.listComments({
+                ...context.repo, issue_number: context.issue.number, per_page: 100 });
+              if (!comments.some(c => c.user.type === 'Bot' && (c.body || '').includes('<!-- comment-guard -->'))) {
+                await github.rest.issues.createComment({
+                  ...context.repo, issue_number: context.issue.number, body: warning });
+              }
+            } else if (event === 'pull_request_review_comment') {
+              await github.rest.pulls.deleteReviewComment({ ...context.repo, comment_id: obj.id });
+            } else if (event === 'issues') {
+              await github.rest.issues.update({
+                ...context.repo, issue_number: obj.number,
+                title: '[removed: spam]',
+                body: warning, state: 'closed', state_reason: 'not_planned' });
+              await github.rest.issues.lock({
+                ...context.repo, issue_number: obj.number, lock_reason: 'spam' });
+            } else if (event === 'pull_request_target') {
+              await github.rest.pulls.update({
+                ...context.repo, pull_number: obj.number,
+                title: '[removed: spam]', body: warning, state: 'closed' });
+            } else if (event === 'discussion_comment') {
+              await github.graphql(
+                'mutation($id: ID!) { deleteDiscussionComment(input: { id: $id }) { clientMutationId } }',
+                { id: obj.node_id });
+            } else if (event === 'discussion') {
+              await github.graphql(
+                'mutation($id: ID!) { deleteDiscussion(input: { id: $id }) { clientMutationId } }',
+                { id: obj.node_id });
+            }
+            core.notice(`Removed ${event} by ${obj.user.login} (${assoc})`);
