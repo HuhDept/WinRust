@@ -67,6 +67,27 @@ pub fn image_slots(b: crate::layout::Bounds, item: &PillContent, m: Measured, pa
     (0..item.images.len()).map(|i| crate::layout::Bounds { x: x + i as f32 * (size + gap), y, w: size, h: size }).collect()
 }
 
+/// The texts a `width_template` stands for: its digits all replaced by each digit in turn, and "PM" also as "AM".
+/// Digits are not all equally wide in every font ("00:00:00" was a pixel narrower than some times), so the pill is
+/// sized for the widest of these and keeps its width while the value changes.
+pub fn template_variants(template: &str) -> Vec<String> {
+    let mut bases = vec![template.to_string()];
+    if template.contains("PM") {
+        bases.push(template.replace("PM", "AM"));
+    }
+    let mut out = Vec::new();
+    for b in &bases {
+        if b.chars().any(|c| c.is_ascii_digit()) {
+            for d in '0'..='9' {
+                out.push(b.chars().map(|c| if c.is_ascii_digit() { d } else { c }).collect());
+            }
+        } else {
+            out.push(b.clone());
+        }
+    }
+    out
+}
+
 /// Measured widths of a pill's parts in pixels: its icon (0 without one) and its text (the wider of text and
 /// template; 0 when empty).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -232,6 +253,14 @@ mod tests {
         assert_eq!(slots[1].x - slots[0].x, 24.0);
         assert!(slots[0].x >= l.pills[0].x && slots[2].right() <= l.pills[0].right());
         assert_eq!(images_width(0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn templates_cover_every_digit() {
+        let v = template_variants("00:00 PM");
+        assert_eq!(v.len(), 20);
+        assert!(v.contains(&"11:11 PM".to_string()) && v.contains(&"88:88 AM".to_string()));
+        assert_eq!(template_variants("CPU"), ["CPU"]);
     }
 
     #[test]

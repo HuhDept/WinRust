@@ -163,6 +163,9 @@ mod win {
         pub(crate) dock: Option<Dock>,
         /// Switched to the Windows taskbar from the menu: taskbar shown, no dock, until switched back.
         windows_mode: bool,
+        /// Width of each `width_template` at the font size it was measured at: measuring its twenty variants on every
+        /// clock tick would be waste. Cleared when the renderer is made anew (font or DPI change).
+        template_widths: std::collections::HashMap<(String, u32), f32>,
     }
 
     thread_local! {
@@ -250,6 +253,7 @@ mod win {
             took_taskbar: false,
             dock: None,
             windows_mode: false,
+            template_widths: std::collections::HashMap::new(),
         };
         trace!("settings: {} / {}", source(Palette::find()), source(Config::find()));
         app.set_modules();
@@ -561,6 +565,7 @@ mod win {
 
         /// Drops every GPU object; the next paint builds them again.
         fn drop_gpu(&mut self) {
+            self.template_widths.clear();
             for p in &mut self.pills {
                 p.renderer = None;
             }
@@ -583,6 +588,12 @@ mod win {
                     0.0
                 })
             };
+            let mut cache = std::mem::take(&mut self.template_widths);
+            let mut template_width = |t: &str| {
+                *cache.entry((t.to_string(), font.to_bits())).or_insert_with(|| {
+                    bar::template_variants(t).iter().map(|v| measure(v, Font::Ui, font)).fold(0.0, f32::max)
+                })
+            };
             self.measured = self
                 .items
                 .iter()
@@ -592,10 +603,10 @@ mod win {
                     } else {
                         bar::images_width(item.images.len(), self.scale)
                     },
-                    text: measure(&item.text, Font::Ui, font)
-                        .max(item.width_template.as_deref().map_or(0.0, |t| measure(t, Font::Ui, font))),
+                    text: measure(&item.text, Font::Ui, font).max(item.width_template.as_deref().map_or(0.0, &mut template_width)),
                 })
                 .collect();
+            self.template_widths = cache;
             let widths: Vec<f32> =
                 self.items.iter().zip(&self.measured).map(|(i, m)| bar::content_width(i, *m, self.scale)).collect();
             let [l, c, _] = self.group_sizes;
