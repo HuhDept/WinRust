@@ -880,15 +880,37 @@ fn row_at(y: i32) -> Option<usize> {
     })
 }
 
+const MAX_QUERY: usize = 200;
+
+/// Adds one WM_CHAR unit to the query. Keeps the MAX_QUERY-unit cap without ever holding half a surrogate pair: a high half
+/// needs room for both units, a low half is taken only right after its high half, and an unfinished high half is dropped.
+fn push_query_char(text: &mut Vec<u16>, c: u16) -> bool {
+    let high = (0xD800..0xDC00).contains(&c);
+    let low = (0xDC00..0xE000).contains(&c);
+    if low {
+        if text.len() < MAX_QUERY && text.last().is_some_and(|&p| (0xD800..0xDC00).contains(&p)) {
+            text.push(c);
+            return true;
+        }
+        return false;
+    }
+    if text.last().is_some_and(|&p| (0xD800..0xDC00).contains(&p)) {
+        text.pop();
+    }
+    if text.len() + if high { 2 } else { 1 } <= MAX_QUERY {
+        text.push(c);
+        return true;
+    }
+    false
+}
+
 unsafe fn on_char(h: HWND, c: u16) {
     if c >= 0x20 && c != 0x7f && st(|s| s.menu.is_none() && s.purge.is_none()) {
         st(|s| {
             if std::mem::take(&mut s.all) {
                 s.text.clear(); // typing replaces the selection
             }
-            if s.text.len() < 200 {
-                s.text.push(c);
-            }
+            push_query_char(&mut s.text, c);
         });
         text_changed(h);
     }
@@ -2456,6 +2478,37 @@ mod tests {
         assert!(purge_working_hint(NONE, Action::SearchWinS.default()).contains("Win+S"));
         let off = purge_working_hint(NONE, NONE);
         assert!(!off.contains("Alt+Space") && !off.contains("Win+S") && !off.contains("none"), "{off}");
+    }
+
+    #[test]
+    fn query_never_keeps_half_a_surrogate_pair() {
+        // #1166: 199 BMP units + one supplementary character: both halves are refused, the query stays valid UTF-16
+        let mut q: Vec<u16> = std::iter::repeat_n(0x4E2D, 199).collect();
+        assert!(!push_query_char(&mut q, 0xD840));
+        assert!(!push_query_char(&mut q, 0xDC00));
+        assert_eq!(q.len(), 199);
+        assert!(String::from_utf16(&q).is_ok());
+
+        // 198 BMP units: the pair fits exactly and stays whole
+        let mut q: Vec<u16> = std::iter::repeat_n(0x4E2D, 198).collect();
+        assert!(push_query_char(&mut q, 0xD840));
+        assert!(push_query_char(&mut q, 0xDC00));
+        assert_eq!(q.len(), 200);
+        assert!(String::from_utf16(&q).is_ok());
+        assert!(!push_query_char(&mut q, b'x' as u16));
+
+        // a lone low half or lone high half never lands in the text
+        let mut q = vec![b'a' as u16];
+        assert!(!push_query_char(&mut q, 0xDC00));
+        assert!(push_query_char(&mut q, 0xD840));
+        assert!(push_query_char(&mut q, b'b' as u16), "an unfinished high half is dropped before the next character");
+        assert!(String::from_utf16(&q).is_ok());
+        assert!(q == vec![b'a' as u16, b'b' as u16], "{q:?}");
+
+        // 200 BMP units is the cap: one more is refused
+        let mut q: Vec<u16> = std::iter::repeat_n(b'a' as u16, 200).collect();
+        assert!(!push_query_char(&mut q, b'b' as u16));
+        assert_eq!(q.len(), 200);
     }
 
     #[test]
