@@ -79,10 +79,11 @@ fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+/// Writes `text` to `dir/name` via a unique sibling temp file, replacing atomically and preserving
+/// the target file's ACL on Windows when it already exists.
+pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
     use std::io::Write;
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
     let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
@@ -102,17 +103,20 @@ fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
         }
         std::fs::rename(&tmp, &target)
     });
-    match res {
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
+    std::fs::create_dir_all(dir)?;
+    match write_atomic(dir, name, text) {
         Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                std::fs::write(&target, text)
-            } else {
-                Err(e)
-            }
-        }
+        // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::fs::write(dir.join(name), text),
+        Err(e) => Err(e),
     }
 }
 
