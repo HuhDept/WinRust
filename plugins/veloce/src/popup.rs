@@ -341,12 +341,7 @@ impl Flyout {
         }
         // Asked for twice the drawn size: the shell then picks a sharper image to scale down.
         let px = (px * 2.0) as i32;
-        let ok = crate::dockwin::shell_image(row, px).is_some_and(|bitmap| {
-            let ok = gpu.add_image_from_hbitmap(key, bitmap).is_ok();
-            // SAFETY: the bitmap the shell made for us; WIC copied it.
-            let _ = unsafe { windows::Win32::Graphics::Gdi::DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(bitmap.0)) };
-            ok
-        });
+        let ok = crate::dockwin::load_shell_icon(gpu, key, row, px);
         if ok {
             key
         } else {

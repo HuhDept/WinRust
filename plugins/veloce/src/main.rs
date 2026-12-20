@@ -32,6 +32,8 @@ mod layout;
 // on Windows and the status tests run anywhere.
 #[path = "../../../common/src/link.rs"]
 mod link;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod logo;
 mod modules;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod notes;

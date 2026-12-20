@@ -7,7 +7,7 @@ use crate::scene::{Align, Font, Item, Paint, Scene, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, GENERIC_READ, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
@@ -42,7 +42,7 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::Graphics::Gdi::{HBITMAP, HPALETTE};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone,
-    WICBitmapPaletteTypeMedianCut, WICBitmapUseAlpha,
+    WICBitmapPaletteTypeMedianCut, WICBitmapUseAlpha, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::WindowsAndMessaging::HICON;
@@ -153,6 +153,17 @@ impl Gpu {
         let wic = self.wic()?;
         // SAFETY: a live bitmap; WIC copies its pixels.
         let source: IWICBitmapSource = unsafe { wic.CreateBitmapFromHBITMAP(bitmap, HPALETTE::default(), WICBitmapUseAlpha)?.cast()? };
+        self.add_wic(key, &wic, &source)
+    }
+
+    /// Keeps a picture file (a Store app's PNG logo) as picture `key`.
+    pub fn add_image_from_file(&self, key: u64, path: &std::path::Path) -> Result<()> {
+        let wic = self.wic()?;
+        // SAFETY: the path string outlives the call; WIC reads the first frame.
+        let source: IWICBitmapSource = unsafe {
+            let decoder = wic.CreateDecoderFromFilename(&HSTRING::from(path.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+            decoder.GetFrame(0)?.cast()?
+        };
         self.add_wic(key, &wic, &source)
     }
 

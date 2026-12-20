@@ -358,13 +358,8 @@ fn listed(h: HWND) -> bool {
 /// Reads an item's icon into the GPU as picture `key`, `px` pixels square. False if there is none.
 fn load_icon(gpu: &Gpu, key: u64, item: &DockItem, px: i32) -> bool {
     if let Some(path) = icon_path(&item.icon) {
-        if let Some(bitmap) = shell_image(&path, px) {
-            let ok = gpu.add_image_from_hbitmap(key, bitmap).is_ok();
-            // SAFETY: the bitmap the shell made for us; WIC copied it.
-            let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
-            if ok {
-                return true;
-            }
+        if load_shell_icon(gpu, key, &path, px) {
+            return true;
         }
     }
     // No file to read (a process we cannot open, a Store app's frame): the window's own icon.
@@ -428,8 +423,61 @@ fn expand(s: &str) -> String {
     out
 }
 
+/// System.AppUserModel.PackageInstallPath and System.Tile.SmallLogoPath (propkey.h; not in the windows crate).
+const PKEY_PACKAGE_INSTALL_PATH: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 15 };
+const PKEY_TILE_SMALL_LOGO_PATH: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x86d40b4d_9069_443c_819a_2a54090dccec), pid: 2 };
+
+/// A Store app's unplated logo file for `px` pixels (see `logo.rs`): the Apps folder entry `path`
+/// (`shell:AppsFolder\Family!App`) names its package's folder and its list logo.
+fn store_logo(path: &str, px: i32) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::IShellItem2;
+    if !path.contains('!') {
+        return None;
+    }
+    // SAFETY: shell COM objects on this STA thread; each string the shell gives is freed once copied.
+    let text = |item: &IShellItem2, key| unsafe {
+        let p = item.GetString(&key).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s.filter(|s| !s.is_empty())
+    };
+    // SAFETY: as above; the HSTRING outlives the call.
+    let item: IShellItem2 = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }.ok()?;
+    let install = text(&item, PKEY_PACKAGE_INSTALL_PATH)?;
+    let logo = std::path::Path::new(&install).join(text(&item, PKEY_TILE_SMALL_LOGO_PATH)?);
+    let dir = logo.parent()?;
+    let name = logo.file_name()?.to_string_lossy().into_owned();
+    let files: Vec<String> = std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect();
+    crate::logo::pick(&name, &files, px.max(1) as u32).map(|f| dir.join(f))
+}
+
+/// Puts the icon of `path` (a file, a shortcut, an Apps folder entry) into the GPU as picture `key`, `px` pixels square:
+/// a Store app's own unplated logo where it has one (as Start shows it), else the shell's icon. False if neither.
+pub(crate) fn load_shell_icon(gpu: &Gpu, key: u64, path: &str, px: i32) -> bool {
+    match store_logo(path, px) {
+        Some(file) => {
+            if gpu.add_image_from_file(key, &file).is_ok() {
+                return true;
+            }
+            if cfg!(debug_assertions) {
+                eprintln!("veloce: logo {} did not load", file.display());
+            }
+        }
+        None if cfg!(debug_assertions) && path.contains('!') => eprintln!("veloce: no package logo for {path}: the shell's tile"),
+        None => {}
+    }
+    let Some(bitmap) = shell_image(path, px) else { return false };
+    let ok = gpu.add_image_from_hbitmap(key, bitmap).is_ok();
+    // SAFETY: the bitmap the shell made for us; WIC copied it.
+    let _ = unsafe { DeleteObject(HGDIOBJ(bitmap.0)) };
+    ok
+}
+
 /// The shell's icon of a file, a shortcut or an Apps folder entry, at `px` pixels, as a 32-bit bitmap with alpha.
-pub(crate) fn shell_image(path: &str, px: i32) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+fn shell_image(path: &str, px: i32) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
     // SAFETY: shell COM objects on this STA thread; the HSTRING outlives the call.
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
