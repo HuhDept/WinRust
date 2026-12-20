@@ -34,6 +34,7 @@ mod popup;
 #[cfg(windows)]
 mod renderer;
 mod scene;
+mod shell;
 mod status;
 
 #[cfg(not(windows))]
@@ -43,6 +44,11 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
+    // After a crash or a kill: give the taskbar and the full work area back, then end.
+    if std::env::args().any(|a| a == "--restore") {
+        win::restore_after_crash();
+        return;
+    }
     if let Err(e) = win::run() {
         eprintln!("veloce: {e}");
         std::process::exit(1);
@@ -62,6 +68,8 @@ mod win {
     use crate::popup::Flyout;
     use crate::renderer::{Frame, Gpu, Renderer};
     use crate::scene::{Font, Weight};
+    use crate::shell::sys as shell;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::cell::RefCell;
     use std::rc::Rc;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -71,6 +79,7 @@ mod win {
     use windows::Win32::System::SystemInformation::GetTickCount64;
     use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext};
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
+    use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{PCWSTR, Result, w};
 
@@ -78,6 +87,8 @@ mod win {
     const PILL_CLASS: PCWSTR = w!("WinRustVelocePill");
     /// Posted to the host window: monitor or DPI changed, lay the bar out again (not from inside a pill's handler).
     const WM_APP_PLACE: u32 = WM_APP + 1;
+    /// "TaskbarCreated": explorer (re)started; its appbar list is empty and its taskbar visible again.
+    static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
     const CLOCK_TIMER: usize = 1;
     const ANIM_TIMER: usize = 2;
     /// From `Win32_UI_Controls`, which this program needs for nothing else.
@@ -134,6 +145,8 @@ mod win {
         anim_last: u64,
         /// The first frame reached the screen (for the debug trace).
         shown_once: bool,
+        /// Registered as an appbar with the taskbar hidden (`hide_taskbar`).
+        took_taskbar: bool,
     }
 
     thread_local! {
@@ -179,6 +192,10 @@ mod win {
         trace!("starting in {}", std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default());
         let hwnd = create_window()?;
         trace!("host window created");
+        // Ctrl+C, a closed console or a panic must give the taskbar back too.
+        shell::restore_on_abnormal_exit();
+        // SAFETY: a static string.
+        TASKBAR_CREATED.store(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }, Ordering::SeqCst);
         crate::popup::register()?;
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
@@ -211,6 +228,7 @@ mod win {
             anim_running: false,
             anim_last: 0,
             shown_once: false,
+            took_taskbar: false,
         };
         trace!("settings: {} / {}", source(Palette::find()), source(Config::find()));
         app.set_modules();
@@ -228,6 +246,8 @@ mod win {
         trace!("message loop ended");
         // Release the GPU and composition objects while the thread that made them still runs.
         APP.with(|cell| cell.borrow_mut().take());
+        shell::restore();
+        trace!("taskbar given back");
         Ok(())
     }
 
@@ -352,9 +372,42 @@ mod win {
                 "bar at {},{} size {}x{} (dpi scale {}), monitor {}x{}",
                 mon.left, mon.top, self.width, self.height, self.scale, mon.right - mon.left, mon.bottom - mon.top
             );
+            self.take_taskbar(mon);
             // Size, DPI or font changed: new GPU resources, text formats and pill windows' surfaces.
             self.drop_gpu();
             self.paint();
+        }
+
+        /// With `hide_taskbar`: hides the Windows taskbar and reserves the bar's strip; without it, gives both back.
+        fn take_taskbar(&mut self, mon: RECT) {
+            if !self.config.hide_taskbar {
+                if self.took_taskbar {
+                    shell::restore();
+                    self.took_taskbar = false;
+                    trace!("taskbar given back");
+                }
+                return;
+            }
+            if !self.took_taskbar {
+                shell::appbar_new(self.hwnd);
+                self.took_taskbar = true;
+            }
+            // Hide first: setting the taskbar to auto-hide makes explorer work out the work area again, and the strip
+            // reserved after that is the one that stays.
+            shell::hide_taskbar();
+            shell::reserve(self.hwnd, (mon.left, mon.top, mon.right, mon.bottom), self.height, 0);
+            trace!("taskbar hidden, top {} px reserved", self.height);
+        }
+
+        /// A fullscreen app (a game, a video) came up or went away on the bar's monitor: get out of its way.
+        fn set_fullscreen(&mut self, fullscreen: bool) {
+            if fullscreen {
+                self.close_flyout(false);
+            }
+            for p in &self.pills {
+                // SAFETY: our own windows.
+                let _ = unsafe { ShowWindow(p.hwnd, if fullscreen { SW_HIDE } else { SW_SHOWNA }) };
+            }
         }
 
         fn ensure_gpu(&mut self) -> bool {
@@ -580,6 +633,9 @@ mod win {
         }
 
         fn clock_tick(&mut self) {
+            if self.took_taskbar {
+                shell::hide_taskbar_if_shown();
+            }
             self.sampler.tick(&self.modules);
             if self.watch.poll() {
                 self.reload();
@@ -710,6 +766,13 @@ mod win {
         unsafe { GetMonitorInfoW(primary_hmonitor(), &mut info).as_bool().then_some(info.rcMonitor) }
     }
 
+    /// `veloce --restore`.
+    pub fn restore_after_crash() {
+        if let Some(m) = primary_monitor() {
+            shell::restore_after_crash((m.left, m.top, m.right, m.bottom));
+        }
+    }
+
     /// The monitor's effective DPI (its scale setting); 0 if unknown.
     fn monitor_dpi(mon: HMONITOR) -> u32 {
         let (mut x, mut y) = (0u32, 0u32);
@@ -750,6 +813,24 @@ mod win {
             }
             WM_DISPLAYCHANGE | WM_APP_PLACE => {
                 with_app(|a| a.place());
+                return LRESULT(0);
+            }
+            shell::CALLBACK => {
+                if wp.0 == ABN_FULLSCREENAPP as usize {
+                    with_app(|a| a.set_fullscreen(lp.0 != 0));
+                }
+                return LRESULT(0);
+            }
+            m if m != 0 && m == TASKBAR_CREATED.load(Ordering::SeqCst) => {
+                // Explorer restarted: register again, reserve the strip again, hide its new taskbar.
+                with_app(|a| {
+                    a.took_taskbar = false;
+                    a.place();
+                });
+                return LRESULT(0);
+            }
+            WM_ENDSESSION => {
+                shell::restore();
                 return LRESULT(0);
             }
             WM_DESTROY => {

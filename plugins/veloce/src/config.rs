@@ -140,13 +140,29 @@ impl Default for LoadConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub groups: Groups,
+    /// Hide the Windows taskbar while veloce runs and reserve the bar's strip, so maximized windows start below it.
+    /// The taskbar comes back when veloce ends.
+    pub hide_taskbar: bool,
     pub clock: ClockConfig,
     pub date: DateConfig,
     pub cpu: LoadConfig,
     pub memory: LoadConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            groups: Groups::default(),
+            hide_taskbar: true,
+            clock: ClockConfig::default(),
+            date: DateConfig::default(),
+            cpu: LoadConfig::default(),
+            memory: LoadConfig::default(),
+        }
+    }
 }
 
 /// The file as written; module names are checked after reading.
@@ -166,6 +182,7 @@ struct RawBar {
     left: Option<Vec<String>>,
     center: Option<Vec<String>>,
     right: Option<Vec<String>>,
+    hide_taskbar: Option<bool>,
 }
 
 impl Config {
@@ -193,7 +210,8 @@ impl Config {
             center: group(raw.bar.center, d.center, "center"),
             right: group(raw.bar.right, d.right, "right"),
         };
-        let mut cfg = Config { groups, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let hide_taskbar = raw.bar.hide_taskbar.unwrap_or(true);
+        let mut cfg = Config { groups, hide_taskbar, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }
@@ -285,5 +303,11 @@ mod tests {
         assert!(Config::parse("[bar]\nmiddle = [\"clock\"]").is_err());
         assert!(Config::parse("[clok]\nseconds = true").is_err());
         assert!(Config::parse("[bar]\nleft = \"clock\"").is_err());
+    }
+
+    #[test]
+    fn the_taskbar_is_hidden_unless_asked_not_to() {
+        assert!(Config::parse("").unwrap().0.hide_taskbar);
+        assert!(!Config::parse("[bar]\nhide_taskbar = false").unwrap().0.hide_taskbar);
     }
 }

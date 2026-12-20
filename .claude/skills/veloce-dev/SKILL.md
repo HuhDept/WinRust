@@ -55,6 +55,10 @@ Key ideas (details and code anchors in `reference.md`):
 - **Each pill is its own window** (`PillWindow` in `main.rs`) drawing its part of the bar scene with an offset
   (`Renderer::draw_at`); all share one `Gpu`. A hidden host window owns the timers. Flyouts use
   `Renderer::standalone`.
+- **Taking the taskbar's place** is `shell.rs`: hide the taskbar (auto-hide + `SW_HIDE`), register the host as an
+  appbar, set the work area. Every way out restores it (`shell::sys::restore`: normal end, console Ctrl+C/close,
+  panic hook, `WM_ENDSESSION`, `veloce --restore`). Anything new that changes system state must save the old value
+  first and be undone in `restore`.
 - **App state** is a `thread_local` `RefCell<Option<App>>`, reached through `with_app` (uses `try_borrow_mut`;
   a re-entered message gets default handling instead of a panic). The open flyout is reached through
   `with_flyout`; an action that ends the flyout sets `closing` instead of destroying it from inside the handler.

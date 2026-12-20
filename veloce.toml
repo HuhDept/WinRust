@@ -15,6 +15,9 @@
 left = ["launcher"]
 center = ["clock"]
 right = ["network", "volume", "battery", "memory"]
+# Hide the Windows taskbar while veloce runs and keep maximized windows below the bar. The taskbar comes back when
+# veloce ends (Esc on a pill, Ctrl+C in its console); after a crash, run "veloce --restore".
+hide_taskbar = true
 
 [clock]
 seconds = true
