@@ -945,7 +945,7 @@ pub(crate) fn typed() -> Option<String> {
 
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
-    let x = x.min(unsafe { GetSystemMetrics(SM_CXSCREEN) } - sc(size(Kind::Start).0) - sc(8)).max(sc(8));
+    let x = x.min(crate::barmon::left() + crate::barmon::width() - sc(size(Kind::Start).0) - sc(8)).max(crate::barmon::left() + sc(8));
     let y = FIN.get().1;
     FIN.set((x, y));
     let rise = if crate::mac() { 0 } else { sc(14) };
@@ -956,6 +956,7 @@ pub(crate) fn move_over_pill(x: i32) {
 /// `--preview start` with OXID_PREVIEW_TYPE: Start as it is with `q` typed.
 pub(crate) unsafe fn preview_type(q: &str) {
     QUERY.set(q.to_string());
+    ime::reset_query_caret();
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
     InvalidateRect(FH.get(), null(), 0);
 }
@@ -1097,7 +1098,8 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
         return;
     }
     let w = sc(size(Kind::Cal).0);
-    let x = (cx - w / 2).min(unsafe { GetSystemMetrics(SM_CXSCREEN) } - w - sc(8)).max(sc(8));
+    let ml = crate::barmon::left();
+    let x = (cx - w / 2).min(ml + crate::barmon::width() - w - sc(8)).max(ml + sc(8));
     FIN.set((x, top));
     FIN_TOP.set(true);
     let rise = if crate::mac() { 0 } else { sc(14) };
@@ -1208,18 +1210,19 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         crate::liquid::note("open: state read");
         let (w, h) = size(k);
         let (w, h) = (sc(w), sc(h));
-        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let (ml, sw) = (crate::barmon::left(), crate::barmon::width());
         let x = if vert() {
             side_x(w)
         } else {
             let (bx, bw) = crate::bar_x_w();
-            flyout_x(k, w, sw, bx, bw, i18n::style::start_left() || i18n::style::align_left(), MENU_X.get(), sc(8))
+            ml + flyout_x(k, w, sw, bx - ml, bw, i18n::style::start_left() || i18n::style::align_left(), MENU_X.get() - ml, sc(8))
         };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
         // showed on a side bar (#271)
-        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(8)).max(sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
+        let (mt, mh) = (crate::barmon::top(), crate::barmon::height());
+        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(mt + mh - h - sc(8)).max(mt + sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = crate::mac();
         // per-monitor aware (the thread's mode when it is made decides): on a monitor with another scale than the primary one
@@ -1674,13 +1677,15 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 2 if update_at_power() && crate::mac::power_with_update(true) => {}
                 3 if update_at_power() && crate::mac::power_with_update(false) => {}
                 2 => {
-                    let _ = Command::new("shutdown").args(["/r", "/t", "0"]).creation_flags(NO_WINDOW).spawn();
+                    let args = winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]);
+                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
                 }
                 4 => {
                     let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
                 }
                 _ => {
-                    let _ = Command::new("shutdown").args(["/s", "/t", "0"]).creation_flags(NO_WINDOW).spawn();
+                    let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
+                    let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
                 }
             }
         }
@@ -2543,6 +2548,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 PASS.set(None);
             } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
                 QUERY.set(String::new()); // Esc clears the search first, the next one closes
+                ime::reset_query_caret();
                 QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                 SCROLL.set(0);
                 SCROLL_Y.set(0);
@@ -2564,6 +2570,17 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if move_pin_group_sel(wp) {
                 InvalidateRect(hw, null(), 0);
             }
+        }
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && QUERY.with_borrow(|q| !q.is_empty())
+            && matches!(wp as u16, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_DELETE) => {
+            if ime::composing() {
+                return DefWindowProcW(hw, msg, wp, lp);
+            }
+            if ime::query_key(wp as u16) {
+                CHOSEN.set(false);
+                query_changed(hw);
+            }
+            InvalidateRect(hw, null(), 0);
         }
         WM_KEYDOWN if k == Kind::Start && !crate::mac() && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(size(Kind::Start).0, wp) {
@@ -2647,25 +2664,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         return 0;
                     }
                 } else {
-                    let mut changed = false;
-                    QUERY.with_borrow_mut(|q| {
-                        let all = SELALL.replace(false);
-                        if c == 1 {
-                            SELALL.set(!q.is_empty()); // Ctrl+A
-                        } else if c == 127 {
-                            // Ctrl+Backspace: the last word
-                            if all { q.clear() } else { let t = q.trim_end().len(); q.truncate(q[..t].rfind(' ').map_or(0, |i| i + 1)); }
-                            changed = true;
-                        } else if c == 8 {
-                            if all { q.clear() } else { q.pop(); }
-                            changed = true;
-                        } else if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
-                            if all { q.clear() }
-                            q.push(ch);
-                            changed = true;
-                        }
-                    });
-                    if changed {
+                    if ime::query_char(c) {
                         CHOSEN.set(false);
                         query_changed(hw);
                     }

@@ -358,8 +358,9 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
     }
     let mut dirs = vec![dir.clone()];
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
-    // the desktop shows the Recycle Bin like Explorer's (#219): a row named by its shell address, opened by Explorer
-    let mut rows = if desk() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
+    // the desktop shows the Recycle Bin like Explorer's (#219): a row named by its shell address, opened by Explorer;
+    // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
+    let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
     for (n, d) in dirs.iter().enumerate() {
         let Ok(rd) = fs::read_dir(d) else { if n == 0 { return None } else { continue } };
         for e in rd.flatten() {
@@ -379,6 +380,23 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
 pub(super) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
     if unc_server(dir).is_some() { return None; } // bare \\server: not a file-system folder, do not wait on the network
     fs::metadata(dir).and_then(|m| m.modified()).ok()
+}
+
+fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
+    shown.len() != fresh.len()
+        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.grp != b.grp)
+}
+
+/// True when the desktop listing differs from what is on screen. Folder notifications that change no visible item (for
+/// example synced temporary files under Parallels Desktop) must not redraw the desktop in a loop (#1064).
+pub(super) fn desk_rows_changed() -> bool {
+    let dir = cur_dir();
+    let Some(fresh) = rows_of(&dir) else { return true };
+    ST.with_borrow(|st| {
+        if st.dir != dir { return true; }
+        let shown: Vec<&Row> = st.rows.iter().filter(|r| !r.hdr).collect();
+        rows_differ(&shown, &fresh)
+    })
 }
 
 /// A local folder's write time moves when something in it appears, vanishes or is renamed; polled, so no handle is held
@@ -498,7 +516,11 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 pub(super) fn load(h: HWND, dir: PathBuf) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
-    if !desk() { ui::set_search(None); } // a folder again: the pill shows its path, and rows group again
+    if !desk() {
+        clear_search_live();
+        ui::set_search(None); // a folder again: the pill shows its path, and rows group again
+        ui::place_edit(ST.with_borrow(|st| st.tab));
+    }
     let Some(mut rows) = rows_of(&dir) else { return };
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
@@ -514,7 +536,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh
     reset_thumbs();
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
-        if let Some(t) = st.tabs.get_mut(st.active) { *t = dir.clone(); }
+        if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(dir.clone()); }
         st.dir = dir.clone(); st.rows = rows; st.hidden = hidden; st.collapsed = collapsed;
         st.grouped_icons = grouped_icons;
         st.list = if grouped_icons { st.glist } else { st.main_list };
@@ -574,6 +596,19 @@ fn came_from_names_the_child_we_left() {
     assert_eq!(of(r"C:\a\b\c", r"C:\a").as_deref(), Some("b"));
     assert_eq!(of(r"C:\a", r"C:\a"), None);
     assert_eq!(of(r"C:\a", r"C:\a\b"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn identical_desktop_rows_do_not_need_a_reload() {
+    let row = |name: &str, time: u64| Row { name: name.into(), dir: false, size: 10, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    let old = [row("one.txt", 5), row("two.txt", 6)];
+    let same = [row("one.txt", 5), row("two.txt", 6)];
+    let shown: Vec<&Row> = old.iter().collect();
+    assert!(!rows_differ(&shown, &same));
+    assert!(rows_differ(&shown, &[row("one.txt", 5), row("two.txt", 7)]));
+    assert!(rows_differ(&shown, &[row("one.txt", 5)]));
+    assert!(rows_differ(&shown, &[row("one.txt", 5), row("three.txt", 6)]));
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {

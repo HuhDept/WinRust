@@ -40,6 +40,7 @@ mod pins;
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
+mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod desktop;
@@ -56,6 +57,7 @@ mod navigate;
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
+mod share;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -138,7 +140,17 @@ impl Hist {
 
 // list: the active list (details / plain icon view, or glist when grouped icons are on); main_list: the virtual list;
 // glist: the grouped icon view (non-virtual, so the system list view can draw and fold its date groups)
-struct State { list: HWND, main_list: HWND, glist: HWND, grouped_icons: bool, collapsed: u8, hidden: [Vec<Row>; 8], tab: HWND, edit: HWND, dir: PathBuf, rows: Vec<Row>, labels: Vec<String>, thumbs: bool, himl: isize, ghiml: isize, tabs: Vec<PathBuf>, active: usize, hist: Hist }
+struct Tab { dir: PathBuf, details_top: Option<i32> }
+impl Tab {
+    fn new(dir: PathBuf) -> Self { Self { dir, details_top: None } }
+
+    fn set_dir(&mut self, dir: PathBuf) {
+        if self.dir != dir { self.details_top = None; }
+        self.dir = dir;
+    }
+}
+
+struct State { list: HWND, main_list: HWND, glist: HWND, grouped_icons: bool, collapsed: u8, hidden: [Vec<Row>; 8], tab: HWND, edit: HWND, dir: PathBuf, rows: Vec<Row>, labels: Vec<String>, thumbs: bool, himl: isize, ghiml: isize, tabs: Vec<Tab>, active: usize, hist: Hist }
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State { list: 0 as _, main_list: 0 as _, glist: 0 as _, grouped_icons: false, collapsed: 0, hidden: [const { Vec::new() }; 8], tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], labels: vec![], thumbs: false, himl: 0, ghiml: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } }) };
 }
@@ -153,10 +165,12 @@ const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once t
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
 const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>: show the new name where the row stands
+const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
+const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
 
 fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());
@@ -836,6 +850,10 @@ mod sh {
         selection_ui(h, paths, super::desk())
     }
 
+    pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> {
+        ui(HWND(h), paths)
+    }
+
     fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
         unsafe {
             let mut abs = Pidls(vec![]);
@@ -845,9 +863,18 @@ mod sh {
             if desktop && paths.windows(2).any(|p| p[0].parent() != p[1].parent()) {
                 // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
                 // child ID to the first item's folder can target another file with the same name.
-                // Full PIDLs remain relative to their common virtual Desktop parent.
-                let ids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|p| p.cast_const()).collect();
-                return SHGetDesktopFolder()?.GetUIObjectOf(h, &ids, None);
+                // Parse each path through the Desktop folder so its PIDL is a real Desktop child on every Windows
+                // build; full file-system PIDLs from another parent crashed the shell menu on Windows 11 26200 (#1042).
+                let desktop_folder: IShellFolder = SHGetDesktopFolder()?;
+                let mut ids: Vec<*const ITEMIDLIST> = Vec::with_capacity(paths.len());
+                for p in paths {
+                    let mut name = wide(p);
+                    let mut pidl = std::ptr::null_mut();
+                    desktop_folder.ParseDisplayName(h, None::<&IBindCtx>, PWSTR(name.as_mut_ptr()), None, &mut pidl, std::ptr::null_mut())?;
+                    abs.0.push(pidl);
+                    ids.push(pidl.cast_const());
+                }
+                return desktop_folder.GetUIObjectOf(h, &ids, None);
             }
             let parent: IShellFolder = SHBindToParent(abs.0[0], None)?;
             let kids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| ILFindLastID(p) as *const _).collect();
@@ -1402,6 +1429,40 @@ mod sh {
         }
     }
 
+    /// What lies under a drop: a folder (its folder), the Recycle Bin, or a file to run with the dropped files (#1055).
+    enum DropAt { Folder(PathBuf), Bin(PathBuf), File(PathBuf) }
+
+    impl DropAt {
+        fn path(&self) -> &Path {
+            match self { DropAt::Folder(p) | DropAt::Bin(p) | DropAt::File(p) => p }
+        }
+    }
+
+    fn drop_args(paths: &[PathBuf]) -> String {
+        paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Runs `target` with the dropped files as its command line, like Explorer's drop on a file (#1055).
+    pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
+        let params = drop_args(paths);
+        let target = target.to_path_buf();
+        let dir = target.parent().map(|p| p.to_path_buf());
+        let hw = h.0 as usize;
+        std::thread::spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let ut = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+            let (file, args) = (ut(target.as_os_str()), params.encode_utf16().chain([0]).collect::<Vec<u16>>());
+            let d = dir.as_ref().map(|p| ut(p.as_os_str()));
+            let dptr = d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
+            let open = ut(std::ffi::OsStr::new("open"));
+            let hw = HWND(hw as *mut c_void);
+            let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
+            if (r.0 as isize) <= 32 {
+                ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
+            }
+        });
+    }
+
     #[implement(IDropTarget)]
     struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper> }
 
@@ -1417,7 +1478,7 @@ mod sh {
     impl DropT {
         /// The folder a drop at screen point `pt` goes into, lighting what the pointer is over (#187): a folder of the
         /// left pane, a folder row (or desktop icon), else the folder shown.
-        fn target(&self, pt: &POINTL) -> Option<PathBuf> {
+        fn target(&self, pt: &POINTL) -> Option<DropAt> {
             use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::ScreenToClient};
             let mut p = POINT { x: pt.x, y: pt.y };
             let nav = super::ui::nav_window();
@@ -1428,7 +1489,7 @@ mod sh {
                     self.pin.set(false);
                     super::ui::nav_pin_hot(false);
                     super::ui::nav_hot(h.0 as i32);
-                    return Some(h.1).filter(|p| !super::this_pc(p));
+                    return (!super::this_pc(&h.1)).then_some(DropAt::Folder(h.1));
                 }
                 let pin = self.pin_ok.get() && super::ui::nav_pin_zone(p.y);
                 self.pin.set(pin);
@@ -1442,14 +1503,18 @@ mod sh {
             let mut ht: super::LVHITTESTINFO = unsafe { std::mem::zeroed() };
             ht.pt = p;
             let i = super::put(list, super::LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-            let row = super::ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| (r.dir || r.name == super::BIN) && !r.hdr).map(|r| st.dir.join(&r.name)));
-            // a folder that is being dragged is no target for itself
-            let row = row.filter(|t| !self.dragged.borrow().contains(t));
+            let row = super::ST.with_borrow(|st| {
+                let r = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr)?;
+                let p = st.dir.join(&r.name);
+                Some(if r.name == super::BIN { DropAt::Bin(p) } else if r.dir { DropAt::Folder(p) } else { DropAt::File(p) })
+            });
+            // an item that is being dragged is no target for itself
+            let row = row.filter(|d| !self.dragged.borrow().iter().any(|p| p == d.path()));
             self.light(if row.is_some() { i } else { -1 });
             if super::in_zip() { return None; } // nothing can be dropped into an archive
             row.or_else(|| {
                 let dir = super::cur_dir();
-                (!super::this_pc(&dir)).then_some(dir)
+                (!super::this_pc(&dir)).then_some(DropAt::Folder(dir))
             })
         }
 
@@ -1480,10 +1545,15 @@ mod sh {
                 } else {
                 match to {
                     None => DROPEFFECT_NONE,
-                    Some(to) if super::is_bin(&to) => {
+                    Some(DropAt::Bin(_)) => {
                         if self.dragged.borrow().is_empty() { DROPEFFECT_NONE } else { DROPEFFECT(DROPEFFECT_MOVE.0 & (*e).0) }
                     }
-                    Some(to) => transfer(k, *e, &self.dragged.borrow(), &to),
+                    Some(DropAt::File(_)) => {
+                        if self.dragged.borrow().is_empty() { DROPEFFECT_NONE }
+                        else if (*e).0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK }
+                        else { DROPEFFECT(DROPEFFECT_COPY.0 & (*e).0) }
+                    }
+                    Some(DropAt::Folder(to)) => transfer(k, *e, &self.dragged.borrow(), &to),
                     }
                 }
             };
@@ -1552,7 +1622,22 @@ mod sh {
                 return Ok(());
             };
             let paths = hdrop_paths(o.ok()?)?;
-            if super::is_bin(&to) {
+            let (to, bin) = match to {
+                DropAt::File(target) => {
+                    if paths.is_empty() {
+                        self.notify_drop(&o, pt, DROPEFFECT_NONE);
+                    } else {
+                        open_with_files(HWND(self.main as *mut c_void), &target, &paths);
+                        let eff = DROPEFFECT(DROPEFFECT_LINK.0 & allowed.0);
+                        unsafe { *e = eff };
+                        self.notify_drop(&o, pt, eff);
+                    }
+                    return Ok(());
+                }
+                DropAt::Bin(p) => (p, true),
+                DropAt::Folder(p) => (p, false),
+            };
+            if bin {
                 // onto the Recycle Bin icon: into the bin, undoable, like Explorer
                 if paths.is_empty() || allowed.0 & DROPEFFECT_MOVE.0 == 0 {
                     self.notify_drop(&o, pt, DROPEFFECT_NONE);
@@ -1610,7 +1695,7 @@ mod sh {
                 windows_sys::Win32::Graphics::Gdi::ScreenToClient(self.chrome as _, &mut p);
                 super::ui::tab_at(self.chrome as _, p.x, p.y)?
             };
-            let dir = super::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).cloned()))?;
+            let dir = super::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).map(|t| t.dir.clone())))?;
             dir.is_dir().then_some((i, dir))
         }
 
@@ -1669,6 +1754,12 @@ mod sh {
     #[cfg(test)]
     mod drop_tests {
         use std::path::PathBuf;
+
+        #[test]
+        fn dropped_files_become_quoted_arguments() {
+            let paths = [PathBuf::from(r"C:\a b\one.txt"), PathBuf::from(r"D:\two.txt")];
+            assert_eq!(super::drop_args(&paths), r#""C:\a b\one.txt" "D:\two.txt""#);
+        }
 
         #[test]
         fn a_drop_that_changes_nothing_is_skipped() {
@@ -2073,16 +2164,20 @@ mod desk {
             if i < 0 { break; }
             sel.push(i as usize);
         }
-        // onto a folder icon
+        // onto a folder icon or a file icon
         let mut ht: LVHITTESTINFO = unsafe { std::mem::zeroed() };
         ht.pt = pt;
         let tgt = put(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
         if tgt >= 0 && !sel.contains(&(tgt as usize)) {
-            let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| r.dir || r.name == BIN).map(|r| st.dir.join(&r.name)));
-            if let Some(t) = target.filter(|_| !paths.is_empty()) {
+            let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
+            if let Some((t, is_dir)) = target.filter(|_| !paths.is_empty()) {
                 let _ = dir;
                 if is_bin(&t) { delete_in_background(h, &paths); } // onto the Recycle Bin icon: into the bin
-                else { move_to(h, &paths, &t); }
+                else if is_dir { move_to(h, &paths, &t); }
+                else {
+                    sh::open_with_files(windows::Win32::Foundation::HWND(h), &t, &paths); // onto a file: run it with the dropped files
+                    return true;
+                }
                 unsafe { PostMessageW(h, WM_APP, 0, 0) }; // reload: the moved icons are gone from here
                 return true;
             }
@@ -2319,6 +2414,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            m if m == winrust_common::style::ui_font_msg() => {
+                winrust_common::style::invalidate_custom_ui_font();
+                if desk() {
+                    desk_alpha::clear_label_cache();
+                    let list = ST.with_borrow(|st| st.list);
+                    if !list.is_null() {
+                        InvalidateRect(list, ptr::null(), 1);
+                    }
+                }
+                InvalidateRect(h, ptr::null(), 1);
+                0
+            }
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 if m == WM_DISPLAYCHANGE {
@@ -2471,6 +2578,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_SEARCH => {
+                on_search_step(h, *Box::from_raw(wp as *mut SearchStep));
+                0
+            }
             WM_THUMB => {
                 let (era, row, bmp) = *Box::from_raw(wp as *mut (u32, usize, isize));
                 let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));
@@ -2491,6 +2602,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     if ok { put(list, LVM_REDRAWITEMS, row, row as isize); }
                 }
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
+                0
+            }
+            WM_DESTHUMB => {
+                let res = *Box::from_raw(wp as *mut desk_thumbs::ThumbResult);
+                let list = ST.with_borrow(|st| st.list);
+                desk_thumbs::on_result(list, res);
                 0
             }
             WM_GO => {
@@ -2550,7 +2667,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_TIMER if desk() && wp == 8 => {
                 if !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
                     KillTimer(h, 8);
-                    reload(h);
+                    if listing::desk_rows_changed() { reload(h); }
                 }
                 0
             }
