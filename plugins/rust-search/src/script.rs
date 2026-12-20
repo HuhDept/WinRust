@@ -19,6 +19,7 @@
 //! The sandbox: no programs, no file access beyond the mod's own settings / data / log files, no imports, no eval, a cap
 //! on operations. Anything that touches more needs a permission declared in the head comment, which the store shows
 //! before installing: `clipboard`, `windows`, `system`, `keyboard`, `net:<host> <host>...`.
+use winrust_common::folder_size_provider::Provider as FolderSizeProvider;
 use rhai::{AST, Array, Dynamic, Engine, EvalAltResult, FnPtr, Map};
 use std::{
     path::PathBuf,
@@ -122,6 +123,7 @@ pub struct Perms {
     pub windows: bool,
     pub system: bool,
     pub keyboard: bool,
+    pub folder_sizes: bool,
     pub net: Vec<String>, // hosts `fetch` may reach
 }
 
@@ -143,6 +145,7 @@ pub fn perms_of(src: &str) -> Perms {
             _ if w == "windows" => p.windows = true,
             _ if w == "system" => p.system = true,
             _ if w == "keyboard" => p.keyboard = true,
+            _ if w == "folder_sizes" => { p.folder_sizes = true; net = false; }
             _ if net && w.contains('.') => p.net.push(w), // further hosts after net:
             _ => net = false,
         }
@@ -165,6 +168,9 @@ impl Perms {
         }
         if self.keyboard {
             v.push(t!("клавиатура: нажимать клавиши и печатать текст, сокращения", "keyboard: press keys and type text, text expansions", ja: "キーボード: キー入力と文字入力、テキスト展開", pt: "teclado: pressionar teclas e digitar texto, expansões", zh: "键盘：按键和输入文字、文本扩展", es: "teclado: pulsar teclas, escribir texto y expansiones de texto", de: "Tastatur: Tasten drücken und Text eingeben, Textkürzel", fr: "clavier : appuyer sur des touches, saisir du texte et développer du texte", tr: "klavye: tuşlara bas, yazı yaz, metin genişlet", tw: "鍵盤：按鍵與輸入文字、文字擴展").to_string());
+        }
+        if self.folder_sizes {
+            v.push(t!("размеры папок: выбрать источник данных для Проводника", "folder sizes: choose a data provider for Rust Explorer").to_string());
         }
         if !self.net.is_empty() {
             v.push(tf!("сеть: только {}", "network: only {}", ja: "ネットワーク: {} のみ", pt: "rede: apenas {}", zh: "网络：仅 {}", es: "red: solo {}", de: "Netzwerk: nur {}", fr: "réseau : uniquement {}", tr: "ağ: yalnızca {}", tw: "網路：僅限 {}", self.net.join(", ")));
@@ -434,6 +440,7 @@ fn block(c: &[char], kw: &str, j: usize) -> Option<(String, usize)> {
 
 #[derive(Default)]
 struct Reg {
+    folder_size_provider: Option<FolderSizeProvider>,
     hotkeys: Vec<(String, FnPtr)>,
     commands: Vec<(String, FnPtr)>,
     every: Vec<(f64, FnPtr)>,
@@ -448,6 +455,7 @@ struct Reg {
 pub const EVENTS: &[(&str, &str)] = &[("window_opened", "windows"), ("window_focused", "windows"), ("battery", "system"), ("clipboard", "clipboard")];
 
 pub struct Script {
+    pub folder_size_provider: Option<FolderSizeProvider>,
     engine: Engine,
     ast: AST,
     pub ctx: Ctx,
@@ -726,6 +734,14 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
         a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
         Ok(())
     });
+    let may_select_provider = p2.folder_sizes;
+    e.register_fn("folder_size_provider", move |name: &str| -> Res<()> {
+        need(may_select_provider, "folder_sizes")?;
+        let Some(reg) = &reg else { return Err("folder_size_provider must be called when the mod loads".into()) };
+        let Some(provider) = FolderSizeProvider::parse(name) else { return Err("unknown folder-size provider".into()) };
+        reg.lock().unwrap().folder_size_provider = Some(provider);
+        Ok(())
+    });
     let a = add.clone();
     e.register_fn("search", move |f: FnPtr| a(&|r| r.search.push(f.clone())));
     let (a, pp) = (add.clone(), p2.clone());
@@ -742,7 +758,7 @@ fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Arc<Mutex<Reg
 
 /// Every name a script can call: for "did you mean" in errors.
 const API: &[&str] = &[
-    "open", "say", "now", "time", "today", "setting", "save", "load", "copy", "paste", "windows", "active", "focus", "close", "minimize", "maximize", "restore", "snap", "move", "cpu", "ram", "battery", "play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute", "keys", "type", "fetch", "hotkey", "command", "every", "at", "on", "widget", "search", "expand", "print", "parse_json", "to_json",
+    "open", "say", "now", "time", "today", "setting", "save", "load", "copy", "paste", "windows", "active", "focus", "close", "minimize", "maximize", "restore", "snap", "move", "cpu", "ram", "battery", "play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute", "keys", "type", "fetch", "hotkey", "command", "every", "at", "on", "widget", "folder_size_provider", "search", "expand", "print", "parse_json", "to_json",
 ];
 
 fn distance(a: &str, b: &str) -> usize {
@@ -796,6 +812,7 @@ pub fn load(src: &str, host: Arc<dyn Host>, ctx: Ctx) -> Result<Script, String> 
     drop(loader);
     let r = std::mem::take(&mut *reg.lock().unwrap());
     Ok(Script {
+        folder_size_provider: r.folder_size_provider,
         engine: engine(host, ctx.clone(), perms.clone(), None),
         ast,
         name: ctx.name.clone(),
@@ -1008,6 +1025,16 @@ mod tests {
         assert!(log.contains(&"copy 2026-11-29 12:34:56".to_string()));
         assert!(log.contains(&"say WinRust: hi 2 clip".to_string()), "{log:?}");
         assert!(log.contains(&"win 9 snap left [0, 0, 0, 0]".to_string()));
+    }
+
+    #[test]
+    fn folder_size_provider_requires_permission_and_valid_name() {
+        let (no_permission, _) = run(r#"folder_size_provider("everything");"#);
+        assert!(no_permission.is_err());
+        let (invalid, _) = run("// permissions: folder_sizes\nfolder_size_provider(\"unknown\");");
+        assert!(invalid.is_err());
+        let (valid, _) = run("// permissions: folder_sizes\nfolder_size_provider(\"everything\");");
+        assert_eq!(valid.ok().unwrap().folder_size_provider, Some(FolderSizeProvider::Everything));
     }
 
     #[test]

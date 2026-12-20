@@ -70,6 +70,10 @@ fn write_widgets() {
 pub unsafe fn reset(h: HWND) {
     MAIN.store(h as isize, Relaxed);
     let all = scripts();
+    let provider = all.iter().flatten().find_map(|script| script.folder_size_provider);
+    if let Err(err) = winrust_common::folder_size_provider::publish(provider) {
+        eprintln!("Could not select folder-size provider: {err}");
+    }
     let now = Instant::now();
     let (mut every, mut at, mut widgets, mut expand) = (vec![], vec![], vec![], vec![]);
     let (mut win_events, mut battery, mut clip) = (false, false, false);
