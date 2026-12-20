@@ -241,10 +241,20 @@ impl Dock {
     fn click(&mut self, i: usize) {
         let Some(item) = self.items.get(i) else { return };
         // SAFETY: plain value out. The dock never takes the focus, so this is the user's app.
-        let fg = unsafe { GetForegroundWindow() }.0 as isize;
+        let raw = unsafe { GetForegroundWindow() };
+        let pid_of = |h: HWND| {
+            let mut pid = 0u32;
+            // SAFETY: plain value out.
+            unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+            pid
+        };
+        let pids: Vec<u32> = item.windows.iter().map(|&w| pid_of(HWND(w as *mut _))).collect();
+        // SAFETY: plain query.
+        let root = unsafe { GetAncestor(raw, GA_ROOTOWNER) };
+        let fg = dock::foreground_of(&item.windows, &pids, raw.0 as isize, root.0 as isize, pid_of(raw));
         let action = dock::click(item, fg);
         if cfg!(debug_assertions) {
-            eprintln!("veloce: dock click on icon {i} ({} window(s)): {action:?}", item.windows.len());
+            eprintln!("veloce: dock click on icon {i} ({} window(s), in front {:#x} as {fg:#x}): {action:?}", item.windows.len(), raw.0 as isize);
         }
         match action {
             Some(Click::Launch(p)) => {

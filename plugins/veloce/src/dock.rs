@@ -141,6 +141,23 @@ pub fn click(item: &DockItem, foreground: isize) -> Option<Click> {
     }
 }
 
+/// Which of an app's `windows` is the one in front, given the foreground window `fg`, its root owner `root`, and the
+/// process ids (`fg_pid`, and `pids` of `windows`). A dialog or popup of the app in front, or a window of the app the
+/// dock does not list, still counts as the app being in front, so a second click minimizes instead of activating
+/// again. `fg` itself when none of them matches.
+pub fn foreground_of(windows: &[isize], pids: &[u32], fg: isize, root: isize, fg_pid: u32) -> isize {
+    if windows.contains(&fg) {
+        return fg;
+    }
+    if windows.contains(&root) {
+        return root;
+    }
+    match windows.iter().zip(pids).find(|&(_, &p)| p != 0 && p == fg_pid) {
+        Some((&w, _)) => w,
+        None => fg,
+    }
+}
+
 /// Sizes of the dock in pixels (already scaled).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DockMetrics {
@@ -301,6 +318,12 @@ mod tests {
     fn a_click_starts_activates_cycles_or_minimizes() {
         let pinned = DockItem { pin: Some(3), windows: vec![], icon: String::new() };
         assert_eq!(click(&pinned, 0), Some(Click::Launch(3)));
+        // the app's dialog is in front: its main window counts as the foreground one
+        assert_eq!(foreground_of(&[10, 20], &[5, 5], 99, 20, 5), 20);
+        // another window of the same process the dock does not list
+        assert_eq!(foreground_of(&[10], &[5], 99, 99, 5), 10);
+        assert_eq!(foreground_of(&[10], &[5], 99, 99, 6), 99);
+        assert_eq!(foreground_of(&[10, 20], &[5, 5], 20, 20, 5), 20);
         let one = DockItem { pin: None, windows: vec![7], icon: String::new() };
         assert_eq!(click(&one, 9), Some(Click::Activate(7)));
         assert_eq!(click(&one, 7), Some(Click::Minimize(7)));
