@@ -553,7 +553,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         }
         let a0 = mac::apps_x0();
         let apps_end = (a0 + (n - 1) * l.bw).min(l.apps.0 - mac::divider_room());
-        if n > 1 && x >= a0 && x < apps_end {
+        if n > 1 && l.bw > 0 && x >= a0 && x < apps_end {
             return 1 + (x - a0) / l.bw;
         }
         if x < l.apps.0 {
@@ -607,9 +607,10 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if d < 0 {
             return if corner { first() } else { NONE };
         }
-        let slot = d / (l.bw + l.gap);
+        let step = (l.bw + l.gap).max(1);
+        let slot = d / step;
         if slot < lead_n {
-            return if d % (l.bw + l.gap) >= l.bw { NONE } else { slot_key(slot, lead_keys(), opt(Opt::StartFirst) != 0, sl) };
+            return if d % step >= l.bw { NONE } else { slot_key(slot, lead_keys(), opt(Opt::StartFirst) != 0, sl) };
         }
         for i in 1..l.btn_x.len() {
             let bx = l.btn_x[i];
@@ -620,8 +621,9 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return NONE;
     }
     let n = primary_n() as i32 + l.lead - i32::from(sl);
-    let (d, i) = (x - l.x0, (x - l.x0) / (l.bw + l.gap));
-    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % (l.bw + l.gap) >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
+    let step = (l.bw + l.gap).max(1);
+    let (d, i) = (x - l.x0, (x - l.x0) / step);
+    if d < 0 && corner && n > 0 { first() } else if d < 0 || d % step >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
 }
 
 #[cfg(test)]
