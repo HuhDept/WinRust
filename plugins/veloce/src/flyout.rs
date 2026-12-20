@@ -11,6 +11,8 @@ pub enum FlyoutKind {
     Calendar,
     System,
     Launcher,
+    /// The tray icons that do not fit on the bar.
+    TrayOverflow,
 }
 
 /// The flyout a module's pill opens, if any.
@@ -19,7 +21,8 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
         ModuleKind::Clock | ModuleKind::Date => Some(FlyoutKind::Calendar),
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
         ModuleKind::Launcher => Some(FlyoutKind::Launcher),
-        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery | ModuleKind::Tray => None,
+        ModuleKind::Tray => Some(FlyoutKind::TrayOverflow),
+        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
     }
 }
 
@@ -241,6 +244,56 @@ pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Sc
     sc
 }
 
+/// The tray icons behind "+N": a grid of up to six columns. `hover` is the icon under the pointer.
+pub fn tray_scene(images: &[u64], m: &Metrics, hover: Option<usize>) -> Scene {
+    let s = m.scale;
+    let pad = (8.0 * s).round();
+    let cell = (36.0 * s).round();
+    let n = images.len().max(1);
+    let cols = n.min(6);
+    let rows = n.div_ceil(cols);
+    let mut sc = Scene { width: 2.0 * pad + cols as f32 * cell, height: 2.0 * pad + rows as f32 * cell, ..Default::default() };
+    frame(&mut sc, m);
+    let size = crate::bar::image_size(s).0;
+    let r = (m.radius * 0.5).round();
+    for (i, &image) in images.iter().enumerate() {
+        let b = Bounds { x: pad + (i % cols) as f32 * cell, y: pad + (i / cols) as f32 * cell, w: cell, h: cell };
+        if hover == Some(i) {
+            sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
+        }
+        if image != 0 {
+            let ib = Bounds { x: (b.x + (cell - size) / 2.0).round(), y: (b.y + (cell - size) / 2.0).round(), w: size, h: size };
+            sc.items.push(Item::Image { bounds: ib, image });
+        }
+        sc.hits.push((b, Action::TrayIcon(i)));
+    }
+    sc
+}
+
+/// The tooltip's picture: a surface box with a hairline border and the text in the middle.
+pub fn tip_scene(text: &str, text_w: f32, font_px: f32, scale: f32, radius: f32, border: f32) -> Scene {
+    let pad = (10.0 * scale).round();
+    let width = (text_w + 2.0 * pad).ceil();
+    let height = (font_px * 2.0).round();
+    let all = Bounds { x: 0.0, y: 0.0, w: width, h: height };
+    let mut s = Scene { width, height, ..Default::default() };
+    s.items.push(Item::Fill { bounds: all, radius, paint: Paint::Surface, alpha: 1.0 });
+    if border > 0.0 {
+        let (b, r) = inset_stroke(all, radius, border);
+        s.items.push(Item::Stroke { bounds: b, radius: r, paint: Paint::Border, width: border });
+    }
+    s.items.push(Item::Text {
+        bounds: Bounds { x: pad, y: 0.0, w: width - 2.0 * pad, h: height },
+        text: text.to_string(),
+        font: Font::Ui,
+        size_px: font_px,
+        weight: Weight::Regular,
+        align: Align::Center,
+        paint: Paint::Primary,
+    });
+    s
+}
+
 /// One line of the system flyout: label, value, and an optional meter (0..=1) in `meter_paint`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SystemRow {
@@ -318,6 +371,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
         assert_eq!(for_module(ModuleKind::Date), Some(FlyoutKind::Calendar));
         assert_eq!(for_module(ModuleKind::Memory), Some(FlyoutKind::System));
         assert_eq!(for_module(ModuleKind::Launcher), Some(FlyoutKind::Launcher));
+        assert_eq!(for_module(ModuleKind::Tray), Some(FlyoutKind::TrayOverflow));
         assert_eq!(for_module(ModuleKind::Volume), None);
     }
 
@@ -391,6 +445,22 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             selected: 0,
             empty: "No apps found".into(),
         }
+    }
+
+    #[test]
+    fn tooltip_box_fits_the_text() {
+        let s = tip_scene("Wi-Fi", 40.0, 13.0, 1.0, 4.0, 1.0);
+        assert_eq!((s.width, s.height), (60.0, 26.0));
+        assert_eq!(s.texts(), ["Wi-Fi"]);
+    }
+
+    #[test]
+    fn tray_overflow_grid() {
+        let sc = tray_scene(&[1, 2, 3, 4, 5, 6, 7], &metrics(), Some(6));
+        assert_eq!((sc.width, sc.height), (16.0 + 6.0 * 36.0, 16.0 + 2.0 * 36.0));
+        assert_eq!(sc.hit(8.0 + 36.0 + 10.0, 8.0 + 10.0), Some(Action::TrayIcon(1)));
+        assert_eq!(sc.hit(8.0 + 10.0, 8.0 + 36.0 + 10.0), Some(Action::TrayIcon(6)));
+        assert!(sc.items.iter().any(|i| matches!(i, Item::Fill { paint: Paint::Hover, .. })));
     }
 
     #[test]

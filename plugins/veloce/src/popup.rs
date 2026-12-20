@@ -142,6 +142,14 @@ impl Flyout {
                 };
                 flyout::launcher_scene(&v, &m, hover)
             }
+            FlyoutKind::TrayOverflow => {
+                let keys = crate::traywin::image_keys();
+                let hover = match self.hover {
+                    Some(Action::TrayIcon(i)) => Some(i),
+                    _ => None,
+                };
+                flyout::tray_scene(keys.get(app.tray_on_bar()..).unwrap_or(&[]), &m, hover)
+            }
         }
     }
 
@@ -296,6 +304,7 @@ impl Flyout {
             Action::NextMonth => calendar::add_months(self.month.0, self.month.1, 1),
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
             Action::Launch(i) => return self.launch(i),
+            Action::TrayIcon(i) => return self.tray_click(i, true, app),
         };
         self.update(app);
     }
@@ -304,11 +313,38 @@ impl Flyout {
         if hover != self.hover {
             self.hover = hover;
             self.update(app);
+            if self.kind == FlyoutKind::TrayOverflow {
+                self.tray_tip(app);
+            }
         }
+    }
+
+    /// A click on the overflow's tray icon `i`: to its app; the flyout closes (the app's menu or window takes over).
+    fn tray_click(&mut self, i: usize, left: bool, app: &App) {
+        crate::tip::schedule(app.host(), None);
+        crate::traywin::click(app.tray_on_bar() + i, left);
+        self.closing = true;
+    }
+
+    /// The tooltip of the overflow icon under the pointer.
+    fn tray_tip(&self, app: &App) {
+        let tip = match self.hover {
+            Some(Action::TrayIcon(i)) => {
+                let index = app.tray_on_bar() + i;
+                crate::traywin::hover(index);
+                let text = crate::traywin::tip(index);
+                let cell = self.scene.hits.iter().find(|(_, a)| *a == Action::TrayIcon(i)).map(|(b, _)| *b);
+                let (x, y, _, _) = self.rect(app.scale);
+                cell.filter(|_| !text.trim().is_empty()).map(|b| (text, Bounds { x: b.x + x as f32, y: b.y + y as f32, ..b }))
+            }
+            _ => None,
+        };
+        crate::tip::schedule(app.host(), tip);
     }
 
     /// Releases the GPU objects, then the window.
     pub fn close(mut self) {
+        crate::tip::hide();
         self.renderer = None;
         // SAFETY: our own window; any message it sends meanwhile finds the app state busy and gets the default.
         let _ = unsafe { DestroyWindow(self.hwnd) };
@@ -463,6 +499,15 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             with_flyout(hwnd, |f, a| {
                 if let Some(action) = f.scene.hit(x + 0.5, y + 0.5) {
                     f.act(action, a);
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_RBUTTONUP => {
+            let (x, y) = client_point(lp);
+            with_flyout(hwnd, |f, a| {
+                if let Some(Action::TrayIcon(i)) = f.scene.hit(x + 0.5, y + 0.5) {
+                    f.tray_click(i, false, a);
                 }
             });
             return LRESULT(0);

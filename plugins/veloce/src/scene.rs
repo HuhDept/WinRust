@@ -61,6 +61,8 @@ pub enum Action {
     ThisMonth,
     /// Start the launcher's row n.
     Launch(usize),
+    /// The tray overflow's icon n.
+    TrayIcon(usize),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -164,6 +164,20 @@ impl Default for DockConfig {
 
 impl Eq for DockConfig {}
 
+/// The tray module (`[tray]`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrayConfig {
+    /// Icons shown on the bar; the others are behind "+N", which opens them in a flyout. 1 to 64.
+    pub max_icons: usize,
+}
+
+impl Default for TrayConfig {
+    fn default() -> Self {
+        TrayConfig { max_icons: 8 }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub groups: Groups,
@@ -173,6 +187,7 @@ pub struct Config {
     /// The Win key on its own opens veloce's launcher instead of the Start menu. Win+other keys stay Windows'.
     pub win_key: bool,
     pub dock: DockConfig,
+    pub tray: TrayConfig,
     pub clock: ClockConfig,
     pub date: DateConfig,
     pub cpu: LoadConfig,
@@ -186,6 +201,7 @@ impl Default for Config {
             hide_taskbar: true,
             win_key: true,
             dock: DockConfig::default(),
+            tray: TrayConfig::default(),
             clock: ClockConfig::default(),
             date: DateConfig::default(),
             cpu: LoadConfig::default(),
@@ -200,6 +216,7 @@ impl Default for Config {
 struct RawConfig {
     bar: RawBar,
     dock: DockConfig,
+    tray: TrayConfig,
     clock: ClockConfig,
     date: DateConfig,
     cpu: LoadConfig,
@@ -247,7 +264,9 @@ impl Config {
         if !(16.0..=128.0).contains(&dock.icon_size) {
             dock.icon_size = DockConfig::default().icon_size;
         }
-        let mut cfg = Config { groups, hide_taskbar, win_key, dock, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let mut tray = raw.tray;
+        tray.max_icons = tray.max_icons.clamp(1, 64);
+        let mut cfg = Config { groups, hide_taskbar, win_key, dock, tray, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }

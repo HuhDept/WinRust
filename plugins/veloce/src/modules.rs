@@ -169,11 +169,18 @@ pub mod sys {
                     }
                 }
                 ModuleKind::Tray => {
-                    let images = crate::traywin::image_keys();
+                    let mut images = crate::traywin::image_keys();
                     if images.is_empty() {
                         return None;
                     }
-                    PillContent { images, ..Default::default() }
+                    let (bar, over) = crate::tray::split(images.len(), cfg.tray.max_icons);
+                    images.truncate(bar);
+                    PillContent {
+                        images,
+                        text: if over > 0 { format!("+{over}") } else { String::new() },
+                        muted: true,
+                        ..Default::default()
+                    }
                 }
             })
         }

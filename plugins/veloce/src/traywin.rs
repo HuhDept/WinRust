@@ -192,6 +192,23 @@ pub fn set_slots(rects: Vec<RECT>) {
     });
 }
 
+/// The tooltip text of shown icon `index` (empty when the app set none).
+pub fn tip(index: usize) -> String {
+    TRAY.with(|t| t.try_borrow().ok().and_then(|t| t.shown().nth(index).map(|x| x.tip.clone())).unwrap_or_default())
+}
+
+/// The pointer came over shown icon `index`: tell its app, as Explorer does.
+pub fn hover(index: usize) {
+    let Some(icon) = TRAY.with(|t| t.try_borrow().ok().and_then(|t| t.shown().nth(index).cloned())) else { return };
+    let mut pt = POINT::default();
+    // SAFETY: `pt` outlives the call.
+    let _ = unsafe { GetCursorPos(&mut pt) };
+    if let Some((wp, lp)) = tray::hover_message(&icon, (pt.x, pt.y)) {
+        // SAFETY: posting to the app's own window.
+        let _ = unsafe { PostMessageW(Some(HWND(icon.hwnd as *mut _)), icon.callback, WPARAM(wp), LPARAM(lp)) };
+    }
+}
+
 /// A click on shown icon `index`: the messages Explorer would post to its app, which then opens its window or menu.
 pub fn click(index: usize, left: bool) {
     let Some(icon) = TRAY.with(|t| t.try_borrow().ok().and_then(|t| t.shown().nth(index).cloned())) else { return };

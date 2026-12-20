@@ -44,6 +44,8 @@ mod status;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod tray;
 #[cfg(windows)]
+mod tip;
+#[cfg(windows)]
 mod traywin;
 
 #[cfg(not(windows))]
@@ -166,6 +168,8 @@ mod win {
         /// Width of each `width_template` at the font size it was measured at: measuring its twenty variants on every
         /// clock tick would be waste. Cleared when the renderer is made anew (font or DPI change).
         template_widths: std::collections::HashMap<(String, u32), f32>,
+        /// The tray icon under the pointer on the bar, for its tooltip.
+        tip_icon: Option<usize>,
     }
 
     thread_local! {
@@ -216,6 +220,7 @@ mod win {
         // SAFETY: a static string.
         TASKBAR_CREATED.store(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }, Ordering::SeqCst);
         crate::popup::register()?;
+        crate::tip::register()?;
         crate::dockwin::register()?;
         crate::dockwin::watch_windows();
         crate::keys::sys::start(hwnd);
@@ -254,6 +259,7 @@ mod win {
             dock: None,
             windows_mode: false,
             template_widths: std::collections::HashMap::new(),
+            tip_icon: None,
         };
         trace!("settings: {} / {}", source(Palette::find()), source(Config::find()));
         app.set_modules();
@@ -389,6 +395,7 @@ mod win {
         /// Moves the window over the top of the primary monitor for the current DPI and rebuilds the GPU resources.
         fn place(&mut self) {
             self.close_flyout(false);
+            self.no_tip();
             crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode);
             let Some(mon) = primary_monitor() else {
                 eprintln!("veloce: no primary monitor found");
@@ -879,6 +886,11 @@ mod win {
 
         /// A click on pill `i`: opens its flyout, or closes it when it is open.
         fn click_pill(&mut self, i: usize) {
+            self.no_tip();
+            // The tray pill opens its overflow only when some icons do not fit.
+            if self.module_of(i) == Some(ModuleKind::Tray) && crate::traywin::image_keys().len() <= self.tray_on_bar() {
+                return;
+            }
             if self.module_of(i) == Some(ModuleKind::Volume) {
                 self.sampler.devices().toggle_mute();
                 self.status_changed();
@@ -905,6 +917,45 @@ mod win {
                 }
                 Err(e) => log("flyout", &e),
             }
+        }
+
+        /// The hidden host window: timers and posted messages go here.
+        pub(crate) fn host(&self) -> HWND {
+            self.hwnd
+        }
+
+        /// The primary monitor, in screen pixels.
+        pub(crate) fn monitor(&self) -> Bounds {
+            self.monitor
+        }
+
+        /// How many shown tray icons sit on the bar; the rest are in the overflow flyout.
+        pub(crate) fn tray_on_bar(&self) -> usize {
+            crate::tray::split(crate::traywin::image_keys().len(), self.config.tray.max_icons).0
+        }
+
+        /// The pointer moved over pill `i`: a tray icon under it gets its tooltip after a short rest.
+        fn tray_hover(&mut self, i: usize, lp: LPARAM) {
+            let (x, _) = self.bar_point(i, lp);
+            let icon = self.tray_icon_at(i, x);
+            if icon == self.tip_icon {
+                return;
+            }
+            self.tip_icon = icon;
+            let tip = icon.and_then(|k| {
+                crate::traywin::hover(k);
+                let r = *self.tray_rects().get(k)?;
+                let text = crate::traywin::tip(k);
+                let anchor = Bounds { x: r.left as f32, y: r.top as f32, w: (r.right - r.left) as f32, h: (r.bottom - r.top) as f32 };
+                (!text.trim().is_empty()).then_some((text, anchor))
+            });
+            crate::tip::schedule(self.hwnd, tip);
+        }
+
+        /// No tooltip now (the pointer left, a click).
+        fn no_tip(&mut self) {
+            self.tip_icon = None;
+            crate::tip::schedule(self.hwnd, None);
         }
 
         /// The bar's GPU objects, shared with the flyouts (so their pictures stay cached between openings).
@@ -1059,6 +1110,10 @@ mod win {
                 with_app(App::refresh_dock);
                 return LRESULT(0);
             }
+            WM_TIMER if wp.0 == crate::tip::TIP_TIMER => {
+                with_app(|a| crate::tip::fire(a));
+                return LRESULT(0);
+            }
             WM_TIMER if wp.0 == ANIM_TIMER => {
                 with_app(App::anim_tick);
                 return LRESULT(0);
@@ -1124,6 +1179,7 @@ mod win {
                 let start = with_app(|a| {
                     let i = a.pill_of(hwnd)?;
                     a.set_hovered(Some(i));
+                    a.tray_hover(i, lp);
                     let p = a.pills.get_mut(i)?;
                     Some(!std::mem::replace(&mut p.tracking_leave, true))
                 });
@@ -1136,6 +1192,7 @@ mod win {
                 with_app(|a| {
                     let Some(i) = a.pill_of(hwnd) else { return };
                     a.pills[i].tracking_leave = false;
+                    a.no_tip();
                     if a.hovered == Some(i) {
                         a.set_hovered(None);
                     }
@@ -1144,6 +1201,7 @@ mod win {
             }
             WM_LBUTTONDOWN => {
                 with_app(|a| {
+                    a.no_tip();
                     a.pressed = a.pill_of(hwnd);
                     a.paint();
                 });
@@ -1158,7 +1216,6 @@ mod win {
                         let (x, _) = a.bar_point(i, lp);
                         match a.tray_icon_at(i, x) {
                             Some(icon) => crate::traywin::click(icon, true),
-                            None if a.module_of(i) == Some(ModuleKind::Tray) => {}
                             None => a.click_pill(i),
                         }
                     }
@@ -1191,6 +1248,7 @@ mod win {
             }
             WM_RBUTTONUP => {
                 with_app(|a| {
+                    a.no_tip();
                     let icon = a.pill_of(hwnd).and_then(|i| a.tray_icon_at(i, a.bar_point(i, lp).0));
                     match icon {
                         Some(icon) => crate::traywin::click(icon, false),

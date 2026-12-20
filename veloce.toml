@@ -37,6 +37,11 @@ enabled = true
 pinned = ["explorer.exe", "msedge.exe", "winrust:settings", "winrust:taskmgr"]
 icon_size = 40.0
 
+# The tray module: how many icons the bar shows; the others are behind "+N", which opens them in a flyout.
+# Pointing at an icon shows its app's tooltip.
+[tray]
+max_icons = 8
+
 [clock]
 seconds = true
 hour12 = false

@@ -222,6 +222,25 @@ impl Tray {
     }
 }
 
+/// How `n` shown icons divide with at most `max` on the bar: (on the bar, behind "+N").
+pub fn split(n: usize, max: usize) -> (usize, usize) {
+    let bar = n.min(max.max(1));
+    (bar, n - bar)
+}
+
+/// The message Explorer posts to an app when the pointer comes over its icon (some apps update their tooltip then).
+pub fn hover_message(icon: &TrayIcon, pt: (i32, i32)) -> Option<(usize, isize)> {
+    const WM_MOUSEMOVE: u32 = 0x0200;
+    if icon.callback == 0 {
+        return None;
+    }
+    Some(if icon.version >= 4 {
+        (((pt.0 as u32 & 0xFFFF) | ((pt.1 as u32) << 16)) as usize, (WM_MOUSEMOVE | ((icon.uid & 0xFFFF) << 16)) as isize)
+    } else {
+        (icon.uid as usize, WM_MOUSEMOVE as isize)
+    })
+}
+
 /// The messages Explorer posts to an app for a click on its icon, as (wParam, lParam) pairs. Version 4 icons get the
 /// pointer in wParam and the event and id in lParam; older ones the id and the event. From version 3 on a left click also
 /// gets NIN_SELECT and a right click WM_CONTEXTMENU; many apps open only on the button-up or the double click.
@@ -382,6 +401,24 @@ mod tests {
         assert_eq!(click_messages(&x, true, true, (0, 0)).last().map(|m| m.1 & 0xFFFF), Some(0x203));
         x.callback = 0;
         assert!(click_messages(&x, true, false, (0, 0)).is_empty());
+    }
+
+    #[test]
+    fn overflow_split() {
+        assert_eq!(split(3, 8), (3, 0));
+        assert_eq!(split(10, 8), (8, 2));
+        assert_eq!(split(5, 0), (1, 4), "at least one icon stays on the bar");
+        assert_eq!(split(0, 8), (0, 0));
+    }
+
+    #[test]
+    fn hover_by_version() {
+        let mut x = TrayIcon { uid: 7, callback: 0x8001, ..Default::default() };
+        assert_eq!(hover_message(&x, (1, 2)), Some((7, 0x200)));
+        x.version = 4;
+        assert_eq!(hover_message(&x, (1, 2)), Some((1 | 2 << 16, 0x200 | 7 << 16)));
+        x.callback = 0;
+        assert_eq!(hover_message(&x, (1, 2)), None);
     }
 
     #[test]
