@@ -41,7 +41,7 @@ pub mod sys {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::System::Console::SetConsoleCtrlHandler;
     use windows::Win32::UI::Shell::{
-        ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP,
+        ABE_BOTTOM, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP,
         ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -56,6 +56,8 @@ pub mod sys {
 
     /// The host window registered as an appbar (0: none), for the restore that runs on the console's thread.
     static APPBAR: AtomicIsize = AtomicIsize::new(0);
+    /// The dock window registered as a bottom appbar (0: none).
+    static DOCK_APPBAR: AtomicIsize = AtomicIsize::new(0);
     /// The taskbar is hidden by us and not yet given back.
     static HIDDEN: AtomicBool = AtomicBool::new(false);
     /// The monitor the work area was changed on, to give back in full.
@@ -183,6 +185,42 @@ pub mod sys {
         set_work_area(work_area(monitor, offset + top, bottom));
     }
 
+    /// Reserves `bottom` pixels at the bottom of `monitor` for the dock, as an appbar of its own. Setting the work area
+    /// alone was not enough: Explorer works it out again from its appbar list (its auto-hide taskbar, another appbar
+    /// coming or going), and maximized windows then went under the dock.
+    pub fn reserve_bottom(dock: HWND, monitor: Edges, bottom: i32) {
+        if bottom <= 0 {
+            remove_bottom();
+            return;
+        }
+        let (l, _, r, b) = monitor;
+        let mut ab = appbar_data(dock);
+        // SAFETY: `ab` outlives each call and carries its size.
+        unsafe {
+            if DOCK_APPBAR.swap(dock.0 as isize, Ordering::SeqCst) != dock.0 as isize {
+                ab.uCallbackMessage = CALLBACK;
+                SHAppBarMessage(ABM_NEW, &mut ab);
+            }
+            ab.uEdge = ABE_BOTTOM;
+            ab.rc = RECT { left: l, top: b - bottom, right: r, bottom: b };
+            SHAppBarMessage(ABM_QUERYPOS, &mut ab);
+            let edge = ab.rc.bottom.min(b).max(b - (b - monitor.1) / 4);
+            ab.rc.bottom = edge;
+            ab.rc.top = edge - bottom;
+            SHAppBarMessage(ABM_SETPOS, &mut ab);
+        }
+    }
+
+    /// Takes the dock's appbar off the shell's list (before the dock window goes).
+    pub fn remove_bottom() {
+        let dock = DOCK_APPBAR.swap(0, Ordering::SeqCst);
+        if dock != 0 {
+            let mut ab = appbar_data(HWND(dock as *mut _));
+            // SAFETY: as above.
+            unsafe { SHAppBarMessage(ABM_REMOVE, &mut ab) };
+        }
+    }
+
     fn set_work_area((left, top, right, bottom): Edges) {
         let mut rect = RECT { left, top, right, bottom };
         // SAFETY: `rect` outlives the call. Set quietly and post the notice: SPIF_SENDCHANGE waits for every
@@ -199,6 +237,7 @@ pub mod sys {
     /// Gives everything back: the appbar, the work area, the taskbar and its mode. Safe to call more than once and from
     /// any thread.
     pub fn restore() {
+        remove_bottom();
         let host = APPBAR.swap(0, Ordering::SeqCst);
         if host != 0 {
             let mut ab = appbar_data(HWND(host as *mut _));

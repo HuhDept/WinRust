@@ -434,6 +434,9 @@ mod win {
             // reserved after that is the one that stays.
             shell::hide_taskbar();
             shell::reserve(self.hwnd, (mon.left, mon.top, mon.right, mon.bottom), self.height, bottom);
+            if let Some(d) = &self.dock {
+                shell::reserve_bottom(d.hwnd, (mon.left, mon.top, mon.right, mon.bottom), bottom);
+            }
             trace!("taskbar hidden, top {} px and bottom {bottom} px reserved", self.height);
         }
 
@@ -441,6 +444,7 @@ mod win {
         fn place_dock(&mut self) -> i32 {
             if !self.config.dock.enabled || self.windows_mode {
                 if let Some(d) = self.dock.take() {
+                    shell::remove_bottom();
                     // SAFETY: our own window; its handler finds no dock any more.
                     let _ = unsafe { DestroyWindow(d.hwnd) };
                 }
