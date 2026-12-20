@@ -1299,7 +1299,7 @@ mod recent_tiles_tests {
             assert!(cols.windows(2).all(|a| a[0].1 == a[1].0));
             assert_eq!(cols[0].0, w - cols[GRID_COLS - 1].1);
         }
-        assert!(RECENT_H < 2 * LIST_H);
+        const { assert!(RECENT_H < 2 * LIST_H) };
     }
 
     #[test]
