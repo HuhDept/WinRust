@@ -294,7 +294,7 @@ pub(crate) fn launch_row(row: String) {
 }
 
 fn launch(row: &str) -> bool {
-    use winrust_common::{apps, launch, usage};
+    use winrust_common::{apps, usage};
     let row = row.to_string();
     if let Some(name) = apps::usage_name(&row, apps::name_of) {
         usage::bump(&name);
@@ -305,9 +305,53 @@ fn launch(row: &str) -> bool {
         if apps::activate(id) {
             return true;
         }
-        return launch::program(&apps::program_path(id).unwrap_or_else(|| row.clone()));
+        return start(&apps::program_path(id).unwrap_or_else(|| row.clone()));
     }
-    launch::program(&row)
+    start(&row)
+}
+
+/// Starts a program or opens a file. veloce running elevated (started from an admin console) asks Explorer to do it,
+/// as a double-click on the desktop would: the program then runs as the signed-in user, a child of Explorer. Programs
+/// started with a token borrowed from the session (what `launch::program` does for an elevated caller) were created
+/// and then ended at once on some PCs, before they showed a window.
+fn start(target: &str) -> bool {
+    // SAFETY: plain query.
+    let elevated = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool();
+    if elevated {
+        match via_explorer(target) {
+            Ok(()) => return true,
+            Err(e) => eprintln!("veloce: start through Explorer: {e}"),
+        }
+    }
+    winrust_common::launch::program(target)
+}
+
+/// IShellDispatch2::ShellExecute of the desktop window's own shell view: runs inside Explorer.
+fn via_explorer(target: &str) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance, IDispatch, IServiceProvider};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Shell::{
+        IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellView, IShellWindows, SID_STopLevelBrowser, SVGIO_BACKGROUND, SWC_DESKTOP,
+        SWFO_NEEDDISPATCH, ShellWindows,
+    };
+    use windows::core::{BSTR, Interface};
+    let target = target.trim().trim_matches('"');
+    // Start a program in its own folder, as Explorer does for a double-click.
+    let path = std::path::Path::new(target);
+    let dir = if path.is_file() { path.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() } else { String::new() };
+    // SAFETY: COM calls on this thread, which launch_row initialized.
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let (loc, root) = (VARIANT::from(0i32), VARIANT::default()); // CSIDL_DESKTOP
+        let mut hwnd = 0i32;
+        let desktop: IDispatch = windows.FindWindowSW(&loc, &root, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+        let browser: IShellBrowser = desktop.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        let view: IShellView = browser.QueryActiveShellView()?;
+        let folder_view: IShellFolderViewDual = view.GetItemObject(SVGIO_BACKGROUND)?;
+        let shell: IShellDispatch2 = folder_view.Application()?.cast()?;
+        let none = VARIANT::default();
+        shell.ShellExecute(&BSTR::from(target), &none, &VARIANT::from(dir.as_str()), &none, &VARIANT::from(1i32)) // SW_SHOWNORMAL
+    }
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
