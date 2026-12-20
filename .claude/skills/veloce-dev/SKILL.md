@@ -45,6 +45,8 @@ flyout.rs  calendar.rs  launcher.rs  flyout scenes and their pure logic
 anim.rs                              Fade (120 ms) driven by a 16 ms timer
 dock.rs  dockwin.rs                  the bottom dock: pure items/click/layout/scene + its window, windows, icons
 shell.rs                             hiding the taskbar, appbar + work area, restore on every way out
+keys.rs                              lone Win key -> launcher: pure WinKey state machine + low-level hook thread
+tray.rs  traywin.rs                  tray icons: pure NOTIFYICONDATA parsing/list/click messages + our Shell_TrayWnd
 renderer.rs  popup.rs  main.rs       Windows only: drawing, flyout window, bar window and App state
 ```
 
@@ -57,6 +59,12 @@ Key ideas (details and code anchors in `reference.md`):
 - **Each pill is its own window** (`PillWindow` in `main.rs`) drawing its part of the bar scene with an offset
   (`Renderer::draw_at`); all share one `Gpu`. A hidden host window owns the timers. Flyouts use
   `Renderer::standalone`.
+- **Tray** (`traywin.rs`): veloce owns a hidden topmost "Shell_TrayWnd" so apps' Shell_NotifyIcon reaches it first, and
+  hands every call on to Explorer's tray too (Explorer keeps all icons: nothing lost on a crash or a switch, balloons
+  still show). Anything that looks for Explorer's taskbar must use `shell::explorer_tray()`, never FindWindow, or it
+  finds ours. Never touch the app state from `tray_proc`: post `WM_APP_TRAY` instead.
+- **Win key** (`keys.rs`): the hook runs on its own time-critical thread and only reads atomics; it posts
+  `WM_APP_START`. Flyouts take the foreground with `winrust_common::fg::force`, not SetForegroundWindow.
 - **Taking the taskbar's place** is `shell.rs`: hide the taskbar (auto-hide + `SW_HIDE`), register the host as an
   appbar, set the work area. Every way out restores it (`shell::sys::restore`: normal end, console Ctrl+C/close,
   panic hook, `WM_ENDSESSION`, `veloce --restore`). Anything new that changes system state must save the old value

@@ -34,10 +34,12 @@ pub enum ModuleKind {
     Volume,
     /// Charge and charging; hidden on a PC without a battery.
     Battery,
+    /// The apps' tray icons (the ones by the clock in the Windows taskbar); hidden while there are none.
+    Tray,
 }
 
 impl ModuleKind {
-    pub const ALL: [ModuleKind; 8] = [
+    pub const ALL: [ModuleKind; 9] = [
         ModuleKind::Launcher,
         ModuleKind::Clock,
         ModuleKind::Date,
@@ -46,6 +48,7 @@ impl ModuleKind {
         ModuleKind::Network,
         ModuleKind::Volume,
         ModuleKind::Battery,
+        ModuleKind::Tray,
     ];
 
     /// The name used in `veloce.toml`.
@@ -59,6 +62,7 @@ impl ModuleKind {
             ModuleKind::Network => "network",
             ModuleKind::Volume => "volume",
             ModuleKind::Battery => "battery",
+            ModuleKind::Tray => "tray",
         }
     }
 
@@ -70,6 +74,7 @@ impl ModuleKind {
             "wifi" | "net" => return Some(ModuleKind::Network),
             "sound" | "audio" => return Some(ModuleKind::Volume),
             "power" => return Some(ModuleKind::Battery),
+            "systray" | "notify" => return Some(ModuleKind::Tray),
             _ => {}
         }
         ModuleKind::ALL.into_iter().find(|k| k.name() == s)
@@ -95,7 +100,7 @@ impl Default for Groups {
         Groups {
             left: vec![ModuleKind::Launcher],
             center: vec![ModuleKind::Clock],
-            right: vec![ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery, ModuleKind::Memory],
+            right: vec![ModuleKind::Tray, ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery, ModuleKind::Memory],
         }
     }
 }

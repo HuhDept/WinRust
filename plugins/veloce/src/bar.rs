@@ -14,6 +14,8 @@ pub struct PillContent {
     pub muted: bool,
     /// Measure this text too and keep the wider, so a changing value (the clock) does not resize its pill.
     pub width_template: Option<String>,
+    /// A row of pictures from the renderer's cache, in place of the icon (the tray). Key 0 is an empty slot.
+    pub images: Vec<u64>,
 }
 
 /// Sizes in pixels for the current DPI.
@@ -36,6 +38,33 @@ pub const ICON_SCALE: f32 = 1.15;
 /// Room between an icon and the text after it.
 pub fn icon_gap(scale: f32) -> f32 {
     (6.0 * scale).round()
+}
+
+/// Side of one picture in a row of `images`, and the room between two.
+pub fn image_size(scale: f32) -> (f32, f32) {
+    ((16.0 * scale).round(), (8.0 * scale).round())
+}
+
+/// Width of a row of `n` pictures.
+pub fn images_width(n: usize, scale: f32) -> f32 {
+    let (size, gap) = image_size(scale);
+    if n == 0 { 0.0 } else { n as f32 * size + (n - 1) as f32 * gap }
+}
+
+/// Where a pill's content starts: centred, never closer to the edge than the padding allows.
+fn content_x(b: crate::layout::Bounds, content_w: f32, pad_x: f32) -> f32 {
+    b.x + ((b.w - content_w) / 2.0).max(pad_x.min(b.w / 2.0)).round()
+}
+
+/// Where each picture of pill `b`'s `images` row is drawn, in bar coordinates. For clicks on one of them.
+pub fn image_slots(b: crate::layout::Bounds, item: &PillContent, m: Measured, pad_x: f32, scale: f32) -> Vec<crate::layout::Bounds> {
+    let (size, gap) = image_size(scale);
+    let mut x = content_x(b, content_width(item, m, scale), pad_x);
+    if item.dot.is_some() {
+        x += dot_geometry(scale).1;
+    }
+    let y = (b.y + (b.h - size) / 2.0).round();
+    (0..item.images.len()).map(|i| crate::layout::Bounds { x: x + i as f32 * (size + gap), y, w: size, h: size }).collect()
 }
 
 /// Measured widths of a pill's parts in pixels: its icon (0 without one) and its text (the wider of text and
@@ -81,13 +110,19 @@ pub fn bar_scene(
         }
         let m = measured.get(i).copied().unwrap_or_default();
         let w = content_width(item, m, style.scale);
-        // Centred content, never closer to the edge than the padding allows.
-        let mut x = b.x + ((b.w - w) / 2.0).max(layout.pad_x.min(b.w / 2.0)).round();
+        let mut x = content_x(b, w, layout.pad_x);
         if let Some(paint) = item.dot {
             s.items.push(Item::Circle { cx: x + dot_r, cy: b.y + b.h / 2.0, r: dot_r, paint });
             x += dot_w;
         }
-        if let Some((glyph, paint)) = item.icon {
+        if !item.images.is_empty() {
+            for (slot, &image) in image_slots(b, item, m, layout.pad_x, style.scale).iter().zip(&item.images) {
+                if image != 0 {
+                    s.items.push(Item::Image { bounds: *slot, image });
+                }
+            }
+            x += m.icon + if m.text > 0.0 { icon_gap(style.scale) } else { 0.0 };
+        } else if let Some((glyph, paint)) = item.icon {
             s.items.push(Item::Text {
                 bounds: crate::layout::Bounds { x, y: b.y, w: m.icon.ceil().max(1.0), h: b.h },
                 text: glyph.to_string(),
@@ -180,6 +215,23 @@ mod tests {
         assert_eq!(texts[0].0, Font::Icons);
         assert_eq!(texts[1], (Font::Ui, texts[0].1 + 15.0 + 6.0, "42%".to_string()));
         assert_eq!(texts[2].0, Font::Icons);
+    }
+
+    #[test]
+    fn a_row_of_pictures() {
+        let p = PillContent { images: vec![11, 0, 13], ..Default::default() };
+        let m = Measured { icon: images_width(3, 1.0), text: 0.0 };
+        assert_eq!(m.icon, 3.0 * 16.0 + 2.0 * 8.0);
+        let l = layout::compute(&LayoutTokens::default(), 1.0, 800.0, [&[], &[], &[content_width(&p, m, 1.0)]]).unwrap();
+        let s = bar_scene(&l, std::slice::from_ref(&p), &[m], &[], None, style());
+        let images: Vec<(f32, u64)> =
+            s.items.iter().filter_map(|i| if let Item::Image { bounds, image } = i { Some((bounds.x, *image)) } else { None }).collect();
+        let slots = image_slots(l.pills[0], &p, m, l.pad_x, 1.0);
+        assert_eq!(slots.len(), 3);
+        assert_eq!(images, [(slots[0].x, 11), (slots[2].x, 13)], "an empty slot draws nothing but keeps its place");
+        assert_eq!(slots[1].x - slots[0].x, 24.0);
+        assert!(slots[0].x >= l.pills[0].x && slots[2].right() <= l.pills[0].right());
+        assert_eq!(images_width(0, 2.0), 0.0);
     }
 
     #[test]

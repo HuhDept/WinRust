@@ -41,6 +41,10 @@ mod renderer;
 mod scene;
 mod shell;
 mod status;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod tray;
+#[cfg(windows)]
+mod traywin;
 
 #[cfg(not(windows))]
 fn main() {
@@ -212,6 +216,7 @@ mod win {
         crate::dockwin::register()?;
         crate::dockwin::watch_windows();
         crate::keys::sys::start(hwnd);
+        crate::traywin::create(hwnd);
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
@@ -263,6 +268,7 @@ mod win {
         trace!("message loop ended");
         // Release the GPU and composition objects while the thread that made them still runs.
         APP.with(|cell| cell.borrow_mut().take());
+        crate::traywin::destroy();
         shell::restore();
         trace!("taskbar given back");
         Ok(())
@@ -572,7 +578,11 @@ mod win {
                 .items
                 .iter()
                 .map(|item| Measured {
-                    icon: item.icon.map_or(0.0, |(g, _)| measure(&g.to_string(), Font::Icons, font * bar::ICON_SCALE)),
+                    icon: if item.images.is_empty() {
+                        item.icon.map_or(0.0, |(g, _)| measure(&g.to_string(), Font::Icons, font * bar::ICON_SCALE))
+                    } else {
+                        bar::images_width(item.images.len(), self.scale)
+                    },
                     text: measure(&item.text, Font::Ui, font)
                         .max(item.width_template.as_deref().map_or(0.0, |t| measure(t, Font::Ui, font))),
                 })
@@ -666,6 +676,8 @@ mod win {
                 let hover: Vec<f32> = self.hover.iter().map(Fade::eased).collect();
                 let scene = bar::bar_scene(&self.layout, &self.items, &self.measured, &hover, self.pressed, style);
                 let Some(gpu) = self.gpu.clone() else { return };
+                crate::traywin::ensure_images(&gpu);
+                crate::traywin::set_slots(self.tray_rects());
                 let (mx, my) = (self.monitor.x as i32, self.monitor.y as i32);
                 let mut lost = false;
                 let mut shown = 0;
@@ -871,6 +883,59 @@ mod win {
             }
         }
 
+        /// The shown pill of the tray, if any.
+        fn tray_pill(&self) -> Option<usize> {
+            (0..self.visible.len()).find(|&i| self.module_of(i) == Some(ModuleKind::Tray))
+        }
+
+        /// Where the tray pill draws each icon, in bar coordinates.
+        fn tray_slots(&self) -> Vec<Bounds> {
+            let Some(i) = self.tray_pill() else { return Vec::new() };
+            match (self.layout.pills.get(i), self.items.get(i)) {
+                (Some(&b), Some(item)) => {
+                    bar::image_slots(b, item, self.measured.get(i).copied().unwrap_or_default(), self.layout.pad_x, self.scale)
+                }
+                _ => Vec::new(),
+            }
+        }
+
+        /// The tray icons' rectangles on screen.
+        fn tray_rects(&self) -> Vec<RECT> {
+            let (mx, my) = (self.monitor.x, self.monitor.y);
+            self.tray_slots()
+                .iter()
+                .map(|b| RECT {
+                    left: (b.x + mx) as i32,
+                    top: (b.y + my) as i32,
+                    right: (b.right() + mx) as i32,
+                    bottom: (b.bottom() + my) as i32,
+                })
+                .collect()
+        }
+
+        /// The tray icon at bar point `(x, y)`; a click between two icons belongs to the nearer one.
+        fn tray_icon_at(&self, i: usize, x: f32) -> Option<usize> {
+            if self.module_of(i) != Some(ModuleKind::Tray) {
+                return None;
+            }
+            let slots = self.tray_slots();
+            let gap = bar::image_size(self.scale).1 / 2.0;
+            slots.iter().position(|b| x >= b.x - gap && x < b.right() + gap)
+        }
+
+        /// The bar point of a pill window's client point.
+        fn bar_point(&self, i: usize, lp: LPARAM) -> (f32, f32) {
+            let (cx, cy) = client_point(lp);
+            let r = self.pills.get(i).map_or(RECT::default(), |p| p.rect);
+            (r.left as f32 - self.monitor.x + cx, r.top as f32 - self.monitor.y + cy)
+        }
+
+        /// The bar's rectangle on screen.
+        fn bar_rect(&self) -> RECT {
+            let (x, y) = (self.monitor.x as i32, self.monitor.y as i32);
+            RECT { left: x, top: y, right: x + self.width, bottom: y + self.height }
+        }
+
         /// The Win key on its own: opens the launcher, or closes it when it is open.
         fn start_key(&mut self) {
             if self.windows_mode {
@@ -955,6 +1020,7 @@ mod win {
                 with_app(|a| {
                     a.clock_tick();
                     a.arm_clock();
+                    crate::traywin::keep_in_front(Some(a.bar_rect()));
                 });
                 return LRESULT(0);
             }
@@ -966,6 +1032,15 @@ mod win {
             }
             WM_TIMER if wp.0 == ANIM_TIMER => {
                 with_app(App::anim_tick);
+                return LRESULT(0);
+            }
+            crate::traywin::WM_APP_TRAY => {
+                with_app(|a| {
+                    if a.refresh_items() {
+                        a.relayout();
+                    }
+                    a.paint();
+                });
                 return LRESULT(0);
             }
             crate::keys::sys::WM_APP_START => {
@@ -983,11 +1058,18 @@ mod win {
                 return LRESULT(0);
             }
             m if m != 0 && m == TASKBAR_CREATED.load(Ordering::SeqCst) => {
-                // Explorer restarted: register again, reserve the strip again, hide its new taskbar.
+                // Our own call for tray icons comes back here too: nothing restarted.
+                if crate::traywin::announced_lately() {
+                    return LRESULT(0);
+                }
+                // Explorer restarted: register again, reserve the strip again, hide its new taskbar. Its new tray window
+                // may now be found first: put ours back in front and ask the apps for their icons again.
                 with_app(|a| {
                     a.took_taskbar = false;
                     a.place();
                 });
+                crate::traywin::keep_in_front(None);
+                crate::traywin::announce();
                 return LRESULT(0);
             }
             WM_ENDSESSION => {
@@ -1044,7 +1126,12 @@ mod win {
                     let clicked = a.pressed.take().filter(|p| Some(*p) == here && a.hovered == here);
                     a.paint();
                     if let Some(i) = clicked {
-                        a.click_pill(i);
+                        let (x, _) = a.bar_point(i, lp);
+                        match a.tray_icon_at(i, x) {
+                            Some(icon) => crate::traywin::click(icon, true),
+                            None if a.module_of(i) == Some(ModuleKind::Tray) => {}
+                            None => a.click_pill(i),
+                        }
                     }
                 });
                 return LRESULT(0);
@@ -1074,7 +1161,13 @@ mod win {
                 return LRESULT(0);
             }
             WM_RBUTTONUP => {
-                with_app(App::show_menu);
+                with_app(|a| {
+                    let icon = a.pill_of(hwnd).and_then(|i| a.tray_icon_at(i, a.bar_point(i, lp).0));
+                    match icon {
+                        Some(icon) => crate::traywin::click(icon, false),
+                        None => a.show_menu(),
+                    }
+                });
                 return LRESULT(0);
             }
             WM_DPICHANGED => {

@@ -124,6 +124,13 @@ impl Gpu {
         measure(&self.dwrite, &self.format(font, size_px, weight)?, text)
     }
 
+    /// Forgets picture `key` (a tray icon that changed or went).
+    pub fn remove_image(&self, key: u64) {
+        if let Ok(mut m) = self.images.try_borrow_mut() {
+            m.remove(&key);
+        }
+    }
+
     pub fn has_image(&self, key: u64) -> bool {
         self.images.try_borrow().is_ok_and(|m| m.contains_key(&key))
     }

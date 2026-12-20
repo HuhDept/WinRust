@@ -168,6 +168,13 @@ pub mod sys {
                         ..Default::default()
                     }
                 }
+                ModuleKind::Tray => {
+                    let images = crate::traywin::image_keys();
+                    if images.is_empty() {
+                        return None;
+                    }
+                    PillContent { images, ..Default::default() }
+                }
             })
         }
     }

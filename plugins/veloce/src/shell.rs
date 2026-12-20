@@ -45,7 +45,7 @@ pub mod sys {
         ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_SETWORKAREA,
+        FindWindowExW, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_SETWORKAREA,
         SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ShowWindow, SystemParametersInfoW, WM_APP,
         WM_SETTINGCHANGE,
     };
@@ -65,14 +65,29 @@ pub mod sys {
         PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("WinRust").join("veloce-taskbar-state.txt")
     }
 
-    /// Explorer's taskbars: the main one first, then the other monitors' ones.
-    fn trays() -> Vec<HWND> {
-        let mut v = Vec::new();
+    /// Explorer's main taskbar window: the first "Shell_TrayWnd" that is not veloce's own tray window.
+    pub fn explorer_tray() -> Option<HWND> {
+        let mut after = None;
         // SAFETY: plain lookups by class name.
         unsafe {
-            if let Ok(h) = FindWindowW(w!("Shell_TrayWnd"), None) {
-                v.push(h);
+            while let Ok(h) = FindWindowExW(None, after, w!("Shell_TrayWnd"), None) {
+                if h.is_invalid() {
+                    return None;
+                }
+                if !crate::traywin::is_own(h) {
+                    return Some(h);
+                }
+                after = Some(h);
             }
+        }
+        None
+    }
+
+    /// Explorer's taskbars: the main one first, then the other monitors' ones.
+    fn trays() -> Vec<HWND> {
+        let mut v: Vec<HWND> = explorer_tray().into_iter().collect();
+        // SAFETY: plain lookups by class name.
+        unsafe {
             let mut after = None;
             while let Ok(h) = FindWindowExW(None, after, w!("Shell_SecondaryTrayWnd"), None) {
                 if h.is_invalid() {

@@ -19,7 +19,7 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
         ModuleKind::Clock | ModuleKind::Date => Some(FlyoutKind::Calendar),
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
         ModuleKind::Launcher => Some(FlyoutKind::Launcher),
-        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => None,
+        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery | ModuleKind::Tray => None,
     }
 }
 
