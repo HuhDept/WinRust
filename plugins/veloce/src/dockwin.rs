@@ -242,7 +242,11 @@ impl Dock {
         let Some(item) = self.items.get(i) else { return };
         // SAFETY: plain value out. The dock never takes the focus, so this is the user's app.
         let fg = unsafe { GetForegroundWindow() }.0 as isize;
-        match dock::click(item, fg) {
+        let action = dock::click(item, fg);
+        if cfg!(debug_assertions) {
+            eprintln!("veloce: dock click on icon {i} ({} window(s)): {action:?}", item.windows.len());
+        }
+        match action {
             Some(Click::Launch(p)) => {
                 if let Some(pin) = self.pins.get(p) {
                     // An exe name is made a full path first (App Paths, the Windows folder): started by name alone,

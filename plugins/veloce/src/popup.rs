@@ -287,7 +287,15 @@ fn with_flyout(hwnd: HWND, f: impl FnOnce(&mut Flyout, &mut App)) {
 /// names, a Start Menu shortcut through the shell. Counts the launch, so Start, rust-search and the launcher rank
 /// the app alike. Runs on a thread of its own.
 pub(crate) fn launch_row(row: String) {
+    let ok = launch(&row);
+    if cfg!(debug_assertions) {
+        eprintln!("veloce: start {row:?}: {}", if ok { "started" } else { "FAILED" });
+    }
+}
+
+fn launch(row: &str) -> bool {
     use winrust_common::{apps, launch, usage};
+    let row = row.to_string();
     if let Some(name) = apps::usage_name(&row, apps::name_of) {
         usage::bump(&name);
     }
@@ -295,12 +303,11 @@ pub(crate) fn launch_row(row: String) {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if let Some(id) = apps::id_of(&row) {
         if apps::activate(id) {
-            return;
+            return true;
         }
-        launch::program(&apps::program_path(id).unwrap_or_else(|| row.clone()));
-        return;
+        return launch::program(&apps::program_path(id).unwrap_or_else(|| row.clone()));
     }
-    launch::program(&row);
+    launch::program(&row)
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
