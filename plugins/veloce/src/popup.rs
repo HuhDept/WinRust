@@ -85,8 +85,9 @@ impl Flyout {
         f.hwnd = create_layer_window(CLASS, w!("veloce flyout"), x, y, w, h)?;
         f.opacity.to(1.0);
         f.paint(&app.palette);
-        // SAFETY: our own window, just created by this thread.
-        let _ = unsafe { SetForegroundWindow(f.hwnd) };
+        // Opened by the Win key (from the keyboard hook) veloce did not get the last input, and a plain
+        // SetForegroundWindow is refused: the flyout would show but typing would go to the window below.
+        winrust_common::fg::force(f.hwnd.0);
         Ok(f)
     }
 
@@ -375,6 +376,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     }
                 });
             }
+            return LRESULT(0);
+        }
+        winrust_common::fg::WM_FORCE => {
+            // fg::force could not take the foreground from outside: ask for it from inside our own message loop.
+            winrust_common::fg::take_foreground(hwnd.0);
             return LRESULT(0);
         }
         WM_ACTIVATE => {

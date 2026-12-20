@@ -165,6 +165,8 @@ pub struct Config {
     /// Hide the Windows taskbar while veloce runs and reserve the bar's strip, so maximized windows start below it.
     /// The taskbar comes back when veloce ends.
     pub hide_taskbar: bool,
+    /// The Win key on its own opens veloce's launcher instead of the Start menu. Win+other keys stay Windows'.
+    pub win_key: bool,
     pub dock: DockConfig,
     pub clock: ClockConfig,
     pub date: DateConfig,
@@ -177,6 +179,7 @@ impl Default for Config {
         Config {
             groups: Groups::default(),
             hide_taskbar: true,
+            win_key: true,
             dock: DockConfig::default(),
             clock: ClockConfig::default(),
             date: DateConfig::default(),
@@ -205,6 +208,7 @@ struct RawBar {
     center: Option<Vec<String>>,
     right: Option<Vec<String>>,
     hide_taskbar: Option<bool>,
+    win_key: Option<bool>,
 }
 
 impl Config {
@@ -233,11 +237,12 @@ impl Config {
             right: group(raw.bar.right, d.right, "right"),
         };
         let hide_taskbar = raw.bar.hide_taskbar.unwrap_or(true);
+        let win_key = raw.bar.win_key.unwrap_or(true);
         let mut dock = raw.dock;
         if !(16.0..=128.0).contains(&dock.icon_size) {
             dock.icon_size = DockConfig::default().icon_size;
         }
-        let mut cfg = Config { groups, hide_taskbar, dock, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let mut cfg = Config { groups, hide_taskbar, win_key, dock, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }
@@ -335,6 +340,8 @@ mod tests {
     fn the_taskbar_is_hidden_unless_asked_not_to() {
         assert!(Config::parse("").unwrap().0.hide_taskbar);
         assert!(!Config::parse("[bar]\nhide_taskbar = false").unwrap().0.hide_taskbar);
+        assert!(Config::parse("").unwrap().0.win_key);
+        assert!(!Config::parse("[bar]\nwin_key = false").unwrap().0.win_key);
     }
 
     #[test]

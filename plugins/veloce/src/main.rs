@@ -24,6 +24,8 @@ mod dock;
 mod dockwin;
 mod files;
 mod flyout;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod keys;
 mod launcher;
 mod layout;
 // The network rule shared with topbar. Included by path, not through winrust-common, because that crate builds only
@@ -209,6 +211,7 @@ mod win {
         crate::popup::register()?;
         crate::dockwin::register()?;
         crate::dockwin::watch_windows();
+        crate::keys::sys::start(hwnd);
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
@@ -367,6 +370,7 @@ mod win {
         /// Moves the window over the top of the primary monitor for the current DPI and rebuilds the GPU resources.
         fn place(&mut self) {
             self.close_flyout(false);
+            crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode);
             let Some(mon) = primary_monitor() else {
                 eprintln!("veloce: no primary monitor found");
                 return;
@@ -867,6 +871,21 @@ mod win {
             }
         }
 
+        /// The Win key on its own: opens the launcher, or closes it when it is open.
+        fn start_key(&mut self) {
+            if self.windows_mode {
+                return;
+            }
+            match (0..self.visible.len()).find(|&i| self.module_of(i) == Some(ModuleKind::Launcher)) {
+                Some(i) => {
+                    // The flyout loses focus to nobody here, so no click guard applies: forget an earlier close.
+                    self.last_close = None;
+                    self.click_pill(i);
+                }
+                None => trace!("Win key: no launcher pill in veloce.toml"),
+            }
+        }
+
         /// Closes the open flyout. `lost_focus`: it closed because the user clicked elsewhere.
         pub(crate) fn close_flyout(&mut self, lost_focus: bool) {
             if let Some(f) = self.flyout.take() {
@@ -947,6 +966,10 @@ mod win {
             }
             WM_TIMER if wp.0 == ANIM_TIMER => {
                 with_app(App::anim_tick);
+                return LRESULT(0);
+            }
+            crate::keys::sys::WM_APP_START => {
+                with_app(App::start_key);
                 return LRESULT(0);
             }
             WM_DISPLAYCHANGE | WM_APP_PLACE => {
