@@ -6,6 +6,7 @@ use super::*;
 pub(super) const START_HEADER_H: i32 = 34;
 pub(super) const PIN_H: i32 = 86;
 pub(super) const LIST_H: i32 = 40;
+const RECENT_H: i32 = 64;
 pub(super) const LETTER_H: i32 = 24;
 pub(super) const SECTION_GAP: i32 = 20;
 pub(super) const WHEEL_STEP: i32 = 80;
@@ -129,7 +130,7 @@ pub(super) struct StartLayout {
     pub(super) filtered: Vec<usize>,
     pub(super) content_h: i32,
     pub(super) pin_count: usize,
-    recent_count: usize,
+    pub(super) recent_count: usize,
     pub(super) app_count: usize,
     pub(super) all_grid: bool,
 }
@@ -160,6 +161,18 @@ pub(super) fn letter_bucket(name: &str) -> String {
         Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
         _ => "#".to_string(),
     }
+}
+
+// Keep the six columns aligned with Pinned and the optional All grid, even for one shortcut.
+fn recent_column(w: i32, idx: usize) -> (i32, i32) {
+    let pad = (w / 4).clamp(0, 12);
+    let span = (w - 2 * pad).max(0);
+    let edge = |i| pad + span * i as i32 / GRID_COLS as i32;
+    (edge(idx), edge(idx + 1))
+}
+
+fn recent_horizontal(cur: usize, first: usize, size: usize, right: bool) -> usize {
+    if right { (cur + 1).min(first + size - 1) } else { cur.saturating_sub(1).max(first) }
 }
 
 /// Unified vertical layout for Start's single scrollable page in logical px relative to `list_y()`.
@@ -216,22 +229,11 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
             bottom: y + START_HEADER_H,
         });
         y += START_HEADER_H;
-        let cw = (w - 24) / GRID_COLS as i32;
         for idx in 0..recent_count {
-            let (left, right, height) = if grid_all {
-                (12 + idx as i32 * cw, 12 + (idx + 1) as i32 * cw, GRID_H)
-            } else {
-                (12, w - 12, LIST_H)
-            };
-            nodes.push(StartNode::AppRow { idx, left, top: y, right, bottom: y + height, tile: grid_all });
-            if !grid_all {
-                y += height;
-            }
+            let (left, right) = recent_column(w, idx);
+            nodes.push(StartNode::AppRow { idx, left, top: y, right, bottom: y + RECENT_H, tile: true });
         }
-        if grid_all {
-            y += GRID_H;
-        }
-        y += SECTION_GAP;
+        y += RECENT_H + SECTION_GAP;
     }
 
     if query_empty {
@@ -336,10 +338,13 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
     let cur = SEL.get().min(total - 1);
     let in_pin = cur < layout.pin_count;
     let is_lr = wp == VK_LEFT as usize || wp == VK_RIGHT as usize;
-    if is_lr && !in_pin && !layout.all_grid {
+    let in_recent = !in_pin && cur - layout.pin_count < layout.recent_count;
+    if is_lr && !in_pin && !in_recent && !layout.all_grid {
         return false;
     }
-    let next = if layout.recent_count > 0 && !is_lr {
+    let next = if in_recent && is_lr {
+        recent_horizontal(cur, layout.pin_count, layout.recent_count, wp == VK_RIGHT as usize)
+    } else if layout.recent_count > 0 && !is_lr {
         let rects = layout.nodes.iter().filter_map(|n| match *n {
             StartNode::PinTile { idx, left, top, right, .. } => Some((idx, left + right, top)),
             StartNode::AppRow { idx, left, top, right, .. } => Some((layout.pin_count + idx, left + right, top)),
@@ -1265,5 +1270,30 @@ pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
     }
     if FLY.get().is_some() {
         InvalidateRect(hw, null(), 0);
+    }
+}
+
+#[cfg(test)]
+mod recent_tiles_tests {
+    use super::*;
+
+    #[test]
+    fn six_columns_fill_one_row_without_overflow_at_normal_and_narrow_widths() {
+        for w in [560, 320, 185, 80] {
+            let cols = (0..GRID_COLS).map(|i| recent_column(w, i)).collect::<Vec<_>>();
+            assert!(cols.iter().all(|&(left, right)| 0 <= left && left < right && right <= w));
+            assert!(cols.windows(2).all(|a| a[0].1 == a[1].0));
+            assert_eq!(cols[0].0, w - cols[GRID_COLS - 1].1);
+        }
+        assert!(RECENT_H < 2 * LIST_H);
+    }
+
+    #[test]
+    fn horizontal_recent_navigation_stays_in_the_row_after_pins() {
+        assert_eq!(recent_horizontal(3, 3, 2, false), 3);
+        assert_eq!(recent_horizontal(3, 3, 2, true), 4);
+        assert_eq!(recent_horizontal(4, 3, 2, true), 4);
+        assert_eq!(recent_horizontal(4, 3, 2, false), 3);
+        assert_eq!(recent_horizontal(0, 0, 1, true), 0);
     }
 }
