@@ -18,7 +18,7 @@ pub(super) struct Fx {
     /// The page whose cube is breaking (true: it opens) or being glued back (false: home again).
     morph: Option<(Instant, usize, bool)>,
     morph_start: bool,
-    tiles: [f32; 11],   // hover / focus, 0..1
+    tiles: Vec<f32>,    // hover / focus of each tile, 0..1; as many as there are pages (it grows with them)
     press: f32,         // the tile under a held button
     pub pressed: Option<usize>,
     row: (Option<usize>, f32),
@@ -97,6 +97,10 @@ impl Fx {
         t.clamp(0.0, 1.0)
     }
     pub(super) fn tile(&mut self, i: usize, over: bool) -> (f32, f32) {
+        // The number of pages depends on the PC (a battery page, say): a fixed array of 11 panicked on a twelfth.
+        if self.tiles.len() <= i {
+            self.tiles.resize(i + 1, 0.0);
+        }
         self.tiles[i] = self.step(self.tiles[i], over as u8 as f32, 16.0);
         let held = self.pressed == Some(i);
         if held {
