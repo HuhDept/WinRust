@@ -73,18 +73,7 @@ fn read_accent() -> usize {
 
 /// Writes the accent into colors.txt, keeping any other colour the user set there.
 fn write_accent(i: usize) {
-    let Some(p) = colors_path() else { return };
-    let old = std::fs::read_to_string(&p).unwrap_or_default();
-    let mut lines: Vec<String> = old.lines().filter(|l| !l.trim_start().starts_with("accent=") && !l.trim().is_empty()).map(str::to_string).collect();
-    if i != 0 {
-        lines.push(format!("accent={:06X}", ACCENTS[i].2));
-    }
-    let _ = std::fs::create_dir_all(p.parent().unwrap());
-    if lines.is_empty() {
-        let _ = std::fs::remove_file(p);
-    } else {
-        let _ = std::fs::write(p, lines.join("\n") + "\n");
-    }
+    let _ = st::try_set_custom_color(4, ACCENTS.get(i).filter(|_| i != 0).map(|a| a.2));
 }
 
 /// The accents as a row of round swatches; a click picks one.
@@ -166,6 +155,7 @@ impl Glass {
     fn save(&mut self) {
         self.cfg.tint = (self.tint * 100.0).round() as u8;
         self.cfg.clarity = (self.clarity * 100.0).round() as u8;
+        let appearance_changed = self.cfg.appearance != self.appearance as u8;
         self.cfg.appearance = self.appearance as u8;
         self.cfg.search = [0, 2, 1][self.search.min(2)];
         self.cfg.fill = self.fill == 1;
@@ -175,14 +165,19 @@ impl Glass {
         let font_changed = self.cfg.font != self.font.min(3) as u8;
         self.cfg.font = self.font.min(3) as u8;
         self.cfg.icon = st::DOCK_ICONS[self.icon];
+        let cleared_custom = self.font < 3 && st::custom_ui_font().is_some();
+        if cleared_custom {
+            let _ = st::set_custom_ui_font("");
+        }
         if let Some(p) = st::glass_file() {
             let _ = std::fs::create_dir_all(p.parent().unwrap());
             let _ = std::fs::write(p, st::glass_text(&self.cfg));
         }
-        if self.font < 3 && st::custom_ui_font().is_some() {
-            let _ = st::set_custom_ui_font("");
-        } else if font_changed {
+        if font_changed && !cleared_custom {
             st::notify_ui_font_changed();
+        }
+        if appearance_changed {
+            st::broadcast();
         }
     }
 
@@ -277,6 +272,9 @@ impl Glass {
 
 impl App for Glass {
     fn setup(&mut self, ctx: &mut Context) {
+        if self.welcome {
+            st::welcome_seen();
+        }
         ctx.theme.dark = true;
         ctx.theme.accent = hex(ACCENTS[self.accent].2);
         if let Some((w, h, px)) = self.wall.take() {
@@ -583,9 +581,6 @@ fn main() -> Result<(), String> {
         let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)?.parse::<f32>().ok());
         app.page = arg("--page").map_or(0, |n| n as usize).min(2);
         return shot(file, &mut app, (size.0, arg("--tall").unwrap_or(size.1)));
-    }
-    if app.welcome {
-        st::welcome_seen();
     }
     let options = Options { title: "Oxid".into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
     run(options, app)
