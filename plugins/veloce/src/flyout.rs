@@ -24,7 +24,7 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
         ModuleKind::Launcher => Some(FlyoutKind::Launcher),
         ModuleKind::Tray => Some(FlyoutKind::TrayOverflow),
-        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery => Some(FlyoutKind::Quick),
+        ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery | ModuleKind::Status => Some(FlyoutKind::Quick),
     }
 }
 

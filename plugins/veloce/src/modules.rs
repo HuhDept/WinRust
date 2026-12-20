@@ -104,7 +104,8 @@ pub mod sys {
         /// Reads the network, volume and battery again (after a click or wheel on the volume pill, say).
         pub fn read_status(&mut self, modules: &[ModuleKind]) {
             let has = |k| modules.contains(&k);
-            self.status = self.devices.read(has(ModuleKind::Network), has(ModuleKind::Volume), has(ModuleKind::Battery));
+            let all = has(ModuleKind::Status);
+            self.status = self.devices.read(all || has(ModuleKind::Network), all || has(ModuleKind::Volume), all || has(ModuleKind::Battery));
         }
 
         /// The audio, network and power handles, for the volume pill's wheel and click.
@@ -167,6 +168,18 @@ pub mod sys {
                         width_template: Some(percent_text(100)),
                         ..Default::default()
                     }
+                }
+                ModuleKind::Status => {
+                    let mut glyphs = Vec::new();
+                    if let Some(l) = st.network {
+                        glyphs.push(network_icon(l));
+                    }
+                    let (level, muted) = st.volume.map_or((None, false), |(v, m)| (Some(v), m));
+                    glyphs.push(volume_icon(level, muted));
+                    if let Some((pct, charging)) = st.battery {
+                        glyphs.push(battery_icon(pct, charging));
+                    }
+                    PillContent { glyphs, ..Default::default() }
                 }
                 ModuleKind::Tray => {
                     let mut images = crate::traywin::image_keys();

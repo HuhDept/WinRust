@@ -69,6 +69,8 @@ pub enum Action {
     VolumeSlider,
     BrightnessSlider,
     Network(usize),
+    /// The connection line: Windows' network status page.
+    NetworkStatus,
     AllSettings,
 }
 

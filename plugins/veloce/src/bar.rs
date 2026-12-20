@@ -16,6 +16,8 @@ pub struct PillContent {
     pub width_template: Option<String>,
     /// A row of pictures from the renderer's cache, in place of the icon (the tray). Key 0 is an empty slot.
     pub images: Vec<u64>,
+    /// A row of icon-font glyphs, each in its own color, in place of the icon (the status pill).
+    pub glyphs: Vec<(char, Paint)>,
 }
 
 /// Sizes in pixels for the current DPI.
@@ -43,6 +45,18 @@ pub fn icon_gap(scale: f32) -> f32 {
 /// Side of one picture in a row of `images`, and the room between two.
 pub fn image_size(scale: f32) -> (f32, f32) {
     ((16.0 * scale).round(), (8.0 * scale).round())
+}
+
+/// The square cell one glyph of a `glyphs` row is centred in, and the room between two cells. Icon glyphs are about
+/// one em wide, so a fixed cell keeps the pill from changing width when the icons change.
+pub fn glyph_cell(font_px: f32, scale: f32) -> (f32, f32) {
+    ((font_px * ICON_SCALE * 1.2).round(), (4.0 * scale).round())
+}
+
+/// Width of a row of `n` glyphs.
+pub fn glyphs_width(n: usize, font_px: f32, scale: f32) -> f32 {
+    let (cell, gap) = glyph_cell(font_px, scale);
+    if n == 0 { 0.0 } else { n as f32 * cell + (n - 1) as f32 * gap }
 }
 
 /// Width of a row of `n` pictures.
@@ -143,6 +157,20 @@ pub fn bar_scene(
                 }
             }
             x += m.icon + if m.text > 0.0 { icon_gap(style.scale) } else { 0.0 };
+        } else if !item.glyphs.is_empty() {
+            let (cell, gap) = glyph_cell(style.font_px, style.scale);
+            for (k, (glyph, paint)) in item.glyphs.iter().enumerate() {
+                s.items.push(Item::Text {
+                    bounds: crate::layout::Bounds { x: x + k as f32 * (cell + gap), y: b.y, w: cell, h: b.h },
+                    text: glyph.to_string(),
+                    font: Font::Icons,
+                    size_px: style.font_px * ICON_SCALE,
+                    weight: Weight::Regular,
+                    align: Align::Center,
+                    paint: *paint,
+                });
+            }
+            x += m.icon + if m.text > 0.0 { icon_gap(style.scale) } else { 0.0 };
         } else if let Some((glyph, paint)) = item.icon {
             s.items.push(Item::Text {
                 bounds: crate::layout::Bounds { x, y: b.y, w: m.icon.ceil().max(1.0), h: b.h },
@@ -195,6 +223,25 @@ mod tests {
         let widths: Vec<f32> = items.iter().zip(&measured).map(|(i, m)| content_width(i, *m, 1.0)).collect();
         let l = layout::compute(&LayoutTokens::default(), 1.0, 800.0, [&widths[..1], &widths[1..], &[]]).unwrap();
         (l, items, measured)
+    }
+
+    #[test]
+    fn a_glyph_row_draws_each_glyph_in_its_own_cell() {
+        let item = PillContent { glyphs: vec![('a', Paint::Primary), ('b', Paint::Danger), ('c', Paint::Success)], ..Default::default() };
+        let icon = glyphs_width(3, 13.0, 1.0);
+        let (cell, gap) = glyph_cell(13.0, 1.0);
+        assert_eq!(icon, 3.0 * cell + 2.0 * gap);
+        let m = Measured { icon, text: 0.0 };
+        let l = layout::compute(&LayoutTokens::default(), 1.0, 800.0, [&[], &[], &[content_width(&item, m, 1.0)]]).unwrap();
+        let s = bar_scene(&l, &[item], &[m], &[0.0], None, style());
+        let glyphs: Vec<(f32, Paint)> = s.items.iter().filter_map(|i| match i {
+            Item::Text { bounds, font: Font::Icons, paint, .. } => Some((bounds.x, *paint)),
+            _ => None,
+        }).collect();
+        assert_eq!(glyphs.len(), 3);
+        assert_eq!(glyphs[1].0 - glyphs[0].0, cell + gap);
+        assert_eq!(glyphs[1].1, Paint::Danger);
+        assert_eq!(glyphs_width(0, 13.0, 1.0), 0.0);
     }
 
     fn fills(s: &Scene) -> Vec<(Paint, f32)> {

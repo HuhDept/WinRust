@@ -61,6 +61,7 @@ pub struct Flyout {
     /// Quick settings: the volume and brightness read last, the slider being dragged, seconds since the radios were read.
     volume: Option<(u32, bool)>,
     brightness: Option<u32>,
+    link: Option<crate::link::Link>,
     drag: Option<Action>,
     radio_age: u32,
 }
@@ -91,6 +92,7 @@ impl Flyout {
             no_icon: RefCell::new(HashSet::new()),
             volume: None,
             brightness: None,
+            link: None,
             drag: None,
             radio_age: 0,
         };
@@ -324,6 +326,7 @@ impl Flyout {
     /// The volume from the device itself (the volume pill may not be on the bar), the panel's brightness.
     fn read_levels(&mut self, app: &mut App) {
         self.volume = app.sampler.devices().volume();
+        self.link = app.sampler.devices().read(true, false, false).network;
         self.brightness = crate::radio::brightness();
     }
 
@@ -337,11 +340,28 @@ impl Flyout {
             (Tile::Airplane, t!("Режим «в самолёте»", "Airplane mode", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", tw: "飛航模式",
                 ko: "비행기 모드", cs: "Režim v letadle", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu")),
         ];
+        let networks = crate::radio::networks();
+        let words = crate::quick::ConnectionWords {
+            ethernet: t!("Ethernet", "Ethernet", ja: "イーサネット", pt: "Ethernet", zh: "以太网", tw: "乙太網路", ko: "이더넷",
+                cs: "Ethernet", es: "Ethernet", de: "Ethernet", fr: "Ethernet", tr: "Ethernet"),
+            wifi: t!("Wi-Fi", "Wi-Fi", ja: "Wi-Fi", pt: "Wi-Fi", zh: "WLAN", tw: "Wi-Fi", ko: "Wi-Fi", cs: "Wi-Fi", es: "Wi-Fi",
+                de: "WLAN", fr: "Wi-Fi", tr: "Wi-Fi"),
+            offline: t!("Нет подключения", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", tw: "未連線",
+                ko: "연결되지 않음", cs: "Nepřipojeno", es: "Sin conexión", de: "Nicht verbunden", fr: "Non connecté",
+                tr: "Bağlı değil"),
+            connected: t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", tw: "已連線", ko: "연결됨",
+                cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı"),
+            no_internet: t!("Нет интернета", "No internet", ja: "インターネットなし", pt: "Sem internet", zh: "无 Internet",
+                tw: "沒有網際網路", ko: "인터넷 없음", cs: "Bez internetu", es: "Sin Internet", de: "Kein Internet",
+                fr: "Pas d’Internet", tr: "İnternet yok"),
+        };
+        let ssid = networks.iter().find(|n| n.connected).map(|n| n.ssid.as_str());
         QuickView {
+            connection: crate::quick::connection(self.link, ssid, &words),
             tiles: tiles.into_iter().filter_map(|(t, label)| crate::radio::tile(t).map(|on| (t, on, label.to_string()))).collect(),
             volume: self.volume,
             brightness: self.brightness,
-            networks: crate::radio::networks(),
+            networks: networks.clone(),
             networks_title: t!("Сети Wi-Fi", "Wi-Fi networks", ja: "Wi-Fi ネットワーク", pt: "Redes Wi-Fi", zh: "WLAN 网络",
                 tw: "Wi-Fi 網路", ko: "Wi-Fi 네트워크", cs: "Sítě Wi-Fi", es: "Redes Wi-Fi", de: "WLAN-Netzwerke", fr: "Réseaux Wi-Fi",
                 tr: "Wi-Fi ağları").to_string(),
@@ -413,6 +433,7 @@ impl Flyout {
                 return;
             }
             Action::AllSettings => return self.open_settings("ms-settings:"),
+            Action::NetworkStatus => return self.open_settings("ms-settings:network-status"),
             Action::VolumeSlider | Action::BrightnessSlider => return,
         };
         self.update(app);

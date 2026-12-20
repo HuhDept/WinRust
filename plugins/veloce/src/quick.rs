@@ -4,6 +4,7 @@
 
 use crate::flyout::{Metrics, frame, text};
 use crate::layout::Bounds;
+use crate::link::Link;
 use crate::scene::{Action, Align, Font, Item, Paint, Scene, Weight};
 use crate::status;
 
@@ -60,9 +61,41 @@ pub fn rank_networks(mut all: Vec<Found>) -> Vec<Found> {
     out
 }
 
+/// The connection line at the top: its icon, a title (the Wi-Fi network's name, "Ethernet", "Not connected") and the
+/// state after it ("Connected", "No internet").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Connection {
+    pub icon: (char, Paint),
+    pub title: String,
+    pub state: String,
+}
+
+/// The words of the connection line, in the user's language.
+pub struct ConnectionWords<'a> {
+    pub ethernet: &'a str,
+    pub wifi: &'a str,
+    pub offline: &'a str,
+    pub connected: &'a str,
+    pub no_internet: &'a str,
+}
+
+/// The connection line for `link`, titled with the connected Wi-Fi network's name when there is one.
+pub fn connection(link: Option<Link>, ssid: Option<&str>, w: &ConnectionWords) -> Option<Connection> {
+    let l = link?;
+    let wifi_title = || ssid.filter(|s| !s.is_empty()).unwrap_or(w.wifi).to_string();
+    let (title, state) = match l {
+        Link::Wifi(_) => (wifi_title(), w.connected),
+        Link::NoInternet(_) => (wifi_title(), w.no_internet),
+        Link::Cable => (w.ethernet.to_string(), w.connected),
+        Link::Offline => (w.offline.to_string(), ""),
+    };
+    Some(Connection { icon: status::network_icon(l), title, state: state.to_string() })
+}
+
 /// What the flyout shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuickView {
+    pub connection: Option<Connection>,
     /// The radios this PC has: tile, on, label.
     pub tiles: Vec<(Tile, bool, String)>,
     /// Percent and mute; None without an output device.
@@ -120,6 +153,24 @@ pub fn quick_scene(v: &QuickView, m: &Metrics, hover: Option<Action>) -> Scene {
     let mut items = Vec::new();
     let mut hits = Vec::new();
     let mut y = pad;
+
+    // The connection in use.
+    if let Some(c) = &v.connection {
+        let h = (40.0 * s).round();
+        let b = Bounds { x: pad, y, w: inner, h };
+        let a = Action::NetworkStatus;
+        items.push(Item::Fill { bounds: b, radius: r, paint: if hover == Some(a) { Paint::Active } else { Paint::Hover }, alpha: 1.0 });
+        let ib = Bounds { w: h, ..b };
+        items.push(glyph(ib, c.icon.0, (m.font_px * 1.1).round(), c.icon.1));
+        let state_w = (120.0 * s).round();
+        let tb = Bounds { x: ib.right(), w: b.w - ib.w - state_w - gap, ..b };
+        items.push(text(tb, &c.title, m.font_px, Weight::Bold, Align::Start, Paint::Primary));
+        let sb = Bounds { x: b.right() - state_w - gap, w: state_w, ..b };
+        let state_paint = if c.icon.1 == Paint::Danger { Paint::Danger } else { Paint::Muted };
+        items.push(text(sb, &c.state, small, Weight::Regular, Align::End, state_paint));
+        hits.push((b, a));
+        y += h + gap;
+    }
 
     // Radio tiles.
     if !v.tiles.is_empty() {
@@ -245,6 +296,7 @@ mod tests {
 
     fn view() -> QuickView {
         QuickView {
+            connection: Some(Connection { icon: ('\u{E839}', Paint::Primary), title: "Ethernet".into(), state: "Connected".into() }),
             tiles: vec![(Tile::Wifi, true, "Wi-Fi".into()), (Tile::Bluetooth, false, "Bluetooth".into()), (Tile::Airplane, false, "Airplane".into())],
             volume: Some((40, false)),
             brightness: Some(70),
@@ -297,6 +349,7 @@ mod tests {
             Action::BrightnessSlider,
             Action::Network(0),
             Action::Network(1),
+            Action::NetworkStatus,
             Action::AllSettings,
         ] {
             assert!(actions.contains(&a), "{a:?}");
@@ -320,7 +373,7 @@ mod tests {
     #[test]
     fn missing_parts_are_left_out_and_the_height_shrinks() {
         let full = quick_scene(&view(), &m(), None);
-        let bare = QuickView { tiles: vec![], volume: None, brightness: None, networks: vec![], ..view() };
+        let bare = QuickView { connection: None, tiles: vec![], volume: None, brightness: None, networks: vec![], ..view() };
         let sc = quick_scene(&bare, &m(), None);
         assert!(sc.height < full.height);
         assert_eq!(sc.hits.len(), 1);
@@ -335,6 +388,21 @@ mod tests {
             _ => None,
         }).collect();
         assert_eq!(fills, [Paint::Accent, Paint::Hover, Paint::Hover]);
+    }
+
+    #[test]
+    fn the_connection_line_names_the_network() {
+        let w = ConnectionWords { ethernet: "Ethernet", wifi: "Wi-Fi", offline: "Not connected", connected: "Connected", no_internet: "No internet" };
+        assert_eq!(connection(None, None, &w), None);
+        let c = connection(Some(Link::Wifi(80)), Some("Home"), &w).unwrap();
+        assert_eq!((c.title.as_str(), c.state.as_str()), ("Home", "Connected"));
+        let c = connection(Some(Link::Wifi(80)), None, &w).unwrap();
+        assert_eq!(c.title, "Wi-Fi");
+        let c = connection(Some(Link::NoInternet(40)), Some("Cafe"), &w).unwrap();
+        assert_eq!((c.state.as_str(), c.icon.1), ("No internet", Paint::Danger));
+        let c = connection(Some(Link::Cable), Some("Home"), &w).unwrap();
+        assert_eq!((c.title.as_str(), c.state.as_str()), ("Ethernet", "Connected"));
+        assert_eq!(connection(Some(Link::Offline), None, &w).unwrap().title, "Not connected");
     }
 
     #[test]

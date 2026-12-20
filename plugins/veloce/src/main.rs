@@ -613,7 +613,9 @@ mod win {
                 .items
                 .iter()
                 .map(|item| Measured {
-                    icon: if item.images.is_empty() {
+                    icon: if !item.glyphs.is_empty() {
+                        bar::glyphs_width(item.glyphs.len(), font, self.scale)
+                    } else if item.images.is_empty() {
                         item.icon.map_or(0.0, |(g, _)| measure(&g.to_string(), Font::Icons, font * bar::ICON_SCALE))
                     } else {
                         bar::images_width(item.images.len(), self.scale)
@@ -792,7 +794,7 @@ mod win {
 
         /// The wheel over pill `i`: the volume pill changes the volume.
         fn wheel_pill(&mut self, i: usize, delta: i32) {
-            if self.module_of(i) == Some(ModuleKind::Volume) {
+            if matches!(self.module_of(i), Some(ModuleKind::Volume | ModuleKind::Status)) {
                 self.sampler.devices().wheel_volume(delta);
                 self.status_changed();
             }
