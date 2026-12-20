@@ -859,7 +859,7 @@ mod sh {
     /// Virtual `IShellFolder` over a mixed-parent selection (User + Public Desktop) so
     /// `SHCreateDefaultContextMenu` receives valid single-level child PIDLs instead of
     /// passing multi-level absolute PIDLs to `SHGetDesktopFolder().GetUIObjectOf`.
-    #[implement(IShellFolder)]
+    #[implement(IShellFolder, IContextMenuCB)]
     struct MixedSelectionFolder {
         abs: Pidls,
     }
@@ -984,6 +984,32 @@ mod sh {
         }
     }
 
+    impl IContextMenuCB_Impl for MixedSelectionFolder_Impl {
+        fn CallBack(
+            &self,
+            _psf: Ref<'_, IShellFolder>,
+            _hwndowner: HWND,
+            _pdtobj: Ref<'_, IDataObject>,
+            umsg: u32,
+            wparam: WPARAM,
+            _lparam: LPARAM,
+        ) -> Result<()> {
+            if umsg == DFM_MERGECONTEXTMENU.0 as u32 {
+                return Ok(());
+            }
+            if umsg == DFM_INVOKECOMMAND.0 as u32 {
+                if (wparam.0 as u32) as i32 == DFM_CMD_PROPERTIES.0 {
+                    let ids: Vec<*const ITEMIDLIST> = self.abs.0.iter().map(|p| p.cast_const()).collect();
+                    let items = unsafe { SHCreateShellItemArrayFromIDLists(&ids)? };
+                    let data: IDataObject = unsafe { items.BindToHandler(None, &BHID_DataObject)? };
+                    return unsafe { SHMultiFileProperties(&data, 0) };
+                }
+                return Err(Error::from_hresult(S_FALSE));
+            }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+    }
+
     /// Shell menus, clipboard and drag data all use the same item binding.
     fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> {
         selection_ui(h, paths, super::desk())
@@ -1013,11 +1039,13 @@ mod sh {
                         .and_then(|a| a.cast::<IUnknown>().ok());
                     let count = abs.0.len();
                     let folder: IShellFolder = MixedSelectionFolder { abs }.into();
+                    let cb: IContextMenuCB = folder.cast()?;
                     let mut child_ids: Vec<MixedChildId> = (0..count).map(|i| MixedChildId::new(i as u32)).collect();
                     let mut apidl: Vec<*mut ITEMIDLIST> = child_ids.iter_mut().map(|c| c as *mut MixedChildId as *mut ITEMIDLIST).collect();
                     let mut root_pidl = ITEMIDLIST::default();
                     let mut dcm = DEFCONTEXTMENU {
                         hwnd: h,
+                        pcmcb: std::mem::ManuallyDrop::new(Some(cb)),
                         pidlFolder: &mut root_pidl,
                         psf: std::mem::ManuallyDrop::new(Some(folder)),
                         cidl: apidl.len() as u32,
@@ -1026,6 +1054,7 @@ mod sh {
                         ..Default::default()
                     };
                     let res: Result<IContextMenu> = SHCreateDefaultContextMenu(&dcm);
+                    std::mem::ManuallyDrop::drop(&mut dcm.pcmcb);
                     std::mem::ManuallyDrop::drop(&mut dcm.psf);
                     std::mem::ManuallyDrop::drop(&mut dcm.punkAssociationInfo);
                     return res?.cast();
@@ -1246,7 +1275,7 @@ mod sh {
                 return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
             }
             if id > 0 {
-                let verb = if undoable { command_verb(&cm, id) } else { None };
+                let verb = command_verb(&cm, id);
                 if undoable {
                     match verb.as_deref() {
                         Some("delete") => return Ok(MenuChoice::Delete),
@@ -1338,6 +1367,8 @@ mod sh {
             let ready = Arc::new(AtomicBool::new(false));
             let cancelled = Arc::new(AtomicBool::new(false));
             let (ready_w, cancel_w) = (Arc::clone(&ready), Arc::clone(&cancelled));
+            let open_props = Arc::new(AtomicBool::new(false));
+            let open_props_w = Arc::clone(&open_props);
             let (tx, rx) = mpsc::channel::<Result<MenuChoice>>();
 
             let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
@@ -1410,7 +1441,7 @@ mod sh {
                     signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                     return;
                 }
-                let verb = if undoable { command_verb(&cm, id) } else { None };
+                let verb = command_verb(&cm, id);
                 if undoable {
                     let intercepted = match verb.as_deref() {
                         Some("delete") => Some(MenuChoice::Delete),
@@ -1425,6 +1456,13 @@ mod sh {
                         signal(Ok(choice));
                         return;
                     }
+                }
+                if verb.as_deref() == Some("properties") && paths_owned.len() > 1 {
+                    // SHMultiFileProperties marshals IDataObject to a worker thread; invoking it on
+                    // the main STA avoids tearing down the apartment before Shell32 reads the items.
+                    open_props_w.store(true, Relaxed);
+                    signal(Ok(MenuChoice::Shell { mutates: false }));
+                    return;
                 }
                 let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
                 // Release the main UI thread immediately while InvokeCommand runs off-thread.
@@ -1441,7 +1479,13 @@ mod sh {
             }
             let finished = wait_menu_event(ev.raw(), &ready, &cancelled, QUERY_TIMEOUT_MS);
             if !finished { return Err(E_ABORT.into()); }
-            rx.recv().unwrap_or(Ok(MenuChoice::Dismissed))
+            let choice = rx.recv().unwrap_or(Ok(MenuChoice::Dismissed));
+            if open_props.load(Relaxed) {
+                if let Ok(data) = selection_ui::<IDataObject>(hwnd, paths, desktop) {
+                    let _ = SHMultiFileProperties(&data, 0);
+                }
+            }
+            choice
         }
     }
 
