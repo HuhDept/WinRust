@@ -50,6 +50,8 @@ struct Glass {
     page: usize,
     /// The welcome page is up instead of the settings.
     welcome: bool,
+    /// True during headless --shot rendering (avoid persisting welcome_seen).
+    shot: bool,
 }
 
 fn hex(c: u32) -> Color {
@@ -71,9 +73,14 @@ fn read_accent() -> usize {
         .unwrap_or(0)
 }
 
-/// Writes the accent into colors.txt, keeping any other colour the user set there.
+/// Converts an `ACCENTS` index into a Win32 COLORREF (`None` for default Blue or out-of-range).
+fn accent_colorref(i: usize) -> Option<u32> {
+    ACCENTS.get(i).filter(|_| i != 0).map(|a| st::rgb((a.2 >> 16) as u8, (a.2 >> 8) as u8, a.2 as u8))
+}
+
+/// Sets the accent colour (slot 4) through winrust_common::style, preserving other colours and broadcasting a repaint.
 fn write_accent(i: usize) {
-    let _ = st::try_set_custom_color(4, ACCENTS.get(i).filter(|_| i != 0).map(|a| a.2));
+    let _ = st::try_set_custom_color(4, accent_colorref(i));
 }
 
 /// The accents as a row of round swatches; a click picks one.
@@ -149,6 +156,7 @@ impl Glass {
             wall_size: (16.0, 9.0),
             page: 0,
             welcome: false,
+            shot: false,
         }
     }
 
@@ -165,15 +173,14 @@ impl Glass {
         let font_changed = self.cfg.font != self.font.min(3) as u8;
         self.cfg.font = self.font.min(3) as u8;
         self.cfg.icon = st::DOCK_ICONS[self.icon];
-        let cleared_custom = self.font < 3 && st::custom_ui_font().is_some();
-        if cleared_custom {
-            let _ = st::set_custom_ui_font("");
-        }
         if let Some(p) = st::glass_file() {
             let _ = std::fs::create_dir_all(p.parent().unwrap());
             let _ = std::fs::write(p, st::glass_text(&self.cfg));
         }
-        if font_changed && !cleared_custom {
+        if self.font < 3 && st::custom_ui_font().is_some() {
+            st::invalidate_custom_ui_font();
+            let _ = st::set_custom_ui_font("");
+        } else if font_changed {
             st::notify_ui_font_changed();
         }
         if appearance_changed {
@@ -272,7 +279,7 @@ impl Glass {
 
 impl App for Glass {
     fn setup(&mut self, ctx: &mut Context) {
-        if self.welcome {
+        if self.welcome && !self.shot {
             st::welcome_seen();
         }
         ctx.theme.dark = true;
@@ -562,6 +569,7 @@ impl Glass {
 
 /// Draws the window into a PNG without opening it: for the screenshots, and to look at a page while working on it.
 fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
+    app.shot = true;
     let scale = 2.0;
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
     let mut host = rust_glass::headless::Headless::new(pw, ph, scale)?;
@@ -584,4 +592,17 @@ fn main() -> Result<(), String> {
     }
     let options = Options { title: "Oxid".into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
     run(options, app)
+}
+
+#[cfg(test)]
+mod accent_tests {
+    use super::*;
+
+    #[test]
+    fn accent_index_converts_to_colorref() {
+        assert_eq!(accent_colorref(0), None);
+        assert_eq!(accent_colorref(1), Some(st::rgb(0xBF, 0x5A, 0xF2)));
+        assert_eq!(accent_colorref(3), Some(st::rgb(0xFF, 0x45, 0x3A)));
+        assert_eq!(accent_colorref(ACCENTS.len()), None);
+    }
 }
