@@ -50,6 +50,9 @@ pub struct Flyout {
     /// (name, search row) of the apps listed, best first.
     results: Vec<(String, String)>,
     selected: usize,
+    /// The launcher shows all apps as a grid ("Show all apps"), and its first visible row.
+    grid: bool,
+    scroll: usize,
     /// The app list was read (until then the launcher says it is loading).
     apps_loaded: bool,
     /// Set by an action that ends the flyout (an app was started): closed once the handler returns.
@@ -86,6 +89,8 @@ impl Flyout {
             query: String::new(),
             results: Vec::new(),
             selected: 0,
+            grid: false,
+            scroll: 0,
             apps_loaded: false,
             closing: false,
             gpu: app.gpu(),
@@ -140,9 +145,21 @@ impl Flyout {
                     placeholder: t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用",
                         tw: "搜尋應用程式", ko: "앱 검색", cs: "Hledat aplikace", es: "Buscar aplicaciones", de: "Apps suchen",
                         fr: "Rechercher des applications", tr: "Uygulama ara").to_string(),
-                    rows: self.results.iter().map(|(n, _)| n.clone()).collect(),
-                    images: self.results.iter().map(|(_, row)| self.app_icon(row, app.scale)).collect(),
+                    rows: self.shown().iter().map(|(n, _)| n.clone()).collect(),
+                    images: self.shown().iter().map(|(_, row)| self.app_icon(row, self.icon_px(app.scale))).collect(),
                     selected: self.selected,
+                    grid: self.grid,
+                    first: self.first_shown(),
+                    total: self.results.len(),
+                    toggle_label: if self.grid {
+                        t!("Свернуть", "Show less", ja: "表示を減らす", pt: "Mostrar menos", zh: "收起", tw: "顯示較少", ko: "간단히 보기",
+                            cs: "Zobrazit méně", es: "Mostrar menos", de: "Weniger anzeigen", fr: "Afficher moins", tr: "Daha az göster")
+                    } else {
+                        t!("Все приложения", "Show all apps", ja: "すべてのアプリを表示", pt: "Mostrar todos os apps", zh: "显示所有应用",
+                            tw: "顯示所有應用程式", ko: "모든 앱 표시", cs: "Zobrazit všechny aplikace", es: "Mostrar todas las aplicaciones",
+                            de: "Alle Apps anzeigen", fr: "Afficher toutes les applications", tr: "Tüm uygulamaları göster")
+                    }
+                    .to_string(),
                     empty: if self.apps_loaded {
                         t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado",
                             zh: "未找到应用", tw: "找不到應用程式", ko: "앱을 찾을 수 없음", cs: "Žádné aplikace nenalezeny",
@@ -157,6 +174,7 @@ impl Flyout {
                 };
                 let hover = match self.hover {
                     Some(Action::Launch(i)) => Some(i),
+                    Some(Action::ToggleGrid) => Some(flyout::TOGGLE_HOVER),
                     _ => None,
                 };
                 flyout::launcher_scene(&v, &m, hover)
@@ -217,6 +235,43 @@ impl Flyout {
 
     /// The launcher's rows for the current query: the most launched apps while it is empty, else the best matches
     /// (by name, word starts, initials; launches break ties), as rust-search and Start rank them.
+    /// The app index of the first result shown: the grid shows a window of rows.
+    fn first_shown(&self) -> usize {
+        if self.grid { self.scroll * launcher::GRID_COLS } else { 0 }
+    }
+
+    /// The results on screen now: all in the list (at most MAX_ROWS), a window of the grid.
+    fn shown(&self) -> &[(String, String)] {
+        let n = if self.grid { launcher::GRID_COLS * launcher::GRID_ROWS } else { MAX_ROWS };
+        let first = self.first_shown().min(self.results.len());
+        &self.results[first..(first + n).min(self.results.len())]
+    }
+
+    fn icon_px(&self, scale: f32) -> f32 {
+        if self.grid { flyout::grid_icon_px(scale) } else { flyout::launcher_icon_px(scale) }
+    }
+
+    /// Moves the launcher's selection by an arrow key and keeps it in view.
+    fn move_launcher(&mut self, dx: i32, dy: i32, app: &App) {
+        let len = self.results.len().min(if self.grid { usize::MAX } else { MAX_ROWS });
+        self.selected = if self.grid {
+            launcher::grid_move(self.selected, len, launcher::GRID_COLS, dx, dy)
+        } else {
+            launcher::move_selection(self.selected, len, dy)
+        };
+        if self.grid {
+            self.scroll = launcher::scroll_to(self.selected, self.scroll, launcher::GRID_COLS, launcher::GRID_ROWS);
+        }
+        self.update(app);
+    }
+
+    /// The wheel over the grid scrolls it a row per notch.
+    fn scroll_grid(&mut self, delta: i16, app: &App) {
+        let max = launcher::max_scroll(self.results.len(), launcher::GRID_COLS, launcher::GRID_ROWS);
+        self.scroll = if delta > 0 { self.scroll.saturating_sub(1) } else { (self.scroll + 1).min(max) };
+        self.update(app);
+    }
+
     fn search(&mut self) {
         use winrust_common::{apps, usage};
         let Some(list) = apps::cached() else {
@@ -226,14 +281,18 @@ impl Flyout {
         };
         self.apps_loaded = true;
         let q = self.query.trim();
-        self.results = if q.is_empty() {
+        self.scroll = 0;
+        self.results = if q.is_empty() && self.grid {
+            let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+            launcher::by_name(&names).into_iter().map(|i| (list[i].name.clone(), list[i].row.clone())).collect()
+        } else if q.is_empty() {
             let items: Vec<(&str, u32)> = list.iter().map(|a| (a.name.as_str(), usage::count(&a.name.to_lowercase()))).collect();
             launcher::most_used(&items, MAX_ROWS).into_iter().map(|i| (list[i].name.clone(), list[i].row.clone())).collect()
         } else {
             apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
                 .into_iter()
                 .filter_map(|row| list.iter().find(|a| a.row == row).map(|a| (a.name.clone(), row)))
-                .take(MAX_ROWS)
+                .take(if self.grid { usize::MAX } else { MAX_ROWS })
                 .collect()
         };
         self.selected = 0;
@@ -267,11 +326,12 @@ impl Flyout {
 
     /// The picture key of a launcher row's app icon, read from the shell the first time (as the dock reads its icons);
     /// 0 when there is none.
-    fn app_icon(&self, row: &str, scale: f32) -> u64 {
+    fn app_icon(&self, row: &str, px: f32) -> u64 {
         use std::hash::{Hash, Hasher};
         let Some(gpu) = &self.gpu else { return 0 };
         let mut h = std::collections::hash_map::DefaultHasher::new();
         row.hash(&mut h);
+        (px as u32).hash(&mut h); // the grid's icons are larger than the list's
         let key = (h.finish() >> 3) | (1 << 61); // apart from the dock's and the tray's keys
         if gpu.has_image(key) {
             return key;
@@ -280,7 +340,7 @@ impl Flyout {
             return 0;
         }
         // Asked for twice the drawn size: the shell then picks a sharper image to scale down.
-        let px = (flyout::launcher_icon_px(scale) * 2.0) as i32;
+        let px = (px * 2.0) as i32;
         let ok = crate::dockwin::shell_image(row, px).is_some_and(|bitmap| {
             let ok = gpu.add_image_from_hbitmap(key, bitmap).is_ok();
             // SAFETY: the bitmap the shell made for us; WIC copied it.
@@ -417,6 +477,12 @@ impl Flyout {
             Action::NextMonth => calendar::add_months(self.month.0, self.month.1, 1),
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
             Action::Launch(i) => return self.launch(i),
+            Action::ToggleGrid => {
+                self.grid = !self.grid;
+                self.search();
+                self.update(app);
+                return;
+            }
             Action::TrayIcon(i) => return self.tray_click(i, true, app),
             Action::Tile(t) => {
                 crate::radio::set_tile(t, !crate::radio::tile(t).unwrap_or(false));
@@ -719,6 +785,9 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_MOUSEWHEEL => {
             let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16;
             with_flyout(hwnd, |f, a| {
+                if f.kind == FlyoutKind::Launcher && f.grid && delta != 0 {
+                    f.scroll_grid(delta, a);
+                }
                 if f.kind == FlyoutKind::Calendar && delta != 0 {
                     f.act(if delta > 0 { Action::PrevMonth } else { Action::NextMonth }, a);
                 }
@@ -749,8 +818,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             } else if key == VK_UP.0 || key == VK_DOWN.0 {
                 with_flyout(hwnd, |f, a| {
                     if f.kind == FlyoutKind::Launcher {
-                        f.selected = launcher::move_selection(f.selected, f.results.len(), if key == VK_UP.0 { -1 } else { 1 });
-                        f.update(a);
+                        f.move_launcher(0, if key == VK_UP.0 { -1 } else { 1 }, a);
                     }
                 });
             } else if key == VK_RETURN.0 {
@@ -761,6 +829,9 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 });
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
                 with_flyout(hwnd, |f, a| {
+                    if f.kind == FlyoutKind::Launcher && f.grid {
+                        f.move_launcher(if key == VK_LEFT.0 { -1 } else { 1 }, 0, a);
+                    }
                     if f.kind == FlyoutKind::Calendar {
                         f.act(if key == VK_LEFT.0 { Action::PrevMonth } else { Action::NextMonth }, a);
                     }

@@ -61,6 +61,8 @@ pub enum Action {
     ThisMonth,
     /// Start the launcher's row n.
     Launch(usize),
+    /// The launcher's footer: the list or the "all apps" grid.
+    ToggleGrid,
     /// The tray overflow's icon n.
     TrayIcon(usize),
     /// Quick settings: a radio tile, the mute button, a slider (dragged), a Wi-Fi network, the way to Settings.

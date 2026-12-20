@@ -49,9 +49,71 @@ pub fn most_used(items: &[(&str, u32)], n: usize) -> Vec<usize> {
     idx
 }
 
+/// Columns and visible rows of the "all apps" grid.
+pub const GRID_COLS: usize = 5;
+pub const GRID_ROWS: usize = 4;
+
+/// The selection after an arrow key in a grid of `len` cells, `cols` wide: left/right by one (wrapping), up/down by a
+/// row (staying put at the top or bottom edge).
+pub fn grid_move(sel: usize, len: usize, cols: usize, dx: i32, dy: i32) -> usize {
+    if len == 0 || cols == 0 {
+        return 0;
+    }
+    if dx != 0 {
+        return move_selection(sel, len, dx);
+    }
+    let next = sel as i64 + dy as i64 * cols as i64;
+    if next < 0 || next >= len as i64 { sel.min(len - 1) } else { next as usize }
+}
+
+/// The highest first visible row: the last rows fill the view.
+pub fn max_scroll(len: usize, cols: usize, rows: usize) -> usize {
+    len.div_ceil(cols.max(1)).saturating_sub(rows)
+}
+
+/// The first visible row once `sel` is brought into view.
+pub fn scroll_to(sel: usize, scroll: usize, cols: usize, rows: usize) -> usize {
+    let row = sel / cols.max(1);
+    if row < scroll {
+        row
+    } else if row >= scroll + rows {
+        row + 1 - rows
+    } else {
+        scroll
+    }
+}
+
+/// All apps by name, for the grid before anything is typed. `names` in any order; returns their indexes.
+pub fn by_name(names: &[&str]) -> Vec<usize> {
+    let mut idx: Vec<usize> = (0..names.len()).collect();
+    idx.sort_by_key(|&i| names[i].to_lowercase());
+    idx
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_keys_and_scrolling() {
+        // 12 apps, 5 wide: rows 0-4, 5-9, 10-11
+        assert_eq!(grid_move(0, 12, 5, 1, 0), 1);
+        assert_eq!(grid_move(11, 12, 5, 1, 0), 0);
+        assert_eq!(grid_move(2, 12, 5, 0, 1), 7);
+        assert_eq!(grid_move(7, 12, 5, 0, 1), 7, "no cell below: stays");
+        assert_eq!(grid_move(2, 12, 5, 0, -1), 2, "top row: stays");
+        assert_eq!(grid_move(3, 0, 5, 0, 1), 0);
+        assert_eq!(max_scroll(12, 5, 2), 1);
+        assert_eq!(max_scroll(12, 5, 4), 0);
+        assert_eq!(scroll_to(11, 0, 5, 2), 1);
+        assert_eq!(scroll_to(0, 1, 5, 2), 0);
+        assert_eq!(scroll_to(6, 1, 5, 2), 1);
+    }
+
+    #[test]
+    fn all_apps_by_name() {
+        assert_eq!(by_name(&["Paint", "calculator", "Chrome", "alarms"]), [3, 1, 2, 0]);
+    }
 
     #[test]
     fn typing_and_control_chars() {

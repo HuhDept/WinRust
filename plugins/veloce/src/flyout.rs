@@ -150,6 +150,14 @@ pub struct LauncherView {
     pub selected: usize,
     /// Shown instead of rows when there are none ("No apps found", "Loading apps…").
     pub empty: String,
+    /// All apps as a grid of icons (after "Show all apps") instead of the list.
+    pub grid: bool,
+    /// The app index of `rows[0]` (the grid shows a window of the results); `selected` and hits count from 0.
+    pub first: usize,
+    /// How many results there are in all, for the grid's scroll bar.
+    pub total: usize,
+    /// The footer's text: "Show all apps" or "Show less".
+    pub toggle_label: String,
 }
 
 /// Search glyph of the icon font.
@@ -162,6 +170,17 @@ pub fn launcher_icon_px(scale: f32) -> f32 {
     (20.0 * scale).round()
 }
 
+/// `launcher_scene`'s `hover` for its footer ("Show all apps" / "Show less").
+pub const TOGGLE_HOVER: usize = usize::MAX;
+
+/// Side of an app icon in the "all apps" grid.
+pub fn grid_icon_px(scale: f32) -> f32 {
+    (32.0 * scale).round()
+}
+
+const CHEVRON_DOWN: &str = "\u{E70D}";
+const CHEVRON_UP: &str = "\u{E70E}";
+
 /// A search box over `crate::launcher::MAX_ROWS` rows. The height does not change with the number of results, so the
 /// window does not jump while typing. `hover` is the row under the pointer.
 pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Scene {
@@ -173,7 +192,10 @@ pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Sc
     let gap = (8.0 * s).round();
     let inner = width - 2.0 * pad;
     let rows_n = crate::launcher::MAX_ROWS as f32;
-    let mut sc = Scene { width, height: 2.0 * pad + field_h + gap + rows_n * row_h, ..Default::default() };
+    let cell_w = (inner / crate::launcher::GRID_COLS as f32).floor();
+    let cell_h = (84.0 * s).round();
+    let body_h = if v.grid { crate::launcher::GRID_ROWS as f32 * cell_h } else { rows_n * row_h };
+    let mut sc = Scene { width, height: 2.0 * pad + field_h + gap + body_h + gap + row_h, ..Default::default() };
     frame(&mut sc, m);
 
     // Search field: glyph, query or placeholder, caret.
@@ -207,45 +229,90 @@ pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Sc
     };
     sc.items.push(Item::Fill { bounds: caret, radius: 0.0, paint: Paint::Accent, alpha: 1.0 });
 
-    // Rows.
+    // Rows, or the grid.
     let top = field.bottom() + gap;
     if v.rows.is_empty() {
         let b = Bounds { x: pad, y: top, w: inner, h: row_h };
         sc.items.push(text(b, &v.empty, m.font_px, Weight::Regular, Align::Center, Paint::Muted));
     }
-    for (i, name) in v.rows.iter().take(crate::launcher::MAX_ROWS).enumerate() {
-        let b = Bounds { x: pad, y: top + i as f32 * row_h, w: inner, h: row_h };
-        if i == v.selected {
-            sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Active, alpha: 1.0 });
-        } else if hover == Some(i) {
-            sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
+    let image_or_glyph = |sc: &mut Scene, k: usize, cell: Bounds, size: f32, selected: bool| match v.images.get(k).copied().filter(|&i| i != 0) {
+        Some(image) => {
+            let bounds = Bounds { x: (cell.x + (cell.w - size) / 2.0).round(), y: (cell.y + (cell.h - size) / 2.0).round(), w: size, h: size };
+            sc.items.push(Item::Image { bounds, image });
         }
-        let glyph = Bounds { x: b.x + (4.0 * s).round(), y: b.y, w: icon_w, h: row_h };
-        match v.images.get(i).copied().filter(|&k| k != 0) {
-            Some(image) => {
-                let size = launcher_icon_px(s);
-                let bounds = Bounds {
-                    x: (glyph.x + (glyph.w - size) / 2.0).round(),
-                    y: (glyph.y + (glyph.h - size) / 2.0).round(),
-                    w: size,
-                    h: size,
-                };
-                sc.items.push(Item::Image { bounds, image });
+        None => sc.items.push(Item::Text {
+            bounds: cell,
+            text: APP_GLYPH.to_string(),
+            font: Font::Icons,
+            size_px: if size > launcher_icon_px(s) { (m.font_px * 1.8).round() } else { m.font_px },
+            weight: Weight::Regular,
+            align: Align::Center,
+            paint: if selected { Paint::Accent } else { Paint::Muted },
+        }),
+    };
+    if v.grid {
+        let cols = crate::launcher::GRID_COLS;
+        let size = grid_icon_px(s);
+        let small = (m.font_px * 0.85).round();
+        for (k, name) in v.rows.iter().take(cols * crate::launcher::GRID_ROWS).enumerate() {
+            let i = v.first + k;
+            let b = Bounds { x: pad + (k % cols) as f32 * cell_w, y: top + (k / cols) as f32 * cell_h, w: cell_w, h: cell_h };
+            if i == v.selected {
+                sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Active, alpha: 1.0 });
+            } else if hover == Some(i) {
+                sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
             }
-            None => sc.items.push(Item::Text {
-                bounds: glyph,
-                text: APP_GLYPH.to_string(),
-                font: Font::Icons,
-                size_px: m.font_px,
-                weight: Weight::Regular,
-                align: Align::Center,
-                paint: if i == v.selected { Paint::Accent } else { Paint::Muted },
-            }),
+            let icon = Bounds { x: b.x, y: b.y + (10.0 * s).round(), w: b.w, h: size };
+            image_or_glyph(&mut sc, k, icon, size, i == v.selected);
+            let nb = Bounds { x: b.x + (4.0 * s).round(), y: icon.bottom() + (6.0 * s).round(), w: b.w - (8.0 * s).round(), h: (small * 1.6).round() };
+            sc.items.push(text(nb, name, small, Weight::Regular, Align::Center, Paint::Primary));
+            sc.hits.push((b, Action::Launch(i)));
         }
-        let nb = Bounds { x: glyph.right() + (4.0 * s).round(), w: b.right() - glyph.right() - pad, ..b };
-        sc.items.push(text(nb, name, m.font_px, Weight::Regular, Align::Start, Paint::Primary));
-        sc.hits.push((b, Action::Launch(i)));
+        // A scroll bar when not every row fits.
+        let rows_all = v.total.div_ceil(cols);
+        if rows_all > crate::launcher::GRID_ROWS {
+            let track_h = body_h;
+            let h = (track_h * crate::launcher::GRID_ROWS as f32 / rows_all as f32).round().max(12.0 * s);
+            let first_row = v.first / cols;
+            let max = rows_all - crate::launcher::GRID_ROWS;
+            let y = top + ((track_h - h) * first_row.min(max) as f32 / max as f32).round();
+            let w = (3.0 * s).round().max(2.0);
+            sc.items.push(Item::Fill { bounds: Bounds { x: width - pad / 2.0 - w / 2.0, y, w, h }, radius: w / 2.0, paint: Paint::Muted, alpha: 1.0 });
+        }
+    } else {
+        for (i, name) in v.rows.iter().take(crate::launcher::MAX_ROWS).enumerate() {
+            let b = Bounds { x: pad, y: top + i as f32 * row_h, w: inner, h: row_h };
+            if i == v.selected {
+                sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Active, alpha: 1.0 });
+            } else if hover == Some(i) {
+                sc.items.push(Item::Fill { bounds: b, radius: r, paint: Paint::Hover, alpha: 1.0 });
+            }
+            let glyph = Bounds { x: b.x + (4.0 * s).round(), y: b.y, w: icon_w, h: row_h };
+            image_or_glyph(&mut sc, i, glyph, launcher_icon_px(s), i == v.selected);
+            let nb = Bounds { x: glyph.right() + (4.0 * s).round(), w: b.right() - glyph.right() - pad, ..b };
+            sc.items.push(text(nb, name, m.font_px, Weight::Regular, Align::Start, Paint::Primary));
+            sc.hits.push((b, Action::Launch(i)));
+        }
     }
+
+    // Footer: "Show all apps" / "Show less".
+    let fb = Bounds { x: pad, y: top + body_h + gap, w: inner, h: row_h };
+    if hover == Some(TOGGLE_HOVER) {
+        sc.items.push(Item::Fill { bounds: fb, radius: r, paint: Paint::Hover, alpha: 1.0 });
+    }
+    let glyph_w = (m.font_px * 2.0).round();
+    sc.items.push(text(Bounds { x: fb.x + glyph_w, w: fb.w - 2.0 * glyph_w, ..fb }, &v.toggle_label, (m.font_px * 0.9).round(), Weight::Regular,
+        Align::Center, Paint::Accent));
+    sc.items.push(Item::Text {
+        bounds: Bounds { x: fb.right() - glyph_w, w: glyph_w, ..fb },
+        text: if v.grid { CHEVRON_UP } else { CHEVRON_DOWN }.to_string(),
+        font: Font::Icons,
+        size_px: (m.font_px * 0.8).round(),
+        weight: Weight::Regular,
+        align: Align::Center,
+        paint: Paint::Accent,
+    });
+    sc.hits.push((fb, Action::ToggleGrid));
     sc
 }
 
@@ -450,7 +517,36 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             images: Vec::new(),
             selected: 0,
             empty: "No apps found".into(),
+            grid: false,
+            first: 0,
+            total: rows.len(),
+            toggle_label: "Show all apps".into(),
         }
+    }
+
+    #[test]
+    fn the_footer_switches_to_a_grid_of_all_apps() {
+        let names: Vec<String> = (0..30).map(|i| format!("App {i}")).collect();
+        let refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        let list = launcher_scene(&launcher(&refs[..8], ""), &metrics(), None);
+        let (fb, _) = list.hits.iter().find(|(_, a)| *a == Action::ToggleGrid).unwrap();
+        assert!(fb.bottom() <= list.height);
+        // the grid shows a window of 20 from app 5 on: hits are app indexes, not cell numbers
+        let mut v = launcher(&refs[5..25], "");
+        v.grid = true;
+        v.first = 5;
+        v.total = 30;
+        v.selected = 7;
+        let sc = launcher_scene(&v, &metrics(), None);
+        let launches: Vec<usize> = sc.hits.iter().filter_map(|(_, a)| if let Action::Launch(i) = a { Some(*i) } else { None }).collect();
+        assert_eq!(launches.len(), crate::launcher::GRID_COLS * crate::launcher::GRID_ROWS);
+        assert_eq!((launches[0], *launches.last().unwrap()), (5, 24));
+        let top = 10.0 + 38.0 + 8.0;
+        let cell = (360.0f32 / crate::launcher::GRID_COLS as f32).floor();
+        assert_eq!(sc.hit(10.0 + cell * 1.5, top + 84.0 + 10.0), Some(Action::Launch(5 + crate::launcher::GRID_COLS + 1)));
+        assert!(sc.hits.iter().any(|(_, a)| *a == Action::ToggleGrid));
+        assert!(sc.height > list.height, "four rows of icons are taller than the list");
+        assert!(sc.texts().contains(&"App 5"));
     }
 
     #[test]
@@ -483,7 +579,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
     fn launcher_lists_rows_under_the_field() {
         let sc = launcher_scene(&launcher(&["Visual Studio Code", "Calculator"], "c"), &metrics(), None);
         assert_eq!(sc.width, 380.0);
-        assert_eq!(sc.height, 20.0 + 38.0 + 8.0 + 8.0 * 34.0, "room for every row, whatever the count");
+        assert_eq!(sc.height, 20.0 + 38.0 + 8.0 + 8.0 * 34.0 + 8.0 + 34.0, "room for every row and the footer, whatever the count");
         let t = sc.texts();
         assert!(t.contains(&"c") && t.contains(&"Visual Studio Code") && t.contains(&"Calculator"));
         assert!(!t.contains(&"Search apps"), "no placeholder once typed");
@@ -524,7 +620,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
         let sc = launcher_scene(&launcher(&[], ""), &metrics(), None);
         let t = sc.texts();
         assert!(t.contains(&"Search apps") && t.contains(&"No apps found"));
-        assert!(sc.hits.is_empty());
+        assert!(sc.hits.iter().all(|(_, a)| *a == Action::ToggleGrid), "only the footer");
     }
 
     #[test]
