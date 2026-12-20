@@ -43,3 +43,27 @@ Windows 11's menu is too long and hides most entries behind "Show more options".
   packaged app (`IExplorerCommand` with a sparse package), which is much more work.
 
 Ideas collected for our own menu: _(to fill in)_
+
+## A DirectX desktop (idea, being researched)
+
+A desktop drawn with DirectX: a dashboard, later a 3D scene. **Only on mains power**: it is an option the user turns
+on, it runs while the PC is plugged in, and it gives way to the normal desktop (the user's wallpaper) as soon as the
+power is unplugged. Plugged in again, it comes back.
+
+- **Power rule**: the power source decides, read the way the battery pill already reads it (`GetSystemPowerStatus`), and
+  followed as it changes (`WM_POWERBROADCAST` / `PBT_APMPOWERSTATUSCHANGE`). A desktop PC without a battery counts
+  as always plugged in. Battery saver on also turns it off.
+- **Also pauses** (draws nothing, no GPU use) when a window covers the desktop, during a fullscreen game or video, while
+  the screen is locked or off, and on a remote desktop session.
+- **Stage 1, a dashboard behind the icons**: a full-screen layer under the desktop icons, where the live wallpapers of
+  rust-settings already play videos. The icons stay on top and work as before. Drawn with veloce's Direct2D code
+  (`renderer.rs`, the shared GPU): big clock, calendar, CPU / memory / network graphs, notifications, now playing.
+  It redraws at most once a second. The layer gets no clicks (they go to the icons), so it shows things and has no buttons.
+- **Stage 2, a 3D scene** behind the same dashboard (Direct3D 11 with shaders): a scene that follows the system, such
+  as particles that speed up with CPU load, a globe with the time of day, or a music visualizer. Frame rate capped.
+- **Stage 3, interactive**: widgets with buttons need our own desktop, so that we draw the icons too (an extension of
+  `rust-explorer --desktop`).
+- **Risks**: the trick for getting behind the icons relies on how Windows arranges its desktop windows (it has changed
+  between versions), and the layer has to attach again when Explorer restarts; the live wallpaper code solves the same
+  problem. Each monitor gets its own layout at its own scale.
+- **Settings**: on/off (off by default), which widgets, frame rate cap; in `veloce.toml` like the rest.
