@@ -319,11 +319,45 @@ fn start(target: &str) -> bool {
     let elevated = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool();
     if elevated {
         match via_explorer(target) {
-            Ok(()) => return true,
+            Ok(()) => {
+                trace_route("through Explorer (veloce is elevated)");
+                return true;
+            }
             Err(e) => eprintln!("veloce: start through Explorer: {e}"),
         }
+    } else if shell_open(target) {
+        // Not elevated: the program gets veloce's own token, as from `start` in a console. launch::program would use
+        // `runas /trustlevel:0x20000`, a restricted token that Edge and other programs quit on at once (Windows 11).
+        trace_route("with ShellExecute (veloce is not elevated)");
+        return true;
     }
+    trace_route("with launch::program (fallback)");
     winrust_common::launch::program(target)
+}
+
+fn trace_route(how: &str) {
+    if cfg!(debug_assertions) {
+        eprintln!("veloce: started {how}");
+    }
+}
+
+/// ShellExecute "open", in the program's own folder. True when the shell took it.
+fn shell_open(target: &str) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    let target = target.trim().trim_matches('"');
+    let path = std::path::Path::new(target);
+    let dir = if path.is_file() { path.parent().map(|d| HSTRING::from(d.as_os_str())) } else { None };
+    let file = HSTRING::from(target);
+    // SAFETY: strings that outlive the call.
+    let r = unsafe {
+        match &dir {
+            Some(d) => ShellExecuteW(None, w!("open"), &file, None, d, SW_SHOWNORMAL),
+            None => ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL),
+        }
+    };
+    r.0 as isize > 32
 }
 
 /// IShellDispatch2::ShellExecute of the desktop window's own shell view: runs inside Explorer.
