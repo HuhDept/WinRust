@@ -96,6 +96,9 @@ impl Flyout {
             drag: None,
             radio_age: 0,
         };
+        if kind == FlyoutKind::Notifications {
+            crate::notif::refresh();
+        }
         if kind == FlyoutKind::Quick {
             crate::radio::refresh(true);
             f.read_levels(app);
@@ -159,6 +162,7 @@ impl Flyout {
                 flyout::launcher_scene(&v, &m, hover)
             }
             FlyoutKind::Quick => crate::quick::quick_scene(&self.quick_view(), &m, self.hover),
+            FlyoutKind::Notifications => crate::notes::notes_scene(&notes_view(), &m, self.hover),
             FlyoutKind::TrayOverflow => {
                 let keys = crate::traywin::image_keys();
                 let hover = match self.hover {
@@ -434,6 +438,23 @@ impl Flyout {
             }
             Action::AllSettings => return self.open_settings("ms-settings:"),
             Action::NetworkStatus => return self.open_settings("ms-settings:network-status"),
+            Action::Note(i) => {
+                if let Some(n) = notes_view().notes.and_then(|v| v.into_iter().nth(i)) {
+                    crate::notif::open(n);
+                }
+                return;
+            }
+            Action::DismissNote(i) => {
+                if let Some(n) = notes_view().notes.and_then(|v| v.into_iter().nth(i)) {
+                    crate::notif::dismiss(n.id);
+                }
+                self.month
+            }
+            Action::ClearNotes => {
+                crate::notif::clear();
+                self.month
+            }
+            Action::NotesAccess => return self.open_settings("ms-settings:privacy-notifications"),
             Action::VolumeSlider | Action::BrightnessSlider => return,
         };
         self.update(app);
@@ -478,6 +499,34 @@ impl Flyout {
         self.renderer = None;
         // SAFETY: our own window; any message it sends meanwhile finds the app state busy and gets the default.
         let _ = unsafe { DestroyWindow(self.hwnd) };
+    }
+}
+
+/// What the notifications flyout shows, from the last read.
+fn notes_view() -> crate::notes::NotesView {
+    let notes = match crate::notif::state() {
+        crate::notif::Notes::Denied => None,
+        crate::notif::Notes::Unread => Some(Vec::new()),
+        crate::notif::Notes::Read(v) => Some(v),
+    };
+    let hidden = notes.as_ref().map_or(0, |v| crate::notes::hidden_count(v.len()));
+    crate::notes::NotesView {
+        notes,
+        title: t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", tw: "通知", ko: "알림",
+            cs: "Oznámení", es: "Notificaciones", de: "Benachrichtigungen", fr: "Notifications", tr: "Bildirimler").to_string(),
+        clear_label: t!("Очистить все", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", tw: "全部清除",
+            ko: "모두 지우기", cs: "Vymazat vše", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Tümünü temizle").to_string(),
+        empty_label: t!("Нет уведомлений", "No notifications", ja: "通知はありません", pt: "Nenhuma notificação", zh: "没有通知",
+            tw: "沒有通知", ko: "알림 없음", cs: "Žádná oznámení", es: "No hay notificaciones", de: "Keine Benachrichtigungen",
+            fr: "Aucune notification", tr: "Bildirim yok").to_string(),
+        denied_label: t!("Разрешите доступ к уведомлениям в параметрах", "Allow notification access in Settings",
+            ja: "設定で通知へのアクセスを許可してください", pt: "Permita o acesso às notificações nas Configurações",
+            zh: "请在设置中允许访问通知", tw: "請在設定中允許存取通知", ko: "설정에서 알림 액세스를 허용하세요",
+            cs: "Povolte přístup k oznámením v Nastavení", es: "Permite el acceso a las notificaciones en Configuración",
+            de: "Benachrichtigungszugriff in den Einstellungen erlauben", fr: "Autorisez l’accès aux notifications dans Paramètres",
+            tr: "Ayarlar'da bildirim erişimine izin verin").to_string(),
+        more_label: tf!("и ещё {}", "and {} more", ja: "ほか {} 件", pt: "e mais {}", zh: "还有 {} 条", tw: "還有 {} 則", ko: "외 {}개",
+            cs: "a {} další", es: "y {} más", de: "und {} weitere", fr: "et {} de plus", tr: "ve {} tane daha", hidden),
     }
 }
 

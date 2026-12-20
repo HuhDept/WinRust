@@ -72,6 +72,11 @@ pub enum Action {
     /// The connection line: Windows' network status page.
     NetworkStatus,
     AllSettings,
+    /// Notifications: open one (its full text), dismiss one, clear all, the privacy page that allows reading them.
+    Note(usize),
+    DismissNote(usize),
+    ClearNotes,
+    NotesAccess,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

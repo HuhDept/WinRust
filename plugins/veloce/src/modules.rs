@@ -181,6 +181,19 @@ pub mod sys {
                     }
                     PillContent { glyphs, ..Default::default() }
                 }
+                ModuleKind::Notifications => {
+                    let count = match crate::notif::state() {
+                        crate::notif::Notes::Unread => return None,
+                        crate::notif::Notes::Denied => 0,
+                        crate::notif::Notes::Read(v) => v.len(),
+                    };
+                    PillContent {
+                        icon: Some((crate::notes::BELL_GLYPH, if count > 0 { crate::scene::Paint::Primary } else { crate::scene::Paint::Muted })),
+                        text: if count > 0 { count.to_string() } else { String::new() },
+                        width_template: (count > 0).then(|| "00".to_string()),
+                        ..Default::default()
+                    }
+                }
                 ModuleKind::Tray => {
                     let mut images = crate::traywin::image_keys();
                     if images.is_empty() {

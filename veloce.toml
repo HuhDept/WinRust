@@ -5,7 +5,8 @@
 #
 # Modules: launcher, clock, date, cpu, memory (also "ram"), network (also "wifi"), volume (also "sound"),
 # battery (hidden on a PC without one), tray (the apps' tray icons; hidden while there are none),
-# status (network, volume and battery icons in one pill, as ChromeOS shows them; also "quick").
+# status (network, volume and battery icons in one pill, as ChromeOS shows them; also "quick"),
+# notifications (a bell with the count; a click lists them, with dismiss and "Clear all").
 # A module may appear more than once (tray only once).
 # On a tray icon a click and a right-click go to its app, as on the Windows taskbar.
 # On the volume and status pills the wheel changes the volume. A click on the status, network, volume or battery pill
@@ -18,7 +19,7 @@
 [bar]
 left = ["launcher"]
 center = ["clock"]
-right = ["tray", "status", "memory"]
+right = ["tray", "notifications", "status", "memory"]
 # Hide the Windows taskbar while veloce runs and keep maximized windows below the bar. The taskbar comes back when
 # veloce ends (Esc on a pill, Ctrl+C in its console); after a crash, run "veloce --restore".
 hide_taskbar = true

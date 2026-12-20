@@ -29,6 +29,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Imaging",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
+    "ApplicationModel",
     "Devices_Radios",
     "Foundation_Collections",
     "Win32_NetworkManagement_IpHelper",
@@ -52,6 +53,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    "UI_Notifications",
+    "UI_Notifications_Management",
 ] }
 
 [lints]

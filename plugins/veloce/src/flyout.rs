@@ -15,6 +15,8 @@ pub enum FlyoutKind {
     TrayOverflow,
     /// Radios, volume, brightness, Wi-Fi networks.
     Quick,
+    /// The notifications Windows keeps.
+    Notifications,
 }
 
 /// The flyout a module's pill opens, if any.
@@ -24,6 +26,7 @@ pub fn for_module(kind: ModuleKind) -> Option<FlyoutKind> {
         ModuleKind::Cpu | ModuleKind::Memory => Some(FlyoutKind::System),
         ModuleKind::Launcher => Some(FlyoutKind::Launcher),
         ModuleKind::Tray => Some(FlyoutKind::TrayOverflow),
+        ModuleKind::Notifications => Some(FlyoutKind::Notifications),
         ModuleKind::Network | ModuleKind::Volume | ModuleKind::Battery | ModuleKind::Status => Some(FlyoutKind::Quick),
     }
 }

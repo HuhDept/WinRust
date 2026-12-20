@@ -38,10 +38,12 @@ pub enum ModuleKind {
     Tray,
     /// Network, volume and battery icons in one pill, as ChromeOS groups them; a click opens quick settings.
     Status,
+    /// A bell with the number of notifications Windows keeps; a click lists them.
+    Notifications,
 }
 
 impl ModuleKind {
-    pub const ALL: [ModuleKind; 10] = [
+    pub const ALL: [ModuleKind; 11] = [
         ModuleKind::Launcher,
         ModuleKind::Clock,
         ModuleKind::Date,
@@ -52,6 +54,7 @@ impl ModuleKind {
         ModuleKind::Battery,
         ModuleKind::Tray,
         ModuleKind::Status,
+        ModuleKind::Notifications,
     ];
 
     /// The name used in `veloce.toml`.
@@ -67,6 +70,7 @@ impl ModuleKind {
             ModuleKind::Battery => "battery",
             ModuleKind::Tray => "tray",
             ModuleKind::Status => "status",
+            ModuleKind::Notifications => "notifications",
         }
     }
 
@@ -80,6 +84,7 @@ impl ModuleKind {
             "power" => return Some(ModuleKind::Battery),
             "systray" | "notify" => return Some(ModuleKind::Tray),
             "quick" | "quicksettings" | "statusarea" => return Some(ModuleKind::Status),
+            "notif" | "notes" | "bell" => return Some(ModuleKind::Notifications),
             _ => {}
         }
         ModuleKind::ALL.into_iter().find(|k| k.name() == s)
@@ -105,7 +110,7 @@ impl Default for Groups {
         Groups {
             left: vec![ModuleKind::Launcher],
             center: vec![ModuleKind::Clock],
-            right: vec![ModuleKind::Tray, ModuleKind::Status, ModuleKind::Memory],
+            right: vec![ModuleKind::Tray, ModuleKind::Notifications, ModuleKind::Status, ModuleKind::Memory],
         }
     }
 }

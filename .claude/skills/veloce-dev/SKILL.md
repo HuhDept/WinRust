@@ -47,6 +47,7 @@ dock.rs  dockwin.rs                  the bottom dock: pure items/click/layout/sc
 shell.rs                             hiding the taskbar, appbar + work area, restore on every way out
 keys.rs                              lone Win key -> launcher: pure WinKey state machine + low-level hook thread
 tray.rs  traywin.rs                  tray icons: pure NOTIFYICONDATA parsing/list/click messages + our Shell_TrayWnd
+notes.rs notif.rs                    notifications: pure list scene + UserNotificationListener reads (every 4 s)
 quick.rs radio.rs                    quick settings (status pill opens it): pure scene/slider/network ranking/connection line + radios, WLAN list, \\.\LCD brightness
 renderer.rs  popup.rs  main.rs       Windows only: drawing, flyout window, bar window and App state
 ```

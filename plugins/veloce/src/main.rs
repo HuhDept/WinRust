@@ -33,6 +33,10 @@ mod layout;
 #[path = "../../../common/src/link.rs"]
 mod link;
 mod modules;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod notes;
+#[cfg(windows)]
+mod notif;
 mod palette;
 #[cfg(windows)]
 mod popup;
@@ -820,6 +824,9 @@ mod win {
             }
             // Events cover windows coming and going; this catches anything they missed.
             self.refresh_dock();
+            if self.modules.contains(&ModuleKind::Notifications) {
+                crate::notif::poll(now_ms());
+            }
             // Nothing changed (clock without seconds, same loads): no frame, near-zero idle work.
             if self.refresh_items() {
                 self.relayout();
