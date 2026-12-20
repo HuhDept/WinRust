@@ -216,7 +216,6 @@ mod win {
         crate::dockwin::register()?;
         crate::dockwin::watch_windows();
         crate::keys::sys::start(hwnd);
-        crate::traywin::create(hwnd);
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
@@ -347,6 +346,16 @@ mod win {
             self.module_group = groups.iter().enumerate().flat_map(|(gi, g)| std::iter::repeat_n(gi, g.len())).collect();
             self.visible.clear();
             self.items.clear();
+            // The tray window exists only while the bar shows a tray: without it in veloce.toml, apps' icons go
+            // straight to Explorer as if veloce were not running.
+            let want = self.modules.contains(&ModuleKind::Tray);
+            if want != crate::traywin::exists() {
+                if want {
+                    crate::traywin::create(self.hwnd);
+                } else {
+                    crate::traywin::destroy();
+                }
+            }
         }
 
         pub(crate) fn font_px(&self) -> f32 {

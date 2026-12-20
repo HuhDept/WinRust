@@ -1,8 +1,10 @@
 //! The tray: a hidden window of the class "Shell_TrayWnd", kept above Explorer's, so the first one apps find is ours and
 //! their Shell_NotifyIcon calls come here (`tray` reads them). Every call is also handed on to Explorer's own tray: it
 //! keeps every icon too, so the Windows taskbar has them all after a switch, after veloce ends or crashes, and Windows
-//! still shows the apps' notification balloons. Every other message to the window (the appbar calls, veloce's own
-//! included) goes on to Explorer's. Clicks on an icon in the bar are posted to its app as Explorer posts them.
+//! still shows the apps' notification balloons. The other WM_COPYDATA calls (the appbar calls, veloce's own included)
+//! go on to Explorer's; nothing else is handed on (registered messages broadcast to every window would make the
+//! sender wait for Explorer twice). Clicks on an icon in the bar are posted to its app as Explorer posts them.
+//! The window exists only while the bar has a tray module.
 //! The approach and the message layouts are topbar's (plugins/topbar/src/tray.rs).
 
 use crate::renderer::Gpu;
@@ -22,6 +24,8 @@ use windows::core::{PCWSTR, w};
 pub const WM_APP_TRAY: u32 = WM_APP + 4;
 const CLASS: PCWSTR = w!("Shell_TrayWnd");
 const TASKBAND: PCWSTR = w!("TaskbandHWND");
+/// The longest a call handed on to Explorer may take. The app that made the call waits for it, so keep it short.
+const FORWARD_MS: u32 = 500;
 
 /// Our "Shell_TrayWnd" (0: none), so the taskbar code never takes it for Explorer's. Read from any thread.
 static OWN: AtomicIsize = AtomicIsize::new(0);
@@ -38,6 +42,11 @@ thread_local! {
     static SLOTS: RefCell<Vec<RECT>> = const { RefCell::new(Vec::new()) };
     /// (window, id, tick) of the last left click, to tell a double click.
     static LAST_CLICK: Cell<(isize, u32, u32)> = const { Cell::new((0, 0, 0)) };
+}
+
+/// True while veloce's tray window exists.
+pub fn exists() -> bool {
+    OWN.load(Ordering::SeqCst) != 0
 }
 
 /// True for veloce's own tray window.
@@ -274,7 +283,10 @@ fn forward(msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     let explorer = shell::explorer_tray()?;
     let mut result = 0usize;
     // SAFETY: a message for Explorer's window; for WM_COPYDATA Windows copies the data to Explorer again.
-    let ok = unsafe { SendMessageTimeoutW(explorer, msg, wp, lp, SMTO_ABORTIFHUNG, 2000, Some(&mut result)) };
+    let ok = unsafe { SendMessageTimeoutW(explorer, msg, wp, lp, SMTO_ABORTIFHUNG, FORWARD_MS, Some(&mut result)) };
+    if ok.0 == 0 && cfg!(debug_assertions) {
+        eprintln!("veloce: tray: Explorer did not answer message {msg:#x} within {FORWARD_MS} ms");
+    }
     (ok.0 != 0).then_some(LRESULT(result as isize))
 }
 
@@ -301,12 +313,6 @@ extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             _ => {}
         }
         return forward(msg, wp, lp).unwrap_or(LRESULT(0));
-    }
-    if msg >= WM_USER && msg != WM_COPYDATA {
-        // Messages programs send to the taskbar window itself; Explorer's answers them.
-        if let Some(r) = forward(msg, wp, lp) {
-            return r;
-        }
     }
     // SAFETY: default handling of a message for our own window.
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
