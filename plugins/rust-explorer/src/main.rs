@@ -831,23 +831,206 @@ mod sh {
     struct Pidls(Vec<*mut ITEMIDLIST>);
     impl Drop for Pidls { fn drop(&mut self) { for p in &self.0 { unsafe { CoTaskMemFree(Some(*p as *const c_void)) }; } } }
 
+    /// Single-level child PIDL (`SHITEMID` + null terminator) indexing into `MixedSelectionFolder`.
+    #[repr(C)]
+    struct MixedChildId {
+        cb: u16,
+        idx: [u8; 4],
+        term: u16,
+    }
+
+    impl MixedChildId {
+        fn new(index: u32) -> Self {
+            Self { cb: 6, idx: index.to_le_bytes(), term: 0 }
+        }
+
+        unsafe fn index(pidl: *const ITEMIDLIST) -> Option<usize> {
+            if pidl.is_null() { return None; }
+            let raw = pidl as *const u8;
+            let cb = u16::from_ne_bytes(unsafe { std::ptr::read_unaligned(raw as *const [u8; 2]) });
+            if cb != 6 { return None; }
+            let term = u16::from_ne_bytes(unsafe { std::ptr::read_unaligned(raw.add(6) as *const [u8; 2]) });
+            if term != 0 { return None; }
+            let idx = u32::from_le_bytes(unsafe { std::ptr::read_unaligned(raw.add(2) as *const [u8; 4]) });
+            Some(idx as usize)
+        }
+    }
+
+    /// Virtual `IShellFolder` over a mixed-parent selection (User + Public Desktop) so
+    /// `SHCreateDefaultContextMenu` receives valid single-level child PIDLs instead of
+    /// passing multi-level absolute PIDLs to `SHGetDesktopFolder().GetUIObjectOf`.
+    #[implement(IShellFolder)]
+    struct MixedSelectionFolder {
+        abs: Pidls,
+    }
+
+    impl MixedSelectionFolder {
+        unsafe fn item_pidl(&self, pidl: *const ITEMIDLIST) -> Result<*const ITEMIDLIST> {
+            let idx = unsafe { MixedChildId::index(pidl) }.ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+            self.abs.0.get(idx).map(|p| p.cast_const()).ok_or_else(|| Error::from_hresult(E_INVALIDARG))
+        }
+    }
+
+    impl IShellFolder_Impl for MixedSelectionFolder_Impl {
+        fn ParseDisplayName(&self, _hwnd: HWND, _pbc: Ref<'_, IBindCtx>, _pszdisplayname: &PCWSTR, _pcheaten: *const u32, ppidl: *mut *mut ITEMIDLIST, _pdwattributes: *mut u32) -> Result<()> {
+            if !ppidl.is_null() { unsafe { *ppidl = std::ptr::null_mut(); } }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+
+        fn EnumObjects(&self, _hwnd: HWND, _grfflags: u32, ppenumidlist: OutRef<'_, IEnumIDList>) -> HRESULT {
+            let _ = ppenumidlist.write(None);
+            E_NOTIMPL
+        }
+
+        fn BindToObject(&self, _pidl: *const ITEMIDLIST, _pbc: Ref<'_, IBindCtx>, _riid: *const GUID, ppv: *mut *mut c_void) -> Result<()> {
+            if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut(); } }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+
+        fn BindToStorage(&self, _pidl: *const ITEMIDLIST, _pbc: Ref<'_, IBindCtx>, _riid: *const GUID, ppv: *mut *mut c_void) -> Result<()> {
+            if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut(); } }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+
+        fn CompareIDs(&self, _lparam: LPARAM, pidl1: *const ITEMIDLIST, pidl2: *const ITEMIDLIST) -> HRESULT {
+            match unsafe { (MixedChildId::index(pidl1), MixedChildId::index(pidl2)) } {
+                (Some(a), Some(b)) if a < self.abs.0.len() && b < self.abs.0.len() => match a.cmp(&b) {
+                    std::cmp::Ordering::Less => HRESULT(0xFFFF),
+                    std::cmp::Ordering::Equal => S_OK,
+                    std::cmp::Ordering::Greater => HRESULT(1),
+                },
+                _ => E_INVALIDARG,
+            }
+        }
+
+        fn CreateViewObject(&self, _hwndowner: HWND, _riid: *const GUID, ppv: *mut *mut c_void) -> Result<()> {
+            if !ppv.is_null() { unsafe { *ppv = std::ptr::null_mut(); } }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+
+        fn GetAttributesOf(&self, cidl: u32, apidl: *const *const ITEMIDLIST, rgfinout: *mut u32) -> Result<()> {
+            if rgfinout.is_null() { return Err(Error::from_hresult(E_POINTER)); }
+            if cidl == 0 { return Ok(()); }
+            if apidl.is_null() { return Err(Error::from_hresult(E_INVALIDARG)); }
+            unsafe {
+                let requested = *rgfinout;
+                let mut combined = requested;
+                for &child in std::slice::from_raw_parts(apidl, cidl as usize) {
+                    let abs = self.item_pidl(child)?;
+                    let parent: IShellFolder = SHBindToParent(abs, None)?;
+                    let mut one = requested;
+                    let last = ILFindLastID(abs) as *const ITEMIDLIST;
+                    parent.GetAttributesOf(&[last], &mut one)?;
+                    combined &= one;
+                }
+                *rgfinout = combined;
+                Ok(())
+            }
+        }
+
+        fn GetUIObjectOf(&self, hwndowner: HWND, cidl: u32, apidl: *const *const ITEMIDLIST, riid: *const GUID, rgfreserved: *const u32, ppv: *mut *mut c_void) -> Result<()> {
+            if ppv.is_null() { return Err(Error::from_hresult(E_POINTER)); }
+            unsafe { *ppv = std::ptr::null_mut(); }
+            if riid.is_null() || cidl == 0 || apidl.is_null() {
+                return Err(Error::from_hresult(E_INVALIDARG));
+            }
+            unsafe {
+                let mut selected = Vec::with_capacity(cidl as usize);
+                for &child in std::slice::from_raw_parts(apidl, cidl as usize) {
+                    selected.push(self.item_pidl(child)?);
+                }
+                let want = *riid;
+                if want == IDataObject::IID {
+                    let items = SHCreateShellItemArrayFromIDLists(&selected)?;
+                    let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
+                    *ppv = data.into_raw();
+                    return Ok(());
+                }
+                if want == IQueryAssociations::IID {
+                    let items = SHCreateShellItemArrayFromIDLists(&selected)?;
+                    let assoc: IQueryAssociations = items.BindToHandler(None, &BHID_AssociationArray)?;
+                    *ppv = assoc.into_raw();
+                    return Ok(());
+                }
+                if selected.len() == 1 {
+                    let parent: IShellFolder = SHBindToParent(selected[0], None)?;
+                    let last = ILFindLastID(selected[0]) as *const ITEMIDLIST;
+                    return (Interface::vtable(&parent).GetUIObjectOf)(
+                        parent.as_raw(),
+                        hwndowner,
+                        1,
+                        &last as *const *const ITEMIDLIST as *const *const ITEMIDLIST,
+                        riid,
+                        rgfreserved,
+                        ppv,
+                    ).ok();
+                }
+                Err(Error::from_hresult(E_NOINTERFACE))
+            }
+        }
+
+        fn GetDisplayNameOf(&self, pidl: *const ITEMIDLIST, uflags: SHGDNF, pname: *mut Common::STRRET) -> Result<()> {
+            if pname.is_null() { return Err(Error::from_hresult(E_POINTER)); }
+            unsafe {
+                let abs = self.item_pidl(pidl)?;
+                let parent: IShellFolder = SHBindToParent(abs, None)?;
+                parent.GetDisplayNameOf(ILFindLastID(abs) as *const ITEMIDLIST, uflags, pname)
+            }
+        }
+
+        fn SetNameOf(&self, _hwnd: HWND, _pidl: *const ITEMIDLIST, _pszname: &PCWSTR, _uflags: SHGDNF, ppidlout: *mut *mut ITEMIDLIST) -> Result<()> {
+            if !ppidlout.is_null() { unsafe { *ppidlout = std::ptr::null_mut(); } }
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+    }
+
     /// Shell menus, clipboard and drag data all use the same item binding.
     fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> {
         selection_ui(h, paths, super::desk())
     }
 
     fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
+        if paths.is_empty() { return Err(Error::from_hresult(E_INVALIDARG)); }
         unsafe {
             let mut abs = Pidls(vec![]);
             for p in paths {
                 abs.0.push(SHGetIDListFromObject(&item(p)?)?);
             }
             if desktop && paths.windows(2).any(|p| p[0].parent() != p[1].parent()) {
-                // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
-                // child ID to the first item's folder can target another file with the same name.
-                // Full PIDLs remain relative to their common virtual Desktop parent.
+                // User and Public Desktop files have different filesystem parents. IShellFolder::GetUIObjectOf
+                // only accepts single-level child PIDLs, so passing multi-level absolute PIDLs to
+                // SHGetDesktopFolder() can access-violate inside Shell32 / context-menu extensions.
                 let ids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|p| p.cast_const()).collect();
-                return SHGetDesktopFolder()?.GetUIObjectOf(h, &ids, None);
+                let items = SHCreateShellItemArrayFromIDLists(&ids)?;
+                if T::IID == IDataObject::IID {
+                    let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
+                    return data.cast();
+                }
+                if T::IID == IContextMenu::IID {
+                    let assoc = items
+                        .BindToHandler::<_, IQueryAssociations>(None, &BHID_AssociationArray)
+                        .ok()
+                        .and_then(|a| a.cast::<IUnknown>().ok());
+                    let count = abs.0.len();
+                    let folder: IShellFolder = MixedSelectionFolder { abs }.into();
+                    let mut child_ids: Vec<MixedChildId> = (0..count).map(|i| MixedChildId::new(i as u32)).collect();
+                    let mut apidl: Vec<*mut ITEMIDLIST> = child_ids.iter_mut().map(|c| c as *mut MixedChildId as *mut ITEMIDLIST).collect();
+                    let mut root_pidl = ITEMIDLIST::default();
+                    let mut dcm = DEFCONTEXTMENU {
+                        hwnd: h,
+                        pidlFolder: &mut root_pidl,
+                        psf: std::mem::ManuallyDrop::new(Some(folder)),
+                        cidl: apidl.len() as u32,
+                        apidl: apidl.as_mut_ptr(),
+                        punkAssociationInfo: std::mem::ManuallyDrop::new(assoc),
+                        ..Default::default()
+                    };
+                    let res: Result<IContextMenu> = SHCreateDefaultContextMenu(&dcm);
+                    std::mem::ManuallyDrop::drop(&mut dcm.psf);
+                    std::mem::ManuallyDrop::drop(&mut dcm.punkAssociationInfo);
+                    return res?.cast();
+                }
+                return Err(Error::from_hresult(E_NOINTERFACE));
             }
             let parent: IShellFolder = SHBindToParent(abs.0[0], None)?;
             let kids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| ILFindLastID(p) as *const _).collect();
@@ -1288,6 +1471,21 @@ mod sh {
             assert_eq!(got, want);
             loaded.ok().unwrap();
             assert!(menu_items > 0);
+        }
+    }
+
+    #[test]
+    fn mixed_child_id_round_trips_and_rejects_invalid_pidls() {
+        unsafe {
+            assert_eq!(MixedChildId::index(std::ptr::null()), None);
+            let zero = MixedChildId::new(0);
+            let other = MixedChildId::new(42);
+            assert_eq!(MixedChildId::index(&zero as *const MixedChildId as *const ITEMIDLIST), Some(0));
+            assert_eq!(MixedChildId::index(&other as *const MixedChildId as *const ITEMIDLIST), Some(42));
+            let multi_level = MixedChildId { cb: 6, idx: 1u32.to_le_bytes(), term: 4 };
+            assert_eq!(MixedChildId::index(&multi_level as *const MixedChildId as *const ITEMIDLIST), None);
+            let wrong_cb = MixedChildId { cb: 4, idx: 1u32.to_le_bytes(), term: 0 };
+            assert_eq!(MixedChildId::index(&wrong_cb as *const MixedChildId as *const ITEMIDLIST), None);
         }
     }
 
