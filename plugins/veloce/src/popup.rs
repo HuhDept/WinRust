@@ -219,7 +219,7 @@ impl Flyout {
     fn paint(&mut self, palette: &Palette) {
         for _ in 0..2 {
             if self.renderer.is_none() {
-                match Renderer::new(self.hwnd, self.scene.width.ceil() as u32, self.scene.height.ceil() as u32, &palette.text.font_family) {
+                match Renderer::standalone(self.hwnd, self.scene.width.ceil() as u32, self.scene.height.ceil() as u32, &palette.text.font_family) {
                     Ok(r) => self.renderer = Some(r),
                     Err(e) => {
                         log("flyout renderer", &e);

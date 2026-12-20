@@ -53,7 +53,8 @@ impl BarLayout {
         self.pills.iter().position(|p| p.contains_rounded(self.radius, x, y))
     }
 
-    /// False in the gaps between and around the pills: there the click goes through to the windows below.
+    /// False in the gaps between and around the pills (no pill window covers them).
+    #[cfg(test)]
     pub fn is_inside_any_pill(&self, x: f32, y: f32) -> bool {
         self.pill_at(x, y).is_some()
     }

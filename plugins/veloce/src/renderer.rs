@@ -5,6 +5,7 @@ use crate::layout::Bounds;
 use crate::palette::{Color, Palette};
 use crate::scene::{Align, Font, Item, Paint, Scene, Weight};
 use std::cell::RefCell;
+use std::rc::Rc;
 use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, E_FAIL, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
@@ -37,7 +38,7 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2,
     IDXGISurface, IDXGISwapChain1,
 };
-use windows_numerics::Vector2;
+use windows_numerics::{Matrix3x2, Vector2};
 use windows::core::{Error, HSTRING, Interface, Result, w};
 
 /// Whether a frame reached the screen.
@@ -48,18 +49,15 @@ pub enum Frame {
     DeviceLost,
 }
 
-/// GPU and text resources of one window (the bar or a flyout). Fields drop in order: the target bitmap first,
-/// DirectComposition last but one, so nothing is released while something still uses it. The DirectComposition
-/// objects live as long as this.
-pub struct Renderer {
-    target: Option<ID2D1Bitmap1>,
+/// The GPU, Direct2D, DirectComposition and DirectWrite objects, shared by every window that draws with them (each
+/// pill of the bar is a window of its own). Windows draw one after another on the UI thread, so one device context
+/// serves them all: `begin` binds the window's target each time.
+pub struct Gpu {
     dc: ID2D1DeviceContext,
     _d2d_device: ID2D1Device,
-    swap_chain: IDXGISwapChain1,
-    _visual: IDCompositionVisual,
-    _comp_target: IDCompositionTarget,
     dcomp: IDCompositionDevice,
-    _d3d: ID3D11Device,
+    dxgi: IDXGIDevice,
+    d3d: ID3D11Device,
     dwrite: IDWriteFactory,
     family: String,
     /// The installed icon font: Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10).
@@ -68,32 +66,26 @@ pub struct Renderer {
     formats: RefCell<Vec<(Font, u32, Weight, IDWriteTextFormat)>>,
 }
 
-impl Renderer {
-    /// Builds everything for `hwnd`, a `WS_EX_NOREDIRECTIONBITMAP` window of `width` x `height` pixels.
-    /// Only one renderer per window can exist: drop the old one first.
-    pub fn new(hwnd: HWND, width: u32, height: u32, font_family: &str) -> Result<Renderer> {
+impl Gpu {
+    pub fn new(font_family: &str) -> Result<Rc<Gpu>> {
         let d3d = create_d3d_device()?;
         let dxgi: IDXGIDevice = d3d.cast()?;
-        let swap_chain = create_swap_chain(&d3d, &dxgi, width.max(1), height.max(1))?;
         let (d2d_device, dc) = create_d2d(&dxgi)?;
-        let target = create_target(&dc, &swap_chain)?;
-        let (dcomp, comp_target, visual) = create_composition(&dxgi, hwnd, &swap_chain)?;
+        // SAFETY: a composition device on a live DXGI device.
+        let dcomp: IDCompositionDevice = unsafe { DCompositionCreateDevice(&dxgi)? };
         let dwrite = create_dwrite()?;
         let icon_family = icon_family(&dwrite);
-        Ok(Renderer {
-            target: Some(target),
+        Ok(Rc::new(Gpu {
             dc,
             _d2d_device: d2d_device,
-            swap_chain,
-            _visual: visual,
-            _comp_target: comp_target,
             dcomp,
-            _d3d: d3d,
+            dxgi,
+            d3d,
             dwrite,
             family: font_family.to_string(),
             icon_family,
             formats: RefCell::new(Vec::new()),
-        })
+        }))
     }
 
     fn format(&self, font: Font, size_px: f32, weight: Weight) -> Result<IDWriteTextFormat> {
@@ -118,33 +110,65 @@ impl Renderer {
     pub fn measure(&self, text: &str, font: Font, size_px: f32, weight: Weight) -> Result<f32> {
         measure(&self.dwrite, &self.format(font, size_px, weight)?, text)
     }
+}
 
-    /// Draws `scene` with every color's alpha times `opacity`, and presents. A lost device is reported as
-    /// `Frame::DeviceLost`, not as an error.
+/// The swap chain and composition target of one window. Fields drop in order: the target bitmap first, the shared
+/// GPU last, so nothing is released while something still uses it. The DirectComposition objects live as long as
+/// this.
+pub struct Renderer {
+    target: Option<ID2D1Bitmap1>,
+    swap_chain: IDXGISwapChain1,
+    _visual: IDCompositionVisual,
+    _comp_target: IDCompositionTarget,
+    gpu: Rc<Gpu>,
+}
+
+impl Renderer {
+    /// Builds the drawing surface of `hwnd`, a `WS_EX_NOREDIRECTIONBITMAP` window of `width` x `height` pixels.
+    /// Only one renderer per window can exist: drop the old one first.
+    pub fn new(gpu: &Rc<Gpu>, hwnd: HWND, width: u32, height: u32) -> Result<Renderer> {
+        let swap_chain = create_swap_chain(&gpu.d3d, &gpu.dxgi, width.max(1), height.max(1))?;
+        let target = create_target(&gpu.dc, &swap_chain)?;
+        let (comp_target, visual) = create_composition(&gpu.dcomp, hwnd, &swap_chain)?;
+        Ok(Renderer { target: Some(target), swap_chain, _visual: visual, _comp_target: comp_target, gpu: gpu.clone() })
+    }
+
+    /// A renderer with a GPU of its own (a flyout, which comes and goes).
+    pub fn standalone(hwnd: HWND, width: u32, height: u32, font_family: &str) -> Result<Renderer> {
+        Renderer::new(&Gpu::new(font_family)?, hwnd, width, height)
+    }
+
     pub fn draw(&self, scene: &Scene, palette: &Palette, opacity: f32) -> Result<Frame> {
+        self.draw_at(scene, palette, opacity, (0.0, 0.0))
+    }
+
+    /// Draws `scene` moved by `offset` (a pill window draws its part of the bar's scene), with every color's alpha
+    /// times `opacity`, and presents. A lost device is reported as `Frame::DeviceLost`, not as an error.
+    pub fn draw_at(&self, scene: &Scene, palette: &Palette, opacity: f32, offset: (f32, f32)) -> Result<Frame> {
         let Some(target) = &self.target else { return Err(Error::from(E_FAIL)) };
         let o = opacity.clamp(0.0, 1.0);
         let color = |p: Paint, alpha: f32| {
             let c = palette.paint(p);
             Color { a: c.a * alpha * o, ..c }
         };
-        begin(&self.dc, target);
+        let dc = &self.gpu.dc;
+        begin(dc, target, offset);
         let mut failed = None;
         for item in &scene.items {
             let r = match item {
                 Item::Fill { bounds, radius, paint, alpha } => {
-                    self.brush(color(*paint, *alpha)).map(|b| fill_rounded(&self.dc, *bounds, *radius, &b))
+                    self.brush(color(*paint, *alpha)).map(|b| fill_rounded(dc, *bounds, *radius, &b))
                 }
                 Item::Stroke { bounds, radius, paint, width } => {
-                    self.brush(color(*paint, 1.0)).map(|b| stroke_rounded(&self.dc, *bounds, *radius, &b, *width))
+                    self.brush(color(*paint, 1.0)).map(|b| stroke_rounded(dc, *bounds, *radius, &b, *width))
                 }
                 Item::Circle { cx, cy, r, paint } => {
-                    self.brush(color(*paint, 1.0)).map(|b| fill_circle(&self.dc, *cx, *cy, *r, &b))
+                    self.brush(color(*paint, 1.0)).map(|b| fill_circle(dc, *cx, *cy, *r, &b))
                 }
-                Item::Text { bounds, text, font, size_px, weight, align, paint } => self.format(*font, *size_px, *weight).and_then(|f| {
+                Item::Text { bounds, text, font, size_px, weight, align, paint } => self.gpu.format(*font, *size_px, *weight).and_then(|f| {
                     let b = self.brush(color(*paint, 1.0))?;
                     let rect = D2D_RECT_F { left: bounds.x, top: bounds.y, right: bounds.right(), bottom: bounds.bottom() };
-                    draw_text(&self.dc, &f, text, rect, *align, &b)
+                    draw_text(dc, &f, text, rect, *align, &b)
                 }),
             };
             if let Err(e) = r {
@@ -153,7 +177,7 @@ impl Renderer {
             }
         }
         // EndDraw always, even after a failed item, so the context is not left mid-frame.
-        let ended = end(&self.dc);
+        let ended = end(dc);
         if let Some(e) = failed {
             return Err(e);
         }
@@ -168,20 +192,20 @@ impl Renderer {
             return Ok(Frame::DeviceLost);
         }
         hr.ok()?;
-        commit(&self.dcomp)?;
+        commit(&self.gpu.dcomp)?;
         Ok(Frame::Shown)
     }
 
     fn brush(&self, c: Color) -> Result<ID2D1SolidColorBrush> {
         // SAFETY: a live device context; the color is plain data.
-        unsafe { self.dc.CreateSolidColorBrush(&d2d_color(c), None) }
+        unsafe { self.gpu.dc.CreateSolidColorBrush(&d2d_color(c), None) }
     }
 }
 
 impl Drop for Renderer {
     fn drop(&mut self) {
         // SAFETY: release the swap chain buffer from the context before the swap chain goes.
-        unsafe { self.dc.SetTarget(None::<&ID2D1Image>) };
+        unsafe { self.gpu.dc.SetTarget(None::<&ID2D1Image>) };
         self.target = None;
     }
 }
@@ -285,19 +309,18 @@ fn create_target(dc: &ID2D1DeviceContext, swap_chain: &IDXGISwapChain1) -> Resul
 }
 
 fn create_composition(
-    dxgi: &IDXGIDevice,
+    dcomp: &IDCompositionDevice,
     hwnd: HWND,
     swap_chain: &IDXGISwapChain1,
-) -> Result<(IDCompositionDevice, IDCompositionTarget, IDCompositionVisual)> {
+) -> Result<(IDCompositionTarget, IDCompositionVisual)> {
     // SAFETY: a live window of this thread; the returned objects are kept by the caller for the window's lifetime.
     unsafe {
-        let dcomp: IDCompositionDevice = DCompositionCreateDevice(dxgi)?;
         let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
         let visual = dcomp.CreateVisual()?;
         visual.SetContent(swap_chain)?;
         target.SetRoot(&visual)?;
         dcomp.Commit()?;
-        Ok((dcomp, target, visual))
+        Ok((target, visual))
     }
 }
 
@@ -354,11 +377,12 @@ fn measure(dwrite: &IDWriteFactory, format: &IDWriteTextFormat, text: &str) -> R
     Ok(m.widthIncludingTrailingWhitespace)
 }
 
-fn begin(dc: &ID2D1DeviceContext, target: &ID2D1Bitmap1) {
-    // SAFETY: the target belongs to this context; a transparent clear keeps the gaps see-through.
+fn begin(dc: &ID2D1DeviceContext, target: &ID2D1Bitmap1, offset: (f32, f32)) {
+    // SAFETY: the target belongs to this context's device; a transparent clear keeps the corners see-through.
     unsafe {
         dc.SetTarget(target);
         dc.BeginDraw();
+        dc.SetTransform(&Matrix3x2::translation(offset.0, offset.1));
         dc.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
     }
 }

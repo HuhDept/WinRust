@@ -80,9 +80,14 @@ The spec asked for `palette.rs`, `layout.rs`, `renderer.rs`, `main.rs`. Order of
 Decisions worth noting, because each one departed from the spec for a reason:
 
 - **Clicks in the gaps.** The spec said "return `HTTRANSPARENT` outside the pills". That only passes clicks to
-  windows *of the same thread*, so clicks would not reach other apps. The bar also gets a window region equal to the
-  union of the pill rectangles, so the gaps are truly not part of the window. Lesson: check what an API really
-  promises; the documented behaviour of `HTTRANSPARENT` is narrower than its name.
+  windows *of the same thread*, so clicks would not reach other apps. The first fix was a window region equal to
+  the union of the pill rectangles. **That hid the whole bar on a real PC**: the first Windows run drew every frame
+  without an error and showed nothing, and a debug trace plus a switch to turn the region off (`VELOCE_NO_REGION`)
+  proved the region was the cause. A window region and DirectComposition content (`WS_EX_NOREDIRECTIONBITMAP`) do not
+  mix. The fix that stuck: every pill is a window of its own, all sharing one GPU device, so the gaps belong to no
+  window at all. Lessons: check what an API really promises (the documented behaviour of `HTTRANSPARENT` is narrower
+  than its name); and when something fails silently on a machine you cannot reach, add tracing and a switch for the
+  suspect, so one run tells you the answer.
 - **Esc quits in release too.** The bar has no taskbar button and no close button; without Esc the only way out is
   Task Manager.
 - **Grayscale text.** ClearType needs an opaque background; on a transparent surface Direct2D falls back anyway, so

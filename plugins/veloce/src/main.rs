@@ -60,23 +60,24 @@ mod win {
     use crate::modules::sys::{Sampler, local_time};
     use crate::palette::Palette;
     use crate::popup::Flyout;
-    use crate::renderer::{Frame, Renderer};
+    use crate::renderer::{Frame, Gpu, Renderer};
     use crate::scene::{Font, Weight};
     use std::cell::RefCell;
+    use std::rc::Rc;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-        MonitorFromPoint, RGN_OR, ScreenToClient, SetWindowRgn, ValidateRect,
-    };
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, ValidateRect};
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::SystemInformation::GetTickCount64;
-    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext};
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext};
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{PCWSTR, Result, w};
 
     const CLASS: PCWSTR = w!("WinRustVeloce");
+    const PILL_CLASS: PCWSTR = w!("WinRustVelocePill");
+    /// Posted to the host window: monitor or DPI changed, lay the bar out again (not from inside a pill's handler).
+    const WM_APP_PLACE: u32 = WM_APP + 1;
     const CLOCK_TIMER: usize = 1;
     const ANIM_TIMER: usize = 2;
     /// From `Win32_UI_Controls`, which this program needs for nothing else.
@@ -84,7 +85,19 @@ mod win {
     /// A click on the pill whose flyout just closed (by that very click) must not open it again.
     const REOPEN_GUARD_MS: u64 = 400;
 
+    /// One pill on screen. Each pill is a window of its own, so the gaps between pills belong to no window of
+    /// veloce and clicks there reach whatever is below, in any program. (A window region cut to the pills hides
+    /// DirectComposition content, so one wide window cannot do it.)
+    struct PillWindow {
+        hwnd: HWND,
+        /// Screen rectangle the window was last moved to.
+        rect: RECT,
+        renderer: Option<Renderer>,
+        tracking_leave: bool,
+    }
+
     pub(crate) struct App {
+        /// The hidden host window: timers, display changes and the message loop's end.
         hwnd: HWND,
         pub(crate) palette: Palette,
         pub(crate) config: Config,
@@ -104,7 +117,9 @@ mod win {
         width: i32,
         height: i32,
         layout: BarLayout,
-        renderer: Option<Renderer>,
+        /// GPU shared by the pill windows; None until first drawn and after the device was lost.
+        gpu: Option<Rc<Gpu>>,
+        pills: Vec<PillWindow>,
         items: Vec<PillContent>,
         /// Measured icon and text widths of each pill, from the last layout.
         measured: Vec<Measured>,
@@ -112,7 +127,6 @@ mod win {
         pressed: Option<usize>,
         /// Hover shade of each pill.
         hover: Vec<Fade>,
-        tracking_leave: bool,
         pub(crate) flyout: Option<Flyout>,
         /// The pill whose flyout closed because it lost focus, and when.
         last_close: Option<(usize, u64)>,
@@ -164,7 +178,7 @@ mod win {
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         trace!("starting in {}", std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default());
         let hwnd = create_window()?;
-        trace!("bar window created");
+        trace!("host window created");
         crate::popup::register()?;
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
@@ -185,13 +199,13 @@ mod win {
             width: 0,
             height: 0,
             layout: BarLayout::default(),
-            renderer: None,
+            gpu: None,
+            pills: Vec::new(),
             items: Vec::new(),
             measured: Vec::new(),
             hovered: None,
             pressed: None,
             hover: Vec::new(),
-            tracking_leave: false,
             flyout: None,
             last_close: None,
             anim_running: false,
@@ -259,9 +273,16 @@ mod win {
         Ok(())
     }
 
+    /// The host: a hidden tool window (no WS_VISIBLE), so it never shows and never takes clicks. Top-level, not
+    /// message-only, so it still gets WM_DISPLAYCHANGE.
     fn create_window() -> Result<HWND> {
         register_class(CLASS, Some(wnd_proc))?;
-        create_layer_window(CLASS, w!("veloce"), 0, 0, 1, 1)
+        register_class(PILL_CLASS, Some(pill_proc))?;
+        // SAFETY: a window of a class this program registered; the strings are static.
+        unsafe {
+            let instance = GetModuleHandleW(None)?;
+            CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("veloce"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None)
+        }
     }
 
     fn message_loop() {
@@ -294,7 +315,7 @@ mod win {
             if text.is_empty() {
                 return 0.0;
             }
-            self.renderer.as_ref().and_then(|r| r.measure(text, Font::Ui, self.font_px(), Weight::Regular).ok()).unwrap_or(0.0)
+            self.gpu.as_ref().and_then(|g| g.measure(text, Font::Ui, self.font_px(), Weight::Regular).ok()).unwrap_or(0.0)
         }
 
         /// Reads both settings files again and rebuilds what depends on them. A file that does not parse keeps the
@@ -322,45 +343,45 @@ mod win {
                 w: (mon.right - mon.left) as f32,
                 h: (mon.bottom - mon.top) as f32,
             };
-            // SAFETY: a live window of this thread.
-            let dpi = unsafe { GetDpiForWindow(self.hwnd) };
+            let dpi = monitor_dpi(primary_hmonitor());
             self.scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
             let l = &self.palette.layout;
             self.width = mon.right - mon.left;
             self.height = ((l.top_margin + l.bar_height) * self.scale).ceil() as i32;
-            // SAFETY: a live window of this thread; plain numbers.
-            let moved = unsafe {
-                SetWindowPos(self.hwnd, Some(HWND_TOPMOST), mon.left, mon.top, self.width, self.height, SWP_NOACTIVATE)
-            };
-            if let Err(e) = moved {
-                log("SetWindowPos", &e);
-            }
             trace!(
-                "placed at {},{} size {}x{} (dpi scale {}), monitor {}x{}",
+                "bar at {},{} size {}x{} (dpi scale {}), monitor {}x{}",
                 mon.left, mon.top, self.width, self.height, self.scale, mon.right - mon.left, mon.bottom - mon.top
             );
-            // Size or DPI changed: one DirectComposition target per window, so the old renderer goes first.
-            self.renderer = None;
+            // Size, DPI or font changed: new GPU resources, text formats and pill windows' surfaces.
+            self.drop_gpu();
             self.paint();
         }
 
-        fn ensure_renderer(&mut self) -> bool {
-            if self.renderer.is_none() {
-                match Renderer::new(self.hwnd, self.width as u32, self.height as u32, &self.palette.text.font_family) {
-                    Ok(r) => {
-                        trace!("renderer ready ({}x{})", self.width, self.height);
-                        self.renderer = Some(r);
+        fn ensure_gpu(&mut self) -> bool {
+            if self.gpu.is_none() {
+                match Gpu::new(&self.palette.text.font_family) {
+                    Ok(g) => {
+                        trace!("GPU ready");
+                        self.gpu = Some(g);
                     }
-                    Err(e) => log("renderer", &e),
+                    Err(e) => log("GPU", &e),
                 }
                 self.relayout();
             }
-            self.renderer.is_some()
+            self.gpu.is_some()
+        }
+
+        /// Drops every GPU object; the next paint builds them again.
+        fn drop_gpu(&mut self) {
+            for p in &mut self.pills {
+                p.renderer = None;
+            }
+            self.gpu = None;
         }
 
         /// Measures the pills, lays them out and limits the window's hit area to them.
         fn relayout(&mut self) {
-            let Some(r) = &self.renderer else { return };
+            let Some(r) = &self.gpu else { return };
             let font = self.font_px();
             let measure = |t: &str, f: Font, px: f32| {
                 if t.is_empty() {
@@ -393,17 +414,72 @@ mod win {
                             l.pills.iter().map(|p| format!("[{:.0},{:.0} {:.0}x{:.0}]", p.x, p.y, p.w, p.h)).collect::<Vec<_>>().join(" ")
                         );
                         self.layout = l;
-                        set_hit_region(self.hwnd, &self.layout);
                     }
                 }
                 Err(e) => eprintln!("veloce: layout: {e}"),
             }
+            self.sync_windows();
         }
 
-        /// Draws a frame; on a lost device builds a new renderer and tries once more.
+        /// One window per pill, each moved over its pill. A moved or resized window gets a new surface.
+        fn sync_windows(&mut self) {
+            let n = self.layout.pills.len();
+            while self.pills.len() > n {
+                if let Some(p) = self.pills.pop() {
+                    drop(p.renderer);
+                    // SAFETY: our own window; its handler finds no pill for it any more.
+                    let _ = unsafe { DestroyWindow(p.hwnd) };
+                }
+            }
+            while self.pills.len() < n {
+                match create_layer_window(PILL_CLASS, w!("veloce"), 0, 0, 1, 1) {
+                    Ok(hwnd) => self.pills.push(PillWindow { hwnd, rect: RECT::default(), renderer: None, tracking_leave: false }),
+                    Err(e) => {
+                        log("pill window", &e);
+                        break;
+                    }
+                }
+            }
+            let (mx, my) = (self.monitor.x as i32, self.monitor.y as i32);
+            for (p, b) in self.pills.iter_mut().zip(&self.layout.pills) {
+                let rect = RECT {
+                    left: mx + b.x.floor() as i32,
+                    top: my + b.y.floor() as i32,
+                    right: mx + b.right().ceil() as i32,
+                    bottom: my + b.bottom().ceil() as i32,
+                };
+                if rect == p.rect {
+                    continue;
+                }
+                p.rect = rect;
+                p.renderer = None;
+                // SAFETY: our own window; plain numbers.
+                let moved = unsafe {
+                    SetWindowPos(
+                        p.hwnd,
+                        Some(HWND_TOPMOST),
+                        rect.left,
+                        rect.top,
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                        SWP_NOACTIVATE,
+                    )
+                };
+                if let Err(e) = moved {
+                    log("SetWindowPos", &e);
+                }
+            }
+        }
+
+        /// The shown pill whose window is `hwnd`.
+        fn pill_of(&self, hwnd: HWND) -> Option<usize> {
+            self.pills.iter().position(|p| p.hwnd == hwnd)
+        }
+
+        /// Draws every pill window's part of the bar; on a lost device builds the GPU objects again and tries once more.
         fn paint(&mut self) {
             for _ in 0..2 {
-                if !self.ensure_renderer() {
+                if !self.ensure_gpu() {
                     return;
                 }
                 let style = BarStyle {
@@ -413,24 +489,38 @@ mod win {
                 };
                 let hover: Vec<f32> = self.hover.iter().map(Fade::eased).collect();
                 let scene = bar::bar_scene(&self.layout, &self.items, &self.measured, &hover, self.pressed, style);
-                let Some(r) = &self.renderer else { return };
-                match r.draw(&scene, &self.palette, 1.0) {
-                    Ok(Frame::Shown) => {
-                        if !self.shown_once {
-                            self.shown_once = true;
-                            trace!("first frame shown");
+                let Some(gpu) = self.gpu.clone() else { return };
+                let (mx, my) = (self.monitor.x as i32, self.monitor.y as i32);
+                let mut lost = false;
+                let mut shown = 0;
+                for p in &mut self.pills {
+                    if p.renderer.is_none() {
+                        let (w, h) = ((p.rect.right - p.rect.left) as u32, (p.rect.bottom - p.rect.top) as u32);
+                        match Renderer::new(&gpu, p.hwnd, w, h) {
+                            Ok(r) => p.renderer = Some(r),
+                            Err(e) => log("pill renderer", &e),
                         }
-                        return;
                     }
-                    Ok(Frame::DeviceLost) => {
-                        eprintln!("veloce: GPU device lost, recreating");
-                        self.renderer = None;
-                    }
-                    Err(e) => {
-                        log("draw", &e);
-                        return;
+                    let Some(r) = &p.renderer else { continue };
+                    let offset = (-(p.rect.left - mx) as f32, -(p.rect.top - my) as f32);
+                    match r.draw_at(&scene, &self.palette, 1.0, offset) {
+                        Ok(Frame::Shown) => shown += 1,
+                        Ok(Frame::DeviceLost) => {
+                            lost = true;
+                            break;
+                        }
+                        Err(e) => log("draw", &e),
                     }
                 }
+                if !lost {
+                    if !self.shown_once && shown > 0 {
+                        self.shown_once = true;
+                        trace!("first frame shown in {shown} pill windows");
+                    }
+                    return;
+                }
+                eprintln!("veloce: GPU device lost, recreating");
+                self.drop_gpu();
             }
         }
 
@@ -609,40 +699,24 @@ mod win {
         }
     }
 
+    fn primary_hmonitor() -> HMONITOR {
+        // SAFETY: plain value out.
+        unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) }
+    }
+
     fn primary_monitor() -> Option<RECT> {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         // SAFETY: `info` outlives the call and carries its size.
-        unsafe {
-            let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-            GetMonitorInfoW(mon, &mut info).as_bool().then_some(info.rcMonitor)
-        }
+        unsafe { GetMonitorInfoW(primary_hmonitor(), &mut info).as_bool().then_some(info.rcMonitor) }
     }
 
-    /// The window region is the union of the pill rectangles: outside it clicks go to the windows below, in any
-    /// process. (`HTTRANSPARENT` alone passes them only to windows of this thread.)
-    fn set_hit_region(hwnd: HWND, l: &BarLayout) {
-        // Diagnosis switch: `set VELOCE_NO_REGION=1` leaves the window without a region (clicks in the gaps then
-        // stay on the bar), to tell whether the region is what hides the bar on some machines.
-        if std::env::var_os("VELOCE_NO_REGION").is_some() {
-            trace!("VELOCE_NO_REGION set: no window region");
-            return;
-        }
-        // SAFETY: regions are created, combined and deleted here; SetWindowRgn takes ownership of the result.
-        unsafe {
-            let all = CreateRectRgn(0, 0, 0, 0);
-            if all.is_invalid() {
-                return;
-            }
-            for p in &l.pills {
-                let r = CreateRectRgn(p.x.floor() as i32, p.y.floor() as i32, p.right().ceil() as i32, p.bottom().ceil() as i32);
-                if !r.is_invalid() {
-                    CombineRgn(Some(all), Some(all), Some(r), RGN_OR);
-                    let _ = DeleteObject(r.into());
-                }
-            }
-            if SetWindowRgn(hwnd, Some(all), true) == 0 {
-                let _ = DeleteObject(all.into());
-            }
+    /// The monitor's effective DPI (its scale setting); 0 if unknown.
+    fn monitor_dpi(mon: HMONITOR) -> u32 {
+        let (mut x, mut y) = (0u32, 0u32);
+        // SAFETY: out values outlive the call.
+        match unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut x, &mut y) } {
+            Ok(()) => x,
+            Err(_) => 0,
         }
     }
 
@@ -653,15 +727,6 @@ mod win {
         (x, y)
     }
 
-    fn hit_test(hwnd: HWND, lp: LPARAM) -> LRESULT {
-        let (sx, sy) = client_point(lp);
-        let mut pt = POINT { x: sx as i32, y: sy as i32 };
-        // SAFETY: a live window; `pt` outlives the call.
-        let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
-        let inside = with_app(|a| a.layout.is_inside_any_pill(pt.x as f32 + 0.5, pt.y as f32 + 0.5)).unwrap_or(false);
-        LRESULT(if inside { HTCLIENT as isize } else { HTTRANSPARENT as isize })
-    }
-
     /// Asks for one WM_MOUSELEAVE when the pointer leaves `hwnd`.
     pub(crate) fn track_leave(hwnd: HWND) {
         let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -669,9 +734,9 @@ mod win {
         let _ = unsafe { TrackMouseEvent(&mut t) };
     }
 
+    /// The host window: timers and display changes.
     extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
-            WM_NCHITTEST => return hit_test(hwnd, lp),
             WM_TIMER if wp.0 == CLOCK_TIMER => {
                 with_app(|a| {
                     a.clock_tick();
@@ -683,34 +748,58 @@ mod win {
                 with_app(App::anim_tick);
                 return LRESULT(0);
             }
+            WM_DISPLAYCHANGE | WM_APP_PLACE => {
+                with_app(|a| a.place());
+                return LRESULT(0);
+            }
+            WM_DESTROY => {
+                trace!("bar window destroyed");
+                // SAFETY: ends this thread's message loop.
+                unsafe { PostQuitMessage(0) };
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+        // SAFETY: default handling of a message for our own window.
+        unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+
+    /// A pill's window: pointer, clicks, wheel and Esc.
+    extern "system" fn pill_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
             WM_MOUSEMOVE => {
-                let (x, y) = client_point(lp);
                 let start = with_app(|a| {
-                    a.set_hovered(a.layout.pill_at(x + 0.5, y + 0.5));
-                    !std::mem::replace(&mut a.tracking_leave, true)
+                    let i = a.pill_of(hwnd)?;
+                    a.set_hovered(Some(i));
+                    let p = a.pills.get_mut(i)?;
+                    Some(!std::mem::replace(&mut p.tracking_leave, true))
                 });
-                if start == Some(true) {
+                if start == Some(Some(true)) {
                     track_leave(hwnd);
                 }
                 return LRESULT(0);
             }
             WM_MOUSELEAVE => {
                 with_app(|a| {
-                    a.tracking_leave = false;
-                    a.set_hovered(None);
+                    let Some(i) = a.pill_of(hwnd) else { return };
+                    a.pills[i].tracking_leave = false;
+                    if a.hovered == Some(i) {
+                        a.set_hovered(None);
+                    }
                 });
                 return LRESULT(0);
             }
             WM_LBUTTONDOWN => {
                 with_app(|a| {
-                    a.pressed = a.hovered;
+                    a.pressed = a.pill_of(hwnd);
                     a.paint();
                 });
                 return LRESULT(0);
             }
             WM_LBUTTONUP => {
                 with_app(|a| {
-                    let clicked = a.pressed.take().filter(|p| Some(*p) == a.hovered);
+                    let here = a.pill_of(hwnd);
+                    let clicked = a.pressed.take().filter(|p| Some(*p) == here && a.hovered == here);
                     a.paint();
                     if let Some(i) = clicked {
                         a.click_pill(i);
@@ -718,43 +807,41 @@ mod win {
                 });
                 return LRESULT(0);
             }
-            // Escape hatch: Esc closes the bar while it has focus (click a pill first). Kept in release builds too:
+            // Escape hatch: Esc closes the bar while a pill has focus (click one first). Kept in release builds too:
             // the bar has no taskbar button and no close control.
             WM_KEYDOWN if wp.0 == usize::from(VK_ESCAPE.0) => {
-                with_app(|a| a.close_flyout(false));
-                // SAFETY: our own window, outside any borrow of the app state.
-                let _ = unsafe { DestroyWindow(hwnd) };
+                let host = with_app(|a| {
+                    a.close_flyout(false);
+                    a.hwnd
+                });
+                if let Some(host) = host {
+                    // SAFETY: our own window, outside any borrow of the app state.
+                    let _ = unsafe { DestroyWindow(host) };
+                }
                 return LRESULT(0);
             }
             WM_MOUSEWHEEL => {
                 let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
-                // The wheel message carries screen coordinates.
+                // The wheel message carries screen coordinates; the pill under them, whichever window got it.
                 let (sx, sy) = client_point(lp);
-                let mut pt = POINT { x: sx as i32, y: sy as i32 };
-                // SAFETY: a live window; `pt` outlives the call.
-                let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
                 with_app(|a| {
-                    if let Some(i) = a.layout.pill_at(pt.x as f32 + 0.5, pt.y as f32 + 0.5) {
+                    if let Some(i) = a.layout.pill_at(sx - a.monitor.x + 0.5, sy - a.monitor.y + 0.5) {
                         a.wheel_pill(i, delta);
                     }
                 });
                 return LRESULT(0);
             }
-            WM_DPICHANGED | WM_DISPLAYCHANGE => {
-                with_app(|a| a.place());
+            WM_DPICHANGED => {
+                with_app(|a| {
+                    // SAFETY: posting to our own window.
+                    let _ = unsafe { PostMessageW(Some(a.hwnd), WM_APP_PLACE, WPARAM(0), LPARAM(0)) };
+                });
                 return LRESULT(0);
             }
             WM_PAINT => {
                 // Nothing to draw through GDI: DirectComposition shows the last frame. Just validate.
                 // SAFETY: our own window.
                 let _ = unsafe { ValidateRect(Some(hwnd), None) };
-                with_app(|a| a.paint());
-                return LRESULT(0);
-            }
-            WM_DESTROY => {
-                trace!("bar window destroyed");
-                // SAFETY: ends this thread's message loop.
-                unsafe { PostQuitMessage(0) };
                 return LRESULT(0);
             }
             _ => {}

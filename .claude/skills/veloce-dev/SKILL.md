@@ -52,6 +52,9 @@ Key ideas (details and code anchors in `reference.md`):
   `launcher_scene`) return items (`Fill`, `Stroke`, `Circle`, `Text`) in pixels plus `hits` (rect → `Action`).
   Colours are `Paint` tokens resolved by `Palette::paint`; never put literal colours in a builder. The renderer only
   draws scenes. A new visual = a new builder + tests on its scene, not new renderer code.
+- **Each pill is its own window** (`PillWindow` in `main.rs`) drawing its part of the bar scene with an offset
+  (`Renderer::draw_at`); all share one `Gpu`. A hidden host window owns the timers. Flyouts use
+  `Renderer::standalone`.
 - **App state** is a `thread_local` `RefCell<Option<App>>`, reached through `with_app` (uses `try_borrow_mut`;
   a re-entered message gets default handling instead of a panic). The open flyout is reached through
   `with_flyout`; an action that ends the flyout sets `closing` instead of destroying it from inside the handler.
@@ -109,7 +112,8 @@ Step-by-step recipes with the exact files and functions are in `reference.md`:
 | `D2D_POINT_2F` not found | the windows crate uses `windows_numerics::Vector2 {X, Y}` | use that |
 | `IF_TYPE_IEEE80211` not found | it lives in `NetworkManagement_IpHelper` | enable that feature |
 | `WM_MOUSELEAVE` not found | not exported | `const WM_MOUSELEAVE: u32 = 0x2A3;` |
-| clicks in the bar's gaps don't reach other apps | `HTTRANSPARENT` only passes to the same thread | window region = union of pills (already done) |
+| clicks in the bar's gaps don't reach other apps | `HTTRANSPARENT` only passes to the same thread | one window per pill (`PillWindow`, shared `Gpu`) |
+| bar draws without errors but nothing shows | a window region (`SetWindowRgn`) hides DirectComposition content | never use window regions on these windows |
 | clicking a pill closes then reopens its flyout | deactivation runs before the click | the 400 ms `last_close` guard |
 | dead-code lint on helpers used only by tests | built into the real binary | `#[cfg(test)]` |
 | a scripted edit fails on text that's already there | the script assumed the file's old state | read the current file first; let edits fail loudly |
