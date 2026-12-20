@@ -141,9 +141,21 @@ pub(crate) unsafe fn tray() -> Vec<HWND> {
     }
 }
 
-/// Tells every app to re-register its tray icon with whichever Shell_TrayWnd is found first.
+/// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).
+unsafe extern "system" fn ask_missing(h: HWND, msg: LPARAM) -> i32 {
+    if !TAPPS.with_borrow(|t| t.iter().any(|x| x.hwnd == h && x.pid == window_pid(h))) {
+        PostMessageW(h, msg as u32, 0, 0);
+    }
+    1
+}
+
 pub(crate) unsafe fn announce() {
-    PostMessageW(HWND_BROADCAST, RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), 0, 0);
+    let msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+    if HOST.get().is_null() || TAPPS.with_borrow(|t| t.is_empty()) {
+        PostMessageW(HWND_BROADCAST, msg, 0, 0); // handing back to Explorer, or starting fresh
+    } else {
+        EnumWindows(Some(ask_missing), msg as LPARAM);
+    }
 }
 
 pub(crate) fn hide_onedrive() -> bool {
@@ -222,13 +234,11 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> bool {
                         if (n == "explorer.exe" && own_icon(&guid)) || n == "topbar.exe" || (n == "onedrive.exe" && hide_onedrive()) {
                             return; // the system's own icons are drawn by the bar itself
                         }
-                        // TaskbarCreated can change the window (#799). Intel Graphics Software also
-                        // re-registers its single icon with a new uid on the same window.
+                        // shortcut: same process, uid and guid from a new window is the same icon (Intel Graphics Software adds a
+                        // fresh window on every TaskbarCreated, #799); two icons of one process that share a uid collapse, upgrade if one shows up
                         let pid = window_pid(h);
-                        if let Some(j) = t.iter().position(|x| {
-                            let intel = n == "intelgraphicssoftware.exe" && x.hwnd == h && x.pid == pid;
-                            pid != 0 && x.guid == guid && (x.uid == uid || intel) && window_pid(x.hwnd) == pid
-                        }) {
+                        if let Some(j) = t.iter().position(|x| pid != 0 && x.uid == uid && x.guid == guid && window_pid(x.hwnd) == pid) {
+                            t[j].hwnd = h;
                             j
                         } else {
                             t.push(TIcon { hwnd: h, uid, guid, pid, icon: null_mut(), cb: 0, ver: 0, hidden: false, tip: String::new(), key: n.to_string() });
@@ -763,6 +773,13 @@ mod tests {
                 m
             };
             assert!(tray_msg(&add(a, 3)));
+            // Retry reaches a second window of the same app without asking the first for another icon.
+            let msg = WM_APP + 42;
+            let mut m = MSG::default();
+            ask_missing(a, msg as LPARAM);
+            ask_missing(b, msg as LPARAM);
+            assert_eq!(PeekMessageW(&mut m, a, msg, msg, PM_REMOVE), 0);
+            assert_ne!(PeekMessageW(&mut m, b, msg, msg, PM_REMOVE), 0);
             tray_msg(&add(b, 3)); // same process and uid from a new window: the same icon
             assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, b));
             tray_msg(&add(a, 4)); // another uid is another icon
@@ -770,30 +787,6 @@ mod tests {
             TAPPS.set(Vec::new());
             DestroyWindow(a);
             DestroyWindow(b);
-        }
-    }
-
-    #[test]
-    fn intel_graphics_readds_its_icon_with_new_ids_on_the_same_window() {
-        unsafe {
-            let w = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
-                WS_POPUP, -28000, -24900, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-            assert!(!w.is_null());
-            EXE_CACHE.with_borrow_mut(|c| c.insert(w as usize, (window_pid(w), "intelgraphicssoftware.exe".into())));
-            let mut m = [0u8; TRAY_DATA];
-            m[12..16].copy_from_slice(&(w as i32).to_le_bytes());
-            for uid in [1, 2, 4, 5, 7] {
-                m[16] = uid;
-                tray_msg(&m);
-            }
-            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].uid)), (1, 7));
-            m[4] = 2; // a late delete for an old ID must leave the current icon alone
-            m[16] = 5;
-            assert!(!tray_msg(&m));
-            m[16] = 7;
-            assert!(tray_msg(&m));
-            EXE_CACHE.with_borrow_mut(|c| c.remove(&(w as usize)));
-            DestroyWindow(w);
         }
     }
 
