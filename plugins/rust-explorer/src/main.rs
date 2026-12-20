@@ -959,7 +959,7 @@ mod sh {
                         parent.as_raw(),
                         hwndowner,
                         1,
-                        &last as *const *const ITEMIDLIST as *const *const ITEMIDLIST,
+                        &last as *const *const ITEMIDLIST,
                         riid,
                         rgfreserved,
                         ppv,
