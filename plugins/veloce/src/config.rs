@@ -153,7 +153,7 @@ pub struct DockConfig {
 
 impl Default for DockConfig {
     fn default() -> Self {
-        DockConfig { enabled: true, pinned: vec!["explorer.exe".into(), "msedge.exe".into()], icon_size: 40.0 }
+        DockConfig { enabled: true, pinned: ["explorer.exe", "msedge.exe", "winrust:settings", "winrust:taskmgr"].map(String::from).to_vec(), icon_size: 40.0 }
     }
 }
 

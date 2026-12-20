@@ -23,9 +23,12 @@ hide_taskbar = true
 # brings an app's window to the front, minimizes it when it is already in front, or goes to its next window.
 # A pin is an exe name ("msedge.exe", found the way the Run box finds it), a full exe path, or a Store app id
 # ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"). Right-click the bar or the dock to switch to the Windows taskbar.
+# WinRust's own programs come first where they are installed: "explorer.exe" opens rust-explorer and "taskmgr.exe"
+# WinRust's task manager. Others by name: "winrust:settings", "winrust:taskmgr", "winrust:search", "winrust:disk",
+# "winrust:photos", "winrust:files"; one that is not installed is left out.
 [dock]
 enabled = true
-pinned = ["explorer.exe", "msedge.exe"]
+pinned = ["explorer.exe", "msedge.exe", "winrust:settings", "winrust:taskmgr"]
 icon_size = 40.0
 
 [clock]

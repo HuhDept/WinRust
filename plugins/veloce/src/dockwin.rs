@@ -92,7 +92,9 @@ impl Dock {
     pub fn place(&mut self, monitor: Bounds, scale: f32, palette: &Palette, icon_size: f32, pins: &[String]) {
         self.monitor = monitor;
         self.metrics = DockMetrics::new(icon_size, scale, palette.layout.pill_radius * 1.4, palette.layout.border_width);
-        self.pins = pins.iter().map(|p| Pin::new(p)).filter(|p| !p.spec.is_empty()).collect();
+        let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+        let exists = |p: &str| std::path::Path::new(p).is_file();
+        self.pins = pins.iter().filter_map(|p| dock::resolve_pin(p, &program_files, exists)).map(|p| Pin::new(&p)).collect();
         self.keys.clear();
         self.failed.clear();
         self.renderer = None;

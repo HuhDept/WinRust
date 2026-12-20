@@ -29,6 +29,35 @@ impl Pin {
     }
 }
 
+/// WinRust's own programs, by the names a pin may use, and where the installer puts them under Program Files.
+/// `explorer.exe` and `taskmgr.exe` are in the list too: with WinRust's file manager or task manager installed, the
+/// pin opens that one, and its windows gather under the pin.
+const WINRUST_APPS: &[(&[&str], &str)] = &[
+    (&["winrust:files", "winrust:explorer", "explorer.exe"], r"rust-explorer\rust-explorer.exe"),
+    (&["winrust:taskmgr", "taskmgr.exe"], r"rtaskmgr\rtaskmgr-win32.exe"),
+    (&["winrust:settings"], r"rust-settings\rust-settings.exe"),
+    (&["winrust:search"], r"rs-search\rs-launcher.exe"),
+    (&["winrust:disk"], r"wiztree\wiztree.exe"),
+    (&["winrust:photos"], r"photoview\photoview.exe"),
+];
+
+/// What a pin from the settings stands for: a WinRust program when it names one that is installed (`installed` says
+/// whether a path exists), the pin as written otherwise. A `winrust:` name whose program is not installed is dropped.
+pub fn resolve_pin(spec: &str, program_files: &str, installed: impl Fn(&str) -> bool) -> Option<String> {
+    let spec = spec.trim();
+    let lower = spec.to_lowercase();
+    if let Some((_, rel)) = WINRUST_APPS.iter().find(|(names, _)| names.contains(&lower.as_str())) {
+        let path = format!(r"{}\{rel}", program_files.trim_end_matches('\\'));
+        if installed(&path) {
+            return Some(path);
+        }
+    }
+    if spec.is_empty() || lower.starts_with("winrust:") {
+        return None;
+    }
+    Some(spec.to_string())
+}
+
 /// A Store app id has a `!` between the package family and the app (`Family!App`).
 fn is_app_id(spec: &str) -> bool {
     spec.contains('!') && !spec.contains('\\')
@@ -316,5 +345,20 @@ mod tests {
                 assert!(bounds.bottom() <= s.height && bounds.right() <= s.width);
             }
         }
+    }
+
+    #[test]
+    fn winrust_programs_take_the_place_of_windows_ones_when_installed() {
+        let pf = r"C:\Program Files";
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(resolve_pin("explorer.exe", pf, all).as_deref(), Some(r"C:\Program Files\rust-explorer\rust-explorer.exe"));
+        assert_eq!(resolve_pin("explorer.exe", pf, none).as_deref(), Some("explorer.exe"));
+        assert_eq!(resolve_pin("WinRust:Settings", pf, all).as_deref(), Some(r"C:\Program Files\rust-settings\rust-settings.exe"));
+        assert_eq!(resolve_pin("winrust:settings", pf, none), None, "not installed: no pin");
+        assert_eq!(resolve_pin("msedge.exe", pf, all).as_deref(), Some("msedge.exe"));
+        assert_eq!(resolve_pin("  ", pf, all), None);
+        // the resolved pin groups the WinRust program's windows
+        assert_eq!(Pin::new(&resolve_pin("explorer.exe", pf, all).unwrap()).exe, "rust-explorer.exe");
     }
 }
