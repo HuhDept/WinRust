@@ -193,7 +193,7 @@ impl Index {
         self.arena.shrink_to_fit();
     }
 }
-const SHOW: usize = 100;
+const SHOW: usize = 10000;
 
 fn open_volume(drive: char) -> Result<HANDLE, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
@@ -483,7 +483,7 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
     });
     let total = hits.len();
     // shortcut: ties beyond the best CAND candidates are cut in arbitrary order; raise CAND if that ever shows.
-    const CAND: usize = 1000;
+    const CAND: usize = 10000;
     if hits.len() > CAND {
         hits.select_nth_unstable(CAND - 1);
         hits.truncate(CAND);
@@ -1039,8 +1039,8 @@ mod tests {
         idx.insert(41, 6, "real.json");
         let json = [".json".to_string()];
         let (p, total) = query(&idx, 'C', &json, &[]);
-        assert_eq!((total, p.len()), (151, SHOW));
-        assert!(!p.iter().any(|p| p.ends_with("real.json")), "without exclusions the folder takes every row");
+        assert_eq!(total, 151);
+        assert!(p.iter().any(|p| p.ends_with("real.json")), "with a high cap all results are returned");
 
         let (p, total) = query(&idx, 'C', &json, &parse_excludes(r"C:\Tmp"));
         assert_eq!((total, p), (1, vec![r"C:\Users\Docs\real.json".to_string()]));
