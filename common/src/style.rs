@@ -79,40 +79,68 @@ fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+#[cfg(windows)]
+fn keep_tmp_on_replace_error(err: &io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2};
+    // With lpBackupFileName = null, 1176 leaves tmp as the only copy and 1177 leaves the original under a temp name.
+    matches!(err.raw_os_error().map(|c| c as u32), Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT | ERROR_UNABLE_TO_MOVE_REPLACEMENT_2))
+}
+
+fn write_tmp(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     use std::io::Write;
     static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    if let Err(e) = f.write_all(bytes) {
+        drop(f);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(tmp)
+}
+
+fn rename_or_cleanup(tmp: &Path, target: &Path) -> io::Result<()> {
+    let res = std::fs::rename(tmp, target);
+    if res.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    res
+}
+
+/// Writes `text` to `dir/name` via a unique sibling temp file and replaces it atomically with `rename`.
+pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = write_tmp(dir, name, text.as_bytes())?;
+    rename_or_cleanup(&tmp, &dir.join(name))
+}
+
+fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
-    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
-    let write_tmp = || -> io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(text.as_bytes())
-    };
-    let res = write_tmp().and_then(|()| {
+    let res = write_tmp(dir, name, text.as_bytes()).and_then(|tmp| {
         #[cfg(windows)]
-        if target.exists() {
+        {
             // Preserve the target file's existing per-file ACL when replacing a shared file.
-            return match replace_preserving_acl(&target, &tmp) {
+            match replace_preserving_acl(&target, &tmp) {
                 Ok(()) => Ok(()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(&tmp, &target),
-                Err(e) => Err(e),
-            };
+                Err(e) if e.kind() == io::ErrorKind::NotFound => rename_or_cleanup(&tmp, &target),
+                Err(e) => {
+                    if !keep_tmp_on_replace_error(&e) {
+                        let _ = std::fs::remove_file(&tmp);
+                    }
+                    Err(e)
+                }
+            }
         }
-        std::fs::rename(&tmp, &target)
+        #[cfg(not(windows))]
+        rename_or_cleanup(&tmp, &target)
     });
     match res {
         Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                std::fs::write(&target, text)
-            } else {
-                Err(e)
-            }
-        }
+        // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::fs::write(&target, text),
+        Err(e) => Err(e),
     }
 }
 
@@ -327,6 +355,7 @@ pub fn reload() {
     DOCK_APPS.invalidate();
     COLORS.invalidate();
     CUSTOM_FONT.invalidate();
+    *WINDOWS_FACE.lock().unwrap_or_else(|e| e.into_inner()) = None;
     reload_manual_style();
     if windows_looks::reload() {
         COLORS.invalidate();
@@ -1261,22 +1290,42 @@ pub fn set_custom_ui_font(face: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The proportional UI font: explicit WinRust Settings font, else a user's `FontSubstitutes["Segoe UI"]` override,
-/// else Windows 11's Segoe UI Variable where it is installed, else Segoe UI.
+// The message font is a per-user setting. Changing it via SPI_SETNONCLIENTMETRICS does not
+// create a machine-wide FontSubstitutes entry. Keep the Win32 call out of the paint path.
+static WINDOWS_FACE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+fn message_face(name: &[u16]) -> Option<String> {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let name = String::from_utf16(&name[..end]).ok()?;
+    let face = name.trim();
+    // A vertical CJK face would rotate horizontal labels.
+    (!face.is_empty() && !face.starts_with('@')).then(|| face.to_owned())
+}
+
+fn windows_message_face() -> Option<&'static str> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SystemParametersInfoW};
+    let size = size_of::<NONCLIENTMETRICSW>() as u32;
+    let mut metrics = NONCLIENTMETRICSW { cbSize: size, ..Default::default() };
+    if unsafe { SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, size, (&raw mut metrics).cast(), 0) } == 0 {
+        return None;
+    }
+    message_face(&metrics.lfMessageFont.lfFaceName).as_deref().map(intern_face)
+}
+
+fn windows_face() -> &'static str {
+    let mut face = WINDOWS_FACE.lock().unwrap_or_else(|e| e.into_inner());
+    face.get_or_insert_with(|| system_font_substitute().or_else(windows_message_face).unwrap_or("Segoe UI"))
+}
+
+/// Keep explicit WinRust and FontSubstitutes overrides. Use the Windows message font otherwise,
+/// retaining the variable face on Windows 11 for the stock Segoe UI setting.
 pub fn sans_face() -> &'static str {
     if let Some(custom) = custom_ui_font() {
         return intern_face(&custom);
     }
-    static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    F.get_or_init(|| {
-        if let Some(sub) = system_font_substitute() {
-            sub
-        } else if font_file("SegUIVar.ttf") {
-            "Segoe UI Variable Text"
-        } else {
-            "Segoe UI"
-        }
-    })
+    static VARIABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let face = windows_face();
+    if face.eq_ignore_ascii_case("Segoe UI") && *VARIABLE.get_or_init(|| font_file("SegUIVar.ttf")) { "Segoe UI Variable Text" } else { face }
 }
 
 /// The macOS style's font: explicit WinRust Settings font when `font == 3` ("Other"), else Inter (the open-source
@@ -1288,7 +1337,7 @@ pub fn mac_face() -> &'static str {
     match glass_cfg().font {
         1 if font_file("SegUIVar.ttf") => return "Segoe UI Variable Text",
         1 => return sans_face(),
-        2 => return system_font_substitute().unwrap_or("Segoe UI"),
+        2 => return windows_face(),
         _ => {}
     }
     if let Some(sub) = system_font_substitute() {
@@ -1596,6 +1645,16 @@ mod tests {
     }
 
     #[test]
+    fn message_face_reads_horizontal_logfont_names_up_to_the_first_nul() {
+        let face = |s: &str| message_face(&s.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(face("DejaVu Sans Mono\0old name").as_deref(), Some("DejaVu Sans Mono"));
+        assert_eq!(face("微软雅黑").as_deref(), Some("微软雅黑"));
+        assert_eq!(face("@微软雅黑"), None);
+        assert_eq!(face(" \0stale"), None);
+        assert_eq!(message_face(&[0xd800, 0]), None);
+    }
+
+    #[test]
     fn parse_font_substitute_handles_custom_names_and_defaults() {
         assert_eq!(parse_font_substitute(""), None);
         assert_eq!(parse_font_substitute("   "), None);
@@ -1647,5 +1706,16 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keep_tmp_only_on_replace_move_errors() {
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED};
+        assert!(keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT as i32)));
+        assert!(keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_REMOVE_REPLACED as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32)));
     }
 }

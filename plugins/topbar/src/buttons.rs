@@ -272,6 +272,7 @@ pub(super) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
+    devbat::start();
     unsafe {
         shelf::update(); // the notch's clock and apps
         shelf::retop();
@@ -354,8 +355,19 @@ pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i3
 }
 
 /// The x to draw `key` at when its slot is at `target`: a step of the glide from where it was; asks for another frame until it arrives.
+/// With Windows' animation effects off it sits at the target at once.
 pub(super) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
     let Some(key) = key else { return target };
+    if !winrust_common::motion::enabled() {
+        SLIDE.with_borrow_mut(|v| {
+            if let Some(i) = v.iter().position(|(k, _)| k == key) {
+                v[i].1 = target as f32;
+            } else {
+                v.push((key.clone(), target as f32));
+            }
+        });
+        return target;
+    }
     SLIDE.with_borrow_mut(|v| {
         let at = match v.iter_mut().find(|(k, _)| k == key) {
             Some(e) => e,
@@ -592,7 +604,10 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return if d < st.lang { LANG } else if d < st.cuts.0 { WIFI_I } else if d < st.cuts.1 || BAT.get().0 < 0 { VOL_I } else { BAT_I };
         }
         let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
-        return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < lw + ww + sc(SYS_VOL) { VOL_I } else if BAT.get().0 >= 0 { BAT_I } else { NONE };
+        let vol_end = lw + ww + sc(SYS_VOL);
+        let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
+        let devs = !vert() && !devbat::list().is_empty();
+        return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < vol_end { VOL_I } else if d < bat_end || (!devs && BAT.get().0 >= 0) { BAT_I } else if devs { DEV_I } else { NONE };
     }
     if x >= l.wid.0 {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };

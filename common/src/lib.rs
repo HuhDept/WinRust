@@ -29,7 +29,9 @@ pub mod mem;
 pub mod mft;
 pub mod mft_runs;
 pub mod mods;
+pub mod motion;
 pub mod place;
+pub mod policy;
 pub mod power;
 pub mod proc;
 #[cfg(feature = "radios")]
@@ -40,6 +42,7 @@ pub mod extract;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;
+pub mod startup;
 pub mod style;
 pub mod tables;
 pub mod tweaks;

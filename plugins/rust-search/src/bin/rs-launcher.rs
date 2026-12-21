@@ -233,7 +233,11 @@ fn target_height(s: &St) -> f32 {
 }
 
 unsafe fn start_anim(h: HWND) {
-    SetTimer(h, T_ANIM, 15, None);
+    if winrust_common::motion::enabled() {
+        SetTimer(h, T_ANIM, 15, None);
+    } else {
+        step(h); // no easing: the new target applies right now, in this call
+    }
 }
 
 const WM_PROGRAMS: u32 = WM_APP + 11;
@@ -285,10 +289,15 @@ unsafe fn show(h: HWND, run: bool) {
         }
         (s.top, s.sel, s.sel_f, s.caret) = (0, 0, 0.0, true);
         s.th = target_height(s);
-        (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
+        if winrust_common::motion::enabled() {
+            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
+        } else {
+            // animation effects off: no fade and no slide, the card is there at its size at once
+            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 1.0, 1.0, 0.0, x, y, None);
+        }
     });
-    let (w, hgt, slide) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32));
-    SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+    let (w, hgt, slide, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32, s.alpha));
+    SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
     SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
@@ -321,10 +330,15 @@ unsafe fn step(h: HWND) {
         let (k, ks) = (1.0 - (-dt * 20.0).exp(), 1.0 - (-dt * 32.0).exp());
         let mut moving = false;
         let want_row = (s.sel - s.top) as f32;
-        ease(&mut s.alpha, s.ta, k, 0.004, &mut moving);
-        ease(&mut s.height, s.th, k, 0.6, &mut moving);
-        ease(&mut s.slide, 0.0, k, 0.6, &mut moving);
-        ease(&mut s.sel_f, want_row, ks, 0.01, &mut moving);
+        if winrust_common::motion::enabled() {
+            ease(&mut s.alpha, s.ta, k, 0.004, &mut moving);
+            ease(&mut s.height, s.th, k, 0.6, &mut moving);
+            ease(&mut s.slide, 0.0, k, 0.6, &mut moving);
+            ease(&mut s.sel_f, want_row, ks, 0.01, &mut moving);
+        } else {
+            // no easing: everything is at its target; a hide still runs through here to hide the window and drop the timers
+            (s.alpha, s.height, s.slide, s.sel_f) = (s.ta, s.th, 0.0, want_row);
+        }
         let gone = s.ta == 0.0 && s.alpha == 0.0;
         (s.alpha, s.x, s.y + s.slide as i32, (W as f32 * s.scale) as i32, s.height.round() as i32, moving, gone, s.round_with_region)
     });
@@ -1350,7 +1364,20 @@ fn protected(p: &str) -> bool {
     }
     let profile = var("USERPROFILE");
     let users = profile.as_ref().and_then(|p| p.rsplit_once('\\').map(|(d, _)| d.to_string()));
-    ["ProgramFiles", "ProgramFiles(x86)", "ProgramData"].iter().filter_map(|k| var(k)).chain(profile).chain(users).any(|x| l == x)
+    // any user's profile, Public and Default included
+    if users.as_ref().is_some_and(|u| l.rsplit_once('\\').is_some_and(|(d, _)| d == u.as_str())) {
+        return true;
+    }
+    // the folders themselves, not what is in them
+    const OWN: [&str; 13] = ["appdata", r"appdata\local", r"appdata\local\programs", r"appdata\locallow", r"appdata\roaming", "desktop", "documents", "downloads", "pictures", "music", "videos", "favorites", "onedrive"];
+    let homes = [profile.clone(), var("OneDrive"), var("PUBLIC")];
+    if homes.iter().flatten().any(|h| l.strip_prefix(h.as_str()).and_then(|r| r.strip_prefix('\\')).is_some_and(|r| OWN.contains(&r))) {
+        return true;
+    }
+    if var("ProgramFiles").is_some_and(|p| l == format!("{p}\\windowsapps")) {
+        return true;
+    }
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramData", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "OneDrive", "PUBLIC"].iter().filter_map(|k| var(k)).chain(profile).chain(users).any(|x| l == x)
 }
 
 // The menu is drawn inside the card (no system popup: that one is light-themed and its modal loop
@@ -1476,7 +1503,10 @@ unsafe fn finish_rename(h: HWND) {
     }
     let dst = format!("{dir}\\{new}");
     if new != cur {
-        if let Err(e) = fs::rename(&old, &dst) {
+        // fs::rename replaces an existing file without a word; a change of letter case names the same one
+        let taken = new.to_lowercase() != cur.to_lowercase() && fs::symlink_metadata(&dst).is_ok();
+        let renamed = if taken { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(&old, &dst) };
+        if let Err(e) = renamed {
             ask_box(h, &format!("Cannot rename:\n{e}"), MB_OK | MB_ICONERROR);
             return;
         }
@@ -2441,6 +2471,16 @@ fn purge_working_hint(open: winrust_common::shortcuts::Shortcut, alt: winrust_co
 mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
+
+    #[test]
+    fn profile_folders_are_protected_but_not_their_files() {
+        let home = std::env::var("USERPROFILE").unwrap();
+        for f in ["AppData", r"AppData\Roaming", "Documents", "Desktop"] {
+            assert!(protected(&format!("{home}\\{f}")), "{f}");
+        }
+        assert!(protected(&std::env::var("CommonProgramFiles").unwrap()));
+        assert!(!protected(&format!(r"{home}\Documents\a.txt")) && !protected(&format!(r"{home}\Projects")));
+    }
 
     #[test]
     fn wipe_unlocks_read_only_and_never_follows_junctions() {

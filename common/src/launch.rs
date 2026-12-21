@@ -95,11 +95,27 @@ pub fn program(target: &str) -> bool {
             return as_session_user(&format!("\"{exe}\""))
                 || Command::new("runas").args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok();
         }
+        // Task Manager asks an admin for elevation ("highestAvailable"): a limited token cannot start it, and runas
+        // fails after it has started, so nothing happened without rtaskmgr-win32 (#1000)
+        if Path::new(target).file_name().is_some_and(|n| n.eq_ignore_ascii_case("taskmgr.exe")) {
+            return shell_execute(target);
+        }
         if Command::new("runas").args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok() {
             return true;
         }
     }
+    let ext = ext_of(target);
+    if matches!(ext.as_str(), "bat" | "cmd" | "msc") && elevated() {
+        // never with the caller's admin rights: no ShellExecute fallback here
+        let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
+        return as_session_user(&line) || Command::new("runas").args(["/trustlevel:0x20000", &line]).creation_flags(NO_WINDOW).spawn().is_ok();
+    }
     shell_execute(target)
+}
+
+/// cmd.exe runs a batch file; a console file goes through `start`, the shell, which asks UAC for mmc as usual.
+fn script_line(cmd: &str, file: &str, console_file: bool) -> String {
+    if console_file { format!("\"{cmd}\" /d /c start \"\" \"{file}\"") } else { format!("\"{cmd}\" /d /s /c \"\"{file}\"\"") }
 }
 
 /// Starts an executable with arguments using the desktop user's normal token.
@@ -354,6 +370,12 @@ mod tests {
         assert_eq!(shortcut_line(exe, ""), r#""C:\Program Files\App\App.exe""#);
         let args = r#"--profile-directory="Profile 1" --new-window"#;
         assert_eq!(shortcut_line(exe, args), r#""C:\Program Files\App\App.exe" --profile-directory="Profile 1" --new-window"#);
+    }
+
+    #[test]
+    fn scripts_are_quoted_for_cmd() {
+        assert_eq!(super::script_line("c.exe", r"C:\a b\x.bat", false), r#""c.exe" /d /s /c ""C:\a b\x.bat"""#);
+        assert_eq!(super::script_line("c.exe", "x.msc", true), r#""c.exe" /d /c start "" "x.msc""#);
     }
 
     #[test]

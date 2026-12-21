@@ -7,11 +7,13 @@ mod radio;
 mod bt;
 mod calendar;
 mod tiles;
-mod menus;
+pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 pub(super) use admin::{Launcher, start_admin_key};
 mod draw;
 mod ime;
+mod reads;
+use reads::ReadSlot;
 pub(crate) use appicons::*;
 pub(crate) use start::*;
 use radio::*;
@@ -26,7 +28,7 @@ use draw::paint; // ours, not the bar's of the same name
 use super::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{
-    Condvar, Mutex, OnceLock, mpsc,
+    Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::{Acquire, Relaxed, Release}},
 };
 
@@ -219,6 +221,7 @@ thread_local! {
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
     static FH: Cell<HWND> = const { Cell::new(null_mut()) };
     static DEACT: Cell<(Option<Kind>, u64)> = const { Cell::new((None, 0)) }; // panel closed by losing focus, and when
+    static RECLAIM_TRIES: Cell<u8> = const { Cell::new(0) };
     static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
     static SELDAY: Cell<(i32, i32, i32)> = const { Cell::new((0, 0, 0)) }; // the day clicked in the month; 0 = today
     static REM_TEXT: RefCell<String> = const { RefCell::new(String::new()) }; // the reminder being typed
@@ -270,56 +273,6 @@ thread_local! {
     static BT_READ: RefCell<ReadSlot<BtSnapshot>> = const { RefCell::new(ReadSlot::new()) };
 }
 
-/// One in-flight query per data source. Opening again or polling while it runs coalesces
-/// into one pending read; the UI alone applies replies.
-struct ReadSlot<T> {
-    requested: bool,
-    revision: u64,
-    job: Option<ReadJob<T>>,
-}
-
-struct ReadJob<T> {
-    generation: u64,
-    revision: u64,
-    rx: mpsc::Receiver<T>,
-}
-
-impl<T: Send + 'static> ReadSlot<T> {
-    const fn new() -> Self {
-        Self { requested: false, revision: 0, job: None }
-    }
-
-    fn invalidate(&mut self) {
-        self.revision += 1;
-    }
-
-    fn take(&mut self, generation: u64) -> Option<T> {
-        let job = self.job.as_ref()?;
-        let reply = job.rx.try_recv();
-        if matches!(reply, Err(mpsc::TryRecvError::Empty)) {
-            return None;
-        }
-        let current = job.generation == generation && job.revision == self.revision;
-        self.job = None;
-        if current { reply.ok() } else { None }
-    }
-
-    fn start(&mut self, generation: u64, read: impl FnOnce() -> T + Send + 'static) -> bool {
-        if self.job.is_some() || !self.requested {
-            return false;
-        }
-        self.requested = false;
-        let (tx, rx) = mpsc::channel();
-        self.job = Some(ReadJob { generation, revision: self.revision, rx });
-        thread::spawn(move || {
-            if tx.send(read()).is_ok() {
-                wake_reads(READS_READY);
-            }
-        });
-        true
-    }
-}
-
 fn wake_reads(msg: u32) {
     let hw = READ_TARGET.load(Relaxed) as HWND;
     if !hw.is_null() {
@@ -328,26 +281,17 @@ fn wake_reads(msg: u32) {
 }
 
 fn quick_changed() {
-    QUICK_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    QUICK_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
 fn networks_changed() {
-    NET_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    NET_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
 fn bt_devices_changed() {
-    BT_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    BT_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
@@ -414,20 +358,21 @@ unsafe fn deliver_reads(hw: HWND, k: Kind) {
         InvalidateRect(hw, null(), 0);
     }
 
+    let wake = || wake_reads(READS_READY);
     if k == Kind::Quick {
-        QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read));
+        QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read, wake));
         if DRAG.get() != 2 {
-            BRIGHT_READ.with_borrow_mut(|slot| slot.start(generation, read_brightness));
+            BRIGHT_READ.with_borrow_mut(|slot| slot.start(generation, read_brightness, wake));
         }
     }
     if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
         let scan = SCAN_NETWORKS.get();
-        if NET_READ.with_borrow_mut(|slot| slot.start(generation, move || unsafe { read_nets(scan) })) {
+        if NET_READ.with_borrow_mut(|slot| slot.start(generation, move || unsafe { read_nets(scan) }, wake)) {
             SCAN_NETWORKS.set(false);
         }
     }
     if k == Kind::Bt {
-        BT_READ.with_borrow_mut(|slot| slot.start(generation, read_bt));
+        BT_READ.with_borrow_mut(|slot| slot.start(generation, read_bt, wake));
     }
 }
 
@@ -475,14 +420,28 @@ pub fn any_open() -> bool {
     FLY.get().is_some()
 }
 
+pub(crate) fn current_hwnd() -> Option<HWND> {
+    let h = FH.get();
+    (!h.is_null() && FLY.get().is_some()).then_some(h)
+}
+
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
     if !h.is_null() { InvalidateRect(h, null(), 0); }
 }
 
-/// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
 
+/// Update Start without clearing its session history when switching between enabled layouts.
+pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
+    crate::set_opt(crate::Opt::StartRecent, layout as u32);
+    if is_open(Kind::Start) && !crate::mac() {
+        clamp_start_scroll(size(Kind::Start).0);
+        unsafe { invalidate() };
+    }
+}
+
+/// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) unsafe fn pinned_page_option_changed() {
     if !is_open(Kind::Start) || crate::mac() {
         return;
@@ -834,11 +793,16 @@ thread_local! {
     // a menu of long names (the sound outputs) asks for more width: taken by the next menu() and kept while it is open
     static MENU_ADD: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // (for the next menu, of the open one)
 }
+/// The menu's width and row height without the open menu's own adjustments: the settings' Bar menu editor draws
+/// its picture of the menu at the same size (the Mac's menus are narrower and denser).
+pub(crate) fn menu_width() -> i32 { if crate::mac() { 252 } else { MW } }
+pub(crate) fn menu_row_h() -> i32 { if crate::mac() { 30 } else { MROW } }
+
 /// The menu's width, row height and header height: the Mac's menus are narrower and denser.
 fn mw() -> i32 {
-    (if crate::mac() { 252 } else { MW }) + MENU_ADD.get().1
+    menu_width() + MENU_ADD.get().1
 }
-fn mrow() -> i32 { if crate::mac() { 30 } else { MROW } }
+fn mrow() -> i32 { menu_row_h() }
 fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
@@ -866,10 +830,14 @@ pub fn close() {
         }
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
-        GHOST.set((h, now_ms(), FIN.get()));
-        KillTimer(h, 1);
-        KillTimer(h, 2);
-        SetTimer(h, 3, 15, None);
+        if winrust_common::motion::enabled() {
+            GHOST.set((h, now_ms(), FIN.get()));
+            KillTimer(h, 1);
+            KillTimer(h, 2);
+            SetTimer(h, 3, 15, None);
+        } else {
+            DestroyWindow(h); // with Windows' animation effects off there is no fade-out
+        }
     }
 }
 
@@ -887,6 +855,9 @@ unsafe fn kill_ghost() {
 }
 
 fn opening_opacity(now: u64) -> f32 {
+    if !winrust_common::motion::enabled() {
+        return 1.0; // there at once with Windows' animation effects off
+    }
     let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
     1.0 - (1.0 - t).powi(3)
 }
@@ -903,6 +874,20 @@ unsafe fn anim_step(hw: HWND) {
                 let (x, y) = FIN.get();
                 SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            KillTimer(hw, 3);
+        }
+        return;
+    }
+    if !winrust_common::motion::enabled() {
+        // Windows' animation effects off: no fade or rise, a flyout is at its place opaque at once
+        if hw == g {
+            kill_ghost();
+        } else if hw == FH.get() {
+            let (x, y) = FIN.get();
+            SetLayeredWindowAttributes(hw, 0, 255, LWA_ALPHA);
+            SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            KillTimer(hw, 3);
+        } else {
             KillTimer(hw, 3);
         }
         return;
@@ -950,7 +935,7 @@ pub(crate) fn move_over_pill(x: i32) {
     let x = x.min(crate::barmon::left() + crate::barmon::width() - sc(size(Kind::Start).0) - sc(8)).max(crate::barmon::left() + sc(8));
     let y = FIN.get().1;
     FIN.set((x, y));
-    let rise = if crate::mac() { 0 } else { sc(14) };
+    let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
     unsafe { SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
@@ -1056,7 +1041,7 @@ unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !crate::mac() {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
@@ -1070,10 +1055,10 @@ unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     READ_GENERATION.set(READ_GENERATION.get() + 1);
     READ_TARGET.store(hw as isize, Relaxed);
     SCAN_NETWORKS.set(k == Kind::Wifi);
-    NET_READ.with_borrow_mut(|slot| slot.requested = matches!(k, Kind::Quick | Kind::Wifi));
-    QUICK_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Quick);
-    BRIGHT_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Quick);
-    BT_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Bt);
+    NET_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Wifi)));
+    QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
+    BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
+    BT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Bt));
     deliver_reads(hw, k);
 }
 
@@ -1230,7 +1215,9 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         // per-monitor aware (the thread's mode when it is made decides): on a monitor with another scale than the primary one
         // it is drawn at that scale (`move_to_bar`), not stretched; on the primary one a pixel is the same either way
         let dpi_ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
-        let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if glass { fy } else { fy + sc(14) }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+        // with Windows' animation effects off the flyout is there opaque at its place at once
+        let animate = !glass && winrust_common::motion::enabled();
+        let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(dpi_ctx);
         if hw.is_null() { return; }
         if quiet {
@@ -1240,7 +1227,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         if glass {
             crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
         } else {
-            SetLayeredWindowAttributes(hw, 0, 0, LWA_ALPHA); // starts invisible, anim_step fades it in
+            SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
         }
         if k == Kind::Start {
             // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
@@ -1289,7 +1276,9 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
-        SetTimer(hw, 3, 15, None);
+        if animate || glass {
+            SetTimer(hw, 3, 15, None);
+        }
     }
 }
 
@@ -1428,7 +1417,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::WifiScan => {
             SCAN_SPIN.set(now_ms());
             SCAN_NETWORKS.set(true);
-            NET_READ.with_borrow_mut(|slot| slot.requested = true);
+            NET_READ.with_borrow_mut(ReadSlot::request);
             deliver_reads(FH.get(), Kind::Wifi); // the 1 s timer then shows what the scan finds
             InvalidateRect(FH.get(), null(), 0);
         }
@@ -2004,6 +1993,9 @@ unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, 
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
         let pulse = JUST.with_borrow(|j| {
+            if !winrust_common::motion::enabled() {
+                return 0.0; // no pulse with animation effects off
+            }
             let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
             if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
         });
@@ -2272,14 +2264,15 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16 & 0xffff) as i16 as i32);
     match msg {
+        msg if msg == winrust_common::fg::WM_FORCE => {
+            winrust_common::fg::take_foreground(hw);
+            return 0;
+        }
         READS_READY => deliver_reads(hw, k),
         WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
         BT_CHANGED if k == Kind::Bt => bt_devices_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
-            BRIGHT_READ.with_borrow_mut(|slot| {
-                slot.invalidate();
-                slot.requested = true;
-            });
+            BRIGHT_READ.with_borrow_mut(ReadSlot::refresh);
             deliver_reads(hw, k);
         }
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt) => {
@@ -2318,6 +2311,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
                 SetTimer(hw, 6, 150, None);
+            } else if crate::run::suppressing_stock_start()
+                && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
+            {
+                RECLAIM_TRIES.set(8);
+                SetTimer(hw, 7, 15, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
@@ -2329,6 +2327,26 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if GetForegroundWindow() != hw {
                     close();
                 }
+            }
+        }
+        WM_TIMER if wp == 7 => {
+            if FLY.get() != Some(k) || FH.get() != hw {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+                return 0;
+            }
+            let fg = GetForegroundWindow();
+            if fg == hw {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+            } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
+                RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
+                force_fg(hw);
+            } else {
+                KillTimer(hw, 7);
+                RECLAIM_TRIES.set(0);
+                DEACT.set((Some(k), now_ms()));
+                close();
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
@@ -2344,13 +2362,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 crate::notif::refresh();
             }
             if k == Kind::Quick {
-                QUICK_READ.with_borrow_mut(|slot| slot.requested = true);
+                QUICK_READ.with_borrow_mut(ReadSlot::request);
             }
             if k == Kind::Wifi && PASS.with_borrow(|p| p.is_none()) {
-                NET_READ.with_borrow_mut(|slot| slot.requested = true);
+                NET_READ.with_borrow_mut(ReadSlot::request);
             }
             if k == Kind::Bt {
-                BT_READ.with_borrow_mut(|slot| slot.requested = true);
+                BT_READ.with_borrow_mut(ReadSlot::request);
             }
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) {
                 deliver_reads(hw, k);
@@ -2360,6 +2378,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_CAPTURECHANGED => {
             end_group_rename_drag();
             cancel_pin_drag(false);
+            TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSEMOVE => {
@@ -2761,37 +2780,6 @@ mod group_tests {
         assert_eq!(super::apps_folder_target("electron.app.Bitwarden"), None);
         let win = std::env::var("SystemRoot").unwrap().to_lowercase();
         assert_eq!(super::apps_folder_target(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"), Some(format!(r"{win}\system32\cmd.exe")));
-    }
-}
-
-#[cfg(test)]
-mod state_read_tests {
-    use super::*;
-
-    #[test]
-    fn only_replies_for_this_opening_and_revision_are_accepted() {
-        let ready = |generation, revision| {
-            let (tx, rx) = mpsc::channel();
-            tx.send(42).unwrap();
-            ReadSlot { job: Some(ReadJob { generation, revision, rx }), revision: 3, ..ReadSlot::new() }
-        };
-        assert_eq!(ready(6, 3).take(7), None);
-        assert_eq!(ready(7, 2).take(7), None);
-        assert_eq!(ready(7, 3).take(7), Some(42));
-    }
-
-    #[test]
-    fn a_refresh_can_wait_behind_an_in_flight_read() {
-        let (tx, rx) = mpsc::channel();
-        let mut slot = ReadSlot { job: Some(ReadJob { generation: 1, revision: 0, rx }), ..ReadSlot::new() };
-        slot.requested = true;
-        assert_eq!(slot.take(2), None); // the previous opening is still reading
-        assert!(!slot.start(2, || 9));
-        assert!(slot.requested);
-        tx.send(1).unwrap();
-        assert_eq!(slot.take(2), None); // old reply is discarded and frees the worker slot
-        assert!(slot.start(2, || 9));
-        assert!(!slot.requested);
     }
 }
 

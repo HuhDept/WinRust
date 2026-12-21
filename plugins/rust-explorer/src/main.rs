@@ -9,7 +9,7 @@
 // Alt+Enter properties, F5 refresh, Ctrl+H hidden files, click a column header to sort, right click on empty space = folder menu,
 // middle click on a folder = open it in a new tab. Like Explorer: Ctrl+wheel steps the thumbnail size (below the smallest:
 // details), Ctrl+Shift+1..4 / 6 pick a thumbnail size / details (on the desktop: Ctrl+wheel and Ctrl+Shift+2..4 set the icon size).
-// F3 search, Alt+D address bar, Shift+drag moves.
+// F3 search, Alt+D address bar, Shift+drag moves. Drag a tab along the bar to reorder tabs, drag it out of the bar to open that folder in a new window.
 // shortcuts: std::fs listing (not FindFirstFileEx large fetch), icons are extension-based (exe/lnk/ico/url/scr
 // per file) and synchronous (thumbnails: four background threads, 96px, no disk cache), internal copy/cut clipboard, silent rename errors,
 // search blocks the UI while it waits for the service (no async), the service pipe is admin-only so run as admin,
@@ -45,6 +45,7 @@ mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod desktop;
+mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
 mod actions;
@@ -55,11 +56,14 @@ mod appchooser; // the "Choose an app" window of "Open with…": every app that 
 mod drop_effect;
 mod startup;
 mod navigate;
+mod rowicons; // the icons of the file list, read in the background
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share;
+mod thumbq; // which picture is made next: the rows on screen first
+mod viewmode;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -68,6 +72,7 @@ use undo::*;
 use menus::*;
 use startup::*;
 pub(crate) use navigate::*;
+use rowicons::*;
 use finding::*;
 use edits::*;
 
@@ -83,8 +88,8 @@ fn virt() -> (i32, i32, i32, i32) {
 /// Thumbnail edge in physical pixels; Ctrl+wheel steps it through THUMB_SIZES.
 static THUMB_PX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(96);
 fn thumb() -> i32 { THUMB_PX.load(Relaxed) }
-/// Ctrl+wheel steps of the thumbnail view in logical pixels, smallest first (Explorer: medium 48, large 96, extra large 256).
-const THUMB_SIZES: [i32; 8] = [48, 64, 80, 96, 128, 160, 192, 256];
+/// Ctrl+wheel steps of the icon view in logical pixels, smallest first (Explorer: small 16, medium 48, large 96, extra large 256).
+const THUMB_SIZES: [i32; 9] = [viewmode::SMALL, 48, 64, 80, 96, 128, 160, 192, 256];
 fn thumb_size_file() -> PathBuf { icons_marker().with_file_name("folder-thumb-size.txt") }
 /// Present: folder windows open in the thumbnail view, as last picked (#849).
 fn thumbs_marker() -> PathBuf { icons_marker().with_file_name("folder-thumbs") }
@@ -175,7 +180,12 @@ const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
+const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
 const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
+const WM_TAB_DRAG: u32 = WM_APP + 43; // a tab dragged from another explorer is over this window: wp = screen x, lp = screen y; result = insert slot + 1, or 0
+const WM_TAB_DRAG_LEAVE: u32 = WM_APP + 44; // that drag left this window
+const WM_TAB_MOVE: u32 = WM_APP + 45; // wp = Box<(slot, folder)>: the tab dropped here becomes a tab of this window
+const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
 
 fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());
@@ -198,6 +208,8 @@ const MENU_TERM: u32 = 0x9006;
 const MENU_CODE: u32 = 0x9007;
 const MENU_CMD_ADMIN: u32 = 0x9008;
 const MENU_PS_ADMIN: u32 = 0x9009;
+const MENU_HIDE_ONEDRIVE: u32 = 0x900A;
+const MENU_SHOW_ONEDRIVE: u32 = 0x900B;
 const MENU_OPEN: u32 = 0x9010;
 const MENU_OPEN_WITH: u32 = 0x9011;
 const MENU_CUT: u32 = 0x9012;
@@ -692,24 +704,22 @@ mod sh {
     }
 
     /// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result posted to the main window.
-    /// Four threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
+    /// Several threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
     /// videos, folders made of their contents), and with one thread the last one waited for all the others.
-    pub fn start_thumbs(main: isize) -> std::sync::mpsc::Sender<(u32, usize, PathBuf)> {
-        let (tx, rx) = std::sync::mpsc::channel::<(u32, usize, PathBuf)>();
-        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
-        for _ in 0..4 {
-            let rx = rx.clone();
+    pub fn start_thumbs(main: isize) {
+        use super::thumbq::{Ask, THUMBS};
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
+        for _ in 0..threads {
             std::thread::spawn(move || unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 loop {
-                    let next = rx.lock().map(|r| r.recv());
-                    let Ok(Ok((era, row, path))) = next else { break };
-                    if era != super::GEN.load(std::sync::atomic::Ordering::Relaxed) { continue; }
-                    let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+                    let Ask { era, row, path, make } = THUMBS.next(|| super::GEN.load(std::sync::atomic::Ordering::Relaxed));
                     let t = super::thumb();
-                    let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else { continue };
-                    // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
-                    let Ok(bmp) = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT) else { continue };
+                    let Some(bmp) = picture(&path, t, make) else {
+                        // not in Windows' cache: its turn comes after those on screen that are
+                        if !make { THUMBS.push(Ask { era, row, path, make: true }); }
+                        continue;
+                    };
                     let padded = pad(bmp.0, t);
                     windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                     if padded.is_null() { continue; }
@@ -718,7 +728,23 @@ mod sh {
                 }
             });
         }
-        tx
+    }
+
+    /// The picture of `path`, at most `t` pixels on a side. `make`: false only looks into Windows' thumbnail cache, true reads
+    /// the file when it is not there.
+    unsafe fn picture(path: &std::path::Path, t: i32, make: bool) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+        unsafe {
+            let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+            let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None).ok()?;
+            // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
+            if make { return f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT).ok(); }
+            let bmp = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY).ok()?;
+            let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
+            windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp.0 as _, size_of_val(&bm) as i32, &mut bm as *mut _ as _);
+            if bm.bmWidth >= t || bm.bmHeight >= t { return Some(bmp); }
+            windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _); // smaller than asked: kept from a smaller view, or a small picture
+            None
+        }
     }
 
     /// The item's picture, at most `size` on a side, as an HBITMAP the caller deletes. Blocks: for worker threads.
@@ -888,6 +914,7 @@ mod sh {
     }
 
     const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
+    const CMIC_MASK_NOASYNC: u32 = 0x0000_0100;
     const QUERY_TIMEOUT_MS: u64 = 4_000;
 
     #[derive(Clone)]
@@ -1052,10 +1079,11 @@ mod sh {
         }
     }
 
-    unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT) -> Result<()> {
+    /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
+    unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32) -> Result<()> {
         let ci = CMINVOKECOMMANDINFOEX {
             cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
-            fMask: CMIC_MASK_PTINVOKE | CMIC_MASK_ASYNCOK,
+            fMask: CMIC_MASK_PTINVOKE | wait,
             hwnd,
             lpVerb: PCSTR((id - 1) as usize as *const u8),
             nShow: SW_SHOWNORMAL.0,
@@ -1104,7 +1132,7 @@ mod sh {
                         _ => {}
                     }
                 }
-                invoke_shell_verb(&cm, hwnd, id, pt)?;
+                invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK)?;
                 let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
                 return Ok(MenuChoice::Shell { mutates });
             }
@@ -1259,6 +1287,11 @@ mod sh {
                     signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                     return;
                 }
+                // the bin's own "properties" verb answers "not available" when invoked from here; ShellExecuteEx opens it (#1106)
+                if paths_owned.len() == 1 && super::is_bin(&paths_owned[0]) && command_verb(&cm, id).as_deref() == Some("properties") {
+                    signal(Ok(MenuChoice::Custom(super::MENU_PROPERTIES)));
+                    return;
+                }
                 let verb = if undoable { command_verb(&cm, id) } else { None };
                 if undoable {
                     let intercepted = match verb.as_deref() {
@@ -1278,7 +1311,7 @@ mod sh {
                 let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
                 // Release the main UI thread immediately while InvokeCommand runs off-thread.
                 signal(Ok(MenuChoice::Shell { mutates }));
-                let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt);
+                let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC);
                 // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
                 let _ = OleFlushClipboard();
                 let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0));
@@ -1443,6 +1476,11 @@ mod sh {
         }
     }
 
+    /// Only programs take dropped files (Explorer's rule): a slip onto a document or a script must not open it.
+    pub fn takes_files(p: &Path) -> bool {
+        p.extension().is_some_and(|e| ["exe", "com", "bat", "cmd", "lnk"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+    }
+
     fn drop_args(paths: &[PathBuf]) -> String {
         paths.iter().map(|p| format!("\"{}\"", p.display())).collect::<Vec<_>>().join(" ")
     }
@@ -1469,7 +1507,7 @@ mod sh {
     }
 
     #[implement(IDropTarget)]
-    struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper> }
+    struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
 
     fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
         DROPEFFECT(super::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -1509,7 +1547,7 @@ mod sh {
             ht.pt = p;
             let i = super::put(list, super::LVM_HITTEST, 0, &mut ht as *mut _ as isize);
             let row = super::ST.with_borrow(|st| {
-                let r = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr)?;
+                let r = usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr && (r.dir || r.name == super::BIN || takes_files(Path::new(&r.name))))?;
                 let p = st.dir.join(&r.name);
                 Some(if r.name == super::BIN { DropAt::Bin(p) } else if r.dir { DropAt::Folder(p) } else { DropAt::File(p) })
             });
@@ -1560,7 +1598,8 @@ mod sh {
                     }
                     Some(DropAt::Folder(to)) => {
                         let link = DROPEFFECT(super::drop_effect::shortcut(k.0, (*e).0));
-                        if link != DROPEFFECT_NONE { link } else { transfer(k, *e, &self.dragged.borrow(), &to) }
+                        if self.virtual_files.get() { DROPEFFECT(DROPEFFECT_COPY.0 & (*e).0) }
+                        else if link != DROPEFFECT_NONE { link } else { transfer(k, *e, &self.dragged.borrow(), &to) }
                     }
                     }
                 }
@@ -1578,6 +1617,7 @@ mod sh {
         fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
             self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
+            self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
             *self.dragged.borrow_mut() = paths;
             unsafe {
                 self.offer(k, pt, e);
@@ -1629,6 +1669,18 @@ mod sh {
                 self.notify_drop(&o, pt, DROPEFFECT_NONE);
                 return Ok(());
             };
+            if self.virtual_files.get() {
+                // no files on disk (a mail attachment): the folder's own drop target writes them
+                if let DropAt::Folder(dir) = &to {
+                    let done = paste_data_object(HWND(self.main as *mut c_void), o.ok()?, dir)?;
+                    let eff = if done { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } else { DROPEFFECT_NONE };
+                    unsafe { *e = eff };
+                    self.notify_drop(&o, pt, eff);
+                    if done { super::undo::record_unsupported(); }
+                    unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0)); }
+                    return Ok(());
+                }
+            }
             let paths = hdrop_paths(o.ok()?)?;
             let (to, bin) = match to {
                 DropAt::File(target) => {
@@ -1724,7 +1776,7 @@ mod sh {
 
     pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
         let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-        let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper }.into();
+        let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper, virtual_files: Default::default() }.into();
         unsafe { RegisterDragDrop(HWND(list), &t) }
     }
 
@@ -1817,6 +1869,14 @@ mod sh {
     #[cfg(test)]
     mod drop_tests {
         use std::path::PathBuf;
+
+        #[test]
+        fn only_programs_take_dropped_files() {
+            assert!(super::takes_files(&PathBuf::from(r"C:\a\tool.EXE")));
+            for name in ["notes.txt", "page.hta", "run.vbs", "setup.msi", "noext"] {
+                assert!(!super::takes_files(&PathBuf::from(name)), "{name}");
+            }
+        }
 
         #[test]
         fn dropped_files_become_quoted_arguments() {
@@ -2217,8 +2277,11 @@ mod desk {
         unsafe {
             SetCapture(h as _);
             let mut m: MSG = std::mem::zeroed();
+            let mut dropped = false;
             while std::ptr::eq(GetCapture(), h) && GetMessageW(&mut m, 0 as _, 0, 0) > 0 {
-                if m.message == WM_LBUTTONUP { break; }
+                if m.message == WM_LBUTTONUP { dropped = true; break; }
+                // Esc or a right click calls the drag off, as in OLE's own drags
+                if m.message == WM_RBUTTONDOWN || (m.message == WM_KEYDOWN && m.wParam == 0x1B) { break; }
                 if m.message == WM_MOUSEMOVE && sys_idx >= 0 {
                     let mut pt: POINT = std::mem::zeroed();
                     GetCursorPos(&mut pt); ScreenToClient(list, &mut pt);
@@ -2228,8 +2291,17 @@ mod desk {
             }
             ReleaseCapture();
             desk_alpha::set_drag_ghost(list, None);
+            if !dropped { DRAG_FROM.set(None); }
         }
         drag_end(h, list);
+    }
+    /// Call right after an OLE drag: with no drop on us, a button still held (or Esc) means it was cancelled, and the
+    /// icons must stay: not moved, and not recycled.
+    pub fn forget_if_cancelled() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
+        // the physical buttons: VK_LBUTTON / VK_RBUTTON, swapped or not
+        if DROP_AT.get().is_none() && (down(0x01) || down(0x02) || down(0x1B)) { DRAG_FROM.set(None); }
     }
     pub fn dragging() -> bool { DRAG_FROM.get().is_some() }
     /// Called by the drop target: the drag ended on the desktop itself at screen point `at`.
@@ -2283,10 +2355,12 @@ mod desk {
             }
         }
         if tgt >= 0 && !sel.contains(&(tgt as usize)) {
-            let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
+            let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(std::path::Path::new(&r.name)))).map(|r| (st.dir.join(&r.name), r.dir)));
             if let Some((t, is_dir)) = target.filter(|_| !paths.is_empty()) {
                 let _ = dir;
+                use winrust_common::shortcuts::{current_mods, MOD_CONTROL};
                 if is_bin(&t) { delete_in_background(h, &paths); } // onto the Recycle Bin icon: into the bin
+                else if is_dir && current_mods() & MOD_CONTROL != 0 { shell_paste(h, false, &paths, &t); } // Ctrl: a copy
                 else if is_dir { move_to(h, &paths, &t); }
                 else {
                     sh::open_with_files(windows::Win32::Foundation::HWND(h), &t, &paths); // onto a file: run it with the dropped files
@@ -2408,7 +2482,7 @@ mod desk {
         if row < 0 {
             bg_menu(h, Some(at));
         } else if ST.with_borrow(|st| st.rows.get(row as usize).is_some_and(|r| r.name == BIN)) {
-            let _ = sh::show(h, &[BIN.into()], &[], Some(at), false);
+            if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[BIN.into()], &[], Some(at), false) { properties(&BIN.into()); }
         } else {
             if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
                 let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
@@ -2492,7 +2566,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         if !desk() && m == WM_ACTIVATE {
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
-        let style_changed = m == winrust_common::style::msg();
+        // Explorer can run without topbar. Desktop labels have a separate Windows font.
+        let style_changed = m == winrust_common::style::msg()
+            || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
         if style_changed || windows_changed {
@@ -2586,11 +2662,31 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_PAINT if !desk() => { ui::paint_status(h); 0 }
             WM_COPYDATA if !desk() => {
                 let c = &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
-                if c.dwData != TAB_MAGIC || c.lpData.is_null() { return 0; }
+                if (c.dwData != TAB_MAGIC && c.dwData != TAB_MOVE_MAGIC) || c.lpData.is_null() { return 0; }
                 let s: Vec<u16> = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize).as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                let s = String::from_utf16_lossy(&s);
+                if c.dwData == TAB_MOVE_MAGIC {
+                    let Some((slot, dir)) = parse_tab_move(&s) else { return 0 };
+                    // later: a slow folder must not hold up the sender
+                    PostMessageW(h, WM_TAB_MOVE, Box::into_raw(Box::new((slot, dir))) as usize, 0);
+                    return 1;
+                }
                 // later: a slow folder must not hold up the sender
-                PostMessageW(h, WM_TAB, Box::into_raw(Box::new(String::from_utf16_lossy(&s))) as usize, 0);
+                PostMessageW(h, WM_TAB, Box::into_raw(Box::new(s)) as usize, 0);
                 1
+            }
+            WM_TAB_DRAG if !desk() => {
+                let (sx, sy) = (wp as isize as i32, lp as i32);
+                ui::remote_tab_drag(h, sx, sy).map_or(0, |slot| slot as isize + 1)
+            }
+            WM_TAB_DRAG_LEAVE if !desk() => { ui::clear_remote_tab_drag(h); 0 }
+            WM_TAB_MOVE => {
+                let (slot, dir) = *Box::from_raw(wp as *mut (usize, PathBuf));
+                ui::clear_remote_tab_drag(h);
+                tab_insert(h, slot, dir, true);
+                if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
+                winrust_common::fg::force(h);
+                0
             }
             WM_TAB => {
                 let s = Box::from_raw(wp as *mut String);
@@ -2646,6 +2742,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 reload(h);
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
+                if let Some(seq) = done.cut { actions::cut_arrived(seq); }
                 actions::drain_queued(h); // a paste that waited for this job
                 0
             }
@@ -2691,10 +2788,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => {
                 on_search_step(h, *Box::from_raw(wp as *mut SearchStep));
                 0
             }
+            WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = *Box::from_raw(wp as *mut (u32, usize, isize));
                 let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));
@@ -2982,6 +3081,16 @@ fn main() {
                     if msg.lParam & (1 << 30) == 0 {
                         toggle_fullscreen(browser);
                     }
+                    continue;
+                }
+            }
+            // ` opens Terminal in the folder shown; WM_CHAR already accounts for Shift and the layout, edit boxes are left alone
+            if msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null() {
+                let list = ST.with_borrow(|st| st.list);
+                let root = GetAncestor(list, GA_ROOT);
+                let dir = cur_dir();
+                if (msg.hwnd == list || desk() && msg.hwnd == root) && dir.is_absolute() && !this_pc(&dir) && !sh::is_portable(&dir) {
+                    if msg.lParam & (1 << 30) == 0 { open_term(root, &dir); } // once per press
                     continue;
                 }
             }

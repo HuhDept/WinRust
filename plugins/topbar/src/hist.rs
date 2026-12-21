@@ -6,6 +6,7 @@ use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
+    sync::{Mutex, atomic::{AtomicBool, Ordering::SeqCst}},
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -19,6 +20,7 @@ const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
 
 // Panel layout in logical pixels (scaled by crate::sc).
 const PANEL_W: i32 = 356;
@@ -142,6 +144,16 @@ fn dib_pixel_offset(dib: &[u8]) -> Option<usize> {
     (off < dib.len()).then_some(off)
 }
 
+/// Are all the pixels the header promises really there? Any program can put a header on the clipboard that claims more,
+/// and drawing it would read past the buffer. Only uncompressed and bitfield DIBs are taken.
+fn dib_complete(dib: &[u8]) -> bool {
+    let (Some((w, h)), Some(off)) = (dib_dims(dib), dib_pixel_offset(dib)) else { return false };
+    let bpp = u16::from_le_bytes([dib[14], dib[15]]);
+    let compression = u32::from_le_bytes([dib[16], dib[17], dib[18], dib[19]]);
+    let stride = (w as u64 * bpp as u64).div_ceil(32) * 4;
+    matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32) && matches!(compression, 0 | 3) && stride.saturating_mul(h as u64) <= (dib.len() - off) as u64
+}
+
 /// Microsoft's `CanIncludeInClipboardHistory` format carries a DWORD: 0 forbids saving, non-zero allows it.
 fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
     match dword_bytes {
@@ -212,13 +224,66 @@ fn format(name: &str) -> u32 {
     unsafe { RegisterClipboardFormatW(w.as_ptr()) }
 }
 
-/// WM_CLIPBOARDUPDATE: keeps the new text or image, unless the copying app asked clipboard history not to keep it.
+/// Posted to the bar when a copy has been read: `read_done` keeps it.
+pub const READ: u32 = WM_APP + 61;
+static READING: AtomicBool = AtomicBool::new(false);
+static AGAIN: AtomicBool = AtomicBool::new(false);
+static READ_OUT: Mutex<Vec<Content>> = Mutex::new(Vec::new());
+
+/// WM_CLIPBOARDUPDATE. Asking for the data can wait for the app that copied it (it may render it only when asked), and a
+/// busy one held the bar meanwhile: the clipboard is read on a thread of its own, one copy after the other.
 pub unsafe fn on_update(bar: HWND) {
+    AGAIN.store(true, SeqCst);
+    if READING.swap(true, SeqCst) {
+        return; // the reader looks again when it is done
+    }
+    let bar = bar as usize;
+    let started = std::thread::Builder::new().name("clipboard".into()).spawn(move || loop {
+        while AGAIN.swap(false, SeqCst) {
+            if let Some(c) = unsafe { read() } {
+                READ_OUT.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+                unsafe { PostMessageW(bar as HWND, READ, 0, 0) };
+            }
+        }
+        READING.store(false, SeqCst);
+        // a copy that came in between the last look and now
+        if !AGAIN.load(SeqCst) || READING.swap(true, SeqCst) {
+            break;
+        }
+    });
+    if started.is_err() {
+        READING.store(false, SeqCst);
+    }
+}
+
+/// The copies the reader has kept go into the history, on the bar's thread.
+pub unsafe fn read_done() {
+    let fresh = std::mem::take(&mut *READ_OUT.lock().unwrap_or_else(|e| e.into_inner()));
+    if fresh.is_empty() {
+        return;
+    }
+    HIST.with_borrow_mut(|v| fresh.into_iter().for_each(|c| push(v, c)));
+    if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
+        resize_and_repaint(hw);
+    }
+}
+
+/// The new text or image, unless the copying app asked clipboard history not to keep it.
+unsafe fn read() -> Option<Content> {
     let excluded = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
     let has_text = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
     let has_dib = IsClipboardFormatAvailable(CF_DIB) != 0;
-    if excluded || (!has_text && !has_dib) || OpenClipboard(bar) == 0 {
-        return;
+    if excluded || (!has_text && !has_dib) {
+        return None;
+    }
+    // it may be open elsewhere for a moment
+    if !(0..5).any(|i| {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        OpenClipboard(null_mut()) != 0
+    }) {
+        return None;
     }
     let can_include_fmt = format("CanIncludeInClipboardHistory");
     let mut allowed = true;
@@ -239,8 +304,8 @@ pub unsafe fn on_update(bar: HWND) {
         if !h.is_null() {
             let p = GlobalLock(h as _) as *const u16;
             if !p.is_null() {
-                let n = (0..GlobalSize(h as _) / 2).take_while(|&i| *p.add(i) != 0).count();
-                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+                let n = (0..(GlobalSize(h as _) / 2).min(MAX_TEXT_UNITS + 1)).take_while(|&i| *p.add(i) != 0).count();
+                let s = if n <= MAX_TEXT_UNITS { String::from_utf16_lossy(std::slice::from_raw_parts(p, n)) } else { String::new() };
                 GlobalUnlock(h as _);
                 if !s.trim().is_empty() {
                     captured = Some(Content::Text(s));
@@ -257,7 +322,7 @@ pub unsafe fn on_update(bar: HWND) {
                 if !p.is_null() {
                     let bytes = std::slice::from_raw_parts(p, len).to_vec();
                     GlobalUnlock(h as _);
-                    if let Some((w, h)) = dib_dims(&bytes) {
+                    if let Some((w, h)) = dib_dims(&bytes).filter(|_| dib_complete(&bytes)) {
                         captured = Some(Content::Image { dib: bytes, w, h });
                     }
                 }
@@ -265,12 +330,7 @@ pub unsafe fn on_update(bar: HWND) {
         }
     }
     CloseClipboard();
-    if let Some(c) = captured {
-        HIST.with_borrow_mut(|v| push(v, c));
-        if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
-            resize_and_repaint(hw);
-        }
-    }
+    captured
 }
 
 unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
@@ -1032,6 +1092,14 @@ mod tests {
         assert_eq!(v[0].content, Content::Text("39".into()));
         assert_eq!(preview_text("x\n  y\tz"), "x\ny z");
         assert!(preview_text(&"й".repeat(300)).ends_with('…'));
+    }
+
+    #[test]
+    fn dib_must_hold_the_pixels_it_claims() {
+        assert!(dib_complete(&fake_dib(2, -3, 1))); // 24 bytes of pixels after the header
+        assert!(!dib_complete(&fake_dib(10000, 10000, 1)));
+        assert!(!dib_complete(&fake_dib(2, 4, 1)));
+        assert!(!dib_complete(&[0u8; 10]));
     }
 
     #[test]

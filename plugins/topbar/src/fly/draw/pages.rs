@@ -517,8 +517,8 @@ pub(super) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
                 }
                 for (i, n) in nets.iter().enumerate() {
                     let rc = rs[i].0;
-                    // rows fade in one after another when the panel opens
-                    let t = ease(((age - 40.0 * i as f32) / 220.0).clamp(0.0, 1.0));
+                    // rows fade in one after another when the panel opens (all there at once with animation effects off)
+                    let t = if winrust_common::motion::enabled() { ease(((age - 40.0 * i as f32) / 220.0).clamp(0.0, 1.0)) } else { 1.0 };
                     if t < 1.0 {
                         BUSY.set(true);
                     }
@@ -609,10 +609,10 @@ pub(super) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
             SelectObject(dc, f_txt);
             text(dc, "VPN", vr, pal().accent, DT_CENTER);
         }
-        // the right-click menu unfolds downward from where it was opened
+        // the right-click menu unfolds downward from where it was opened (drawn whole with animation effects off)
         if let Some((ssid, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
             let items = ctx_items(&ssid);
-            let t = ease((now_ms().saturating_sub(t0) as f32 / 150.0).min(1.0));
+            let t = if winrust_common::motion::enabled() { ease((now_ms().saturating_sub(t0) as f32 / 150.0).min(1.0)) } else { 1.0 };
             if t < 1.0 {
                 BUSY.set(true);
             }
@@ -965,7 +965,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 let pulse = match item {
                     crate::start_pins::StartItem::App(path) => JUST.with_borrow(|j| {
                         let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
-                        if age < 1.0 && !j.0.is_empty() && path.eq_ignore_ascii_case(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
+                        if winrust_common::motion::enabled() && age < 1.0 && !j.0.is_empty() && path.eq_ignore_ascii_case(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
                     }),
                     _ => 0.0,
                 };
@@ -1001,6 +1001,8 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 if sel && !*tile {
                     fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
                 }
+                let recent = layout.horizontal_recent && *idx < layout.recent_count;
+                let icon_size = if recent { px.min(sc(28)).min((rc.right - rc.left - sc(8)).max(1)) } else { px };
                 let folder = app.path_str.strip_prefix(GROUP);
                 if folder.is_some() {
                     SelectObject(dc, f_glyph);
@@ -1010,13 +1012,15 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
                 } else {
                     let ic = cached_icon(&app.path, px);
                     if !ic.is_null() {
-                        let (ix, iy) = if *tile { ((rc.left + rc.right - px) / 2, rc.top + sc(12)) } else { (rc.left + sc(13), (rc.top + rc.bottom - px) / 2) };
-                        crate::mac::draw_icon(dc, ic, ix as f32, iy as f32, px as f32, 0.0);
+                        let (ix, iy) = if *tile { ((rc.left + rc.right - icon_size) / 2, rc.top + sc(if recent { 7 } else { 12 })) } else { (rc.left + sc(13), (rc.top + rc.bottom - icon_size) / 2) };
+                        crate::mac::draw_icon(dc, ic, ix as f32, iy as f32, icon_size as f32, 0.0);
                     }
                 }
                 if *tile {
                     SelectObject(dc, f_small);
-                    text(dc, &app.name, RECT { left: rc.left + sc(6), top: rc.top + sc(16) + px, right: rc.right - sc(6), bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
+                    let inset = sc(6).min((rc.right - rc.left) / 4);
+                    let label_top = rc.top + sc(if recent { 12 } else { 16 }) + icon_size;
+                    text(dc, &app.name, RECT { left: rc.left + inset, top: label_top, right: rc.right - inset, bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
                     SelectObject(dc, f_txt);
                     continue;
                 }

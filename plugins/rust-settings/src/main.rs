@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
 // rust-settings [page]   A small Settings window that does not need Explorer or the Store Settings app.
 // Pages: Display (resolution, refresh rate, scale, orientation, HDR, night light, arrangement of several displays by dragging), Sound (output/input
-// device, volume, mute, volume per app), Power & storage (battery, power plan, drives, disk cleanup), Network (adapters, Wi-Fi on every adapter:
+// device, volume, mute, volume per app), Power & storage (battery, power plan, drives with the disk model and SSD/HDD, disk cleanup), Network (adapters, Wi-Fi on every adapter:
 // radio, connect with a password or 802.1X user name/password, hidden networks, disconnect/forget on right click; mobile hotspot; VPN; proxy), Bluetooth (radio,
 // airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Windows Update (check, install), Personalization, Right-click menu, About.
 // Without `page` (or with a bare ms-settings:, Win+I) it opens the home grid of pages. `page` is a name or an ms-settings: address;
@@ -23,6 +23,7 @@ mod home;
 use handlers::*;
 mod audio;
 mod bt;
+mod disk;
 mod display;
 mod ext;
 mod hotspot;
@@ -170,9 +171,11 @@ enum Cmd {
     PickUpdate(String),
     Wallpaper,
     OpenShortcuts(Option<&'static str>),
-    /// A video from the Workshop: a click plays it.
+    /// A live wallpaper (a video of the user's own, or one of Wallpaper Engine's): a click plays it.
     Video(live::Video),
     LiveOff,
+    /// Wallpaper Engine's own window.
+    Engine,
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     ResetColors,
@@ -569,6 +572,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_KEYDOWN => on_keydown(hwnd, wp),
             WM_DESTROY => {
+                // closed during the countdown: nobody confirmed the new display settings
+                if APP.with_borrow(|a| a.pending > 0) {
+                    display::revert();
+                }
                 PostQuitMessage(0);
                 0
             }
@@ -592,8 +599,10 @@ fn main() {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
     // the bar's quick settings tile switches the same filter as the Display page
-    if let [_, cmd, k] = &args[..] && cmd == "--nightset" {
-        return ext::set_night(k.parse().unwrap_or(0));
+    if let [_, cmd, k] = &args[..] {
+        if cmd == "--nightset" {
+            return ext::set_night(k.parse().unwrap_or(0));
+        }
     }
     audio::init();
     unsafe {

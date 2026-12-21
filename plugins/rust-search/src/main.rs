@@ -6,7 +6,7 @@
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufWriter, Read, Write},
+    io::{self, Read, Write},
     mem::{size_of, ManuallyDrop},
     os::windows::io::FromRawHandle,
     path::PathBuf,
@@ -18,7 +18,7 @@ use std::{
 mod common;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, parse_excludes};
+use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -384,20 +384,23 @@ fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
 /// Writes the snapshot (temp file + rename, so a crash never leaves a torn file) if anything changed.
 fn save(drive: char, sh: &Mutex<Shared>) {
     let Some(path) = index_path(drive) else { return };
-    let mut g = sh.lock().unwrap();
-    if !g.dirty {
-        return;
+    // a copy in memory under the lock, the disk write outside it: searches do not wait for the disk
+    let mut copy = Vec::new();
+    {
+        let mut g = sh.lock().unwrap();
+        if !g.dirty || g.idx.write_to(&mut copy, g.jid, g.usn).is_err() {
+            return;
+        }
+        g.dirty = false;
     }
     let tmp = path.with_extension("tmp");
     let r = fs::create_dir_all(path.parent().unwrap()).and_then(|_| {
-        let mut w = BufWriter::new(File::create(&tmp)?);
-        g.idx.write_to(&mut w, g.jid, g.usn)?;
-        w.flush()?;
+        fs::write(&tmp, &copy)?;
         fs::rename(&tmp, &path)
     });
-    match r {
-        Ok(()) => g.dirty = false,
-        Err(e) => eprintln!("cannot save index to {}: {e}", path.display()),
+    if let Err(e) = r {
+        sh.lock().unwrap().dirty = true;
+        eprintln!("cannot save index to {}: {e}", path.display());
     }
 }
 
@@ -471,15 +474,15 @@ fn term_matches(name: &str, t: &str) -> bool {
 /// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
 /// Paths under `rules` (the user's search-exclude.txt) are not hits at all, so they cannot fill the 100 rows.
 fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
-    // Shortcuts (.lnk) are candidates first: Start Menu entries are how apps get found, and a plain
-    // name-length cut could drop "Google Chrome.lnk" behind hundreds of chrome_*.pak files.
+    // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
         }
         let n = n.to_lowercase(); // only for the few hits
-        let rank = if n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
-        Some((!(n.ends_with(".lnk") || n.ends_with(".exe")) as u8, rank, n.len(), rec))
+        let stem = strip_app_ext(&n);
+        let rank = if stem == terms[0] || n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
+        Some((!is_launchable_ext(&n) as u8, rank, stem.len(), rec))
     });
     let total = hits.len();
     // shortcut: ties beyond the best CAND candidates are cut in arbitrary order; raise CAND if that ever shows.
@@ -488,14 +491,13 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
         hits.select_nth_unstable(CAND - 1);
         hits.truncate(CAND);
     }
-    // Order: Start Menu apps, other shortcuts (.lnk), .exe files, everything else; inside a tier by name match rank;
-    // ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
+    // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
     let mut paths: Vec<(u8, u8, u8, usize, String)> = hits
         .into_iter()
         .map(|(_, rank, _, f)| {
             let p = full_path(idx, drive, f);
             let l = p.to_lowercase();
-            let tier = if l.ends_with(".lnk") { if l.contains(START_MENU) { 0 } else { 1 } } else if l.ends_with(".exe") { 2 } else { 3 };
+            let tier = path_tier(&l);
             let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
             (tier, rank, junk, p.len(), p)
         })
@@ -503,8 +505,6 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
     paths.sort_unstable();
     (paths.into_iter().take(SHOW).map(|t| t.4).collect(), total)
 }
-
-const START_MENU: &str = "\\start menu\\programs\\";
 
 const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
@@ -575,12 +575,30 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
 
     let name: Vec<u16> = pipe_name(drive).encode_utf16().chain([0]).collect();
     // the index names every file on the drive, other users' too: it is answered on this PC only, never over the network
-    let pipe = unsafe {
-        CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
-    };
-    if pipe == INVALID_HANDLE_VALUE {
-        return Err(format!("cannot create pipe (error {}); is a server already running?", unsafe { GetLastError() }));
+    // All instances are made at once and never closed: with the maximum reached, nobody who may write to the pipe (which
+    // includes making instances) can add one of their own. Several, so a client that connects and says nothing holds up only one.
+    const INSTANCES: u32 = 8;
+    let mut pipes = Vec::new();
+    for i in 0..INSTANCES {
+        let first = if i == 0 { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+        let pipe = unsafe {
+            CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, INSTANCES, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
+        };
+        if pipe == INVALID_HANDLE_VALUE {
+            return Err(format!("cannot create pipe (error {}); is a server already running?", unsafe { GetLastError() }));
+        }
+        pipes.push(pipe as usize);
     }
+    let own = pipes.pop().unwrap_or_default();
+    for pipe in pipes {
+        let idx = idx.clone();
+        thread::spawn(move || answer(pipe as HANDLE, drive, &idx));
+    }
+    answer(own as HANDLE, drive, &idx)
+}
+
+/// One pipe instance: a client at a time, for ever.
+fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
     loop {
         let ok = unsafe { ConnectNamedPipe(pipe, ptr::null_mut()) };
         if ok != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED {
@@ -875,7 +893,7 @@ mod tests {
         idx.insert(32, 31, "Programs");
         idx.insert(33, 32, "My Editor.lnk");
         idx.insert(34, 6, "editor"); // exact name match, but not an app shortcut
-        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (e.g. Recent): second tier, after the apps
+        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (not Recent): second tier, after the apps
         let (p, _) = query(&idx, 'C', &["editor".into()], &[]);
         assert_eq!(p[0], "C:\\ProgramData\\Start Menu\\Programs\\My Editor.lnk");
         assert!(p[1].ends_with("My Editor.lnk") && !p[1].contains("Start Menu"), "other shortcuts come right after the apps");
@@ -974,6 +992,26 @@ mod tests {
         idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
         let (p, _) = query(&idx, 'C', &["tool".into()], &[]);
         assert_eq!(p[0], "C:\\tooling.exe");
+    }
+
+    #[test]
+    fn url_and_bat_files_survive_caps_and_outrank_folders() {
+        let mut idx = Index::new();
+        idx.insert(1, 0, "Users");
+        idx.insert(2, 1, "Desktop");
+        idx.insert(6000, 2, "Marvel Rivals.url");
+        idx.insert(6001, 2, "Grammar Correct.bat");
+        idx.insert(6002, 2, "grammar.cmd");
+        for i in 0..1050u64 {
+            idx.insert(10 + i, 0, &format!("d{i}"));
+            idx.insert(2000 + i, 10 + i, "grammar");
+            idx.insert(4000 + i, 10 + i, "Marvel Rivals");
+        }
+        let (p, _) = query(&idx, 'C', &["grammar".into()], &[]);
+        assert_eq!(p[0], "C:\\Users\\Desktop\\grammar.cmd");
+        assert_eq!(p[1], "C:\\Users\\Desktop\\Grammar Correct.bat");
+        let (p, _) = query(&idx, 'C', &["marvel".into(), "rivals".into()], &[]);
+        assert_eq!(p[0], "C:\\Users\\Desktop\\Marvel Rivals.url");
     }
 
     #[test]

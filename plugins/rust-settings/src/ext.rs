@@ -304,7 +304,7 @@ pub fn empty_bin(hwnd: HWND) -> bool {
 // a gamma ramp on every display, kept by a small background process of this exe (`--nightlight`) that follows the setting.
 
 const NIGHT: &str = r"Software\WinRust\NightLight";
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+use winrust_common::startup::RUN_KEY as RUN;
 
 /// The strengths on offer: Kelvin (0 = off).
 pub const NIGHT_STEPS: [u32; 6] = [0, 5500, 4800, 4200, 3600, 2500];
@@ -363,6 +363,61 @@ fn ramp_toward(k: u32, share: f32) -> [[u16; 256]; 3] {
 
 type GammaRamp = [[u16; 256]; 3];
 type DisplayName = [u16; 32];
+type Ramp = GammaRamp;
+
+fn neutral() -> Ramp {
+    std::array::from_fn(|_| std::array::from_fn(|i| i as u16 * 257))
+}
+
+/// The display's calibration `base` with the gains already in `r` (a ramp made from neutral).
+fn calibrated(base: &Ramp, r: &GammaRamp) -> GammaRamp {
+    std::array::from_fn(|c| std::array::from_fn(|i| (u32::from(base[c][i]) * u32::from(r[c][i]) / (i as u32 * 257).max(1)).min(65535) as u16))
+}
+
+/// The ramps the displays had before the filter, by device name. Kept in a file while the filter is on: a helper that was
+/// killed (or a shutdown) leaves it, and the next one must not take a filtered ramp for the calibration.
+struct Base(Vec<([u16; 32], Ramp)>);
+
+const BASE_ENTRY: usize = 32 + 3 * 256; // u16s
+
+impl Base {
+    fn file() -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\gamma-base.bin"))
+    }
+
+    fn load() -> Base {
+        let bytes = Self::file().and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Base {
+        let words: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        Base(words.chunks_exact(BASE_ENTRY).map(|e| (std::array::from_fn(|i| e[i]), std::array::from_fn(|c| std::array::from_fn(|i| e[32 + c * 256 + i])))).collect())
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|(name, r)| name.iter().chain(r.iter().flatten())).flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// The ramp of a display; one not seen yet is read from the screen (before the filter touches it) and remembered.
+    fn of(&mut self, name: &[u16; 32], dc: windows_sys::Win32::Graphics::Gdi::HDC) -> Ramp {
+        if let Some(e) = self.0.iter().find(|e| e.0 == *name) {
+            return e.1;
+        }
+        let mut r = [[0u16; 256]; 3];
+        let read = unsafe { windows_sys::Win32::UI::ColorSystem::GetDeviceGammaRamp(dc, r.as_mut_ptr() as _) } != 0;
+        if !read || r[0][255] == 0 {
+            r = neutral();
+        }
+        self.0.push((*name, r));
+        if let Some(f) = Self::file() {
+            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(f, self.bytes());
+        }
+        r
+    }
+}
+
 
 /// Calls `f` with the device name and context of each display on the desktop.
 fn each_display(mut f: impl FnMut(DisplayName, windows_sys::Win32::Graphics::Gdi::HDC)) {
@@ -387,8 +442,8 @@ fn each_display(mut f: impl FnMut(DisplayName, windows_sys::Win32::Graphics::Gdi
 }
 
 /// Try the requested ramp, then back off to the strongest reported successful ramp if rejected.
-fn apply_ramp(k: u32, write: &mut impl FnMut(&GammaRamp) -> bool) -> Option<GammaRamp> {
-    let r = ramp(k);
+fn apply_ramp(base: &Ramp, k: u32, write: &mut impl FnMut(&GammaRamp) -> bool) -> Option<GammaRamp> {
+    let r = calibrated(base, &ramp(k));
     if write(&r) {
         return Some(r);
     }
@@ -398,14 +453,16 @@ fn apply_ramp(k: u32, write: &mut impl FnMut(&GammaRamp) -> bool) -> Option<Gamm
     let (mut lo, mut hi) = (0.0f32, 1.0f32);
     for _ in 0..7 {
         let mid = (lo + hi) / 2.0;
-        if write(&ramp_toward(k, mid)) { lo = mid } else { hi = mid }
+        if write(&calibrated(base, &ramp_toward(k, mid))) { lo = mid } else { hi = mid }
     }
-    let accepted = ramp_toward(k, lo);
+    let accepted = calibrated(base, &ramp_toward(k, lo));
     write(&accepted).then_some(accepted)
 }
 
 #[derive(Default)]
 struct DisplayRamp {
+    /// the calibration read before the filter; none = neutral
+    base: Option<Ramp>,
     kelvin: Option<u32>,
     written: Option<GammaRamp>,
     shown: Option<GammaRamp>,
@@ -439,7 +496,7 @@ impl DisplayRamp {
         }
         self.kelvin = Some(k);
         self.attempted = now;
-        self.written = apply_ramp(k, &mut write);
+        self.written = apply_ramp(&self.base.unwrap_or_else(neutral), k, &mut write);
         self.shown = self.written.as_ref().and_then(|r| confirmed_ramp(before, read(), r));
     }
 }
@@ -465,13 +522,14 @@ pub fn night_helper() {
     use windows_sys::Win32::UI::ColorSystem::{GetDeviceGammaRamp, SetDeviceGammaRamp};
     let start = std::time::Instant::now();
     let mut displays = BTreeMap::<DisplayName, DisplayRamp>::new();
+    let mut base = Base::load();
     loop {
         let k = night_kelvin();
         let now = start.elapsed();
         let mut connected = Vec::new();
         each_display(|name, dc| {
             connected.push(name);
-            displays.entry(name).or_default().update(
+            displays.entry(name).or_insert_with(|| DisplayRamp { base: Some(base.of(&name, dc)), ..Default::default() }).update(
                 k,
                 now,
                 || unsafe {
@@ -483,6 +541,8 @@ pub fn night_helper() {
         });
         displays.retain(|name, _| connected.contains(name));
         if k == 0 {
+            // the calibration is back on screen: the next start reads it again
+            let _ = Base::file().map(std::fs::remove_file);
             return;
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -776,6 +836,16 @@ mod tests {
         assert!(!valid_proxy("a b") && !valid_proxy("a\"b"));
         assert!(valid_pac("") && valid_pac("http://x/proxy.pac") && valid_pac("FILE://C:/p.pac"));
         assert!(!valid_pac("ftp://x") && !valid_pac("proxy.pac"));
+    }
+
+    #[test]
+    fn night_light_keeps_the_calibration() {
+        let mut r = neutral();
+        r[2][255] = 60000;
+        assert_eq!(calibrated(&r, &ramp(0))[2][255], 60000);
+        assert!(calibrated(&r, &ramp(2500))[2][255] < 60000);
+        let back = Base::parse(&Base(vec![([7; 32], r)]).bytes());
+        assert!(back.0 == vec![([7; 32], r)]);
     }
 
     #[test]

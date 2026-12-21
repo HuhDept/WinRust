@@ -624,8 +624,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             // the open drop-down list: unfolds away from its row, items fade in, the current value has a check mark
             if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
-                let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
-                let k = k * k * (3.0 - 2.0 * k);
+                let k = if winrust_common::motion::enabled() {
+                    let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
+                    k * k * (3.0 - 2.0 * k)
+                } else {
+                    1.0 // animation effects off: the list is open whole from its first frame
+                };
                 let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
                 let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
                 let rad = rd(12) * 2;
@@ -659,15 +663,15 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 RestoreDC(mem, saved);
             }
             // the cube of the tile breaks apart over its page, or flies back together on the grid
-            if let Some((i, k, opening)) = home::FX.with_borrow_mut(|f| f.morph())
-                && let Some(&from) = home::tiles(a.pages.len(), cw, a.dpi).get(i)
-            {
-                let (cx, cy) = ((from.left + from.right) as f32 / 2.0, (from.top + p(48)) as f32);
-                let apart = home::burst(if opening { k } else { 1.0 - k });
-                if opening {
-                    home::veil(mem, rc, t.bg, 1.0 - home::ease_out((k - 0.15) / 0.6), 0);
+            if let Some((i, k, opening)) = home::FX.with_borrow_mut(|f| f.morph()) {
+                if let Some(&from) = home::tiles(a.pages.len(), cw, a.dpi).get(i) {
+                    let (cx, cy) = ((from.left + from.right) as f32 / 2.0, (from.top + p(48)) as f32);
+                    let apart = home::burst(if opening { k } else { 1.0 - k });
+                    if opening {
+                        home::veil(mem, rc, t.bg, 1.0 - home::ease_out((k - 0.15) / 0.6), 0);
+                    }
+                    home::shatter(mem, i, cx, cy, p(54) as f32 * (1.0 + 1.6 * apart), apart);
                 }
-                home::shatter(mem, i, cx, cy, p(54) as f32 * (1.0 + 1.6 * apart), apart);
             }
         });
         BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
