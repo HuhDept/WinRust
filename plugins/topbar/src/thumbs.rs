@@ -295,7 +295,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
                 fill(mem, x, 0x001C_2BC4, sc(4));
                 frame.opaque(x, sc(4));
             }
-            text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+            cross(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
         }
         // Some windows register a thumbnail without supplying pixels. Paint the large icon anyway,
         // entirely under the destination so a frame, when available, covers it without a second icon showing.
@@ -697,7 +697,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                    cross(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media.get(k).copied().unwrap_or(false)), |thumb| thumb.destination);
                 let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
@@ -743,7 +743,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                    cross(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 if let Some(canvas) = group_canvas(c, *work) {
                     let recess = mix(pal().bg, pal().line, 0.35);

@@ -93,6 +93,21 @@ pub(super) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u3
     }
 }
 
+/// A close cross (×) drawn with two lines, so it never depends on a font having the glyph (#1314).
+pub(super) unsafe fn cross(dc: HDC, r: RECT, c: u32) {
+    use windows_sys::Win32::Graphics::Gdi as g;
+    let pad = ((r.right - r.left).min(r.bottom - r.top) / 4).max(sc(1));
+    let (l, t, rr, b) = (r.left + pad, r.top + pad, r.right - pad, r.bottom - pad);
+    let pen = g::CreatePen(g::PS_SOLID, sc(1).max(1), c);
+    let op = g::SelectObject(dc as _, pen);
+    g::MoveToEx(dc as _, l, t, std::ptr::null_mut());
+    g::LineTo(dc as _, rr, b);
+    g::MoveToEx(dc as _, rr, t, std::ptr::null_mut());
+    g::LineTo(dc as _, l, b);
+    g::SelectObject(dc as _, op);
+    g::DeleteObject(pen);
+}
+
 /// A solid charging bolt filling the height of `r`, centred; its border in the bar colour keeps it readable on the green fill.
 pub(super) unsafe fn bolt(dc: HDC, r: RECT) {
     use windows_sys::Win32::Graphics::Gdi as g;
