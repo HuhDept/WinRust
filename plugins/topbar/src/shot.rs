@@ -234,9 +234,9 @@ fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Resul
     let mut dir = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(dir.as_mut_ptr(), 260) } as usize;
     let exe = PathBuf::from(String::from_utf16_lossy(&dir[..n.min(260)])).join("curl.exe"); // not by PATH: the bar runs elevated
-    let child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn().map_err(|e| e.to_string())?;
-    let mut pipe = child.stdin.take();
-    let writer = std::thread::spawn(move || pipe.take().map(|mut p| p.write_all(&input)));
+    let mut child = Command::new(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW).spawn().map_err(|e| e.to_string())?;
+    let pipe = child.stdin.take();
+    let writer = std::thread::spawn(move || pipe.map(|mut p| p.write_all(&input)));
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let _ = writer.join();
     let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
