@@ -469,6 +469,7 @@ pub(super) fn pages() -> Vec<Page> {
         Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴").into(), rows: menu_rows() },
         Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안").into(), rows: security::rows() },
         Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", tw: "快速鍵").into(), rows: shortcuts_rows() },
+        Page { title: t!("Обновления WinRust", "WinRust Updates", ja: "WinRust 更新", pt: "Atualizações do WinRust", zh: "WinRust 更新", tw: "WinRust 更新").into(), rows: winrust_update_rows() },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보").into(),
             rows: {
@@ -486,8 +487,7 @@ pub(super) fn pages() -> Vec<Page> {
                     Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建").into(), reg("CurrentBuild")),
                     head("WinRust"),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本").into(), winrust_version()),
-                    Row::Switch(t!("Автообновление", "Auto-update", ja: "自動更新", pt: "Atualização automática", zh: "自动更新", tw: "自動更新").into(), winrust_autoupdate_on, Op::WinRustAutoUpdate),
-                    Row::Item(t!("Проверить обновления WinRust", "Check for WinRust updates", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인").into(), t!("нужны права администратора", "needs administrator rights", ja: "管理者権限が必要です", pt: "requer direitos de administrador", zh: "需要管理员权限", es: "necesita permisos de administrador", de: "erfordert Administratorrechte", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限").into(), Cmd::WinRustUpdate),
+                    // About keeps installed version visible; update controls live on the WinRust Updates page.
                 ]);
                 rows
             },
@@ -498,6 +498,159 @@ pub(super) fn pages() -> Vec<Page> {
 /// The topbar is installed: only it reads the list of displays without a taskbar.
 fn topbar_installed() -> bool {
     std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(r"topbar\topbar.exe").is_file()
+}
+
+#[derive(Clone, Default)]
+struct WrCheck {
+    busy: bool,
+    prog_label: Option<String>,
+    prog_pct: u8,
+    latest: Option<String>,
+    note: String,
+}
+
+static WR_CHECK: std::sync::Mutex<Option<WrCheck>> = std::sync::Mutex::new(None);
+
+fn current_wr_state() -> WrCheck {
+    if let Some(c) = WR_CHECK.lock().unwrap().clone() {
+        return c;
+    }
+    let (_ts, latest, note) = winrust_common::install::read_update_state();
+    WrCheck { latest, note, ..Default::default() }
+}
+
+pub(super) fn check_winrust_unelevated() {
+    {
+        let mut g = WR_CHECK.lock().unwrap();
+        if g.as_ref().is_some_and(|c| c.busy) {
+            return;
+        }
+        *g = Some(WrCheck {
+            busy: true,
+            prog_label: None,
+            prog_pct: 0,
+            latest: g.as_ref().and_then(|c| c.latest.clone()),
+            note: t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…").into(),
+        });
+    }
+    ping();
+    let installed = winrust_version();
+    std::thread::spawn(move || {
+        let res = winrust_common::install::check_latest_unelevated(&installed);
+        let next = match res {
+            Ok(Some(v)) => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 0,
+                latest: Some(v.clone()),
+                note: tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}"),
+            },
+            Ok(None) => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 0,
+                latest: None,
+                note: t!("Установлена последняя версия", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新").into(),
+            },
+            Err(e) => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 0,
+                latest: None,
+                note: e,
+            },
+        };
+        *WR_CHECK.lock().unwrap() = Some(next);
+        ping();
+    });
+}
+
+pub(super) fn winrust_update_rows() -> Vec<Row> {
+    let head = |s: &str| Row::Header(s.into());
+    let st = current_wr_state();
+    let statuses = winrust_common::install::component_statuses(st.latest.as_deref());
+    let stale_count = statuses.iter().filter(|(_, _, cs)| *cs == winrust_common::install::CompState::RestartNeeded).count();
+
+    let status = if let Some(v) = &st.latest {
+        tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}")
+    } else if !st.busy && stale_count > 0 {
+        if stale_count == 1 {
+            t!("1 приложение нужно перезапустить, чтобы применить обновление", "1 running app needs to restart to apply the update", ja: "更新を適用するため、実行中のアプリ 1 件の再起動が必要です", pt: "1 app em execução precisa reiniciar para aplicar a atualização", zh: "有 1 个正在运行的应用需要重启以应用更新").into()
+        } else {
+            tf!("Нужно перезапустить приложений: {stale_count}, чтобы применить обновление", "{stale_count} running apps need to restart to apply the update", ja: "更新を適用するため、実行中のアプリ {stale_count} 件の再起動が必要です", pt: "{stale_count} apps em execução precisam reiniciar para aplicar a atualização", zh: "有 {stale_count} 个正在运行的应用需要重启以应用更新")
+        }
+    } else if !st.note.is_empty() {
+        st.note.clone()
+    } else {
+        t!("Не проверялось", "Not checked yet", ja: "まだ確認されていません", pt: "Ainda não verificado", zh: "尚未检查").into()
+    };
+
+    let mut rows = vec![
+        head("WinRust"),
+        Row::Info(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本").into(), winrust_version()),
+        Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態").into(), status),
+    ];
+    if let Some(label) = &st.prog_label {
+        rows.push(Row::Progress(label.clone(), st.prog_pct));
+    }
+    rows.push(Row::Switch(
+        t!("Автообновление (при запуске и раз в час при сети)", "Auto-update (at boot and hourly when online)", ja: "自動更新 (起動時とオンライン時に1時間ごと)", pt: "Atualização automática (ao iniciar e a cada hora online)", zh: "自动更新（启动时及联网后每小时）").into(),
+        winrust_autoupdate_on,
+        Op::WinRustAutoUpdate,
+    ));
+    if !st.busy {
+        rows.push(Row::Item(
+            t!("Проверить обновления WinRust", "Check for WinRust updates", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인").into(),
+            String::new(),
+            Cmd::WinRustUpdate,
+        ));
+        if let Some(v) = &st.latest {
+            rows.push(Row::Item(
+                tf!("Обновить сейчас ({v})", "Update now ({v})", ja: "今すぐ更新 ({v})", pt: "Atualizar agora ({v})", zh: "立即更新 ({v})"),
+                String::new(),
+                Cmd::WinRustApply(v.clone()),
+            ));
+        }
+        if stale_count > 0 {
+            rows.push(Row::Item(
+                t!("Перезапустить все обновлённые приложения", "Restart all updated apps", ja: "更新されたアプリをすべて再起動", pt: "Reiniciar todos os apps atualizados", zh: "重启所有已更新的应用").into(),
+                tf!("{stale_count}", "{stale_count}"),
+                Cmd::WinRustRestartAll,
+            ));
+        }
+    }
+
+    rows.push(head(if stale_count > 0 {
+        t!("Установленные компоненты — нажмите, чтобы перезапустить", "Installed components — click an app to restart it", ja: "インストール済みコンポーネント — クリックして再起動", pt: "Componentes instalados — clique para reiniciar", zh: "已安装组件 — 点击单个应用进行重启")
+    } else {
+        t!("Установленные компоненты", "Installed components", ja: "インストール済みコンポーネント", pt: "Componentes instalados", zh: "已安装组件")
+    }));
+
+    if statuses.is_empty() {
+        rows.push(Row::Info(t!("Компоненты", "Components", ja: "コンポーネント", pt: "Componentes", zh: "组件").into(), t!("Не найдено", "None found", ja: "見つかりません", pt: "Nenhum encontrado", zh: "未找到").into()));
+    } else {
+        for (id, label, cs) in statuses {
+            match cs {
+                winrust_common::install::CompState::RestartNeeded if !st.busy => {
+                    rows.push(Row::Item(
+                        label.into(),
+                        t!("Нужен перезапуск", "Restart needed", ja: "再起動が必要", pt: "Reinício necessário", zh: "需要重启").into(),
+                        Cmd::WinRustRestart(id),
+                    ));
+                }
+                winrust_common::install::CompState::RestartNeeded => {
+                    rows.push(Row::Info(label.into(), t!("Перезапуск…", "Restarting…", ja: "再起動中…", pt: "Reiniciando…", zh: "正在重启…").into()));
+                }
+                winrust_common::install::CompState::UpdateAvailable => {
+                    rows.push(Row::Info(label.into(), t!("Есть обновление", "Update available", ja: "更新あり", pt: "Atualização disponível", zh: "有可用更新").into()));
+                }
+                winrust_common::install::CompState::UpToDate => {
+                    rows.push(Row::Info(label.into(), t!("Актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新").into()));
+                }
+            }
+        }
+    }
+    rows
 }
 
 pub(super) fn winrust_version() -> String {
@@ -512,40 +665,178 @@ pub(super) fn set_winrust_autoupdate(on: bool) {
     run_winrust(if on { "autoupdate on" } else { "autoupdate off" });
 }
 
-/// The installed WinRust.exe with `args`, elevated.
+/// Runs `exe` with `args_str` silently elevated (`runas` + `SW_HIDE`), returning `Some(exit_code)` or `None` if canceled.
+fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Option<u32> {
+    use windows_sys::Win32::{
+        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+    };
+    let verb = wide("runas");
+    let file = wide(&exe.to_string_lossy());
+    let args = wide(args_str);
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = verb.as_ptr();
+    sei.lpFile = file.as_ptr();
+    sei.lpParameters = args.as_ptr();
+    sei.nShow = SW_HIDE;
+    if unsafe { ShellExecuteExW(&mut sei) } == 0 || sei.hProcess.is_null() {
+        return None;
+    }
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(sei.hProcess, INFINITE);
+        let read = GetExitCodeProcess(sei.hProcess, &mut code);
+        CloseHandle(sei.hProcess);
+        (read != 0).then_some(code)
+    }
+}
+
+/// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
+pub(super) fn run_winrust_apply(version: String) {
+    {
+        let mut g = WR_CHECK.lock().unwrap();
+        if g.as_ref().is_some_and(|c| c.busy) {
+            return;
+        }
+        *g = Some(WrCheck {
+            busy: true,
+            prog_label: Some(tf!("Обновление WinRust до {version}…", "Updating WinRust to {version}…", ja: "WinRust を {version} に更新中…", pt: "Atualizando o WinRust para {version}…", zh: "正在将 WinRust 更新到 {version}…")),
+            prog_pct: 5,
+            latest: Some(version.clone()),
+            note: tf!("Обновление до {version}…", "Updating to {version}…", ja: "{version} に更新中…", pt: "Atualizando para {version}…", zh: "正在更新到 {version}…"),
+        });
+    }
+    ping();
+
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done_anim = done.clone();
+    let v_anim = version.clone();
+    std::thread::spawn(move || {
+        let mut pct = 5u8;
+        while !done_anim.load(std::sync::atomic::Ordering::Relaxed) && pct < 92 {
+            std::thread::sleep(std::time::Duration::from_millis(360));
+            if done_anim.load(std::sync::atomic::Ordering::Relaxed) {
+                break;
+            }
+            pct = (pct + 4).min(92);
+            let mut g = WR_CHECK.lock().unwrap();
+            if let Some(c) = g.as_mut() {
+                c.prog_pct = pct;
+                c.prog_label = Some(tf!("Обновление WinRust до {v_anim}…", "Updating WinRust to {v_anim}…", ja: "WinRust を {v_anim} に更新中…", pt: "Atualizando o WinRust para {v_anim}…", zh: "正在将 WinRust 更新到 {v_anim}…"));
+            }
+            drop(g);
+            ping();
+        }
+    });
+
+    std::thread::spawn(move || {
+        let self_exe = winrust_common::install::self_exe();
+        let upd_exe = winrust_common::install::updater_exe();
+        let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
+        let args = format!("autoupdate approved {version}");
+        let mut code = if primary.is_file() { run_elevated_hidden(&primary, &args) } else { None };
+        // Legacy v0.8.6/v0.8.7 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
+        if code == Some(2) {
+            if upd_exe.is_file() && upd_exe != primary {
+                code = run_elevated_hidden(&upd_exe, &args);
+            } else if self_exe.is_file() {
+                code = run_elevated_hidden(&self_exe, "autoupdate");
+                if code == Some(0) {
+                    let _ = run_elevated_hidden(&self_exe, "autoupdate");
+                }
+            }
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+
+        let (_, _, disk_note) = winrust_common::install::read_update_state();
+        let next = match code {
+            None => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 0,
+                latest: Some(version),
+                note: t!("Обновление отменено.", "Update canceled.", ja: "更新がキャンセルされました。", pt: "Atualização cancelada.", zh: "已取消更新。").into(),
+            },
+            Some(0) => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 100,
+                latest: None,
+                note: t!("Обновление завершено", "Update complete", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成").into(),
+            },
+            Some(_) => WrCheck {
+                busy: false,
+                prog_label: None,
+                prog_pct: 0,
+                latest: Some(version),
+                note: if !disk_note.is_empty() {
+                    winrust_common::install::friendly_update_error(&disk_note)
+                } else {
+                    t!("Ошибка обновления. Попробуйте снова позже.", "Update failed. Please try again later.", ja: "更新に失敗しました。しばらくしてから再試行してください。", pt: "Falha na atualização. Tente novamente mais tarde.", zh: "更新失败，请稍后重试。").into()
+                },
+            },
+        };
+        *WR_CHECK.lock().unwrap() = Some(next);
+        ping();
+    });
+}
+
+/// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
+pub(super) fn run_winrust_restart(id: Option<&'static str>) {
+    {
+        let mut g = WR_CHECK.lock().unwrap();
+        if g.as_ref().is_some_and(|c| c.busy) {
+            return;
+        }
+        *g = Some(WrCheck {
+            busy: true,
+            prog_label: Some(t!("Перезапуск приложений…", "Restarting apps…", ja: "アプリを再起動中…", pt: "Reiniciando apps…", zh: "正在重启应用…").into()),
+            prog_pct: 40,
+            latest: None,
+            note: t!("Перезапуск приложений…", "Restarting apps…", ja: "アプリを再起動中…", pt: "Reiniciando apps…", zh: "正在重启应用…").into(),
+        });
+    }
+    ping();
+
+    std::thread::spawn(move || {
+        let arg = match id {
+            Some(cid) => format!("autoupdate restart {cid}"),
+            None => "autoupdate restart all".into(),
+        };
+        let self_exe = winrust_common::install::self_exe();
+        let upd_exe = winrust_common::install::updater_exe();
+        let primary = if self_exe.is_file() { self_exe } else { upd_exe.clone() };
+        let mut code = if primary.is_file() { run_elevated_hidden(&primary, &arg) } else { None };
+        if code == Some(2) && upd_exe.is_file() && upd_exe != primary {
+            code = run_elevated_hidden(&upd_exe, &arg);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let note = match code {
+            None => t!("Перезапуск отменён.", "Restart canceled.", ja: "再起動がキャンセルされました。", pt: "Reinício cancelado.", zh: "已取消重启。").into(),
+            Some(0) => t!("Готово — обновлённые приложения перезапущены.", "Done — updated apps restarted.", ja: "完了 — 更新されたアプリを再起動しました。", pt: "Concluído — apps atualizados reiniciados.", zh: "完成 — 已重启更新后的应用。").into(),
+            Some(_) => t!("Не удалось перезапустить все приложения.", "Could not restart all apps.", ja: "一部のアプリを再起動できませんでした。", pt: "Não foi possível reiniciar todos os apps.", zh: "无法重启所有应用。").into(),
+        };
+        *WR_CHECK.lock().unwrap() = Some(WrCheck { busy: false, prog_label: None, prog_pct: 100, latest: None, note });
+        ping();
+    });
+}
+
+/// Runs `WinRust.exe` with `args` silently elevated (used by the Auto-update switch).
 pub(super) fn run_winrust(args: &'static str) {
     let exe = winrust_common::install::self_exe();
     if !exe.is_file() {
         return;
     }
+    let toggle = matches!(args, "autoupdate on" | "autoupdate off");
     std::thread::spawn(move || {
-        use windows_sys::Win32::{
-            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
-            UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
-        };
-        let verb = wide("runas");
-        let file = wide(&exe.to_string_lossy());
-        let toggle = matches!(args, "autoupdate on" | "autoupdate off");
-        let args = wide(args);
-        let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
-        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-        sei.lpVerb = verb.as_ptr();
-        sei.lpFile = file.as_ptr();
-        sei.lpParameters = args.as_ptr();
-        sei.nShow = SW_HIDE;
-        let notice = if unsafe { ShellExecuteExW(&mut sei) } == 0 || sei.hProcess.is_null() {
-            Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。"))
-        } else {
-            let mut code = 1;
-            let ok = unsafe {
-                WaitForSingleObject(sei.hProcess, INFINITE);
-                let read = GetExitCodeProcess(sei.hProcess, &mut code);
-                CloseHandle(sei.hProcess);
-                read != 0 && code == 0
-            };
-            // Manual checks show their own result. A toggle runs without a console.
-            (toggle && !ok).then(|| t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。"))
+        let code = run_elevated_hidden(&exe, args);
+        let notice = match code {
+            None => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。")),
+            Some(0) => None,
+            Some(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。")),
+            Some(_) => None,
         };
         if let Some(msg) = notice {
             unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING) };

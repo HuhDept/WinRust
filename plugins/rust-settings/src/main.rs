@@ -71,6 +71,8 @@ enum Row {
     /// On when the DWORD equals `on_when`; a missing value counts as `default`.
     Toggle { label: String, key: &'static str, name: &'static str, on_when: u32, default: u32 },
     Info(String, String),
+    /// A single horizontal progress bar row (label on left, accent percentage on right, bar below).
+    Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
     /// The volume of the speakers, the microphone or one app.
@@ -156,8 +158,14 @@ enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust and install it now.
+    /// Check for a newer WinRust without admin rights (read-only).
     WinRustUpdate,
+    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
+    WinRustApply(String),
+    /// Restart one stale updated component in-place from Settings.
+    WinRustRestart(&'static str),
+    /// Restart all stale updated components in-place from Settings.
+    WinRustRestartAll,
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
@@ -270,7 +278,7 @@ enum Prompt {
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 12] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["about"]];
+const PAGE_KEYS: [&[&str]; 13] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
@@ -279,6 +287,8 @@ const WU_PAGE: usize = 6;
 const MENU_PAGE: usize = 8;
 const SECURITY_PAGE: usize = 9;
 const SHORTCUTS_PAGE: usize = 10;
+#[cfg(test)]
+const WINRUST_UPDATE_PAGE: usize = 11;
 
 thread_local! { static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -303,7 +313,7 @@ struct Theme {
 use winrust_common::style::rgb;
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-const ICONS: [(&str, u32); 12] = [
+const ICONS: [(&str, u32); 13] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -315,6 +325,7 @@ const ICONS: [(&str, u32); 12] = [
     ("\u{E8FD}", rgb(255, 159, 10)),
     ("\u{E83D}", rgb(48, 176, 199)),
     ("\u{E765}", rgb(50, 173, 230)),
+    ("\u{E896}", rgb(118, 185, 0)),
     ("\u{E946}", rgb(142, 142, 147)),
 ];
 
@@ -736,7 +747,8 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
-        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (11, 0, 0, 0));
+        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (12, 0, 0, 0));
+        assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 7));
