@@ -43,10 +43,14 @@ pub(crate) fn curl_args(expiry: Expiry, name: &str, mime: &str) -> Vec<String> {
         "--proto".to_string(),
         "=http,https".to_string(),
         "--globoff".to_string(),
+        "-H".to_string(),
+        "Expect:".to_string(),
         "--form-string".to_string(),
         "reqtype=fileupload".to_string(),
         "--form-string".to_string(),
         format!("time={}", expiry.param()),
+        "--form-string".to_string(),
+        "fileNameLength=16".to_string(),
         "-F".to_string(),
         format!("fileToUpload=@-;filename=\"{safe}\";type={mime}"),
         "--url".to_string(),
@@ -80,6 +84,8 @@ mod tests {
         assert_eq!(a.first().map(String::as_str), Some("-q"));
         assert!(a.windows(2).any(|w| w[0] == "--form-string" && w[1] == "reqtype=fileupload"));
         assert!(a.windows(2).any(|w| w[0] == "--form-string" && w[1] == "time=72h"));
+        assert!(a.windows(2).any(|w| w[0] == "--form-string" && w[1] == "fileNameLength=16"));
+        assert!(a.windows(2).any(|w| w[0] == "-H" && w[1] == "Expect:"));
         assert!(a.contains(&"fileToUpload=@-;filename=\"Shot _1__x.png\";type=image/png".to_string()));
         assert_eq!(a.last().map(String::as_str), Some(ENDPOINT));
         assert_eq!(safe_name("  "), "screenshot.png");
