@@ -1209,7 +1209,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         winrust_common::touch::WM_GESTURE => {
             if let Some(steps) = winrust_common::touch::vertical_pan_steps(h, lp, 28) {
                 if steps != 0 && !st(|s| s.menu.is_some() || s.purge.is_some()) {
-                    move_sel(steps);
+                    move_sel(steps as isize);
                     start_anim(h);
                 }
                 0
