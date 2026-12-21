@@ -171,7 +171,20 @@ pub fn describe(line: &str) -> Option<usize> {
     KNOWN.iter().position(|k| k.0.eq_ignore_ascii_case(line.trim()))
 }
 
-/// Program names Run can start by name: the .exe files on PATH and the App Paths entries (chrome, winword...).
+fn same_name(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() { a.eq_ignore_ascii_case(b) } else { a.to_lowercase() == b.to_lowercase() }
+}
+
+/// Only a whole, unambiguous display name may stand in for a missing command.
+pub fn app_row(line: &str, apps: &[winrust_common::apps::App]) -> Option<String> {
+    let line = line.trim();
+    if line.is_empty() || line.contains(['\\', '/', ':', '"']) { return None; }
+    let mut matches = apps.iter().filter(|a| same_name(&a.name, line));
+    let app = matches.next()?;
+    matches.next().is_none().then(|| app.row.clone())
+}
+
+/// Program names from PATH, App Paths and the installed apps shown in Start.
 /// Sorted, no duplicates, without ".exe".
 pub fn programs() -> Vec<String> {
     let mut v: Vec<String> = std::env::var_os("PATH")
@@ -188,9 +201,10 @@ pub fn programs() -> Vec<String> {
             n.truncate(n.len() - 4);
             Some(n)
         })
+        .chain(winrust_common::apps::catalog().iter().map(|a| a.name.clone()))
         .collect();
     v.sort_by_cached_key(|s| s.to_lowercase());
-    v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    v.dedup_by(|a, b| same_name(a, b));
     v
 }
 
@@ -294,6 +308,19 @@ pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_commands_match_only_whole_app_names() {
+        use winrust_common::apps::App;
+        let mut apps = vec![App::new("My App", "pkg!App"), App::shortcut(r"C:\Menu\Éditor.lnk")];
+        assert_eq!(app_row(" my APP ", &apps), Some(apps[0].row.clone()));
+        assert_eq!(app_row("éditor", &apps), Some(apps[1].row.clone()));
+        for line in ["My", "My App -x", r".\My App", "my:app", "\"My App\""] {
+            assert_eq!(app_row(line, &apps), None);
+        }
+        apps.push(App::shortcut(r"C:\Other\Éditor.lnk"));
+        assert_eq!(app_row("Éditor", &apps), None);
+    }
 
     #[test]
     fn applets_go_to_control() {
