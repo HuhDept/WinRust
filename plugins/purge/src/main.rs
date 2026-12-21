@@ -194,7 +194,7 @@ fn main() {
 This REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: ", ja: "
 上記のアプリを完全に削除します。元に戻せません。続けるには YES と入力してください: ", pt: "
 Isto REMOVE os aplicativos acima DEFINITIVAMENTE, não há como desfazer. Digite YES para continuar: ", zh: "
-这将永久删除上面的应用，无法撤销。输入 YES 继续: "));
+这将永久删除上面的应用，无法撤销。输入 YES 继续: ", tw: "\n這會永久移除上方列出的應用程式，移除後無法復原。若要繼續，請輸入 YES： "));
         let _ = std::io::stdout().flush();
         let mut line = String::new();
         let _ = std::io::stdin().read_line(&mut line);
@@ -204,7 +204,7 @@ Isto REMOVE os aplicativos acima DEFINITIVAMENTE, não há como desfazer. Digite
 Press Enter to close.", ja: "
 Enter キーを押すと閉じます。", pt: "
 Pressione Enter para fechar.", zh: "
-按 Enter 关闭。"));
+按 Enter 关闭。", tw: "\n按 Enter 關閉。"));
         let _ = std::io::stdin().read_line(&mut line);
         r
     } else if has("--apply") {

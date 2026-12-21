@@ -29,7 +29,7 @@ impl IMFMediaEngineNotify_Impl for Notify_Impl {
         if event == MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA.0 as u32 {
             unsafe { PostThreadMessageW(self.0, WM_LOADED, 0, 0) };
         } else if event == MF_MEDIA_ENGINE_EVENT_ERROR.0 as u32 {
-            eprintln!("playback error {p1} {p2:#x}");
+            eprintln!("{}", winrust_common::tf!("playback error {p1} {p2:#x}", "playback error {p1} {p2:#x}", tw: "播放錯誤 {p1} {p2:#x}"));
         }
         Ok(())
     }
@@ -215,7 +215,7 @@ fn sync(surfaces: &mut Vec<Surface>, live: &Live) -> bool {
                 surfaces.push(s);
                 changed = true;
             }
-            Err(e) => eprintln!("player: {e}"),
+            Err(e) => eprintln!("{}", winrust_common::tf!("player: {e}", "player: {e}", tw: "播放器：{e}")),
         }
     }
     changed

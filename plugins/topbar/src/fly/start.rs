@@ -759,8 +759,8 @@ pub(super) unsafe fn on_files(hw: HWND, hd: HDROP) {
     DragFinish(hd);
     note(&match added.len() {
         0 => t!("Уже в Пуске", "Already in Start", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Start", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中").to_string(),
-        1 => format!("Added to Start: {}", added[0]),
-        n => format!("Added {n} items to Start"),
+        1 => winrust_common::tf!("Added to Start: {}", "Added to Start: {}", tw: "已將「{}」釘選到「開始」", added[0]),
+        n => winrust_common::tf!("Added {n} items to Start", "Added {n} items to Start", tw: "已將 {n} 個項目釘選到「開始」"),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);

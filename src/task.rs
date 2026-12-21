@@ -66,7 +66,7 @@ impl Task<'_> {
         let v = VARIANT::default();
         unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
             .map(|_| ())
-            .map_err(|e| format!("task {}: {e}", self.name))
+            .map_err(|e| winrust_common::tf!("task {}: {e}", "task {}: {e}", tw: "排程工作 {}：{e}", self.name))
     }
 }
 
@@ -82,17 +82,17 @@ fn root() -> Result<ITaskFolder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
+    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| winrust_common::tf!("task {name}: {e}", "task {name}: {e}", tw: "排程工作 {name}：{e}"))
 }
 
 /// Removes a task; a missing one is not an error worth reporting (callers ignore the result).
 pub fn delete(name: &str) -> Result<(), String> {
-    unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| format!("task {name}: {e}"))
+    unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| winrust_common::tf!("task {name}: {e}", "task {name}: {e}", tw: "排程工作 {name}：{e}"))
 }
 
 /// Enables or disables a task without changing its definition.
 pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE })) }.map_err(|e| format!("task {name}: {e}"))
+    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE })) }.map_err(|e| winrust_common::tf!("task {name}: {e}", "task {name}: {e}", tw: "排程工作 {name}：{e}"))
 }
 
 #[cfg(test)]

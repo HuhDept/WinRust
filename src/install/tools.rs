@@ -137,7 +137,7 @@ fn wt_redirect() -> Result<(), String> {
     for name in WT_REPLACES {
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone")));
+            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", tw: "已由其他程式取代，維持現狀")));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
@@ -168,6 +168,9 @@ fn wt_unlink() {
     for (ru, en, _) in WT_LINKS {
         let _ = fs::remove_file(start_lnk(ru));
         let _ = fs::remove_file(start_lnk(en));
+        if let Some(tw) = winrust_common::tables::text(winrust_common::Lang::ZhTw, en) {
+            let _ = fs::remove_file(start_lnk(tw));
+        }
     }
 }
 
@@ -180,7 +183,7 @@ pub(crate) fn wt_install() -> Result<(), String> {
         // WScript.Shell cannot save a Cyrillic file name: save the English one, then rename
         let made = start_lnk(en);
         let script = format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{tool}'; $s.IconLocation='{},{i}'; $s.Save()", made.display(), exe.display(), exe.display());
-        soft(en, run("powershell", &["-NoProfile", "-Command", &script]).and_then(|_| fs::rename(&made, start_lnk(t!(ru, en))).map_err(|e| e.to_string())));
+        soft(en, run("powershell", &["-NoProfile", "-Command", &script]).and_then(|_| fs::rename(&made, start_lnk(winrust_common::tables::extra(en, t!(ru, en)))).map_err(|e| e.to_string())));
     }
     soft("Open with", wt_open_with());
     wt_redirect()

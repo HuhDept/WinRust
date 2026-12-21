@@ -64,11 +64,11 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
 
 /// Signature first, then the contents: nothing from an unsigned file is looked at.
 pub(crate) fn verify(text: &[u8], sig_hex: &str, key_hex: &str) -> Result<Manifest, String> {
-    let key: [u8; 32] = unhex(key_hex.trim()).and_then(|k| k.try_into().ok()).ok_or("bad public key")?;
-    let key = VerifyingKey::from_bytes(&key).map_err(|_| "bad public key")?;
-    let sig: [u8; 64] = unhex(sig_hex.trim()).and_then(|s| s.try_into().ok()).ok_or("bad signature format")?;
-    key.verify(text, &Signature::from_bytes(&sig)).map_err(|_| "signature does not match: the release was not signed by the owner")?;
-    parse(std::str::from_utf8(text).map_err(|_| "manifest is not UTF-8")?)
+    let key: [u8; 32] = unhex(key_hex.trim()).and_then(|k| k.try_into().ok()).ok_or(winrust_common::t!("bad public key", "bad public key", tw: "公開金鑰無效"))?;
+    let key = VerifyingKey::from_bytes(&key).map_err(|_| winrust_common::t!("bad public key", "bad public key", tw: "公開金鑰無效"))?;
+    let sig: [u8; 64] = unhex(sig_hex.trim()).and_then(|s| s.try_into().ok()).ok_or(winrust_common::t!("bad signature format", "bad signature format", tw: "簽章格式無效"))?;
+    key.verify(text, &Signature::from_bytes(&sig)).map_err(|_| winrust_common::t!("signature does not match: the release was not signed by the owner", "signature does not match: the release was not signed by the owner", tw: "簽章不符：這個版本未經專案擁有者簽署"))?;
+    parse(std::str::from_utf8(text).map_err(|_| winrust_common::t!("manifest is not UTF-8", "manifest is not UTF-8", tw: "更新清單未使用 UTF-8 編碼"))?)
 }
 
 /// A name ends up in a path and a URL: plain file names only.
@@ -79,14 +79,14 @@ fn safe_name(n: &str) -> bool {
 fn parse(text: &str) -> Result<Manifest, String> {
     let mut lines = text.lines().map(str::trim_end).filter(|l| !l.is_empty());
     if lines.next() != Some("winrust-manifest 1") {
-        return Err("not a WinRust manifest".into());
+        return Err(winrust_common::t!("not a WinRust manifest", "not a WinRust manifest", tw: "這不是 WinRust 更新清單").into());
     }
-    let version = lines.next().and_then(|l| l.strip_prefix("version ")).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or("manifest has no version")?;
+    let version = lines.next().and_then(|l| l.strip_prefix("version ")).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or(winrust_common::t!("manifest has no version", "manifest has no version", tw: "更新清單缺少版本資訊"))?;
     let mut files = vec![];
     for l in lines {
-        let (sha, name) = l.split_once(' ').ok_or_else(|| format!("bad manifest line: {l}"))?;
+        let (sha, name) = l.split_once(' ').ok_or_else(|| winrust_common::tf!("bad manifest line: {l}", "bad manifest line: {l}", tw: "更新清單中的這一行無效：{l}"))?;
         if sha.len() != 64 || unhex(sha).is_none() || !safe_name(name) {
-            return Err(format!("bad manifest line: {l}"));
+            return Err(winrust_common::tf!("bad manifest line: {l}", "bad manifest line: {l}", tw: "更新清單中的這一行無效：{l}"));
         }
         files.push((sha.to_ascii_lowercase(), name.to_string()));
     }

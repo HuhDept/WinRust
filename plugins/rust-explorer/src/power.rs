@@ -102,7 +102,7 @@ unsafe fn show() -> Result<Option<Action>, String> {
     let texts: Vec<Vec<u16>> = ACTIONS.iter().map(|&a| w(label(a))).collect();
     let buttons: Vec<Button> = texts.iter().zip(FIRST_ID..).map(|(s, id)| Button { id, text: s.as_ptr() }).collect();
     let title = w(t!("Завершение работы Windows", "Shut Down Windows", ja: "Windows のシャットダウン", pt: "Desligar o Windows", zh: "关闭 Windows", es: "Apagar Windows", de: "Windows herunterfahren", fr: "Arrêter Windows", tr: "Windows'u Kapat", tw: "關閉 Windows"));
-    let heading = w(t!("Что должен сделать компьютер?", "What do you want the computer to do?", ja: "コンピューターの操作を選んでください", pt: "O que você deseja que o computador faça?", zh: "希望计算机做什么？", es: "¿Qué quieres que haga el equipo?", de: "Was soll der Computer tun?", fr: "Que voulez-vous faire avec l’ordinateur ?", tr: "Bilgisayar ne yapsın?", tw: "您要電腦執行什麼動作？"));
+    let heading = w(t!("Что должен сделать компьютер?", "What do you want the computer to do?", ja: "コンピューターの操作を選んでください", pt: "O que você deseja que o computador faça?", zh: "希望计算机做什么？", es: "¿Qué quieres que haga el equipo?", de: "Was soll der Computer tun?", fr: "Que voulez-vous faire avec l’ordinateur ?", tr: "Bilgisayar ne yapsın?", tw: "要讓電腦執行什麼動作？"));
     let mut c: Config = std::mem::zeroed();
     c.size = size_of::<Config>() as u32;
     c.flags = ALLOW_CANCEL | COMMAND_LINKS;

@@ -20,7 +20,7 @@ impl<'a> OptionalDwordBackup<'a> {
             (Some(old), None) => Ok(Some(OriginalDword::Present(old))),
             (None, Some(1)) => Ok(Some(OriginalDword::Absent)),
             (None, None) => Ok(None),
-            _ => Err(format!("{}: invalid snapshot for {}", self.saved.0, self.target.1)),
+            _ => Err(winrust_common::tf!("{}: invalid snapshot for {}", "{}: invalid snapshot for {}", tw: "{}：{} 的快照無效", self.saved.0, self.target.1)),
         }
     }
 

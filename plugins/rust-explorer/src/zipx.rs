@@ -599,7 +599,7 @@ impl Table {
             code = (code + count[b - 1]) << 1;
             next[b] = code;
             if count[b] > 0 && code + count[b] > 1 << b {
-                return Err(bad("oversubscribed Huffman code"));
+                return Err(bad(winrust_common::t!("oversubscribed Huffman code", "oversubscribed Huffman code", tw: "霍夫曼編碼數量超出上限")));
             }
         }
         let mut t = vec![0u16; 1 << max];
@@ -616,9 +616,9 @@ impl Table {
         Ok(Table { max, t })
     }
     fn sym<R: Read>(&self, b: &mut Bits<R>) -> io::Result<usize> {
-        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad("bad Huffman code"))?;
+        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad(winrust_common::t!("bad Huffman code", "bad Huffman code", tw: "霍夫曼編碼無效")))?;
         if e == 0 {
-            return Err(bad("bad Huffman code"));
+            return Err(bad(winrust_common::t!("bad Huffman code", "bad Huffman code", tw: "霍夫曼編碼無效")));
         }
         b.take((e >> 9) as u32)?;
         Ok((e & 511) as usize)
@@ -658,7 +658,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 b.take(b.n % 8)?;
                 let len = b.bits(16)? as usize;
                 if b.bits(16)? as usize != !len & 0xFFFF {
-                    return Err(bad("stored block length"));
+                    return Err(bad(winrust_common::t!("stored block length", "stored block length", tw: "未壓縮區塊的長度有誤")));
                 }
                 b.bytes(len, &mut out)?;
                 if out.len() >= FLUSH_AT {
@@ -672,7 +672,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 } else {
                     let (hlit, hdist, hclen) = (b.bits(5)? as usize + 257, b.bits(5)? as usize + 1, b.bits(4)? as usize + 4);
                     if hlit > 286 || hdist > 30 {
-                        return Err(bad("too many codes"));
+                        return Err(bad(winrust_common::t!("too many codes", "too many codes", tw: "編碼數量過多")));
                     }
                     let mut cl = [0u8; 19];
                     for &o in &CL_ORDER[..hclen] {
@@ -685,12 +685,12 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         let s = ct.sym(&mut b)?;
                         let (v, rep) = match s {
                             0..=15 => (s as u8, 1),
-                            16 => (*lens[..i].last().ok_or_else(|| bad("repeat with nothing before"))?, 3 + b.bits(2)? as usize),
+                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::t!("repeat with nothing before", "repeat with nothing before", tw: "沒有可重複的前一個值")))?, 3 + b.bits(2)? as usize),
                             17 => (0, 3 + b.bits(3)? as usize),
                             _ => (0, 11 + b.bits(7)? as usize),
                         };
                         if i + rep > lens.len() {
-                            return Err(bad("code lengths overrun"));
+                            return Err(bad(winrust_common::t!("code lengths overrun", "code lengths overrun", tw: "編碼長度超出範圍")));
                         }
                         lens[i..i + rep].fill(v);
                         i += rep;
@@ -707,16 +707,16 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                     } else {
                         let c = s - 257;
                         if c >= 29 {
-                            return Err(bad("bad length code"));
+                            return Err(bad(winrust_common::t!("bad length code", "bad length code", tw: "長度編碼無效")));
                         }
                         let len = LBASE[c] as usize + b.bits(LEXT[c] as u32)? as usize;
                         let d = dt.sym(&mut b)?;
                         if d >= 30 {
-                            return Err(bad("bad distance code"));
+                            return Err(bad(winrust_common::t!("bad distance code", "bad distance code", tw: "距離編碼無效")));
                         }
                         let dist = DBASE[d] as usize + b.bits(DEXT[d] as u32)? as usize;
                         if dist > out.len() {
-                            return Err(bad("distance reaches before the start"));
+                            return Err(bad(winrust_common::t!("distance reaches before the start", "distance reaches before the start", tw: "回溯距離超出資料起點")));
                         }
                         let from = out.len() - dist;
                         if dist >= len {
@@ -732,7 +732,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                     }
                 }
             }
-            _ => return Err(bad("bad block type")),
+            _ => return Err(bad(winrust_common::t!("bad block type", "bad block type", tw: "區塊類型無效"))),
         }
         if last {
             break;
@@ -1078,7 +1078,7 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
     let end = f.seek(SeekFrom::End(0))?;
     let tail_len = end.min(22 + 65535);
     let tail = read_at(f, end - tail_len, tail_len as usize)?;
-    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad("not a ZIP archive"))?;
+    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad(winrust_common::t!("not a ZIP archive", "not a ZIP archive", tw: "這不是 ZIP 壓縮檔")))?;
     let eocd = end - tail_len + at as u64;
     let (mut count, mut size, mut start) = (u16_at(&tail, at + 10) as u64, u32_at(&tail, at + 12) as u64, u32_at(&tail, at + 16) as u64);
     if (count == 0xFFFF || size == U32_MAX || start == U32_MAX) && eocd >= 20 {
@@ -1086,24 +1086,24 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
         if u32_at(&loc, 0) == 0x0706_4b50 {
             let z = read_at(f, u64_at(&loc, 8), 56)?;
             if u32_at(&z, 0) != 0x0606_4b50 {
-                return Err(bad("broken ZIP64 directory"));
+                return Err(bad(winrust_common::t!("broken ZIP64 directory", "broken ZIP64 directory", tw: "ZIP64 目錄已損毀")));
             }
             (count, size, start) = (u64_at(&z, 32), u64_at(&z, 40), u64_at(&z, 48));
         }
     }
     if size > 1 << 30 {
-        return Err(bad("central directory is too big"));
+        return Err(bad(winrust_common::t!("central directory is too big", "central directory is too big", tw: "中央目錄過大")));
     }
     let cd = read_at(f, start, size as usize)?;
     let (mut v, mut i) = (vec![], 0usize);
     for _ in 0..count {
         if i + 46 > cd.len() || u32_at(&cd, i) != 0x0201_4b50 {
-            return Err(bad("broken central directory"));
+            return Err(bad(winrust_common::t!("broken central directory", "broken central directory", tw: "中央目錄已損毀")));
         }
         let (flags, method) = (u16_at(&cd, i + 8), u16_at(&cd, i + 10));
         let (nl, el, cl) = (u16_at(&cd, i + 28) as usize, u16_at(&cd, i + 30) as usize, u16_at(&cd, i + 32) as usize);
         if i + 46 + nl + el + cl > cd.len() {
-            return Err(bad("broken central directory"));
+            return Err(bad(winrust_common::t!("broken central directory", "broken central directory", tw: "中央目錄已損毀")));
         }
         let mut e = Entry {
             name: decode_name(&cd[i + 46..i + 46 + nl], flags, code_page),
@@ -1176,8 +1176,8 @@ fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     for c in name.replace('\\', "/").split('/') {
         match c {
             "" | "." => continue,
-            ".." => return Err(format!("{name}: the name leads out of the folder")),
-            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: bad name")),
+            ".." => return Err(winrust_common::tf!("{name}: the name leads out of the folder", "{name}: the name leads out of the folder", tw: "{name}：路徑超出目的資料夾的範圍")),
+            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(winrust_common::tf!("{name}: bad name", "{name}: bad name", tw: "{name}：名稱無效")),
             _ => {
                 p.push(c);
                 any = true;
@@ -1274,12 +1274,12 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
             continue;
         }
         if e.flags & 1 != 0 {
-            return Err(format!("{}: encrypted entries are not supported", e.name));
+            return Err(winrust_common::tf!("{}: encrypted entries are not supported", "{}: encrypted entries are not supported", tw: "{}：不支援加密的項目", e.name));
         }
         let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{}: {x}", e.name) };
         let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
         if u32_at(&lh, 0) != 0x0403_4b50 {
-            return Err(format!("{}: broken local header", e.name));
+            return Err(winrust_common::tf!("{}: broken local header", "{}: broken local header", tw: "{}：檔案標頭已損毀", e.name));
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
@@ -1312,7 +1312,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
                 (crc, n)
             }
             8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
-            m => return Err(format!("{}: compression method {m} is not supported", e.name)),
+            m => return Err(winrust_common::tf!("{}: compression method {m} is not supported", "{}: compression method {m} is not supported", tw: "{}：不支援壓縮方式 {m}", e.name)),
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
         if let Some(t) = from_dos(e.time) {
@@ -1320,7 +1320,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         }
         drop(file);
         if crc != e.crc || size != e.usize {
-            return Err(format!("{}: the data is damaged (checksum or size differs)", e.name));
+            return Err(winrust_common::tf!("{}: the data is damaged (checksum or size differs)", "{}: the data is damaged (checksum or size differs)", tw: "{}：資料已損毀（總和檢查碼或大小不符）", e.name));
         }
     }
     for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {

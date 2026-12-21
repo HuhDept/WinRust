@@ -206,6 +206,15 @@ mod tests {
     }
 
     #[test]
+    fn zh_tw_matches_the_displayed_name_and_keeps_the_command() {
+        for query in ["記事本", "notepad"] {
+            let rows = answers_for_language(query, &[], Vec::new, winrust_common::Lang::ZhTw);
+            let (title, _, _, command) = split(&rows[0]).unwrap();
+            assert_eq!((title, command), ("記事本", "run:notepad"));
+        }
+    }
+
+    #[test]
     fn rows() {
         let r = answers("2+2", &[], Vec::new);
         assert_eq!(split(&r[0]).map(|x| x.3), Some("copy:4"));

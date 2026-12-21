@@ -404,7 +404,7 @@ impl Data {
                     net: self.net.get(&pid).copied().unwrap_or(0.0),
                     gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                     reasons: reasons.get(&pid).cloned().unwrap_or_default(),
-                    user: user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM").into())).clone(),
+                    user: user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", tw: "SYSTEM").into())).clone(),
                     title: match &titles {
                         Some(t) => t.get(&pid).cloned(),
                         None => old_titles.get(&pid).cloned(),
@@ -624,7 +624,7 @@ impl Data {
             if let Some(g) = gs.first() {
                 let n: f64 = g.iter().map(|p| p.net).sum();
                 if n > 1_000_000.0 {
-                    out.push(tf!("Сеть: «{}» передаёт {:.1} МБ/с — больше всех остальных.", "Network: '{}' moves {:.1} MB/s - more than any other.", ja: "ネットワーク: '{}' が {:.1} MB/秒を転送中 - 他のどれよりも多い。", pt: "Rede: '{}' transfere {:.1} MB/s - mais que qualquer outro.", zh: "网络：「{}」传输 {:.1} MB/s——比其他任何进程都多。", es: "Red: «{}» mueve {:.1} MB/s, más que ningún otro.", de: "Netzwerk: „{}“ überträgt {:.1} MB/s - mehr als jeder andere.", fr: "Réseau : '{}' transfère { :.1} Mo/s, plus que tout autre processus.", tr: "Ağ: '{}' {:.1} MB/sn aktarıyor; diğerlerinden fazla.", tw: "網路：「{}」傳輸速度達 {:.1} MB/s——高於其他所有處理程序。", disp(g), n / 1e6));
+                    out.push(tf!("Сеть: «{}» передаёт {:.1} МБ/с — больше всех остальных.", "Network: '{}' moves {:.1} MB/s - more than any other.", ja: "ネットワーク: '{}' が {:.1} MB/秒を転送中 - 他のどれよりも多い。", pt: "Rede: '{}' transfere {:.1} MB/s - mais que qualquer outro.", zh: "网络：「{}」传输 {:.1} MB/s——比其他任何进程都多。", es: "Red: «{}» mueve {:.1} MB/s, más que ningún otro.", de: "Netzwerk: „{}“ überträgt {:.1} MB/s - mehr als jeder andere.", fr: "Réseau : '{}' transfère { :.1} Mo/s, plus que tout autre processus.", tr: "Ağ: '{}' {:.1} MB/sn aktarıyor; diğerlerinden fazla.", tw: "「{}」的網路傳輸速度為 {:.1} MB/s，在所有處理程序中最高。", disp(g), n / 1e6));
                 }
             }
         }
@@ -633,7 +633,7 @@ impl Data {
             out.push(tf!("Подозрительные процессы (высокая степень): {}. Наведите курсор на метку в колонке «Подозрительное» — там причина.", "Suspicious processes (high severity): {}. Hover the label in the 'Suspicious' column to see the reason.", ja: "不審なプロセス (重要度: 高): {}。「不審」列のラベルにカーソルを合わせると理由が表示されます。", pt: "Processos suspeitos (gravidade alta): {}. Passe o mouse sobre o rótulo na coluna 'Suspeito' para ver o motivo.", zh: "可疑进程（高严重性）：{}。将鼠标悬停在「可疑」列的标记上可查看原因。", es: "Procesos sospechosos (gravedad alta): {}. Pasa el puntero por la etiqueta de la columna «Sospechoso» para ver el motivo.", de: "Verdächtige Prozesse (hoher Schweregrad): {}. Zeigen Sie in der Spalte „Verdächtig“ auf die Markierung, um den Grund zu sehen.", fr: "Processus suspects (gravité élevée) : {}. Survolez l’étiquette dans la colonne « Suspect » pour voir la raison.", tr: "Şüpheli işlemler (yüksek önem): {}. Nedeni görmek için 'Şüpheli' sütunundaki etiketin üzerine gel.", tw: "可疑處理程序（高風險）：{}。將滑鼠游標停在「可疑」欄的標籤上可檢視原因。", high.join(", ")));
         }
         if self.cpu_total > 90.0 {
-            out.push(t!("ЦП почти полностью занят — отсортируйте процессы по ЦП, чтобы увидеть виновника.", "CPU is almost fully used - sort processes by CPU to see the culprit.", ja: "CPU がほぼ使い切られています。CPU で並べ替えて原因を確認してください。", pt: "A CPU está quase toda em uso - ordene os processos por CPU para ver o culpado.", zh: "CPU 几乎满载——按 CPU 排序进程，找出占用最多的那个。", es: "La CPU está casi al máximo: ordena los procesos por CPU para ver al culpable.", de: "Die CPU ist fast vollständig ausgelastet - sortieren Sie die Prozesse nach CPU, um den Verursacher zu sehen.", fr: "Le processeur est presque entièrement utilisé : triez les processus par processeur pour trouver le responsable.", tr: "CPU neredeyse tamamen dolu; suçluyu bulmak için işlemleri CPU'ya göre sırala.", tw: "CPU 幾乎滿載——請依 CPU 排序處理程序以找出元兇。").into());
+            out.push(t!("ЦП почти полностью занят — отсортируйте процессы по ЦП, чтобы увидеть виновника.", "CPU is almost fully used - sort processes by CPU to see the culprit.", ja: "CPU がほぼ使い切られています。CPU で並べ替えて原因を確認してください。", pt: "A CPU está quase toda em uso - ordene os processos por CPU para ver o culpado.", zh: "CPU 几乎满载——按 CPU 排序进程，找出占用最多的那个。", es: "La CPU está casi al máximo: ordena los procesos por CPU para ver al culpable.", de: "Die CPU ist fast vollständig ausgelastet - sortieren Sie die Prozesse nach CPU, um den Verursacher zu sehen.", fr: "Le processeur est presque entièrement utilisé : triez les processus par processeur pour trouver le responsable.", tr: "CPU neredeyse tamamen dolu; suçluyu bulmak için işlemleri CPU'ya göre sırala.", tw: "CPU 幾乎滿載。請依 CPU 使用率排序，找出占用最多資源的處理程序。").into());
         }
         for (pid, title) in &self.hung {
             let name = self.procs.iter().find(|p| p.pid == *pid).map_or_else(|| format!("PID {pid}"), |p| p.name.clone());
