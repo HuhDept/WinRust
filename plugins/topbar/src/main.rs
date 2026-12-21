@@ -1354,7 +1354,7 @@ unsafe fn init_dpi_awareness() {
     }
 }
 
-pub(super) unsafe fn main_bar_scale() -> f32 {
+pub(crate) unsafe fn main_bar_scale() -> f32 {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     let (mut dx, mut dy) = (0u32, 0u32);
     let mon = barmon::hmon();
@@ -1367,7 +1367,7 @@ pub(super) unsafe fn main_bar_scale() -> f32 {
     if s > 0.0 { s } else { 1.0 }
 }
 
-pub(super) unsafe fn apply_main_scale(s: f32) -> bool {
+pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
     if !s.is_finite() || s <= 0.0 {
         return false;
     }
