@@ -26,8 +26,16 @@ def check():
                all(term in dict(ARM.findall(m[3])).get('tw', '') for term in ('應用程式', '無法復原'))
                for m in CALL.finditer(menus)):
         yield 'The purge command must warn about irreversible app removal.'
+    for key in ('Text file', 'Media file'):
+        if f'"{key}"' not in keys:
+            yield f'Missing file association label: {key}'
+    data = (ROOT / 'plugins/rtaskmgr-win32/src/data.rs').read_text(encoding='utf-8')
+    disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
+    if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
+        yield 'Disk response time must precede the busy percentage.'
     # (start marker, end marker, index of English string per row)
     groups = {
+        'plugins/topbar/src/emoji.rs': ('const CATS:', '\n];', 1),
         'src/main.rs': ('const PLUGINS:', '\n];', 1),
         'common/src/shortcuts.rs': ('actions! {', '\n}', 2),
         'common/src/style.rs': ('pub const START_LINKS:', '\n];', 1),
@@ -44,18 +52,6 @@ def check():
             if len(fields) > index and fields[index] not in keys:
                 yield f'{name}: missing table entry for {fields[index]}'
 
-    browser = ROOT / 'plugins/chrome-rs/src'
-    for file, labels in {
-        'main.rs': ['New tab', 'Loading...', 'no matches', 'Could not save the PDF'],
-        'store.rs': ['History', 'Bookmarks', 'Nothing visited yet.'],
-        'render.rs': ['Submit'],
-        'snap.rs': ['usage: --pdf in.html out.pdf'],
-    }.items():
-        source = (browser / file).read_text(encoding='utf-8')
-        for label in labels:
-            if not any(m[2] == f'"{label}"' and 'tw' in dict(ARM.findall(m[3])) for m in CALL.finditer(source)):
-                yield f'{file}: missing translation for {label}'
-
     bar = ROOT / 'plugins/topbar/src'
     menu = (bar / 'main.rs').read_text(encoding='utf-8')
     for block in ('WINX_TOOLS', 'WINX_POWER'):
@@ -64,13 +60,14 @@ def check():
             if len(fields) > 1 and fields[1] not in keys:
                 yield f'{block}: missing {fields[1]}'
     for file, labels in {
-        'emoji.rs': ['Search emoji', 'No results', 'Search symbols'],
-        'popups.rs': ['Hidden icons', 'Volume', 'Start', 'Battery {p}%{}'],
-        'pins.rs': ['Added to Start: {}', 'Already in Start'],
+        'topbar/src/emoji.rs': ['Search emoji', 'No results', 'Search symbols'],
+        'topbar/src/popups.rs': ['Hidden icons', 'Volume', 'Start', 'Battery {p}%{}'],
+        'topbar/src/pins.rs': ['Added to Start: {}', 'Already in Start'],
     }.items():
-        source = (bar / file).read_text(encoding='utf-8')
+        source = (ROOT / 'plugins' / file).read_text(encoding='utf-8')
+        translated = {m[2] for m in CALL.finditer(source) if 'tw' in dict(ARM.findall(m[3]))}
         for label in labels:
-            if not any(m[2] == f'"{label}"' and 'tw' in dict(ARM.findall(m[3])) for m in CALL.finditer(source)):
+            if f'"{label}"' not in translated:
                 yield f'{file}: missing translation for {label}'
 
     for folder in ('src', 'common/src', 'plugins', 'ReShell'):
@@ -91,8 +88,8 @@ def check():
                     yield f'{name}:{line} missing tw: {en}'
                 elif placeholders(en) != placeholders(tw):
                     yield f'{name}:{line} format mismatch: {en} / {tw}'
-                elif en.count(r'\t') != tw.count(r'\t'):
-                    yield f'{name}:{line} shortcut separator mismatch: {en} / {tw}'
+                elif en.split(r'\t')[1:] != tw.split(r'\t')[1:]:
+                    yield f'{name}:{line} shortcut mismatch: {en} / {tw}'
 
 
 if __name__ == '__main__':

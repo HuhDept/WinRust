@@ -7,6 +7,14 @@ pub fn extra(en: &str, or: &'static str) -> &'static str {
     text(crate::lang!(), en).unwrap_or(or)
 }
 
+/// Localize a WinRust Start menu shortcut without changing its path or pin identity.
+pub fn start_name(stem: &str) -> &str {
+    if stem.starts_with("WinRust ") && crate::lang!() == Lang::ZhTw {
+        return text(Lang::ZhTw, stem).unwrap_or(stem);
+    }
+    stem
+}
+
 pub fn text(l: Lang, en: &str) -> Option<&'static str> {
     Some(match l {
         Lang::Es => match en {
@@ -289,6 +297,18 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             _ => return None,
         },
         Lang::ZhTw => match en {
+            "Most recently used" => "最近使用",
+            "Smileys & emotion" => "笑臉與心情",
+            "People & body" => "人物與身體",
+            "Animals & nature" => "動物與自然",
+            "Food & drink" => "食物與飲料",
+            "Travel & places" => "旅行與地點",
+            "Activities" => "活動",
+            "Objects" => "物品",
+            "Symbols" => "符號",
+            "Flags" => "旗幟",
+            "Text file" => "文字檔",
+            "Media file" => "媒體檔案",
             "Apps and Features" => "應用程式與功能",
             "System" => "系統",
             "Network Connections" => "網路連線",

@@ -469,11 +469,8 @@ unsafe fn paint(hw: HWND) {
     } else if sym_mode {
         t!("General punctuation & symbols", "General punctuation & symbols", tw: "常用標點與符號")
     } else {
-        if lang!() == winrust_common::Lang::ZhTw {
-            ["最近使用", "笑臉與心情", "人物與身體", "動物與自然", "食物與飲料", "旅行與地點", "活動", "物品", "符號", "旗幟"][cat as usize]
-        } else {
-            CATS[cat as usize].1
-        }
+        let category = CATS[cat as usize].1;
+        winrust_common::tables::extra(category, category)
     };
     SelectObject(mem, f_sec as _);
     text(mem, sec_title, RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);

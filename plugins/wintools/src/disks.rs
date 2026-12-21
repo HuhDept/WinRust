@@ -253,7 +253,7 @@ fn still_there(h: HWND, v: &Volume) -> bool {
     let mut guid = [0u16; 64];
     let same = unsafe { GetVolumeNameForVolumeMountPointW(w(&v.mount).as_ptr(), guid.as_mut_ptr(), 64) } != 0 && from_w(&guid).eq_ignore_ascii_case(&v.guid);
     if !same {
-        info(h, &tf!("Диск {} сменился, список обновлён. Ничего не изменено.", "Drive {} has changed, the list was refreshed. Nothing was done.", v.mount));
+        info(h, &tf!("Диск {} сменился, список обновлён. Ничего не изменено.", "Drive {} has changed, the list was refreshed. Nothing was done.", tw: "磁碟機 {} 已變更，已重新整理清單，未執行任何操作。", v.mount));
         load();
     }
     same

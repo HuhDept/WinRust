@@ -164,27 +164,23 @@ fn wt_restore() -> Result<(), String> {
     Ok(())
 }
 
-fn wt_unlink() {
-    for (ru, en, _) in WT_LINKS {
-        let _ = fs::remove_file(start_lnk(ru));
-        let _ = fs::remove_file(start_lnk(en));
-        if let Some(tw) = winrust_common::tables::text(winrust_common::Lang::ZhTw, en) {
-            let _ = fs::remove_file(start_lnk(tw));
-        }
+fn wt_links(remove: bool) {
+    let exe = wt_dir().join("wintools.exe");
+    let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
+    for (i, (ru, en, tool)) in WT_LINKS.into_iter().enumerate() {
+        let preferred = start_lnk(i18n::tables::extra(en, t!(ru, en)));
+        let tw = i18n::tables::text(i18n::Lang::ZhTw, en).unwrap_or(en);
+        let names = [ru, en, tw].map(|n| quote(&start_lnk(n))).join(",");
+        let script = format!("& {{\n{}\n}} {} '{tool}' {i} {} @({names}) ${remove}",
+            include_str!("wintools-link.ps1"), quote(&exe), quote(&preferred));
+        soft(en, run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script]));
     }
 }
 
 /// Shortcuts, then Windows' own programs are redirected to ours.
 pub(crate) fn wt_install() -> Result<(), String> {
     tool_install("wintools.exe", &wt_dir(), None)?;
-    wt_unlink(); // the language may have changed since the last install
-    let exe = wt_dir().join("wintools.exe");
-    for (i, (ru, en, tool)) in WT_LINKS.into_iter().enumerate() {
-        // WScript.Shell cannot save a Cyrillic file name: save the English one, then rename
-        let made = start_lnk(en);
-        let script = format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{tool}'; $s.IconLocation='{},{i}'; $s.Save()", made.display(), exe.display(), exe.display());
-        soft(en, run("powershell", &["-NoProfile", "-Command", &script]).and_then(|_| fs::rename(&made, start_lnk(winrust_common::tables::extra(en, t!(ru, en)))).map_err(|e| e.to_string())));
-    }
+    wt_links(false);
     soft("Open with", wt_open_with());
     wt_redirect()
 }
@@ -207,10 +203,11 @@ fn wt_open_with() -> Result<(), String> {
         run("reg", &a)
     };
     for (prog, app, tool, what, exts) in WT_TYPES {
+        let what = i18n::tables::extra(what, what);
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}"), None, what)?;
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
         let caps = format!(r"SOFTWARE\WinRust\wintools\{tool}\Capabilities");
-        add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), app)?;
+        add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
         add(&format!(r"HKLM\{caps}"), Some("ApplicationDescription"), what)?;
         for e in exts {
             add(&format!(r"HKLM\{caps}\FileAssociations"), Some(&format!(".{e}")), prog)?;
@@ -234,7 +231,7 @@ fn wt_open_without() {
 
 pub(crate) fn wt_uninstall() -> Result<(), String> {
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
-    wt_unlink();
+    wt_links(true);
     wt_open_without();
     tool_remove("wintools.exe", &wt_dir(), None);
     Ok(())

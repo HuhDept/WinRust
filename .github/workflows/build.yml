@@ -18,6 +18,11 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
+      - name: Traditional Chinese and shortcut checks
+        run: |
+          python scripts/check-zh-tw.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test-wintools-links.ps1
       - name: Build all (plugins, payload, installer)
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
       - name: Clippy and tests

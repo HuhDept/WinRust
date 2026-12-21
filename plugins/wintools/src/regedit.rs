@@ -323,7 +323,7 @@ fn edit_value(h: HWND) {
     let title = format!("{} ({})", if name.is_empty() { "@" } else { &name }, kind(ty));
     // `|` separates the lines in the box: saving a line that holds one would cut it in two
     if ty == 7 && String::from_utf16_lossy(&units(&data)).contains('|') {
-        return info(h, t!("В строках есть знак |, здесь это значение не изменить без порчи", "A line holds a | character: editing it here would break the value"));
+        return info(h, t!("В строках есть знак |, здесь это значение не изменить без порчи", "A line holds a | character: editing it here would break the value", tw: "其中一行含有「|」字元，在這裡編輯會破壞原本的值。"));
     }
     let Some(s) = prompt(h, &title, &show(ty, &data)) else { return };
     match parse(ty, &s) {
