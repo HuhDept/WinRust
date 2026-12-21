@@ -2139,18 +2139,19 @@ unsafe fn ensure_icons(h: HWND) {
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         for p in need {
             let path = icon_path(&p, run);
-            if winrust_common::apps::id_of(&path).is_some() {
-                let icon = shell_item_icon(&path);
-                ICONS_DONE.lock().unwrap().push((p, icon));
-                PostMessageW(hw as HWND, WM_ICONS, 0, 0);
-                continue;
-            }
             let mut fi: SHFILEINFOW = zeroed();
-            let path = wide(&path);
-            SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+            if winrust_common::apps::id_of(&path).is_some() {
+                fi.hIcon = shell_item_icon(&path) as _;
+            } else if run {
+                fi.hIcon = run::alias_row(&path).map_or(0, |row| shell_item_icon(&row)) as _;
+            }
             if fi.hIcon.is_null() {
-                // no icon of its own (unregistered type, vanished file): the generic one for that extension
-                SHGetFileInfoW(path.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+                let path = wide(&path);
+                SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+                if fi.hIcon.is_null() {
+                    // no icon of its own (unregistered type, vanished file): the generic one for that extension
+                    SHGetFileInfoW(path.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+                }
             }
             ICONS_DONE.lock().unwrap().push((p, fi.hIcon as isize));
             PostMessageW(hw as HWND, WM_ICONS, 0, 0); // each icon shows as soon as it is ready
