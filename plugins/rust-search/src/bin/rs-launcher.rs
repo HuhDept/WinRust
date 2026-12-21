@@ -1466,6 +1466,18 @@ unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
     InvalidateRect(h, null(), 0);
 }
 
+fn rename_no_overwrite(old: &str, dst: &str) -> std::io::Result<()> {
+    if !dst.eq_ignore_ascii_case(old) && fs::symlink_metadata(dst).is_ok() {
+        return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "destination exists"));
+    }
+    let ok = unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(wide(old).as_ptr(), wide(dst).as_ptr(), 0) };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 unsafe fn finish_rename(h: HWND) {
     let Some(old) = st(|s| s.rename.clone()) else { return };
     let new = st(|s| String::from_utf16_lossy(&s.text)).trim().to_string();
@@ -1476,8 +1488,28 @@ unsafe fn finish_rename(h: HWND) {
     }
     let dst = format!("{dir}\\{new}");
     if new != cur {
-        if let Err(e) = fs::rename(&old, &dst) {
-            ask_box(h, &format!("Cannot rename:\n{e}"), MB_OK | MB_ICONERROR);
+        if let Err(e) = rename_no_overwrite(&old, &dst) {
+            if e.kind() == std::io::ErrorKind::AlreadyExists || matches!(e.raw_os_error(), Some(80 | 183)) {
+                ask_box(
+                    h,
+                    winrust_common::t!(
+                        "Файл с таким именем уже существует",
+                        "A file with that name already exists",
+                        ja: "同じ名前のファイルがすでに存在します",
+                        pt: "Já existe um arquivo com esse nome",
+                        zh: "已存在同名文件",
+                        es: "Ya existe un archivo con ese nombre",
+                        de: "Eine Datei mit diesem Namen existiert bereits",
+                        fr: "Un fichier portant ce nom existe déjà",
+                        tr: "Bu adda bir dosya zaten var",
+                        tw: "已存在相同名稱的檔案",
+                        ko: "같은 이름의 파일이 이미 있습니다"
+                    ),
+                    MB_OK | MB_ICONWARNING,
+                );
+            } else {
+                ask_box(h, &format!("Cannot rename:\n{e}"), MB_OK | MB_ICONERROR);
+            }
             return;
         }
         recent::rename(&old, &dst);
@@ -2496,6 +2528,41 @@ mod tests {
         search_changed[Action::SearchOpen as usize] = Shortcut::new(MOD_CONTROL, 0x20);
         assert_ne!(launcher_hotkey_sig(&t, false), launcher_hotkey_sig(&search_changed, false));
         assert_ne!(launcher_hotkey_sig(&t, false), launcher_hotkey_sig(&t, true));
+    }
+
+    #[test]
+    fn rename_refuses_to_overwrite_existing_file_but_allows_case_rename() {
+        let dir = std::env::temp_dir().join(format!(
+            "wr-rename-no-overwrite-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        let upper = dir.join("A.txt");
+        let c = dir.join("c.txt");
+        fs::write(&a, "alpha").unwrap();
+        fs::write(&b, "beta").unwrap();
+
+        let err = rename_no_overwrite(&a.to_string_lossy(), &b.to_string_lossy()).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "beta");
+
+        rename_no_overwrite(&a.to_string_lossy(), &upper.to_string_lossy()).unwrap();
+        let name = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .find(|n| n.eq_ignore_ascii_case("a.txt"))
+            .unwrap();
+        assert_eq!(name, "A.txt");
+
+        rename_no_overwrite(&upper.to_string_lossy(), &c.to_string_lossy()).unwrap();
+        assert_eq!(fs::read_to_string(&c).unwrap(), "alpha");
+        assert!(!a.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 
