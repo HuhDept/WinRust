@@ -826,3 +826,48 @@ mod tests {
         });
     }
 }
+
+/// A pinned app whose window is hidden (SW_HIDE / tray hide) still has a live process: restore it instead of
+/// launching a second instance. Returns true when an existing hidden window was shown.
+pub(super) unsafe fn restore_hidden_window_for(target: &str) -> bool {
+    if target.is_empty() {
+        return false;
+    }
+    struct Ctx { target: String, found: HWND }
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> i32 {
+        let ctx = &mut *(lp as *mut Ctx);
+        if IsWindowVisible(h) != 0 {
+            return 1;
+        }
+        if GetWindow(h, GW_OWNER) != std::ptr::null_mut() {
+            return 1;
+        }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
+        if cloaked != 0 {
+            return 1;
+        }
+        if exe_of(h) != ctx.target {
+            return 1;
+        }
+        ctx.found = h;
+        0
+    }
+    let mut ctx = Ctx { target: target.to_string(), found: std::ptr::null_mut() };
+    EnumWindows(Some(cb), &mut ctx as *mut _ as LPARAM);
+    if ctx.found.is_null() {
+        return false;
+    }
+    let w = ctx.found;
+    if IsIconic(w) != 0 {
+        ShowWindow(w, SW_RESTORE);
+    } else {
+        ShowWindow(w, SW_SHOW);
+    }
+    // bring it to the foreground like the jump-list path does
+    if IsIconic(w) != 0 {
+        ShowWindow(w, SW_RESTORE);
+    }
+    SetForegroundWindow(w);
+    true
+}
