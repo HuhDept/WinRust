@@ -1124,18 +1124,27 @@ unsafe fn pick_color(i: usize, now: u32) {
     }
 }
 
+/// Runs `f` on a copy of the 16 custom colours without holding the mutex across modal dialog loops.
+fn with_custom_colors<T>(f: impl FnOnce(&mut [u32; 16]) -> T) -> T {
+    static CUST: std::sync::Mutex<[u32; 16]> = std::sync::Mutex::new([0xFFFFFF; 16]);
+    let mut cust = *CUST.lock().unwrap();
+    let r = f(&mut cust);
+    *CUST.lock().unwrap() = cust;
+    r
+}
+
 /// The Windows colour dialog, starting at `now`; None when cancelled.
 pub(crate) unsafe fn ask_color(owner: HWND, now: u32) -> Option<u32> {
     use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
-    static CUST: std::sync::Mutex<[u32; 16]> = std::sync::Mutex::new([0xFFFFFF; 16]);
-    let mut cust = CUST.lock().unwrap();
-    let mut cc: CHOOSECOLORW = zeroed();
-    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-    cc.hwndOwner = owner;
-    cc.rgbResult = now;
-    cc.lpCustColors = cust.as_mut_ptr();
-    cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-    (ChooseColorW(&mut cc) != 0).then_some(cc.rgbResult)
+    with_custom_colors(|cust| {
+        let mut cc: CHOOSECOLORW = zeroed();
+        cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
+        cc.hwndOwner = owner;
+        cc.rgbResult = now;
+        cc.lpCustColors = cust.as_mut_ptr();
+        cc.Flags = CC_RGBINIT | CC_FULLOPEN;
+        (ChooseColorW(&mut cc) != 0).then_some(cc.rgbResult)
+    })
 }
 
 /// A file to save the looks to (`save`) or to read them from, the usual save/open dialog; None when cancelled.
@@ -1948,5 +1957,18 @@ mod tests {
         assert_eq!(check_screenshot_shortcut(Action::BarScreenshot.default(), &t, false), Ok(()));
         assert_eq!(check_screenshot_shortcut(Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
         assert!(shot_conflict_msg(Action::BarSnip).contains(Action::BarSnip.label()));
+    }
+
+    #[test]
+    fn custom_color_dialog_allows_reentrant_call_without_deadlock() {
+        let outer = with_custom_colors(|cust| {
+            cust[0] = 0x112233;
+            with_custom_colors(|inner| {
+                inner[1] = 0x445566;
+                inner[1]
+            })
+        });
+        assert_eq!(outer, 0x445566);
+        assert_eq!(with_custom_colors(|cust| cust[0]), 0x112233);
     }
 }
