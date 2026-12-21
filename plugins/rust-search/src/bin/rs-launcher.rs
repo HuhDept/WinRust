@@ -2009,33 +2009,25 @@ unsafe fn draw_purge(dc: HDC, w: i32, v: &View, pv: &PView) {
 
 
 /// A Run-box entry ("cmd", "%appdata%", "control") as a real path the shell has an icon for: %VARIABLES% expanded and a
-/// bare name looked up on PATH before trying an installed app's display name.
+/// bare name looked up on PATH and in App Paths before trying an installed app's display name.
 unsafe fn icon_path(p: &str, run: bool) -> String {
     use windows_sys::Win32::Storage::FileSystem::SearchPathW;
-    let mut e = String::new();
-    let mut rest = p;
-    while let Some(a) = rest.find('%') {
-        e.push_str(&rest[..a]);
-        let after = &rest[a + 1..];
-        match after.find('%').and_then(|b| std::env::var(&after[..b]).ok().map(|v| (b, v))) {
-            Some((b, v)) => {
-                e.push_str(&v);
-                rest = &after[b + 1..];
-            }
-            None => {
-                e.push('%');
-                rest = after;
-            }
-        }
-    }
-    e.push_str(rest);
+    let e = run::expand(p);
     if e.contains(['\\', '/', ':']) {
         return e;
     }
     let mut b = [0u16; 520];
     let n = SearchPathW(null(), wide(&e).as_ptr(), wide(".exe").as_ptr(), b.len() as u32, b.as_mut_ptr(), null_mut()) as usize;
     if n > 0 && n < b.len() { return String::from_utf16_lossy(&b[..n]); }
-    if run { run::app_row(p, &winrust_common::apps::catalog()).unwrap_or(e) } else { e }
+    if !run { return e; }
+    let ext = if e.as_bytes().last_chunk::<4>().is_some_and(|s| s.eq_ignore_ascii_case(b".exe")) { "" } else { ".exe" };
+    for root in ["HKCU", "HKLM"] {
+        let key = format!(r"{root}\Software\Microsoft\Windows\CurrentVersion\App Paths\{e}{ext}");
+        if let Some(path) = winrust_common::reg::get_text(&key, "") {
+            return run::expand(path.trim_matches('"'));
+        }
+    }
+    run::app_row(p, &winrust_common::apps::catalog()).unwrap_or(e)
 }
 
 // Icons load on a worker thread: SHGetFileInfoW can hang for minutes on a cloud-only file or an offline drive,
