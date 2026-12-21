@@ -20,6 +20,7 @@ pub mod dwrite;
 pub mod eco;
 pub mod fg;
 pub mod files;
+pub mod folder_size_provider;
 pub mod icons;
 pub mod install;
 pub mod journal;

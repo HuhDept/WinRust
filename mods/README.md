@@ -81,6 +81,12 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 
 Everything else is plain Rhai: `let`, `if`, `for`, `while`, functions (`fn name(x) { ... }`), strings (`` `text ${expr}` ``), numbers, arrays, maps.
 
+### Folder-size providers
+
+`folder_size_provider("everything")` selects Everything for Rust Explorer's folder sizes. Call it at the top level of a script with `// permissions: folder_sizes` in its header. The first loaded mod that selects a provider wins. Reopen WinRust Search after installing, editing, or removing the mod.
+
+The Everything client must be running with **Tools → Options → Indexes → Index folder size** enabled. Rust Explorer requests indexed folder totals for the current directory on a background worker. When Everything is unavailable, misses a folder, or takes too long, the existing walker handles that folder. Regular file sizes still come from the directory listing. Everything totals reflect its index and exclusions.
+
 ### Permissions
 
 ```rust

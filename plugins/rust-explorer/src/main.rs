@@ -57,6 +57,7 @@ mod startup;
 mod navigate;
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
+mod everything_sizes;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share;
@@ -2680,7 +2681,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         }
                         (st.list, st.main_list, row, time.map(|t| (dir.join(&name), t)))
                     });
-                    if let Some((path, time)) = known { remember_size(&path, time, n); } // the next listing shows it at once
+                    if lp == 0 { // only cache walker results; indexed totals can change independently of folder timestamps
+                        if let Some((path, time)) = known { remember_size(&path, time, n); }
+                    }
                     if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
                     if !desk() && !ui::searching() {
                         ui::folder_size_fits(main, n);

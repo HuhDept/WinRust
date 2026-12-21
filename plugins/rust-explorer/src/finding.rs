@@ -663,7 +663,7 @@ fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> bool) -> Liste
 struct Agg { era: u32, hw: usize, name: String, total: AtomicU64, remaining: AtomicUsize }
 
 /// The jobs of the folder-size walkers: one folder row to start, or a bundle of directories a busy walker handed over.
-enum Job { Root { era: u32, hw: usize, dir: Arc<PathBuf>, name: String }, Chunk { agg: Arc<Agg>, dirs: Vec<Vec<u16>> } }
+enum Job { Batch { era: u32, hw: usize, dir: Arc<PathBuf>, names: Vec<String> }, Root { era: u32, hw: usize, dir: Arc<PathBuf>, name: String }, Chunk { agg: Arc<Agg>, dirs: Vec<Vec<u16>> } }
 
 /// A walker with this many directories in hand hands half of them to a free walker: one huge folder (Windows, WinSxS,
 /// Program Files) is shared by all four, while a small folder finishes in one go.
@@ -679,6 +679,7 @@ fn sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (u64,
 
 /// Fills in the folder sizes found earlier this session for the folder rows of `dir` (before they are sorted).
 pub(super) fn fill_known_sizes(dir: &Path, rows: &mut [Row]) {
+    if winrust_common::folder_size_provider::selected().is_some() { return; }
     let Ok(sizes) = sizes().lock() else { return };
     if sizes.is_empty() { return; }
     for r in rows.iter_mut().filter(|r| r.dir && !r.hdr && r.size == SIZE_UNKNOWN) {
@@ -720,6 +721,24 @@ pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
                     let Ok(job) = next else { break };
                     let mut budget = 32;
                     match job {
+                        Job::Batch { era, hw, dir, names } => {
+                            let cancelled = || GEN.load(Relaxed) != era;
+                            if cancelled() { continue; }
+                            let mut indexed = match winrust_common::folder_size_provider::selected() {
+                                Some(winrust_common::folder_size_provider::Provider::Everything) =>
+                                    crate::everything_sizes::query(&dir, cancelled).unwrap_or_default(),
+                                None => Default::default(),
+                            };
+                            for name in names {
+                                if cancelled() { break; }
+                                let path = dir.join(&name);
+                                if let Some(bytes) = indexed.remove(&path) {
+                                    if walkable(&path) { post_size(era, hw, &name, bytes, true); }
+                                } else {
+                                    let _ = tx.send(Job::Root { era, hw, dir: dir.clone(), name });
+                                }
+                            }
+                        }
                         Job::Root { era, hw, dir, name } => {
                             if GEN.load(Relaxed) != era { continue; }
                             // Probing the volume can block. Keep it off the UI thread.
@@ -746,7 +765,7 @@ pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
     });
     let dir = Arc::new(dir);
     let era = GEN.load(Relaxed);
-    for name in names { let _ = tx.send(Job::Root { era, hw: h as usize, dir: dir.clone(), name }); }
+    let _ = tx.send(Job::Batch { era, hw: h as usize, dir, names });
 }
 
 /// Walks the directories in `dirs` depth-first: adds their file bytes to `agg` and puts each subfolder on the stack.
@@ -778,14 +797,14 @@ fn walk(tx: &std::sync::mpsc::Sender<Job>, agg: &Arc<Agg>, mut dirs: Vec<Vec<u16
 /// A walker is done with a part of `agg`'s folder: the last one posts the total (unless the listing changed).
 fn finish(agg: &Agg) {
     if agg.remaining.fetch_sub(1, AcqRel) == 1 && GEN.load(Relaxed) == agg.era {
-        post_size(agg.era, agg.hw, &agg.name, agg.total.load(Acquire));
+        post_size(agg.era, agg.hw, &agg.name, agg.total.load(Acquire), false);
     }
 }
 
 /// Hands a folder size to the UI thread (`WM_DIRSIZE`); the window frees the box. If the window is gone, free it here.
-fn post_size(era: u32, hw: usize, name: &str, bytes: u64) {
+fn post_size(era: u32, hw: usize, name: &str, bytes: u64, indexed: bool) {
     let reply = Box::into_raw(Box::new((era, name.to_string(), bytes)));
-    if unsafe { PostMessageW(hw as HWND, WM_DIRSIZE, reply as usize, 0) } == 0 {
+    if unsafe { PostMessageW(hw as HWND, WM_DIRSIZE, reply as usize, isize::from(indexed)) } == 0 {
         unsafe { drop(Box::from_raw(reply)) };
     }
 }
