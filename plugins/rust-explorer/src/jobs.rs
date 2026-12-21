@@ -264,7 +264,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
             Ok(JobProduct::None) => (None, None, false),
             Err(e) => (Some(e.message), None, e.invalidate_undo),
         };
-        let _ = crate::wm::JOB.post(h as isize, JobDone { err, undo, invalidate_undo, cut });
+        let _ = crate::wm::JOB.post(h, JobDone { err, undo, invalidate_undo, cut });
     });
     true
 }

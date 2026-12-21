@@ -14,7 +14,6 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{PostMessageW, WM_APP},
 };
 
-pub(crate) const WM_RELOAD: u32 = WM_APP;
 pub(crate) const WM_GO: u32 = WM_APP + 1; // address bar: Enter (wp 13) / Esc (wp 27)
 pub(crate) const WM_THUMB: u32 = WM_APP + 2; // worker -> UI: wp = Box<(era, row, HBITMAP)>
 pub(crate) const WM_NAV: u32 = WM_APP + 3; // wp: 1 back, 2 forward, 3 properties, 4 up, 5 address bar
@@ -131,7 +130,6 @@ mod tests {
     #[test]
     fn wm_app_ids_are_unique() {
         let ids: &[(&str, u32)] = &[
-            ("WM_RELOAD", WM_RELOAD),
             ("WM_GO", WM_GO),
             ("WM_THUMB", WM_THUMB),
             ("WM_NAV", WM_NAV),
@@ -157,7 +155,7 @@ mod tests {
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {
-            assert!(id >= WM_APP && id < 0xC000, "{name} ({id:#x}) is outside the WM_APP range");
+            assert!((WM_APP..0xC000).contains(&id), "{name} ({id:#x}) is outside the WM_APP range");
             assert!(seen.insert(id), "duplicate WM_APP id {id:#x} for {name}");
         }
     }
