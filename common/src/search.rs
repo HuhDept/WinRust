@@ -86,11 +86,23 @@ pub fn is_launchable_ext(name: &str) -> bool {
     })
 }
 
+/// Expects a file name; strips `.exe.lnk` as one shortcut suffix so `steam.exe.lnk` stays an exact match for `steam`.
 pub fn strip_app_ext(file: &str) -> &str {
-    if file.len() > 4 && is_launchable_ext(file) { &file[..file.len() - 4] } else { file }
+    if file.len() <= 4 || !is_launchable_ext(file) {
+        return file;
+    }
+    let stem = &file[..file.len() - 4];
+    if file.as_bytes().last_chunk::<4>().is_some_and(|e| e.eq_ignore_ascii_case(b".lnk"))
+        && stem.len() > 4
+        && stem.as_bytes().last_chunk::<4>().is_some_and(|e| e.eq_ignore_ascii_case(b".exe"))
+    {
+        &stem[..stem.len() - 4]
+    } else {
+        stem
+    }
 }
 
-/// Keeps `.url` in tier 2 so web links do not outrank matching `.lnk` apps or exact `.exe` programs.
+/// Expects a lower-case path. Keeps `.url` in tier 2 so web links do not outrank matching `.lnk` apps or exact `.exe` programs.
 pub fn path_tier(lower_path: &str) -> u8 {
     if lower_path.ends_with(".lnk") {
         if lower_path.contains(START_MENU) && !lower_path.contains(START_MENU_STARTUP) {
@@ -437,6 +449,19 @@ mod tests {
         assert_eq!(bat_paths[2], r"D:\Python\hydra\grammar");
         assert_eq!(strip_app_ext(".url"), ".url");
         assert_eq!(strip_app_ext("game.url"), "game");
+        assert_eq!(strip_app_ext("GAME.URL"), "GAME");
+        assert_eq!(strip_app_ext("steam.exe.lnk"), "steam");
+        assert_eq!(strip_app_ext("STEAM.EXE.LNK"), "STEAM");
+        assert_eq!(strip_app_ext(".exe.lnk"), ".exe");
+        assert_eq!(strip_app_ext("游戏.URL"), "游戏");
+        assert_eq!(strip_app_ext("foo.exe.url"), "foo.exe");
+
+        let mut exe_lnk_paths = vec![
+            r"C:\Users\Alice\Desktop\Steam1.lnk".to_string(),
+            r"C:\Users\Alice\Desktop\steam.exe.lnk".to_string(),
+        ];
+        sort_paths(&mut exe_lnk_paths, "steam");
+        assert_eq!(exe_lnk_paths[0], r"C:\Users\Alice\Desktop\steam.exe.lnk");
     }
 
     #[test]

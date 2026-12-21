@@ -872,7 +872,7 @@ mod tests {
         idx.insert(32, 31, "Programs");
         idx.insert(33, 32, "My Editor.lnk");
         idx.insert(34, 6, "editor"); // exact name match, but not an app shortcut
-        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (e.g. Recent): second tier, after the apps
+        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (not Recent): second tier, after the apps
         let (p, _) = query(&idx, 'C', &["editor".into()], &[]);
         assert_eq!(p[0], "C:\\ProgramData\\Start Menu\\Programs\\My Editor.lnk");
         assert!(p[1].ends_with("My Editor.lnk") && !p[1].contains("Start Menu"), "other shortcuts come right after the apps");
@@ -980,13 +980,15 @@ mod tests {
         idx.insert(2, 1, "Desktop");
         idx.insert(3, 2, "Marvel Rivals.url");
         idx.insert(4, 2, "Grammar Correct.bat");
-        for i in 0..120u64 {
+        idx.insert(5, 2, "grammar.cmd");
+        for i in 0..1050u64 {
             idx.insert(10 + i, 0, &format!("d{i}"));
-            idx.insert(200 + i, 10 + i, "grammar");
-            idx.insert(400 + i, 10 + i, "Marvel Rivals");
+            idx.insert(2000 + i, 10 + i, "grammar");
+            idx.insert(4000 + i, 10 + i, "Marvel Rivals");
         }
         let (p, _) = query(&idx, 'C', &["grammar".into()], &[]);
-        assert_eq!(p[0], "C:\\Users\\Desktop\\Grammar Correct.bat");
+        assert_eq!(p[0], "C:\\Users\\Desktop\\grammar.cmd");
+        assert_eq!(p[1], "C:\\Users\\Desktop\\Grammar Correct.bat");
         let (p, _) = query(&idx, 'C', &["marvel".into(), "rivals".into()], &[]);
         assert_eq!(p[0], "C:\\Users\\Desktop\\Marvel Rivals.url");
     }
