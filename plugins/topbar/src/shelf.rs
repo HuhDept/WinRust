@@ -18,7 +18,7 @@ const ICON: i32 = 16;
 const TOP: i32 = 5; // the icons' upper edge (the dot of the app in front has the room below)
 const GAP: i32 = 9;
 const PAD: i32 = 13;
-const WORD_GAP: i32 = 9; // between the language, the battery and the time
+const WORD_GAP: i32 = 9; // between the battery and the time
 const FOOT: i32 = 9; // how far a foot reaches out along the edge, and up
 const MAX_APPS: usize = 12;
 const RISE_MS: f32 = 150.0; // it comes out of the edge once the dock is down
@@ -66,18 +66,6 @@ pub(crate) fn out(v: f32, p: f32, dt: f32, active: bool) -> f32 {
         (v + dt / RISE_MS).min(1.0)
     } else {
         v.min(1.0 - smooth(0.0, 0.12, p))
-    }
-}
-
-/// The typing language as the notch names it: two letters of the dock's label ("ENG" is "EN", "ARA" is "AR"); a label
-/// in another script as it is; nothing while the language is not known.
-pub(crate) fn short_lang(label: &str) -> String {
-    if label.chars().count() >= 2 && label.chars().all(|c| c.is_ascii_alphabetic()) {
-        label[..2].to_uppercase()
-    } else if label == "—" {
-        String::new()
-    } else {
-        label.to_string()
     }
 }
 
@@ -171,13 +159,9 @@ pub(crate) unsafe fn update() {
     let (time, _) = clock_texts();
     let p_ = pal();
     let g = i18n::style::glass_cfg();
-    // after the apps: the typing language, the battery, the time (the first two a little dimmer: the time leads)
+    // after the apps: the battery, the time (the first a little dimmer: the time leads)
     let quiet = mix(p_.text, p_.dim, 0.45);
     let mut words: Vec<(String, u32)> = Vec::new();
-    let lang = LANG_LABEL.with_borrow(|l| short_lang(l));
-    if !lang.is_empty() {
-        words.push((lang, quiet));
-    }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         words.push((format!("{pct}%"), if pct <= 20 && !ac { rgb(255, 105, 97) } else { quiet }));
@@ -410,12 +394,6 @@ mod tests {
         assert!(out(1.0, 0.05, 15.0, true) < 1.0); // the dock stands up: back in
         assert_eq!(out(1.0, 0.12, 15.0, true), 0.0); // and gone before the dock is seen
         assert_eq!(out(1.0, 0.0, 15.0, false), 0.0); // a fullscreen app, or the setting off
-    }
-
-    #[test]
-    fn the_typing_language_in_two_letters() {
-        assert_eq!((short_lang("ENG"), short_lang("ARA"), short_lang("en")), ("EN".into(), "AR".into(), "EN".into()));
-        assert_eq!((short_lang("中"), short_lang("—"), short_lang("")), ("中".into(), String::new(), String::new()));
     }
 
     #[test]

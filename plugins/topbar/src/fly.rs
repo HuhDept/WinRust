@@ -467,10 +467,6 @@ pub fn month_only() -> bool {
     FLY.get() == Some(Kind::Cal) && CAL_MINI.get()
 }
 
-pub fn has_text_input() -> bool {
-    matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
-}
-
 pub fn any_open() -> bool {
     FLY.get().is_some()
 }

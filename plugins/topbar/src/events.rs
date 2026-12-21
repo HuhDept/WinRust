@@ -4,7 +4,9 @@
 use super::*;
 
 thread_local! {
-    pub(super) static APP_FG: Cell<HWND> = const { Cell::new(null_mut()) }; // last foreground window that is not ours: the language button acts on it
+    pub(super) static APP_FG: Cell<HWND> = const { Cell::new(null_mut()) }; // last foreground window that is not ours: what the bar's actions act on while one of our windows holds the foreground
+    /// Repaint bookkeeping: the hash of what was last painted, and how many ticks since it was last repainted.
+    pub(super) static SIG: Cell<(u64, u32)> = const { Cell::new((0, 0)) };
 }
 
 /// The app window the user is typing in: the foreground window, or, while our own bar / panel / menu holds the

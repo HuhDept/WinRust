@@ -120,7 +120,7 @@ use windows::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    Globalization::{GetDateFormatW, GetLocaleInfoW, GetTimeFormatW},
+    Globalization::{GetDateFormatW, GetTimeFormatW},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::*,
@@ -184,7 +184,6 @@ const SEARCH: i32 = -10;
 const TRASH: i32 = -40; // Recycle Bin button, right of Task View (#956)
 const TASKVIEW: i32 = -14; // Task View button (virtual desktops), right of search (#83)
 const CLOCK: i32 = -4;
-const LANG: i32 = -6;
 const WIFI_I: i32 = -7;
 const VOL_I: i32 = -8;
 const BAT_I: i32 = -9;
@@ -201,9 +200,8 @@ const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hiber
 const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
-// The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
-// percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
-const SYS_LANG: i32 = 42; // the language label's slot
+// The right group: one pill with the wifi, the volume and (on a laptop) the battery with its percentage. layout()
+// adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
 const SYS_WIFI: i32 = 32; // the wifi icon's slot
 const SYS_VOL: i32 = 22; // the volume glyph
 const SYS_BAT_W: i32 = 22; // the battery itself
@@ -228,8 +226,7 @@ const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our powe
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
 const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space with no explorer (wp 1 = Shift held: previous layout)
-const LANG_TIMER: usize = 10; // 9 is the charging animation
-const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
+const DRAG_POLL_TIMER: usize = 10; // 9 is the charging animation
 const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
 const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
@@ -333,7 +330,7 @@ pub(crate) const OPTS: [(Opt, &str); 59] = [
     (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = 16 (#615)
     (Opt::GpuWidget, "topbar-widget-gpu.txt"), // (#853)
     (Opt::RecycleBin, "topbar-recycle-bin.txt"), // 1: a Recycle Bin button by Task View (#956)
-    (Opt::NoLang, "topbar-no-lang.txt"), // 1: no input-language label (DEU, ENG...) in the system group; the layouts and their hotkeys stay
+    (Opt::NoLang, "topbar-no-lang.txt"), // retired: the input-language label was removed; kept so the options after it keep their indices (and files)
     (Opt::NoStartPins, "topbar-no-start-pins.txt"), // 1: hide the classic Start pinned section
     (Opt::NoIconContrast, "topbar-no-icon-contrast.txt"), // 1: draw icons with their own colours, no contrast correction (#533)
     (Opt::Spacing, "topbar-spacing.txt"), // room around the app icons: an index into SPACING_AIR
@@ -629,9 +626,6 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
             }
         }
-        // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
-        LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
-        LANG => next_lang(BAR.load(Relaxed) as HWND, false),
         WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
         WIFI_I => match net_right_click(quick::has_wifi()) {
             NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
@@ -821,10 +815,9 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         SHOWDESK => l.clock.1 + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
-        LANG => l.sys.0 + sc(lang_slot()) / 2,
-        WIFI_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) / 2,
-        VOL_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) / 2,
-        BAT_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
+        WIFI_I => l.sys.0 + sc(SYS_WIFI) / 2,
+        VOL_I => l.sys.0 + sc(SYS_WIFI) + sc(SYS_VOL) / 2,
+        BAT_I => l.sys.0 + sc(SYS_WIFI) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
         t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24) + sc(12),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }
@@ -992,13 +985,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
             }
-            refresh_lang();
         }
-        WM_TIMER if wp == LANG_TIMER => {
-            refresh_lang();
+        WM_TIMER if wp == DRAG_POLL_TIMER => {
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
         }
-        LANG_READY => lang_ready(hwnd),
         WM_TIMER if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
         WM_TIMER if wp == 4 => {
             InvalidateRect(hwnd, null(), 0);
@@ -1231,7 +1221,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         WM_DESTROY => {
-            lang::stop();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();
             ab.cbSize = size_of::<APPBARDATA>() as u32;
@@ -1438,15 +1427,13 @@ fn main() {
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
         hide_taskbar();
-        lang::init(hwnd);
-        refresh_lang();
         place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
         announce(); // apps already running re-add their icons to us
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
-        SetTimer(hwnd, LANG_TIMER, 80, None); // Shift can change IME mode without changing the layout or focus
+        SetTimer(hwnd, DRAG_POLL_TIMER, 80, None); // a drag held over the bar is polled
         BAR.store(hwnd as isize, Relaxed);
         touchpad::listen(hwnd); // three-finger swipe down: Explorer's own does nothing while its taskbar is hidden
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
@@ -1854,17 +1841,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn single_layout_indicator_has_a_compact_slot() {
-        use super::*;
-        set_opt(Opt::NoLang, 0); // these tests are about the label being there
-        let saved = LANG_LABEL.replace("ENG".to_string());
-        assert_eq!(lang_slot(), SYS_LANG);
-        LANG_LABEL.set("中".to_string());
-        if !vert() { assert_eq!(lang_slot(), 28); }
-        LANG_LABEL.set(saved);
-    }
-
     /// The right group ends where its last icon ends: a wider slot was the hole between the volume icon and the clock
     /// (and a battery panel under a click on empty space).
     #[test]
@@ -1873,11 +1849,10 @@ mod tests {
         if mac_dock() {
             return; // this PC runs the Oxid dock, which lays the group out by its symbols' ink (mac::status)
         }
-        set_opt(Opt::NoLang, 0);
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
+        assert_eq!(sys_w(), SYS_WIFI + SYS_VOL + SYS_END);
         BAT.set((80, false));
-        assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
+        assert_eq!(sys_w(), SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
         BAT.set((-1, false));
     }
 

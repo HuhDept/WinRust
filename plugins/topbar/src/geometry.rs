@@ -164,22 +164,13 @@ pub(super) fn bar_h() -> i32 {
     if vert() { sc(60 + d) } else { sc(BAR_H + d) }
 }
 
-pub(super) fn lang_slot() -> i32 {
-    // topbar-no-lang.txt = 1: no label, and no slot for it either (paint() and the hit test then skip it).
-    if opt(Opt::NoLang) != 0 {
-        return 0;
-    }
-    // A single CJK layout indicator needs less room than a three-letter tag.
-    if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
-}
-
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
     if mac_dock() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
-    sc(lang_slot() + SYS_WIFI + SYS_VOL + SYS_END + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })
+    sc(SYS_WIFI + SYS_VOL + SYS_END + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })
 }
 
 /// Width and height of `s` in the font `f` of `dc`.

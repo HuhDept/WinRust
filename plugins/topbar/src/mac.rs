@@ -55,12 +55,10 @@ pub(crate) fn side() -> (f32, f32) {
     i18n::style::dock_side(sizes().1)
 }
 
-/// The dock's status group, px from its left edge: the language's slot, then one pill with the network symbol, the
-/// volume and the battery with its percentage. The three symbols are one height, and the air between their ink is
-/// the same as at the pill's two ends.
+/// The dock's status group, px from its left edge: one pill with the network symbol, the volume and the battery with
+/// its percentage. The three symbols are one height, and the air between their ink is the same as at the pill's two ends.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct Status {
-    pub lang: i32,      // the language slot's width
     pub pill: i32,      // where the pill starts
     pub wifi: (i32, i32), // the network symbol: its centre and its size (the symbol is 1.25 of it wide, as tall as it)
     pub vol: i32,       // the volume's ink: its left edge
@@ -75,12 +73,12 @@ pub(crate) struct Status {
 pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
     let r = |v: f32| (v * u).round() as i32;
     let (pad, gap) = (r(9.0), r(9.0));
-    let (lang, size) = (r(36.0), r(13.5)); // as tall as the volume glyph's ink
+    let size = r(13.5); // as tall as the volume glyph's ink
     let wifi_w = (size as f32 * 1.25).round() as i32;
-    let pill = lang + r(2.0);
+    let pill = 0;
     let x0 = pill + pad;
     let vol = x0 + wifi_w + gap;
-    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (vol - gap / 2, i32::MAX), ..Default::default() };
+    let mut st = Status { pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (vol - gap / 2, i32::MAX), ..Default::default() };
     let mut end = vol + vol_w;
     if let Some(pw) = pct_w {
         st.bat.0 = end + gap;
@@ -93,7 +91,7 @@ pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
 }
 
 thread_local! {
-    static STATUS: Cell<(u64, Status, [i32; 4])> = const { Cell::new((0, Status { lang: 0, pill: 0, wifi: (0, 0), vol: 0, bat: (0, 0, 0), pct: 0, cuts: (0, 0), w: 0 }, [0; 4])) };
+    static STATUS: Cell<(u64, Status, [i32; 4])> = const { Cell::new((0, Status { pill: 0, wifi: (0, 0), vol: 0, bat: (0, 0, 0), pct: 0, cuts: (0, 0), w: 0 }, [0; 4])) };
 }
 
 /// The status group as it stands now, and the volume glyph's ink in its font: where it starts in the glyph's cell
@@ -1010,12 +1008,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
     let (st, vink) = status();
-    wash(dc, cell(tb.left, st.lang), lit(LANG, hot == LANG), sc(8));
     let grp = RECT { left: tb.left + st.pill, top, right: tb.right, bottom: bot };
     let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick));
     wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)) * 0.07, sc(8));
     SelectObject(dc, f_small);
-    paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3));
     net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph);
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
