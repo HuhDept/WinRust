@@ -66,7 +66,7 @@ pub(super) fn new_entry_name(base: &str, folder: bool, n: u32) -> String {
     format!("{stem} ({n}){ext}")
 }
 
-fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> String {
+pub(super) fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> String {
     tf!("Не удалось создать «{}» в папке {}: {}", "Couldn't create \"{}\" in {}: {}", ja: "{} を {} に作成できませんでした: {}", pt: "Não foi possível criar \"{}\" em {}: {}", zh: "无法创建“{}”（{}）：{}", es: "No se pudo crear \"{}\" en {}: {}", de: "\"{}\" konnte in {} nicht erstellt werden: {}", fr: "Impossible de créer « {} » dans {} : {}", tr: "\"{}\" {} klasöründe oluşturulamadı: {}", tw: "無法建立「{}」（{}）：{}", ko: "{}을(를) {}에 만들 수 없습니다: {}", name, dir.display(), e)
 }
 
@@ -74,6 +74,10 @@ fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> String {
 /// An existing item is never opened or truncated: folders are made with mkdir, files with CREATE_NEW, and a name taken
 /// since the last try is simply the next number. Failures come back as a text for the user, never as a silent None.
 pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<String, String> {
+    new_entry_with(dir, base, folder, |_| Ok(()))
+}
+
+pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<String, String> {
     if zipx::split_zip(dir).is_some() {
         return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다").to_string());
     }
@@ -84,7 +88,17 @@ pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<Strin
         let made = if folder {
             fs::create_dir(&path)
         } else {
-            fs::OpenOptions::new().write(true).create_new(true).open(&path).map(drop)
+            match fs::File::create_new(&path) {
+                Ok(mut file) => {
+                    if let Err(e) = fill(&mut file) {
+                        drop(file);
+                        let _ = fs::remove_file(&path);
+                        return Err(creation_error(dir, &name, &e));
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
         };
         match made {
             Ok(()) => {
@@ -249,6 +263,28 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     } else if shell_paste(h, cut, &paths, dir) && clear_cut(cut, clipboard, clipboard_sequence()) {
         sh::clip_clear();
     }
+}
+
+/// "Paste shortcut", as in Explorer: a `.lnk` in `dir` for each file or folder on the clipboard ("name - Shortcut",
+/// numbered when taken). The clipboard keeps what it holds, also after a cut. Returns the shortcuts made.
+pub(super) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
+    if zipx::split_zip(dir).is_some() { return Vec::new(); } // an archive is read-only here
+    let Some((paths, _)) = sh::clip_get() else { return Vec::new() };
+    let mut made = Vec::new();
+    for p in &paths {
+        match sh::create_shortcut(p, dir) {
+            Ok(lnk) => made.push(lnk),
+            Err(e) => {
+                warn(h, &e); // one box, not one per item: the rest would fail the same way (a read-only folder)
+                break;
+            }
+        }
+    }
+    made
+}
+
+pub(super) fn paste_shortcut_label() -> &'static str {
+    t!("Вставить ярлык", "Paste shortcut", ja: "ショートカットの貼り付け", pt: "Colar atalho", zh: "粘贴快捷方式", cs: "Vložit zástupce", es: "Pegar acceso directo", de: "Verknüpfung einfügen", fr: "Coller le raccourci", tr: "Kısayol yapıştır", tw: "貼上捷徑", ko: "바로 가기 붙여넣기")
 }
 
 /// A job moved everything that was cut: the clipboard is emptied, unless something else was copied meanwhile.
