@@ -151,6 +151,10 @@ mod tests {
             ("WM_LABEL_FULL", WM_LABEL_FULL),
             ("WM_NET", WM_NET),
             ("WM_DESTHUMB", WM_DESTHUMB),
+            ("WM_TAB_DRAG", WM_TAB_DRAG),
+            ("WM_TAB_DRAG_LEAVE", WM_TAB_DRAG_LEAVE),
+            ("WM_TAB_MOVE", WM_TAB_MOVE),
+            ("WM_LOOK", WM_LOOK),
             ("WM_PREVIEW", WM_PREVIEW),
         ];
         let mut seen = HashSet::new();
