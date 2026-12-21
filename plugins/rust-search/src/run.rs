@@ -153,6 +153,8 @@ pub const KNOWN: &[(&str, &str, &str, &str, &str, &str)] = &[
     ("ms-settings:appsfeatures", "Параметры: установленные приложения", "Settings: installed apps", "設定: インストールされているアプリ", "Configurações: aplicativos instalados", "设置：已安装的应用"),
     ("ms-settings:personalization", "Параметры: персонализация", "Settings: personalization", "設定: 個人用設定", "Configurações: personalização", "设置：个性化"),
     ("ms-settings:sound", "Параметры: звук", "Settings: sound", "設定: サウンド", "Configurações: som", "设置：声音"),
+    ("ms-settings:regionlanguage", "Язык", "Language", "言語", "Idioma", "语言"),
+    ("ms-settings:dateandtime", "Часовой пояс", "Time zone", "タイムゾーン", "Fuso horário", "时区"),
 ];
 const POPULAR: usize = 8;
 

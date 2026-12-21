@@ -701,6 +701,10 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
                 (None, true) => {
+                    let target = pin.and_then(|i| PINS.with_borrow(|p| p.get(i).map(|p| p.target.clone()))).unwrap_or_default();
+                    if !target.is_empty() && unsafe { restore_hidden_window_for(&target) } {
+                        // existing hidden window restored; do not start a second instance
+                    } else {
                     let launch = PINS.with_borrow_mut(|pins| pin.and_then(|i| pins.get_mut(i)).map(|p| {
                         if !p.file_manager {
                             p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
@@ -720,6 +724,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                             open(&lnk);
                         }
                     }
+                    } // end hidden-window else
                 }
                 (Some(&w), false) => close_window(w), // right / middle click
                 // several windows of one app: pick which one (the same list the right-click menu opens with)

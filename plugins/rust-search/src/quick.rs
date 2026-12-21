@@ -39,7 +39,11 @@ pub fn answers(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>
         }
         return v;
     }
-    if ql.chars().count() < 3 {
+    // Complete two-Han-character queries (e.g. terminal/settings/language/time-zone in Chinese) are already whole search terms,
+    // even though they are only two characters long: let them reach the built-in (localized) matcher below. Short Latin
+    // prefixes stay gated.
+    let two_han = ql.chars().count() == 2 && ql.chars().all(|c| matches!(c as u32, 0x4E00..=0x9FFF | 0x3400..=0x4DBF));
+    if ql.chars().count() < 3 && !two_han {
         return v;
     }
     for m in mods {
