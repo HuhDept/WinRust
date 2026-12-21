@@ -317,11 +317,6 @@ mod tests {
         assert!((dock_out.progress(2075) - 0.5).abs() < 0.01);
         assert_eq!(dock_out.progress(2150), 0.0);
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CLOCK_BASE_MS, now_ms};
 
     #[test]
     fn now_ms_is_monotonic_and_non_zero() {
