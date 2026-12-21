@@ -1,9 +1,10 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
-//! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, and Copy.
+//! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, Upload, and Copy.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
 mod ui;
 use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
+use super::shotup::Expiry;
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -61,6 +62,8 @@ struct St {
     hover_win: Option<Rect>,
     hover_top: Option<TopAction>,
     hover_sel: Option<SelAction>,
+    hover_expiry: Option<Expiry>,
+    upload_menu: bool,
     top_bar: TopBarLayout,
     open_at: Instant,
     sel_bar_at: Option<Instant>,
@@ -123,9 +126,19 @@ fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin")),
         SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit")),
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save")),
+        SelAction::Upload => ("\u{E898}", t!("Загр.", "Upload")),
         SelAction::Text => ("\u{E8D2}", t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字")),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy")),
         SelAction::Clear => ("\u{E8BB}", ""),
+    }
+}
+
+fn expiry_label(e: Expiry) -> &'static str {
+    match e {
+        Expiry::H1 => t!("1 час", "1 hour"),
+        Expiry::H12 => t!("12 часов", "12 hours"),
+        Expiry::H24 => t!("24 часа", "24 hours"),
+        Expiry::H72 => t!("72 часа", "72 hours"),
     }
 }
 
@@ -237,6 +250,8 @@ unsafe fn run() {
         hover_win: None,
         hover_top: None,
         hover_sel: None,
+        hover_expiry: None,
+        upload_menu: false,
         top_bar,
         open_at: Instant::now(),
         sel_bar_at: None,
@@ -519,6 +534,16 @@ fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     Some(sb.offset_y(dy))
 }
 
+fn current_upload_menu(s: &St) -> Option<ui::UploadMenuLayout> {
+    if !s.upload_menu {
+        return None;
+    }
+    let sb = current_sel_bar(s)?;
+    let anchor = ui::sel_action_rect(&sb, SelAction::Upload)?;
+    let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
+    Some(ui::upload_menu_layout(anchor, bounds, s.scale))
+}
+
 unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
@@ -631,11 +656,14 @@ unsafe fn paint(hw: HWND) {
                 let (glyph, label) = sel_item_meta(act);
                 let is_primary = act == SelAction::Copy;
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
+                let is_menu = act == SelAction::Upload && s.upload_menu;
                 let is_hover = s.hover_sel == Some(act);
                 let st = if is_primary {
                     BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
                 } else if is_active {
                     BtnStyle { fg: pal.text, bg: None }
+                } else if is_menu {
+                    BtnStyle { fg: pal.text, bg: Some(pal.active) }
                 } else if is_hover {
                     BtnStyle { fg: pal.text, bg: Some(pal.hover) }
                 } else {
@@ -647,6 +675,26 @@ unsafe fn paint(hw: HWND) {
             if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
+        }
+
+        // Upload expiry menu
+        if let Some(um) = current_upload_menu(s)
+            && um.menu.intersects(paint_r)
+        {
+            draw_rrect(hdc, um.menu, pal.bg, Some(pal.line), (10.0 * s.scale).round() as i32);
+            SetBkMode(hdc, TRANSPARENT as i32);
+            let old_f = SelectObject(hdc, s.f_ui);
+            for (e, r) in um.items {
+                if s.hover_expiry == Some(e) {
+                    draw_rrect(hdc, r, pal.hover, None, (6.0 * s.scale).round() as i32);
+                }
+                SetTextColor(hdc, if s.hover_expiry == Some(e) { pal.text } else { pal.dim });
+                let txt = super::wide(expiry_label(e));
+                let inner = (10.0 * s.scale).round() as i32;
+                let mut tr = RECT { left: r.left + inner, top: r.top, right: r.right - inner, bottom: r.bottom };
+                DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
+            SelectObject(hdc, old_f);
         }
     });
 
@@ -713,6 +761,7 @@ enum CompleteKind {
     Save,
     Edit,
     Pin,
+    Upload(Expiry),
 }
 
 unsafe fn complete(hw: HWND, kind: CompleteKind) {
@@ -748,6 +797,7 @@ unsafe fn complete(hw: HWND, kind: CompleteKind) {
         CompleteKind::Pin => {
             spawn_pinned_window(piece, vx + r.left, vy + r.top, r.w(), r.h());
         }
+        CompleteKind::Upload(expiry) => super::upload_bitmap(piece, &app, expiry),
     }
 }
 
@@ -910,6 +960,8 @@ unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.mode = mode;
         s.tool = None;
         s.tool_anim = None;
+        s.upload_menu = false;
+        s.hover_expiry = None;
         s.sel_pressed = false;
         s.sel_press_anim = None;
         s.strokes.clear();
@@ -964,8 +1016,19 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                     s.active_stroke = None;
                     s.tool = None;
                     s.tool_anim = None;
+                    s.upload_menu = false;
+                    s.hover_expiry = None;
                     s.sel_pressed = false;
                     s.sel_press_anim = None;
+                }
+            });
+            InvalidateRect(hw, null(), 0);
+        }
+        SelAction::Upload => {
+            ST.with_borrow_mut(|slot| {
+                if let Some(s) = slot.as_mut() {
+                    s.upload_menu = !s.upload_menu;
+                    s.hover_expiry = None;
                 }
             });
             InvalidateRect(hw, null(), 0);
@@ -1053,6 +1116,35 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_LBUTTONDOWN => {
+            let menu = ST.with_borrow(|slot| {
+                slot.as_ref().and_then(|s| {
+                    if s.upload_menu {
+                        current_upload_menu(s).map(|m| (m.menu, ui::hit_upload_menu(&m, pt)))
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some((menu_r, choice)) = menu {
+                if let Some(e) = choice {
+                    ST.with_borrow_mut(|slot| {
+                        if let Some(s) = slot.as_mut() {
+                            s.upload_menu = false;
+                            s.hover_expiry = None;
+                        }
+                    });
+                    complete(hw, CompleteKind::Upload(e));
+                } else if !menu_r.contains(pt) {
+                    ST.with_borrow_mut(|slot| {
+                        if let Some(s) = slot.as_mut() {
+                            s.upload_menu = false;
+                            s.hover_expiry = None;
+                        }
+                    });
+                    InvalidateRect(hw, null(), 0);
+                }
+                return 0;
+            }
             let (in_top, top_hit) = ST.with_borrow(|slot| {
                 slot.as_ref().map_or((false, None), |s| {
                     let tb = current_top_bar(s);
@@ -1185,13 +1277,16 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 }
                 let tb = current_top_bar(s);
                 let in_top = tb.bar.contains(pt);
-                let ht = if in_top { ui::hit_top_bar(&tb, pt) } else { None };
+                let menu = current_upload_menu(s);
+                let in_menu = menu.as_ref().is_some_and(|m| m.menu.contains(pt));
+                let ht = if in_top && !in_menu { ui::hit_top_bar(&tb, pt) } else { None };
                 let (in_sel, hs) = current_sel_bar(s).map_or((false, None), |sb| {
-                    let inside = sb.bar.contains(pt);
+                    let inside = sb.bar.contains(pt) && !in_menu;
                     (inside, if inside { ui::hit_sel_bar(&sb, pt) } else { None })
                 });
-                let over_ui = in_top || in_sel;
-                if ht.is_some() || hs.is_some() {
+                let he = if in_menu { menu.as_ref().and_then(|m| ui::hit_upload_menu(m, pt)) } else { None };
+                let over_ui = in_top || in_sel || in_menu;
+                if ht.is_some() || hs.is_some() || he.is_some() {
                     cursor = IDC_HAND;
                 } else if over_ui {
                     cursor = IDC_ARROW;
@@ -1204,9 +1299,10 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 }
                 s.cursor = cursor;
-                if ht != s.hover_top || hs != s.hover_sel {
+                if ht != s.hover_top || hs != s.hover_sel || he != s.hover_expiry {
                     s.hover_top = ht;
                     s.hover_sel = hs;
+                    s.hover_expiry = he;
                     changed = true;
                 }
                 if s.mode == Mode::Window && s.sel.is_none() {
@@ -1268,14 +1364,39 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_RBUTTONDOWN => {
-            DestroyWindow(hw);
+            let closed = ST.with_borrow_mut(|slot| {
+                let Some(s) = slot.as_mut() else { return false };
+                if s.upload_menu {
+                    s.upload_menu = false;
+                    s.hover_expiry = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            if closed {
+                InvalidateRect(hw, null(), 0);
+            } else {
+                DestroyWindow(hw);
+            }
             0
         }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
             if wp == VK_ESCAPE as usize {
-                let had_sel = ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.sel.is_some()));
-                if had_sel {
+                let closed = ST.with_borrow_mut(|slot| {
+                    let Some(s) = slot.as_mut() else { return false };
+                    if s.upload_menu {
+                        s.upload_menu = false;
+                        s.hover_expiry = None;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if closed {
+                    InvalidateRect(hw, null(), 0);
+                } else if ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.sel.is_some())) {
                     handle_sel_action(hw, SelAction::Clear);
                 } else {
                     DestroyWindow(hw);
