@@ -2009,8 +2009,8 @@ unsafe fn draw_purge(dc: HDC, w: i32, v: &View, pv: &PView) {
 
 
 /// A Run-box entry ("cmd", "%appdata%", "control") as a real path the shell has an icon for: %VARIABLES% expanded and a
-/// bare name looked up on PATH like Win+R does. Anything else comes back as it was.
-unsafe fn icon_path(p: &str) -> String {
+/// bare name looked up on PATH before trying an installed app's display name.
+unsafe fn icon_path(p: &str, run: bool) -> String {
     use windows_sys::Win32::Storage::FileSystem::SearchPathW;
     let mut e = String::new();
     let mut rest = p;
@@ -2034,7 +2034,8 @@ unsafe fn icon_path(p: &str) -> String {
     }
     let mut b = [0u16; 520];
     let n = SearchPathW(null(), wide(&e).as_ptr(), wide(".exe").as_ptr(), b.len() as u32, b.as_mut_ptr(), null_mut()) as usize;
-    if n > 0 && n < b.len() { String::from_utf16_lossy(&b[..n]) } else { e }
+    if n > 0 && n < b.len() { return String::from_utf16_lossy(&b[..n]); }
+    if run { run::app_row(p, &winrust_common::apps::catalog()).unwrap_or(e) } else { e }
 }
 
 // Icons load on a worker thread: SHGetFileInfoW can hang for minutes on a cloud-only file or an offline drive,
@@ -2139,18 +2140,21 @@ unsafe fn ensure_icons(h: HWND) {
     if need.is_empty() {
         return;
     }
+    let run = st(|s| s.run);
     let hw = h as isize;
     std::thread::spawn(move || unsafe {
         use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         for p in need {
-            if winrust_common::apps::id_of(&p).is_some() {
-                ICONS_DONE.lock().unwrap().push((p.clone(), shell_item_icon(&p)));
+            let path = icon_path(&p, run);
+            if winrust_common::apps::id_of(&path).is_some() {
+                let icon = shell_item_icon(&path);
+                ICONS_DONE.lock().unwrap().push((p, icon));
                 PostMessageW(hw as HWND, WM_ICONS, 0, 0);
                 continue;
             }
             let mut fi: SHFILEINFOW = zeroed();
-            let path = wide(&icon_path(&p));
+            let path = wide(&path);
             SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
             if fi.hIcon.is_null() {
                 // no icon of its own (unregistered type, vanished file): the generic one for that extension
