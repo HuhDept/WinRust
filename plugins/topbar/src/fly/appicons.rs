@@ -13,7 +13,7 @@ struct IconQueue {
 static ICON_WORK: OnceLock<(Mutex<IconQueue>, Condvar)> = OnceLock::new();
 static ICON_DONE: Mutex<Vec<(Vec<u16>, isize)>> = Mutex::new(Vec::new());
 
-pub(super) fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
+fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     ICON_WORK.get_or_init(|| {
         let pair = (Mutex::new(IconQueue { fifo: VecDeque::new(), queued: HashSet::new() }), Condvar::new());
         std::thread::spawn(|| unsafe {
