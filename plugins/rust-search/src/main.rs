@@ -193,7 +193,7 @@ impl Index {
         self.arena.shrink_to_fit();
     }
 }
-const SHOW: usize = 10000;
+// SHOW is now user-configurable via search-limit.txt (default 10000).
 
 fn open_volume(drive: char) -> Result<HANDLE, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
@@ -470,7 +470,7 @@ fn term_matches(name: &str, t: &str) -> bool {
 
 /// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
 /// Paths under `rules` (the user's search-exclude.txt) are not hits at all, so they cannot fill the 100 rows.
-fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
+fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], limit: usize) -> (Vec<String>, usize) {
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
@@ -483,10 +483,10 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
     });
     let total = hits.len();
     // shortcut: ties beyond the best CAND candidates are cut in arbitrary order; raise CAND if that ever shows.
-    const CAND: usize = 10000;
-    if hits.len() > CAND {
-        hits.select_nth_unstable(CAND - 1);
-        hits.truncate(CAND);
+    let cand = limit.max(1);
+    if hits.len() > cand {
+        hits.select_nth_unstable(cand - 1);
+        hits.truncate(cand);
     }
     // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
     let mut paths: Vec<(u8, u8, u8, usize, String)> = hits
@@ -500,19 +500,19 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
         })
         .collect();
     paths.sort_unstable();
-    (paths.into_iter().take(SHOW).map(|t| t.4).collect(), total)
+    (paths.into_iter().take(limit).map(|t| t.4).collect(), total)
 }
 
 const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
-fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> String {
-    let (paths, total) = query(idx, drive, terms, rules);
+fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], limit: usize) -> String {
+    let (paths, total) = query(idx, drive, terms, rules, limit);
     let mut out = paths.join("\n");
     if !out.is_empty() {
         out.push('\n');
     }
-    if total > SHOW {
-        out += &format!("... {} more\n", total - SHOW);
+    if total > limit {
+        out += &format!("... {} more\n", total - limit);
     }
     out
 }
@@ -590,10 +590,24 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
                 let (q, rest) = req.split_once('\n').unwrap_or((&req, ""));
                 let list = q.strip_prefix(LIST);
                 let terms = if list.is_some() { vec![] } else { split_terms(q) };
-                let rules: Vec<Exclude> = parse_excludes(rest).into_iter().filter(|r| r.drive.is_none_or(|d| d == drive)).collect();
+                // Parse the user's result limit from a `#limit:N` line (sent by the client).
+                let mut limit = 10000usize;
+                let mut rest_lines = Vec::new();
+                for line in rest.lines() {
+                    if let Some(n) = line.trim().strip_prefix("#limit:") {
+                        if let Ok(v) = n.trim().parse::<usize>() {
+                            if v > 0 && v <= 100_000 {
+                                limit = v;
+                            }
+                        }
+                    } else {
+                        rest_lines.push(line);
+                    }
+                }
+                let rules: Vec<Exclude> = parse_excludes(&rest_lines.join("\n")).into_iter().filter(|r| r.drive.is_none_or(|d| d == drive)).collect();
                 let out = match list {
                     Some(l) => Some(list_files(&idx.lock().unwrap().idx, drive, l, &rules)),
-                    None => (!terms.is_empty()).then(|| render(&idx.lock().unwrap().idx, drive, &terms, &rules)),
+                    None => (!terms.is_empty()).then(|| render(&idx.lock().unwrap().idx, drive, &terms, &rules, limit)),
                 };
                 if let Some(out) = out {
                     let _ = f.write_all(out.as_bytes());
@@ -614,7 +628,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     let idx = scan(open_volume(drive)?)?;
     for _ in 0..5 {
         let t = Instant::now();
-        let (_, total) = query(&idx, drive, &terms, &[]);
+        let (_, total) = query(&idx, drive, &terms, &[], 10000);
         println!("query {:?} -> {total} hits in {:?}", terms, t.elapsed());
     }
     Ok(())
@@ -796,7 +810,7 @@ fn main() {
         });
         eprintln!("no server running; indexed {} entries on {d}: in {:?}", idx.len(), t.elapsed());
         let rules: Vec<Exclude> = rules.iter().filter(|r| r.drive.is_none_or(|x| x == d)).cloned().collect();
-        print!("{}", render(&idx, d, &terms, &rules));
+        print!("{}", render(&idx, d, &terms, &rules, 10000));
     }
 }
 
@@ -824,7 +838,7 @@ mod tests {
         idx.insert(13, 6, "renamed.txt");
         idx.remove((3 << 48) | 7);
         assert_eq!(full_path(&idx, 'C', 13), "C:\\Users\\Docs\\renamed.txt");
-        assert_eq!(query(&idx, 'C', &["report".into()], &[]).1, 1); // "Report Final.TXT" is gone
+        assert_eq!(query(&idx, 'C', &["report".into()], &[], 10000).1, 1); // "Report Final.TXT" is gone
         assert_eq!(idx.len(), 7);
     }
 
@@ -843,7 +857,7 @@ mod tests {
         let (back, jid, usn) = Index::read_from(&snapshot(&idx)).unwrap();
         assert_eq!((jid, usn, back.len(), back.garbage), (42, 1000, idx.len(), idx.garbage));
         assert_eq!(full_path(&back, 'C', 13), "C:\\Users\\Docs\\new name");
-        assert_eq!(query(&back, 'C', &["report".into()], &[]).1, 1); // record 7 stays deleted
+        assert_eq!(query(&back, 'C', &["report".into()], &[], 10000).1, 1); // record 7 stays deleted
     }
 
     #[test]
@@ -873,7 +887,7 @@ mod tests {
         idx.insert(33, 32, "My Editor.lnk");
         idx.insert(34, 6, "editor"); // exact name match, but not an app shortcut
         idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (not Recent): second tier, after the apps
-        let (p, _) = query(&idx, 'C', &["editor".into()], &[]);
+        let (p, _) = query(&idx, 'C', &["editor".into()], &[], 10000);
         assert_eq!(p[0], "C:\\ProgramData\\Start Menu\\Programs\\My Editor.lnk");
         assert!(p[1].ends_with("My Editor.lnk") && !p[1].contains("Start Menu"), "other shortcuts come right after the apps");
         assert_eq!(p[2], "C:\\Users\\Docs\\editor");
@@ -904,7 +918,7 @@ mod tests {
             idx.insert(i, 5, &format!("Some_File_Name_{i}.dat"));
         }
         let t = std::time::Instant::now();
-        let (_, total) = query(&idx, 'C', &["name_77".into()], &[]);
+        let (_, total) = query(&idx, 'C', &["name_77".into()], &[], 10000);
         eprintln!("query over {} names: {:?}, {total} hits", idx.len(), t.elapsed());
     }
 
@@ -923,10 +937,10 @@ mod tests {
         let rules = parse_excludes("C:\\Temp\nbuild\n.git\nAppData\\Local\\Temp");
         for terms in [["name_77".to_string()], ["file".to_string()]] {
             let t = Instant::now();
-            let (_, all) = query(&idx, 'C', &terms, &[]);
+            let (_, all) = query(&idx, 'C', &terms, &[], 10000);
             let plain = t.elapsed();
             let t = Instant::now();
-            let (_, left) = query(&idx, 'C', &terms, &rules);
+            let (_, left) = query(&idx, 'C', &terms, &rules, 10000);
             eprintln!("{terms:?}: {all} hits in {plain:?}; with 4 exclusions {left} hits in {:?}", t.elapsed());
         }
     }
@@ -959,7 +973,7 @@ mod tests {
 
     #[test]
     fn os_component_stores_rank_last_within_a_tie() {
-        let (p, total) = query(&sample(), 'C', &["hosts".into()], &[]);
+        let (p, total) = query(&sample(), 'C', &["hosts".into()], &[], 10000);
         assert_eq!(total, 2);
         assert_eq!(p, vec!["C:\\Users\\Docs\\hosts", "C:\\WinSxS\\hosts"]);
     }
@@ -969,7 +983,7 @@ mod tests {
         let mut idx = sample();
         idx.insert(20, 6, "tool.txt");
         idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
-        let (p, _) = query(&idx, 'C', &["tool".into()], &[]);
+        let (p, _) = query(&idx, 'C', &["tool".into()], &[], 10000);
         assert_eq!(p[0], "C:\\tooling.exe");
     }
 
@@ -986,10 +1000,10 @@ mod tests {
             idx.insert(2000 + i, 10 + i, "grammar");
             idx.insert(4000 + i, 10 + i, "Marvel Rivals");
         }
-        let (p, _) = query(&idx, 'C', &["grammar".into()], &[]);
+        let (p, _) = query(&idx, 'C', &["grammar".into()], &[], 10000);
         assert_eq!(p[0], "C:\\Users\\Desktop\\grammar.cmd");
         assert_eq!(p[1], "C:\\Users\\Desktop\\Grammar Correct.bat");
-        let (p, _) = query(&idx, 'C', &["marvel".into(), "rivals".into()], &[]);
+        let (p, _) = query(&idx, 'C', &["marvel".into(), "rivals".into()], &[], 10000);
         assert_eq!(p[0], "C:\\Users\\Desktop\\Marvel Rivals.url");
     }
 
@@ -1008,12 +1022,12 @@ mod tests {
     #[test]
     fn ranks_exact_then_prefix_and_requires_all_terms() {
         let idx = sample();
-        let (p, total) = query(&idx, 'C', &["report".into()], &[]);
+        let (p, total) = query(&idx, 'C', &["report".into()], &[], 10000);
         assert_eq!(total, 2);
         assert_eq!(p[0], "C:\\Users\\Docs\\report");
         assert_eq!(p[1], "C:\\Users\\Docs\\Report Final.TXT");
-        assert_eq!(query(&idx, 'C', &["report".into(), "txt".into()], &[]).1, 1);
-        assert_eq!(query(&idx, 'C', &["nope".into()], &[]).1, 0);
+        assert_eq!(query(&idx, 'C', &["report".into(), "txt".into()], &[], 10000).1, 1);
+        assert_eq!(query(&idx, 'C', &["nope".into()], &[], 10000).1, 0);
     }
 
     #[test]
@@ -1038,16 +1052,16 @@ mod tests {
         }
         idx.insert(41, 6, "real.json");
         let json = [".json".to_string()];
-        let (p, total) = query(&idx, 'C', &json, &[]);
+        let (p, total) = query(&idx, 'C', &json, &[], 10000);
         assert_eq!(total, 151);
         assert!(p.iter().any(|p| p.ends_with("real.json")), "with a high cap all results are returned");
 
-        let (p, total) = query(&idx, 'C', &json, &parse_excludes(r"C:\Tmp"));
+        let (p, total) = query(&idx, 'C', &json, &parse_excludes(r"C:\Tmp"), 10000);
         assert_eq!((total, p), (1, vec![r"C:\Users\Docs\real.json".to_string()]));
-        assert_eq!(query(&idx, 'C', &["tmp".into()], &parse_excludes(r"c:\tmp")).1, 0, "the folder itself");
-        assert_eq!(query(&idx, 'C', &json, &parse_excludes(r"D:\Tmp")).1, 151, "another drive's folder");
-        assert_eq!(query(&idx, 'C', &json, &parse_excludes("tmp")).1, 1, "a name without a drive: anywhere");
-        assert_eq!(query(&idx, 'C', &["report".into()], &parse_excludes(r"Users\Docs")).1, 0);
+        assert_eq!(query(&idx, 'C', &["tmp".into()], &parse_excludes(r"c:\tmp"), 10000).1, 0, "the folder itself");
+        assert_eq!(query(&idx, 'C', &json, &parse_excludes(r"D:\Tmp"), 10000).1, 151, "another drive's folder");
+        assert_eq!(query(&idx, 'C', &json, &parse_excludes("tmp"), 10000).1, 1, "a name without a drive: anywhere");
+        assert_eq!(query(&idx, 'C', &["report".into()], &parse_excludes(r"Users\Docs"), 10000).1, 0);
         assert!(excluded(&idx, 'C', 7, &parse_excludes("docs")) && !excluded(&idx, 'C', 11, &parse_excludes("docs")));
     }
 

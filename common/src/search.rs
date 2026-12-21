@@ -154,6 +154,19 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
 }
 
+pub fn limit_file() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\search-limit.txt"))
+}
+
+/// The user's result limit, read on every search: a single number. Default 10000 if missing or invalid.
+pub fn limit() -> usize {
+    limit_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| t.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0 && n <= 100_000)
+        .unwrap_or(10000)
+}
+
 /// One line of `%APPDATA%\WinRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
 /// drive; a line without a drive (`node_modules`, `AppData\Local\Temp`) hides files or folders with that name wherever
 /// they are. Whole names, no wildcards, any case. Empty lines and lines starting with `#` are skipped.
@@ -218,7 +231,8 @@ pub fn hidden(rules: &[Exclude], path: &str) -> bool {
     rules.iter().any(|r| r.hides(d, &comps))
 }
 
-/// The query as sent to a service: the typed text, then one exclusion per line (those that fit in `REQUEST_MAX`).
+/// The query as sent to a service: the typed text, then one exclusion per line (those that fit in `REQUEST_MAX`),
+/// then a `#limit:N` line with the user's result cap.
 pub fn request(q: &str, rules: &[&Exclude]) -> String {
     let mut out = q.lines().next().unwrap_or("").to_string();
     for r in rules {
@@ -228,6 +242,12 @@ pub fn request(q: &str, rules: &[&Exclude]) -> String {
         }
         out.push('\n');
         out.push_str(&l);
+    }
+    // Append the user's result limit as a special line. Old services treat it as a comment (ignored).
+    let limit_line = format!("#limit:{}", limit());
+    if out.len() + 1 + limit_line.len() <= REQUEST_MAX {
+        out.push('\n');
+        out.push_str(&limit_line);
     }
     out
 }
@@ -239,7 +259,9 @@ pub fn request(q: &str, rules: &[&Exclude]) -> String {
 pub fn ask_excluding(d: char, q: &str, rules: &[Exclude]) -> Option<io::Result<String>> {
     let mine: Vec<&Exclude> = rules.iter().filter(|r| r.drive.is_none_or(|x| x == d)).collect();
     if mine.is_empty() {
-        return ask(d, q);
+        // No exclusions, but still send the user's limit.
+        let limited = format!("{}\n#limit:{}", q.lines().next().unwrap_or(""), limit());
+        return ask(d, &limited);
     }
     if mine.iter().any(|r| r.hides_drive(d)) {
         return None;
@@ -559,7 +581,7 @@ mod tests {
         let r = rules("D:\\Builds\nnode_modules\nW:");
         let mine: Vec<&Exclude> = r.iter().collect();
         let q = request("report final\nsecond line", &mine);
-        assert_eq!(q, "report final\nD:\\builds\n\\node_modules\nW:\\");
+        assert_eq!(q, "report final\nD:\\builds\n\\node_modules\nW:\\\n#limit:10000");
         // what a service reads back
         let (terms, rest) = q.split_once('\n').unwrap();
         assert_eq!(terms, "report final");
