@@ -355,10 +355,11 @@ pub(crate) fn upload_menu_layout(anchor: Rect, bounds: Rect, scale: f32) -> Uplo
     let w = px(150, scale);
     let h = pad * 2 + item_h * 4 + gap * 3;
     let margin = px(4, scale);
+    let menu_gap = px(8, scale);
     let max_left = (bounds.right - w - margin).max(bounds.left + margin);
     let left = (anchor.right - w).clamp(bounds.left + margin, max_left);
-    let below = anchor.bottom + margin;
-    let above = anchor.top - margin - h;
+    let below = anchor.bottom + menu_gap;
+    let above = anchor.top - menu_gap - h;
     let top = if below + h <= bounds.bottom - margin {
         below
     } else if above >= bounds.top + margin {
@@ -605,7 +606,8 @@ mod tests {
         let anchor = sel_action_rect(&sb, SelAction::Upload).unwrap();
         let m = upload_menu_layout(anchor, bounds, 1.0);
         assert_eq!(m.items.map(|(e, _)| e), Expiry::ALL);
-        assert!(m.menu.top >= anchor.bottom && m.menu.left >= bounds.left);
+        assert_eq!(m.menu.top, anchor.bottom + 8);
+        assert!(m.menu.left >= bounds.left);
         for (e, r) in m.items {
             assert_eq!(hit_upload_menu(&m, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(e));
         }
@@ -616,7 +618,8 @@ mod tests {
         assert!(m_edge.menu.left >= bounds.left && m_edge.menu.right <= bounds.right - 4);
         let low = Rect { left: 1000, top: 680, right: 1100, bottom: 712 };
         let m_low = upload_menu_layout(low, bounds, 1.0);
-        assert!(m_low.menu.bottom <= low.top && m_low.menu.right <= bounds.right - 4);
+        assert_eq!(m_low.menu.bottom, low.top - 8);
+        assert!(m_low.menu.right <= bounds.right - 4);
     }
 
     #[test]
