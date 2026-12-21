@@ -85,11 +85,65 @@ fn details(day) {
     day[0] + "（生肖" + day[1] + "）" + if day[2] == "" { "" } else { "\n" + day[2] }
 }
 
-widget "農曆" 30.sec {
-    let day = for_date(today(), false);
-    let text = day[0];
-    if day[2] != "" { text += " · " + day[2]; }
+// Store settings (use the gear icon). The single-line widget is limited to 40 characters.
+// format = {日期}({曜}) {時間}  shows date, weekday and time. Use literal separators.
+// {YYYY} {YY} {民國} {民國數} {MM} {DD} {月日} {週} {星期} {ddd} {dddd}
+// {時間} = 24h, {12時} = Chinese 12h, {12EN} = English 12h, {中文時間} = Chinese units.
+// seconds = 1 includes seconds. show_lunar = 0 hides lunar and event fields only.
+// Neither option changes the calendar command or background reminders.
+fn clock_line(stamp, fmt, lunar, secs) {
+    let year = stamp.sub_string(0, 4);
+    let month = stamp.sub_string(5, 2);
+    let date = stamp.sub_string(8, 2);
+    let hour = stamp.sub_string(11, 2);
+    let minute = stamp.sub_string(14, 2);
+    let second = stamp.sub_string(17, 2);
+    let y = parse_int(year);
+    let m = parse_int(month);
+    let h = parse_int(hour);
+    // Gregorian weekday, starting on Sunday.
+    let a = if m < 3 { y - 1 } else { y };
+    let offsets = [0,3,2,5,0,3,5,1,4,6,2,4];
+    let w = (a + a/4 - a/100 + a/400 + offsets[m-1] + parse_int(date)) % 7;
+    let week = "日一二三四五六"[w].to_string();
+    let english = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][w];
+    let roc = if y > 1911 { (y - 1911).to_string() } else { "民前" + (1912 - y) };
+    let md = month + "/" + date;
+    let tail = ":" + minute;
+    let zh = hour + "時" + minute + "分";
+    if secs { tail += ":" + second; zh += second + "秒"; }
+    let half = ((h + 11) % 12 + 1).to_string() + tail;
+    let text = fmt.sub_string(0, 120);
+    text.replace("{日期}", year + "/" + md);
+    text.replace("{YYYY}", year);
+    text.replace("{YY}", year.sub_string(2, 2));
+    text.replace("{民國}", if y > 1911 { "民國" + roc + "年" } else { roc + "年" });
+    text.replace("{民國數}", roc);
+    text.replace("{月日}", md);
+    text.replace("{MM}", month);
+    text.replace("{DD}", date);
+    text.replace("{曜}", week);
+    text.replace("{週}", "週" + week);
+    text.replace("{星期}", "星期" + week);
+    text.replace("{ddd}", english.sub_string(0, 3));
+    text.replace("{dddd}", english);
+    text.replace("{時間}", hour + tail);
+    text.replace("{12時}", if h < 12 { "上午 " + half } else { "下午 " + half });
+    text.replace("{12EN}", if h < 12 { half + " AM" } else { half + " PM" });
+    text.replace("{中文時間}", zh);
+    let day = if lunar { for_date(stamp.sub_string(0, 10), false) } else { ["","",""] };
+    text.replace("{農曆}", day[0]);
+    text.replace("{生肖}", day[1]);
+    text.replace("{提醒}", day[2]);
+    text.trim();
+    if text.ends_with("·") { text = text.sub_string(0, text.len() - 1); text.trim(); }
+    if text == "" { text = year + "/" + md + " " + hour + tail; }
     if text.len() > 40 { text.sub_string(0, 39) + "…" } else { text }
+}
+
+widget "農曆" 1.sec {
+    let fmt = setting("format", "{農曆} · {提醒}");
+    clock_line(now(), fmt, setting("show_lunar", "1") != "0", setting("seconds", "0") == "1")
 }
 
 command "Tian Yun Gong 西螺天云宮萬年曆" {
