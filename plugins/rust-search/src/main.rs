@@ -978,9 +978,9 @@ mod tests {
         let mut idx = Index::new();
         idx.insert(1, 0, "Users");
         idx.insert(2, 1, "Desktop");
-        idx.insert(3, 2, "Marvel Rivals.url");
-        idx.insert(4, 2, "Grammar Correct.bat");
-        idx.insert(5, 2, "grammar.cmd");
+        idx.insert(6000, 2, "Marvel Rivals.url");
+        idx.insert(6001, 2, "Grammar Correct.bat");
+        idx.insert(6002, 2, "grammar.cmd");
         for i in 0..1050u64 {
             idx.insert(10 + i, 0, &format!("d{i}"));
             idx.insert(2000 + i, 10 + i, "grammar");
