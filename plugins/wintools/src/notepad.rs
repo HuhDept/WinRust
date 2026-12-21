@@ -318,6 +318,10 @@ fn may_discard() -> bool {
     }
 }
 
+fn next_cur_after_close(cur: usize, remaining: usize) -> usize {
+    cur.min(remaining.saturating_sub(1))
+}
+
 fn close_tab() {
     if !may_discard() {
         return;
@@ -326,14 +330,19 @@ fn close_tab() {
         unsafe { DestroyWindow(main_h()) };
         return;
     }
-    let d = DOCS.with_borrow_mut(|d| d.remove(CUR.get()));
+    let (d, next) = DOCS.with_borrow_mut(|d| {
+        let cur = CUR.get();
+        let removed = d.remove(cur);
+        let next = next_cur_after_close(cur, d.len());
+        CUR.set(next);
+        (removed, next)
+    });
     unsafe {
         DestroyWindow(d.edit as HWND);
         DestroyWindow(d.tab as HWND);
     }
-    let last = DOCS.with_borrow(Vec::len) - 1;
     layout();
-    switch(CUR.get().min(last));
+    switch(next);
 }
 
 fn close_all() {
@@ -778,5 +787,13 @@ mod tests {
         assert_eq!(replace_all("Да да дА!", "да", "нет"), ("нет нет нет!".to_string(), 3));
         assert_eq!(replace_all("aaa", "aa", "b"), ("ba".to_string(), 1));
         assert_eq!(replace_all("abc", "", "x"), ("abc".to_string(), 0));
+    }
+
+    #[test]
+    fn closing_a_tab_clamps_current_index_before_focus_returns() {
+        assert_eq!(next_cur_after_close(0, 2), 0);
+        assert_eq!(next_cur_after_close(1, 2), 1);
+        assert_eq!(next_cur_after_close(2, 2), 1);
+        assert_eq!(next_cur_after_close(1, 1), 0);
     }
 }
