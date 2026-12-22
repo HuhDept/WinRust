@@ -1,7 +1,7 @@
 //! Unit tests for thumbs layout, hold hysteresis, media matching, and snap-group geometry.
 
 use super::*;
-use super::icons::fit_thumbnail;
+use super::icons::{CARD_ICONS, CardIcon, EXE_CARDS, card_icon, fit_thumbnail, keep_exe_icon};
 use super::preview_state::{
     HoldInput, HoldStep, PreviewHold, app_label, layout_pv_rects,
     narrow_by_title, step_hold,
@@ -92,7 +92,6 @@ fn grid_of_nothing_is_empty() {
 
 #[test]
 fn pinned_preview_waits_for_release_then_dismisses_cleanly() {
-    use super::{HoldInput, HoldStep, PreviewHold, step_hold};
     let idle = HoldInput { inside: false, on_btn: false, down: false, esc: false, fly_open: false, fg: 42 };
     // while the opening click is still held, wait without hiding even outside the popup
     assert_eq!(step_hold(PreviewHold::WaitingRelease, 0, 100, HoldInput { down: true, ..idle }), HoldStep::Keep(PreviewHold::WaitingRelease, 0));

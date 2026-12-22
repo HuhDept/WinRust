@@ -54,7 +54,7 @@ pub(crate) unsafe fn take_exe_icons() {
     }
 }
 
-unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
+pub(super) unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
     EXE_CARDS.with_borrow_mut(|m| {
         if m.len() >= EXE_CARD_CAP {
             for (_, old) in m.drain() { DestroyIcon(old); }
