@@ -581,9 +581,8 @@ fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Resu
         for p in paths {
             abs.0.push(SHGetIDListFromObject(&item(p)?)?);
         }
-        if desktop && paths.windows(2).any(|p| p[0].parent() != p[1].parent()) {
-            // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
-            // child ID to the first item's folder can target another file with the same name.
+        if paths.windows(2).any(|p| p[0].parent() != p[1].parent()) && (desktop || paths.iter().all(|p| p.is_absolute())) {
+            // Search results and the merged Desktop can span folders. A child ID belongs to its own parent.
             // Parse each path through the Desktop folder so its PIDL is a real Desktop child on every Windows
             // build; full file-system PIDLs from another parent crashed the shell menu on Windows 11 26200 (#1042).
             let desktop_folder: IShellFolder = SHGetDesktopFolder()?;
@@ -1039,8 +1038,11 @@ fn mixed_desktop_selection_keeps_same_named_files_distinct() {
         // the shell answers with long names, TEMP may be a short one (RUNNER~1 on CI)
         let real = |v: &[PathBuf]| { let mut v: Vec<PathBuf> = v.iter().map(|p| fs::canonicalize(p).unwrap()).collect(); v.sort(); v };
         let (got, want) = (real(&selected), real(&paths));
+        let search: IDataObject = selection_ui(HWND::default(), &paths, false).unwrap();
+        let search = real(&hdrop_paths(&search).unwrap());
         fs::remove_dir_all(root).unwrap();
         assert_eq!(got, want);
+        assert_eq!(search, want);
         loaded.ok().unwrap();
         assert!(menu_items > 0);
     }
