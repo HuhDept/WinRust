@@ -8,7 +8,9 @@ mod load;
 pub(crate) use load::{key_line, load_pins};
 use load::{unpinned_file, real_dir};
 #[cfg(test)]
-pub(crate) use load::{order_rank, unique_by_key, load_pin_files};
+use load::{order_rank, unique_by_key};
+#[cfg(test)]
+pub(crate) use load::load_pin_files;
 
 pub(super) fn file_explorer_exe() -> String {
     expand_env(r"%windir%\explorer.exe").to_lowercase()
