@@ -35,7 +35,7 @@ use radios::{wifi_available, bluetooth_available, airplane_available, hotspot_av
 #[cfg(test)]
 use media::{choose};
 #[cfg(test)]
-use vpn::{VPN, may_stop_mullvad, ras_up};
+use vpn::{may_stop_mullvad, ras_up};
 
 #[cfg(test)]
 mod tests {
