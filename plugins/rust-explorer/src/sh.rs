@@ -295,7 +295,8 @@ fn provider_conflicts(folder: &IShellItem, paths: &[PathBuf]) -> Option<Vec<bool
         let mut n = 0;
         let hr = iter.Next(&mut pidls.0, Some(&mut n));
         let n = n as usize;
-        if !((hr == S_OK && n == pidls.0.len()) || (hr == S_FALSE && n < pidls.0.len())) { return None; }
+        // A Shell folder may return a short, nonempty S_OK batch. Only S_FALSE marks the end.
+        if !((hr == S_OK && (1..=pidls.0.len()).contains(&n)) || (hr == S_FALSE && n < pidls.0.len())) { return None; }
         for &pidl in &pidls.0[..n] {
             if pidl.is_null() { return None; }
             let child: IShellItem2 = SHCreateItemWithParent(None, &sf, pidl).ok()?;
