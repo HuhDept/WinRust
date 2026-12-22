@@ -1,6 +1,6 @@
 // name: 西螺天云宮萬年曆
 // author: eric2100
-// description: R5.2 · Offline lunar calendar, reminders and clock previews with shortcuts and 13 UI languages
+// description: R5.2.1 · Offline lunar calendar, reminders and clock previews with shortcuts and 13 UI languages
 // permissions:
 
 // Calendar facts from eric2100/TianYunGong-Calendar v5.0.0 (6tail lunar_python 1.5.0).
@@ -208,13 +208,21 @@ widget "農曆" 1.sec {
     display_line()
 }
 
-// R5.2 · Set language in the gear file and reload the mod for search labels.
+// R5.2.1 · Set language in the gear file and reload the mod for search labels.
 // zh-TW (default), zh, en, ja, ko, ru, uk, fr, de, es, pt, cs, tr.
 // Temple names, traditional dates and observances retain their original text.
 fn labels() {
     // Calendar, today, tomorrow, preview, hours, seconds, lunar, reset, help,
     // seconds label, lunar label, on, off, restored, search, settings.
-    let row = switch setting("language", "zh-TW") {
+    let language = setting("language", "zh-TW");
+    let code = switch language {
+        "zh-TW" | "zh-Hant" | "zh-HK" => "zh-TW",
+        "zh-CN" | "zh-Hans" => "zh",
+        "en-US" | "en-GB" => "en",
+        "pt-BR" | "pt-PT" => "pt",
+        _ => language,
+    };
+    let row = switch code {
         "en" => "Lunar Calendar|Today|Tomorrow|Clock preview|Switch 12/24 h|Toggle seconds|Toggle lunar date|Reset display|Help|Seconds|Lunar date|On|Off|Restored|Search|Mod settings",
         "zh" => "万年历|今天|明天|时钟预览|切换 12/24 小时制|切换秒数|切换农历|重置显示|使用说明|秒数|农历|显示|隐藏|已恢复|搜索|模块设置",
         "ja" => "万年暦|今日|明日|時計のプレビュー|12/24時間切替|秒の表示切替|旧暦の表示切替|表示をリセット|ヘルプ|秒|旧暦|表示|非表示|復元しました|検索|モジュール設定",
