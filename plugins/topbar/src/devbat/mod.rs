@@ -131,7 +131,7 @@ mod hid;
 
 use hid::hid_devices;
 #[cfg(test)]
-use hid::{read, hidpp_pair, arctis_level, battery_of_report};
+use hid::{hidpp_pair, arctis_level, battery_of_report};
 
 #[cfg(test)]
 mod tests {
