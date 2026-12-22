@@ -46,7 +46,7 @@ pub(crate) unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     }
 }
 
-pub(super) fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
+pub(crate) fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
     seen.retain(|w| wins.contains(w));
     for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
         if !seen.contains(&w) {

@@ -17,12 +17,18 @@ mod status;
 mod drag;
 mod layout;
 
-pub(crate) use build::{refresh_buttons, win7_label, in_seen_order, build_buttons, mon_id, by_monitor, primary_n};
-pub(crate) use status::{win_meta, hide_stub, announce_due, refresh, refresh_windows, refresh_status};
-pub(crate) use drag::{slot_key, compute_widths, slide_x, move_item, button_key, key_for_button, save_button_order, reorder_buttons, drag_target, drag_slot};
+pub(crate) use build::{refresh_buttons, in_seen_order, mon_id, primary_n};
+#[cfg(test)]
+pub(crate) use build::{win7_label, build_buttons, by_monitor};
+pub(crate) use status::{win_meta, refresh, refresh_windows, refresh_status};
+#[cfg(test)]
+pub(crate) use status::{hide_stub, announce_due};
+pub(crate) use drag::{slot_key, compute_widths, slide_x, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};
+#[cfg(test)]
+pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, hit};
 #[cfg(test)]
-use build::{note_seen};
+pub(crate) use build::{note_seen};
 
 #[cfg(test)]
 mod seen_tests {

@@ -67,7 +67,7 @@ pub(crate) fn button_key(index: i32) -> Option<DragButton> {
 }
 
 impl ButtonDrag {
-    pub(super) fn track(&mut self, x: i32, y: i32, under: impl FnOnce() -> Option<DragButton>) -> Option<DragButton> {
+    pub(crate) fn track(&mut self, x: i32, y: i32, under: impl FnOnce() -> Option<DragButton>) -> Option<DragButton> {
         self.cur_x = x;
         if !self.moved && ((x - self.start_x).abs() >= sc(4) || (y - self.start_y).abs() >= sc(4)) {
             self.moved = under().as_ref() != Some(&self.button);
