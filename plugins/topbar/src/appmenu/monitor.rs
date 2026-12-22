@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn same_spot(r: RECT, from: [i32; 4], to: [i32; 4]) -> (i32, i32) {
+pub(crate) fn same_spot(r: RECT, from: [i32; 4], to: [i32; 4]) -> (i32, i32) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let at = |off: i32, len: i32, lo: i32, hi: i32| (lo + off).min(hi - len).max(lo);
     (at(r.left - from[0], w, to[0], to[2]), at(r.top - from[1], h, to[1], to[3]))
@@ -15,7 +15,7 @@ pub(crate) unsafe fn monitors() -> Vec<[i32; 4]> {
 }
 
 /// The same spot, as a share of the monitor, on the monitor after the one holding (x, y). None with a single monitor.
-pub(super) fn next_spot((x, y): (i32, i32), mons: &[[i32; 4]]) -> Option<(i32, i32)> {
+pub(crate) fn next_spot((x, y): (i32, i32), mons: &[[i32; 4]]) -> Option<(i32, i32)> {
     let i = mons.iter().position(|m| x >= m[0] && x < m[2] && y >= m[1] && y < m[3])?;
     let (a, b) = (mons[i], *mons.get((i + 1) % mons.len()).filter(|_| mons.len() > 1)?);
     let part = |v: i32, a0: i32, a1: i32, b0: i32, b1: i32| b0 + ((v - a0) as i64 * (b1 - b0) as i64 / (a1 - a0).max(1) as i64) as i32;
