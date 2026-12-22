@@ -763,7 +763,7 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             let size = p(54) as f32 * (1.0 + 0.13 * lit) * (0.6 + 0.4 * home::ease_back(ap));
             items.push((i, pg.title.as_str(), c, lit, press, e, size));
         }
-        if let Some(g) = home::canvas(mem) {
+        home::with_canvas(mem, |g| {
             for &(i, _, c, lit, press, _, size) in &items {
                 if lit > 0.0 {
                     // the shadow deepens as the tile lifts
@@ -781,8 +781,7 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                     home::icon_on(g, i, mx, (c.top + p(48)) as f32 - lit * p(2) as f32, size, 1.0, press, t.square.then_some(mix(t.dim, t.accent, lit)));
                 }
             }
-            windows_sys::Win32::Graphics::GdiPlus::GdipDeleteGraphics(g);
-        }
+        });
         let body_px = (14.5 * a.dpi as f32 / 96.0).round() as i32;
         let labels: Vec<(&str, RECT, i32, u32)> = items
             .iter()
@@ -796,12 +795,11 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             }
         }
         if items.iter().any(|&(_, _, _, _, _, e, _)| 1.0 - e > 0.0) {
-            if let Some(g) = home::canvas(mem) {
+            home::with_canvas(mem, |g| {
                 for &(_, _, c, _, _, e, _) in &items {
                     home::fill_rounded_on(g, c, t.bg, 1.0 - e, d);
                 }
-                windows_sys::Win32::Graphics::GdiPlus::GdipDeleteGraphics(g);
-            }
+            });
         }
     }
 }
