@@ -770,6 +770,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 }
                 (Some(&w), true) => {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
+                    if repeated_window_toggle(w) { return; }
                     let fg = GetForegroundWindow();
                     if wins.contains(&fg) && IsIconic(fg) == 0 {
                         note_minimize(fg);

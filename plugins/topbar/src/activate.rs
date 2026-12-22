@@ -23,6 +23,25 @@ pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
     winrust_common::fg::force_restore_async(hw);
 }
 
+#[derive(Clone, Copy)]
+struct ToggleClick { window: usize, time: u32, x: i32, y: i32 }
+
+impl ToggleClick {
+    fn repeats(self, prev: Self, interval: u32, width: i32, height: i32) -> bool {
+        self.window == prev.window && self.time.wrapping_sub(prev.time) <= interval
+            && (self.x - prev.x).abs() <= width / 2 && (self.y - prev.y).abs() <= height / 2
+    }
+}
+
+// App buttons share the bar HWND. Only coalesce the single-window toggle, not launches, groups or tray clicks.
+pub(super) unsafe fn repeated_window_toggle(w: HWND) -> bool {
+    thread_local! { static LAST: Cell<Option<ToggleClick>> = const { Cell::new(None) }; }
+    let pos = GetMessagePos();
+    let click = ToggleClick { window: w as usize, time: GetMessageTime() as u32, x: pos as i16 as i32, y: (pos >> 16) as i16 as i32 };
+    LAST.replace(Some(click)).is_some_and(|prev| click.repeats(prev, GetDoubleClickTime(),
+        GetSystemMetrics(SM_CXDOUBLECLK), GetSystemMetrics(SM_CYDOUBLECLK)))
+}
+
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
 pub(super) unsafe fn note_minimize(w: HWND) {
     let mut v = WAS_MAX.lock().unwrap_or_else(|e| e.into_inner());
@@ -372,6 +391,17 @@ pub(super) unsafe fn open(path: &[u16]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapid_window_toggles_only_coalesce_at_the_same_button() {
+        let first = ToggleClick { window: 1, time: u32::MAX - 20, x: -10, y: 6 };
+        let second = ToggleClick { time: 49, x: -9, ..first };
+        let repeats = |click: ToggleClick| click.repeats(first, 500, 4, 4);
+        assert!(repeats(second));
+        assert!(!repeats(ToggleClick { window: 2, ..second }));
+        assert!(!repeats(ToggleClick { time: 500, ..second }));
+        assert!(!repeats(ToggleClick { x: -50, ..second }));
+    }
 
     #[test]
     fn only_packaged_ids_go_to_the_activation_manager() {
