@@ -18,6 +18,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 - Power buttons in the CPU / memory flyout: lock, sleep, sign out, restart, shut down (the last three ask twice).
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
+- The bar's, the dock's and the launcher's right-click menus are WinRust's own menu (`winrust_common::menu`, moved
+  there from rust-explorer, which uses the same code): rounded, in the WinRust colours, a glyph per row.
 
 ## Next
 

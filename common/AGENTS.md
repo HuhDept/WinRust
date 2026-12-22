@@ -29,6 +29,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, the desktop wallpaper bitmap |
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `mem.rs`, `eco.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode, Core Audio (feature `audio`), UTF-16 rules |
+| `menu.rs` | the WinRust right-click menu (owner-drawn native popup menu): rust-explorer and veloce; the owner window sends WM_MEASUREITEM / WM_DRAWITEM to `menu::message` |
 
 ## Rules
 

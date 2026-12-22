@@ -103,7 +103,7 @@ mod win {
     use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE};
     use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
     use windows::Win32::UI::WindowsAndMessaging::*;
-    use windows::core::{HSTRING, PCWSTR, Result, w};
+    use windows::core::{PCWSTR, Result, w};
 
     const CLASS: PCWSTR = w!("WinRustVeloce");
     const PILL_CLASS: PCWSTR = w!("WinRustVelocePill");
@@ -516,35 +516,33 @@ mod win {
         /// pinned now, for "Pin to dock" / "Unpin from dock" at the top.
         pub(crate) fn show_menu(&mut self, pin: Option<(String, bool)>) {
             let Some(owner) = self.pills.first().map(|p| p.hwnd) else { return };
-            let pin_label = HSTRING::from(pin_label(pin.as_ref().is_some_and(|(_, on)| *on)));
-            let veloce = HSTRING::from("Veloce");
-            let windows = HSTRING::from(t!("Панель задач Windows", "Windows taskbar", ja: "Windows タスクバー",
+            let pin_label = pin_label(pin.as_ref().is_some_and(|(_, on)| *on));
+            let windows = t!("Панель задач Windows", "Windows taskbar", ja: "Windows タスクバー",
                 pt: "Barra de tarefas do Windows", zh: "Windows 任务栏", tw: "Windows 工作列", ko: "Windows 작업 표시줄",
                 cs: "Hlavní panel Windows", es: "Barra de tareas de Windows", de: "Windows-Taskleiste",
-                fr: "Barre des tâches Windows", tr: "Windows görev çubuğu"));
-            let quit = HSTRING::from(t!("Закрыть veloce", "Quit veloce", ja: "veloce を終了", pt: "Sair do veloce",
+                fr: "Barre des tâches Windows", tr: "Windows görev çubuğu");
+            let quit = t!("Закрыть veloce", "Quit veloce", ja: "veloce を終了", pt: "Sair do veloce",
                 zh: "退出 veloce", tw: "結束 veloce", ko: "veloce 종료", cs: "Ukončit veloce", es: "Salir de veloce",
-                de: "veloce beenden", fr: "Quitter veloce", tr: "veloce'dan çık"));
-            let check = |on: bool| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
-            // SAFETY: a menu made, shown and destroyed here; the strings outlive it. The owner must be in front for the
-            // menu to close on a click elsewhere, and gets a WM_NULL afterwards (both as Windows documents).
+                de: "veloce beenden", fr: "Quitter veloce", tr: "veloce'dan çık");
+            // SAFETY: a WinRust menu made, shown and destroyed here, owned by our first pill (its proc draws the rows).
+            // The owner must be in front for the menu to close on a click elsewhere, and gets a WM_NULL afterwards
+            // (both as Windows documents).
             let cmd = unsafe {
-                let Ok(menu) = CreatePopupMenu() else { return };
-                if pin.is_some() {
-                    let _ = AppendMenuW(menu, MF_STRING, 10, &pin_label);
-                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+                use winrust_common::menu;
+                let Ok(m) = CreatePopupMenu() else { return };
+                let m = m.0;
+                if let Some((_, pinned)) = &pin {
+                    menu::item(m, 10, if *pinned { "\u{E77A}" } else { "\u{E718}" }, pin_label, false);
+                    menu::sep(m);
                 }
-                let _ = AppendMenuW(menu, check(!self.windows_mode), 1, &veloce);
-                let _ = AppendMenuW(menu, check(self.windows_mode), 2, &windows);
-                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-                let _ = AppendMenuW(menu, MF_STRING, 3, &quit);
-                let mut pt = POINT::default();
-                let _ = GetCursorPos(&mut pt);
+                menu::item(m, 1, "\u{E8A9}", "Veloce", !self.windows_mode);
+                menu::item(m, 2, "\u{E7C4}", windows, self.windows_mode);
+                menu::sep(m);
+                menu::item(m, 3, "\u{E711}", quit, false);
                 let _ = SetForegroundWindow(owner);
-                let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, None, owner, None).0;
+                let cmd = menu::track(owner.0, m);
                 let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-                let _ = DestroyMenu(menu);
-                cmd
+                cmd as u32
             };
             match cmd {
                 1 | 2 => {
@@ -1222,6 +1220,12 @@ mod win {
 
     /// A pill's window: pointer, clicks, wheel and Esc.
     extern "system" fn pill_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // The right-click menu's rows (WinRust's menu, drawn by its owner): before anything borrows the app state,
+        // which is busy while the menu is open.
+        // SAFETY: the system's own WM_MEASUREITEM / WM_DRAWITEM to our window.
+        if unsafe { winrust_common::menu::message(hwnd.0, msg, lp.0) } {
+            return LRESULT(1);
+        }
         match msg {
             WM_MOUSEMOVE => {
                 let start = with_app(|a| {

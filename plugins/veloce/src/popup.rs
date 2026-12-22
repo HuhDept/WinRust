@@ -601,16 +601,13 @@ impl Flyout {
         let Some((_, row)) = self.results.get(i) else { return };
         let Some(spec) = pin_spec(row) else { return };
         let pinned = app.config.dock.pinned.iter().any(|p| p.trim().eq_ignore_ascii_case(&spec));
-        let label = windows::core::HSTRING::from(crate::win::pin_label(pinned));
-        // SAFETY: a menu made, shown and destroyed here; the label outlives it.
+        // SAFETY: a WinRust menu made, shown and destroyed here; our window proc draws its rows.
         let cmd = unsafe {
-            let Ok(menu) = CreatePopupMenu() else { return };
-            let _ = AppendMenuW(menu, MF_STRING, 1, &label);
-            let mut pt = windows::Win32::Foundation::POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, None, self.hwnd, None).0;
-            let _ = DestroyMenu(menu);
-            cmd
+            use winrust_common::menu;
+            let Ok(m) = CreatePopupMenu() else { return };
+            let m = m.0;
+            menu::item(m, 1, if pinned { "\u{E77A}" } else { "\u{E718}" }, crate::win::pin_label(pinned), false);
+            menu::track(self.hwnd.0, m)
         };
         if cmd == 1 {
             app.set_pin(&spec, !pinned);
@@ -823,6 +820,11 @@ fn via_explorer(target: &str) -> windows::core::Result<()> {
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // The pin menu's rows (WinRust's menu, drawn by its owner), before anything borrows the flyout.
+    // SAFETY: the system's own WM_MEASUREITEM / WM_DRAWITEM to our window.
+    if unsafe { winrust_common::menu::message(hwnd.0, msg, lp.0) } {
+        return LRESULT(1);
+    }
     match msg {
         WM_LBUTTONDOWN => {
             let (x, y) = client_point(lp);

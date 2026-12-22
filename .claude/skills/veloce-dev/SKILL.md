@@ -136,3 +136,10 @@ Step-by-step recipes with the exact files and functions are in `reference.md`:
 | clicking a pill closes then reopens its flyout | deactivation runs before the click | the 400 ms `last_close` guard |
 | dead-code lint on helpers used only by tests | built into the real binary | `#[cfg(test)]` |
 | a scripted edit fails on text that's already there | the script assumed the file's old state | read the current file first; let edits fail loudly |
+
+## Right-click menus
+
+Veloce's menus (bar, dock, launcher rows) are the WinRust menu, `winrust_common::menu` (shared with rust-explorer):
+build with `menu::item(m, id, glyph, label, checked)` / `menu::sep`, show with `menu::track(owner.0, m)`. The owner
+window's proc must call `winrust_common::menu::message(hwnd.0, msg, lp.0)` first, before borrowing the app state (it is
+borrowed while the menu is open), and return `LRESULT(1)` when it is true. `pill_proc` and the flyout's `wnd_proc` do.
