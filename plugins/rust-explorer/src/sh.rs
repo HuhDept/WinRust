@@ -140,16 +140,41 @@ unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
 
 /// None when the folder cannot be opened (the device is gone).
 unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
-    let mut out = vec![];
     let en: IEnumShellItems = parent.BindToHandler(None, &BHID_EnumItems).ok()?;
-    loop {
-        let mut got = [None];
-        let mut n = 0;
-        if en.Next(&mut got, Some(&mut n)).is_err() || n == 0 { break; }
-        if let Some(it) = got[0].take() { out.push(it); }
-    }
-    Some(out)
+    Some(collect_children(|buf, n| en.Next(buf, Some(n)).is_ok()))
 } }
+
+fn collect_children<T>(mut next: impl FnMut(&mut [Option<T>], &mut u32) -> bool) -> Vec<T> {
+    let mut out = vec![];
+    let mut width = 32;
+    loop {
+        let mut buf = [const { None }; 32];
+        let mut n = 0;
+        if !next(&mut buf[..width], &mut n) {
+            if width > 1 && out.is_empty() { width = 1; continue; } // provider only accepts single items
+            break;
+        }
+        if n == 0 { break; }
+        out.extend(buf.into_iter().take(n as usize).flatten()); // include the final partial batch (S_FALSE)
+    }
+    out
+}
+
+#[test]
+fn shell_enumeration_keeps_partial_batches_and_single_item_providers() {
+    for one_only in [false, true] {
+        let mut input = 0..65;
+        let mut calls = 0;
+        let out = collect_children(|buf, n| {
+            calls += 1;
+            if one_only && buf.len() != 1 { return false; }
+            for (slot, item) in buf.iter_mut().zip(&mut input) { *slot = Some(item); *n += 1; }
+            true
+        });
+        assert_eq!(out, (0..65).collect::<Vec<_>>());
+        assert_eq!(calls, if one_only { 67 } else { 4 });
+    }
+}
 
 /// The devices under This PC that are not drives (no file-system path): phones, cameras, media players.
 pub fn portable_devices() -> Vec<String> {
