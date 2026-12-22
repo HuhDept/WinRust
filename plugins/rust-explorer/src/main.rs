@@ -1206,6 +1206,8 @@ mod tests {
         assert_eq!(shown_name("Steam.lnk", false), "Steam");
         assert_eq!(shown_name("Game.URL", false), "Game");
         assert_eq!(shown_name("Legacy.pif", false), "Legacy");
+        assert_eq!(list_name(r"X:\inert\nested\report.bat", false), "report.bat");
+        assert_eq!(list_name(r"\\example\share\résumé.LNK", false), "résumé");
         assert_eq!(shown_name("Notes.txt", false), "Notes.txt");
         assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam");
         assert_eq!(shown_name(".lnk", false), ".lnk");

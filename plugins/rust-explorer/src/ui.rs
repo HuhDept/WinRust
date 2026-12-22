@@ -725,12 +725,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
-            let p = Path::new(&name);
-            let hit_of_search = p.is_absolute(); // search hits are absolute paths: the name column shows only the file name
-            let shown = if drives { drive_text(&name, 0) } else {
-                let raw = if hit_of_search { p.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) } else { name.clone() };
-                crate::shown_name(&raw, false)
-            };
+            let shown = if drives { drive_text(&name, 0) } else { crate::list_name(&name, false) };
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));

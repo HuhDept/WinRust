@@ -181,6 +181,13 @@ pub(super) fn shown_name(name: &str, desktop: bool) -> String {
     strip_link_ext(&file).to_string()
 }
 
+/// Search rows keep the absolute path to open the right item; list labels show only the last component.
+pub(super) fn list_name(name: &str, desktop: bool) -> String {
+    let p = Path::new(name);
+    let label = if !desktop && p.is_absolute() { p.file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name };
+    shown_name(label, desktop)
+}
+
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
 /// round to the top. Case is ignored; `name_at(i)` is None for the date-group heading rows, which are never a match. A list
 /// with LVS_OWNERDATA asks us because it has no items of its own to search: unanswered, it always lands on the first row.
