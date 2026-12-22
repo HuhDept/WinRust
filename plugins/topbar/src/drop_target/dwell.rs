@@ -1,6 +1,6 @@
 use super::*;
 
-use super::com::{rest_bring, BarDropT, DragEnter, DragOver, DragLeave, Drop};
+use super::com::BarDropT;
 pub(super) unsafe fn open_as(exe: &[u16], params: &[u16]) {
     use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     unsafe {
