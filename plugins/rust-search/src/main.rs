@@ -577,7 +577,7 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
     let mut sd = ptr::null_mut();
     let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, ptr::null_mut()) };
     if ok == 0 {
-        return Err(winrust_common::tf!("bad --allow SID (error {})", "bad --allow SID (error {})", ar: "سيء --السماح بـ SID (خطأ {})", tw: "--allow 指定的 SID 無效（錯誤 {}）", unsafe { GetLastError() }));
+        return Err(winrust_common::tf!("bad --allow SID (error {})", "bad --allow SID (error {})", ar: "معرّف SID غير صالح في --allow (الخطأ {})", tw: "--allow 指定的 SID 無效（錯誤 {}）", unsafe { GetLastError() }));
     }
     // sd is intentionally never freed: it lives as long as the pipe, i.e. the process
     Ok(Some(SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 }))
@@ -662,7 +662,7 @@ fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
 fn bench(drive: char, args: &[String]) -> Result<(), String> {
     let terms = split_terms(&args.join(" "));
     if terms.is_empty() {
-        return Err(winrust_common::t!("usage: rs --bench <term>", "usage: rs --bench <term>", ar: "استخدام : rs --bench <term>", tw: "用法：rs --bench <關鍵字>").into());
+        return Err(winrust_common::t!("usage: rs --bench <term>", "usage: rs --bench <term>", ar: "طريقة الاستخدام: rs --bench <term>", tw: "用法：rs --bench <關鍵字>").into());
     }
     let idx = scan(open_volume(drive)?)?;
     for _ in 0..5 {
@@ -809,7 +809,7 @@ fn main() {
         match content::search(&query, || true, |_| ()) {
             Some(paths) => paths.iter().for_each(|p| println!("{p}")),
             None => {
-                eprintln!("{}", winrust_common::t!("searching inside files needs the running rust-search service (update it if it is old)", "searching inside files needs the running rust-search service (update it if it is old)", ar: "يحتاج البحث داخل الملفات إلى تشغيل خدمة الصدأ (قم بتحديثها إذا كانت قديمة)", tw: "搜尋檔案內容需要執行 rust-search 服務。如果版本過舊，請先更新。"));
+                eprintln!("{}", winrust_common::t!("searching inside files needs the running rust-search service (update it if it is old)", "searching inside files needs the running rust-search service (update it if it is old)", ar: "يتطلب البحث داخل الملفات تشغيل خدمة rust-search (حدّثها إذا كانت قديمة).", tw: "搜尋檔案內容需要執行 rust-search 服務。如果版本過舊，請先更新。"));
                 std::process::exit(1);
             }
         }
@@ -817,7 +817,7 @@ fn main() {
     }
     let terms = split_terms(&q);
     if terms.is_empty() {
-        eprintln!("{}", winrust_common::t!("usage: rs [-d X] <term>...   |   rs [-d X] --serve", "usage: rs [-d X] <term>...   |   rs [-d X] --serve", ar: "استخدام : rs [-d X] <term>... |   rs [-d X] - خدمة", tw: "用法：rs [-d X] <關鍵字>...   |   rs [-d X] --serve"));
+        eprintln!("{}", winrust_common::t!("usage: rs [-d X] <term>...   |   rs [-d X] --serve", "usage: rs [-d X] <term>...   |   rs [-d X] --serve", ar: "طريقة الاستخدام: rs [-d X] <term>...   |   rs [-d X] --serve", tw: "用法：rs [-d X] <關鍵字>...   |   rs [-d X] --serve"));
         std::process::exit(2);
     }
 

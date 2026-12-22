@@ -743,20 +743,20 @@ fn main() {
         ["--enable"] => {
             let exe = std::env::current_exe().unwrap_or_default();
             if !find_exe("topbar.exe").exists() {
-                eprintln!("{}", winrust_common::tf!("refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", "refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", ar: "رفض : topbar.exe ليس بجوار {} (لا يوجد شريط = لا توجد طريقة لإطلاق أي شيء)", tw: "無法啟用：在 {} 所在的資料夾中找不到 topbar.exe。若沒有工作列，就無法啟動程式。", exe.display()));
+                eprintln!("{}", winrust_common::tf!("refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", "refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", ar: "تم رفض العملية: لا يوجد topbar.exe بجوار {} (بدون شريط المهام لا يمكن تشغيل البرامج).", tw: "無法啟用：在 {} 所在的資料夾中找不到 topbar.exe。若沒有工作列，就無法啟動程式。", exe.display()));
                 1
             } else if reg(&["add", WINLOGON, "/v", "Shell", "/t", "REG_SZ", "/d", &exe.to_string_lossy(), "/f"]).is_some() {
-                println!("{}", winrust_common::tf!("done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", "done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", ar: "تم الانتهاء من : تحصل على rs-Shell بدلاً من Explorer عند تسجيل الدخول التالي. \nundo: rs-shell --disable (أو: قم بحذف \"{WINLOGON}\" /v Shell /f)", tw: "已完成。下次登入時，將以 rs-shell 取代檔案總管。\n若要還原，請執行 rs-shell --disable（或 reg delete \"{WINLOGON}\" /v Shell /f）"));
+                println!("{}", winrust_common::tf!("done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", "done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", ar: "تم: سيحل rs-shell محل مستكشف Windows عند تسجيل الدخول التالي.\nللتراجع: rs-shell --disable   (أو: reg delete \"{WINLOGON}\" /v Shell /f)", tw: "已完成。下次登入時，將以 rs-shell 取代檔案總管。\n若要還原，請執行 rs-shell --disable（或 reg delete \"{WINLOGON}\" /v Shell /f）"));
                 0
             } else { eprintln!("{}", winrust_common::t!("reg add failed", "reg add failed", ar: "فشلت إضافة تسجيل", tw: "reg add 執行失敗")); 1 }
         }
         ["--disable"] => {
             // deleting a value that is not there is fine too
             let _ = reg(&["delete", WINLOGON, "/v", "Shell", "/f"]);
-            println!("{}", winrust_common::t!("done: normal shell at the next sign-in", "done: normal shell at the next sign-in", ar: "تم الانتهاء من : الصدفة العادية عند تسجيل الدخول التالي", tw: "已完成。下次登入時會還原 Windows 原有的桌面介面。"));
+            println!("{}", winrust_common::t!("done: normal shell at the next sign-in", "done: normal shell at the next sign-in", ar: "تم: ستعود واجهة Windows الأصلية عند تسجيل الدخول التالي.", tw: "已完成。下次登入時會還原 Windows 原有的桌面介面。"));
             0
         }
-        _ => { eprintln!("{}", winrust_common::t!("usage: rs-shell [--enable | --disable | --dry-run]", "usage: rs-shell [--enable | --disable | --dry-run]", ar: "استخدام : rs-shell [--enable | --تعطيل | --التشغيل الجاف]", tw: "用法：rs-shell [--enable | --disable | --dry-run]")); 2 }
+        _ => { eprintln!("{}", winrust_common::t!("usage: rs-shell [--enable | --disable | --dry-run]", "usage: rs-shell [--enable | --disable | --dry-run]", ar: "طريقة الاستخدام: rs-shell [--enable | --disable | --dry-run]", tw: "用法：rs-shell [--enable | --disable | --dry-run]")); 2 }
     };
     std::process::exit(code);
 }

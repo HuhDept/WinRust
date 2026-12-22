@@ -27,7 +27,7 @@ fn label(a: Action) -> &'static str {
         Action::ShutDown => t!("&Завершение работы", "&Shut down", ar: "&إيقاف التشغيل", ja: "シャットダウン(&U)", pt: "&Desligar", zh: "关机(&U)", es: "&Apagar", de: "&Herunterfahren", fr: "&Arrêter", tr: "&Bilgisayarı kapat", tw: "關機(&U)"),
         Action::Restart => t!("&Перезагрузка", "&Restart", ar: "وإعادة التشغيل", ja: "再起動(&R)", pt: "&Reiniciar", zh: "重启(&R)", es: "&Reiniciar", de: "&Neu starten", fr: "&Redémarrer", tr: "&Yeniden başlat", tw: "重新啟動(&R)"),
         Action::Sleep => t!("&Сон", "S&leep", ar: "S&النوم", ja: "スリープ(&S)", pt: "&Suspender", zh: "睡眠(&S)", es: "&Suspender", de: "&Energie sparen", fr: "Mi&se en veille", tr: "&Uyku", tw: "睡眠(&S)"),
-        Action::SignOut => t!("&Выйти из системы", "Sign &out", ar: "تسجيل الدخول والخروج", ja: "サインアウト(&O)", pt: "S&air", zh: "注销(&O)", es: "Cerrar s&esión", de: "&Abmelden", fr: "Se dé&connecter", tr: "&Oturumu kapat", tw: "登出(&O)"),
+        Action::SignOut => t!("&Выйти из системы", "Sign &out", ar: "تسجيل الخروج", ja: "サインアウト(&O)", pt: "S&air", zh: "注销(&O)", es: "Cerrar s&esión", de: "&Abmelden", fr: "Se dé&connecter", tr: "&Oturumu kapat", tw: "登出(&O)"),
     }
 }
 
