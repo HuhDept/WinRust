@@ -244,6 +244,7 @@ struct App {
     pending: u32,      // seconds left to confirm a display change; 0 = nothing to confirm
     drag: Option<audio::Src>, // a volume slider is being dragged
     scroll: i32,       // how far the rows are scrolled up, logical px
+    nav_scroll: i32,   // how far the list-layout sidebar is scrolled up, logical px
     hover: Option<usize>, // the clickable row under the pointer
     nav_hover: Option<usize>, // the sidebar item under the pointer (list layout)
     layout_hover: bool,       // the grid/list toggle button under the pointer
@@ -553,9 +554,27 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_MOUSEWHEEL => {
-                let by = home::FX.with_borrow_mut(|f| f.wheel((wp >> 16) as i16));
-                APP.with_borrow_mut(|a| a.hover = None);
-                clamp_scroll(hwnd, by);
+                let delta = (wp >> 16) as i16;
+                let on_sidebar = is_list_layout() && {
+                    let mut pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
+                    ScreenToClient(hwnd, &mut pt);
+                    let dpi = APP.with_borrow(|a| a.dpi.max(1));
+                    pt.x >= 0 && pt.x < SIDE * dpi / 96
+                };
+                if on_sidebar {
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    let step = -((delta as i32) * NAV_H / 120);
+                    APP.with_borrow_mut(|a| {
+                        let max = nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1));
+                        a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
+                        a.nav_hover = None;
+                    });
+                } else {
+                    let by = home::FX.with_borrow_mut(|f| f.wheel(delta));
+                    APP.with_borrow_mut(|a| a.hover = None);
+                    clamp_scroll(hwnd, by);
+                }
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
@@ -903,18 +922,24 @@ mod tests {
             let (gl, gr) = col(cw, dpi);
             LIST_LAYOUT.set(true);
             let (ll, lr) = col(cw, dpi);
+            let (nl, nr) = col(side + 80 * dpi / 96, dpi);
             LIST_LAYOUT.set(false);
             assert!(gl < ll && ll >= side && lr <= cw && gr <= cw);
+            assert!(nl >= side && nr <= side + 80 * dpi / 96);
 
-            let t_list = layout_toggle_rect(cw, dpi, true);
+            let t_list = layout_toggle_rect(cw, dpi, true, 0);
             assert!(t_list.left >= 0 && t_list.right <= side && t_list.bottom < NAV_TOP * dpi / 96);
-            let t_grid = layout_toggle_rect(cw, dpi, false);
+            let t_grid = layout_toggle_rect(cw, dpi, false, 0);
+            let t_grid_scrolled = layout_toggle_rect(cw, dpi, false, 40 * dpi / 96);
             assert!(t_grid.left > 0 && t_grid.right <= cw && t_grid.top >= 0);
+            assert_eq!(t_grid_scrolled.top, t_grid.top - 40 * dpi / 96);
 
-            assert_eq!(nav_row_at(0, dpi, 14), None);
-            assert_eq!(nav_row_at(NAV_TOP * dpi / 96, dpi, 14), Some(0));
-            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 13) * dpi / 96, dpi, 14), Some(13));
-            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 14) * dpi / 96, dpi, 14), None);
+            assert_eq!(nav_row_at(0, dpi, 0, 14), None);
+            assert_eq!(nav_row_at(NAV_TOP * dpi / 96, dpi, 0, 14), Some(0));
+            assert_eq!(nav_row_at(NAV_TOP * dpi / 96, dpi, NAV_H, 14), Some(1));
+            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 13) * dpi / 96, dpi, 0, 14), Some(13));
+            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 14) * dpi / 96, dpi, 0, 14), None);
+            assert!(nav_max_scroll(14, 400) > 0 && nav_max_scroll(14, 700) == 0);
         }
     }
 }

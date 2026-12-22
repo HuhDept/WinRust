@@ -26,20 +26,21 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
         let list = is_list_layout();
         if list || a.home {
-            let tgl = layout_toggle_rect(cw, a.dpi, list);
+            let tgl = layout_toggle_rect(cw, a.dpi, list, if list { 0 } else { p(a.scroll) });
             if x >= tgl.left && x < tgl.right && y >= tgl.top && y < tgl.bottom {
                 return Some(Act::ToggleLayout);
             }
         }
         if list {
             if x < p(SIDE) {
-                return nav_row_at(y, a.dpi, a.pages.len()).map(Act::Page);
+                return nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())
+                    .filter(|&i| i != a.page || (i == SECURITY_PAGE && !security::is_home()))
+                    .map(Act::Page);
             }
         } else if a.home {
             return None; // tiles open on button release, see `release_tile`
         }
-        let show_back = !list || (a.page == SECURITY_PAGE && !security::is_home());
-        if show_back {
+        if show_back(a, list) {
             let b = home::back_rect(cw, a.dpi);
             if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
                 return Some(Act::Home);
@@ -539,7 +540,10 @@ pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
     unsafe {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
-        APP.with_borrow_mut(|a| a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom)));
+        APP.with_borrow_mut(|a| {
+            a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
+            a.nav_scroll = a.nav_scroll.clamp(0, nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1)));
+        });
     }
 }
 

@@ -50,8 +50,8 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let (changed, on_back) = APP.with_borrow_mut(|a| {
             let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
             let show_home = a.home && !list;
-            let on_layout = (list || show_home) && PtInRect(&layout_toggle_rect(rc.right, a.dpi, list), POINT { x, y }) != 0;
-            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.pages.len())).flatten();
+            let on_layout = (list || show_home) && PtInRect(&layout_toggle_rect(rc.right, a.dpi, list, if list { 0 } else { p(a.scroll) }), POINT { x, y }) != 0;
+            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())).flatten();
             let now = if show_home {
                 if on_layout { None } else { tile }
             } else if list && x < p(SIDE) {
@@ -64,12 +64,12 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             if show_home && now.is_some() {
                 a.focus = None; // the pointer takes over from the arrow keys
             }
-            let show_back = !show_home && (!list || (a.page == SECURITY_PAGE && !security::is_home()));
+            let back_visible = !show_home && show_back(a, list);
             let b = home::back_rect(rc.right, a.dpi);
             let h_chg = std::mem::replace(&mut a.hover, now) != now;
             let n_chg = std::mem::replace(&mut a.nav_hover, nav) != nav;
             let l_chg = std::mem::replace(&mut a.layout_hover, on_layout) != on_layout;
-            (h_chg || n_chg || l_chg, show_back && PtInRect(&b, POINT { x, y }) != 0)
+            (h_chg || n_chg || l_chg, back_visible && PtInRect(&b, POINT { x, y }) != 0)
         });
         let back = home::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
