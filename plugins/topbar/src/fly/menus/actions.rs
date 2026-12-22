@@ -101,7 +101,7 @@ pub(in crate::fly) fn output_title() -> &'static str {
     t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
 }
 
-pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
+pub(in crate::fly) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
     devices.iter().enumerate().map(|(i, dev)| {
         // Prefix duplicates so the number survives truncation on a narrow menu.
         let same = |d: &&winrust_common::audio::Dev| d.name == dev.name;
