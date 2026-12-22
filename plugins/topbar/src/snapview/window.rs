@@ -3,7 +3,7 @@ use super::*;
 pub(super) struct Pmv2(DPI_AWARENESS_CONTEXT);
 
 impl Pmv2 {
-    unsafe fn enter() -> Pmv2 {
+    pub(super) unsafe fn enter() -> Pmv2 {
         Pmv2(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
     }
 }
@@ -44,16 +44,16 @@ pub(crate) unsafe fn put(w: HWND, r: RECT) {
 }
 
 thread_local! {
-    static PREVIEW: Cell<HWND> = const { Cell::new(null_mut()) };
+    pub(super) static PREVIEW: Cell<HWND> = const { Cell::new(null_mut()) };
     /// the dragged window and when its drag started (GetTickCount64)
-    static DRAG: Cell<Option<(isize, u64)>> = const { Cell::new(None) };
+    pub(super) static DRAG: Cell<Option<(isize, u64)>> = const { Cell::new(None) };
     static DWELL: Cell<Dwell> = const { Cell::new(Dwell { on: None }) };
     /// what the preview shows now: the window it sits under and the rectangle
     static SHOWN: Cell<Option<(isize, Rt)>> = const { Cell::new(None) };
 }
 
 /// The preview window, made once (per-monitor aware, click-through, never active, no taskbar button).
-pub(super) unsafe fn window() -> HWND {
+unsafe fn window() -> HWND {
     let p = PREVIEW.get();
     if !p.is_null() && IsWindow(p) != 0 {
         return p;

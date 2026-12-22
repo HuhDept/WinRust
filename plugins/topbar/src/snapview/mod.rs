@@ -107,9 +107,7 @@ mod window;
 
 pub(crate) use window::{edge_target, put, start, stop};
 #[cfg(test)]
-use window::{window};
-#[cfg(test)]
-pub(crate) use window::{Pmv2, enter, PREVIEW, DRAG, show_at};
+use window::{Pmv2, PREVIEW, DRAG, show_at};
 
 #[cfg(test)]
 mod tests {
