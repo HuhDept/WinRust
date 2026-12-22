@@ -103,8 +103,8 @@ pub(super) fn resolve_icon(c: &CardIcon) -> HICON {
 }
 
 pub(crate) struct Thumbnail {
-    id: isize,
-    destination: RECT,
+    pub(super) id: isize,
+    pub(super) destination: RECT,
 }
 
 pub(super) fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {

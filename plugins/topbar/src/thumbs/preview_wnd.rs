@@ -2,7 +2,7 @@
 
 use super::*;
 use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
-use super::preview_state::{HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, layout_pv_rects, media_flags, step_hold};
+use super::preview_state::{HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, media_flags, step_hold};
 
 /// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
 /// False when it has no windows (the caller shows the tip).

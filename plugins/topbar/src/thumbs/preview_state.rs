@@ -1,7 +1,7 @@
 //! Hover preview state, hold hysteresis, media detection, and snap-group layout.
 
 use super::*;
-use super::icons::{CardIcon, Thumbnail};
+use super::icons::{CardIcon, Thumbnail, fit_thumbnail};
 
 // ---------- previews above an app button ----------
 
