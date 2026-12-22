@@ -1,6 +1,4 @@
-use super::*;
 
-use super::vpn::{VPN, rasdial};
 
 #[derive(Clone, Default)]
 pub struct Media {

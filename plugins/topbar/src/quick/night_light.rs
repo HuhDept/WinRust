@@ -1,4 +1,3 @@
-use super::*;
 
 const NL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
 
@@ -47,7 +46,7 @@ fn own_filter() -> Option<std::path::PathBuf> {
     // looked for once: the tile's arrow asks on every pointer move over the panel
     static EXE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     let exe = EXE.get_or_init(crate::winrust_settings);
-    exe.clone().filter(|_| !super::EXPLORER_UP.load(std::sync::atomic::Ordering::Relaxed))
+    exe.clone().filter(|_| !crate::EXPLORER_UP.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 const NIGHT_KEY: &str = r"HKCU\Software\WinRust\NightLight";

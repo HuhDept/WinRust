@@ -1,6 +1,5 @@
 use super::*;
 
-use super::media::{manager};
 use super::system::{HOT, read_hotspot};
 use super::vpn::{VPN_BUSY, read_vpn};
 
@@ -37,7 +36,7 @@ pub fn refresh() {
             read_vpn();
         }
         BUSY.store(false, Relaxed);
-        super::fly::radios_changed();
+        crate::fly::radios_changed();
     });
 }
 
@@ -120,7 +119,7 @@ pub fn set(air: bool, on: bool) {
         DENIED.store(switch(rs.iter().filter(hit), state) == Some(false), Relaxed);
         BUSY.store(false, Relaxed);
         refresh();
-        if air { super::fly::wifi_changed(); }
+        if air { crate::fly::wifi_changed(); }
     });
 }
 
@@ -133,7 +132,7 @@ pub fn set_wifi(on: bool, fallback: impl FnOnce() + Send + 'static) {
             fallback();
         }
         refresh();
-        super::fly::wifi_changed();
+        crate::fly::wifi_changed();
     });
 }
 // ---- energy saver ----
