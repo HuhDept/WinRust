@@ -1283,6 +1283,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
         WM_MOUSEWHEEL if HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null() => step_desktops(if (wp >> 16) as i16 > 0 { -1 } else { 1 }),
+        WM_MOUSEWHEEL if HOT.get() == BAT_I => {
+            if let Some(cur) = fly::brightness() {
+                let next = if (wp >> 16) as i16 > 0 { cur.saturating_add(5).min(100) } else { cur.saturating_sub(5) };
+                fly::set_brightness(next);
+                press(BAT_I);
+                KillTimer(hwnd, 2);
+                if !fly::any_open() && show_tip(format!("Brightness {next}%"), tip_cx(&bar_layout(hwnd), BAT_I), false) {
+                    SetTimer(hwnd, 6, 1200, None);
+                }
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
         WM_MOUSEWHEEL => {
             add_volume(if (wp >> 16) as i16 > 0 { 2 } else { -2 }); // wheel anywhere on the bar = volume
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
