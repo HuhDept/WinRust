@@ -1,7 +1,7 @@
 use super::*;
 
 use super::focus::{at};
-pub(super) unsafe fn close_window(w: HWND) {
+pub(crate) unsafe fn close_window(w: HWND) {
     if PostMessageW(w, WM_CLOSE, 0, 0) == 0 {
         let mut pid = 0u32;
         GetWindowThreadProcessId(w, &mut pid);
@@ -16,7 +16,7 @@ pub(super) fn instance_click(msg: u32, keys: u32, other_modifier: bool) -> bool 
 }
 
 /// Read the modifiers at mouse-down. On the main bar the action still waits for a matching release without a drag.
-pub(super) unsafe fn shift_click(msg: u32, wp: WPARAM) -> bool {
+pub(crate) unsafe fn shift_click(msg: u32, wp: WPARAM) -> bool {
     instance_click(msg, wp as u32, [VK_MENU, VK_LWIN, VK_RWIN].iter().any(|&vk| GetKeyState(vk as i32) < 0))
 }
 
@@ -28,7 +28,7 @@ pub(super) fn direct_app(path: &str) -> bool {
 }
 
 /// The same action for an idle pin, one window or a group, on both bars. Single-instance apps may reuse a window.
-pub(super) unsafe fn launch_instance(button: DragButton) {
+pub(crate) unsafe fn launch_instance(button: DragButton) {
     thumbs::hide_preview();
     AllowSetForegroundWindow(u32::MAX);
     match button {
@@ -84,13 +84,13 @@ pub(super) unsafe fn activate_app(aumid: &str) -> bool {
 }
 
 /// `topbar --activate <app id>`: the app id after the flag, None without one.
-pub(super) fn activate_request(args: &[String]) -> Option<&str> {
+pub(crate) fn activate_request(args: &[String]) -> Option<&str> {
     let i = args.iter().position(|a| a == "--activate")?;
     args.get(i + 1).map(String::as_str).filter(|id| !id.trim().is_empty())
 }
 
 /// Starts a Store app with this process's own token.
-pub(super) unsafe fn activate_here(aumid: &str) -> bool {
+pub(crate) unsafe fn activate_here(aumid: &str) -> bool {
     use windows::Win32::UI::Shell::{ACTIVATEOPTIONS, ApplicationActivationManager, IApplicationActivationManager};
     CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
         .and_then(|m| m.ActivateApplication(PCWSTR(wide(aumid).as_ptr()), PCWSTR::null(), ACTIVATEOPTIONS(0)))
@@ -98,13 +98,13 @@ pub(super) unsafe fn activate_here(aumid: &str) -> bool {
 }
 
 /// A Store app's id is `family!app`.
-pub(super) fn packaged(aumid: &str) -> bool {
+pub(crate) fn packaged(aumid: &str) -> bool {
     aumid.contains('!')
 }
 
 /// Opens a file, shortcut, URI or program with the desktop user's normal token: the bar itself may run elevated (see the
 /// launcher), and everything started from it must not inherit that.
-pub(super) unsafe fn open(path: &[u16]) {
+pub(crate) unsafe fn open(path: &[u16]) {
     let n = path.iter().position(|&c| c == 0).unwrap_or(path.len());
     let p = String::from_utf16_lossy(&path[..n]);
     // the bar never takes the foreground (WS_EX_NOACTIVATE), so what it starts (via explorer / runas) may not come to the

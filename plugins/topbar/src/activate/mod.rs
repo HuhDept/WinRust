@@ -10,10 +10,10 @@ mod launch;
 
 pub(crate) use focus::{force_fg, TogglePress, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
 #[cfg(test)]
-pub(crate) use focus::{at};
-pub(crate) use launch::{close_window, shift_click, launch_instance, packaged, open};
+use focus::at;
+pub(crate) use launch::{close_window, shift_click, launch_instance, packaged, open, activate_request, activate_here};
 #[cfg(test)]
-pub(crate) use launch::{instance_click, direct_app, activate_app, activate_request, activate_here};
+use launch::{instance_click, direct_app, activate_app};
 
 #[cfg(test)]
 mod tests {

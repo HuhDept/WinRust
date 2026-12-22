@@ -1,12 +1,11 @@
 use super::*;
 
-use super::launch::{open};
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // the thread that switches to other programs' windows
 static SWITCH: Mutex<Option<std::sync::mpsc::Sender<(usize, bool)>>> = Mutex::new(None);
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
-pub(super) unsafe fn force_fg(hw: HWND) {
+pub(crate) unsafe fn force_fg(hw: HWND) {
     winrust_common::fg::force(hw);
 }
 
@@ -22,7 +21,7 @@ pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
 
 // The bar is one HWND for many buttons. Use the pressed slot and its final window, not the cursor distance.
 #[derive(Clone, Copy, Default)]
-pub(super) struct TogglePress { button: (usize, i32), down: u32, previous: usize }
+pub(crate) struct TogglePress { button: (usize, i32), down: u32, previous: usize }
 
 thread_local! { static LAST_TOGGLE: Cell<Option<(TogglePress, usize)>> = const { Cell::new(None) }; }
 
@@ -46,7 +45,7 @@ impl TogglePress {
 }
 
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
-pub(super) unsafe fn note_minimize(w: HWND) {
+pub(crate) unsafe fn note_minimize(w: HWND) {
     let mut v = WAS_MAX.lock().unwrap_or_else(|e| e.into_inner());
     v.retain(|&x| x != w as usize && IsWindow(x as HWND) != 0);
     if IsZoomed(w) != 0 {
@@ -106,7 +105,7 @@ fn take_maximized(w: HWND) -> bool {
     true
 }
 
-pub(super) unsafe fn restore_card(w: HWND) {
+pub(crate) unsafe fn restore_card(w: HWND) {
     ShowWindowAsync(w, if take_maximized(w) { SW_SHOWMAXIMIZED } else { SW_RESTORE });
 }
 
@@ -212,7 +211,7 @@ pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
     }
 }
 
-pub(super) fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
+pub(crate) fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
     let mut i: INPUT = unsafe { zeroed() };
     i.r#type = INPUT_KEYBOARD;
     i.Anonymous.ki.wVk = vk;
@@ -223,14 +222,14 @@ pub(super) fn key_input(vk: u16, flags: u32, tag: usize) -> INPUT {
 
 /// Sends an unassigned key tap (`0xE8`) so Windows does not open its own Start menu on `Win` release.
 /// Returns `false` when `SendInput` is blocked (e.g. UIPI or kernel anti-cheat while a game is foreground).
-pub(super) unsafe fn tap_e8(tag: usize) -> bool {
+pub(crate) unsafe fn tap_e8(tag: usize) -> bool {
     let v = [key_input(0xE8, 0, tag), key_input(0xE8, KEYEVENTF_KEYUP, tag)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }
 
 /// Releases a Win or Alt key with an unassigned 0xE8 tap before it (so no Start menu or window menu bar opens): one
 /// SendInput call, so no real key lands in between. false = Windows took nothing or only a part.
-pub(super) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
+pub(crate) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
     let up = KEYEVENTF_KEYUP | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let v = [key_input(0xE8, 0, 0), key_input(0xE8, KEYEVENTF_KEYUP, 0), key_input(vk, up, 0)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
