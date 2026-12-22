@@ -1,4 +1,3 @@
-use super::*;
 
 use super::geom::{width, height, area, intersect, clamp_to, union_area, near, overlaps_range};
 fn touching_edges(idx: usize, members: &[(usize, [i32; 4])], work: [i32; 4], tol: i32) -> u8 {

@@ -24,7 +24,7 @@ mod geom;
 mod detect;
 mod state;
 
-pub(crate) use geom::{width, height, area, clamp_to, near, project_pane};
+pub(crate) use geom::project_pane;
 #[cfg(test)]
 pub(crate) use geom::{arr_to_rect};
 #[cfg(test)]
