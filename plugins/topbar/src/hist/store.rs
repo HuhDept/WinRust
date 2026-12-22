@@ -96,7 +96,7 @@ pub fn push(v: &mut Vec<Entry>, content: Content) {
 }
 
 /// Toggles pin on `idx` in place without reordering the list.
-pub fn toggle_pin(v: &mut [Entry], idx: usize) {
+pub(super) fn toggle_pin(v: &mut [Entry], idx: usize) {
     if let Some(entry) = v.get_mut(idx) {
         entry.pinned = !entry.pinned;
     }
