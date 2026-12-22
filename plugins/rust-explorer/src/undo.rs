@@ -161,7 +161,26 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
 /// true = all of it was done; false = the shell failed or the user cancelled.
 pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
-    let plan: Vec<(PathBuf, PathBuf)> = if jobs::clashes(paths, dir) {
+    let clash = jobs::clashes(paths, dir);
+    let selected;
+    let paths = if !cut && clash && dir.is_absolute() {
+        match copy_conflicts::local(paths, dir) {
+            Ok(Some(taken)) => match copy_conflicts::select(&taken, |i| {
+                let p = &paths[i];
+                copy_conflicts::ask(h, p, &dir.join(p.file_name().unwrap()))
+            }) {
+                Ok(Some(keep)) if !keep.is_empty() => {
+                    selected = keep.into_iter().map(|i| paths[i].clone()).collect::<Vec<_>>();
+                    &selected[..]
+                }
+                Ok(_) => return false,
+                Err(e) => { warn(h, &e); return false; }
+            },
+            Ok(None) => paths, // mixed trees and links retain their native conflict handling
+            Err(e) => { warn(h, &e.to_string()); return false; }
+        }
+    } else { paths };
+    let plan: Vec<(PathBuf, PathBuf)> = if clash {
         Vec::new()
     } else {
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()
