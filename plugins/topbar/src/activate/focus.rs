@@ -26,22 +26,22 @@ pub(crate) struct TogglePress { button: (usize, i32), down: u32, previous: usize
 thread_local! { static LAST_TOGGLE: Cell<Option<(TogglePress, usize)>> = const { Cell::new(None) }; }
 
 impl TogglePress {
-    pub(super) unsafe fn begin(bar: HWND, slot: i32) -> Self {
+    pub(crate) unsafe fn begin(bar: HWND, slot: i32) -> Self {
         Self::at((bar as usize, slot), GetMessageTime() as u32, GetDoubleClickTime())
     }
 
-    fn at(button: (usize, i32), down: u32, interval: u32) -> Self {
+    pub(super) fn at(button: (usize, i32), down: u32, interval: u32) -> Self {
         // Only a completed single-window action below rearms the sequence. A drag, Shift+click or group breaks it.
         let previous = LAST_TOGGLE.take().filter(|(p, _)| p.button == button && down.wrapping_sub(p.down) <= interval);
         Self { button, down, previous: previous.map_or(0, |(_, w)| w) }
     }
 
-    pub(super) fn repeats(self, window: usize) -> bool {
+    pub(crate) fn repeats(self, window: usize) -> bool {
         LAST_TOGGLE.set(Some((self, window)));
         self.previous == window
     }
 
-    pub(super) fn cancel() { LAST_TOGGLE.take(); }
+    pub(crate) fn cancel() { LAST_TOGGLE.take(); }
 }
 
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.

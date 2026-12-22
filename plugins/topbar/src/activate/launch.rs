@@ -1,6 +1,5 @@
 use super::*;
 
-use super::focus::{at};
 pub(crate) unsafe fn close_window(w: HWND) {
     if PostMessageW(w, WM_CLOSE, 0, 0) == 0 {
         let mut pid = 0u32;
