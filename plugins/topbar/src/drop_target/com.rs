@@ -63,7 +63,7 @@ fn effect_of(has: bool, h: i32) -> DROPEFFECT {
 }
 
 #[implement(IDropTarget)]
-pub(super) struct BarDropT { bar: isize, helper: Option<IDropTargetHelper> }
+pub(super) struct BarDropT { pub(super) bar: isize, pub(super) helper: Option<IDropTargetHelper> }
 
 impl BarDropT {
     /// Both the light and the effect answer the same hit test, so what glows is what a drop would work on.
