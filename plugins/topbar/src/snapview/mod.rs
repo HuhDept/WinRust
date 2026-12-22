@@ -105,8 +105,9 @@ pub(crate) fn alive(age: u64, exists: bool, moving: bool, hung: bool) -> bool {
 
 mod window;
 
-pub(crate) use window::{edge_target, put, window, start, stop, hide, moving};
-use window::{drop};
+pub(crate) use window::{edge_target, put, start, stop};
+#[cfg(test)]
+use window::{window};
 #[cfg(test)]
 pub(crate) use window::{Pmv2, enter, PREVIEW, DRAG, show_at};
 
