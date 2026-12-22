@@ -287,6 +287,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
 
 mod monitor;
 
-pub(crate) use monitor::{monitors, drag_watch, next_monitor};
+pub(crate) use monitor::{monitors, drag_watch};
+use monitor::next_monitor;
 #[cfg(test)]
-pub(crate) use monitor::{same_spot, next_spot};
+use monitor::{same_spot, next_spot};

@@ -7,7 +7,7 @@ pub(super) fn same_spot(r: RECT, from: [i32; 4], to: [i32; 4]) -> (i32, i32) {
 }
 
 /// Every monitor (l, t, r, b), left to right.
-pub(super) unsafe fn monitors() -> Vec<[i32; 4]> {
+pub(crate) unsafe fn monitors() -> Vec<[i32; 4]> {
     let mut v = second::others();
     v.push(crate::barmon::rect());
     v.sort_unstable();
@@ -36,7 +36,7 @@ pub(super) unsafe extern "system" fn drag_hook(n: i32, w: WPARAM, l: LPARAM) -> 
     CallNextHookEx(null_mut(), n, w, l)
 }
 
-pub(super) unsafe fn drag_watch(on: bool) {
+pub(crate) unsafe fn drag_watch(on: bool) {
     let old = DRAG_HOOK.replace(null_mut());
     if !old.is_null() {
         UnhookWindowsHookEx(old);
