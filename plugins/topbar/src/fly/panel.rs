@@ -53,7 +53,7 @@ pub fn close_now() {
     unsafe { kill_ghost() };
 }
 
-pub(super) unsafe fn kill_ghost() {
+unsafe fn kill_ghost() {
     let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
     if !g.is_null() {
         DestroyWindow(g);

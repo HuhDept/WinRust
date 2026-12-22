@@ -4,7 +4,7 @@ use super::*;
 
 pub(super) const CAL_W: i32 = 330; // the calendar panel, which the month's layout is made for
 pub(super) const CAL_H: i32 = 340; // the month
-pub(super) const MONTH_PCT: i32 = 115; // the island's month alone is a little larger than the bar's calendar
+const MONTH_PCT: i32 = 115; // the island's month alone is a little larger than the bar's calendar
 
 /// A length of the month, logical px: larger in the island's month alone, as it is in the bar's calendar otherwise.
 pub(super) fn mz(v: i32) -> i32 {
@@ -136,7 +136,7 @@ pub(super) unsafe fn at_main_bar<R>(f: impl FnOnce([i32; 4], [i32; 4]) -> R) -> 
 }
 
 /// Runs `f` with the rectangle of `bar` in real pixels (what the panel's window uses) and at its monitor's scale.
-pub(super) unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
+unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext};
     let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
     let mut b: RECT = zeroed();
@@ -148,7 +148,7 @@ pub(super) unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
     SetThreadDpiAwarenessContext(ctx);
 }
 
-pub(super) unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
+unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let known = GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0;
@@ -165,7 +165,7 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
 }
 
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
-pub(super) unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
+unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
     let glass = crate::mac(); // no slide-in, and the glass has its own corners
     let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
@@ -184,7 +184,7 @@ pub(crate) fn move_menu(cx: i32, bar: HWND, top: bool) {
     }
 }
 
-pub(super) unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
+unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;

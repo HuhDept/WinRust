@@ -124,8 +124,8 @@ thread_local! {
     pub(super) static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     pub(super) static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };
 }
-pub(super) const MW: i32 = 272; // menu width
-pub(super) const MROW: i32 = 38;
+const MW: i32 = 272; // menu width
+const MROW: i32 = 38;
 pub(super) const MHEAD_H: i32 = 58;
 
 thread_local! {
@@ -184,8 +184,7 @@ pub(super) unsafe fn query_changed(hw: HWND) {
     find_loose_exes(hw);
 }
 
-/// The panel's messages run at the scale of the monitor it is on (it is per-monitor aware, see `open`).
-
+/// A row of the night light tile's menu, named as on WinRust Settings' Display page.
 pub(super) fn night_step_label(k: u32) -> String {
     match k {
         5500 => tf!("Слабый · {} K", "Low · {} K", ja: "弱 · {} K", pt: "Fraco · {} K", zh: "弱 · {} K", es: "Baja · {} K", de: "Schwach · {} K", fr: "Faible · {} K", tr: "Düşük · {} K", tw: "低 · {} K", uk: "Слабкий · {} K", k),

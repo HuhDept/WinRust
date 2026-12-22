@@ -78,7 +78,7 @@ mod group_tests {
 }
 
 #[cfg(test)]
-mod tests {
+mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
         let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
@@ -277,8 +277,6 @@ mod tests {
         assert_eq!(score("v", "v"), Some(0)); // one-letter initials do not count, the prefix does
     }
 }
-
-/// A row of the night light tile's menu, named as on WinRust Settings' Display page.
 
 #[cfg(test)]
 mod tile_tests {
