@@ -11,9 +11,7 @@ pub fn init(hi: HINSTANCE) {
     }
 }
 
-/// One row of a menu flyout: a label (with a window's icon when it stands for a window), a dim keyboard hint on the right,
-/// a dot when it is the current choice, red when it destroys something, a separator line above it when `sep`.
-
+/// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
     let h = FH.replace(null_mut());
     unsafe {
@@ -172,9 +170,6 @@ pub(super) unsafe fn repaint_bar() {
     InvalidateRect(crate::BAR.load(Relaxed) as HWND, null(), 0);
 }
 
-/// Moves the just opened panel next to `bar`, a per-monitor aware bar of another monitor. It is drawn at that monitor's own
-/// scale: it used to keep the primary monitor's and Windows stretched it there, soft on a monitor at 175 %.
-
 pub fn toggle(k: Kind) {
     if k == Kind::Cal && CAL_MINI.replace(false) && FLY.get() == Some(Kind::Cal) {
         close(); // the island's month is open: the bar's clock asks for the whole calendar instead
@@ -222,11 +217,7 @@ pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
     open_panel(Kind::Start, catalog);
 }
 
-/// Screen x of a horizontal flyout (`w` px wide) anchored to a bar at `[bar_x, bar_x + bar_w)` on a screen `sw` px wide.
-/// Right-side flyouts (Quick, Wi-Fi, Calendar) align to the bar's right edge, left-aligned Start and the Win7 tools strip
-/// align to its left edge, and centered Start aligns to the bar's center — covering full-width bars, floating docks, Oxid,
-/// and content-fitted bars.
-
+/// Window region for the Win7 Start panel: rounded corners on the screen side, square corners where it sits on the bar.
 pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
     let rad = rr(12).max(2);
     let round = CreateRoundRectRgn(0, 0, w + 1, h + 1, rad * 2, rad * 2);

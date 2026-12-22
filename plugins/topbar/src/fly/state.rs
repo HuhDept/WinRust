@@ -114,7 +114,7 @@ impl MItem {
     }
 }
 
-type Pick = Box<dyn FnOnce(usize)>;
+pub(super) type Pick = Box<dyn FnOnce(usize)>;
 pub(super) type Action = Box<dyn FnOnce()>;
 thread_local! {
     pub(super) static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
@@ -143,8 +143,6 @@ pub(super) fn mw() -> i32 {
 }
 pub(super) fn mrow() -> i32 { menu_row_h() }
 pub(super) fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
-
-/// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 
 pub use winrust_common::power::sleep_now;
 
