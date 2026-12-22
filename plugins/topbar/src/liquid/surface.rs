@@ -235,8 +235,6 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
 }
 
 /// `topbar --preview <panel>` with OXID_PREVIEW_SHOT=<file.bmp>: every frame is written to that file instead of
-/// being shown, and the panel does not take the keyboard, to look at a panel without one appearing.
-
 /// A frame as a 32-bit BMP, top row first (the alpha is the glass's own).
 pub(super) fn picture(file: &std::path::Path, frame: &[u32], w: i32, h: i32) {
     let bytes = frame.len() as u32 * 4;
