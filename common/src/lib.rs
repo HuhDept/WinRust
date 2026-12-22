@@ -111,6 +111,31 @@ pub fn open_this_pc(address: &str) -> bool {
     is_this_pc_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[THIS_PC]))
 }
 
+/// True when the first strong character is Arabic or Hebrew. Keep Latin paths,
+/// numbers and keyboard shortcuts LTR even while the interface is Arabic.
+pub fn starts_rtl(text: &str) -> bool {
+    for c in text.chars() {
+        if c.is_alphabetic() {
+            return matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+        }
+    }
+    false
+}
+
+/// DT_RTLREADING for Win32 text without mirroring the surrounding controls.
+pub fn rtl_reading_flags(text: &str) -> u32 {
+    if starts_rtl(text) { 0x0002_0000 } else { 0 }
+}
+
+#[test]
+fn bidirectional_text_keeps_paths_and_shortcuts_readable() {
+    assert!(starts_rtl("العربية"));
+    assert!(starts_rtl("123 ملف"));
+    assert!(!starts_rtl("Ctrl+Shift+Esc"));
+    assert!(!starts_rtl("C:\\Windows"));
+    assert!(!starts_rtl("123"));
+}
+
 /// The UI languages. The Windows display language by default (English if untranslated); the choice lives in %ProgramData%\WinRust\lang.txt.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -127,6 +152,8 @@ pub enum Lang {
     Tr,
     ZhTw,
     Ko,
+    /// Arabic (right-to-left text).
+    Ar,
 }
 
 impl Lang {
@@ -145,6 +172,7 @@ impl Lang {
             Lang::De => "Deutsch",
             Lang::Es => "Español",
             Lang::Ko => "한국어",
+            Lang::Ar => "العربية",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -161,11 +189,12 @@ impl Lang {
             Lang::Fr => Lang::Tr,
             Lang::Tr => Lang::ZhTw,
             Lang::ZhTw => Lang::Ko,
-            Lang::Ko => Lang::En,
+            Lang::Ko => Lang::Ar,
+            Lang::Ar => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "ar"][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`; `zh-CN` and `zh_CN` work too).
     pub fn parse(s: &str) -> Lang {
@@ -184,6 +213,7 @@ impl Lang {
             Some("de") => Lang::De,
             Some("es") => Lang::Es,
             Some("ko") => Lang::Ko,
+            Some("ar") => Lang::Ar,
             _ => Lang::En,
         }
     }
@@ -220,6 +250,7 @@ pub fn lang() -> Lang {
         9 => Lang::Tr,
         10 => Lang::ZhTw,
         11 => Lang::Ko,
+        12 => Lang::Ar,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -249,6 +280,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x07 => Lang::De,
         0x0A => Lang::Es,
         0x12 => Lang::Ko,
+        0x01 => Lang::Ar,
         _ => Lang::En,
     }
 }
@@ -277,6 +309,8 @@ fn langid_maps_to_ui_language() {
     assert_eq!(lang_of_langid(0x0404), Lang::ZhTw); // zh-TW
     assert_eq!(lang_of_langid(0x0C04), Lang::ZhTw); // zh-HK
     assert_eq!(lang_of_langid(0x0412), Lang::Ko); // ko-KR
+    assert_eq!(lang_of_langid(0x0401), Lang::Ar); // ar-SA
+    assert_eq!(lang_of_langid(0x0C01), Lang::Ar); // ar-EG
 }
 
 fn now_ms() -> u64 {
@@ -345,7 +379,7 @@ macro_rules! en {
 #[macro_export]
 macro_rules! dot {
     () => {
-        matches!($crate::lang!(), $crate::Lang::En | $crate::Lang::Ja | $crate::Lang::Zh | $crate::Lang::ZhTw | $crate::Lang::Ko)
+        matches!($crate::lang!(), $crate::Lang::En | $crate::Lang::Ja | $crate::Lang::Zh | $crate::Lang::ZhTw | $crate::Lang::Ko | $crate::Lang::Ar)
     };
 }
 
@@ -401,6 +435,7 @@ macro_rules! __lang {
     (cs) => { $crate::Lang::Cs };
     (tw) => { $crate::Lang::ZhTw };
     (ko) => { $crate::Lang::Ko };
+    (ar) => { $crate::Lang::Ar };
     (tr) => { $crate::Lang::Tr };
     (fr) => { $crate::Lang::Fr };
     (de) => { $crate::Lang::De };
@@ -411,10 +446,10 @@ macro_rules! __lang {
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ja: "はい", pt: "sim", zh: "是"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", 3), "3 шт");
     }
 
     #[test]
@@ -430,7 +465,11 @@ mod tests {
         assert_eq!(Lang::Fr.next(), Lang::Tr);
         assert_eq!(Lang::Tr.next(), Lang::ZhTw);
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
-        assert_eq!(Lang::Ko.next(), Lang::En);
+        assert_eq!(Lang::Ko.next(), Lang::Ar);
+        assert_eq!(Lang::Ar.next(), Lang::En);
+        assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
+        assert_eq!(Lang::parse("ar_EG"), Lang::Ar);
+        assert_eq!(Lang::Ar.code(), "ar");
         assert_eq!(Lang::parse("ko-KR"), Lang::Ko);
         assert_eq!(Lang::parse("zh-TW"), Lang::ZhTw);
         assert_eq!(Lang::parse("tr"), Lang::Tr);

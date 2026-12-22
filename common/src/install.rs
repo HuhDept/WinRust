@@ -120,18 +120,18 @@ pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -
 /// Localized display label for a component id (`topbar`, `rust-explorer`, ...).
 pub fn component_label(id: &str) -> &'static str {
     match id {
-        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)"),
-        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체"),
-        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자"),
-        "rust-search" => t!("Поиск файлов", "File search", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색"),
-        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자"),
-        "rust-settings" => t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정"),
-        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키"),
-        "photoview" => t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어"),
-        "wiztree" => t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석"),
-        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등"),
-        "debloat" => t!("Отключить лишнее", "Debloat", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기"),
-        "purge" => t!("Удалить приложения", "Purge", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거"),
+        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ar: "شريط المهام (الشريط العلوي)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)"),
+        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ar: "استبدال مستكشف الملفات", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체"),
+        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ar: "مدير الملفات", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자"),
+        "rust-search" => t!("Поиск файлов", "File search", ar: "البحث عن الملفات", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색"),
+        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자"),
+        "rust-settings" => t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정"),
+        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키"),
+        "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어"),
+        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل الأقراص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석"),
+        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والآلة الحاسبة وشركاه.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등"),
+        "debloat" => t!("Отключить лишнее", "Debloat", ar: "ديبلوات", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기"),
+        "purge" => t!("Удалить приложения", "Purge", ar: "تطهير", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거"),
         _ => "WinRust",
     }
 }
@@ -238,7 +238,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     {
         return t!(
             "Ошибка обновления: превышен лимит запросов GitHub. Попробуйте позже.",
-            "Update failed: GitHub rate limit reached. Please try again later.",
+            "Update failed: GitHub rate limit reached. Please try again later.", ar: "فشل تحديث : تم الوصول إلى حد معدل GitHub. يرجى المحاولة مرة أخرى في وقت لاحق.",
             ja: "更新エラー: GitHub のレート制限に達しました。しばらくしてから再試行してください。",
             pt: "Falha na atualização: limite de requisições do GitHub atingido. Tente novamente mais tarde.",
             zh: "更新失败：已达到 GitHub 请求频率限制，请稍后再试。",
@@ -257,7 +257,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     {
         return t!(
             "Ошибка обновления: нет подключения к интернету или не найден GitHub.",
-            "Update failed: No internet connection or could not reach GitHub.",
+            "Update failed: No internet connection or could not reach GitHub.", ar: "فشل تحديث : لا يوجد اتصال بالإنترنت أو لا يمكن الوصول إلى GitHub.",
             ja: "更新エラー: インターネット接続がないか、GitHub に接続できません。",
             pt: "Falha na atualização: sem conexão com a internet ou não foi possível acessar o GitHub.",
             zh: "更新失败：没有网络连接或无法访问 GitHub。",
@@ -272,7 +272,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("curl: (28)") || lower.contains("timed out") || lower.contains("timeout") {
         return t!(
             "Ошибка обновления: время ожидания GitHub истекло. Попробуйте снова.",
-            "Update failed: Connection to GitHub timed out. Please try again.",
+            "Update failed: Connection to GitHub timed out. Please try again.", ar: "فشل تحديث : انتهت مهلة الاتصال بـ GitHub. يرجى المحاولة مرة أخرى.",
             ja: "更新エラー: GitHub への接続がタイムアウトしました。もう一度お試しください。",
             pt: "Falha na atualização: tempo esgotado ao conectar ao GitHub. Tente novamente.",
             zh: "更新失败：连接 GitHub 超时，请重试。",
@@ -287,7 +287,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("curl: (7)") || lower.contains("failed to connect") || lower.contains("connection refused") {
         return t!(
             "Ошибка обновления: не удалось подключиться к GitHub. Проверьте сеть.",
-            "Update failed: Could not connect to GitHub. Check your network and try again.",
+            "Update failed: Could not connect to GitHub. Check your network and try again.", ar: "فشل تحديث : تعذر الاتصال بـ GitHub. تحقق من شبكتك وحاول مرة أخرى.",
             ja: "更新エラー: GitHub に接続できませんでした。ネットワークを確認してください。",
             pt: "Falha na atualização: não foi possível conectar ao GitHub. Verifique sua rede.",
             zh: "更新失败：无法连接到 GitHub，请检查网络。",
@@ -302,7 +302,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("502") || lower.contains("503") || lower.contains("504") || lower.contains("bad gateway") || lower.contains("service unavailable") {
         return t!(
             "Ошибка обновления: серверы GitHub временно недоступны. Попробуйте позже.",
-            "Update failed: GitHub servers are temporarily unavailable. Please try again later.",
+            "Update failed: GitHub servers are temporarily unavailable. Please try again later.", ar: "فشل تحديث : خوادم GitHub غير متاحة مؤقتًا. يرجى المحاولة مرة أخرى في وقت لاحق.",
             ja: "更新エラー: GitHub サーバーが一時的に利用できません。しばらくしてから再試行してください。",
             pt: "Falha na atualização: servidores do GitHub temporariamente indisponíveis. Tente novamente mais tarde.",
             zh: "更新失败：GitHub 服务器暂时不可用，请稍后再试。",
@@ -317,7 +317,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("returned error: 404") || lower.contains("http 404") {
         return t!(
             "Ошибка обновления: файлы релиза не найдены на GitHub.",
-            "Update failed: Release files were not found on GitHub (404).",
+            "Update failed: Release files were not found on GitHub (404).", ar: "فشل تحديث : لم يتم العثور على ملفات الإصدار على GitHub (404).",
             ja: "更新エラー: GitHub 上にリリースファイルが見つかりませんでした (404)。",
             pt: "Falha na atualização: arquivos da versão não encontrados no GitHub (404).",
             zh: "更新失败：在 GitHub 上未找到发布文件 (404)。",
@@ -332,7 +332,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("access is denied") || lower.contains("os error 5") {
         return t!(
             "Ошибка обновления: нет прав доступа. Разрешите запрос UAC и попробуйте снова.",
-            "Update failed: Permission denied. Approve the administrator prompt and try again.",
+            "Update failed: Permission denied. Approve the administrator prompt and try again.", ar: "فشل تحديث : تم رفض الإذن. قم بالموافقة على موجه المسؤول وحاول مرة أخرى.",
             ja: "更新エラー: アクセスが拒否されました。管理者プロンプトを許可して再試行してください。",
             pt: "Falha na atualização: acesso negado. Aprove a permissão de administrador e tente novamente.",
             zh: "更新失败：权限不足，请允许管理员权限提示后重试。",
@@ -347,7 +347,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("hash") || lower.contains("signature") || lower.contains("invalid sig") {
         return t!(
             "Ошибка обновления: проверка подписи или хеша не пройдена.",
-            "Update failed: Verification failed (invalid signature or file hash).",
+            "Update failed: Verification failed (invalid signature or file hash).", ar: "فشل تحديث : فشل التحقق (توقيع غير صالح أو تجزئة الملف).",
             ja: "更新エラー: 署名またはハッシュの検証に失敗しました。",
             pt: "Falha na atualização: falha na verificação (assinatura ou hash inválido).",
             zh: "更新失败：校验失败（签名或文件哈希无效）。",
@@ -399,7 +399,7 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
     let Some(cur) = parse_ver(installed_ver) else {
         return Err(t!(
             "Версия установленного WinRust не найдена.",
-            "Installed WinRust version not found.",
+            "Installed WinRust version not found.", ar: "لم يتم العثور على إصدار WinRust المثبت.",
             ja: "インストール済み WinRust のバージョンが見つかりません。",
             pt: "Versão instalada do WinRust não encontrada.",
             zh: "未找到已安装的 WinRust 版本。",
@@ -661,7 +661,7 @@ pub fn restart_stale_component(
         if still_procs.iter().any(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime)) {
             return Err(tf!(
                 "{} всё ещё запущен в старой версии",
-                "{} is still running the old version",
+                "{} is still running the old version", ar: "{} لا يزال يشغل الإصدار القديم",
                 ja: "{} は古いバージョンのまま実行中です",
                 pt: "{} ainda está executando a versão antiga",
                 zh: "{} 仍在运行旧版本",
