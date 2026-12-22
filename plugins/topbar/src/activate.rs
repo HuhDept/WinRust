@@ -23,23 +23,29 @@ pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
     winrust_common::fg::force_restore_async(hw);
 }
 
-#[derive(Clone, Copy)]
-struct ToggleClick { window: usize, time: u32, x: i32, y: i32 }
+// The bar is one HWND for many buttons. Use the pressed slot and its final window, not the cursor distance.
+#[derive(Clone, Copy, Default)]
+pub(super) struct TogglePress { button: (usize, i32), down: u32, previous: usize }
 
-impl ToggleClick {
-    fn repeats(self, prev: Self, interval: u32, width: i32, height: i32) -> bool {
-        self.window == prev.window && self.time.wrapping_sub(prev.time) <= interval
-            && (self.x - prev.x).abs() <= width / 2 && (self.y - prev.y).abs() <= height / 2
+thread_local! { static LAST_TOGGLE: Cell<Option<(TogglePress, usize)>> = const { Cell::new(None) }; }
+
+impl TogglePress {
+    pub(super) unsafe fn begin(bar: HWND, slot: i32) -> Self {
+        Self::at((bar as usize, slot), GetMessageTime() as u32, GetDoubleClickTime())
     }
-}
 
-// App buttons share the bar HWND. Only coalesce the single-window toggle, not launches, groups or tray clicks.
-pub(super) unsafe fn repeated_window_toggle(w: HWND) -> bool {
-    thread_local! { static LAST: Cell<Option<ToggleClick>> = const { Cell::new(None) }; }
-    let pos = GetMessagePos();
-    let click = ToggleClick { window: w as usize, time: GetMessageTime() as u32, x: pos as i16 as i32, y: (pos >> 16) as i16 as i32 };
-    LAST.replace(Some(click)).is_some_and(|prev| click.repeats(prev, GetDoubleClickTime(),
-        GetSystemMetrics(SM_CXDOUBLECLK), GetSystemMetrics(SM_CYDOUBLECLK)))
+    fn at(button: (usize, i32), down: u32, interval: u32) -> Self {
+        // Only a completed single-window action below rearms the sequence. A drag, Shift+click or group breaks it.
+        let previous = LAST_TOGGLE.take().filter(|(p, _)| p.button == button && down.wrapping_sub(p.down) <= interval);
+        Self { button, down, previous: previous.map_or(0, |(_, w)| w) }
+    }
+
+    pub(super) fn repeats(self, window: usize) -> bool {
+        LAST_TOGGLE.set(Some((self, window)));
+        self.previous == window
+    }
+
+    pub(super) fn cancel() { LAST_TOGGLE.take(); }
 }
 
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
@@ -393,14 +399,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rapid_window_toggles_only_coalesce_at_the_same_button() {
-        let first = ToggleClick { window: 1, time: u32::MAX - 20, x: -10, y: 6 };
-        let second = ToggleClick { time: 49, x: -9, ..first };
-        let repeats = |click: ToggleClick| click.repeats(first, 500, 4, 4);
-        assert!(repeats(second));
-        assert!(!repeats(ToggleClick { window: 2, ..second }));
-        assert!(!repeats(ToggleClick { time: 500, ..second }));
-        assert!(!repeats(ToggleClick { x: -50, ..second }));
+    fn a_window_toggle_pairs_button_downs_not_releases() {
+        let press = |slot, down| TogglePress::at((1, slot), down, 500);
+        assert!(!press(1, 0).repeats(11));    // released at 20
+        assert!(press(1, 80).repeats(11));    // even if held until 650
+        assert!(!press(1, 700).repeats(11));  // released at 1_180
+        assert!(!press(1, 1_400).repeats(11)); // released at 1_420: the downs were 700 ms apart
+        assert!(press(1, 1_460).repeats(11));
+        assert!(press(1, 1_520).repeats(11)); // third click of the burst
+        assert!(!press(2, 1_550).repeats(22));
+        assert!(!press(1, 1_580).repeats(11));
+        assert!(!press(1, 1_590).repeats(33)); // same slot, different window
+        let _shift_or_drag = press(1, 1_600);   // no window toggle was dispatched
+        assert!(!press(1, 1_610).repeats(33));
+        assert!(!TogglePress::at((2, 1), 1_620, 500).repeats(33)); // another monitor's bar
     }
 
     #[test]
