@@ -17,7 +17,7 @@ pub(super) unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core:
 }
 
 /// Runs `f` with an open WLAN handle for the adapter `g`.
-pub(super) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl FnOnce(HANDLE, &windows_sys::core::GUID) -> T) -> Option<T> {
+pub(in crate::fly) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl FnOnce(HANDLE, &windows_sys::core::GUID) -> T) -> Option<T> {
     let (mut h, mut ver) = (null_mut(), 0u32);
     if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
         return None;
@@ -77,7 +77,7 @@ pub(super) unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Ne
     }
 }
 
-pub(super) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
+pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     let mut nets: Vec<Net> = vec![];
     let mut conn: Option<Conn> = None;
     let mut denied = false;
@@ -102,7 +102,7 @@ pub(super) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
     NetworkSnapshot { nets, conn, denied }
 }
 
-pub(super) unsafe fn apply_networks(n: NetworkSnapshot) {
+pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     NETS.set(n.nets);
     CONN.set(n.conn);
     NO_ACCESS.set(n.denied);
@@ -120,14 +120,14 @@ pub(super) unsafe fn apply_networks(n: NetworkSnapshot) {
     }
 }
 
-pub(super) unsafe fn start_connecting(ssid: &str) {
+pub(in crate::fly) unsafe fn start_connecting(ssid: &str) {
     CONNECTING.set(Some((ssid.to_string(), now_ms())));
     NOTE.set(String::new());
     networks_changed();
 }
 
 /// Deletes the saved profile of `ssid` (Windows drops the connection if it is the current one).
-pub(super) unsafe fn forget(ssid: &str) {
+pub(in crate::fly) unsafe fn forget(ssid: &str) {
     let Some(p) = NETS.with_borrow(|n| n.iter().find(|n| n.ssid == ssid).and_then(|n| n.profile.clone())) else { return };
     let w = wide(&p);
     let mut ok = false;
@@ -136,7 +136,7 @@ pub(super) unsafe fn forget(ssid: &str) {
     networks_changed();
 }
 
-pub(super) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
+pub(in crate::fly) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
     let p = wide(profile);
     with_iface(g, |h, g| {
         let params = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: p.as_ptr(), pDot11Ssid: null_mut(), pDesiredBssidList: null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0 };
@@ -144,7 +144,7 @@ pub(super) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
     });
 }
 
-pub(super) fn esc(s: &str) -> String {
+fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -162,7 +162,7 @@ pub(super) fn join_auth(auth: i32) -> Option<&'static str> {
 }
 
 /// Saves a profile for a new network and connects. shortcut: only open and WPA/WPA2/WPA3 personal (password) networks; enterprise ones go to Windows settings.
-pub(super) unsafe fn wifi_join(n: &Net, pass: &str) {
+pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
     let Some(auth) = join_auth(n.auth) else { return }; // enterprise: only Windows' own settings can join it
     let key = if auth == "open" { String::new() } else { pass.into() };
     let sec = if auth == "open" {
@@ -217,7 +217,7 @@ unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(super) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
+pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
     NETS.with_borrow(|n| {
         let (mut y, mut rows, mut label) = (64, vec![], None);
         for net in n.iter() {
@@ -238,7 +238,7 @@ pub(super) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 }
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
-pub(super) unsafe fn wifi_radio(on: bool) {
+pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
     crate::quick::set_wifi(on, move || unsafe { wifi_radio_wlan(on) });
 }

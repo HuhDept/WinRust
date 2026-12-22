@@ -30,7 +30,7 @@ pub(crate) fn brightness_fast() -> Option<i32> {
     lcd_io(0x23_0498, None).map(|b| if ac { b[1] } else { b[2] } as i32).filter(|v| *v <= 100)
 }
 
-pub(super) fn read_brightness() -> i32 {
+pub(in crate::fly) fn read_brightness() -> i32 {
     let ac = unsafe {
         let mut s: windows_sys::Win32::System::Power::SYSTEM_POWER_STATUS = zeroed();
         windows_sys::Win32::System::Power::GetSystemPowerStatus(&mut s) != 0 && s.ACLineStatus == 1
@@ -41,7 +41,7 @@ pub(super) fn read_brightness() -> i32 {
     }).unwrap_or(-1)
 }
 
-pub(super) fn set_brightness(v: i32) {
+pub(in crate::fly) fn set_brightness(v: i32) {
     std::thread::spawn(move || {
         let b = v.clamp(0, 100) as u8;
         if lcd_io(0x23_049C, Some([3, b, b])).is_none() {

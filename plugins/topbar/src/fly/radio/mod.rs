@@ -47,10 +47,11 @@ fn ssid_label(b: &[u8]) -> String {
 mod brightness;
 mod wlan;
 
-pub(in crate::fly) use brightness::{brightness_fast, read_brightness, set_brightness};
-pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, esc, wifi_join, wifi_rows, wifi_radio};
+pub(crate) use brightness::brightness_fast;
+pub(in crate::fly) use brightness::{read_brightness, set_brightness};
+pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_rows, wifi_radio};
 #[cfg(test)]
-pub(in crate::fly) use wlan::{join_auth};
+use wlan::join_auth;
 
 #[cfg(test)]
 mod tests {
