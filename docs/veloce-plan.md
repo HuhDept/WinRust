@@ -113,3 +113,89 @@ power is unplugged. Plugged in again, it comes back.
   Each monitor gets its own layout at its own scale.
 - **Settings**: on rust-settings' Personalization page, next to the live wallpapers: on/off (off by default), which
   widgets, frame rate cap. Saved with the wallpaper settings (`live_wallpaper`), not in `veloce.toml`.
+
+## Ideas from OS UI research (picked, not started)
+
+Four ideas taken from research on desktop interfaces. Design notes only; nothing is coded yet.
+
+### Launcher becomes a command bar (first: the others build on it)
+
+Research: Quicksilver, Ubiquity and Raycast (type a thing, then what to do with it); Jef Raskin's quasimodes (a mode that
+lasts only while a key is held).
+
+- **One box, many sources.** The launcher keeps its list (and "Show all apps"), and the same typing also finds:
+  - files, from WinRust's search service through `winrust_common::search` (the rs pipes; nothing new to index);
+  - settings pages: `ms-settings:` pages and rust-settings pages, by name in every language;
+  - actions veloce already has: power (lock, sleep, restart, shut down), radios (Wi-Fi, Bluetooth, airplane), volume
+    and brightness ("vol 30"), pin or unpin the app under the cursor, focus mode on or off;
+  - answers: a calculator and unit conversion, shown as the first row and copied with Enter;
+  - mods' `search` commands, the same ones rs-launcher runs.
+- **Thing, then verb.** Tab on a row shows what can be done with it: a file can be opened, opened with, shown in its
+  folder, its path copied, pinned; an app can be run as administrator, pinned, its window closed. Enter does the first.
+- **Prefixes when you want one source:** `>` actions, `=` calculator, `/` files, `?` settings. Without a prefix all
+  sources mix, apps ranked first by `winrust_common::usage` (the counts topbar and rs-launcher already share).
+- **Quasimode (option, off by default):** holding the Win key shows the bar; letting go runs the top row.
+- **Code:** each source is a small pure module (query in, ranked rows out, with tests), like `launcher.rs` today; the
+  flyout only draws rows. Risky actions (restart, shut down) still ask a second time, as the power buttons do.
+
+### "What was I doing?" timeline
+
+Research: Lifestreams (Freeman and Gelernter, 1996), activity-based computing (Bardram), Windows Timeline (removed
+from Windows 11).
+
+- **A panel with the last hours and days**, newest first, in blocks of time ("this morning", "yesterday afternoon").
+  Each block shows the apps and windows that were open, the files opened, and what was copied, so you can find a thing
+  by when you used it, not where it is.
+- **Sources** (all on this PC, nothing leaves it):
+  - window titles and apps in front, sampled when the foreground window changes (veloce already tracks windows for the
+    dock);
+  - files opened: Windows' recent files list and jump lists, plus rs's index for the path and icon;
+  - launches, from the launcher and the command bar;
+  - clipboard history entries (only if that feature is on, and never private copies);
+  - notifications, by time.
+- **Sessions.** A block can be reopened as a whole: its apps started, its files opened again. A block can be named
+  ("tax return") and kept; unnamed history goes after a set time (default 14 days).
+- **Privacy first:** off until turned on; a list of apps never recorded (password managers and private browser windows by
+  default); pause for an hour from the panel; "forget this block" and "forget everything". The file stays in the user's
+  `%LOCALAPPDATA%\WinRust\` and is never sent anywhere.
+- **Opened** from a bar pill, from the command bar ("what was I doing", or `@yesterday`), or with a shortcut through
+  `common::shortcuts`.
+- **Code:** a recorder thread writing one line per event, and a pure module that groups events into blocks (tested
+  with made-up days).
+
+### Focus mode
+
+Research: calm technology (Weiser and Brown, Xerox PARC, 1995); ambient displays (state shown by colour, not numbers).
+
+- **On**, from quick settings, the command bar, a shortcut, or a schedule (for example weekdays 9–12):
+  - the bar fades to a thin line at the top; its colour shows state (amber for low battery, red when the CPU is busy for
+    a while, a dot when something is waiting) and it opens fully when the mouse touches it;
+  - the dock hides until the mouse reaches the bottom edge;
+  - notifications are held, not shown, and the bell counts them; certain apps or people can still come through;
+  - optional: other windows dim around the one in front.
+- **Off** shows what was held, in one list.
+- **Reuse:** WinRust's "do not disturb" flag (wintools' `notifications.quiet` file, read by topbar's notifications)
+  becomes the same switch, so focus mode in veloce and do not disturb elsewhere are one setting. It also turns on in a
+  full-screen game or presentation, as topbar's notifications already do.
+- **Pairs with the DirectX desktop:** the detail moves to the dashboard behind the windows, while the bar stays quiet.
+
+### User script modules
+
+Research: live, programmable systems (Smalltalk, Acme); Waybar's custom modules.
+
+- **Reuse WinRust mods, don't invent a new format.** Mods (`mods/`, Rhai scripts) already have
+  `widget "Name" 5.sec { ... }` blocks. rs-launcher runs them with the user's normal rights and writes their texts to
+  `%LOCALAPPDATA%\WinRust\widgets.txt`, which topbar shows as pills. Veloce reads the same file: a mod widget shows in
+  veloce and in topbar, with no change to the mod.
+- **In `veloce.toml`:** a module `mod:<widget name>` places a mod widget in a group, like any other pill; a plain
+  `"mods"` places all of them.
+- **What is new for veloce:**
+  - a richer widget result: besides plain text, a mod can return an icon glyph, a colour (from the palette's names, so
+    themes still work), a tooltip and a click action (open a URL, run a search, open a flyout with lines of text);
+  - the same pill width rule topbar learned (#466): a widget keeps the room it was given, so the bar does not jump
+    when a number changes;
+  - a simple command module for people who prefer shell to Rhai: `command = "..."`, run every N seconds, its first line
+    of output is the text. It runs with normal rights and a time limit, only when the user wrote it in their own
+    `veloce.toml`.
+- **Safety stays as it is:** the mod store's signed list of checked mods, the warning before installing an unchecked
+  one, the permissions a mod asks for, and veloce never running a script itself (rs-launcher does).
