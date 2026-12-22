@@ -1382,21 +1382,27 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     let [_body, title, _icon, small, _section, icon_s] = a.fonts;
     let card_title = card_title_font(a.dpi, a.mono);
     let (cl, cr) = col(cw, a.dpi);
-    let lit = home::FX.with_borrow_mut(|f| f.back());
+    let list = is_list_layout();
     let b = home::back_rect(cw, a.dpi);
     unsafe {
-        shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
-        let nudge = (p(3) as f32 * lit) as i32;
-        text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
-        let (ix, iy, is) = title_icon(cw, a.dpi);
-        let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
-        home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
-        text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        if !list {
+            let lit = home::FX.with_borrow_mut(|f| f.back());
+            shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
+            let nudge = (p(3) as f32 * lit) as i32;
+            text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
+            let (ix, iy, is) = title_icon(cw, a.dpi);
+            let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
+            home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
+            text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        } else {
+            home::icon(dc, SECURITY_PAGE, (cl + p(19)) as f32, (b.top + b.bottom) as f32 / 2.0, p(34) as f32, 1.0, 0.0, t.square.then_some(t.accent));
+            text(dc, title, &page_title(), RECT { left: cl + p(48), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        }
         let sub = t!("Состояние безопасности и работоспособности устройства.", "See what's happening with the security and health of your device.", ja: "デバイスのセキュリティと正常性の状態を確認できます。", pt: "Veja a segurança e integridade do seu dispositivo.", zh: "查看设备的安全性和运行状况。", es: "Consulta la seguridad y el estado de tu dispositivo.", de: "Sicherheits- und Integritätsstatus Ihres Geräts.", fr: "Consultez la sécurité et l’état de votre appareil.", tr: "Cihazınızın güvenlik ve sağlık durumunu görün.", tw: "查看裝置的安全性與健康情況。", ko: "장치의 보안 및 상태를 확인하세요.", uk: "Стан безпеки та працездатності пристрою.");
         text(dc, small, sub, RECT { left: cl, top: p(78), right: cr, bottom: p(106) }, t.dim, DT_LEFT);
 
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, 0, p(114), cw, ch);
+        IntersectClipRect(dc, if list { p(SIDE) + 1 } else { 0 }, p(114), cw, ch);
         let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(76, 194, 255) };
         let card_idle = mix(t.card, t.fg, 0.018);
         let card_hot = mix(t.card, t.fg, 0.065);
