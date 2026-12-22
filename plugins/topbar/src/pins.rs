@@ -12,6 +12,13 @@ pub(super) fn key_line(k: &(String, String)) -> String {
     format!("{}|{}", k.0, k.1)
 }
 
+/// One entry per app: the pin folder can hold a second shortcut for the same target ("discord (2).lnk" next to
+/// "discord.lnk"), and each would otherwise become its own button. The first one (the order decides) stays.
+fn unique_by_key<T>(v: &mut Vec<T>, key_of: impl Fn(&T) -> (String, String)) {
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|x| seen.insert(key_of(x)));
+}
+
 /// The bar runs elevated and the folders under %APPDATA% are the user's to change: it deletes there only when no part
 /// of the path below %APPDATA% is a junction or a symlink.
 fn real_dir(dir: &std::path::Path) -> bool {
@@ -109,9 +116,11 @@ pub(super) unsafe fn load_pins() {
         }
     }
     files.sort_by_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
+    // Windows' pin folder can keep two shortcuts of one app ("discord.lnk" and "discord (2).lnk"): one button, not two
+    let key_of = |f: &PathBuf| pin_key(&wide(&f.to_string_lossy()));
+    unique_by_key(&mut files, key_of);
     // the Windows taskbar's own order (#90) and the pins that have no file in the folder (#93)
     let fav = taskband_links();
-    let key_of = |f: &PathBuf| pin_key(&wide(&f.to_string_lossy()));
     let mut keys: Vec<_> = files.iter().map(key_of).collect();
     for (k, f) in &fav {
         if !keys.contains(k) {
@@ -380,4 +389,21 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
         refresh_buttons();
     }
     InvalidateRect(hwnd, null(), 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_second_shortcut_for_one_app_is_dropped() {
+        // this machine's TaskBar folder had discord.lnk and discord (2).lnk for one exe; pins.log listed it twice
+        let mut files = vec![PathBuf::from(r"C:\p\discord.lnk"), PathBuf::from(r"C:\p\discord (2).lnk"), PathBuf::from(r"C:\p\chrome.lnk")];
+        unique_by_key(&mut files, |f| {
+            let n = f.file_name().unwrap().to_string_lossy();
+            (n.trim_end_matches(" (2).lnk").trim_end_matches(".lnk").to_string(), String::new())
+        });
+        assert_eq!(files, [PathBuf::from(r"C:\p\discord.lnk"), PathBuf::from(r"C:\p\chrome.lnk")], "the first (most used) one stays");
+    }
 }
