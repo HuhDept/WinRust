@@ -1269,7 +1269,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     tray::hover::start(hwnd, None, h);
                 } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
-                    SetTimer(hwnd, 2, if mac_dock() { 380 } else { 450 }, None);
+                    SetTimer(hwnd, 2, 150, None);
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
