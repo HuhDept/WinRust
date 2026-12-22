@@ -25,7 +25,7 @@ pub(crate) use feed::*;
 pub(crate) use feed::keys;
 use gfx::*;
 pub(crate) use layout::*;
-pub(super) use layout::hit;
+use layout::hit;
 use tick::*;
 pub(crate) use wnd::*;
 
