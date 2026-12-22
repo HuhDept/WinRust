@@ -26,9 +26,9 @@ mod state;
 
 pub(crate) use geom::project_pane;
 #[cfg(test)]
-pub(crate) use geom::{arr_to_rect};
+use geom::arr_to_rect;
 #[cfg(test)]
-pub(crate) use detect::{detect_groups};
+use detect::detect_groups;
 pub(crate) use state::{refresh, groups_for_windows, remove_window};
 
 #[cfg(test)]
