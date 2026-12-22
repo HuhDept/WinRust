@@ -225,6 +225,7 @@ const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + ba
 const START_CHANGED: u32 = WM_APP + 22;
 const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
+const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
 const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
@@ -538,7 +539,7 @@ impl Layout {
 
 #[derive(Clone, PartialEq, Eq)]
 enum DragButton { Pin(Vec<u16>), Window(isize) }
-struct ButtonDrag { button: DragButton, new_instance: bool, start_x: i32, start_y: i32, moved: bool, grab: i32, cur_x: i32 } // grab: where on the button it was taken
+struct ButtonDrag { button: DragButton, press: TogglePress, new_instance: bool, start_x: i32, start_y: i32, moved: bool, grab: i32, cur_x: i32 } // grab: where on the button it was taken
 thread_local! { static BUTTON_DRAG: RefCell<Option<ButtonDrag>> = const { RefCell::new(None) }; }
 thread_local! { static TRAY_DRAG: RefCell<Option<String>> = const { RefCell::new(None) }; } // the tray icon held down
 
@@ -615,7 +616,9 @@ const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 // ---------- window magnet (#133): a dragged window that ends near a screen edge or another window's edge sticks to it ----------
 
 
-unsafe fn click(h: i32, left: bool, mid: bool) {
+unsafe fn click(h: i32, left: bool, mid: bool) { click_after_press(h, left, mid, None); }
+
+unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<TogglePress>) {
     liquid::note(&format!("click {h} left {left}"));
     match h {
         // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
@@ -649,17 +652,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         TASKVIEW if left && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
         // right click: the virtual desktops (#367). Windows' own shortcuts for them need Explorer, like Win+Tab above
         TASKVIEW if !left && !mid && !find_other("Shell_TrayWnd").is_null() => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
-        TASKVIEW if left => {
-            if IsWindowVisible(SWWND.get()) != 0 {
-                SWITCHING.store(false, Relaxed);
-                alt_done(true);
-            } else {
-                SWITCHING.store(true, Relaxed);
-                alt_tab(false);
-                // no Alt to release here, so an outside click has to close it (#863)
-                SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
-            }
-        }
+        TASKVIEW if left => toggle_task_grid(),
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
@@ -770,6 +763,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 }
                 (Some(&w), true) => {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
+                    if press.is_some_and(|p| p.repeats(w as usize)) { return; }
                     let fg = GetForegroundWindow();
                     if wins.contains(&fg) && IsIconic(fg) == 0 {
                         note_minimize(fg);
@@ -1136,6 +1130,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WIN_START => fly::toggle(fly::Kind::Start),
         ALT_TAB => alt_tab(wp == 1),
+        WIN_TAB => toggle_task_grid(),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -1297,10 +1292,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
+            let toggle = TogglePress::begin(hwnd, h);
             if msg == WM_LBUTTONDOWN {
                 if let Some(button) = button_key(h) {
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
-                    BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
+                    BUTTON_DRAG.set(Some(ButtonDrag { button, press: toggle, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
                     thumbs::hide_preview();
@@ -1351,7 +1347,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         save_button_order();
                     }
                 } else if button_key(target).as_ref() == Some(&drag.button) {
-                    if drag.new_instance { launch_instance(drag.button); } else { click(target, true, false); }
+                    if drag.new_instance { launch_instance(drag.button); } else { click_after_press(target, true, false, Some(drag.press)); }
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
