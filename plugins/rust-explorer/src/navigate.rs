@@ -57,17 +57,21 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
 /// can wait), virtual/portable/archive folders load directly, bare commands like `cmd` or `code .` run in the current
 /// folder, and everything else loads right away.
 pub(super) fn open_path(h: HWND, p: PathBuf) {
-    if let Some(server) = unc_server(&p) {
+    let request = wm::NETWORK_NAV.bump();
+    let (server, share) = (unc_server(&p), unc_share(&p));
+    if server.is_some() || share.is_some() {
         let hw = h as usize; // HWND is not Send
         std::thread::spawn(move || {
-            let ok = net_list_shares(hw as HWND, &server).is_some();
-            let _ = wm::NET.post(hw as isize, (p, ok));
-        });
-    } else if unc_share(&p).is_some() && !p.is_dir() {
-        let hw = h as usize; // HWND is not Send
-        std::thread::spawn(move || {
-            let ok = net_connect(hw as HWND, &p);
-            let _ = wm::NET.post(hw as isize, (p, ok));
+            if !wm::NETWORK_NAV.is_live(request) { return; }
+            let result = match (server, share) {
+                (Some(server), _) => net_list_shares(hw as HWND, &server),
+                (_, Some(share)) if !p.is_dir() => {
+                    if !wm::NETWORK_NAV.is_live(request) { return; } // the share probe may have waited
+                    net_connect(hw as HWND, &p, &share)
+                }
+                _ => Ok(()), // already accessible; no login needed
+            };
+            let _ = wm::NET.post(hw as isize, (request, p, result));
         });
     } else if this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         load(h, p);
@@ -309,6 +313,7 @@ fn restore_tab_view(i: usize) {
 }
 
 fn load_tab(h: HWND, i: usize) -> bool {
+    wm::NETWORK_NAV.bump();
     let dir = ST.with_borrow(|st| st.tabs[i].dir.clone());
     load(h, dir.clone());
     if cur_dir() != dir { return false; }
@@ -318,6 +323,7 @@ fn load_tab(h: HWND, i: usize) -> bool {
 
 /// Opens a new tab on the current folder.
 pub(super) fn tab_new() {
+    wm::NETWORK_NAV.bump();
     let scroll = save_tab_view();
     let tab = ST.with_borrow_mut(|st| {
         st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: None });
