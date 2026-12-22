@@ -235,13 +235,14 @@ const PLUGINS: &[Plugin] = &[
 static BUSY: AtomicBool = AtomicBool::new(false);
 static JOB: AtomicUsize = AtomicUsize::new(usize::MAX); // what BUSY is working on: plugin index, or PLUGINS.len() = rollback
 static INSTALLED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
-/// Installed components whose files differ from the copies this installer carries: the Update page lists only these (#1411).
+/// Installed components whose files differ from the copies this installer carries: the Update page offers only these (#1411).
 static STALE: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 fn refresh() {
+    let mut check = update::StaleCheck::new();
     for ((p, f), stale) in PLUGINS.iter().zip(&INSTALLED).zip(&STALE) {
         let on = (p.installed)();
         f.store(on, Relaxed);
-        stale.store(on && p.actions.is_some() && p.bulk && update::plugin_stale(p.name), Relaxed);
+        stale.store(on && p.actions.is_some() && p.bulk && check.is_stale(p.name), Relaxed);
     }
 }
 // Initialized when the window opens. Refreshing installed state preserves the user's checkbox choices.

@@ -41,12 +41,15 @@ pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, Stri
     }
 }
 
-/// Whether any file a plugin installed differs from the copy this installer carries (the Update page's list).
-/// `expected` maps a payload name to its SHA-256 hex. A file that cannot be read counts as stale so a repair is offered.
-pub(crate) fn plugin_stale(files: &[(&str, PathBuf)], expected: &impl Fn(&str) -> Option<String>) -> bool {
-    files.iter().any(|(name, path)| match expected(name) {
-        Some(sha) => needs_update(name, path, &sha).unwrap_or(true),
-        None => true,
+/// Whether any file of an installed plugin is missing, unreadable, or differs from the copy this installer carries.
+/// `expected` maps a payload name to its SHA-256 hex; names absent from the payload are ignored so they cannot loop.
+pub(crate) fn plugin_stale(
+    files: &[(&str, PathBuf)],
+    expected: &mut impl FnMut(&str) -> Option<String>,
+    installed_sha: &mut impl FnMut(&Path) -> Option<String>,
+) -> bool {
+    files.iter().any(|(name, path)| {
+        expected(name).is_some_and(|sha| installed_sha(path).as_deref() != Some(sha.as_str()))
     })
 }
 
