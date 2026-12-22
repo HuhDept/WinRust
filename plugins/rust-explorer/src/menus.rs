@@ -201,7 +201,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
             ja: "名前をコピー", pt: "Copiar nome", zh: "复制名称",
             es: "Copiar nombre", de: "Namen kopieren", fr: "Copier le nom",
             tr: "Adı kopyala", tw: "複製名稱", ko: "이름 복사",
-            uk: "Копіювати ім'я", it: "Copia nome"
+            uk: "Копіювати ім'я", cs: "Kopírovat název"
         ));
         let share_entries = share::append_submenu(m, paths);
         reuse(MENU_RENAME, "\u{E8AC}");
@@ -368,7 +368,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
             ja: "名前をコピー", pt: "Copiar nome", zh: "复制名称",
             es: "Copiar nombre", de: "Namen kopieren", fr: "Copier le nom",
             tr: "Adı kopyala", tw: "複製名稱", ko: "이름 복사",
-            uk: "Копіювати ім'я", it: "Copia nome"
+            uk: "Копіювати ім'я", cs: "Kopírovat název"
         ));
             if wt().is_some() { add(MENU_TERM, "\u{E756}", term_label()); } else { add(MENU_CMD, "\u{E756}", cmd_label()); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
