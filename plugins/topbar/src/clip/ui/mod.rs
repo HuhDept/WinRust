@@ -1,7 +1,5 @@
 //! topbar: pure layout, hit-testing, animation, and geometry for the Win+Shift+S snip overlay (host-tested, no Win32 calls).
 
-/// Capture mode selected on the top pill bar.
-
 mod types;
 mod layout;
 mod hit;
