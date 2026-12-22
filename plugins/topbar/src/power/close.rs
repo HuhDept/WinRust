@@ -3,8 +3,8 @@ const EXPLORER_WAIT_TICKS: usize = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SavedProc {
-    exe: PathBuf,
-    arg: &'static str,
+    pub(super) exe: PathBuf,
+    pub(super) arg: &'static str,
 }
 
 #[derive(Debug, PartialEq, Eq)]
