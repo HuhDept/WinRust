@@ -1187,14 +1187,16 @@ mod tests {
 
     #[test]
     fn writable_leaves_existing_files_alone() {
-        let dir = tmp("writable");
+        let dir = std::env::temp_dir().join(format!("rx-jobs-writable-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
         let file = dir.join(format!(".winrust-{}.tmp", std::process::id()));
         assert!(writable(&dir));
         assert!(!file.exists());
         fs::write(&file, b"keep").unwrap();
         assert!(!writable(&dir));
-        assert_eq!(fs::read(file).unwrap(), b"keep");
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"keep");
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]
