@@ -138,4 +138,5 @@ pub use clipboard::{KEY, READ, on_update, read_done};
 pub(crate) use clipboard::{get_text_capped, set_text};
 use clipboard::PANEL_HW;
 pub use panel::show;
-pub use store::{clear, push, remove, toggle_pin};
+#[cfg(test)]
+use store::{clear, push, remove, toggle_pin};

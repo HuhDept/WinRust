@@ -1,17 +1,6 @@
 //! Clipboard history DIB validation, retention trimming, and list mutations.
 
 use super::*;
-use std::{
-    mem::{size_of, zeroed},
-    ptr::{null, null_mut},
-    sync::{Mutex, atomic::{AtomicBool, AtomicIsize, Ordering}},
-};
-use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Dwm::*, Gdi::*},
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-};
 
 pub(super) fn dib_dims(dib: &[u8]) -> Option<(i32, i32)> {
     if dib.len() < 40 {

@@ -1,17 +1,7 @@
 //! Clipboard history GDI card and DIB preview painting.
 
 use super::*;
-use std::{
-    mem::{size_of, zeroed},
-    ptr::{null, null_mut},
-    sync::{Mutex, atomic::{AtomicBool, AtomicIsize, Ordering}},
-};
-use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Dwm::*, Gdi::*},
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-};
+use super::store::dib_pixel_offset;
 use super::layout::*;
 use super::panel::mk_font;
 

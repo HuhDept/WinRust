@@ -1,17 +1,6 @@
 //! Clipboard history popup lifecycle, sizing, scrolling, and paste trigger.
 
 use super::*;
-use std::{
-    mem::{size_of, zeroed},
-    ptr::{null, null_mut},
-    sync::{Mutex, atomic::{AtomicBool, AtomicIsize, Ordering}},
-};
-use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Dwm::*, Gdi::*},
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-};
 use super::clipboard::*;
 use super::layout::*;
 use super::wnd::proc;

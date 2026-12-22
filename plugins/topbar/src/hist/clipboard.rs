@@ -1,17 +1,7 @@
 //! Background Win32 clipboard reading and writing.
 
 use super::*;
-use std::{
-    mem::{size_of, zeroed},
-    ptr::{null, null_mut},
-    sync::{Mutex, atomic::{AtomicBool, AtomicIsize, Ordering}},
-};
-use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Dwm::*, Gdi::*},
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-};
+use super::panel::resize_and_repaint;
 use super::store::*;
 
 /// Posted to the bar when a copy has been read: `read_done` keeps it.
