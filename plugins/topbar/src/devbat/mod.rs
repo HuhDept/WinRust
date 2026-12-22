@@ -129,9 +129,9 @@ fn glyph(cod: u32, name: &str) -> &'static str {
 
 mod hid;
 
-pub(crate) use hid::{hid_devices};
+use hid::hid_devices;
 #[cfg(test)]
-pub(crate) use hid::{read, hidpp_pair, arctis_level, battery_of_report};
+use hid::{read, hidpp_pair, arctis_level, battery_of_report};
 
 #[cfg(test)]
 mod tests {
