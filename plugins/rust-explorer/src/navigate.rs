@@ -255,8 +255,15 @@ fn tab_scroll() -> Option<TabScroll> {
     }
 }
 
-fn save_tab_scroll(st: &mut State, scroll: Option<TabScroll>) {
-    if let (Some(tab), Some(scroll)) = (st.tabs.get_mut(st.active), scroll) { tab.scroll = Some(scroll); }
+fn save_tab_view() -> Option<TabScroll> {
+    let scroll = tab_scroll();
+    // A phone's display names are not stable item identities; search results can span folders.
+    let paths = if !ui::searching() && cur_dir().is_absolute() && !in_zip() { selected().2 } else { Vec::new() };
+    ST.with_borrow_mut(|st| if let Some(tab) = st.tabs.get_mut(st.active) {
+        tab.selected = paths;
+        if scroll.is_some() { tab.scroll = scroll; }
+    });
+    scroll
 }
 
 fn restore_details_top(list: HWND, target: i32) {
@@ -290,22 +297,30 @@ fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
     }
 }
 
-fn load_tab(h: HWND, i: usize) -> bool {
-    let (dir, scroll) = ST.with_borrow(|st| (st.tabs[i].dir.clone(), st.tabs[i].scroll));
-    load(h, dir.clone());
-    if cur_dir() != dir { return false; }
+fn restore_tab_view(i: usize) {
+    let (scroll, paths) = ST.with_borrow_mut(|st| {
+        let tab = &mut st.tabs[i];
+        (tab.scroll, std::mem::take(&mut tab.selected))
+    });
+    if !paths.is_empty() { unsafe { select_paths(&paths); } }
     if let (Some(list), Some(scroll)) = (active_list(), scroll) {
         restore_tab_scroll(list, scroll);
     }
+}
+
+fn load_tab(h: HWND, i: usize) -> bool {
+    let dir = ST.with_borrow(|st| st.tabs[i].dir.clone());
+    load(h, dir.clone());
+    if cur_dir() != dir { return false; }
+    restore_tab_view(i);
     true
 }
 
 /// Opens a new tab on the current folder.
 pub(super) fn tab_new() {
-    let scroll = tab_scroll();
+    let scroll = save_tab_view();
     let tab = ST.with_borrow_mut(|st| {
-        save_tab_scroll(st, scroll);
-        st.tabs.push(Tab { dir: st.dir.clone(), scroll });
+        st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: vec![] });
         st.active = st.tabs.len() - 1;
         st.tab
     });
@@ -352,11 +367,10 @@ pub(super) fn parse_tab_move(s: &str) -> Option<(usize, PathBuf)> {
 
 /// Inserts `dir` as a tab at `at` and, when `activate` is set, opens it in that tab.
 pub(super) fn tab_insert(h: HWND, at: usize, dir: PathBuf, activate: bool) {
-    let scroll = tab_scroll();
+    if activate { save_tab_view(); }
     let (tab, at) = ST.with_borrow_mut(|st| {
         let at = at.min(st.tabs.len());
         let before = st.active;
-        if activate { save_tab_scroll(st, scroll); }
         st.tabs.insert(at, Tab::new(dir));
         st.active = if activate { at } else if at <= before { before + 1 } else { before };
         (st.tab, at)
@@ -424,11 +438,8 @@ pub(super) fn tab_detach(h: HWND, i: usize) {
 pub(super) fn tab_select(h: HWND, i: usize) {
     let before = ST.with_borrow(|st| st.active);
     if before == i { return; }
-    let scroll = tab_scroll();
-    ST.with_borrow_mut(|st| {
-        save_tab_scroll(st, scroll);
-        st.active = i;
-    });
+    save_tab_view();
+    ST.with_borrow_mut(|st| st.active = i);
     if !load_tab(h, i) {
         ST.with_borrow_mut(|st| st.active = before);
     }
@@ -495,7 +506,7 @@ mod tab_drag_tests {
 }
 
 #[test]
-fn details_view_restores_exact_top_row_in_both_directions() {
+fn details_tab_restores_scroll_and_selection_by_path() {
     unsafe {
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
@@ -514,6 +525,20 @@ fn details_view_restores_exact_top_row_in_both_directions() {
             restore_details_top(list, row);
             assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
         }
+        let dir = PathBuf::from(r"C:\fixture");
+        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        ST.with_borrow_mut(|st| {
+            st.list = list; st.tabs.push(Tab::new(dir.clone())); st.dir = dir.clone(); st.rows = rows(["a", "b", "c"]);
+        });
+        put(list, LVM_SETITEMCOUNT, 3, 0);
+        let all = LVITEMW { state: LVIS_SELECTED, stateMask: LVIS_SELECTED, ..std::mem::zeroed() };
+        put(list, LVM_SETITEMSTATE, usize::MAX, &all as *const _ as isize); // Ctrl+A
+        save_tab_view();
+        put(list, LVM_DELETEALLITEMS, 0, 0);
+        ST.with_borrow_mut(|st| st.rows = rows(["c", "new", "a"]));
+        put(list, LVM_SETITEMCOUNT, 3, 0);
+        restore_tab_view(0);
+        assert_eq!(selected().2, [dir.join("c"), dir.join("a")]);
     }
 }
 
