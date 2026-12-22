@@ -31,6 +31,7 @@ thread_local! {
     static SWALLOWED_KEYS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
-pub(crate) use desktops::{desktops_menu, run_box, step_desktops};
+pub(crate) use desktops::run_box;
+pub(crate) use synth::{allow_fg, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};
+pub(crate) use desktops::{desktops_menu, step_desktops};
 pub(crate) use hook::kb_hook;
-pub(super) use synth::{allow_fg, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};

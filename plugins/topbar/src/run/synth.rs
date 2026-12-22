@@ -87,21 +87,21 @@ pub(super) fn arm_suppress(now: u64, sent: bool, fullscreen: bool) -> u64 {
     if !sent || fullscreen { now.saturating_add(1200) } else { 0 }
 }
 
-pub(super) unsafe fn suppressing_stock_start() -> bool {
+pub(crate) unsafe fn suppressing_stock_start() -> bool {
     now_ms() <= SUPPRESS_STOCK_START_UNTIL.load(Relaxed)
 }
 
-pub(super) unsafe fn is_stock_start(w: HWND) -> bool {
+pub(crate) unsafe fn is_stock_start(w: HWND) -> bool {
     !w.is_null() && exe_of(w).to_lowercase().ends_with("\\startmenuexperiencehost.exe")
 }
 
-pub(super) unsafe fn launcher_hwnd() -> HWND {
+pub(crate) unsafe fn launcher_hwnd() -> HWND {
     let mut h: HWND = null_mut();
     EnumWindows(Some(find_launcher), &mut h as *mut _ as LPARAM);
     h
 }
 
-pub(super) unsafe fn allow_fg(w: HWND) {
+pub(crate) unsafe fn allow_fg(w: HWND) {
     let mut pid = 0;
     GetWindowThreadProcessId(w, &mut pid);
     if pid != 0 {
@@ -182,7 +182,7 @@ pub(super) fn remote_win(taken: bool, win: bool, down: bool, repeat: bool, alone
 }
 
 /// Updates `REMOTE_FG` and `SENDINPUT_BLOCKED` on the UI thread so `kb_hook` never queries process or window state.
-pub(super) unsafe fn update_remote_fg(fg: HWND) {
+pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     init_synth();
     if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
         REMOTE_FG.store(false, Relaxed);
