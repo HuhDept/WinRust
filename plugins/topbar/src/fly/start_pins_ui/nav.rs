@@ -1,7 +1,7 @@
 //! Start menu keyboard navigation and app/pin activation.
 
 use super::*;
-use super::layout::{all_grid, pin_tile_rect, start_vp_h};
+use super::layout::{pin_tile_rect, start_vp_h};
 use super::rename::{cancel_group_rename};
 use super::layout::{recent_horizontal, visible_pin_count};
 
