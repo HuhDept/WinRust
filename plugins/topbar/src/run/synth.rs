@@ -204,5 +204,3 @@ pub(super) unsafe fn update_remote_fg(fg: HWND) {
     let file = exe.rsplit('\\').next().unwrap_or("");
     REMOTE_FG.store(is_remote_desktop_window(&class, file), Relaxed);
 }
-
-/// (current index, desktop count) from the registry.
