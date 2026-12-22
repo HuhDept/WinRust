@@ -245,10 +245,15 @@ struct Row {
 }
 type Data = [Vec<Row>; 3];
 fn bg(s: &str) -> &str {
+    for tag in ["@cmd", "@term", "@code"] {
+        if label(tag) == s {
+            return tag;
+        }
+    }
     match s {
-        "命令提示字元" => "@cmd",
-        "在終端機中開啟" => "@term",
-        "在 VS Code 中開啟" => "@code",
+        "命令提示字元" | "Command Prompt" => "@cmd",
+        "在終端機中開啟" | "Open in Terminal" => "@term",
+        "在 VS Code 中開啟" | "Open in VS Code" => "@code",
         _ => s,
     }
 }
@@ -268,6 +273,12 @@ fn decode(raw: Option<&str>) -> Data {
             let [k, on, n, p] = v.as_slice() else { continue };
             let Ok(i) = k.parse::<usize>() else { continue };
             if i < 3 && !n.is_empty() {
+                if i == 2 && p.is_empty()
+                    && let Some(row) = data[i].iter_mut().find(|r| r.path.is_empty() && r.name == bg(n))
+                {
+                    row.on |= *on == "1";
+                    continue;
+                }
                 data[i].push(Row {
                     name: if i == 2 && p.is_empty() { bg(n) } else { n }.to_string(),
                     path: p.to_string(),
@@ -456,4 +467,17 @@ fn first_layer_editor_model() {
     assert!(!matches_search("7-Zip", "copy"));
     assert!(matches_search("7-Zip", "zip"));
     assert_eq!(decode(None)[1][0].name, "7-Zip");
+}
+
+#[test]
+fn background_language_independent() {
+    let raw = "!menu2\n2\t0\t@term\t\n2\t1\tOpen in Terminal\t\n2\t1\tOpen in VS Code\t\n2\t1\tCommand Prompt\t\n2\t1\tOpen in Terminal\tC:\\custom.exe";
+    let data = decode(Some(raw));
+    assert_eq!(data[2].len(), 4);
+    assert_eq!(data[2][0].name, "@term");
+    assert!(data[2][0].on);
+    assert_eq!(data[2][1].name, "@code");
+    assert_eq!(data[2][2].name, "@cmd");
+    assert_eq!(data[2][3].name, "Open in Terminal");
+    assert_eq!(bg(terminal()), "@term");
 }
