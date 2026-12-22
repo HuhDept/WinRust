@@ -1290,13 +1290,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 fly::set_brightness(next);
                 press(BAT_I);
                 KillTimer(hwnd, 2);
-                let tip = tf!(
+                let tip = t!(
                     "Яркость {next}%", "Brightness {next}%",
                     ja: "明るさ {next}%", pt: "Brilho {next}%", zh: "亮度 {next}%",
                     es: "Brillo {next}%", de: "Helligkeit {next}%", fr: "Luminosité {next}%",
                     tr: "Parlaklık %{next}", tw: "亮度 {next}%", ko: "밝기 {next}%",
                     uk: "Яскравість {next}%", it: "Luminosità {next}%"
-                );
+                ).replace("{next}", &next.to_string());
                 if !fly::any_open() && show_tip(tip, tip_cx(&bar_layout(hwnd), BAT_I), false) {
                     SetTimer(hwnd, 6, 1200, None);
                 }
