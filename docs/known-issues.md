@@ -1,4 +1,4 @@
-# Known issues and workarounds
+﻿# Known issues and workarounds
 
 This page collects issues that have been reported against released builds, together with
 workarounds that users can apply today. Each entry links the upstream issue for status.
@@ -21,7 +21,7 @@ TextInputHost-based Microsoft Pinyin candidate list does not appear anywhere in 
 system (reproduced in Notepad and other apps): the preedit underline shows, but the
 candidate popup never opens.
 
-### Workaround 1 — switch Microsoft Pinyin back to the legacy engine
+### Workaround 1 - switch Microsoft Pinyin back to the legacy engine
 
 UI path: **Microsoft Pinyin → Settings → General → Compatibility → Use previous
 version of Microsoft Pinyin**.
@@ -43,7 +43,7 @@ Excluded direction: writing `EnableCompatibility` under
 `HKCU:\Software\Microsoft\InputMethod\Settings\CHS` was checked and did not help;
 the `ConfigureImeVersion` policy key above is the one that took effect.
 
-### Workaround 2 — native desktop compatibility mode
+### Workaround 2 - native desktop compatibility mode
 
 Alternatively, enable the opt-in [native desktop mode](native-desktop.md): the
 WinRust taskbar and tools stay running, while Explorer keeps the desktop icons and

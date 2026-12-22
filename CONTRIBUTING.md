@@ -1,4 +1,4 @@
-# Contributing to WinRust
+﻿# Contributing to WinRust
 
 Thank you for your interest in improving WinRust. Bug reports, focused fixes, thoughtful feature proposals, and translations are welcome.
 
@@ -49,7 +49,7 @@ These are the test commands used by CI. If your change affects behavior that is 
 
 ## Windows and system changes
 
-Some WinRust components can change Windows services, registry settings, the taskbar, or the Explorer shell. Test changes to installation, updates, rollback, or system integration in a disposable Windows VM or a spare test machine—not on a system you rely on every day.
+Some WinRust components can change Windows services, registry settings, the taskbar, or the Explorer shell. Test changes to installation, updates, rollback, or system integration in a disposable Windows VM or a spare test machine-not on a system you rely on every day.
 
 When changing Windows settings, preserve the original values and restore them during uninstall or rollback. Keep the installation and restoration paths consistent, and explain any user-visible or system-level effects in the pull request.
 

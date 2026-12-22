@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -75,16 +75,16 @@
 ## 미리 보기
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="Normal 테마의 Rust Explorer: 탭, 빠른 액세스, 드라이브, WinRustDemo 폴더" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · 탭, 빠른 액세스, 깔끔한 프로젝트 폴더 — Normal 테마</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · 탭, 빠른 액세스, 깔끔한 프로젝트 폴더 - Normal 테마</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="Normal 테마의 WinRust 작업 관리자 성능 페이지: CPU 그래프, 메모리, 디스크, Ethernet, GPU" width="100%"></p>
-<p align="center"><sub><b>작업 관리자</b> · CPU, 메모리, 디스크, Ethernet, GPU를 보여 주는 성능 페이지 — Normal 테마</sub></p>
+<p align="center"><sub><b>작업 관리자</b> · CPU, 메모리, 디스크, Ethernet, GPU를 보여 주는 성능 페이지 - Normal 테마</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="Normal 테마의 WinRust 설정 홈: 디스플레이, 소리, 전원 및 저장소, 네트워크 등 다양한 카드" width="100%"></p>
-<p align="center"><sub><b>설정</b> · 디스플레이, 소리, 전원, 네트워크 등을 한곳에서 — Normal 테마</sub></p>
+<p align="center"><sub><b>설정</b> · 디스플레이, 소리, 전원, 네트워크 등을 한곳에서 - Normal 테마</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="Normal 테마의 WinRust 메모장: 데모 메모와 탭 바" width="100%"></p>
-<p align="center"><sub><b>메모장</b> · WinRust 테마를 따르는 탭 편집기 — Normal 테마</sub></p>
+<p align="center"><sub><b>메모장</b> · WinRust 테마를 따르는 탭 편집기 - Normal 테마</sub></p>
 
 ## 설치
 

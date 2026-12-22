@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -78,16 +78,16 @@
 ## See it
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="Rust Explorer in the Normal theme showing tabs, Quick Access, drives and the WinRustDemo folder" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · Tabs, Quick Access and a tidy project folder — Normal theme</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · Tabs, Quick Access and a tidy project folder - Normal theme</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="WinRust Task Manager Performance page with CPU graph, memory, disks, Ethernet and GPU in the Normal theme" width="100%"></p>
-<p align="center"><sub><b>Task Manager</b> · Performance page with CPU, memory, disks, Ethernet and GPU — Normal theme</sub></p>
+<p align="center"><sub><b>Task Manager</b> · Performance page with CPU, memory, disks, Ethernet and GPU - Normal theme</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="WinRust Settings home page with colorful cards for Display, Sound, Power & storage, Network and more, in the Normal theme" width="100%"></p>
-<p align="center"><sub><b>Settings</b> · Display, sound, power, network and more — Normal theme</sub></p>
+<p align="center"><sub><b>Settings</b> · Display, sound, power, network and more - Normal theme</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="WinRust Notepad in the Normal theme showing demo notes and a tab bar" width="100%"></p>
-<p align="center"><sub><b>Notepad</b> · A tabbed editor that follows the WinRust theme — Normal theme</sub></p>
+<p align="center"><sub><b>Notepad</b> · A tabbed editor that follows the WinRust theme - Normal theme</sub></p>
 
 ## Install
 
@@ -108,7 +108,7 @@ If UAC asks for **another administrator's** password, the per-user settings (sta
 
 **Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page: every installed component is ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+The installer is in English. Its corner holds a language drop-down - English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
 </details>
 

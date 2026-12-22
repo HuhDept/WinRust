@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -75,16 +75,16 @@
 ## Capturas de tela
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="Rust Explorer no tema Normal com abas, Acesso rápido, unidades e a pasta WinRustDemo" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · Abas, Acesso rápido e uma pasta de projeto organizada — tema Normal</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · Abas, Acesso rápido e uma pasta de projeto organizada - tema Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="Página Desempenho do Gerenciador de Tarefas do WinRust com gráficos de CPU, memória, discos, Ethernet e GPU no tema Normal" width="100%"></p>
-<p align="center"><sub><b>Gerenciador de Tarefas</b> · Página Desempenho com CPU, memória, discos, Ethernet e GPU — tema Normal</sub></p>
+<p align="center"><sub><b>Gerenciador de Tarefas</b> · Página Desempenho com CPU, memória, discos, Ethernet e GPU - tema Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="Tela inicial das Configurações do WinRust com cartões coloridos para Tela, Som, Energia e armazenamento, Rede e mais, no tema Normal" width="100%"></p>
-<p align="center"><sub><b>Configurações</b> · Tela, som, energia, rede e mais — tema Normal</sub></p>
+<p align="center"><sub><b>Configurações</b> · Tela, som, energia, rede e mais - tema Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="Bloco de Notas do WinRust no tema Normal com notas de demonstração e barra de abas" width="100%"></p>
-<p align="center"><sub><b>Bloco de Notas</b> · Editor com abas que segue o tema do WinRust — tema Normal</sub></p>
+<p align="center"><sub><b>Bloco de Notas</b> · Editor com abas que segue o tema do WinRust - tema Normal</sub></p>
 
 ## Instalação
 
@@ -105,7 +105,7 @@ Se o UAC pedir a senha de **outro administrador**, as configurações por usuár
 
 **Atualização manual:** baixe o novo `WinRust.exe` na página de versões, execute-o como administrador e selecione os componentes que quer atualizar ou instalar. Um `rust-explorer` existente continua selecionado por padrão nas atualizações. Suas configurações e os valores originais do Windows salvos permanecem.
 
-O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (textos sem tradução aparecem em inglês) —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
+O instalador abre em inglês. A lista de idiomas fica no canto dele - English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (textos sem tradução aparecem em inglês) -, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
 
 </details>
 

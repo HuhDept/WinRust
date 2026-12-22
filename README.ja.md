@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -75,16 +75,16 @@
 ## スクリーンショット
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="ノーマル スタイルの Rust Explorer。タブ、クイック アクセス、ドライブ、WinRustDemo フォルダーを表示" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · タブ、クイック アクセス、整理されたプロジェクト フォルダー — ノーマル スタイル</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · タブ、クイック アクセス、整理されたプロジェクト フォルダー - ノーマル スタイル</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="ノーマル スタイルの WinRust タスク マネージャーのパフォーマンス ページ。CPU グラフ、メモリ、ディスク、Ethernet、GPU を表示" width="100%"></p>
-<p align="center"><sub><b>タスク マネージャー</b> · CPU、メモリ、ディスク、Ethernet、GPU を表示するパフォーマンス ページ — ノーマル スタイル</sub></p>
+<p align="center"><sub><b>タスク マネージャー</b> · CPU、メモリ、ディスク、Ethernet、GPU を表示するパフォーマンス ページ - ノーマル スタイル</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="ノーマル スタイルの WinRust 設定ホーム。ディスプレイ、サウンド、電源とストレージ、ネットワークなどのカラフルなカード" width="100%"></p>
-<p align="center"><sub><b>設定</b> · ディスプレイ、サウンド、電源、ネットワークなどをまとめて — ノーマル スタイル</sub></p>
+<p align="center"><sub><b>設定</b> · ディスプレイ、サウンド、電源、ネットワークなどをまとめて - ノーマル スタイル</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="ノーマル スタイルの WinRust メモ帳。デモ用のメモとタブ バーを表示" width="100%"></p>
-<p align="center"><sub><b>メモ帳</b> · WinRust のテーマに沿ったタブ付きエディター — ノーマル スタイル</sub></p>
+<p align="center"><sub><b>メモ帳</b> · WinRust のテーマに沿ったタブ付きエディター - ノーマル スタイル</sub></p>
 
 ## インストール
 

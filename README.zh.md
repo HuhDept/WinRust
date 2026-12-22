@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -75,16 +75,16 @@
 ## 截图
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="正常主题下的 Rust Explorer，显示标签页、快速访问、磁盘和 WinRustDemo 文件夹" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · 标签页、快速访问和整洁的项目文件夹 — 正常主题</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · 标签页、快速访问和整洁的项目文件夹 - 正常主题</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="正常主题下的 WinRust 任务管理器性能页面，显示 CPU 图表、内存、磁盘、以太网和 GPU" width="100%"></p>
-<p align="center"><sub><b>任务管理器</b> · 性能页面：CPU、内存、磁盘、以太网和 GPU — 正常主题</sub></p>
+<p align="center"><sub><b>任务管理器</b> · 性能页面：CPU、内存、磁盘、以太网和 GPU - 正常主题</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="正常主题下的 WinRust 设置首页，显示、声音、电源和存储、网络等彩色卡片" width="100%"></p>
-<p align="center"><sub><b>设置</b> · 显示、声音、电源、网络等一页搞定 — 正常主题</sub></p>
+<p align="center"><sub><b>设置</b> · 显示、声音、电源、网络等一页搞定 - 正常主题</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="正常主题下的 WinRust 记事本，显示演示笔记和标签栏" width="100%"></p>
-<p align="center"><sub><b>记事本</b> · 跟随 WinRust 主题的标签页编辑器 — 正常主题</sub></p>
+<p align="center"><sub><b>记事本</b> · 跟随 WinRust 主题的标签页编辑器 - 正常主题</sub></p>
 
 ## 安装
 

@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
+﻿<p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
 <h1 align="center">WinRust</h1>
 
@@ -75,16 +75,16 @@
 ## Aperçu
 
 <p align="center"><img src="docs/screenshots/explorer.webp" alt="Rust Explorer dans le style Normal avec onglets, Accès rapide, lecteurs et dossier WinRustDemo" width="100%"></p>
-<p align="center"><sub><b>Rust Explorer</b> · Onglets, Accès rapide et dossier de projet bien rangé — style Normal</sub></p>
+<p align="center"><sub><b>Rust Explorer</b> · Onglets, Accès rapide et dossier de projet bien rangé - style Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/task-manager.webp" alt="Page Performances du Gestionnaire des tâches WinRust avec graphiques CPU, mémoire, disques, Ethernet et GPU dans le style Normal" width="100%"></p>
-<p align="center"><sub><b>Gestionnaire des tâches</b> · Page Performances : CPU, mémoire, disques, Ethernet et GPU — style Normal</sub></p>
+<p align="center"><sub><b>Gestionnaire des tâches</b> · Page Performances : CPU, mémoire, disques, Ethernet et GPU - style Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/settings.webp" alt="Accueil des Paramètres WinRust avec cartes colorées Affichage, Son, Alimentation et stockage, Réseau et plus, dans le style Normal" width="100%"></p>
-<p align="center"><sub><b>Paramètres</b> · Affichage, son, alimentation, réseau et plus — style Normal</sub></p>
+<p align="center"><sub><b>Paramètres</b> · Affichage, son, alimentation, réseau et plus - style Normal</sub></p>
 
 <p align="center"><img src="docs/screenshots/notepad.webp" alt="Bloc-notes WinRust dans le style Normal avec des notes de démonstration et une barre d’onglets" width="100%"></p>
-<p align="center"><sub><b>Bloc-notes</b> · Éditeur à onglets qui suit le thème WinRust — style Normal</sub></p>
+<p align="center"><sub><b>Bloc-notes</b> · Éditeur à onglets qui suit le thème WinRust - style Normal</sub></p>
 
 ## Installation
 
