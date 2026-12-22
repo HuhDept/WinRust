@@ -20,6 +20,7 @@ pub(crate) use start::*;
 use radio::*;
 use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
+pub(crate) use radio::{brightness, set_brightness};
 use start_pins_ui::*;
 use calendar::*;
 use tiles::*;
