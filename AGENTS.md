@@ -63,6 +63,7 @@ Full build: `scripts\build-all.ps1`. Adding a plugin: `docs/agents/build-and-tes
 
 ## Code shape
 
+- Follow [ADR-0001](docs/adr/0001-module-size-and-structure.md): keep Rust source files at or below 300 lines (excluding static/generated data tables and necessary cohesive tables), and group multi-file features into submodules rather than flat files in `src/`.
 - A large program is `main.rs` (types, shared state, entry point) plus modules by feature that start with `use super::*;`.
   Put a new function in the module of its feature, not in `main.rs`. State used by one module lives in that module.
 - A long `match` arm of a window procedure or painter becomes its own function (`handlers.rs`, `pages.rs`).
