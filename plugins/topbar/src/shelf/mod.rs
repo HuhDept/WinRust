@@ -284,9 +284,9 @@ pub(crate) unsafe fn retop() {
 
 mod render;
 
-pub(crate) use render::{render};
+use render::render;
 #[cfg(test)]
-pub(crate) use render::{foot_cover};
+use render::foot_cover;
 
 #[cfg(test)]
 mod tests {
