@@ -64,7 +64,7 @@ unsafe fn remember(w: HWND) {
 
 /// Win+Left/Right/Up/Down (`key` 0..3), with Shift: Left/Right move the window to the next monitor.
 /// Only the window in front, and only one that has a button on a bar.
-pub(super) unsafe fn win_arrow(key: usize, shift: bool) {
+pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
     // real pixels of every monitor: the bar runs system-DPI-aware, and in that mode a window on a monitor with another scale
     // (the side monitor at 175 %) is read and placed in scaled coordinates: it came out the wrong size
     let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
@@ -139,7 +139,7 @@ pub(super) unsafe fn arrow(key: usize, shift: bool) {
 
 /// `what` 0: Win+M minimizes every window with a button. 1: Win+Shift+M brings back what Win+M minimized.
 /// 2: Win+Home minimizes all but the window in front; pressed again it brings them back.
-pub(super) unsafe fn min_windows(what: usize) {
+pub(crate) unsafe fn min_windows(what: usize) {
     let restore = |list: Vec<HWND>| {
         // back to front, so the window that was in front ends up in front again
         for &w in list.iter().rev() {

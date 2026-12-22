@@ -162,6 +162,5 @@ thread_local! {
 
 mod arrow;
 
-pub(crate) use arrow::{arrow};
-#[cfg(test)]
+use arrow::arrow;
 pub(crate) use arrow::{win_arrow, min_windows};
