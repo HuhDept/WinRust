@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
+pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     if let Some(&ai) = filtered().get(i) {
         app_menu_of(hw, ai, x, y);
     }
@@ -28,7 +28,7 @@ fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
 }
 
 /// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).
-pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
+pub(in crate::fly) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
     let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
     let path = wstr(&lnk);
     if path.starts_with(GROUP) {
@@ -38,7 +38,7 @@ pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
 }
 
 /// Right-click menu for any Start app path (Pinned Start Apps or Pinned Group members).
-pub(super) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
+pub(in crate::fly) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
     if path.starts_with(GROUP) {
         return;
     }
@@ -97,7 +97,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
     close();
 }
 
-pub(super) fn output_title() -> &'static str {
+pub(in crate::fly) fn output_title() -> &'static str {
     t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
 }
 
