@@ -1,5 +1,6 @@
 name: comment guard
-# Hides comments from outsiders that ask people to run remote or encoded commands, and warns under them.
+# Deletes comments from outsiders that ask people to run remote or encoded commands (strong malware lures)
+# and hides (minimizes) borderline ones, warning under them.
 on:
   issue_comment:
     types: [created, edited]
@@ -19,14 +20,37 @@ jobs:
           script: |
             const bad = /\b(iex|irm|invoke-expression|invoke-restmethod|downloadstring|frombase64string)\b|\s-e(c|nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}|\bmshta\s+["']?https?:/i;
             const c = context.payload.comment;
-            if (!bad.test(c.body)) return;
+            if (c.user && c.user.type === 'Bot') return;
+            // squashed copy: backticks, quotes, whitespace, concatenation and separators removed
+            const flat = c.body.toLowerCase().replace(/[`'"\s+&;]/g, '');
+            const exec = flat.includes('iex') || flat.includes('invoke-expression');
+            const fetches = ['irm', 'iwr', 'invoke-restmethod', 'invoke-webrequest', 'downloadstring', 'downloadfile', 'downloaddata', 'webclient', 'start-bitstransfer', 'frombase64string'].some(t => flat.includes(t));
+            const strong = (exec && fetches) ||
+              /\s-e(c|nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}/i.test(c.body) ||
+              /\bmshta\s+["']?https?:/i.test(c.body);
+            if (!strong && !bad.test(c.body)) return;
+            const warning = (verb) => `⚠️ A comment here was ${verb} automatically: it asks you to run a command that may be malware. **Do not run commands posted in comments.** Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan.`;
+            if (strong) {
+              try {
+                await github.rest.issues.deleteComment({ ...context.repo, comment_id: c.id });
+              } catch (err) {
+                if (err.status === 404) return;
+                throw err;
+              }
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: context.issue.number,
+                body: warning('removed'),
+              });
+              return;
+            }
             const { node } = await github.graphql(
               'query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized } } }', { id: c.node_id });
-            if (node.isMinimized) return;
+            if (!node || node.isMinimized) return;
             await github.graphql(
               'mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: SPAM }) { clientMutationId } }', { id: c.node_id });
             await github.rest.issues.createComment({
               ...context.repo,
               issue_number: context.issue.number,
-              body: '⚠️ A comment here was hidden automatically: it asks you to run a command that may be malware. **Do not run commands posted in comments.** Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan.',
+              body: warning('hidden'),
             });
