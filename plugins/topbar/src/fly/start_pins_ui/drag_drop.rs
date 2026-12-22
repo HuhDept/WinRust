@@ -1,9 +1,11 @@
 //! Pin tile drop commit handling (reorder, group creation, member extraction).
 
 use super::*;
+use super::nav::{activate_pin_item};
+use super::group::{pt_in_rect};
 use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
 
-pub(super) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
+pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
     if d.active {
         ReleaseCapture();
     }

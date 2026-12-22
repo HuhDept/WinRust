@@ -1,9 +1,11 @@
 //! Start menu keyboard navigation and app/pin activation.
 
 use super::*;
+use super::layout::{all_grid, pin_tile_rect, start_vp_h};
+use super::rename::{cancel_group_rename};
 use super::layout::{recent_horizontal, visible_pin_count};
 
-pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
+pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
     // Win7: single-column linear list — Down/Up/Left/Right all move by one row.
     if style() == i18n::style::Style::Win7 {
         let (_, total) = win7_rows();
@@ -131,7 +133,7 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
     true
 }
 
-pub(super) unsafe fn activate_start_sel(w: i32) -> bool {
+pub(in crate::fly) unsafe fn activate_start_sel(w: i32) -> bool {
     // Win7: sel is a row index (0..N in the left-column linear list).
     if style() == i18n::style::Style::Win7 {
         let (pin_n, total) = win7_rows();
@@ -173,7 +175,7 @@ pub(super) unsafe fn activate_start_sel(w: i32) -> bool {
     }
 }
 
-pub(super) fn app_name_for_path(apps: &[AppEntry], path: &str) -> String {
+pub(in crate::fly) fn app_name_for_path(apps: &[AppEntry], path: &str) -> String {
     if let Some(a) = apps.iter().find(|a| a.path_str.eq_ignore_ascii_case(path)) {
         return a.name.clone();
     }
@@ -181,7 +183,7 @@ pub(super) fn app_name_for_path(apps: &[AppEntry], path: &str) -> String {
     stem.chars().take(1).flat_map(char::to_uppercase).chain(stem.chars().skip(1)).collect()
 }
 
-pub(super) unsafe fn launch_path(path: &str) {
+pub(in crate::fly) unsafe fn launch_path(path: &str) {
     let store_name = lock_apps().iter().find(|a| a.path_str.eq_ignore_ascii_case(path) && a.is_store).map(|a| a.name.clone());
     if let Some(name) = store_name {
         bump_name(&name);
@@ -207,7 +209,7 @@ pub(super) unsafe fn activate_pin_item(w: i32, idx: usize) -> bool {
 
 /// Opens the Pinned Group card for pin `idx`, growing from `from` (the clicked tile or row). Shared by every style
 /// that can open a group card, including Win7, where the card grows out of the group's left-column row.
-pub(super) unsafe fn open_pin_group_at(idx: usize, from: RECT) {
+pub(in crate::fly) unsafe fn open_pin_group_at(idx: usize, from: RECT) {
     OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: std::time::Instant::now(), scroll_row: 0, sel: 0 }));
     cancel_group_rename(FH.get());
 }

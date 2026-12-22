@@ -1,9 +1,10 @@
 //! Inline pin group title renaming (keyboard, mouse selection, clipboard).
 
 use super::*;
+use super::group::{group_rename_hit_char};
 use super::group::{reset_caret_timer, stop_caret_timer};
 
-pub(super) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32) {
+pub(in crate::fly) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32) {
     let existing = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()));
     if let Some(buf) = existing {
         let hit = group_rename_hit_char(hw, title_rc, &buf, x);
@@ -32,7 +33,7 @@ pub(super) unsafe fn cancel_group_rename(hw: HWND) {
     stop_caret_timer(hw);
 }
 
-pub(super) unsafe fn commit_group_rename(hw: HWND) {
+pub(in crate::fly) unsafe fn commit_group_rename(hw: HWND) {
     end_group_rename_drag();
     stop_caret_timer(hw);
     let Some(r) = GROUP_RENAME.take() else { return };
@@ -43,7 +44,7 @@ pub(super) unsafe fn commit_group_rename(hw: HWND) {
     }
 }
 
-pub(super) unsafe fn handle_group_rename_move(hw: HWND, wp: WPARAM, x: i32) {
+pub(in crate::fly) unsafe fn handle_group_rename_move(hw: HWND, wp: WPARAM, x: i32) {
     if !GROUP_RENAME.with_borrow(|slot| slot.as_ref().is_some_and(|r| r.dragging)) {
         return;
     }
@@ -63,7 +64,7 @@ pub(super) unsafe fn handle_group_rename_move(hw: HWND, wp: WPARAM, x: i32) {
     }
 }
 
-pub(super) unsafe fn handle_group_rename_key(hw: HWND, wp: usize) -> bool {
+pub(in crate::fly) unsafe fn handle_group_rename_key(hw: HWND, wp: usize) -> bool {
     let shift = GetKeyState(VK_SHIFT as i32) < 0;
     let handled = GROUP_RENAME.with_borrow_mut(|slot| {
         let Some(r) = slot.as_mut() else { return false };
@@ -123,7 +124,7 @@ pub(super) unsafe fn handle_group_rename_key(hw: HWND, wp: usize) -> bool {
     handled
 }
 
-pub(super) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
+pub(in crate::fly) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
     match c {
         13 => {
             commit_group_rename(hw);

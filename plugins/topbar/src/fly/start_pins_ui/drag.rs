@@ -1,8 +1,9 @@
 //! Pin tile drag tracking, live reorder animation, and tile glide interpolation.
 
 use super::*;
+use super::group::{pt_in_rect};
 
-pub(super) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
+pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
     let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
     let lim = sc(6);
     dx * dx + dy * dy >= lim * lim
@@ -27,11 +28,11 @@ pub(super) fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, fr
     None
 }
 
-pub(super) fn clear_tile_glide() {
+pub(in crate::fly) fn clear_tile_glide() {
     TILE_GLIDE.with_borrow_mut(HashMap::clear);
 }
 
-pub(super) fn pin_item_glide_key(item: &crate::start_pins::StartItem) -> String {
+pub(in crate::fly) fn pin_item_glide_key(item: &crate::start_pins::StartItem) -> String {
     match item {
         crate::start_pins::StartItem::App(p) => format!("a:{}", p.to_lowercase()),
         crate::start_pins::StartItem::Group { name, apps } => {
@@ -40,7 +41,7 @@ pub(super) fn pin_item_glide_key(item: &crate::start_pins::StartItem) -> String 
     }
 }
 
-pub(super) fn group_member_glide_key(path: &str) -> String {
+pub(in crate::fly) fn group_member_glide_key(path: &str) -> String {
     format!("m:{}", path.to_lowercase())
 }
 
@@ -56,7 +57,7 @@ pub(super) fn tile_glide_current(key: &str, now: std::time::Instant) -> (f32, f3
     })
 }
 
-pub(super) fn tile_glide_offset(key: &str, now: std::time::Instant) -> (i32, i32) {
+pub(in crate::fly) fn tile_glide_offset(key: &str, now: std::time::Instant) -> (i32, i32) {
     let (off, active) = TILE_GLIDE.with_borrow_mut(|m| {
         let Some(&(dx, dy, t0)) = m.get(key) else { return ((0, 0), false) };
         let elapsed = now.saturating_duration_since(t0).as_secs_f32() * 1000.0;
@@ -91,7 +92,7 @@ pub(super) fn seed_tile_glide(old_pos: &[(String, f32, f32)], new_slots: impl It
 }
 
 /// Safely cancels any active pin drag, releasing mouse capture and persisting dirty reorders.
-pub(super) unsafe fn cancel_pin_drag(release_capture: bool) {
+pub(in crate::fly) unsafe fn cancel_pin_drag(release_capture: bool) {
     if let Some(d) = PIN_DRAG.take() {
         if release_capture && d.active {
             ReleaseCapture();
@@ -104,7 +105,7 @@ pub(super) unsafe fn cancel_pin_drag(release_capture: bool) {
     clear_tile_glide();
 }
 
-pub(super) fn sync_start_after_pin_change(empty_now: bool) {
+pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
     if empty_now {
         unsafe {
             close_pin_group(FH.get(), false);
@@ -119,7 +120,7 @@ pub(super) fn sync_start_after_pin_change(empty_now: bool) {
     clamp_start_scroll(size(Kind::Start).0);
 }
 
-pub(super) unsafe fn live_pin_drag(d: &mut PinDrag) {
+pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
     let (w, h) = size(Kind::Start);
     match d.src {
         PinDragSrc::Top(from) => {
@@ -217,7 +218,7 @@ pub(super) unsafe fn live_pin_drag(d: &mut PinDrag) {
     }
 }
 
-pub(super) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
+pub(in crate::fly) fn pin_drop_preview(w: i32, d: PinDrag) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
     let PinDragSrc::Top(from) = d.src else { return None };
     if !d.active {
         return None;

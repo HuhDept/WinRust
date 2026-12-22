@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn start_vp_bottom() -> i32 {
+pub(in crate::fly) fn start_vp_bottom() -> i32 {
     start_h() - foot()
 }
 
@@ -10,7 +10,7 @@ pub(super) fn start_vp_h() -> i32 {
     (start_vp_bottom() - list_y()).max(1)
 }
 
-pub(super) fn max_scroll_y(content_h: i32) -> i32 {
+pub(in crate::fly) fn max_scroll_y(content_h: i32) -> i32 {
     (content_h - start_vp_h()).max(0)
 }
 
@@ -48,7 +48,7 @@ pub(super) fn recent_horizontal(cur: usize, first: usize, size: usize, right: bo
 }
 
 /// Unified vertical layout for Start's single scrollable page in logical px relative to `list_y()`.
-pub(super) fn start_layout(w: i32) -> StartLayout {
+pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let query_empty = QUERY.with_borrow(|q| q.is_empty());
     let grid_all = all_grid();
     let pin_count = visible_pin_count(query_empty);
@@ -189,12 +189,12 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all }
 }
 
-pub(super) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
+pub(in crate::fly) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
     let dy = list_y() - scroll_y;
     r(left, top + dy, right, bottom + dy)
 }
 
-pub(super) fn clip_to_vp(rc: RECT) -> Option<RECT> {
+pub(in crate::fly) fn clip_to_vp(rc: RECT) -> Option<RECT> {
     let top = rc.top.max(sc(list_y()));
     let bottom = rc.bottom.min(sc(start_vp_bottom()));
     if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
@@ -208,7 +208,7 @@ pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
     })
 }
 
-pub(super) fn clamp_start_scroll(w: i32) {
+pub(in crate::fly) fn clamp_start_scroll(w: i32) {
     if style() == i18n::style::Style::Win7 {
         let (_, total) = win7_rows();
         SCROLL_Y.set(SCROLL_Y.get().clamp(0, win7_max_scroll()));
