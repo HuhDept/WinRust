@@ -266,5 +266,5 @@ impl PinLayout {
 
 mod ops;
 
-use ops::{sanitize_group_name, sanitize_group_name_or_default, flush_group};
-pub(crate) use ops::{reorder_index, classify_drop};
+use self::ops::{sanitize_group_name, sanitize_group_name_or_default, flush_group};
+pub use self::ops::{reorder_index, classify_drop};
