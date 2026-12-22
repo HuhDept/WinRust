@@ -137,6 +137,7 @@ pub(super) unsafe fn keys(vks: &[u16]) {
         i.r#type = INPUT_KEYBOARD;
         i.Anonymous.ki.wVk = vk;
         i.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
+        i.Anonymous.ki.dwExtraInfo = crate::run::SYNTH_TAG;
         SendInput(1, &i, size_of::<INPUT>() as i32);
     };
     vks.iter().for_each(|&v| send(v, false));

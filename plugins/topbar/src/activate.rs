@@ -210,7 +210,7 @@ pub(super) unsafe fn tap_e8(tag: usize) -> bool {
 /// SendInput call, so no real key lands in between. false = Windows took nothing or only a part.
 pub(super) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
     let up = KEYEVENTF_KEYUP | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
-    let v = [key_input(0xE8, 0, 0), key_input(0xE8, KEYEVENTF_KEYUP, 0), key_input(vk, up, 0)];
+    let v = [key_input(0xE8, 0, crate::run::SYNTH_TAG), key_input(0xE8, KEYEVENTF_KEYUP, crate::run::SYNTH_TAG), key_input(vk, up, crate::run::SYNTH_TAG)];
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }
 
