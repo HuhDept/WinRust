@@ -69,6 +69,37 @@ fn targets(name: &str) -> Vec<PathBuf> {
     }
 }
 
+/// The payload exes each plugin installs, with the paths they live at. Used to tell whether an installed component
+/// differs from the copy this installer carries (the Update page).
+fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
+    match plugin {
+        "rust-search" => vec![("rs.exe", prog_dir().join("rs.exe")), ("rs-launcher.exe", prog_dir().join("rs-launcher.exe"))],
+        "rtaskmgr-win32" => vec![("Task manager.exe", tm_dir().join("rtaskmgr-win32.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe")), ("debloat.exe", tm_dir().join("debloat.exe"))],
+        "topbar" => vec![("topbar.exe", bar_dir().join("topbar.exe")), ("reshell.exe", bar_dir().join("reshell.exe")), ("oxid-settings.exe", bar_dir().join("oxid-settings.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe"))],
+        "rust-explorer" => vec![("rust-explorer.exe", rx_dir().join("rust-explorer.exe")), ("rs-shell.exe", rx_dir().join("rs-shell.exe"))],
+        "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
+        "photoview" => vec![("photoview.exe", pv_dir().join("photoview.exe"))],
+        "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe"))],
+        "rust-shortcuts" => vec![("rust-shortcuts.exe", ks_dir().join("rust-shortcuts.exe"))],
+        "rust-explorer-app" => vec![("rust-explorer.exe", files_dir().join(FILES_EXE))],
+        "wintools" => vec![("wintools.exe", wt_dir().join("wintools.exe"))],
+        "debloat" => vec![("debloat.exe", db_dir().join("debloat.exe"))],
+        "purge" => vec![("purge.exe", pu_dir().join("purge.exe"))],
+        _ => vec![],
+    }
+}
+
+/// Whether a component's installed files differ from the copies this installer carries. The installer window only
+/// offers components where this is true, so an update that just finished cannot be repeated (#1411). A downloaded
+/// installer older than the installed release offers nothing: its payload would be a downgrade (#836).
+pub(crate) fn plugin_stale(plugin: &str) -> bool {
+    if fs::read_to_string(version_file()).is_ok_and(|s| marker_outdated(current(), &s)) {
+        return false;
+    }
+    let expected = |name: &str| PAYLOAD.iter().find(|(n, _)| *n == name).map(|(_, bytes)| sha256_hex(bytes));
+    engine::plugin_stale(&plugin_files(plugin), &expected)
+}
+
 /// curl.exe ships with Windows 10 1803+ and Windows 11 (schannel TLS, the system's certificates).
 /// shortcut: no proxy from the user's settings (the task runs as SYSTEM); switch to WinHTTP if someone needs one.
 struct CurlTransport;

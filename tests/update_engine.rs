@@ -170,3 +170,29 @@ fn manual_check_requires_consent_and_pins_the_version() {
     assert!(!work.join("version.txt").exists());
     fs::remove_dir_all(work).unwrap();
 }
+
+#[test]
+fn plugin_staleness_compares_installed_files_with_the_installer_payload() {
+    let root = temp_root("plugin-stale");
+    let (installed, gone) = (root.join("topbar.exe"), root.join("oxid-settings.exe"));
+    let expected = |n: &str| match n {
+        "topbar.exe" | "oxid-settings.exe" => Some(sha256_hex(b"new")),
+        _ => None,
+    };
+    // same bytes as the payload: nothing to update, so a finished update is not offered again (#1411)
+    fs::write(&installed, b"new").unwrap();
+    assert!(!engine::plugin_stale(&[("topbar.exe", installed.clone())], &expected));
+    // a missing companion next to its host is stale
+    assert!(engine::plugin_stale(&[("topbar.exe", installed.clone()), ("oxid-settings.exe", gone.clone())], &expected));
+    // an older installed copy is stale
+    fs::write(&installed, b"old").unwrap();
+    assert!(engine::plugin_stale(&[("topbar.exe", installed)], &expected));
+    // nothing installed: no missing files count as stale
+    let other = root.join("elsewhere");
+    fs::create_dir_all(&other).unwrap();
+    assert!(!engine::plugin_stale(&[("topbar.exe", other.join("topbar.exe")), ("oxid-settings.exe", other.join("oxid-settings.exe"))], &expected));
+    // a file that cannot be read is offered for repair
+    fs::create_dir_all(root.join("locked.exe")).unwrap();
+    assert!(engine::plugin_stale(&[("topbar.exe", root.join("locked.exe"))], &|_| Some(sha256_hex(b"new"))));
+    let _ = fs::remove_dir_all(&root);
+}
