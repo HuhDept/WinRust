@@ -5,7 +5,8 @@ use super::*;
 
 
 mod load;
-pub(crate) use load::{unpinned_file, key_line, real_dir, load_pins};
+pub(crate) use load::{key_line, load_pins};
+use load::{unpinned_file, real_dir};
 #[cfg(test)]
 pub(crate) use load::{order_rank, unique_by_key, load_pin_files};
 

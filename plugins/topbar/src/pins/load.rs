@@ -4,7 +4,7 @@ pub(super) fn unpinned_file() -> PathBuf {
     appdata_file(r"topbar-taskband\unpinned.txt")
 }
 
-pub(super) fn key_line(k: &(String, String)) -> String {
+pub(crate) fn key_line(k: &(String, String)) -> String {
     format!("{}|{}", k.0, k.1)
 }
 
@@ -109,7 +109,7 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
 }
 
 /// Pinned apps (the .lnk files Windows keeps for the taskbar) with their icons and target exe.
-pub(super) unsafe fn load_pins() {
+pub(crate) unsafe fn load_pins() {
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
     let replacement = i18n::replacement_file_manager();
     file_manager::set_replacement(replacement.clone());
