@@ -71,7 +71,7 @@ pub(crate) unsafe fn step_desktops(by: isize) {
 
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
-pub(crate) fn run_dialog() {
+fn run_dialog() {
     std::thread::spawn(|| unsafe {
         let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
         if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
