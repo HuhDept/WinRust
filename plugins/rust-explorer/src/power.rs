@@ -32,8 +32,6 @@ fn label(a: Action) -> &'static str {
 const CREATED: u32 = 0; // TDN_CREATED
 const DESTROYED: u32 = 5; // TDN_DESTROYED
 
-type TaskDialogIndirect = unsafe extern "system" fn(*const Config, *mut i32, *mut i32, *mut i32) -> i32;
-
 /// The box has no owner (the desktop must stay at the bottom), so it is brought above the other windows itself.
 unsafe extern "system" fn on_event(h: HWND, event: u32, _: WPARAM, _: LPARAM, _: isize) -> i32 {
     match event {
@@ -49,7 +47,7 @@ unsafe extern "system" fn on_event(h: HWND, event: u32, _: WPARAM, _: LPARAM, _:
 }
 
 /// Shows the box and waits. Ok(None): cancelled.
-unsafe fn show() -> Result<Option<Action>, String> {
+fn show() -> Result<Option<Action>, String> {
     let title = t!("Завершение работы Windows", "Shut Down Windows", ja: "Windows のシャットダウン", pt: "Desligar o Windows", zh: "关闭 Windows", es: "Apagar Windows", de: "Windows herunterfahren", fr: "Arrêter Windows", tr: "Windows'u Kapat", tw: "關閉 Windows", uk: "Завершення роботи Windows");
     let heading = t!("Что должен сделать компьютер?", "What do you want the computer to do?", ja: "コンピューターの操作を選んでください", pt: "O que você deseja que o computador faça?", zh: "希望计算机做什么？", es: "¿Qué quieres que haga el equipo?", de: "Was soll der Computer tun?", fr: "Que voulez-vous faire avec l’ordinateur ?", tr: "Bilgisayar ne yapsın?", tw: "您要電腦執行什麼動作？", uk: "Що має зробити комп'ютер?");
     let (picked, _) = choose(ptr::null_mut(), title, heading, "", &ACTIONS.map(label), None, Some(on_event))?;
@@ -67,7 +65,7 @@ pub fn ask() {
         return;
     }
     std::thread::spawn(|| {
-        let picked = unsafe { show() };
+        let picked = show();
         OPEN.store(false, SeqCst); // before the action: after a sleep the box must open again at once
         let done = picked.and_then(|a| a.map_or(Ok(()), |a| a.run().map_err(|e| e.to_string())));
         if let Err(e) = done {

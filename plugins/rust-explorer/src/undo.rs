@@ -161,7 +161,24 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
 /// true = all of it was done; false = the shell failed or the user cancelled.
 pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
-    let plan: Vec<(PathBuf, PathBuf)> = if dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir) {
+    let mut clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);
+    let selected;
+    let paths = if !cut && clash && dir.is_absolute() {
+        if let Some(taken) = copy_conflicts::local(paths, dir) {
+            match copy_conflicts::prompt(h, paths, dir, &taken) {
+                Ok(Some(keep)) if !keep.is_empty() => {
+                    let review = keep.iter().any(|&i| taken[i]);
+                    selected = keep.into_iter().map(|i| paths[i].clone()).collect::<Vec<_>>();
+                    // Only the retained subset goes to the Shell. Do not probe writability or restart the fast copier.
+                    clash = review || !copy_conflicts::local(&selected, dir).is_some_and(|t| t.iter().all(|c| !c));
+                    &selected[..]
+                }
+                Ok(_) => return false,
+                Err(e) => { warn(h, &e); return false; }
+            }
+        } else { paths } // a mixed tree or unknown metadata: keep Windows' original conflict/recovery UI
+    } else { paths };
+    let plan: Vec<(PathBuf, PathBuf)> = if clash {
         Vec::new()
     } else {
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()

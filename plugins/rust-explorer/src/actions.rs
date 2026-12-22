@@ -251,29 +251,8 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     // a name taken by another file in `dir` goes to the shell, which asks what to do with it; our copier would only rename (#433).
     // A copy into the folder the file is already in is not a clash: our copier makes "name (2)" instead of the shell's
     // "source and destination names are the same" box.
-    dispatch_paste(h, paths, dir, cut.then_some(clipboard));
-}
-
-fn dispatch_paste(h: HWND, mut paths: Vec<PathBuf>, dir: &PathBuf, seq: Option<u32>) {
-    let cut = seq.is_some();
-    let mut fast = direct_copy(&paths, dir, cut);
-    if !fast && !cut && dir.is_absolute() && jobs::clashes(&paths, dir) {
-        if let Some(taken) = copy_conflicts::local(&paths, dir) {
-            let keep = copy_conflicts::prompt(h, &paths, dir, &taken);
-            match keep {
-                Ok(Some(indexes)) if !indexes.is_empty() => {
-                    if indexes.len() < paths.len() {
-                        let review = indexes.iter().any(|&i| taken[i]);
-                        paths = indexes.into_iter().map(|i| paths[i].clone()).collect();
-                        // All collisions skipped: copy only new files via the normal no-clobber/Undo path.
-                        fast = !review && direct_copy(&paths, dir, false);
-                    }
-                }
-                Err(e) => return warn(h, &e),
-                _ => return,
-            }
-        } // Unreadable metadata or a mixed tree: Windows keeps the original batch and its recovery UI.
-    }
+    let fast = direct_copy(&paths, dir, cut);
+    let seq = cut.then_some(clipboard);
     if fast && !jobs::busy() {
         if jobs::copy(h as isize, paths, dir.clone(), seq) { CUT_PENDING.set(seq.unwrap_or(0)); }
     } else if fast {
@@ -281,7 +260,7 @@ fn dispatch_paste(h: HWND, mut paths: Vec<PathBuf>, dir: &PathBuf, seq: Option<u
         // start a second copy of the same folder onto itself — "the destination folder is the same as the source folder".
         QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir: dir.clone(), cut: seq }));
         CUT_PENDING.set(seq.unwrap_or(0));
-    } else if shell_paste(h, cut, &paths, dir) && seq.is_some_and(|s| clear_cut(true, s, clipboard_sequence())) {
+    } else if shell_paste(h, cut, &paths, dir) && clear_cut(cut, clipboard, clipboard_sequence()) {
         sh::clip_clear();
     }
 }
@@ -318,8 +297,14 @@ pub(super) fn drain_queued(h: HWND) {
     if jobs::busy() { return; }
     while let Some(Queued { paths, dir, cut }) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
         // The disk may have changed while it waited (a name appeared, a source went away): judge it again as a fresh paste.
-        dispatch_paste(h, paths, &dir, cut);
-        if jobs::busy() { return; }
+        if direct_copy(&paths, &dir, cut.is_some()) {
+            if jobs::copy(h as isize, paths, dir, cut) { return; }
+        } else {
+            if shell_paste(h, cut.is_some(), &paths, &dir) {
+                if let Some(seq) = cut { cut_arrived(seq); }
+            }
+            if jobs::busy() { return; }
+        }
     }
 }
 
