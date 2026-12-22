@@ -1,5 +1,5 @@
 use super::*;
-pub(crate) fn power_off_marker() -> PathBuf {
+fn power_off_marker() -> PathBuf {
     appdata_file("topbar-no-power.txt")
 }
 
