@@ -141,7 +141,7 @@ pub(crate) unsafe fn upload_bitmap(bmp: HBITMAP, app: &str, expiry: shotup::Expi
         }
         None => {
             if let Ok(mut u) = UPLOADED.lock() {
-                *u = Some(Err(t!("Не удалось подготовить скриншот", "Could not prepare the screenshot").to_string()));
+                *u = Some(Err(t!("Не удалось подготовить скриншот", "Could not prepare the screenshot", tw: "無法準備截圖").to_string()));
             }
             if BAR.load(Relaxed) != 0 {
                 PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 4, 0);
@@ -245,13 +245,13 @@ fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Resul
         return Err(format!("{} {}", err.trim(), body).chars().take(200).collect());
     }
     shotup::parse_response(&body).map_err(|body| {
-        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server").to_string() } else { body.chars().take(200).collect() }
+        if body.is_empty() { t!("пустой ответ сервера", "empty answer from the server", tw: "伺服器回應為空").to_string() } else { body.chars().take(200).collect() }
     })
 }
 
 /// The upload is going; the bar says so until the link or the error comes.
 pub(crate) unsafe fn uploading_notice(bar: HWND) {
-    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…").to_string());
+    say(bar, t!("Загрузка скриншота…", "Uploading the screenshot…", tw: "正在上傳截圖…").to_string());
 }
 
 /// The upload is over: the address goes to the clipboard, and either way the bar says so.

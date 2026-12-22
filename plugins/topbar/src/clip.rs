@@ -155,10 +155,10 @@ fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
 
 fn expiry_label(e: Expiry) -> &'static str {
     match e {
-        Expiry::H1 => t!("1 час", "1 hour"),
-        Expiry::H12 => t!("12 часов", "12 hours"),
-        Expiry::H24 => t!("24 часа", "24 hours"),
-        Expiry::H72 => t!("72 часа", "72 hours"),
+        Expiry::H1 => t!("1 час", "1 hour", tw: "1 小時"),
+        Expiry::H12 => t!("12 часов", "12 hours", tw: "12 小時"),
+        Expiry::H24 => t!("24 часа", "24 hours", tw: "24 小時"),
+        Expiry::H72 => t!("72 часа", "72 hours", tw: "72 小時"),
     }
 }
 
