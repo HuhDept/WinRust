@@ -241,5 +241,3 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
     };
     raw.min(hi).max(margin)
 }
-
-/// Window region for the Win7 Start panel: rounded corners on the screen side, square corners where it sits on the bar.

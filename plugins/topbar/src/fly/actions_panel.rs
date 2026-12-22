@@ -174,7 +174,6 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 }
             }
         }
-    }
         _ => {}
     }
 }
