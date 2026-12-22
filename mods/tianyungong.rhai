@@ -1,4 +1,4 @@
-// name: Tian Yun Gong Lunar Calendar 西螺天云宮萬年曆
+// name: 西螺天云宮萬年曆
 // author: eric2100
 // description: Offline Traditional Chinese lunar dates, solar terms and optional observance reminders
 // permissions:
@@ -146,7 +146,7 @@ widget "農曆" 1.sec {
     clock_line(now(), fmt, setting("show_lunar", "1") != "0", setting("seconds", "0") == "1")
 }
 
-command "Tian Yun Gong 西螺天云宮萬年曆" {
+command "西螺天云宮萬年曆" {
     let date = today();
     say("西螺天云宮萬年曆", date + "\n" + details(for_date(date, false)) + "\n\n明日\n" + details(for_date(date, true)));
 }
