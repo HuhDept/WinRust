@@ -73,7 +73,7 @@ pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
     snap_group::refresh();
 }
 
-pub(super) unsafe fn arrow(key: usize, shift: bool) {
+unsafe fn arrow(key: usize, shift: bool) {
     use crate::winkeys::{Arrow, State, Step, neighbour, slot_rect, state_of};
     let Some(key) = [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down].get(key).copied() else { return };
     let w = GetForegroundWindow();
