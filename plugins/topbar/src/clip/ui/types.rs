@@ -1,5 +1,5 @@
-use super::*;
 /// Capture mode selected on the top pill bar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mode {
     Region,
