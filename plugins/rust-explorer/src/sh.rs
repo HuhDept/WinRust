@@ -581,8 +581,15 @@ fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Resu
         for p in paths {
             abs.0.push(SHGetIDListFromObject(&item(p)?)?);
         }
-        if paths.windows(2).any(|p| p[0].parent() != p[1].parent()) && (desktop || paths.iter().all(|p| p.is_absolute())) {
-            // Search results and the merged Desktop can span folders. A child ID belongs to its own parent.
+        let mixed = || paths.windows(2).any(|p| p[0].parent() != p[1].parent());
+        if !desktop && T::IID == IDataObject::IID && mixed() && paths.iter().all(|p| p.is_absolute()) {
+            // An empty desktop PIDL lets CIDLData take absolute IDs from different search-result folders.
+            let ids: Vec<_> = abs.0.iter().map(|p| p.cast_const()).collect();
+            return CIDLData_CreateFromIDArray(&ITEMIDLIST::default(), Some(&ids))?.cast();
+        }
+        if desktop && mixed() {
+            // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
+            // child ID to the first item's folder can target another file with the same name.
             // Parse each path through the Desktop folder so its PIDL is a real Desktop child on every Windows
             // build; full file-system PIDLs from another parent crashed the shell menu on Windows 11 26200 (#1042).
             let desktop_folder: IShellFolder = SHGetDesktopFolder()?;
