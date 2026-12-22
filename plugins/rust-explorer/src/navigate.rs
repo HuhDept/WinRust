@@ -258,7 +258,7 @@ fn tab_scroll() -> Option<TabScroll> {
 fn save_tab_view() -> Option<TabScroll> {
     let scroll = tab_scroll();
     // A phone's display names are not stable item identities; search results can span folders.
-    let paths = if !ui::searching() && cur_dir().is_absolute() && !in_zip() { selected().2 } else { Vec::new() };
+    let paths = (!desk() && !ui::searching() && cur_dir().is_absolute() && !in_zip()).then(|| selected().2);
     ST.with_borrow_mut(|st| if let Some(tab) = st.tabs.get_mut(st.active) {
         tab.selected = paths;
         if scroll.is_some() { tab.scroll = scroll; }
@@ -300,9 +300,9 @@ fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
 fn restore_tab_view(i: usize) {
     let (scroll, paths) = ST.with_borrow_mut(|st| {
         let tab = &mut st.tabs[i];
-        (tab.scroll, std::mem::take(&mut tab.selected))
+        (tab.scroll, tab.selected.take())
     });
-    if !paths.is_empty() { unsafe { select_paths(&paths); } }
+    if let Some(paths) = paths { unsafe { apply_selection(&paths, true); } }
     if let (Some(list), Some(scroll)) = (active_list(), scroll) {
         restore_tab_scroll(list, scroll);
     }
@@ -320,7 +320,7 @@ fn load_tab(h: HWND, i: usize) -> bool {
 pub(super) fn tab_new() {
     let scroll = save_tab_view();
     let tab = ST.with_borrow_mut(|st| {
-        st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: vec![] });
+        st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: None });
         st.active = st.tabs.len() - 1;
         st.tab
     });
@@ -539,6 +539,14 @@ fn details_tab_restores_scroll_and_selection_by_path() {
         put(list, LVM_SETITEMCOUNT, 3, 0);
         restore_tab_view(0);
         assert_eq!(selected().2, [dir.join("c"), dir.join("a")]);
+        for _ in 0..2 { // first both saved entries have gone; then the saved selection is empty
+            save_tab_view();
+            ST.with_borrow_mut(|st| st.rows = rows(["sub", "new", "other"]));
+            select_row("sub"); // normal navigation would preselect the child folder we left
+            assert_eq!(selected().2, [dir.join("sub")]);
+            restore_tab_view(0);
+            assert!(selected().2.is_empty());
+        }
     }
 }
 
