@@ -280,9 +280,9 @@ fn provider_conflicts(folder: &IShellItem, paths: &[PathBuf]) -> Option<Vec<bool
         p.file_name()?.to_str()
     }).collect::<Option<_>>()?;
     let sf: IShellFolder = folder.BindToHandler(None, &BHID_SFObject).ok()?;
-    let flags = SHCONTF_FOLDERS | SHCONTF_NONFOLDERS | SHCONTF_INCLUDEHIDDEN | SHCONTF_INCLUDESUPERHIDDEN;
+    let flags = SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | SHCONTF_INCLUDEHIDDEN.0 | SHCONTF_INCLUDESUPERHIDDEN.0;
     let mut iter = None;
-    let hr = sf.EnumObjects(HWND::default(), flags.0 as u32, &mut iter);
+    let hr = sf.EnumObjects(HWND::default(), flags as u32, &mut iter);
     if hr == S_FALSE && iter.is_none() { return Some(vec![false; paths.len()]); }
     if hr != S_OK { return None; }
     let iter = iter?;
