@@ -174,6 +174,7 @@ mod input;
 mod label;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+pub(crate) use font::label_font_px;
 #[cfg(test)]
 use font::{font_family_candidates, wrap_label};
 #[cfg(test)]
