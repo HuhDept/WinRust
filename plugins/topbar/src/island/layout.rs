@@ -3,7 +3,7 @@
 use super::*;
 
 impl State {
-    fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
+    pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
         self.hud = Some(Hud { glyph, text, level, until: now() + ms });
         self.dirty = true;
     }
