@@ -17,6 +17,7 @@ pub mod bar_displays;
 pub mod brightness;
 pub mod crash;
 pub mod desktop;
+pub mod deskicons;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;

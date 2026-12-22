@@ -92,9 +92,9 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     }
     let mut dirs = vec![dir.clone()];
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
-    // the desktop shows the Recycle Bin like Explorer's (#219): a row named by its shell address, opened by Explorer;
-    // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
-    let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
+    // The desktop's system rows (user folder, This PC, Network, Recycle Bin, Control Panel) are pinned on top in a
+    // fixed order, separate from the desktop's own rows; desk_sys gathers them from Windows' desktop-icon settings.
+    let mut rows = vec![];
     for (n, d) in dirs.iter().enumerate() {
         let Ok(rd) = exact::read_dir(d) else { if n == 0 { return None } else { continue } };
         for e in rd.flatten() {
@@ -111,6 +111,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
     sort_rows(&mut rows, col, asc, by);
+    if desk() { rows.splice(0..0, special_desktop_rows()); } // the pinned system rows (desk_sys.rs), whatever the sort
     Some(rows)
 }
 
