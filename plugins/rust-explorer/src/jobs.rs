@@ -406,7 +406,7 @@ pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
-fn is_itself(p: &Path, dst: &Path) -> bool {
+pub(super) fn is_itself(p: &Path, dst: &Path) -> bool {
     fs::canonicalize(p).ok().zip(fs::canonicalize(dst).ok()).is_some_and(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
 }
 
@@ -423,10 +423,10 @@ pub fn clashes(from: &[PathBuf], to: &Path) -> bool {
 
 /// The destination accepts new files without elevation (otherwise the shell copy asks for it).
 pub fn writable(dir: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
     let t = dir.join(format!(".winrust-{}.tmp", std::process::id()));
-    let ok = fs::File::create(&t).is_ok();
-    let _ = fs::remove_file(&t);
-    ok
+    fs::OpenOptions::new().write(true).create_new(true).share_mode(0).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(t).is_ok()
 }
 
 /// Same volume: a move is a rename there, the shell does that instantly.
@@ -1183,6 +1183,20 @@ mod tests {
         assert_eq!(free_name(&d, "dir.v2", true), d.join("dir.v2 (2)"));
         assert_eq!(free_name(&d, ".gitignore", false), d.join(".gitignore"));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn writable_leaves_existing_files_alone() {
+        let dir = std::env::temp_dir().join(format!("rx-jobs-writable-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join(format!(".winrust-{}.tmp", std::process::id()));
+        assert!(writable(&dir));
+        assert!(!file.exists());
+        fs::write(&file, b"keep").unwrap();
+        assert!(!writable(&dir));
+        assert_eq!(fs::read(&file).unwrap(), b"keep");
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

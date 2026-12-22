@@ -35,6 +35,8 @@ mod shellwin; // registers the window as a shell window: "Show in folder" from o
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
+mod copy_conflicts;
+mod task_dialog;
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins;
@@ -326,6 +328,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
+                    if style_changed {
+                        set_desktop_spacing(list);
+                        place_desk_list(list);
+                    }
                     InvalidateRect(list, ptr::null(), 1);
                 }
                 InvalidateRect(h, ptr::null(), 1);
@@ -373,7 +379,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
-                    place_desk_list(ST.with_borrow(|st| st.list));
+                    winrust_common::style::reload();
+                    let list = ST.with_borrow(|st| st.list);
+                    if !list.is_null() {
+                        set_desktop_spacing(list);
+                        place_desk_list(list);
+                    }
                 }
                 0
             }
@@ -483,9 +494,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_RENAMED => { show_renamed(wm::RENAMED.take(wp)); 0 }
             WM_SELECT => { select_row(&wm::SELECT.take(wp)); 0 }
             WM_NET => {
-                let (p, ok) = wm::NET.take(wp);
-                if ok { load(h, p); } else {
-                    warn(h, &tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ar: "تعذر فتح \"{}\"", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", p.to_string_lossy()));
+                let (request, p, result) = wm::NET.take(wp);
+                if !wm::NETWORK_NAV.is_live(request) { return 0; }
+                match result {
+                    Ok(()) => load(h, p),
+                    Err(e) if e.raw_os_error() == Some(ERROR_CANCELLED as i32) => (),
+                    Err(e) => {
+                        let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ar: "تعذر فتح \"{}\"", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", p.to_string_lossy());
+                        let message = format!("{header}\n\n{e}");
+                        if MessageBoxW(h, w(&message).as_ptr(), w("WinRust Explorer").as_ptr(), MB_RETRYCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDRETRY && wm::NETWORK_NAV.is_live(request) {
+                            open_path(h, p);
+                        }
+                    }
                 }
                 0
             }
@@ -691,7 +711,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_move_close() => 0,
-            WM_DESTROY => { wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
@@ -1065,11 +1085,32 @@ mod tests {
     fn desktop_follows_the_bars_current_edge() {
         use winrust_common::style::{Side, Style};
         let top = super::RECT { left: 0, top: 0, right: 1920, bottom: 34 };
+        let top_hidden = super::RECT { left: 0, top: -34, right: 1920, bottom: 0 };
         let bottom = super::RECT { left: 0, top: 1046, right: 1920, bottom: 1080 };
+        let bottom_hidden = super::RECT { left: 0, top: 1080, right: 1920, bottom: 1114 };
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top_hidden, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom, 1080), (0, 34));
+        assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom_hidden, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, top, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, true, top, 1080), (0, 0));
+
+        // Side bar strips (visible, mid-slide, fullscreen-slid-off, autohide, and secondary monitors).
+        let left = super::RECT { left: 0, top: 0, right: 90, bottom: 2160 };
+        let left_mid = super::RECT { left: -45, top: 0, right: 45, bottom: 2160 };
+        let left_hidden = super::RECT { left: -90, top: 0, right: 0, bottom: 2160 };
+        let right = super::RECT { left: 5030, top: 0, right: 5120, bottom: 2160 };
+        let right_hidden = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
+        let sec_right = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
+        let sec_left = super::RECT { left: -1920, top: 0, right: -1830, bottom: 1080 };
+        assert_eq!(super::bar_side_strips(Side::Left, false, left, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right, 5120), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, 5120), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Left, true, left, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, 5120), (0, 0));
     }
 
     #[test]
