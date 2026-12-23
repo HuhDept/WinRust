@@ -1,3 +1,5 @@
+#[cfg(test)]
+pub(super) use view::wheel_steps;
 //! rust-explorer: going to folders, the address bar, tabs and drive names.
 //! (split out of main.rs; shares its items through `super::*`).
 
