@@ -28,6 +28,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   only, `?` Settings pages only. Matched by English words and by the name in the user's language.
 - Command bar, step 2: a calculator and unit conversion (`calc.rs`). "12*37", "2^10", "15% of 80", "5 km in miles",
   "100 f in c", "2 gb in mb"; the answer is the first row and Enter copies it; `=` asks for the calculator only.
+- Command bar, step 3: files from WinRust's search service (`finder.rs`, rust-search's `rs.exe --serve`). Up to three
+  files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
+  Enter opens the file. Without the service there are no files.
 - The taskbar is given back before a restart, shut down or sign out (veloce's own or Windows').
 - Power buttons in the CPU / memory flyout: lock, sleep, sign out, restart, shut down (the last three ask twice).
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
@@ -40,9 +43,6 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
-- Command bar, step 3: files from WinRust's search service (`finder.rs`, rust-search's `rs.exe --serve`). Up to three
-  files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
-  Enter opens the file. Without the service there are no files.
 
 ## Next
 
