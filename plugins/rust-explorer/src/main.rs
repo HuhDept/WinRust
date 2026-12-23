@@ -1884,7 +1884,6 @@ mod desk {
     fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
         let o = origin();
         let p = POINT { x: x + o.0 + inset(list), y: y + o.1 };
-        if i < 2 { super::places::desk_log(&format!("icon {i} to cell place {x},{y}: list point {},{}", p.x, p.y)); }
         put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
     }
 
@@ -1982,12 +1981,8 @@ mod desk {
     pub fn relayout(list: HWND) {
         let names = names();
         // not filled yet: saving now would wipe the saved positions
-        if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() {
-            super::places::desk_log(&format!("relayout skipped: {} names, {} items in the list", names.len(), put(list, LVM_GETITEMCOUNT, 0, 0)));
-            return;
-        }
+        if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
         let (g, old) = (Grid::of(list), saved());
-        super::places::desk_log(&format!("relayout: {} icons, origin {:?}, cell {}x{}, {} saved", names.len(), origin(), g.cx, g.cy, old.len()));
         let mut taken = HashSet::new();
         let mut later = vec![];
         for (i, name) in names.iter().enumerate() {
@@ -2004,20 +1999,7 @@ mod desk {
             set_pos(list, i, g.at(c));
         }
         if only_new { save(list); }
-        unscroll(list);
         unsafe { desk_alpha::request_render(list) };
-    }
-
-    /// The desktop list never scrolls: its view starts at the top-left of the virtual screen, where `origin()` counts
-    /// from. A list view scrolls its icon view by itself now and then (seen with a bar reserving the top of the screen:
-    /// the icons were placed below the bar and then drawn about a bar's height higher, under it).
-    fn unscroll(list: HWND) {
-        let mut o = POINT { x: 0, y: 0 };
-        put(list, LVM_GETORIGIN, 0, &mut o as *mut _ as isize);
-        super::places::desk_log(&format!("list view origin {},{}", o.x, o.y));
-        if (o.x, o.y) != (0, 0) {
-            put(list, LVM_SCROLL, (-o.x) as usize, (-o.y) as isize);
-        }
     }
 
     // ---------- moving icons ----------

@@ -555,11 +555,7 @@ mod win {
         /// icons out from the work area itself). Also a few seconds after start, when Explorer has laid out its
         /// desktop, and when the work area was reset (Explorer then lays the icons out again).
         fn clear_desktop_icons(&self) {
-            if !self.took_taskbar {
-                return;
-            }
-            if self.config.desktop == crate::config::Desktop::WinRust {
-                crate::desk::relayout();
+            if !self.took_taskbar || self.config.desktop != crate::config::Desktop::Windows {
                 return;
             }
             let Some(mon) = primary_monitor() else { return };
