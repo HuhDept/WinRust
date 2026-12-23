@@ -1,5 +1,5 @@
 use crate::*;
-use super::{DRAG_FROM, WORKERW, inset, origin, work_area};
+use super::{DRAG_FROM, WORKERW, work_area};
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{FillRect, HDC, ScreenToClient};
 

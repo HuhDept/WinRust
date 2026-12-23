@@ -1,5 +1,5 @@
 use crate::*;
-use super::{DRAG_FROM, DROP_AT, DragItem, DragPreview, Grid, PREVIEW, cell_inset, inset, list_offset, origin, placed_targets, pos, save, set_pos, snapshot};
+use super::{DRAG_FROM, DROP_AT, DragItem, DragPreview, Grid, PREVIEW, inset, origin, placed_targets, pos, save, set_pos, snapshot};
 use std::collections::HashSet;
 
 fn icon_top_left(list: HWND, row: usize, px: i32) -> (i32, i32) {
