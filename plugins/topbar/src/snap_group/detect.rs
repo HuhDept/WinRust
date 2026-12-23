@@ -147,7 +147,7 @@ fn build_group(anchor: usize, tiles: &[(usize, [i32; 4])], candidates: &[usize],
 
 /// Detects non-overlapping snapped window groups from top-to-bottom Z-order `tiles` on one monitor.
 /// Each returned group is sorted left-to-right, then top-to-bottom.
-pub(crate) fn detect_groups(work: [i32; 4], tiles: &[(usize, [i32; 4])], tol: i32) -> Vec<Vec<(usize, [i32; 4])>> {
+pub(super) fn detect_groups(work: [i32; 4], tiles: &[(usize, [i32; 4])], tol: i32) -> Vec<Vec<(usize, [i32; 4])>> {
     let tol = tol.max(0);
     let work_area = area(work);
     if work_area <= 0 || tiles.len() < 2 {
