@@ -27,6 +27,7 @@ mod dockwin;
 #[cfg(windows)]
 mod desk;
 mod files;
+mod finder;
 mod flyout;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod keys;

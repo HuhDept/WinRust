@@ -155,3 +155,7 @@ also ends when veloce is killed. A desktop veloce did not start is never touched
 `commands.rs` (pure, tested) finds Settings pages and actions for a query; `popup.rs` builds the entries
 (`command_entries`, English keys plus `t!` names), mixes them into `results: Vec<Row>` (`Row::App` / `Row::Cmd`) and
 runs them in `run_command`. A new action: a `Kind` and `Do` variant, an entry, and its arm in `run_command`.
+- Answers (`calc.rs`): sums, percentages and unit conversions; the first row, Enter copies (`Do::Copy`).
+- Files (`finder.rs`): asked from WinRust's search service on the "files" worker thread, debounced 150 ms; the answer
+  comes back as `WM_APP_FILES` with the request number, and `Flyout::files_ready` adds them (`Row::File`). `/` = files
+  only. `search()` asks only when the query changed; `compose()` builds the rows.

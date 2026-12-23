@@ -53,6 +53,10 @@ pub struct Flyout {
     /// The dock's pins as launcher rows (name, row), for the list before anything is typed and for searches: WinRust's
     /// own programs are not in the Start menu's app list.
     pins: Vec<(String, String)>,
+    /// Files from WinRust's search for `files_for`, and the number of the request asked last.
+    files: Vec<String>,
+    files_for: String,
+    files_req: u64,
     selected: usize,
     /// The launcher shows all apps as a grid ("Show all apps"), and its first visible row.
     grid: bool,
@@ -95,6 +99,9 @@ impl Flyout {
             query: String::new(),
             results: Vec::new(),
             pins: Vec::new(),
+            files: Vec::new(),
+            files_for: String::new(),
+            files_req: 0,
             selected: 0,
             grid: false,
             scroll: 0,
@@ -168,7 +175,7 @@ impl Flyout {
                         .shown()
                         .iter()
                         .map(|r| match r {
-                            Row::App { row, .. } => self.app_icon(row, self.icon_px(app.scale)),
+                            Row::App { row, .. } | Row::File(row) => self.app_icon(row, self.icon_px(app.scale)),
                             Row::Cmd(_) => 0,
                         })
                         .collect(),
@@ -302,7 +309,39 @@ impl Flyout {
         self.update(app);
     }
 
+    /// The launcher's rows for the query, and a request to WinRust's search when the query is new.
     fn search(&mut self) {
+        let q = self.query.trim().to_string();
+        if q != self.files_for {
+            self.files_for = q.clone();
+            self.files.clear();
+            if !self.grid {
+                if let Some(ask) = crate::finder::worth_asking(&q) {
+                    self.files_req = NEXT_FILES_REQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    crate::finder::sys::ask(self.files_req, ask, self.hwnd);
+                }
+            }
+        }
+        self.compose();
+    }
+
+    /// WinRust's search answered request `number`: its files join the rows, the selection stays where it was.
+    pub fn files_ready(&mut self, number: u64, app: &App) {
+        if number != self.files_req || self.kind != FlyoutKind::Launcher {
+            return;
+        }
+        let Some((files, up)) = crate::finder::sys::answer(number) else { return };
+        if !up && cfg!(debug_assertions) {
+            eprintln!("veloce: WinRust's search is not running: no files in the launcher");
+        }
+        self.files = files;
+        let selected = self.selected;
+        self.compose();
+        self.selected = selected.min(self.results.len().saturating_sub(1));
+        self.update(app);
+    }
+
+    fn compose(&mut self) {
         use winrust_common::{apps, usage};
         let Some(list) = apps::cached() else {
             self.apps_loaded = false;
@@ -329,14 +368,21 @@ impl Flyout {
             // Commands (Settings pages, veloce's actions) share the list, not the grid.
             let (cmds, first) =
                 if self.grid { (Vec::new(), false) } else { commands::find(q, &command_entries(), &command_words()) };
-            let prefixed = q.starts_with('>') || q.starts_with('?') || q.starts_with('=');
+            let prefixed = q.starts_with(['>', '?', '=', '/']);
+            let files_only = q.starts_with('/');
+            let files: Vec<Row> = if self.grid {
+                Vec::new()
+            } else {
+                let n = if files_only { MAX_ROWS } else { crate::finder::MIXED };
+                self.files.iter().take(n).map(|p| Row::File(p.clone())).collect()
+            };
             // A sum or a conversion: its answer first, Enter copies it.
             let answer = if self.grid {
                 None
             } else {
                 crate::calc::answer(q).map(|a| Row::Cmd(Command { label: a.label, glyph: '\u{E8EF}', run: Do::Copy(a.copy) }))
             };
-            let cmds = if q.starts_with('=') { Vec::new() } else { cmds };
+            let cmds = if q.starts_with(['=', '/']) { Vec::new() } else { cmds };
             let apps: Vec<Row> = if prefixed {
                 Vec::new()
             } else {
@@ -364,8 +410,9 @@ impl Flyout {
                     rows.extend(cmds.next());
                 }
                 let rest: Vec<Row> = cmds.collect();
-                let room = MAX_ROWS.saturating_sub(rows.len() + rest.len().min(3));
+                let room = MAX_ROWS.saturating_sub(rows.len() + rest.len().min(3) + files.len());
                 rows.extend(apps.into_iter().take(room));
+                rows.extend(files);
                 rows.extend(rest);
                 rows.truncate(MAX_ROWS);
                 rows
@@ -390,6 +437,7 @@ impl Flyout {
                 format!("{label}: {}", confirm_label())
             }
             Row::Cmd(c) => c.label.clone(),
+            Row::File(path) => crate::finder::label(path),
         }
     }
 
@@ -429,6 +477,12 @@ impl Flyout {
         let row = match self.results.get(i) {
             Some(Row::App { row, .. }) => row.clone(),
             Some(Row::Cmd(c)) => return self.run_command(c.run.clone(), app),
+            Some(Row::File(path)) => {
+                let path = path.clone();
+                let _ = std::thread::Builder::new().name("open".into()).spawn(move || open_file(path));
+                self.closing = true;
+                return;
+            }
             None => return,
         };
         // Off the UI thread: activating a Store app or starting a program can take a moment.
@@ -817,6 +871,19 @@ fn with_flyout(hwnd: HWND, f: impl FnOnce(&mut Flyout, &mut App)) {
 /// shell's `shell:AppsFolder` address fails when Explorer is not the shell), a desktop app by the program its id
 /// names, a Start Menu shortcut through the shell. Counts the launch, so Start, rust-search and the launcher rank
 /// the app alike. Runs on a thread of its own.
+/// Numbers of requests to WinRust's search, unique across launchers.
+static NEXT_FILES_REQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Opens a file of the launcher with its program, as a double-click would.
+fn open_file(path: String) {
+    // SAFETY: this thread's own apartment, for the shell call.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let ok = start(&path);
+    if cfg!(debug_assertions) {
+        eprintln!("veloce: open {path:?}: {}", if ok { "opened" } else { "FAILED" });
+    }
+}
+
 pub(crate) fn launch_row(row: String) {
     let ok = launch(&row);
     if cfg!(debug_assertions) {
@@ -1009,6 +1076,10 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return LRESULT(0);
         }
+        crate::finder::sys::WM_APP_FILES => {
+            with_flyout(hwnd, |f, a| f.files_ready(wp.0 as u64, a));
+            return LRESULT(0);
+        }
         WM_CHAR => {
             if let Some(c) = char::from_u32(wp.0 as u32) {
                 with_flyout(hwnd, |f, a| f.edit_query(a, |q| launcher::type_char(q, c)));
@@ -1079,6 +1150,8 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 enum Row {
     App { name: String, row: String },
     Cmd(Command),
+    /// A file from WinRust's search (step 3 of the command bar).
+    File(String),
 }
 
 fn power_labels() -> [&'static str; 5] {

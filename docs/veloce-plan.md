@@ -40,6 +40,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
+- Command bar, step 3: files from WinRust's search service (`finder.rs`, rust-search's `rs.exe --serve`). Up to three
+  files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
+  Enter opens the file. Without the service there are no files.
 
 ## Next
 
