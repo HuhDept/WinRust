@@ -62,7 +62,7 @@ pub fn airplane() -> Option<bool> {
     }
 }
 
-pub(crate) fn wifi_available(wlan_iface: Option<bool>, radio_state: i8) -> bool {
+pub(super) fn wifi_available(wlan_iface: Option<bool>, radio_state: i8) -> bool {
     if wlan_iface == Some(true) || radio_state >= 0 {
         return true;
     }
@@ -72,15 +72,15 @@ pub(crate) fn wifi_available(wlan_iface: Option<bool>, radio_state: i8) -> bool 
     radio_state != -1
 }
 
-pub(crate) fn bluetooth_available(bt_state: i8) -> bool {
+pub(super) fn bluetooth_available(bt_state: i8) -> bool {
     bt_state != -1
 }
 
-pub(crate) fn airplane_available(air_state: i8) -> bool {
+pub(super) fn airplane_available(air_state: i8) -> bool {
     air_state != -1
 }
 
-pub(crate) fn hotspot_available(has_wifi: bool, has_bluetooth: bool, hot_state: i8) -> bool {
+pub(super) fn hotspot_available(has_wifi: bool, has_bluetooth: bool, hot_state: i8) -> bool {
     has_wifi || has_bluetooth || hot_state >= 0
 }
 

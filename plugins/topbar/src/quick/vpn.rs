@@ -92,7 +92,7 @@ fn quiet(exe: &std::path::Path, args: &[&str]) -> Option<String> {
 }
 
 /// `mullvad status`: "Connected to se-got-wg-001…", "Connecting…", "Disconnected", "Blocked…".
-pub fn mullvad_state(out: &str) -> i8 {
+pub(super) fn mullvad_state(out: &str) -> i8 {
     let s = out.trim_start().to_lowercase();
     if s.starts_with("connected") {
         1

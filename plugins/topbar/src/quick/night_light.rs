@@ -14,7 +14,7 @@ fn nl_read() -> Option<Vec<u8>> {
 }
 
 /// The night-light state the blob says (None: no blob or a layout we do not know).
-pub fn night_light_of(d: &[u8]) -> Option<bool> {
+pub(super) fn night_light_of(d: &[u8]) -> Option<bool> {
     match d.get(18)? {
         0x15 => Some(true),
         0x13 => Some(false),
@@ -23,7 +23,7 @@ pub fn night_light_of(d: &[u8]) -> Option<bool> {
 }
 
 /// The blob switched to `on`, with its change counter bumped so Windows applies it; None when it is already so or unknown.
-pub fn night_light_blob(d: &[u8], on: bool) -> Option<Vec<u8>> {
+pub(super) fn night_light_blob(d: &[u8], on: bool) -> Option<Vec<u8>> {
     if night_light_of(d)? == on || d.len() < 25 {
         return None;
     }
