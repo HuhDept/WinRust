@@ -70,6 +70,12 @@ fn frame_buffer_reuses_same_size_and_reallocates_on_change() {
         assert!(!bits4.is_null());
         assert_ne!(slot.get().bmp, bmp3);
 
+        let other = Cell::new(FrameBuf::EMPTY);
+        let (dc5, _) = frame_buffer(&other, scr, 120, 32, false);
+        assert!(!dc5.is_null() && dc5 != dc4);
+        assert_eq!(frame_buffer(&slot, scr, 96, 24, true), (dc4, bits4));
+        assert_eq!(frame_buffer(&other, scr, 120, 32, false).0, dc5);
+        other.get().release();
         let final_buf = slot.get();
         DeleteDC(final_buf.dc);
         DeleteObject(final_buf.bmp);

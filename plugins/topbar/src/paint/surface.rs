@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Copy, Clone)]
-pub(super) struct FrameBuf {
+pub(crate) struct FrameBuf {
     pub(super) dc: HDC,
     pub(super) bmp: HBITMAP,
     bits: *mut u32,
@@ -13,7 +13,12 @@ pub(super) struct FrameBuf {
 }
 
 impl FrameBuf {
-    pub(super) const EMPTY: Self = Self { dc: null_mut(), bmp: null_mut(), bits: null_mut(), w: 0, h: 0, dib: false };
+    pub(crate) unsafe fn release(self) {
+        if !self.dc.is_null() { DeleteDC(self.dc); }
+        if !self.bmp.is_null() { DeleteObject(self.bmp); }
+    }
+
+    pub(crate) const EMPTY: Self = Self { dc: null_mut(), bmp: null_mut(), bits: null_mut(), w: 0, h: 0, dib: false };
 }
 
 pub(crate) fn key_of(v: impl std::hash::Hash) -> u64 {
@@ -184,7 +189,7 @@ pub(crate) unsafe fn back_buffer(wdc: HDC, w: i32, h: i32, per_pixel: bool) -> (
 }
 
 /// Reuses the bar's offscreen back buffer across paints, reallocating only when size or alpha mode changes.
-pub(super) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i32, dib: bool) -> (HDC, *mut u32) {
+pub(crate) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i32, dib: bool) -> (HDC, *mut u32) {
     let (w, h) = (w.max(1), h.max(1));
     let mut f = slot.get();
     if !f.dc.is_null() && !f.bmp.is_null() && f.w == w && f.h == h && f.dib == dib {
