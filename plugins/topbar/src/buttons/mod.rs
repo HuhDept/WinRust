@@ -20,7 +20,7 @@ mod layout;
 pub(crate) use build::{refresh_buttons, in_seen_order, mon_id, primary_n};
 #[cfg(test)]
 pub(crate) use build::by_monitor;
-pub(crate) use status::{win_meta, refresh, refresh_windows, refresh_status};
+pub(crate) use status::{refresh, refresh_windows, refresh_status};
 #[cfg(test)]
 pub(crate) use status::announce_due;
 pub(crate) use drag::{slot_key, compute_widths, slide_x, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};
@@ -28,7 +28,7 @@ pub(crate) use drag::{slot_key, compute_widths, slide_x, button_key, key_for_but
 pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, hit};
 #[cfg(test)]
-pub(crate) use build::{note_seen};
+use build::note_seen;
 
 #[cfg(test)]
 mod seen_tests {

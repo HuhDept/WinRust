@@ -22,7 +22,7 @@ thread_local! {
 
 /// Windows 7 labels a button with the app's name (which the taskbar groups by), not one window's title. A pinned
 /// button carries its name even before it runs.
-pub(crate) unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
+unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     if let Some(p) = pin {
         let (target, aumid) = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.target.clone(), p.aumid.clone())).unwrap_or_default());
         if !target.is_empty() {
@@ -46,7 +46,7 @@ pub(crate) unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     }
 }
 
-pub(crate) fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
+pub(super) fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
     seen.retain(|w| wins.contains(w));
     for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
         if !seen.contains(&w) {
@@ -59,7 +59,7 @@ pub(crate) fn in_seen_order(wins: &mut [HWND]) {
     SEEN.with_borrow(|s| wins.sort_by_key(|&w| s.iter().position(|&x| x == w as isize)));
 }
 
-pub(crate) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
+fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
     let ordered = if split {
