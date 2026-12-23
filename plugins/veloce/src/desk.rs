@@ -70,6 +70,11 @@ fn start() {
         eprintln!("veloce: desktop = \"winrust\", but rust-explorer.exe is neither installed nor next to veloce.exe");
         return;
     };
+    // The desktop paints the wallpaper from a BMP copy that rs-shell makes at sign-in; without rs-shell it would
+    // be black. Made (or brought up to date) here first, as rs-shell does; quick when the copy is already there.
+    if winrust_common::wallpaper::bmp(false).is_none() {
+        eprintln!("veloce: no wallpaper copy for WinRust's desktop (no wallpaper set, or it could not be converted)");
+    }
     let mut cmd: Vec<u16> = format!("\"{path}\" --desktop").encode_utf16().chain([0]).collect();
     let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut pi = PROCESS_INFORMATION::default();
