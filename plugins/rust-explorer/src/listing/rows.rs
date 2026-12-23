@@ -1,8 +1,8 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::load::{load, load_rows};
-use super::select::{reload, selected, selection_indices};
-use super::{auto_sizes_marker, bucket, group_on, sort_and_regroup, sort_rows};
+use super::load::load_rows;
+use super::select::{selected, selection_indices};
+use super::{auto_sizes_marker, group_on, sort_and_regroup, sort_rows};
 use crate::*;
 
 /// The list is sorted by Size and folder sizes keep arriving: sort again, with the selection and the focus kept on
