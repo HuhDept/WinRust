@@ -14,7 +14,7 @@ pub(crate) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]
     zoomed || (class != "RustExplorer" && win[0] < bar[2] && win[2] > bar[0] && win[1] < bar[3] && win[3] > bar[1])
 }
 
-/// Smart auto-hide: the foreground window on the bar's monitor is maximized or reaches under the bar (#458).
+/// Smart auto-hide: the foreground window on the monitor of `bar` is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
     // The main bar slides off screen and can cross onto an adjacent display. Secondary

@@ -156,6 +156,8 @@ unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let x = if k == Kind::Start { (bar.left + bar.right - w) / 2 } else { bar.right - w - sc(8) };
+    // a dock can be narrower than the panel
+    let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
     let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
     // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
     let y = if known { y.max(mi.rcMonitor.top + sc(8)) } else { y };
