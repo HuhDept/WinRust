@@ -18,7 +18,9 @@ mod shapes;
 mod system;
 
 pub(crate) use anim::{bounce, tick};
-pub(crate) use corner::{corner_hide, corner_place, corner_wanted, covered, fit_app, floats};
+pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats};
+#[cfg(test)]
+pub(crate) use corner::corner_wanted;
 pub(crate) use draw::paint;
 pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, forget_icons};
 pub(crate) use labels::{app_name, clock_line, label, real_name};

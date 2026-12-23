@@ -65,7 +65,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     let age = AGE.get() + 1;
     AGE.set(age);
     let every = i18n::style::glass_cfg().look as u32;
-    if over && every > 0 && age % every == 0 && HOT.get() == NONE && !fly::any_open() {
+    if over && every > 0 && age.is_multiple_of(every) && HOT.get() == NONE && !fly::any_open() {
         liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
