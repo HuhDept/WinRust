@@ -3,20 +3,20 @@
 
 use super::*;
 
-pub(super) static VOL_OSD_PENDING: AtomicBool = AtomicBool::new(false);
+static VOL_OSD_PENDING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     pub(super) static TIPWND: Cell<HWND> = const { Cell::new(null_mut()) };
-    pub(super) static TIP: RefCell<String> = const { RefCell::new(String::new()) };
-    pub(super) static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
-    pub(super) static TIP_BTNS: RefCell<Vec<(RECT, shot::NoticeBtn)>> = const { RefCell::new(Vec::new()) }; // the notice's buttons and their rects
-    pub(super) static TIP_THUMB: RefCell<Option<(String, HBITMAP)>> = const { RefCell::new(None) }; // the notice's picture, loaded once per file
-    pub(super) static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
-    pub(super) static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
-    pub(super) static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
-    pub(super) static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
-    pub(super) static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
-    pub(super) static FHOT: Cell<i32> = const { Cell::new(-1) };
+    static TIP: RefCell<String> = const { RefCell::new(String::new()) };
+    static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
+    static TIP_BTNS: RefCell<Vec<(RECT, shot::NoticeBtn)>> = const { RefCell::new(Vec::new()) }; // the notice's buttons and their rects
+    static TIP_THUMB: RefCell<Option<(String, HBITMAP)>> = const { RefCell::new(None) }; // the notice's picture, loaded once per file
+    static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
+    static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
+    static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
+    static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    static FHOT: Cell<i32> = const { Cell::new(-1) };
 }
 
 
@@ -30,13 +30,14 @@ mod vol_osd;
 use notice::thumb_drop;
 use notice_draw::notice_geo;
 use overflow::FlyPress;
-pub(crate) use fly_wnd::*;
+pub(crate) use fly_wnd::fly_proc;
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
 pub(crate) use overflow::{choose_shown, fly_px, fly_refresh, fly_toggle, tray_foreground_changed};
 #[cfg(test)]
 pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
-pub(crate) use tip_wnd::*;
-pub(crate) use vol_osd::{request_vol_osd, tip_font, vol_osd_pos};
+pub(crate) use tip_wnd::tip_proc;
+pub(crate) use vol_osd::request_vol_osd;
+use vol_osd::{tip_font, vol_osd_pos};
 #[cfg(test)]
 use vol_osd::{vol_osd_fill_width, vol_osd_glyph};
 

@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(crate) unsafe fn tip_font() -> HFONT {
+pub(super) unsafe fn tip_font() -> HFONT {
     hint_font(sc(12))
 }
 
@@ -15,7 +15,7 @@ pub(crate) fn request_vol_osd() {
 }
 
 /// Speaker glyph for the volume OSD pill.
-pub(crate) fn vol_osd_glyph(vol: i32, muted: bool) -> &'static str {
+pub(super) fn vol_osd_glyph(vol: i32, muted: bool) -> &'static str {
     if muted || vol <= 0 {
         "\u{E74F}"
     } else if vol < 34 {
@@ -28,7 +28,7 @@ pub(crate) fn vol_osd_glyph(vol: i32, muted: bool) -> &'static str {
 }
 
 /// Filled track width in pixels: 0 when muted or at 0%, otherwise at least a full rounded cap (`track_h`).
-pub(crate) fn vol_osd_fill_width(track_w: i32, track_h: i32, vol: i32, muted: bool) -> i32 {
+pub(super) fn vol_osd_fill_width(track_w: i32, track_h: i32, vol: i32, muted: bool) -> i32 {
     if muted || vol <= 0 || track_w <= 0 {
         return 0;
     }
@@ -40,7 +40,7 @@ pub(crate) fn vol_osd_fill_width(track_w: i32, track_h: i32, vol: i32, muted: bo
 
 /// Bottom-center `(x, y)` for the volume OSD pill: `gap` above a visible bottom bar, or `bottom_margin` above the screen edge.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn vol_osd_pos(
+pub(super) fn vol_osd_pos(
     screen_w: i32,
     screen_h: i32,
     osd_w: i32,
