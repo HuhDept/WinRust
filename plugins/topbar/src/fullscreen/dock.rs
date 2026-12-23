@@ -32,7 +32,7 @@ pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
 }
 
 /// Where the shown main bar is.
-pub(super) unsafe fn bar_area() -> [i32; 4] {
+unsafe fn bar_area() -> [i32; 4] {
     if vert() {
         let left = crate::barmon::left();
         let x = if i18n::style::side() == i18n::style::Side::Left { left } else { left + crate::barmon::width() - bar_h() };
