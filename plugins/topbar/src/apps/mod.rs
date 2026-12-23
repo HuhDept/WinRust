@@ -19,7 +19,9 @@ mod win_icon;
 mod msix;
 
 pub(crate) use exe::{exe_of, exe_raw, collect, hidden_window_of, expand_env, lnk_path, read_link, lnk_target};
+use exe::resolve_cmd;
 pub(crate) use icons::{lnk_icon_at, lnk_icon, icon_px, labeled_icon_cap, item_icon, reload_icons};
+use icons::msix_exe_icon;
 pub(crate) use process::{end_app};
 pub(crate) use win_icon::{is_app_frame, win_icon, store_frame_aumid, store_icon_at, proc_aumid};
 pub(crate) use msix::{msix_family, fix_msix_pin, package_dir, pin_order_file, save_pin_order, pin_key, lnk_aumid, win_relaunch_icon, win_relaunch_name, relaunch_icon, win_aumid};
