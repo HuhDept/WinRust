@@ -31,6 +31,7 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Command bar, step 3: files from WinRust's search service (`finder.rs`, rust-search's `rs.exe --serve`). Up to three
   files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
   Enter opens the file. Without the service there are no files.
+- Explorer's desktop icons under the bar move down when veloce takes the top of the screen (`deskicons.rs`).
 - The taskbar is given back before a restart, shut down or sign out (veloce's own or Windows').
 - Power buttons in the CPU / memory flyout: lock, sleep, sign out, restart, shut down (the last three ask twice).
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
