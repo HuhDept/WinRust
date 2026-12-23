@@ -174,8 +174,6 @@ pub(crate) fn drain_queued(h: HWND) {
 }
 
 
-/// True while the window shows the inside of a .zip: read-only, its rows are no files on disk.
-
 #[cfg(test)]
 mod tests {
     use super::*;
