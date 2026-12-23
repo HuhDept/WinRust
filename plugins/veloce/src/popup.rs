@@ -557,6 +557,11 @@ impl Flyout {
             flyout::Power::Restart => Do::Restart,
             flyout::Power::ShutDown => Do::ShutDown,
         };
+        if what != Do::Sleep {
+            // The session ends: the taskbar back first, while Explorer still runs to take it.
+            crate::desk::stop();
+            crate::shell::sys::restore();
+        }
         // Sleep returns only after the PC wakes up: off the UI thread.
         let _ = std::thread::Builder::new().name("power".into()).spawn(move || {
             if let Err(e) = what.run() {

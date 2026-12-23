@@ -1286,8 +1286,24 @@ mod win {
                 crate::traywin::announce();
                 return LRESULT(0);
             }
+            WM_QUERYENDSESSION => {
+                // Restart, shut down or sign out: give the taskbar back now, before Explorer saves its settings on
+                // the way out (restored later, Explorer had already written down our auto-hide, and the next sign-in
+                // had no taskbar).
+                with_app(|a| {
+                    crate::desk::stop();
+                    shell::restore();
+                    a.took_taskbar = false;
+                });
+                return LRESULT(1);
+            }
             WM_ENDSESSION => {
-                shell::restore();
+                if wp.0 == 0 {
+                    // The end was called off: take the taskbar's place again.
+                    with_app(|a| a.place());
+                } else {
+                    shell::restore();
+                }
                 return LRESULT(0);
             }
             WM_DESTROY => {
