@@ -206,6 +206,3 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
     })
 }
 
-/// Outcome of a copy that did not fail: finished, cancelled and rolled back (the destination is as it was), or a
-/// multi-item move cancelled during its final delete phase.
-#[derive(Debug)]

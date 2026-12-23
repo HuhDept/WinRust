@@ -3,6 +3,9 @@ use std::{fs, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering::
 use winrust_common::{t};
 use crate::undo::UndoAction;
 
+/// What a job posts back to the window as WM_JOB: the error (if any), an undo record for a finished file
+/// operation, and whether a failed job already changed the disk (so older undo entries must be blocked).
+/// `cut`: a cut that fully arrived, with its clipboard sequence number (the clipboard may be emptied now).
 pub(crate) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32> }
 
 pub(crate) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String), Invalidate, None }
@@ -16,7 +19,7 @@ impl From<String> for JobError {
 pub(super) fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     if RUNNING.swap(true, Relaxed) {
         // one job at a time; a confirmed delete or pack must not just vanish
-        super::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。", uk: "Дочекайтеся завершення поточної операції та повторіть спробу."));
+        crate::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。", uk: "Дочекайтеся завершення поточної операції та повторіть спробу."));
         return None;
     }
     let p = Progress::new(what);
@@ -24,7 +27,7 @@ pub(super) fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     LAST_FAILED.store(false, Relaxed);
     *FINISHED.lock().unwrap_or_else(|e| e.into_inner()) = None; // a new job: the previous final snapshot is no longer relevant
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
-    if !unsafe { super::progress::show(&p.what) } {
+    if !unsafe { crate::progress::show(&p.what) } {
         *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
         RUNNING.store(false, Relaxed);
         return None; // never start a job that could wait for a missing dialog
@@ -38,7 +41,7 @@ pub(super) fn complete(p: &Progress, failed: bool) {
     *FINISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot_of(p, false));
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     RUNNING.store(false, Relaxed);
-    unsafe { super::progress::job_ended(); }
+    unsafe { crate::progress::job_ended(); }
 }
 
 /// Runs a worker and posts its error and undo record back as WM_JOB.
@@ -49,7 +52,7 @@ pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Re
         move || {
             // repaint the status line a few times a second while the job runs
             while RUNNING.load(Relaxed) {
-                unsafe { super::ui::status_dirty(h as _) };
+                unsafe { crate::ui::status_dirty(h as _) };
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
             drop(p);

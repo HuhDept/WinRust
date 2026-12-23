@@ -1,10 +1,13 @@
 use super::*;
-use super::volume::{copy, copy_file, io_threads, long_path};
-use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, spawn, walk_in};
+use super::volume::{copy_file, io_threads, long_path};
+use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, walk_in};
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 
-pub(super) pub(super) enum Copied {
+/// Outcome of a copy that did not fail: finished, cancelled and rolled back (the destination is as it was), or a
+/// multi-item move cancelled during its final delete phase.
+#[derive(Debug)]
+pub(super) enum Copied {
     Done(Vec<(PathBuf, PathBuf)>),
     Cancelled,
     /// A move cancelled after the copy finished: `moved` items were already removed from the source and stay at the
@@ -218,7 +221,3 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     })();
     result.map_err(|message| (message, mutated.load(Relaxed)))
 }
-
-/// Deletes files and folders on the background thread instead of blocking the UI on a huge tree. Files are removed
-/// on several threads (big ones first), then the empty folders are removed deepest-first. Folder links are removed
-/// as links, never followed. Used for permanent deletes of large trees.

@@ -6,6 +6,9 @@ use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Orde
 use winrust_common::{t, tf};
 use crate::undo::UndoAction;
 
+/// Deletes files and folders on the background thread instead of blocking the UI on a huge tree. Files are removed
+/// on several threads (big ones first), then the empty folders are removed deepest-first. Folder links are removed
+/// as links, never followed. Used for permanent deletes of large trees.
 pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
     let what = t!("Удаление", "Deleting", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", uk: "Видалення").to_string();
     spawn(h, what, move |p| {
@@ -80,13 +83,13 @@ fn recycle_title() -> String {
 }
 
 pub(crate) struct Recycled {
-    pub outcome: super::sh::Outcome,
-    pub fresh: Vec<super::recycle::Item>,
+    pub outcome: crate::sh::Outcome,
+    pub fresh: Vec<crate::recycle::Item>,
     pub deleted: Vec<PathBuf>,
 }
 
 impl Recycled {
-    fn empty(outcome: super::sh::Outcome) -> Self {
+    fn empty(outcome: crate::sh::Outcome) -> Self {
         Self { outcome, fresh: Vec::new(), deleted: Vec::new() }
     }
 }
@@ -94,12 +97,12 @@ impl Recycled {
 // Retry only the failed input, retaining the actual bin entries even on a later
 // cancellation. A skipped item is not a successful MOVE for an OLE drag source.
 fn recycle_queue(h: isize, from: &[PathBuf], p: &Arc<Progress>) -> Recycled {
-    super::sh::init();
-    recycle_with(from, p, |src| super::sh::delete_recycle(h as *mut _, src, p.clone()))
+    crate::sh::init();
+    recycle_with(from, p, |src| crate::sh::delete_recycle(h as *mut _, src, p.clone()))
 }
 
-pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf) -> super::sh::DeleteResult) -> Recycled {
-    use super::sh::Outcome;
+pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf) -> crate::sh::DeleteResult) -> Recycled {
+    use crate::sh::Outcome;
     p.total_files.store(from.len() as u64, Relaxed);
     let mut result = Recycled::empty(Outcome::Done);
     let mut missing = Vec::new();
@@ -109,7 +112,7 @@ pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMu
             if !p.wait() { break 'queue; }
             let r = delete(src);
             let before = result.fresh.len();
-            result.fresh.extend(r.new_paths.iter().filter_map(|path| super::recycle::item_for_data(path)));
+            result.fresh.extend(r.new_paths.iter().filter_map(|path| crate::recycle::item_for_data(path)));
             if result.fresh.len() == before { missing.extend(r.deleted.iter().cloned()); }
             result.deleted.extend(r.deleted);
             if p.cancelled() { break 'queue; }
@@ -133,7 +136,7 @@ pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMu
             break;
         }
     }
-    if !missing.is_empty() { result.fresh.extend(super::recycle::list_for(&missing)); }
+    if !missing.is_empty() { result.fresh.extend(crate::recycle::list_for(&missing)); }
     if p.cancelled() { result.outcome = Outcome::Cancelled; }
     result
 }
@@ -141,11 +144,11 @@ pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMu
 pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
     spawn(h, recycle_title(), move |p| {
         let r = recycle_queue(h, &from, p);
-        let changed = !r.deleted.is_empty() || matches!(r.outcome, super::sh::Outcome::Done);
+        let changed = !r.deleted.is_empty() || matches!(r.outcome, crate::sh::Outcome::Done);
         match (r.fresh.is_empty(), r.outcome) {
-            (false, super::sh::Outcome::Failed(e)) => Ok(JobProduct::Partial(UndoAction::Recycle(r.fresh), e)),
+            (false, crate::sh::Outcome::Failed(e)) => Ok(JobProduct::Partial(UndoAction::Recycle(r.fresh), e)),
             (false, _) => Ok(JobProduct::Undo(UndoAction::Recycle(r.fresh))),
-            (true, super::sh::Outcome::Failed(message)) => Err(JobError { message, invalidate_undo: changed }),
+            (true, crate::sh::Outcome::Failed(message)) => Err(JobError { message, invalidate_undo: changed }),
             (true, _) if changed => Ok(JobProduct::Invalidate),
             _ => Ok(JobProduct::None),
         }
@@ -153,12 +156,12 @@ pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
 }
 
 pub(crate) fn recycle_modal(h: isize, from: &[PathBuf]) -> Recycled {
-    let Some(p) = begin(h, recycle_title()) else { return Recycled::empty(super::sh::Outcome::Cancelled) };
+    let Some(p) = begin(h, recycle_title()) else { return Recycled::empty(crate::sh::Outcome::Cancelled) };
     let result = std::thread::scope(|s| {
         let worker = s.spawn(|| recycle_queue(h, from, &p));
-        super::progress::wait_for_result(|| worker.is_finished());
+        crate::progress::wait_for_result(|| worker.is_finished());
         worker.join().unwrap()
     });
-    complete(&p, matches!(result.outcome, super::sh::Outcome::Failed(_)));
+    complete(&p, matches!(result.outcome, crate::sh::Outcome::Failed(_)));
     result
 }

@@ -2,16 +2,17 @@
 //! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z. Progress shows in the status line (`status_text`),
 //! the end comes to the window as WM_JOB.
 use std::{
-    fs,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicU32, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::Instant,
 };
 use winrust_common::{t, tf};
-use super::{in_use::{self, Choice, Conflicts}, undo::UndoAction};
+use super::in_use::{self, Choice, Conflicts};
+#[cfg(test)]
+use std::{fs, path::PathBuf};
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
@@ -231,9 +232,6 @@ pub fn toggle_pause() -> bool {
     on
 }
 
-/// What a job posts back to the window as WM_JOB: the error (if any), an undo record for a finished file
-/// operation, and whether a failed job already changed the disk (so older undo entries must be blocked).
-/// `cut`: a cut that fully arrived, with its clipboard sequence number (the clipboard may be emptied now).
 
 mod archive;
 mod copy;
@@ -246,7 +244,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{Recycled, recycle_modal};
+pub(crate) use delete::{recycle_modal};
 #[cfg(test)]
 use delete::{recycle_with};
 pub use volume::{copy};
@@ -254,7 +252,7 @@ pub(crate) use volume::{clear_seek_cache, seek_penalty, long_path};
 #[cfg(test)]
 use volume::{BIG, SEEK_CACHE, copy_file, drive_slot};
 pub use walk::{free_name, can_fast_copy, clashes, writable, same_volume};
-pub(crate) use walk::{JobDone, JobProduct, is_itself};
+pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
 use walk::{path_inside, walk};
 
