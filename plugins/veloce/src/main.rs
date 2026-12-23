@@ -113,6 +113,9 @@ mod win {
     const WM_APP_PLACE: u32 = WM_APP + 1;
     /// Windows opened, closed or came to the front: the dock is read again once they settle.
     const DOCK_TIMER: usize = 3;
+    /// A fullscreen app was reported: checked again once the window in front has settled.
+    const FULLSCREEN_TIMER: usize = 7;
+    const FULLSCREEN_SETTLE_MS: u32 = 300;
     const DOCK_SETTLE_MS: u32 = 60;
     /// "TaskbarCreated": explorer (re)started; its appbar list is empty and its taskbar visible again.
     static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -210,20 +213,47 @@ mod win {
         };
     }
 
-    /// Whether the window in front is a desktop (Explorer's or WinRust's, both of class "Progman", or a "WorkerW").
-    fn desktop_in_front() -> bool {
+    /// The window in front, as its top-level window, and its class name.
+    fn front() -> Option<(HWND, String)> {
         use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow};
         // SAFETY: plain lookups of the window in front and its class name into our buffer.
         unsafe {
             let h = GetForegroundWindow();
             if h.is_invalid() {
-                return false;
+                return None;
             }
             let root = GetAncestor(h, GA_ROOT);
-            let mut class = [0u16; 32];
-            let n = GetClassNameW(if root.is_invalid() { h } else { root }, &mut class).max(0) as usize;
-            matches!(String::from_utf16_lossy(&class[..n]).as_str(), "Progman" | "WorkerW")
+            let h = if root.is_invalid() { h } else { root };
+            let mut class = [0u16; 64];
+            let n = GetClassNameW(h, &mut class).max(0) as usize;
+            Some((h, String::from_utf16_lossy(&class[..n])))
         }
+    }
+
+    fn front_class() -> String {
+        front().map_or_else(|| "nothing".into(), |(_, c)| c)
+    }
+
+    /// Whether an app covers the bar's whole monitor from the front: not a desktop (Explorer's or WinRust's, class
+    /// "Progman", or a "WorkerW"), not veloce's own windows, and not a window that leaves part of the monitor free.
+    fn fullscreen_in_front() -> bool {
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowThreadProcessId, IsIconic};
+        let Some((h, class)) = front() else { return false };
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return false;
+        }
+        let Some(m) = primary_monitor() else { return false };
+        let mut r = RECT::default();
+        let mut pid = 0;
+        // SAFETY: plain reads of a window's owner, state and rectangle.
+        unsafe {
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid == GetCurrentProcessId() || IsIconic(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
+                return false;
+            }
+        }
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
     }
 
     pub(crate) fn now_ms() -> u64 {
@@ -602,12 +632,6 @@ mod win {
 
         /// A fullscreen app (a game, a video) came up or went away on the bar's monitor: get out of its way.
         fn set_fullscreen(&mut self, fullscreen: bool) {
-            // WinRust's desktop is a window over the whole screen: in front (the last window minimized), Windows takes
-            // it for a fullscreen app. The desktop is never one.
-            if fullscreen && desktop_in_front() {
-                trace!("fullscreen app reported, but it is the desktop: the bar stays");
-                return;
-            }
             if fullscreen {
                 self.close_flyout(false);
             }
@@ -1177,6 +1201,14 @@ mod win {
                 });
                 return LRESULT(0);
             }
+            WM_TIMER if wp.0 == FULLSCREEN_TIMER => {
+                // SAFETY: our own timer.
+                let _ = unsafe { KillTimer(Some(hwnd), FULLSCREEN_TIMER) };
+                let full = fullscreen_in_front();
+                trace!("in front: {}, fullscreen: {full}", front_class());
+                with_app(|a| a.set_fullscreen(full));
+                return LRESULT(0);
+            }
             WM_TIMER if wp.0 == DOCK_TIMER => {
                 // SAFETY: our own timer.
                 let _ = unsafe { KillTimer(Some(hwnd), DOCK_TIMER) };
@@ -1210,7 +1242,18 @@ mod win {
             }
             shell::CALLBACK => {
                 if wp.0 == ABN_FULLSCREENAPP as usize {
-                    with_app(|a| a.set_fullscreen(lp.0 != 0));
+                    trace!("Windows reports a fullscreen app: {} (in front: {})", lp.0 != 0, front_class());
+                    if lp.0 != 0 {
+                        // WinRust's desktop covers the whole screen, so Windows reports it as a fullscreen app when
+                        // it comes to the front (the last window minimized). Checked again in a moment, by what is
+                        // really in front.
+                        // SAFETY: our own timer.
+                        let _ = unsafe { SetTimer(Some(hwnd), FULLSCREEN_TIMER, FULLSCREEN_SETTLE_MS, None) };
+                    } else {
+                        // SAFETY: our own timer.
+                        let _ = unsafe { KillTimer(Some(hwnd), FULLSCREEN_TIMER) };
+                        with_app(|a| a.set_fullscreen(false));
+                    }
                 }
                 return LRESULT(0);
             }
