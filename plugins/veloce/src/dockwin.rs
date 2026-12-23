@@ -284,8 +284,8 @@ impl Dock {
         true
     }
 
-    /// A click on icon `i`.
-    fn click(&mut self, i: usize) {
+    /// A click on icon `i` (also Win+1…9).
+    pub fn click(&mut self, i: usize) {
         let Some(item) = self.items.get(i) else { return };
         // SAFETY: plain value out. The dock never takes the focus, so this is the user's app.
         let raw = unsafe { GetForegroundWindow() };

@@ -83,8 +83,12 @@ pub mod sys {
             // SAFETY: this thread's own apartment, closed again below.
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             match move_icons(area, monitor) {
-                Ok(0) => {}
-                Ok(n) => eprintln!("veloce: moved {n} desktop icon(s) out from under the bar"),
+                Ok((0, seen, highest, top)) => {
+                    if cfg!(debug_assertions) {
+                        eprintln!("veloce: desktop icons: none under the bar ({seen} icons, highest at y {highest}, bar ends at {top})");
+                    }
+                }
+                Ok((n, ..)) => eprintln!("veloce: moved {n} desktop icon(s) out from under the bar"),
                 Err(e) => {
                     if cfg!(debug_assertions) {
                         eprintln!("veloce: desktop icons: {e}");
@@ -96,7 +100,9 @@ pub mod sys {
         });
     }
 
-    fn move_icons(area: (i32, i32, i32, i32), monitor: (i32, i32, i32, i32)) -> windows::core::Result<usize> {
+    /// Moves the icons; returns how many moved, how many there are, the highest one's top and the bar's bottom (in the
+    /// desktop's coordinates), for the console.
+    fn move_icons(area: (i32, i32, i32, i32), monitor: (i32, i32, i32, i32)) -> windows::core::Result<(usize, usize, i32, i32)> {
         // SAFETY: COM calls on this thread's apartment; every item id list the view hands out is freed below.
         unsafe {
             let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
@@ -130,7 +136,8 @@ pub mod sys {
             for id in ids {
                 CoTaskMemFree(Some(id as *const _));
             }
-            result.map(|()| moves.len())
+            let highest = places.iter().map(|p| p.1).min().unwrap_or(0);
+            result.map(|()| (moves.len(), places.len(), highest, bounds.1))
         }
     }
 }

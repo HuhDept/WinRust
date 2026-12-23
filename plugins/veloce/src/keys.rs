@@ -62,6 +62,50 @@ impl WinKey {
     }
 }
 
+/// A Win shortcut veloce answers while it has the taskbar's place: the ones the hidden Windows taskbar answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Combo {
+    /// Win+1 … Win+9, Win+0: the dock's app at this place (0 is the first).
+    Dock(usize),
+    /// Win+A: quick settings.
+    Quick,
+}
+
+impl Combo {
+    /// The combo of a key pressed with Win held, if veloce answers it.
+    pub fn of(vk: u32) -> Option<Combo> {
+        match vk {
+            0x31..=0x39 => Some(Combo::Dock((vk - 0x31) as usize)),
+            0x30 => Some(Combo::Dock(9)),
+            0x41 => Some(Combo::Quick),
+            _ => None,
+        }
+    }
+
+    /// As a message's wParam, and back.
+    pub fn code(self) -> usize {
+        match self {
+            Combo::Dock(i) => i,
+            Combo::Quick => 100,
+        }
+    }
+
+    pub fn from_code(c: usize) -> Option<Combo> {
+        match c {
+            0..=9 => Some(Combo::Dock(c)),
+            100 => Some(Combo::Quick),
+            _ => None,
+        }
+    }
+}
+
+impl WinKey {
+    /// Whether a Win key is held now (by the user, not a program).
+    pub fn held(&self) -> bool {
+        self.held != 0
+    }
+}
+
 /// Windows whose program forwards Win and its shortcuts to another computer: Remote Desktop, Hyper-V, VMware.
 /// The Win key there is theirs, not ours.
 pub fn remote_class(class: &str) -> bool {
@@ -70,7 +114,7 @@ pub fn remote_class(class: &str) -> bool {
 
 #[cfg(windows)]
 pub mod sys {
-    use super::{VK_UNASSIGNED, WinKey, remote_class};
+    use super::{Combo, VK_UNASSIGNED, WinKey, remote_class};
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -86,6 +130,8 @@ pub mod sys {
 
     /// Posted to veloce's host window when Win was pressed and released on its own.
     pub const WM_APP_START: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
+    /// Posted when Win plus a key veloce answers was pressed; wParam is `Combo::code`.
+    pub const WM_APP_COMBO: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 5;
     /// Windows silently drops a low-level hook that once answers too slowly (a busy boot); it is set again this often.
     const REHOOK_MS: u32 = 30_000;
 
@@ -96,6 +142,10 @@ pub mod sys {
     thread_local! {
         /// The hook runs only on its own thread, so its state needs no lock.
         static STATE: Cell<WinKey> = Cell::new(WinKey::default());
+        /// The key of a combo swallowed and still down (its repeats and release are swallowed too), and whether a combo
+        /// was swallowed during this Win press: its release then must not open Start.
+        static COMBO_KEY: Cell<u32> = const { Cell::new(0) };
+        static COMBO_IN_PRESS: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Starts the hook thread; the Win key stays Windows' until `set_enabled(true)`.
@@ -162,6 +212,48 @@ pub mod sys {
             let down = wp.0 == WM_KEYDOWN as usize || wp.0 == WM_SYSKEYDOWN as usize;
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
             let is_win = k.vkCode == super::VK_LWIN || k.vkCode == super::VK_RWIN;
+            // Win+1…9 and Win+A: the hidden taskbar answered them; now veloce does. The key never reaches Windows.
+            if !is_win && !injected {
+                if COMBO_KEY.get() == k.vkCode {
+                    if !down {
+                        COMBO_KEY.set(0);
+                    }
+                    return LRESULT(1);
+                }
+                let held = STATE.with(|s| s.get().held());
+                if down && held && !foreground_is_remote() {
+                    if let Some(c) = Combo::of(k.vkCode) {
+                        STATE.with(|s| {
+                            let mut st = s.get();
+                            st.event(k.vkCode, true, false); // not a lone Win any more
+                            s.set(st);
+                        });
+                        COMBO_KEY.set(k.vkCode);
+                        COMBO_IN_PRESS.set(true);
+                        let host = HWND(HOST.load(Ordering::SeqCst) as *mut core::ffi::c_void);
+                        // SAFETY: posting to veloce's own host window.
+                        let _ = unsafe { PostMessageW(Some(host), WM_APP_COMBO, WPARAM(c.code()), LPARAM(0)) };
+                        return LRESULT(1);
+                    }
+                }
+            }
+            // The Win release after a swallowed combo: Windows saw no other key, so it would open Start.
+            if is_win && !down && !injected && COMBO_IN_PRESS.get() {
+                let still_held = STATE.with(|s| {
+                    let mut st = s.get();
+                    st.event(k.vkCode, false, false);
+                    s.set(st);
+                    st.held()
+                });
+                if !still_held {
+                    COMBO_IN_PRESS.set(false);
+                    if release_quietly(k.vkCode) {
+                        return LRESULT(1);
+                    }
+                }
+                // SAFETY: passing the event on, as every hook must.
+                return unsafe { CallNextHookEx(None, code, wp, lp) };
+            }
             let lone = STATE.with(|s| {
                 let mut st = s.get();
                 let mut lone = st.event(k.vkCode, down, injected);
@@ -209,6 +301,23 @@ mod tests {
     fn auto_repeat_still_counts_as_alone() {
         let mut k = WinKey::default();
         assert_eq!(run(&mut k, &[(VK_LWIN, true), (VK_LWIN, true), (VK_LWIN, true), (VK_LWIN, false)]), [false, false, false, true]);
+    }
+
+    #[test]
+    fn combos_veloce_answers() {
+        assert_eq!(Combo::of(0x31), Some(Combo::Dock(0)));
+        assert_eq!(Combo::of(0x39), Some(Combo::Dock(8)));
+        assert_eq!(Combo::of(0x30), Some(Combo::Dock(9)));
+        assert_eq!(Combo::of(b'A' as u32), Some(Combo::Quick));
+        assert_eq!(Combo::of(b'E' as u32), None);
+        for c in [Combo::Dock(0), Combo::Dock(9), Combo::Quick] {
+            assert_eq!(Combo::from_code(c.code()), Some(c));
+        }
+        let mut k = WinKey::default();
+        k.event(VK_LWIN, true, false);
+        assert!(k.held());
+        k.event(VK_LWIN, false, false);
+        assert!(!k.held());
     }
 
     #[test]

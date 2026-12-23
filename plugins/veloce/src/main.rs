@@ -532,12 +532,20 @@ mod win {
                 shell::reserve_bottom(d.hwnd, (mon.left, mon.top, mon.right, mon.bottom), bottom);
             }
             trace!("taskbar hidden, top {} px and bottom {bottom} px reserved", self.height);
-            // Explorer's desktop keeps its icons where they were: move the ones under the bar (WinRust's desktop lays
-            // its icons out from the work area itself).
-            if self.config.desktop == crate::config::Desktop::Windows {
-                let area = (mon.left, mon.top + self.height, mon.right, mon.bottom - bottom);
-                crate::deskicons::sys::clear(area, (mon.left, mon.top, mon.right, mon.bottom));
+            self.clear_desktop_icons();
+        }
+
+        /// Explorer's desktop keeps its icons where they were: moves the ones under the bar (WinRust's desktop lays its
+        /// icons out from the work area itself). Also a few seconds after start, when Explorer has laid out its
+        /// desktop, and when the work area was reset (Explorer then lays the icons out again).
+        fn clear_desktop_icons(&self) {
+            if !self.took_taskbar || self.config.desktop != crate::config::Desktop::Windows {
+                return;
             }
+            let Some(mon) = primary_monitor() else { return };
+            let bottom = self.dock.as_ref().map_or(0, |d| d.reserved());
+            let area = (mon.left, mon.top + self.height, mon.right, mon.bottom - bottom);
+            crate::deskicons::sys::clear(area, (mon.left, mon.top, mon.right, mon.bottom));
         }
 
         /// Creates, places or removes the dock; returns the strip it keeps at the bottom of the screen.
@@ -950,6 +958,13 @@ mod win {
                 shell::hide_taskbar_if_shown();
                 if shell::keep_work_area() {
                     trace!("the work area was reset: the bar's and the dock's strips are reserved again");
+                    self.clear_desktop_icons();
+                }
+                // Explorer may lay out its desktop after veloce started (signing in): look again at 3 s and 15 s.
+                static TICKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let t = TICKS.fetch_add(1, Ordering::Relaxed);
+                if t == 3 || t == 15 {
+                    self.clear_desktop_icons();
                 }
             }
             // Windows does not report every fullscreen app (an app's own fullscreen mode, F11): looked at once a second.
@@ -1180,6 +1195,32 @@ mod win {
             }
         }
 
+        /// Win+1…9: the dock's app at that place, as a click on it would (start, bring forward, next window, minimize).
+        /// Win+A: quick settings, from the status pill (or the network, volume or battery pill).
+        fn combo(&mut self, c: crate::keys::Combo) {
+            if self.windows_mode {
+                return;
+            }
+            match c {
+                crate::keys::Combo::Dock(i) => {
+                    if let Some(d) = self.dock.as_mut() {
+                        d.click(i);
+                    }
+                    self.paint_dock();
+                }
+                crate::keys::Combo::Quick => {
+                    let kinds = [ModuleKind::Status, ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery];
+                    match (0..self.visible.len()).find(|&i| self.module_of(i).is_some_and(|k| kinds.contains(&k))) {
+                        Some(i) => {
+                            self.last_close = None;
+                            self.click_pill(i);
+                        }
+                        None => trace!("Win+A: no status pill in veloce.toml"),
+                    }
+                }
+            }
+        }
+
         /// Closes the open flyout. `lost_focus`: it closed because the user clicked elsewhere.
         pub(crate) fn close_flyout(&mut self, lost_focus: bool) {
             if let Some(f) = self.flyout.take() {
@@ -1299,6 +1340,12 @@ mod win {
             }
             crate::keys::sys::WM_APP_START => {
                 with_app(App::start_key);
+                return LRESULT(0);
+            }
+            crate::keys::sys::WM_APP_COMBO => {
+                if let Some(c) = crate::keys::Combo::from_code(wp.0) {
+                    with_app(|a| a.combo(c));
+                }
                 return LRESULT(0);
             }
             WM_DISPLAYCHANGE | WM_APP_PLACE => {
