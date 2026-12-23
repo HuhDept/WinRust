@@ -2,7 +2,7 @@
 mod config;
 mod system;
 
-pub use config::{config_path, CustomTarget, expand_placeholders, ext_matches, extract_exe_from_command, load_config, parse_config, ShareConfig};
+pub use config::{CustomTarget, expand_placeholders, ext_matches, load_config};
 use config::{detect_localsend, detect_telegram, is_batch_target, open_config_file};
 use system::show_system_share;
 
