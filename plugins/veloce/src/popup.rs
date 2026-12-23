@@ -329,7 +329,14 @@ impl Flyout {
             // Commands (Settings pages, veloce's actions) share the list, not the grid.
             let (cmds, first) =
                 if self.grid { (Vec::new(), false) } else { commands::find(q, &command_entries(), &command_words()) };
-            let prefixed = q.starts_with('>') || q.starts_with('?');
+            let prefixed = q.starts_with('>') || q.starts_with('?') || q.starts_with('=');
+            // A sum or a conversion: its answer first, Enter copies it.
+            let answer = if self.grid {
+                None
+            } else {
+                crate::calc::answer(q).map(|a| Row::Cmd(Command { label: a.label, glyph: '\u{E8EF}', run: Do::Copy(a.copy) }))
+            };
+            let cmds = if q.starts_with('=') { Vec::new() } else { cmds };
             let apps: Vec<Row> = if prefixed {
                 Vec::new()
             } else {
@@ -352,7 +359,10 @@ impl Flyout {
             } else {
                 // A command with its value ("vol 30") goes first; the others after the apps, keeping room for a few.
                 let mut cmds = cmds.into_iter().map(Row::Cmd);
-                let mut rows: Vec<Row> = if first { cmds.next().into_iter().collect() } else { Vec::new() };
+                let mut rows: Vec<Row> = answer.into_iter().collect();
+                if first {
+                    rows.extend(cmds.next());
+                }
                 let rest: Vec<Row> = cmds.collect();
                 let room = MAX_ROWS.saturating_sub(rows.len() + rest.len().min(3));
                 rows.extend(apps.into_iter().take(room));
@@ -397,6 +407,11 @@ impl Flyout {
                 app.status_changed();
             }
             Do::Brightness(v) => crate::radio::set_brightness(v),
+            Do::Copy(text) => {
+                if !copy_text(self.hwnd, &text) {
+                    eprintln!("veloce: could not copy {text:?} to the clipboard");
+                }
+            }
             Do::Power(p) => {
                 if p.needs_confirm() && self.armed.map(|(a, _)| a) != Some(p) {
                     self.armed = Some((p, crate::win::now_ms()));
@@ -413,7 +428,7 @@ impl Flyout {
     fn launch(&mut self, i: usize, app: &mut App) {
         let row = match self.results.get(i) {
             Some(Row::App { row, .. }) => row.clone(),
-            Some(Row::Cmd(c)) => return self.run_command(c.run, app),
+            Some(Row::Cmd(c)) => return self.run_command(c.run.clone(), app),
             None => return,
         };
         // Off the UI thread: activating a Store app or starting a program can take a moment.
@@ -1182,4 +1197,36 @@ fn pin_rows(pins: &[String]) -> Vec<(String, String)> {
 fn pin_display(spec: &str, list: &[winrust_common::apps::App]) -> String {
     let own = list.iter().find(|a| winrust_common::apps::id_of(&a.row) == Some(spec)).map(|a| a.name.as_str());
     launcher::pin_name(spec, own)
+}
+
+/// Puts `text` on the clipboard as Unicode text; `owner` is the window that opens it.
+fn copy_text(owner: HWND, text: &str) -> bool {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: the memory is ours until SetClipboardData takes it (then the clipboard frees it); it is freed here when
+    // that fails. The clipboard is closed again on every path after it was opened.
+    unsafe {
+        let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2) else { return false };
+        let p = GlobalLock(g) as *mut u16;
+        if p.is_null() {
+            let _ = GlobalFree(Some(g));
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+        let _ = GlobalUnlock(g);
+        if OpenClipboard(Some(owner)).is_err() {
+            let _ = GlobalFree(Some(g));
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let ok = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(g.0))).is_ok();
+        if !ok {
+            let _ = GlobalFree(Some(g));
+        }
+        let _ = CloseClipboard();
+        ok
+    }
 }

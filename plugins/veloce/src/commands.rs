@@ -9,7 +9,7 @@ use crate::flyout::Power;
 use crate::quick::Tile;
 
 /// What a command does when it is picked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Do {
     /// Opens a Settings page (`ms-settings:…`).
     Settings(&'static str),
@@ -21,6 +21,8 @@ pub enum Do {
     /// Sets the screen brightness, 0–100.
     Brightness(u32),
     Power(Power),
+    /// Copies an answer of the calculator.
+    Copy(String),
 }
 
 /// One kind of command, before a query fills in its value.
@@ -192,7 +194,7 @@ mod tests {
     fn names_alone_list_pages_and_actions_after_the_apps() {
         let (c, first) = find("sou", &entries(), &words());
         assert!(!first);
-        assert_eq!(c.iter().map(|c| c.run).collect::<Vec<_>>(), [Do::Settings("ms-settings:sound"), Do::Settings("ms-settings:sound")]);
+        assert_eq!(c.iter().map(|c| c.run.clone()).collect::<Vec<_>>(), [Do::Settings("ms-settings:sound"), Do::Settings("ms-settings:sound")]);
         assert_eq!(runs("wifi"), [Do::Tile(Tile::Wifi, None)]);
         assert_eq!(runs("screen"), [Do::Settings("ms-settings:display")]);
     }

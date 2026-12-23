@@ -3,6 +3,13 @@
 What is built, what comes next, and ideas still being researched. The code is in `plugins/veloce`; how it was built is
 in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the example) is studied in `docs/veloce-linux.md`.
 
+## Goals
+
+1. **A shell you can run from the keyboard alone.** Every part of veloce can be reached and used without the mouse:
+   the launcher and command bar first (Win, type, Enter), then the rest (see "Keyboard first" below).
+2. **A shell that uses less power than Explorer** (a far goal). Veloce does as little as it can while nothing changes,
+   and in the end Explorer does not run at all (the last section). See "Power" below.
+
 ## Built and tried on Windows
 
 - Top bar of pills: launcher, clock, status (network, volume, battery in one pill), notifications, tray icons, memory.
@@ -31,6 +38,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
+- Command bar, step 2: a calculator and unit conversion (`calc.rs`). "12*37", "2^10", "15% of 80", "5 km in miles",
+  "100 f in c", "2 gb in mb"; the answer is the first row and Enter copies it; `=` asks for the calculator only.
 
 ## Next
 
@@ -251,3 +260,37 @@ place.
 **Safety, as for topbar:** never during a plain `cargo run` (`claude.md`, rule 7); every change saved first and put back
 by uninstall; if veloce keeps dying, rs-shell starts `explorer.exe` again; recovery from a black screen is Ctrl+Alt+Del →
 Task Manager → run `explorer.exe`, then `rs-shell --disable`.
+
+## Keyboard first (goal 1)
+
+Already: Win opens the launcher; typing finds apps, Settings pages, actions and answers; arrows, Enter, Esc; Ctrl+
+Backspace; Tab-free command prefixes (`>`, `?`, `=`).
+
+Still to do, all through `common::shortcuts` so they can be changed:
+- **Win+1 … Win+9:** start or bring forward the dock's apps in order (as the Windows taskbar does).
+- **Win+A, Win+N:** quick settings and notifications, with arrows between tiles, Space to switch, Enter to open.
+- **Win+Alt+arrows** (or similar) to move across the bar's pills, Enter to open a pill's flyout.
+- **Arrows in every flyout:** the calendar's days and months, the tray overflow's icons (Enter = left click,
+  Shift+F10 / the menu key = right click), the notification list (Delete dismisses).
+- **The command bar's step 4:** Tab on a row lists what can be done with it.
+- **Visible focus:** a ring on the focused element in the palette's accent colour, shown only after a key was used.
+
+## Power (goal 2)
+
+What the shell itself costs while it sits there, measured before and after each change:
+- **Measure:** `powercfg /srumutil` (per-app energy over days), Task Manager's power usage column, and Windows
+  Performance Recorder's energy profile for a short comparison: Explorer's taskbar alone against veloce alone, idle
+  desktop, 10 minutes, same PC.
+- **Wake up less:** veloce wakes once a second today (clock, settings files, fullscreen check, work area). Use
+  coalescable timers (`SetCoalescableTimer` with a tolerance), tick once a minute when the clock shows no seconds,
+  watch the settings files with change notifications instead of polling, and stop every timer while the screen is
+  off, the session is locked, or the bar is hidden for a fullscreen app.
+- **Draw less:** repaint only what changed (the clock's digits, one pill), never animate on battery, and keep the
+  GPU idle between frames (DirectComposition already does nothing while the picture stays the same).
+- **Ask Windows for efficiency:** mark veloce's process with EcoQoS (`SetProcessInformation` with power throttling),
+  as WinRust's task manager already does for background programs in its "Game" profile (`common::eco`).
+- **Background work only when useful:** the notification poll (every 4 s) and the radio scan only while their pill or
+  flyout is shown; the app list read once and then on change.
+- **The big one:** without Explorer (the last section) its own work is gone: about 170 MB of memory, its timers, its
+  taskbar and Start drawing.
+- **Report:** a "Power" note in the docs with the numbers from each measurement, so a change that costs power shows.
