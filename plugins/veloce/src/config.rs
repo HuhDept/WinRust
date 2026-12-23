@@ -285,6 +285,8 @@ pub struct Config {
     pub hide_taskbar: bool,
     /// The Win key on its own opens veloce's launcher instead of the Start menu. Win+other keys stay Windows'.
     pub win_key: bool,
+    /// Who draws the desktop while veloce has the taskbar's place.
+    pub desktop: Desktop,
     pub dock: DockConfig,
     pub tray: TrayConfig,
     pub clock: ClockConfig,
@@ -299,6 +301,7 @@ impl Default for Config {
             groups: Groups::default(),
             hide_taskbar: true,
             win_key: true,
+            desktop: Desktop::Windows,
             dock: DockConfig::default(),
             tray: TrayConfig::default(),
             clock: ClockConfig::default(),
@@ -330,6 +333,28 @@ struct RawBar {
     right: Option<Vec<String>>,
     hide_taskbar: Option<bool>,
     win_key: Option<bool>,
+    desktop: Option<String>,
+}
+
+/// Who draws the desktop (`[bar] desktop`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Desktop {
+    /// Windows Explorer's own desktop, left as it is.
+    #[default]
+    Windows,
+    /// WinRust's desktop (`rust-explorer --desktop`), with WinRust's right-click menu. Veloce starts it and ends it
+    /// again when it quits or switches to the Windows taskbar, so Windows' desktop comes back.
+    WinRust,
+}
+
+impl Desktop {
+    pub fn from_name(name: &str) -> Option<Desktop> {
+        match name.trim().to_lowercase().as_str() {
+            "windows" | "explorer" => Some(Desktop::Windows),
+            "winrust" | "rust-explorer" => Some(Desktop::WinRust),
+            _ => None,
+        }
+    }
 }
 
 impl Config {
@@ -359,13 +384,20 @@ impl Config {
         };
         let hide_taskbar = raw.bar.hide_taskbar.unwrap_or(true);
         let win_key = raw.bar.win_key.unwrap_or(true);
+        let desktop = match raw.bar.desktop.as_deref() {
+            None => Desktop::Windows,
+            Some(n) => Desktop::from_name(n).unwrap_or_else(|| {
+                warnings.push(format!("[bar] desktop: unknown value {n:?} (\"windows\" or \"winrust\")"));
+                Desktop::Windows
+            }),
+        };
         let mut dock = raw.dock;
         if !(16.0..=128.0).contains(&dock.icon_size) {
             dock.icon_size = DockConfig::default().icon_size;
         }
         let mut tray = raw.tray;
         tray.max_icons = tray.max_icons.clamp(1, 64);
-        let mut cfg = Config { groups, hide_taskbar, win_key, dock, tray, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let mut cfg = Config { groups, hide_taskbar, win_key, desktop, dock, tray, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }
@@ -494,6 +526,17 @@ mod tests {
         assert!(!Config::parse("[bar]\nhide_taskbar = false").unwrap().0.hide_taskbar);
         assert!(Config::parse("").unwrap().0.win_key);
         assert!(!Config::parse("[bar]\nwin_key = false").unwrap().0.win_key);
+    }
+
+    #[test]
+    fn desktop_is_windows_unless_asked() {
+        assert_eq!(Config::parse("").unwrap().0.desktop, Desktop::Windows);
+        assert_eq!(Config::parse("[bar]\ndesktop = \"winrust\"").unwrap().0.desktop, Desktop::WinRust);
+        assert_eq!(Config::parse("[bar]\ndesktop = \" WinRust \"").unwrap().0.desktop, Desktop::WinRust);
+        assert_eq!(Config::parse("[bar]\ndesktop = \"windows\"").unwrap().0.desktop, Desktop::Windows);
+        let (cfg, warnings) = Config::parse("[bar]\ndesktop = \"kde\"").unwrap();
+        assert_eq!(cfg.desktop, Desktop::Windows);
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]

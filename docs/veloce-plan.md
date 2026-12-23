@@ -20,6 +20,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
 - The bar's, the dock's and the launcher's right-click menus are WinRust's own menu (`winrust_common::menu`, moved
   there from rust-explorer, which uses the same code): rounded, in the WinRust colours, a glyph per row.
+- `[bar] desktop = "winrust"` in `veloce.toml`: veloce starts WinRust's desktop (`rust-explorer --desktop`, with
+  WinRust's right-click menu) and ends it when it quits or switches to the Windows taskbar. Off by default.
 
 ## Next
 
@@ -201,3 +203,42 @@ Research: live, programmable systems (Smalltalk, Acme); Waybar's custom modules.
     `veloce.toml`.
 - **Safety stays as it is:** the mod store's signed list of checked mods, the warning before installing an unchecked
   one, the permissions a mod asks for, and veloce never running a script itself (rs-launcher does).
+
+## Last: veloce without Windows Explorer (possible; the final step)
+
+The goal: Windows Explorer (`explorer.exe`) does not run at all; veloce is the taskbar, rust-explorer the desktop and
+the file manager. Today Explorer runs underneath veloce (Task Manager lists it, about 170 MB), and veloce borrows its
+place.
+
+**Is it possible? Yes.** WinRust already does it with topbar:
+- `rs-shell` can be the user's shell (`HKCU ... Winlogon\Shell`, this user only), or run next to Explorer
+  (`--overlay`) and end Explorer once the bar and the desktop are on screen (the installer's "replace Explorer"
+  switch, with `AutoRestartShell` set to 0 and saved first, so uninstall puts it back).
+- It starts the Run keys and Startup folders, the wallpaper, `rust-explorer --desktop`, and Win+D / Win+E; it
+  restarts the bar when it dies, and gives the session back to `explorer.exe` if the bar keeps dying.
+
+**What veloce needs before it can be that bar** (everything Explorer does today that veloce still borrows):
+- **Its own tray host.** veloce's tray window hands every icon call on to Explorer's tray, too. Without Explorer it must
+  answer everything itself, the way topbar's tray does when it is the shell (the shell hook window, the
+  "TaskbarCreated" broadcast at start, balloons and notification icons' versions).
+- **Notifications and toasts:** Windows draws toasts itself, but the notification list veloce reads is the user's,
+  and Action Center (Win+N) and the quick settings (Win+A) are Explorer's: veloce's own panels take those keys.
+- **Start, search, Win+X, Alt+Tab, Win+Tab, task view and virtual desktops:** the launcher and command bar take Win
+  and Win+S; Alt+Tab comes from the plan above; Win+X gets veloce's own menu; virtual desktops stay a gap to study.
+- **The appbar and work area for every app** (Explorer keeps the work area and tells fullscreen apps): veloce already
+  sets the work area and watches for fullscreen apps itself.
+- **The desktop and folders:** rust-explorer (`desktop = "winrust"` in `veloce.toml`, and the folder handler the
+  rust-explorer plugin installs).
+- **Settings pages that need Explorer:** some `ms-settings:` pages and the Store app frame (`ApplicationFrameHost`) work
+  without it, some do not: to be checked page by page; rust-settings covers the common ones.
+
+**How to get there, step by step:**
+1. `rs-shell` learns to start veloce instead of topbar (a setting; topbar stays the default).
+2. Overlay first: rs-shell `--overlay` starts veloce and the WinRust desktop next to Explorer, as now.
+3. With the "replace Explorer" switch, rs-shell ends Explorer once veloce and the desktop are up; veloce's tray then
+   becomes the only one.
+4. Only after that works for a while: veloce as the shell at sign-in (`rs-shell --enable`, this user only).
+
+**Safety, as for topbar:** never during a plain `cargo run` (`claude.md`, rule 7); every change saved first and put back
+by uninstall; if veloce keeps dying, rs-shell starts `explorer.exe` again; recovery from a black screen is Ctrl+Alt+Del →
+Task Manager → run `explorer.exe`, then `rs-shell --disable`.

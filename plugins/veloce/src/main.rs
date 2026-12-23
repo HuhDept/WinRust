@@ -22,6 +22,8 @@ mod config;
 mod dock;
 #[cfg(windows)]
 mod dockwin;
+#[cfg(windows)]
+mod desk;
 mod files;
 mod flyout;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -288,6 +290,7 @@ mod win {
         // Release the GPU and composition objects while the thread that made them still runs.
         APP.with(|cell| cell.borrow_mut().take());
         crate::traywin::destroy();
+        crate::desk::stop();
         shell::restore();
         trace!("taskbar given back");
         Ok(())
@@ -407,6 +410,7 @@ mod win {
             self.close_flyout(false);
             self.no_tip();
             crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode);
+            crate::desk::sync(self.config.desktop == crate::config::Desktop::WinRust && !self.windows_mode);
             let Some(mon) = primary_monitor() else {
                 eprintln!("veloce: no primary monitor found");
                 return;

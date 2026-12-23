@@ -276,7 +276,8 @@ pub mod sys {
 
     unsafe extern "system" fn on_console_close(_kind: u32) -> BOOL {
         // Ctrl+C, Ctrl+Break, a closed console window, logoff, shutdown: give the taskbar back, then let Windows end
-        // the process as usual.
+        // the process as usual. Windows' desktop too, if veloce started WinRust's.
+        crate::desk::stop();
         restore();
         BOOL(0)
     }
@@ -287,6 +288,7 @@ pub mod sys {
         let _ = unsafe { SetConsoleCtrlHandler(Some(on_console_close), true) };
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
+            crate::desk::stop();
             restore();
             previous(info);
         }));
