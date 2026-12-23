@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
+pub(super) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
     ((dx * dx + dy * dy).sqrt() - foot + 0.5).clamp(0.0, 1.0)
 }
 
