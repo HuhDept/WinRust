@@ -128,6 +128,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             hide_taskbar_if_shown();
             desk_icons::ensure();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
@@ -146,10 +147,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                     InvalidateRect(bar, &strip, 0);
                 }
             }
-            if TICK.get().is_multiple_of(5) {
+            if TICK.get() % 5 == 0 {
                 refresh_windows(); // safety net for a window event the hook did not report
             }
-            if TICK.get().is_multiple_of(30) {
+            if TICK.get() % 30 == 0 {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
             }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event

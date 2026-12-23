@@ -193,10 +193,6 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 /// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
 const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
 
-// ---------- window magnet (#133): a dragged window that ends near a screen edge or another window's edge sticks to it ----------
-
-
-
 fn main() {
     startup::run();
 }

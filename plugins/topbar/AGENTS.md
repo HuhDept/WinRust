@@ -1,6 +1,6 @@
 # topbar
 
-The taskbar replacement. `main.rs` holds types, shared state, the window procedure and `main`; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
+The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, while `bar_state.rs`, `layout_state.rs`, `bar_proc.rs`, `bar_timer.rs`, `bar_input.rs`, `bar_click.rs`, and `startup.rs` hold the bar's core state, dispatch, and startup loop; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
 
 | File under `src/` | What |
 |---|---|
@@ -10,7 +10,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
 | `appmenu/` | the right click menu of a button and moving the bar between monitors. |
 | `apps/` | programs, shortcuts, package ids and their icons. |
-| `bar_click.rs` | Win+X menu tables and primary bar click dispatch. |
+| `bar_click.rs` | primary bar click dispatch. |
 | `bar_input.rs` | mouse, wheel, button drag, and capture handlers for the main bar window. |
 | `bar_proc.rs` | main bar window procedure (`wndproc`). |
 | `bar_state.rs` | core bar constants, option table, and shared thread-local/atomic state. |

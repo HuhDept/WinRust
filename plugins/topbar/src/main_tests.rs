@@ -89,11 +89,6 @@ mod tray_flyout_tests {
     }
 }
 
-// ---------- tray tooltip: a small popup under the icon after the mouse rests on it ----------
-
-// ---------- Alt+Tab switcher: a grid of the open windows with live previews, most recently used first (#92) ----------
-
-
 #[cfg(test)]
 mod appcommand_tests {
     use crate::*;
@@ -391,6 +386,25 @@ mod bar_tests {
         let left_bar = RECT { left: 60, top: 0, right: 1920, bottom: 1080 };
         let was_left = RECT { left: 52, top: -8, right: 1928, bottom: 1088 };
         assert!(eq(super::maximized_rect(was_left, left_bar, want, 8, 8, false), RECT { left: -8, top: -8, right: 1928, bottom: 1040 }));
+    }
+
+    #[test]
+    fn trims_visible_top_overlap_without_removing_invisible_resize_border() {
+        let screen = [0, 0, 1920, 1080];
+        let work = [0, 60, 1920, 1080];
+        let outer = [-9, -9, 1929, 1089];
+        let fitted = [-9, 51, 1929, 1089];
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, work), fitted);
+        assert_eq!(super::trim_reserved_edges(fitted, work, screen, work), fitted);
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, screen), outer);
+    }
+
+    #[test]
+    fn trims_only_reserved_edges_on_a_secondary_monitor() {
+        let screen = [-1920, -300, 0, 780];
+        let work = [-1920, -300, 0, 732];
+        let outer = [-1929, -309, 9, 789];
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, work), [-1929, -309, 9, 741]);
     }
 
     #[test]
