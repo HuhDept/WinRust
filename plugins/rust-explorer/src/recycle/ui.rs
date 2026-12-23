@@ -4,7 +4,7 @@ use super::paint::{buttons, count, inside, matches, rc, search_rect, title};
 use super::{window, *};
 use crate::{put, warn, SORT_ASC, SORT_COL};
 use std::collections::HashSet;
-use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::SetFocus, Shell::*, WindowsAndMessaging::*}};
 use winrust_common::{t, tf};
 
 pub fn run() {

@@ -2,9 +2,9 @@
 
 use super::ui::selected;
 use super::*;
-use crate::{icon_of, name_key, size_text, sort_by};
+use crate::{icon_of, name_key, put, size_text, sort_by};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::UI::{Controls::*, WindowsAndMessaging::*};
+use windows_sys::Win32::UI::{Controls::*, Input::KeyboardAndMouse::GetFocus, Shell::{SHGSI_ICON, SHGSI_LARGEICON, SHGetStockIconInfo, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL}, WindowsAndMessaging::*};
 use winrust_common::{style::mix, t, tf};
 
 /// Orders the items by the sorted column: 0 name, 1 original folder, 2 date deleted, 3 size.

@@ -1,10 +1,10 @@
 //! rust-explorer --bin: window procedure and Recycle Bin unit tests.
 
-use super::paint::{buttons, draw, enabled, fonts, label, paint, sort};
+use super::paint::{draw, enabled, label, paint, sort};
 use super::ui::{apply, command, create, drop_big_icon, hit, invalidate_header, layout, reload, selected, style_edit};
 use super::*;
-use crate::{put, SORT_ASC, SORT_COL};
-use windows_sys::Win32::{Graphics::Gdi::*, UI::{Controls::*, Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT}, WindowsAndMessaging::*}};
+use crate::{menu, put, SORT_ASC, SORT_COL};
+use windows_sys::Win32::{Graphics::Gdi::*, UI::{Controls::*, Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, WM_MOUSELEAVE}, WindowsAndMessaging::*}};
 
 pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let style_changed = m == winrust_common::style::msg() || (m == WM_SETTINGCHANGE && wp == SPI_SETNONCLIENTMETRICS as usize);
