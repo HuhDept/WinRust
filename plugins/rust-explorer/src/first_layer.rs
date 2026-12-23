@@ -273,11 +273,11 @@ fn decode(raw: Option<&str>) -> Data {
             let [k, on, n, p] = v.as_slice() else { continue };
             let Ok(i) = k.parse::<usize>() else { continue };
             if i < 3 && !n.is_empty() {
-                if i == 2 && p.is_empty()
-                    && let Some(row) = data[i].iter_mut().find(|r| r.path.is_empty() && r.name == bg(n))
-                {
-                    row.on |= *on == "1";
-                    continue;
+                if i == 2 && p.is_empty() {
+                    if let Some(row) = data[i].iter_mut().find(|r| r.path.is_empty() && r.name == bg(n)) {
+                        row.on |= *on == "1";
+                        continue;
+                    }
                 }
                 data[i].push(Row {
                     name: if i == 2 && p.is_empty() { bg(n) } else { n }.to_string(),
