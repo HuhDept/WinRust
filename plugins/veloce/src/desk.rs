@@ -13,7 +13,7 @@ use windows::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_NEW_PROCESS_GROUP, CreateProcessW, GetExitCodeProcess, PROCESS_INFORMATION, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostThreadMessageW, WM_QUIT};
 use windows::core::{PWSTR, w};
@@ -63,7 +63,7 @@ pub fn sync(want: bool) {
 
 fn start() {
     if desktop_window().is_some() {
-        trace!("WinRust's desktop is already running (not started by veloce): left as it is");
+        eprintln!("veloce: WinRust's desktop is already running (not started by veloce): left as it is");
         return;
     }
     let Some(path) = exe() else {
@@ -84,10 +84,37 @@ fn start() {
     // SAFETY: the thread handle is not needed.
     let _ = unsafe { CloseHandle(pi.hThread) };
     let job = kill_with_us(pi.hProcess);
-    trace!("started WinRust's desktop: {path} (pid {})", pi.dwProcessId);
+    eprintln!("veloce: started WinRust's desktop: {path} (pid {})", pi.dwProcessId);
+    watch(pi.hProcess.0 as isize, pi.dwProcessId);
     if let Ok(mut o) = OURS.lock() {
         *o = Some(Ours { process: pi.hProcess.0 as isize, job: job.map_or(0, |j| j.0 as isize), pid: pi.dwProcessId });
     }
+}
+
+/// Reports, in the console, whether the desktop came up: its window within ten seconds, or the exit code if it ended.
+fn watch(process: isize, pid: u32) {
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            // SAFETY: the handle stays open until `stop` takes it out of OURS; reading the exit code needs no more.
+            let ended = unsafe { WaitForSingleObject(HANDLE(process as *mut _), 500) } == WAIT_OBJECT_0;
+            let still_ours = OURS.lock().map(|o| o.as_ref().is_some_and(|o| o.pid == pid)).unwrap_or(false);
+            if !still_ours {
+                return;
+            }
+            if ended {
+                let mut code = 0u32;
+                // SAFETY: as above.
+                let _ = unsafe { GetExitCodeProcess(HANDLE(process as *mut _), &mut code) };
+                eprintln!("veloce: WinRust's desktop (pid {pid}) ended at once, exit code {code:#x}");
+                return;
+            }
+            if desktop_window().is_some() {
+                eprintln!("veloce: WinRust's desktop is up (pid {pid})");
+                return;
+            }
+        }
+        eprintln!("veloce: WinRust's desktop (pid {pid}) runs, but its window did not show within 10 s");
+    });
 }
 
 /// A job that ends `process` when veloce's last handle to it closes, which Windows does when veloce ends in any way.
