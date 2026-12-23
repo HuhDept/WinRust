@@ -26,6 +26,8 @@ mod dock;
 mod dockwin;
 #[cfg(windows)]
 mod desk;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod deskicons;
 mod files;
 mod finder;
 mod flyout;
@@ -512,6 +514,12 @@ mod win {
                 shell::reserve_bottom(d.hwnd, (mon.left, mon.top, mon.right, mon.bottom), bottom);
             }
             trace!("taskbar hidden, top {} px and bottom {bottom} px reserved", self.height);
+            // Explorer's desktop keeps its icons where they were: move the ones under the bar (WinRust's desktop lays
+            // its icons out from the work area itself).
+            if self.config.desktop == crate::config::Desktop::Windows {
+                let area = (mon.left, mon.top + self.height, mon.right, mon.bottom - bottom);
+                crate::deskicons::sys::clear(area, (mon.left, mon.top, mon.right, mon.bottom));
+            }
         }
 
         /// Creates, places or removes the dock; returns the strip it keeps at the bottom of the screen.
