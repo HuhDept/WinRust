@@ -1,5 +1,5 @@
-use std::{ffi::c_void, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
+use std::{cell::RefCell, ffi::c_void, path::{Path, PathBuf}};
+use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL}}};
 
 // ---------- phones, cameras and other portable (MTP) devices ----------
 // They are not drives: Windows shows them under This PC through the shell. Their folders get readable paths here
@@ -9,7 +9,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 pub const PORTABLE: &str = "Portable devices";
 
 thread_local! {
-    static ITEMS: RefCell<std::collections::HashMap<PathBuf, IShellItem>> = RefCell::new(std::collections::HashMap::new());
+    pub(super) static ITEMS: RefCell<std::collections::HashMap<PathBuf, IShellItem>> = RefCell::new(std::collections::HashMap::new());
 }
 
 pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
@@ -33,6 +33,7 @@ pub fn paste_target<'a>(dir: &'a Path, paths: &'a [PathBuf]) -> Result<&'a Path>
 
 #[test]
 fn portable_paste_uses_the_shell_item_at_selection() {
+    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
     unsafe { OleInitialize(None).unwrap() };
     let dir = PathBuf::from(PORTABLE).join("Synthetic paste target");
     let exe = std::env::current_exe().unwrap();

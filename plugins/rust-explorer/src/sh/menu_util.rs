@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::{cell::RefCell, ffi::c_void, mem::size_of, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::fileop::wide;
 
@@ -18,7 +18,7 @@ pub(super) static MENU_HOST_REG: std::sync::Once = std::sync::Once::new();
 
 pub(super) struct MenuMessagesGuard;
 impl MenuMessagesGuard {
-    fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self }
+    pub(super) fn set(msg: Option<MenuMessages>) -> Self { MENU_MESSAGES.set(msg); Self }
 }
 impl Drop for MenuMessagesGuard {
     fn drop(&mut self) { MENU_MESSAGES.set(None); }
@@ -148,7 +148,7 @@ pub(super) fn shell_verb_is_read_only(verb: &str) -> bool {
     )
 }
 
-unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Foundation::HWND, m: u32, wp: windows_sys::Win32::Foundation::WPARAM, lp: windows_sys::Win32::Foundation::LPARAM) -> windows_sys::Win32::Foundation::LRESULT {
+pub(super) unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Foundation::HWND, m: u32, wp: windows_sys::Win32::Foundation::WPARAM, lp: windows_sys::Win32::Foundation::LPARAM) -> windows_sys::Win32::Foundation::LRESULT {
     unsafe {
         match m {
             crate::WM_DRAWITEM | crate::WM_MEASUREITEM if crate::menu::message(h, m, lp) => 1,
@@ -184,5 +184,3 @@ pub(super) unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, p
     if res.is_ok() { keep_on_screen(before); }
     res
 }
-
-/// Runs the shell menu synchronously on the current thread (used only for MTP portable items whose IShellItem lives in main TLS).

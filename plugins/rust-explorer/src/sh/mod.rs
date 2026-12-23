@@ -1,12 +1,16 @@
 //! Shell integration through COM (windows crate): file operations, context menu, drag and drop.
 
+use std::ffi::c_void;
 use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 mod portable;
+#[allow(clippy::duplicate_mod)]
 mod fileop;
 mod clip;
+#[allow(clippy::duplicate_mod)]
 mod menu_util;
+#[allow(clippy::duplicate_mod)]
 mod menu;
 mod drop_util;
 mod drop;
@@ -22,7 +26,9 @@ pub use fileop::test_provider_conflicts;
 pub use clip::{start_thumbs, image, pad_group, clip_set, can_paste, can_paste_link, clip_get, clip_clear, clip_text, data_object_for};
 
 pub use menu_util::{menu_msg, MenuChoice};
-pub(crate) use menu_util::{system_zip_name, strip_system_zip, top_windows, keep_on_screen};
+#[cfg(test)]
+pub(crate) use menu_util::system_zip_name;
+pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};
 
 pub use menu::show;
 #[cfg(test)]

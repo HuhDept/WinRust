@@ -1,7 +1,10 @@
 use std::{ffi::c_void, path::PathBuf};
-use windows::{core::*, Win32::{Foundation::*, System::Com::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, fileop::rename, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb}};
+use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
+use super::{is_portable, clip::{selection_ui, ui}, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, strip_system_zip, hide_shell_pins, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc}};
+#[cfg(test)]
+use super::menu_util::is_plain_command;
 
+/// Runs the shell menu synchronously on the current thread (used only for MTP portable items whose IShellItem lives in main TLS).
 unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: POINT, shift: bool, themed: bool, undoable: bool) -> Result<MenuChoice> {
     unsafe {
         let cm: IContextMenu = ui(hwnd, paths)?;
@@ -236,6 +239,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
 fn mixed_desktop_selection_keeps_same_named_files_distinct() {
     use std::fs;
     use super::drop_util::hdrop_paths;
+    use windows::Win32::System::Com::IDataObject;
 
     super::init();
     let root = std::env::temp_dir().join(format!("rx-mixed-desktop-{}", std::process::id()));
@@ -296,7 +300,7 @@ pub fn menu_dump(paths: &[PathBuf]) -> Vec<String> {
 
 #[cfg(test)]
 mod menu_hang_tests {
-    use crate::*;
+    use super::*;
     use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}};
 
     #[test]
@@ -339,6 +343,3 @@ mod menu_hang_tests {
         }
     }
 }
-
-/// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
-/// pass null and draw their own live, snapped target preview.

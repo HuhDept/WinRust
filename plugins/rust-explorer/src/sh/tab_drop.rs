@@ -1,5 +1,5 @@
 use std::{cell::RefCell, ffi::c_void, path::PathBuf};
-use windows::{core::*, Win32::{Foundation::*, System::{Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::*}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::IDataObject, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::WindowsAndMessaging::*}};
 use super::{drop_util::{hdrop_paths, create_shortcut}, drop::{to_do, transfer}};
 
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they

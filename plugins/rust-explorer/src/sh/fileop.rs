@@ -1,6 +1,6 @@
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Ole::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{Op, Outcome, DeleteResult, Deleted, DeleteSink, failed, finish, perform, is_portable, clip::{Pidls, preferred_drop_effect}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::*}};
+use super::{Op, Outcome, DeleteResult, Deleted, DeleteSink, failed, finish, perform, is_portable, portable::ITEMS, clip::{Pidls, preferred_drop_effect}};
 
 pub(super) fn wide(p: &PathBuf) -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() }
 
@@ -261,7 +261,3 @@ pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> Outcome {
         }
     }
 }
-
-/// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result posted to the main window.
-/// Several threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
-/// videos, folders made of their contents), and with one thread the last one waited for all the others.

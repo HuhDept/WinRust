@@ -1,7 +1,9 @@
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{fileop::wide, clip::ui};
+use super::clip::ui;
 
+/// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
+/// pass null and draw their own live, snapped target preview.
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
     unsafe {
         let hwnd = HWND(h);
@@ -36,7 +38,7 @@ pub(super) fn hdrop_paths(o: &IDataObject) -> Result<Vec<PathBuf>> {
 pub(super) enum DropAt { Folder(PathBuf), Bin(PathBuf), File(PathBuf) }
 
 impl DropAt {
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         match self { DropAt::Folder(p) | DropAt::Bin(p) | DropAt::File(p) => p }
     }
 }

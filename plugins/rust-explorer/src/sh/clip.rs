@@ -2,6 +2,9 @@ use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
 use super::{fileop::{wide, item}, drop_util::hdrop_paths};
 
+/// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result posted to the main window.
+/// Several threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
+/// videos, folders made of their contents), and with one thread the last one waited for all the others.
 pub fn start_thumbs(main: isize) {
     use crate::thumbq::{Ask, THUMBS};
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
@@ -176,7 +179,7 @@ pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
     }
 }
 
-pub(super) struct Pidls(Vec<*mut ITEMIDLIST>);
+pub(super) struct Pidls(pub(super) Vec<*mut ITEMIDLIST>);
 impl Drop for Pidls { fn drop(&mut self) { for p in &self.0 { unsafe { CoTaskMemFree(Some(*p as *const c_void)) }; } } }
 
 /// Shell menus, clipboard and drag data all use the same item binding.
