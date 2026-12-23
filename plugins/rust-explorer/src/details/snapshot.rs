@@ -1,7 +1,6 @@
 use super::*;
 use crate::ui::sc;
 use std::path::Path;
-use windows_sys::Win32::Graphics::Gdi::*;
 
 /// A text field of the pane: (caption, value).
 pub(super) struct Field { pub(super) cap: &'static str, pub(super) val: String }

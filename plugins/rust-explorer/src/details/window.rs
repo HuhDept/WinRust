@@ -1,10 +1,11 @@
 use super::*;
 use super::layout::{clear_selection, hit_at};
 use super::paint::{copy_selection, dragged_width, paint, select_all};
-use super::snapshot::{btn_rect, inside, location_of, snapshot};
+use super::snapshot::{btn_rect, inside, snapshot};
 use crate::ui::sc;
 use crate::wm::WM_PREVIEW;
-use windows_sys::Win32::Graphics::Gdi::*;
+#[cfg(test)]
+use super::snapshot::location_of;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_A, VK_CONTROL, VK_ESCAPE};
 
 /// Ends a drag: stops the clock, lays the pane out at the final width under the pointer and saves it.
@@ -20,7 +21,7 @@ unsafe fn finish_drag(h: HWND, start_x: i32, start_w: i32) {
     InvalidateRect(h, ptr::null(), 0);
 }
 
-pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
     match m {
         WM_PAINT => { paint(h); 0 }

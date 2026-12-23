@@ -1,8 +1,7 @@
 use super::*;
 use super::layout::{TextKind, build_layout, current_selection, geo_for, layout_at, line_h, measure_chars};
-use super::snapshot::{inside, paint_icon, paint_image, snapshot};
+use super::snapshot::{paint_icon, paint_image, snapshot};
 use crate::ui::{pal, sc};
-use windows_sys::Win32::Graphics::Gdi::*;
 
 pub(super) unsafe fn copy_selection(h: HWND) -> bool {
     let text = SELECTION.with_borrow(|s| s.as_ref().and_then(|s| {

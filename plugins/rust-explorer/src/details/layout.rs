@@ -1,7 +1,6 @@
 use super::*;
 use super::snapshot::{Info, btn_rect, location_label, snapshot};
-use crate::ui::sc;
-use windows_sys::Win32::Graphics::Gdi::*;
+use crate::ui::{sc, ui_face};
 
 // ---------- text layout, selection and painting ----------
 
