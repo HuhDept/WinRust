@@ -89,7 +89,7 @@ pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).
 /// A Run-box command ("cmd", "%appdata%", "control") as a real path the shell can draw an icon for: environment
 /// variables expanded, a bare name looked up on PATH like Win+R does. Anything else comes back as it was.
-pub(crate) unsafe fn resolve_cmd(s: &str) -> String {
+pub(super) unsafe fn resolve_cmd(s: &str) -> String {
     use windows_sys::Win32::Storage::FileSystem::SearchPathW;
     let e = expand_env(s);
     if e.contains(['\\', '/', ':']) {

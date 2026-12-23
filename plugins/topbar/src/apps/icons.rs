@@ -60,7 +60,7 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 
 /// Icon of a Store (MSIX) app's exe, from its app id: the exe itself (WhatsApp.Root.exe) may embed none and the shell then
 /// gives a blank one. Null if `exe` is not inside a package folder or no app id matches.
-pub(crate) unsafe fn msix_exe_icon(exe: &str) -> HICON {
+pub(super) unsafe fn msix_exe_icon(exe: &str) -> HICON {
     let Some((family, _)) = msix_family(exe) else { return null_mut() };
     let prefix = format!("{family}!");
     let Some(id) = fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix)) else { return null_mut() };

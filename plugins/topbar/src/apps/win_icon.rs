@@ -3,7 +3,7 @@ use super::*;
 /// Whether a window's AppUserModelID names an app of its own rather than the program that runs it: an installed web
 /// app (a Chrome PWA runs in chrome.exe) or a profile of one app. Its button then shows that app's icon, not the exe's
 /// (#684). Pure, tested.
-pub(crate) fn own_app_id(win_aumid: &str, proc_aumid: &str) -> bool {
+pub(super) fn own_app_id(win_aumid: &str, proc_aumid: &str) -> bool {
     !win_aumid.is_empty() && !win_aumid.eq_ignore_ascii_case(proc_aumid)
 }
 
