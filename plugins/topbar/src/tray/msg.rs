@@ -26,7 +26,7 @@ pub(super) fn hidden_line(content: &str, guid: &[u8; 16], exe: &str) -> bool {
 
 /// Explorer's volume, network and power icons ({7820AE73/74/75-23E3-4229-82C1-E41CB67D5B9C}): the bar draws those itself.
 /// Its other icons (printer queue, Safely Remove Hardware, microphone in use) stay (#127).
-pub(super) fn own_icon(guid: &[u8; 16]) -> bool {
+fn own_icon(guid: &[u8; 16]) -> bool {
     matches!(guid[0], 0x73..=0x75) && guid[1..] == [0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]
 }
 
@@ -44,7 +44,7 @@ pub(crate) unsafe fn window_pid(h: HWND) -> u32 {
 /// A GUID icon belongs to the process that registered it, as in Explorer: another process may not re-bind it while the
 /// owner is alive. Shell_NotifyIcon puts nid.hWnd in WM_COPYDATA wParam, which is 0 for GUID-only updates (H.NotifyIcon),
 /// so ownership can only be checked when the message names a window. A GUID whose owner window is gone is free again.
-pub(super) unsafe fn owns_guid(x: &TIcon, h: HWND) -> bool {
+unsafe fn owns_guid(x: &TIcon, h: HWND) -> bool {
     if h.is_null() {
         return true; // GUID-only update: no window to check
     }
@@ -155,7 +155,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                     x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
                 }
                 if flags & 4 != 0 {
-                    let w: Vec<u16> = d[32..288].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                    let w: Vec<u16> = d[32..288].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                     let tip = String::from_utf16_lossy(&w);
                     if x.tip != tip {
                         x.tip = tip;

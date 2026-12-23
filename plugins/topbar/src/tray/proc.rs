@@ -113,7 +113,7 @@ pub(super) unsafe fn screen_bounds(window: HWND, rect: RECT) -> Option<RECT> {
     })
 }
 
-pub(super) unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
+unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let slot = bar_idx().iter().position(|&i| i == index);
     let bar = BAR.load(Relaxed) as HWND;
     let main = client_bounds(bar).and_then(|client| {
@@ -192,8 +192,8 @@ pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         let c = &*(lp as *const Cds);
         if c.dw == 1 && c.cb as usize >= TRAY_DATA && !c.p.is_null() {
             let (ok, changed) = tray_msg(std::slice::from_raw_parts(c.p, c.cb as usize));
-            second::invalidate(); // the icons kept on the other monitors' bars
             if changed {
+                second::invalidate(); // the icons kept on the other monitors' bars
                 crate::icon_contrast::clear_cache(); // replaced or removed icons may free handles the next icon reuses
                 let bar = BAR.load(Relaxed) as HWND;
                 if IsWindowVisible(TRAYFLY.get()) != 0 {
@@ -224,9 +224,5 @@ pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         return 0;
     }
     DefWindowProcW(hwnd, msg, wp, lp)
-}
-
-thread_local! {
-    pub(super) static LAST_CLICK: Cell<(usize, u32, u32)> = const { Cell::new((0, 0, 0)) }; // (icon window, icon id, tick) of the last left click
 }
 

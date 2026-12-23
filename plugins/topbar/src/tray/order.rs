@@ -1,10 +1,10 @@
 //! topbar: tray icon clicks, bar vs overflow ordering, and persisted overflow order.
 
 use super::*;
-use super::proc::LAST_CLICK;
 
 thread_local! {
     pub(super) static OVER_ORDER: RefCell<OverflowOrder> = RefCell::new(OverflowOrder::read(appdata_file("topbar-overflow-order.txt")));
+    static LAST_CLICK: Cell<(usize, u32, u32)> = const { Cell::new((0, 0, 0)) }; // (icon window, icon id, tick) of the last left click
 }
 
 
@@ -71,7 +71,7 @@ pub(super) fn move_key(list: &mut Vec<String>, key: &str, target: &str) {
     list.insert(to, k);
 }
 
-pub(super) fn move_registered(cur: &mut Vec<String>, keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
+fn move_registered(cur: &mut Vec<String>, keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
     for k in keys {
         if !cur.contains(&k) { cur.push(k); }
     }
@@ -127,7 +127,7 @@ thread_local! {
     pub(crate) static TEST_SHOW_ALL: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-pub(super) fn show_all_icons() -> bool {
+fn show_all_icons() -> bool {
     #[cfg(test)]
     if let Some(all) = TEST_SHOW_ALL.get() { return all; }
     i18n::style::tray_all()
