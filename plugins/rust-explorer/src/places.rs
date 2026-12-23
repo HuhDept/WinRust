@@ -101,6 +101,18 @@ pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_commo
     }
 }
 
+/// Debug builds only: a line in `%TEMP%\rust-explorer-desktop.log`, to see how the desktop lays out its icons (its
+/// window has no console).
+pub(super) fn desk_log(line: &str) {
+    if !cfg!(debug_assertions) { return; }
+    use std::io::Write;
+    let path = std::env::temp_dir().join("rust-explorer-desktop.log");
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let t = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
+        let _ = writeln!(f, "{t:>10} {line}");
+    }
+}
+
 /// What the bar reserves at the top and bottom of the screen.
 pub(super) fn work_strips() -> (i32, i32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
@@ -108,6 +120,7 @@ pub(super) fn work_strips() -> (i32, i32) {
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let fallback = (r.top.max(0), (sh - r.bottom).max(0));
     let bar = unsafe { FindWindowW(w("topbar").as_ptr(), ptr::null()) };
+    desk_log(&format!("work area {},{} {},{}; screen height {sh}; topbar window {}", r.left, r.top, r.right, r.bottom, if bar.is_null() { "none" } else { "found" }));
     if bar.is_null() { return fallback; }
     use winrust_common::style;
     let mut b: RECT = unsafe { std::mem::zeroed() };
