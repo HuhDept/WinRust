@@ -5,7 +5,7 @@ use super::store::dib_pixel_offset;
 use super::layout::*;
 use super::panel::mk_font;
 
-pub(super) unsafe fn draw_card_border(dc: HDC, r: RECT, fill_c: u32, border_c: u32, border_px: i32, rad: i32) {
+unsafe fn draw_card_border(dc: HDC, r: RECT, fill_c: u32, border_c: u32, border_px: i32, rad: i32) {
     if crate::style().light() && !crate::style().square() {
         crate::fill(dc, RECT { top: r.top + crate::sc(1), bottom: r.bottom + crate::sc(2), ..r }, crate::mix(crate::pal().bg, crate::pal().dim, 0.16), rad);
     }
@@ -21,7 +21,7 @@ pub(super) unsafe fn draw_card_border(dc: HDC, r: RECT, fill_c: u32, border_c: u
     }
 }
 
-pub(super) unsafe fn draw_dib_preview(dc: HDC, dib: &[u8], w: i32, h: i32, dst: RECT) {
+unsafe fn draw_dib_preview(dc: HDC, dib: &[u8], w: i32, h: i32, dst: RECT) {
     let Some(px_off) = dib_pixel_offset(dib) else { return };
     let (dw, dh) = fit_image(w, h, dst.right - dst.left, dst.bottom - dst.top);
     let left = dst.left;

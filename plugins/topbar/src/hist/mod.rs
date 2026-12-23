@@ -29,7 +29,7 @@ pub(super) const HEAD_H: i32 = 64;
 pub(super) const PAD_X: i32 = 14;
 pub(super) const CARD_GAP: i32 = 8;
 pub(super) const TEXT_CARD_H: i32 = 76;
-pub(super) const IMG_CARD_H: i32 = 108;
+const IMG_CARD_H: i32 = 108;
 pub(super) const BTN_SZ: i32 = 26;
 pub(super) const EMPTY_H: i32 = 168;
 

@@ -17,7 +17,7 @@ pub(super) unsafe fn mk_font(px: i32, weight: i32, face: &str) -> HFONT {
 }
 
 /// Spawns near the mouse cursor, clamped to that cursor's monitor work area (multi-monitor safe).
-pub(super) unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
+unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -42,7 +42,7 @@ pub(super) unsafe fn close_panel() {
     }
 }
 
-pub(super) unsafe fn apply_window_style(hw: HWND, pw_px: i32, ph_px: i32) {
+unsafe fn apply_window_style(hw: HWND, pw_px: i32, ph_px: i32) {
     let st = crate::style();
     let dark: i32 = (!st.light()) as i32;
     let _ = DwmSetWindowAttribute(hw, 20, &dark as *const i32 as _, 4);

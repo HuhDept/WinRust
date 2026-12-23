@@ -7,7 +7,7 @@ use super::layout::*;
 use super::panel::*;
 use super::store::*;
 
-pub(super) unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
+unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
     HIST.with_borrow(|v| {
         let (_, ph) = content_and_panel_h(v);
         let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
@@ -15,7 +15,7 @@ pub(super) unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
     })
 }
 
-pub(super) unsafe fn on_key(hw: HWND, vk: u16) {
+unsafe fn on_key(hw: HWND, vk: u16) {
     let len = HIST.with_borrow(Vec::len);
     match vk {
         VK_ESCAPE => close_panel(),

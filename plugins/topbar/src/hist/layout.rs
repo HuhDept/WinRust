@@ -64,7 +64,7 @@ pub(super) fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
     RECT { left: crate::sc(l), top: crate::sc(t), right: crate::sc(r), bottom: crate::sc(b) }
 }
 
-pub(super) fn pt_in(r: RECT, x: i32, y: i32) -> bool {
+fn pt_in(r: RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 

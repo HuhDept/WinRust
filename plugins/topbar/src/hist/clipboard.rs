@@ -12,9 +12,9 @@ pub const KEY: u32 = WM_APP + 62;
 /// Panel hwnd exposed to the hook thread; the panel state itself is thread-local on the UI thread.
 pub(super) static PANEL_HW: AtomicIsize = AtomicIsize::new(0);
 pub(super) const CLOSE_TIMER: usize = 1;
-pub(super) static READING: AtomicBool = AtomicBool::new(false);
-pub(super) static AGAIN: AtomicBool = AtomicBool::new(false);
-pub(super) static READ_OUT: Mutex<Vec<Content>> = Mutex::new(Vec::new());
+static READING: AtomicBool = AtomicBool::new(false);
+static AGAIN: AtomicBool = AtomicBool::new(false);
+static READ_OUT: Mutex<Vec<Content>> = Mutex::new(Vec::new());
 
 /// WM_CLIPBOARDUPDATE. Asking for the data can wait for the app that copied it (it may render it only when asked), and a
 /// busy one held the bar meanwhile: the clipboard is read on a thread of its own, one copy after the other.
@@ -119,7 +119,7 @@ pub(super) unsafe fn read() -> Option<Content> {
     captured
 }
 
-pub(super) unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
+unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
     let g = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
     if g.is_null() {
         return false;
