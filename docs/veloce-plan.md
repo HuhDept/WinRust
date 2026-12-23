@@ -13,6 +13,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Quick settings: connection line, Wi-Fi / Bluetooth / airplane tiles, volume and brightness sliders, Wi-Fi networks.
 - Notifications: count on the bar, list with dismiss and "Clear all".
 - Tray icons with overflow and tooltips.
+- `[bar] desktop = "winrust"` in `veloce.toml`: veloce starts WinRust's desktop (`rust-explorer --desktop`, with
+  WinRust's right-click menu and the wallpaper) and ends it when it quits or switches to the Windows taskbar. Off by
+  default.
 
 ## Built, not yet tried on Windows
 
@@ -20,8 +23,6 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
 - The bar's, the dock's and the launcher's right-click menus are WinRust's own menu (`winrust_common::menu`, moved
   there from rust-explorer, which uses the same code): rounded, in the WinRust colours, a glyph per row.
-- `[bar] desktop = "winrust"` in `veloce.toml`: veloce starts WinRust's desktop (`rust-explorer --desktop`, with
-  WinRust's right-click menu) and ends it when it quits or switches to the Windows taskbar. Off by default.
 
 ## Next
 
