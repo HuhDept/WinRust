@@ -221,6 +221,9 @@ pub mod sys {
                     return LRESULT(1);
                 }
                 let held = STATE.with(|s| s.get().held());
+                if cfg!(debug_assertions) && down && Combo::of(k.vkCode).is_some() && COMBO_KEY.get() == 0 {
+                    eprintln!("veloce: key {:#x} down, Win held: {held}, remote window in front: {}", k.vkCode, foreground_is_remote());
+                }
                 if down && held && !foreground_is_remote() {
                     if let Some(c) = Combo::of(k.vkCode) {
                         STATE.with(|s| {

@@ -1232,6 +1232,7 @@ mod win {
         /// Win+1…9: the dock's app at that place, as a click on it would (start, bring forward, next window, minimize).
         /// Win+A: quick settings, from the status pill (or the network, volume or battery pill).
         fn combo(&mut self, c: crate::keys::Combo) {
+            trace!("Win shortcut {c:?}");
             if self.windows_mode {
                 return;
             }
