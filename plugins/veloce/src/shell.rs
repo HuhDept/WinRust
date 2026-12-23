@@ -45,7 +45,7 @@ pub mod sys {
         ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_SETWORKAREA,
+        FindWindowExW, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA,
         SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ShowWindow, SystemParametersInfoW, WM_APP,
         WM_SETTINGCHANGE,
     };
@@ -62,6 +62,8 @@ pub mod sys {
     static HIDDEN: AtomicBool = AtomicBool::new(false);
     /// The monitor the work area was changed on, to give back in full.
     static MONITOR: [AtomicIsize; 4] = [const { AtomicIsize::new(0) }; 4];
+    /// The work area veloce set (all 0: none), kept by `keep_work_area`.
+    static WANTED: [AtomicIsize; 4] = [const { AtomicIsize::new(0) }; 4];
 
     fn state_file() -> PathBuf {
         PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("WinRust").join("veloce-taskbar-state.txt")
@@ -182,7 +184,32 @@ pub mod sys {
         for (slot, v) in MONITOR.iter().zip([l, t, r, b]) {
             slot.store(v as isize, Ordering::SeqCst);
         }
-        set_work_area(work_area(monitor, offset + top, bottom));
+        let area = work_area(monitor, offset + top, bottom);
+        for (slot, v) in WANTED.iter().zip([area.0, area.1, area.2, area.3]) {
+            slot.store(v as isize, Ordering::SeqCst);
+        }
+        set_work_area(area);
+    }
+
+    /// Sets the work area again when something reset it (Explorer works it out again now and then, and maximized
+    /// windows then cover the bar and go under the dock). True when it had to.
+    pub fn keep_work_area() -> bool {
+        let w: Vec<i32> = WANTED.iter().map(|v| v.load(Ordering::SeqCst) as i32).collect();
+        if w[2] <= w[0] || w[3] <= w[1] {
+            return false;
+        }
+        let mut now = RECT::default();
+        // SAFETY: `now` outlives the call; the primary monitor's work area, the monitor the bar is on.
+        if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut now as *mut RECT as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }
+            .is_err()
+        {
+            return false;
+        }
+        if (now.left, now.top, now.right, now.bottom) == (w[0], w[1], w[2], w[3]) {
+            return false;
+        }
+        set_work_area((w[0], w[1], w[2], w[3]));
+        true
     }
 
     /// Reserves `bottom` pixels at the bottom of `monitor` for the dock, as an appbar of its own. Setting the work area
@@ -237,6 +264,9 @@ pub mod sys {
     /// Gives everything back: the appbar, the work area, the taskbar and its mode. Safe to call more than once and from
     /// any thread.
     pub fn restore() {
+        for slot in &WANTED {
+            slot.store(0, Ordering::SeqCst);
+        }
         remove_bottom();
         let host = APPBAR.swap(0, Ordering::SeqCst);
         if host != 0 {

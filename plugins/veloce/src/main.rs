@@ -177,6 +177,8 @@ mod win {
         shown_once: bool,
         /// Registered as an appbar with the taskbar hidden (`hide_taskbar`).
         took_taskbar: bool,
+        /// The bar and dock are hidden for a fullscreen app.
+        fullscreen: bool,
         pub(crate) dock: Option<Dock>,
         /// Switched to the Windows taskbar from the menu: taskbar shown, no dock, until switched back.
         windows_mode: bool,
@@ -314,6 +316,7 @@ mod win {
             anim_last: 0,
             shown_once: false,
             took_taskbar: false,
+            fullscreen: false,
             dock: None,
             windows_mode: false,
             template_widths: std::collections::HashMap::new(),
@@ -632,6 +635,7 @@ mod win {
 
         /// A fullscreen app (a game, a video) came up or went away on the bar's monitor: get out of its way.
         fn set_fullscreen(&mut self, fullscreen: bool) {
+            self.fullscreen = fullscreen;
             if fullscreen {
                 self.close_flyout(false);
             }
@@ -892,6 +896,15 @@ mod win {
         fn clock_tick(&mut self) {
             if self.took_taskbar {
                 shell::hide_taskbar_if_shown();
+                if shell::keep_work_area() {
+                    trace!("the work area was reset: the bar's and the dock's strips are reserved again");
+                }
+            }
+            // Windows does not report every fullscreen app (an app's own fullscreen mode, F11): looked at once a second.
+            let full = fullscreen_in_front();
+            if full != self.fullscreen {
+                trace!("fullscreen in front: {full} ({})", front_class());
+                self.set_fullscreen(full);
             }
             self.sampler.tick(&self.modules);
             if self.watch.poll() {
