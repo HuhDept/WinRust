@@ -22,10 +22,13 @@ mod wnd;
 
 use draw::*;
 pub(crate) use feed::{keys, note, remind, update};
+use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
+use layout::hit;
 use tick::*;
 pub(crate) use wnd::wake;
+use wnd::proc;
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
