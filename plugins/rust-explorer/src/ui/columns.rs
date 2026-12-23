@@ -1,10 +1,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::path::Path;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t};
 
+/// Splits `total` px across three columns in proportion to `base`; the parts sum to `total` exactly.
 pub(crate) fn share(base: [i32; 3], total: i32) -> [i32; 3] {
     let sum: i32 = base.iter().sum();
     if sum <= 0 || total <= 0 { return [0; 3]; }
@@ -238,5 +236,3 @@ pub fn drive_columns(list: HWND, drives: bool) {
         put(list, LVM_SETCOLUMNW, i, &col as *const _ as isize);
     }
 }
-
-/// True when the point (x, y) is inside list rectangle `r` or within `margin` pixels left of it.

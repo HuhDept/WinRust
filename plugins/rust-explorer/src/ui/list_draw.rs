@@ -1,10 +1,10 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::path::Path;
-use windows_sys::Win32::{Graphics::{Gdi::*}, UI::Input::KeyboardAndMouse::{GetFocus}};
+use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 use winrust_common::{lang, Lang, t, tf};
 
+/// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.
 pub(crate) fn friendly_date(ft: u64) -> String {
     let s = date_text(ft);
     let mut now: windows_sys::Win32::Foundation::FILETIME = unsafe { std::mem::zeroed() };
@@ -219,6 +219,3 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         _ => CDRF_DODEFAULT as isize,
     }
 }
-
-/// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. A new list
-/// replaces the old one: the rows are marked to be asked for again.

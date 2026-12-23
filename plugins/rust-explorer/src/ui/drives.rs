@@ -1,10 +1,9 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
+use super::nav_pins::NAV;
 use std::cell::{Cell, RefCell};
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t};
 
+/// The installed Linux distributions, from the registry: asking the \\wsl.localhost share would start them.
 pub(crate) fn wsl_distros() -> Vec<String> {
     use windows_sys::Win32::System::Registry::*;
     const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
@@ -22,7 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
-pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, pub(crate) u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! { pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
 
@@ -79,15 +78,6 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
 pub(crate) fn share_title(remote: &str) -> Option<String> {
     let (server, share) = remote.strip_prefix(r"\\")?.trim_end_matches('\\').split_once('\\')?;
     (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
-}
-
-#[cfg(test)]
-mod share_title_tests {
-    #[test]
-    fn a_mapped_drive_is_named_like_in_explorer() {
-        assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
-        assert_eq!(super::share_title(r"\\nas"), None);
-    }
 }
 
 /// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
@@ -166,7 +156,6 @@ pub fn nav_init(h: HWND) {
     PIN_COUNT.set(pin_count);
 }
 
-
 /// Not a folder: the left-pane row that opens the "Map network drive" dialog.
 pub const MAPDRIVE: &str = "::mapdrive";
 
@@ -179,4 +168,11 @@ pub fn nav_dirty() {
     if !h.is_null() { unsafe { InvalidateRect(h, ptr::null(), 0) }; }
 }
 
-/// Moves only `nav` and the file list views atomically (used during sidebar drag without repainting `chrome`).
+#[cfg(test)]
+mod share_title_tests {
+    #[test]
+    fn a_mapped_drive_is_named_like_in_explorer() {
+        assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
+        assert_eq!(super::share_title(r"\\nas"), None);
+    }
+}

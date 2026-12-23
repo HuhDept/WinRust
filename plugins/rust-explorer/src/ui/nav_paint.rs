@@ -1,9 +1,11 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
+use super::nav_pins::NAV;
+use super::timer_precise;
+use super::WM_MOUSELEAVE;
 use std::path::Path;
-use windows_sys::Win32::{Graphics::{Gdi::*}, UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
-use winrust_common::{t, tf};
+use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
+use winrust_common::{tf};
 use crate::wm::WM_UI;
 
 pub(crate) unsafe fn paint_nav(hwnd: HWND) {
@@ -95,7 +97,7 @@ pub(crate) unsafe fn stop_nav_anim(h: HWND) {
     NAV_ANIM_T.set(0);
     if NAV_ANIM_ON.replace(false) {
         KillTimer(h, 5);
-        timeEndPeriod(1);
+        timer_precise(false);
     }
 }
 
@@ -148,7 +150,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 let new_w = ((start_w + (pt.x - start_x)) as f32 / SCALE.get().max(0.01)).round() as i32;
                 let clamped = clamp_nav_w(new_w, pr.right, SCALE.get());
                 if NAV_W_CUR.replace(clamped) != clamped && !NAV_ANIM_ON.replace(true) {
-                    timeBeginPeriod(1);
+                    timer_precise(true);
                     NAV_ANIM_T.set(now());
                     SetTimer(h, 5, 8, None);
                     step_nav_anim(h);

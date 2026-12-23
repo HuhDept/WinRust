@@ -1,8 +1,5 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t};
 
 // ---------- toolbar tooltips ----------
 

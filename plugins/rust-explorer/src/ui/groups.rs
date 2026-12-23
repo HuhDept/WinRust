@@ -1,9 +1,9 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::cell::{Cell};
-use windows_sys::Win32::{Graphics::{Gdi::*}};
 
+/// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. A new list
+/// replaces the old one: the rows are marked to be asked for again.
 pub(crate) unsafe fn resize_group_images() {
     let (himl, glist) = ST.with_borrow(|s| (s.ghiml, s.glist));
     let (mut cx, mut cy) = (0, 0);
@@ -163,5 +163,3 @@ thread_local! {
     pub(crate) static COL_MIN: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // their smallest widths: the header and the widest value must fit
     pub(crate) static COLDIM: Cell<Option<(usize, i32)>> = const { Cell::new(None) }; // divider drag: column and its left edge
 }
-
-/// Splits `total` px across three columns in proportion to `base`; the parts sum to `total` exactly.

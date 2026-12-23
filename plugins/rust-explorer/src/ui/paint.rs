@@ -1,8 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
-use windows_sys::Win32::{Graphics::{Gdi::*}, UI::Input::KeyboardAndMouse::{GetFocus}};
-use winrust_common::{t};
+use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- painting ----------
 
@@ -236,5 +234,3 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     if BUSY.get() { SetTimer(hwnd, 4, 16, None); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
 }
-
-/// Item / selection counts and the sort order, along the bottom edge.

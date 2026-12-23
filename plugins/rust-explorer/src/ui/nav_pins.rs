@@ -1,9 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
 
 // ---------- navigation pane (left): quick access folders and the drives, like Explorer's ----------
 
@@ -20,7 +18,7 @@ pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, pub(crate) u64)> } // empty path = section heading; cap = (free, total) bytes of a drive
+pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)> } // empty path = section heading; cap = (free, total) bytes of a drive
 
 pub(crate) const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
@@ -219,5 +217,3 @@ pub fn nav_pin_hot(on: bool) {
 pub fn nav_hot(i: i32) {
     if NAVHOT.replace(i) != i { nav_dirty(); }
 }
-
-/// The installed Linux distributions, from the registry: asking the \\wsl.localhost share would start them.

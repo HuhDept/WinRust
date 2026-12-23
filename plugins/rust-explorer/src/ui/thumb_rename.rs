@@ -1,10 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::cell::{Cell};
-use std::path::Path;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t};
 
 pub const ROW_H: i32 = 36;
 pub const DETAILS_ROW_H: i32 = 40; // details row pitch: the row card plus its top and bottom margins
@@ -224,5 +220,3 @@ pub(crate) fn list_fonts() -> (isize, isize) {
     if FONTS.get().0 == 0 { FONTS.set((font(14, 400, ui_face()), font(13, 400, ui_face()))); }
     FONTS.get()
 }
-
-/// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.

@@ -1,10 +1,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
 use std::cell::{RefCell};
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t};
 
+/// True when the point (x, y) is inside list rectangle `r` or within `margin` pixels left of it.
 pub(crate) fn in_list_area(r: RECT, x: i32, y: i32, margin: i32) -> bool {
     x >= r.left - margin && x < r.right && y >= r.top && y < r.bottom
 }
@@ -336,5 +334,3 @@ pub(crate) unsafe fn draw_marquee(dc: HDC, clip: RECT, mut mr: RECT) {
     fill(dc, rc(mr.right - t, mr.top, mr.right, mr.bottom), line, 0);
     RestoreDC(dc, saved);
 }
-
-/// The list row under the pointer (-1: none), kept by the list's subclass.

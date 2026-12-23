@@ -1,7 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
-use windows_sys::Win32::{Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*}, System::{LibraryLoader::{GetProcAddress, LoadLibraryW}}};
+use windows_sys::Win32::{Graphics::{Dwm::DwmSetWindowAttribute}, System::{LibraryLoader::{GetProcAddress, LoadLibraryW}}};
 
 // ---------- window frame ----------
 

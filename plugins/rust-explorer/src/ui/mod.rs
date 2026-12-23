@@ -26,7 +26,6 @@ mod nav_paint;
 mod tests;
 
 pub use frame::{dark_mode, dark_title, restyle, style_browser_list, style_list};
-pub(crate) use frame::*;
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
@@ -34,7 +33,7 @@ pub(crate) use list_draw::*;
 pub(crate) use groups::*;
 pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_fits, measure_columns, resize_column};
 pub(crate) use columns::*;
-pub use marquee::{forward_margin_press, over_list_area, start_margin_drag};
+pub use marquee::{forward_margin_press, over_list_area};
 pub(crate) use marquee::*;
 pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
@@ -45,17 +44,17 @@ pub(crate) use paint::*;
 pub use status::{paint_status, status_dirty};
 pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
-pub use nav_pins::{HOME_ROW, NAV_W, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
+pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
 pub use drives::{MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
 pub(crate) use drives::*;
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
 pub(crate) use nav_paint::*;
+pub(crate) use chrome::proc;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
 pub use winrust_common::style::{pal, ui_face};
-use winrust_common::t;
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }

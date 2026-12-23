@@ -1,8 +1,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
+use super::nav_pins::NAV;
 
+/// Moves only `nav` and the file list views atomically (used during sidebar drag without repainting `chrome`).
 pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;

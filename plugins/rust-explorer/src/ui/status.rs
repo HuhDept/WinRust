@@ -1,9 +1,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use crate::*;
 use super::*;
-use windows_sys::Win32::{Graphics::{Gdi::*}};
-use winrust_common::{t, tf};
+use winrust_common::{tf};
 
+/// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(h, &mut ps);
