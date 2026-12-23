@@ -911,11 +911,10 @@ fn colors() -> Colors {
     }
 }
 
-/// Alpha mask for a glyph/icon shadow, tinted for the surface behind it. On dark bodies the old near-black shadow is
-/// effectively invisible against the dark fill and just adds depth. On light bodies dark text already carries the
-/// contrast: repeating a half-opaque black halo in eight directions around every stroke made glyphs look bold and
-/// fuzzy. Use a much lighter, neutral-gray drop shadow there instead; dark mode keeps the darker halo.
-fn shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
+/// Alpha mask for an icon shadow. Dark surfaces keep a near-black shadow for depth; light surfaces use a much lighter
+/// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Text never uses this mask anymore:
+/// DirectWrite draws crisp glyphs directly, while any underlay behind them only blurs the edges.
+fn icon_shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
     const GRAY: u32 = 0x0080_8080;
     pixels.iter().map(|p| {
         let a = (p >> 24) & 255;
@@ -1118,8 +1117,8 @@ unsafe fn paint(h: HWND, i: usize) {
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
-    // Texts and icons are composed opaque. Dark surfaces keep the dark outline shadow; light surfaces use a faint
-    // neutral-gray drop shadow in one direction, so glyph edges stay crisp instead of acquiring an eight-way halo.
+    // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface, with no
+    // outline, blurred underlay or drop-shadow pass. Shadows belonged to the old GDI+ mask and only soften these edges.
     let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
@@ -1133,13 +1132,7 @@ unsafe fn paint(h: HWND, i: usize) {
             }
             let px = sc_.pixels();
             drop(sc_);
-            let shadow = shadow_pixels(&px, c.dark);
             let (sx, sy) = (r.left - sc(1), r.top - sc(1));
-            if c.dark {
-                for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1), (0, 1), (0, -1), (1, 0), (-1, 0)] { surf.over(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
-            } else {
-                surf.over(&shadow, tw + sc(2), th + sc(2), sx, sy + sc(1).max(1));
-            }
             if native { surf.over_premultiplied(&px, tw + sc(2), th + sc(2), sx, sy); }
             else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
@@ -1200,7 +1193,7 @@ unsafe fn paint(h: HWND, i: usize) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
-                    let shadow = shadow_pixels(&px, c.dark);
+                    let shadow = icon_shadow_pixels(&px, c.dark);
                     let step = sc(1).max(1);
                     if c.dark {
                         for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] { surf.over(&shadow, ipx, ipx, ix + dx, iy + dy); }
@@ -2930,14 +2923,14 @@ mod tests {
     }
 
     #[test]
-    fn light_mode_shadows_are_low_alpha_neutral_gray_while_dark_mode_keeps_its_black_shadow() {
+    fn light_mode_icon_shadows_are_low_alpha_neutral_gray_while_dark_mode_keeps_black() {
         let source = [0xFF26_2626u32, 0x8012_3456, 0x0000_0000];
-        let light = shadow_pixels(&source, false);
+        let light = icon_shadow_pixels(&source, false);
         assert_eq!((light[0] >> 24, light[0] & 0x00FF_FFFF), (64, 0x0080_8080)); // quarter strength, neutral gray
         assert_eq!((light[1] >> 24, light[1] & 0x00FF_FFFF), (32, 0x0080_8080)); // scales with antialiased coverage
         assert_eq!(light[2], 0);
         assert!(light[0] >> 24 < source[0] >> 24, "the shadow must stay much lighter than its glyph");
-        let dark = shadow_pixels(&source, true);
+        let dark = icon_shadow_pixels(&source, true);
         assert_eq!(dark[0], 127 << 24); // existing near-black half-alpha halo for white-on-dark text
         assert_eq!(dark[1], 64 << 24);
         assert_eq!(dark[2], 0);
