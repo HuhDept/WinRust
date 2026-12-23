@@ -90,6 +90,7 @@ pub(crate) enum Op {
     LiveFit,
     LivePause,
     DeskColor, // a solid color as the desktop background
+    WallpaperLink, // the picture behind the link on the clipboard
     FwDomain,
     FwPrivate,
     FwPublic,
@@ -129,6 +130,8 @@ pub(crate) enum Cmd {
     InstallPicked,
     PickUpdate(String),
     Wallpaper,
+    /// Opens a site with free wallpapers in the browser.
+    WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),
     /// A live wallpaper (a video of the user's own, or one of Wallpaper Engine's): a click plays it.
     Video(live::Video),
