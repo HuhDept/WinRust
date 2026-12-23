@@ -85,6 +85,8 @@ use edits::*;
 
 mod state;
 use state::*;
+use state::CLR_NONE; // explicit: the UI globals also export a CLR_NONE
+/// Wallpaper for the desktop window.
 mod wall;
 mod wndproc;
 use wndproc::proc;

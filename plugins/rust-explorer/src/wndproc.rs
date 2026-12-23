@@ -412,5 +412,3 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         }
     }
 }
-
-/// Named shell locations arrive as `::{GUID}` or `shell:...`, not file-system paths.

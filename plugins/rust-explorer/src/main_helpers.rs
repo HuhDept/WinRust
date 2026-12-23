@@ -1,6 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 
+/// Named shell locations arrive as `::{GUID}` or `shell:...`, not file-system paths.
 pub(crate) fn namespace_target() -> Option<String> {
     env::args().skip(1).find_map(|a| {
         let t = a.trim_matches('"').rsplit(',').next().unwrap_or("").to_string(); // `/e,::{...}`

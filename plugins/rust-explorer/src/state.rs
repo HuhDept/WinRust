@@ -148,4 +148,3 @@ thread_local!(pub(crate) static SEEN_CHANGE: std::cell::Cell<Option<std::time::S
 thread_local!(pub(crate) static ABSORB_POLLS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }); // rename's folder-time update settling: absorb without reload
 pub(crate) static RENAMING: AtomicBool = AtomicBool::new(false); // sh::rename pumps messages; the polling refresh waits
 
-/// Wallpaper for the desktop window.
