@@ -4,7 +4,7 @@ use super::*;
 use super::wnd::proc;
 
 /// Enumerates visible, non-cloaked top-level windows: their bounds in overlay-local coordinates and their handles.
-pub(super) unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rect>, Vec<isize>) {
+unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rect>, Vec<isize>) {
     struct Ctx {
         vx: i32,
         vy: i32,
@@ -44,7 +44,7 @@ pub(super) unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rec
 }
 
 /// The monitor the pointer is on, in overlay-local coordinates.
-pub(super) unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
+unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
     let mut p = POINT { x: 0, y: 0 };
     GetCursorPos(&mut p);
     let mut mi: MONITORINFO = zeroed();

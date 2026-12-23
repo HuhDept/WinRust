@@ -46,7 +46,7 @@ use winrust_common::style::{icon_face, on_accent, pal, rgb, ui_face};
 
 /// The file of the last saved region ("": clipboard only), for the bar's notice (taken by `clip_notice`).
 pub static DONE: Mutex<Option<String>> = Mutex::new(None);
-pub(in crate::clip) static BUSY: AtomicBool = AtomicBool::new(false);
+static BUSY: AtomicBool = AtomicBool::new(false);
 
 pub(in crate::clip) const STROKE_COLOR: u32 = rgb(255, 69, 58);
 pub(in crate::clip) const ANIM_TIMER: usize = 1;

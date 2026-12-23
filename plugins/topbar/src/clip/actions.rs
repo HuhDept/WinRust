@@ -4,7 +4,7 @@ use super::*;
 use super::draw::{draw_stroke, press_width_scale};
 
 /// Composites `orig` + all recorded annotations into a cropped `HBITMAP` for the selection.
-pub(super) unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)> {
+unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)> {
     ST.with_borrow(|slot| {
         let s = slot.as_ref()?;
         let r = s.sel?;
@@ -30,7 +30,7 @@ pub(super) unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect,
 }
 
 /// The selected part of the untouched capture (no pen or blur marks), as top-down BGRA rows for the OCR engine.
-pub(super) unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
+unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let r = s.sel?;
     let (w, h) = (r.w(), r.h());
     if w < 3 || h < 3 {
@@ -98,7 +98,7 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
 }
 
 /// What Full selects: every monitor for a picture, one for a recording.
-pub(super) fn full_rect(s: &St) -> Rect {
+fn full_rect(s: &St) -> Rect {
     if s.video { s.mon } else { Rect { left: 0, top: 0, right: s.w, bottom: s.h } }
 }
 
