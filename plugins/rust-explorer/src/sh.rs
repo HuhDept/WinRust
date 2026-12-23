@@ -129,6 +129,50 @@ thread_local! {
 
 pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
 
+/// Resolve Paste after the menu closes. A portable item is a Shell object, not a directory on disk.
+pub fn paste_target<'a>(dir: &'a Path, paths: &'a [PathBuf]) -> Result<&'a Path> {
+    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    let [p] = paths else { return Ok(dir) };
+    let folder = if is_portable(p) {
+        // The cache is keyed by display path. Two sibling rows can share it; neither can safely be picked by name.
+        let name = p.strip_prefix(dir).ok();
+        let count = super::ST.with_borrow(|st| if st.dir != dir { 0 } else {
+            st.rows.iter().filter(|r| !r.hdr && Some(Path::new(&r.name)) == name).take(2).count()
+        });
+        if count != 1 { return Err((if count == 0 { ERROR_NOT_FOUND } else { ERROR_DUP_NAME }).to_hresult().into()); }
+        let it = ITEMS.with_borrow(|m| m.get(p).cloned()).ok_or_else(|| Error::from(ERROR_NOT_FOUND.to_hresult()))?;
+        unsafe { it.GetAttributes(SFGAO_FOLDER)? }.0 & SFGAO_FOLDER.0 != 0
+    } else { p.is_dir() };
+    Ok(if folder { p } else { dir })
+}
+
+#[test]
+fn portable_paste_uses_the_shell_item_at_selection() {
+    unsafe { OleInitialize(None).unwrap() };
+    let dir = PathBuf::from(PORTABLE).join("Synthetic paste target");
+    let exe = std::env::current_exe().unwrap();
+    super::ST.with_borrow_mut(|st| {
+        st.dir = dir.clone();
+        st.rows = ["folder", "file"].map(|name| super::row(name.into(), None)).into();
+    });
+    for (name, real, folder) in [("folder", exe.parent().unwrap(), true), ("file", exe.as_path(), false)] {
+        let key = dir.join(name);
+        let object = item(&real.to_owned()).unwrap();
+        ITEMS.with_borrow_mut(|m| assert!(m.insert(key.clone(), object).is_none()));
+        let target = paste_target(&dir, std::slice::from_ref(&key));
+        if folder {
+            super::ST.with_borrow_mut(|st| st.rows.push(super::row(name.into(), None)));
+            assert_eq!(paste_target(&dir, std::slice::from_ref(&key)).unwrap_err().code(), ERROR_DUP_NAME.to_hresult());
+            drop(super::ST.with_borrow_mut(|st| st.rows.pop()));
+        }
+        drop(ITEMS.with_borrow_mut(|m| m.remove(&key)));
+        assert_eq!(target.unwrap(), if folder { &key } else { &dir });
+        assert_eq!(paste_target(&dir, std::slice::from_ref(&key)).unwrap_err().code(), ERROR_NOT_FOUND.to_hresult());
+    }
+    super::ST.with_borrow_mut(|st| { st.rows.clear(); st.dir.clear(); });
+    unsafe { OleUninitialize() };
+}
+
 unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
     unsafe {
         let p = it.GetDisplayName(sigdn).ok()?;
@@ -140,16 +184,43 @@ unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
 
 /// None when the folder cannot be opened (the device is gone).
 unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
+    collect_children(|| parent.BindToHandler(None, &BHID_EnumItems).ok(),
+                     |en: &mut IEnumShellItems, buf, n| en.Next(buf, Some(n)).is_ok())
+} }
+
+fn collect_children<E, T>(mut open: impl FnMut() -> Option<E>, mut next: impl FnMut(&mut E, &mut [Option<T>], &mut u32) -> bool) -> Option<Vec<T>> {
+    let mut en = open()?;
     let mut out = vec![];
-    let en: IEnumShellItems = parent.BindToHandler(None, &BHID_EnumItems).ok()?;
+    let mut width = 32;
     loop {
-        let mut got = [None];
+        let mut buf = [const { None }; 32];
         let mut n = 0;
-        if en.Next(&mut got, Some(&mut n)).is_err() || n == 0 { break; }
-        if let Some(it) = got[0].take() { out.push(it); }
+        if !next(&mut en, &mut buf[..width], &mut n) {
+            if width == 1 { break; }
+            let Some(fresh) = open() else { break };
+            // A failed batch can advance the cursor: retry single items from the beginning, never splice two listings.
+            en = fresh; width = 1; out.clear(); continue;
+        }
+        if n == 0 { break; }
+        out.extend(buf.into_iter().take(n as usize).flatten()); // include the final partial batch (S_FALSE)
     }
     Some(out)
-} }
+}
+
+#[test]
+fn shell_enumeration_keeps_partial_batches_and_restarts_on_failure() {
+    for fail_at in [None, Some(1), Some(2)] {
+        let mut calls = 0;
+        let out = collect_children(|| Some(0..65), |input, buf, n| {
+            calls += 1;
+            if Some(calls) == fail_at { input.next(); return false; } // the failing batch consumed an item
+            for (slot, item) in buf.iter_mut().zip(input) { *slot = Some(item); *n += 1; }
+            true
+        }).unwrap();
+        assert_eq!(out, (0..65).collect::<Vec<_>>());
+        assert_eq!(calls, fail_at.map_or(4, |failed| failed + 66));
+    }
+}
 
 /// The devices under This PC that are not drives (no file-system path): phones, cameras, media players.
 pub fn portable_devices() -> Vec<String> {
@@ -270,6 +341,60 @@ fn drop_onto_folder(h: HWND, data: &IDataObject, dest: &IShellItem) -> Result<()
     }
 }
 
+// Use the provider's file names, not display labels (which can hide extensions) or parsing IDs.
+fn provider_conflicts(folder: &IShellItem, paths: &[PathBuf]) -> Option<Vec<bool>> { unsafe {
+    use std::collections::HashMap;
+    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    const FILE_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x41cf5ae0_f75a_4806_bd87_59c7d9248eb9), pid: 100 }; // System.FileName
+    let sources: Vec<_> = paths.iter().map(|p| {
+        (p.is_absolute() && super::copy_conflicts::regular(&std::fs::symlink_metadata(p).ok()?)).then_some(())?;
+        p.file_name()?.to_str()
+    }).collect::<Option<_>>()?;
+    let sf: IShellFolder = folder.BindToHandler(None, &BHID_SFObject).ok()?;
+    let flags = SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | SHCONTF_INCLUDEHIDDEN.0 | SHCONTF_INCLUDESUPERHIDDEN.0;
+    let mut iter = None;
+    let hr = sf.EnumObjects(HWND::default(), flags as u32, &mut iter);
+    if hr == S_FALSE && iter.is_none() { return Some(vec![false; paths.len()]); }
+    if hr != S_OK { return None; }
+    let iter = iter?;
+    let mut names = HashMap::with_capacity(sources.len());
+    for &source in &sources {
+        if names.insert(source.to_lowercase(), (source, false)).is_some() { return None; }
+    }
+    loop {
+        let mut pidls = Pidls(vec![std::ptr::null_mut(); 32]);
+        let mut n = 0;
+        let hr = iter.Next(&mut pidls.0, Some(&mut n));
+        let n = n as usize;
+        // A Shell folder may return a short, nonempty S_OK batch. Only S_FALSE marks the end.
+        if !((hr == S_OK && (1..=pidls.0.len()).contains(&n)) || (hr == S_FALSE && n < pidls.0.len())) { return None; }
+        for &pidl in &pidls.0[..n] {
+            if pidl.is_null() { return None; }
+            let child: IShellItem2 = SHCreateItemWithParent(None, &sf, pidl).ok()?;
+            let value = child.GetString(&FILE_NAME).ok()?;
+            if value.is_null() { return None; }
+            let name = value.to_string();
+            CoTaskMemFree(Some(value.0.cast()));
+            let name = name.ok()?;
+            if Path::new(&name).file_name()?.to_str()? != name { return None; }
+            if let Some((source, taken)) = names.get_mut(&name.to_lowercase()) {
+                if *taken || *source != name || child.GetAttributes(SFGAO_FOLDER).ok()?.contains(SFGAO_FOLDER) { return None; }
+                *taken = true;
+            }
+        }
+        if hr == S_FALSE { break; } // Never use a partial result after an error.
+    }
+    Some(sources.into_iter().map(|source| names[&source.to_lowercase()].1).collect())
+} }
+
+#[cfg(test)]
+pub(super) fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Option<Vec<bool>> { unsafe {
+    OleInitialize(None).unwrap();
+    let result = item(dir).ok().and_then(|d| provider_conflicts(&d, files));
+    OleUninitialize();
+    result
+} }
+
 /// Copy / move into `to`, or erase. Must not be called while ST is borrowed (the shell pumps messages).
 /// A name that is taken in `to` gets Explorer's own box (replace, skip, decide for each); a copy into the folder it came
 /// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
@@ -284,7 +409,18 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
                 _ => FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR,
             })?;
             let dest = if matches!(op, Op::Erase) { None } else { Some(item(to)?) };
-            for p in from {
+            let mut selected = None;
+            if let Some(d) = dest.as_ref().filter(|_| matches!(op, Op::Copy) && is_portable(to)) {
+                if let Some(taken) = provider_conflicts(d, from) {
+                    let keep = super::copy_conflicts::prompt(h, from, to, &taken).map_err(|msg| {
+                        super::actions::warn(h, &msg);
+                        Error::from(E_ABORT)
+                    })?;
+                    selected = Some(keep.filter(|k| !k.is_empty()).ok_or(E_ABORT)?);
+                }
+            }
+            for (i, p) in from.iter().enumerate() {
+                if selected.as_ref().is_some_and(|keep| keep.binary_search(&i).is_err()) { continue; }
                 let it = item(p)?;
                 match (op, &dest) {
                     (Op::Copy, Some(d)) => fo.CopyItem(&it, d, PCWSTR::null(), None)?,
@@ -296,7 +432,7 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
         };
         match run() {
             Ok(fo) => perform(fo),
-            Err(e) => Outcome::Failed(e.message()),
+            Err(e) => failed(e),
         }
     }
 }

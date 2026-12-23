@@ -68,15 +68,26 @@ pub(super) fn ps_cd(dir: &str) -> String {
     format!("Set-Location -LiteralPath '{q}'")
 }
 
+const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
+
+fn system32() -> Option<PathBuf> {
+    let mut sys = [0u16; 260];
+    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(sys.as_mut_ptr(), 260) } as usize;
+    (n > 0 && n < sys.len()).then(|| PathBuf::from(String::from_utf16_lossy(&sys[..n])))
+}
+
+/// Windows PowerShell in `dir`.
+pub(super) fn open_ps(h: HWND, dir: &Path) {
+    let Some(sys) = system32() else { return };
+    if let Err(e) = std::process::Command::new(sys.join(POWERSHELL)).current_dir(dir).spawn() { warn(h, &e.to_string()); }
+}
+
 /// cmd or Windows PowerShell as administrator in `dir` (UAC asks), by full path from System32. An elevated System32
 /// program starts in System32 whatever folder is asked for, so the folder goes in its arguments.
 pub(super) fn open_admin(h: HWND, dir: &Path, ps: bool) {
-    let mut sys = [0u16; 260];
-    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(sys.as_mut_ptr(), 260) } as usize;
-    if n == 0 || n >= sys.len() { return; }
-    let sys = PathBuf::from(String::from_utf16_lossy(&sys[..n]));
+    let Some(sys) = system32() else { return };
     let d = dir.to_string_lossy();
-    let (exe, args) = if ps { (sys.join(r"WindowsPowerShell\v1.0\powershell.exe"), format!("-NoExit -Command \"{}\"", ps_cd(&d))) } else { (sys.join("cmd.exe"), cmd_args(&d)) };
+    let (exe, args) = if ps { (sys.join(POWERSHELL), format!("-NoExit -Command \"{}\"", ps_cd(&d))) } else { (sys.join("cmd.exe"), cmd_args(&d)) };
     let (f, a, v, cwd) = (w(&exe.to_string_lossy()), w(&args), w("runas"), w(&d));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -86,6 +97,8 @@ pub(super) fn open_admin(h: HWND, dir: &Path, ps: bool) {
 }
 
 pub(super) fn cmd_admin_label() -> &'static str { t!("Открыть cmd от имени администратора", "Open cmd as administrator", ja: "管理者としてコマンド プロンプトを開く", pt: "Abrir cmd como administrador", zh: "以管理员身份打开命令提示符", es: "Abrir cmd como administrador", de: "cmd als Administrator öffnen", fr: "Ouvrir l’invite de commandes en tant qu’administrateur", tr: "cmd'yi yönetici olarak aç", tw: "以系統管理員身分開啟命令提示字元", uk: "Відкрити cmd від імені адміністратора") }
+
+pub(super) fn ps_label() -> &'static str { t!("Открыть PowerShell здесь", "Open PowerShell here", ja: "ここで PowerShell を開く", pt: "Abrir PowerShell aqui", zh: "在此处打开 PowerShell", cs: "Otevřít PowerShell zde", es: "Abrir PowerShell aquí", de: "PowerShell hier öffnen", fr: "Ouvrir PowerShell ici", tr: "PowerShell'i burada aç", tw: "在此處開啟 PowerShell", ko: "여기에서 PowerShell 열기", uk: "Відкрити PowerShell тут") }
 
 pub(super) fn ps_admin_label() -> &'static str { t!("Открыть PowerShell от имени администратора", "Open PowerShell as administrator", ja: "管理者として PowerShell を開く", pt: "Abrir PowerShell como administrador", zh: "以管理员身份打开 PowerShell", es: "Abrir PowerShell como administrador", de: "PowerShell als Administrator öffnen", fr: "Ouvrir PowerShell en tant qu’administrateur", tr: "PowerShell'i yönetici olarak aç", tw: "以系統管理員身分開啟 PowerShell", uk: "Відкрити PowerShell від імені адміністратора") }
 
@@ -184,6 +197,16 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         if single || paths.iter().all(|p| p.is_file()) {
             add(MENU_OPEN, "\u{E8E5}", open_label());
         }
+        // the short menu lacked what Windows' own offers on programs and scripts (#1376)
+        if let [p] = paths {
+            let (run, edit) = script_verbs(p);
+            if run && p.is_file() {
+                add(MENU_RUNAS, "\u{E7EF}", t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора"));
+            }
+            if edit && p.is_file() {
+                add(MENU_EDIT, "\u{E70F}", t!("Изменить", "Edit", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집", uk: "Змінити"));
+            }
+        }
         reuse(MENU_OPEN_TAB, "\u{E8A7}");
         if single && paths[0].is_file() {
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…"));
@@ -211,6 +234,24 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         add(MENU_MORE, "\u{E712}", more_label());
         (menu::track_at(h, m, at) as u32, share_entries)
     }
+}
+
+/// (offers "Run as administrator", offers "Edit"), by extension: the types Windows registers those verbs for.
+fn script_verbs(path: &Path) -> (bool, bool) {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let script = matches!(ext.as_str(), "bat" | "cmd" | "ps1");
+    (matches!(ext.as_str(), "bat" | "cmd" | "exe" | "msc"), script)
+}
+
+fn run_verb(h: HWND, path: &Path, verb: &str) {
+    let (f, v) = (w(&path.to_string_lossy()), w(verb));
+    let dir = path.parent().map(|d| w(&d.to_string_lossy()));
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.hwnd = h;
+    sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOWNORMAL;
+    sei.lpDirectory = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+    unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
 }
 
 /// The menu for the selection: the short one first, the shell's own behind "Show more options".
@@ -270,14 +311,16 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => for p in paths { unsafe { activate(h, p.clone(), p.is_dir()) } },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => run_verb(h, &paths[0], "runas"),
+        Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
             delete_in_background(h, paths);
         }
         Ok(sh::MenuChoice::Paste) => {
-            let target = match paths { [p] if p.is_dir() => p.clone(), _ => dir.to_path_buf() };
-            paste(h, &target);
+            let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
+            paste(h, &target.to_owned());
             reload(h);
         }
         Ok(sh::MenuChoice::Shell { mutates }) => {
@@ -422,6 +465,13 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+    #[test]
+    fn scripts_and_programs_get_their_verbs() {
+        assert_eq!(script_verbs(Path::new(r"C:\a\x.BAT")), (true, true));
+        assert_eq!(script_verbs(Path::new("x.ps1")), (false, true));
+        assert_eq!(script_verbs(Path::new("x.exe")), (true, false));
+        assert_eq!(script_verbs(Path::new("x.txt")), (false, false));
+    }
     #[test]
     fn editor_gets_all_files_as_separate_arguments() {
         let paths = [PathBuf::from(r"C:\my project\a b.rs"), PathBuf::from(r"D:\ä & b\test;2.rs")];

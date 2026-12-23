@@ -31,6 +31,7 @@ pub mod mft;
 pub mod mft_runs;
 pub mod mods;
 pub mod motion;
+pub mod msg;
 pub mod place;
 pub mod policy;
 pub mod power;
@@ -44,6 +45,7 @@ pub mod search;
 pub mod settings;
 pub mod shortcuts;
 pub mod startup;
+pub mod store;
 pub mod style;
 pub mod tables;
 pub mod touch;
@@ -140,7 +142,7 @@ impl Lang {
             Lang::Pt => "Português",
             Lang::Zh => "简体中文",
             Lang::Cs => "Čeština",
-            Lang::ZhTw => "繁體中文",
+            Lang::ZhTw => "繁體中文（台灣）",
             Lang::Tr => "Türkçe",
             Lang::Fr => "Français",
             Lang::De => "Deutsch",

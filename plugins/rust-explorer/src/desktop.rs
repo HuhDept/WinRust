@@ -225,9 +225,10 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let new = CreatePopupMenu();
     let choices = newfile::populate(new);
     menu::submenu(m, "\u{E710}", new_label(), new);
-    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); } else { menu::item_off(m, 3, "\u{E77F}", paste_lbl); }
+    // Nothing usable on the clipboard: omit the paste rows instead of leaving dead grey entries at the top.
+    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
     // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
-    if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); } else { menu::item_off(m, 48, "\u{E71B}", paste_shortcut_label()); }
+    if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
     if console_dir(&cur_dir()) {
         let term = CreatePopupMenu();
         menu::item(term, 17, "\u{E756}", t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут"), false);
@@ -260,7 +261,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             menu::submenu(m, "\u{E890}", viewmode::title(), views);
         }
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування"), sort);
-        menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "游標懸停預覽", uk: "Попередній перегляд при наведенні"), !preview::off_marker().exists());
+        menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні"), !preview::off_marker().exists());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи"), SHOW_HIDDEN.load(Relaxed));
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組", uk: "Групувати за датою"), group_on(&cur_dir()));
@@ -327,8 +328,8 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return winrust_common::settings::open("ms-settings:display"),
         36 => return winrust_common::settings::open("ms-settings:personalization"),
-        20..=23 => SORT_COL.store(id as usize - 20, Relaxed), // the reload below sorts again
-        30 | 31 => SORT_ASC.store(id == 30, Relaxed),
+        20..=23 => { SORT_COL.store(id as usize - 20, Relaxed); folders::remember_sort(&dir); } // the reload below sorts again
+        30 | 31 => { SORT_ASC.store(id == 30, Relaxed); folders::remember_sort(&dir); }
         13 => set_group(&dir, !group_on(&dir)),
         14 => flip_marker(&mixed_marker()),
         15 => flip_marker(&preview::off_marker()),

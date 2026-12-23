@@ -35,6 +35,8 @@ mod shellwin; // registers the window as a shell window: "Show in folder" from o
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
+mod copy_conflicts;
+mod task_dialog;
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins;
@@ -65,6 +67,7 @@ mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, co
 mod share;
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode;
+mod folders; // each folder's sort order and how often it is opened
 mod wm;
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
 use places::*;
@@ -150,12 +153,12 @@ impl Hist {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabScroll { DetailsTop(i32), IconY(i32) }
 
-struct Tab { dir: PathBuf, scroll: Option<TabScroll> }
+struct Tab { dir: PathBuf, scroll: Option<TabScroll>, selected: Option<Vec<PathBuf>> }
 impl Tab {
-    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None } }
+    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None, selected: None } }
 
     fn set_dir(&mut self, dir: PathBuf) {
-        if self.dir != dir { self.scroll = None; }
+        if self.dir != dir { self.scroll = None; self.selected = None; }
         self.dir = dir;
     }
 }
@@ -205,6 +208,8 @@ const MENU_MORE: u32 = 0x9017;
 const MENU_WALLPAPER: u32 = 0x9018;
 const MENU_LOCATION: u32 = 0x9019;
 const MENU_OPEN_TAB: u32 = 0x901A;
+const MENU_RUNAS: u32 = 0x901C;
+const MENU_EDIT: u32 = 0x901D;
 
 
 
@@ -326,6 +331,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
+                    if style_changed {
+                        set_desktop_spacing(list);
+                        place_desk_list(list);
+                    }
                     InvalidateRect(list, ptr::null(), 1);
                 }
                 InvalidateRect(h, ptr::null(), 1);
@@ -364,6 +373,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
+                desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
@@ -373,7 +383,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
-                    place_desk_list(ST.with_borrow(|st| st.list));
+                    winrust_common::style::reload();
+                    let list = ST.with_borrow(|st| st.list);
+                    if !list.is_null() {
+                        set_desktop_spacing(list);
+                        place_desk_list(list);
+                    }
                 }
                 0
             }
@@ -483,9 +498,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_RENAMED => { show_renamed(wm::RENAMED.take(wp)); 0 }
             WM_SELECT => { select_row(&wm::SELECT.take(wp)); 0 }
             WM_NET => {
-                let (p, ok) = wm::NET.take(wp);
-                if ok { load(h, p); } else {
-                    warn(h, &tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", p.to_string_lossy()));
+                let (request, p, result) = wm::NET.take(wp);
+                if !wm::NETWORK_NAV.is_live(request) { return 0; }
+                match result {
+                    Ok(()) => load(h, p),
+                    Err(e) if e.raw_os_error() == Some(ERROR_CANCELLED as i32) => (),
+                    Err(e) => {
+                        let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", p.to_string_lossy());
+                        let message = format!("{header}\n\n{e}");
+                        if MessageBoxW(h, w(&message).as_ptr(), w("WinRust Explorer").as_ptr(), MB_RETRYCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) == IDRETRY && wm::NETWORK_NAV.is_live(request) {
+                            open_path(h, p);
+                        }
+                    }
                 }
                 0
             }
@@ -683,6 +707,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 follow_wallpaper(h);
                 let list = ST.with_borrow(|st| st.list);
                 if set_desktop_spacing(list) { reload(h); }
+                desk::check_work_area(list);
                 desk::check_live(h, list);
                 follow_bin(list);
                 0
@@ -691,7 +716,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_move_close() => 0,
-            WM_DESTROY => { wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
@@ -817,10 +842,6 @@ fn main() {
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
         } else {
-            if let Some((c, a)) = fs::read_to_string(sort_file()).ok().as_deref().and_then(parse_sort) {
-                SORT_COL.store(c, Relaxed); // the order the last window had (#218)
-                SORT_ASC.store(a, Relaxed);
-            }
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
             let p = winrust_common::place::centered(ui::sc(1000), ui::sc(660));
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
@@ -841,7 +862,7 @@ fn main() {
             win
         };
         let mut msg = std::mem::zeroed();
-        while GetMessageW(&mut msg, 0 as _, 0, 0) > 0 {
+        while winrust_common::msg::next(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
             // edit and navigation all share the close-tab shortcut, but owned dialogs have their own root
@@ -1065,11 +1086,32 @@ mod tests {
     fn desktop_follows_the_bars_current_edge() {
         use winrust_common::style::{Side, Style};
         let top = super::RECT { left: 0, top: 0, right: 1920, bottom: 34 };
+        let top_hidden = super::RECT { left: 0, top: -34, right: 1920, bottom: 0 };
         let bottom = super::RECT { left: 0, top: 1046, right: 1920, bottom: 1080 };
+        let bottom_hidden = super::RECT { left: 0, top: 1080, right: 1920, bottom: 1114 };
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top_hidden, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom, 1080), (0, 34));
+        assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom_hidden, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, top, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, true, top, 1080), (0, 0));
+
+        // Side bar strips (visible, mid-slide, fullscreen-slid-off, autohide, and secondary monitors).
+        let left = super::RECT { left: 0, top: 0, right: 90, bottom: 2160 };
+        let left_mid = super::RECT { left: -45, top: 0, right: 45, bottom: 2160 };
+        let left_hidden = super::RECT { left: -90, top: 0, right: 0, bottom: 2160 };
+        let right = super::RECT { left: 5030, top: 0, right: 5120, bottom: 2160 };
+        let right_hidden = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
+        let sec_right = super::RECT { left: 5120, top: 0, right: 5210, bottom: 2160 };
+        let sec_left = super::RECT { left: -1920, top: 0, right: -1830, bottom: 1080 };
+        assert_eq!(super::bar_side_strips(Side::Left, false, left, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_mid, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, left_hidden, 5120), (90, 0));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right, 5120), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Right, false, right_hidden, 5120), (0, 90));
+        assert_eq!(super::bar_side_strips(Side::Left, true, left, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_right, 5120), (0, 0));
+        assert_eq!(super::bar_side_strips(Side::Left, false, sec_left, 5120), (0, 0));
     }
 
     #[test]

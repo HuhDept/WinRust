@@ -155,6 +155,10 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     _ => {}
                 }
             }
+            15 | 16 => {
+                let dir = cur_dir();
+                if console_dir(&dir) { if wp == 15 { open_ps(h, &dir) } else { open_admin(h, &dir, true) } }
+            }
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => {
                 // the dialog is the shell's wizard and stays open as long as the user likes: on a worker, then refresh the pane
                 let hw = h as usize; // HWND is not Send
@@ -226,6 +230,7 @@ unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Pa
 /// Shows the new name of row `i` after the rename box closed: the grouped icon list keeps its items' text outside
 /// the callback, the rest ask for the text themselves on the repaint caused by `LVM_REDRAWITEMS`.
 pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
+    icon_groups_changed();
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
@@ -391,6 +396,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
                 SORT_COL.store(c, Relaxed);
                 SORT_ASC.store(asc, Relaxed);
+                if !desk() && !ui::searching() { folders::remember_sort(&cur_dir()); }
                 let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
                 ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
                 // a new era would also stop a search still streaming in; its list has no pictures to drop

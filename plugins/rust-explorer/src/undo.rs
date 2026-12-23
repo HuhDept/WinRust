@@ -161,7 +161,22 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
 /// true = all of it was done; false = the shell failed or the user cancelled.
 pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
-    let plan: Vec<(PathBuf, PathBuf)> = if jobs::clashes(paths, dir) {
+    let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);
+    let selected;
+    let paths = if !cut && clash && dir.is_absolute() {
+        if let Some(taken) = copy_conflicts::local(paths, dir) {
+            match copy_conflicts::prompt(h, paths, dir, &taken) {
+                Ok(Some(keep)) if !keep.is_empty() => {
+                    selected = keep.into_iter().map(|i| paths[i].clone()).collect::<Vec<_>>();
+                    // Windows may rename or skip a late collision. Keep the original batch's conservative Undo behavior.
+                    &selected[..]
+                }
+                Ok(_) => return false,
+                Err(e) => { warn(h, &e); return false; }
+            }
+        } else { paths } // a mixed tree or unknown metadata: keep Windows' original conflict/recovery UI
+    } else { paths };
+    let plan: Vec<(PathBuf, PathBuf)> = if clash {
         Vec::new()
     } else {
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()
@@ -282,15 +297,6 @@ fn recreate_created(path: &Path, dir: bool) -> Result<(), String> {
     r.map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Same-volume undo/redo move without MOVEFILE_REPLACE_EXISTING: a file that appeared at the destination must never be overwritten.
-fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) };
-    if ok != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-}
-
 enum Step {
     Done,
     Cancelled,
@@ -303,7 +309,7 @@ fn move_back_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = orig.parent() else { return Step::Failed(orig.display().to_string()); };
     if let Err(e) = fs::create_dir_all(parent) { return Step::Failed(format!("{}: {e}", parent.display())); }
     if jobs::same_volume(cur, orig) {
-        match move_no_replace(cur, orig) {
+        match recycle::move_no_replace(cur, orig) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(orig)),
             Err(e) => Step::Failed(format!("{}: {e}", orig.display())),
@@ -324,7 +330,7 @@ fn move_forward_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = cur.parent() else { return Step::Failed(cur.display().to_string()); };
     if fs::symlink_metadata(parent).is_err() { return Step::Failed(not_found_text(parent)); }
     if jobs::same_volume(orig, cur) {
-        match move_no_replace(orig, cur) {
+        match recycle::move_no_replace(orig, cur) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(cur)),
             Err(e) => Step::Failed(format!("{}: {e}", cur.display())),

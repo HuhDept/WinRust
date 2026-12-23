@@ -76,7 +76,7 @@ pub(super) fn downloads_dir() -> Option<PathBuf> {
     DIR.with(|d| d.get_or_init(|| sh::known_dir(&windows::Win32::UI::Shell::FOLDERID_Downloads)).clone())
 }
 
-fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.trim_end_matches(['\\', '/'])) }
+pub(super) fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.trim_end_matches(['\\', '/'])) }
 
 /// Whether the rows of `dir` are shown under date headings: Windows groups the Downloads folder by date out of the box,
 /// and the folder menu can switch grouping on everywhere (or off in Downloads).
@@ -86,7 +86,7 @@ pub(super) fn group_on(dir: &Path) -> bool {
     if is_downloads(dir) { !group_off_marker().exists() } else { group_marker().exists() }
 }
 
-fn is_downloads(dir: &Path) -> bool {
+pub(super) fn is_downloads(dir: &Path) -> bool {
     downloads_dir().is_some_and(|d| same_path(&dir.to_string_lossy(), &d.to_string_lossy()))
 }
 
@@ -499,10 +499,19 @@ pub(super) fn sync_group_state() {
     }
 }
 
+/// What the grouped icon list was filled with: the list, the picture size, and each item's label and group.
+type Filled = (isize, i32, Vec<(String, i32)>);
+thread_local! { static FILLED: RefCell<Option<Filled>> = const { RefCell::new(None) }; }
+
+/// An item of the grouped icon list was changed in place: the next load fills it again.
+pub(super) fn icon_groups_changed() { FILLED.set(None); }
+
 /// Fills the grouped icon list (a real, non-virtual list view, so the system draws the date groups and folds them on a
 /// click): one group per date heading present, items in the details order inside each group.
 /// Pictures are asked for as items are painted (LVN_GETDISPINFO), so a big folder does not load them all.
 /// `keep` = the same folder is being reloaded: stay where the user scrolled to.
+/// Filling takes the list view about half a second per thousand items, so a folder opened again with the same items (other
+/// folders use the other list) keeps them, and their places.
 pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
     let (specs, present, collapsed) = ST.with_borrow(|st| {
         let mut present = [false; 8];
@@ -514,10 +523,36 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
         (specs, present, st.collapsed)
     });
     let mut was = POINT { x: 0, y: 0 };
+    if keep { put(list, LVM_GETORIGIN, 0, &mut was as *mut _ as isize); }
+    let fill = Some((list as isize, thumb(), specs));
+    if FILLED.with_borrow(|f| *f != fill) { unsafe { insert_icon_groups(list, &fill.as_ref().unwrap().2, present) }; }
+    FILLED.set(fill);
     unsafe {
-        if keep { put(list, LVM_GETORIGIN, 0, &mut was as *mut _ as isize); }
+        let mut none: LVITEMW = std::mem::zeroed();
+        none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize);
+        for b in 0..8usize {
+            if !present[b] { continue; }
+            let mut g: LVGROUP = std::mem::zeroed();
+            g.cbSize = size_of::<LVGROUP>() as u32;
+            g.mask = LVGF_STATE;
+            g.iGroupId = b as i32 + 1;
+            g.stateMask = LVGS_COLLAPSED;
+            g.state = if collapsed & (1 << b) != 0 { LVGS_COLLAPSIBLE | LVGS_COLLAPSED } else { LVGS_COLLAPSIBLE };
+            put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
+        }
+    }
+    let mut now = POINT { x: 0, y: 0 };
+    put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize);
+    put(list, LVM_SCROLL, 0, (was.y - now.y) as isize);
+}
+
+unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool; 8]) {
+    unsafe {
+        // else the list measures every name again for each of the steps below: seconds in a big folder
+        put(list, WM_SETREDRAW, 0, 0);
         put(list, LVM_DELETEALLITEMS, 0, 0);
-        put(list, LVM_ENABLEGROUPVIEW, 0, 0);
+        put(list, LVM_ENABLEGROUPVIEW, 1, 0);
         for b in 0..8usize { put(list, LVM_REMOVEGROUP, b + 1, 0); }
         for b in 0..8usize {
             if !present[b] { continue; }
@@ -543,34 +578,25 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
             it.iImage = -1; // I_IMAGECALLBACK
             put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
         }
-        put(list, LVM_ENABLEGROUPVIEW, 1, 0);
+        put(list, WM_SETREDRAW, 1, 0);
         ui::fit_group_metrics(list); // every heading row (folded or not) is one ROW_H tall
-        for b in 0..8usize {
-            if collapsed & (1 << b) == 0 { continue; }
-            let mut g: LVGROUP = std::mem::zeroed();
-            g.cbSize = size_of::<LVGROUP>() as u32;
-            g.mask = LVGF_STATE;
-            g.iGroupId = b as i32 + 1;
-            g.stateMask = LVGS_COLLAPSED;
-            g.state = LVGS_COLLAPSIBLE | LVGS_COLLAPSED;
-            put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
-        }
-    }
-    if keep {
-        let mut now = POINT { x: 0, y: 0 };
-        put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize);
-        put(list, LVM_SCROLL, 0, (was.y - now.y) as isize);
     }
 }
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
+    let moved = ST.with_borrow(|st| st.dir != dir);
+    if moved { wm::NETWORK_NAV.bump(); }
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
+    let sort = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
+    let set_sort = |(col, asc)| { SORT_COL.store(col, Relaxed); SORT_ASC.store(asc, Relaxed); };
     if !desk() {
+        set_sort(folders::sort_of(&dir)); // each folder has its own
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));
     }
-    let Some(rows) = rows_of(&dir) else { return };
+    let Some(rows) = rows_of(&dir) else { set_sort(sort); return };
+    if moved && !desk() { folders::visited(&dir); }
     load_rows(h, dir, seen, rows);
 }
 
@@ -770,8 +796,13 @@ fn selection_indices(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<usize> 
 /// Selects the rows whose full paths are in `paths` (as after a reload that cleared the selection) and scrolls the first
 /// into view: F5 keeps a renamed file selected on screen.
 pub(super) unsafe fn select_paths(paths: &[PathBuf]) {
+    unsafe { apply_selection(paths, false); }
+}
+
+/// Tab restoration is exact even if no selected path survives; ordinary refresh keeps its fallback.
+pub(super) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
     let (list, hits) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, paths)));
-    let Some(&first) = hits.first() else { return };
+    if hits.is_empty() && !clear_on_miss { return; }
     unsafe {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -782,7 +813,7 @@ pub(super) unsafe fn select_paths(paths: &[PathBuf]) {
             it.state = LVIS_SELECTED | if n == 0 { LVIS_FOCUSED } else { 0 };
             put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         }
-        put(list, LVM_ENSUREVISIBLE, first, 0);
+        if let Some(&first) = hits.first() { put(list, LVM_ENSUREVISIBLE, first, 0); }
     }
 }
 

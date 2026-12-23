@@ -197,6 +197,9 @@ pub(crate) fn bare(style: u32) -> bool {
 }
 
 unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
+    if zoomed && !bare(style) {
+        return false;
+    }
     let mut outer: RECT = zeroed();
     if GetWindowRect(w, &mut outer) == 0 {
         return false;
@@ -241,8 +244,11 @@ pub(super) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]
 /// Smart auto-hide: the foreground window on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
+    // The main bar slides off screen and can cross onto an adjacent display. Secondary
+    // bars hide in place, so their HWND still identifies the monitor they belong to.
+    let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST) };
     if fg.is_null() || fg == bar_wnd || IsIconic(fg) != 0 || IsWindowVisible(fg) == 0
-        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != crate::barmon::hmon() {
+        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != monitor {
         return false;
     }
     let mut cls = [0u16; 64];

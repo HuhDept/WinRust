@@ -237,9 +237,14 @@ const PLUGINS: &[Plugin] = &[
 static BUSY: AtomicBool = AtomicBool::new(false);
 static JOB: AtomicUsize = AtomicUsize::new(usize::MAX); // what BUSY is working on: plugin index, or PLUGINS.len() = rollback
 static INSTALLED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
+/// Installed components whose files differ from the copies this installer carries: the Update page offers only these (#1411).
+static STALE: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 fn refresh() {
-    for (p, f) in PLUGINS.iter().zip(&INSTALLED) {
-        f.store((p.installed)(), Relaxed);
+    let mut check = update::StaleCheck::new();
+    for ((p, f), stale) in PLUGINS.iter().zip(&INSTALLED).zip(&STALE) {
+        let on = (p.installed)();
+        f.store(on, Relaxed);
+        stale.store(on && p.actions.is_some() && p.bulk && check.is_stale(p.name), Relaxed);
     }
 }
 // Initialized when the window opens. Refreshing installed state preserves the user's checkbox choices.
@@ -298,7 +303,7 @@ fn main() {
         DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4); // dark title bar
         DwmSetWindowAttribute(hwnd, 35, &ui::HEAD as *const u32 as *const _, 4); // caption colour = the header's (Win11; ignored on Win10)
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

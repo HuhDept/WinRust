@@ -41,6 +41,7 @@ pub enum Hit {
     Folder,
     Howto,
     NewMod,
+    Issue,
 }
 
 /// One card of the grid: a catalog entry or a mod the user put in the mods folder by hand.
@@ -243,6 +244,7 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
     v.push(((SIDE - 6, SH - FOOT_H + 8, SIDE + 160, SH - 8), Hit::Folder));
     v.push(((SIDE + 172, SH - FOOT_H + 8, SIDE + 380, SH - 8), Hit::Howto));
     v.push(((SIDE + 392, SH - FOOT_H + 8, SIDE + 560, SH - 8), Hit::NewMod));
+    v.push(((SIDE + 572, SH - FOOT_H + 8, SIDE + 760, SH - 8), Hit::Issue));
     v
 }
 
@@ -469,6 +471,13 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         Some(Hit::NewMod) => new_mod(),
         Some(Hit::Folder) => quick_act(main, "mods"),
         Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(mods::HOWTO).as_ptr(), null(), null(), SW_SHOWNORMAL),
+        Some(Hit::Issue) => {
+            let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
+            let body = winrust_common::store::issue_tool_body("Bug", "", &version, winrust_common::windows_build(), None);
+            let title = t!("Проблема из магазина модов WinRust", "Issue from WinRust store", ja: "WinRust MOD ストアからの報告", pt: "Problema da loja de mods da WinRust", zh: "来自 WinRust 模组商店的问题", cs: "Problém z obchodu s mody WinRust", es: "Problema de la tienda de mods de WinRust", de: "Problem aus dem WinRust Mod-Store", fr: "Problème depuis la boutique de mods WinRust", tr: "WinRust mod mağazasından sorun", tw: "來自 WinRust 模組商店的問題", ko: "WinRust 모드 스토어에서 보낸 문제", uk: "Проблема з магазину модів WinRust");
+            let url = winrust_common::store::issue_url("HuhDept/WinRust", title, &body);
+            let _ = winrust_common::store::open_in_browser(&url);
+        }
         _ => return,
     }
     InvalidateRect(h, null(), 0);
@@ -532,7 +541,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         Some(false) => text(dc, fonts[F_NAME], dim, centre, t!("Нет связи с GitHub. Установленные моды продолжают работать", "No connection to GitHub. Installed mods keep working", ja: "GitHub に接続できません。インストール済みの MOD は動作します", pt: "Sem conexão com o GitHub. Os mods instalados continuam funcionando", zh: "无法连接 GitHub。已安装的模组仍可使用", es: "Sin conexión con GitHub. Los mods instalados siguen funcionando", de: "Keine Verbindung zu GitHub. Installierte Mods funktionieren weiter", fr: "Aucune connexion à GitHub. Les mods installés continuent de fonctionner.", tr: "GitHub bağlantısı yok. Kurulu modlar çalışmaya devam eder", tw: "無法連線至 GitHub。已安裝的模組仍可正常運作", uk: "Немає зв'язку з GitHub. Встановлені моди продовжують працювати"), DT_SINGLELINE | DT_VCENTER | DT_CENTER),
         Some(true) if all.is_empty() && vis.is_empty() => {
             text(dc, fonts[F_NAME], txt, centre, t!("В магазине пока нет модов", "No mods in the store yet", ja: "ストアにはまだ MOD がありません", pt: "Ainda não há mods na loja", zh: "商店里还没有模组", es: "Todavía no hay mods en la tienda", de: "Noch keine Mods im Store", fr: "Aucun mod dans la boutique pour le moment", tr: "Mağazada henüz mod yok", tw: "商店中尚無模組", uk: "У крамниці поки немає модів"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-            text(dc, fonts[F_BODY], dim, rect((SIDE, GRID_TOP + 120, SW - SIDE, GRID_TOP + 150)), t!("Сделайте первый: «Сделать свой мод» внизу — после проверки модератором он появится у всех", "Make the first one: \"Make your own mod\" below — once a moderator checks it, everyone gets it", ja: "最初の MOD を作りましょう: 下の「自分の MOD を作る」— モデレーターの確認後、全員に届きます", pt: "Crie o primeiro: \"Criar seu mod\" abaixo — depois que um moderador verificar, todos recebem", zh: "来做第一个吧：点下方的“制作自己的模组”——审核通过后所有人都能用上", es: "Crea el primero con «Crea tu propio mod» aquí abajo: cuando un moderador lo revise, les llegará a todos", de: "Erstellen Sie den ersten: „Eigenen Mod erstellen“ unten — sobald ein Moderator ihn geprüft hat, bekommen ihn alle", fr: "Soyez le premier : « Créez votre propre mod » ci-dessous. Après vérification par un modérateur, il sera accessible à tous.", tr: "İlkini sen yap: aşağıdaki \"Kendi modunu yap\" seçeneğine bak; moderatör onaylayınca herkese açılır", tw: "製作第一個模組：點選下方的「製作自己的模組」——經審核員審查後，大家都能使用", uk: "Створіть перший: «Створити власний мод» унизу — після перевірки модератором він з'явиться в усіх"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            text(dc, fonts[F_BODY], dim, rect((SIDE, GRID_TOP + 120, SW - SIDE, GRID_TOP + 150)), t!("Сделайте первый: «Сделать свой мод» внизу — после проверки модератором он появится у всех", "Make the first one: \"Make your own mod\" below — once a moderator checks it, everyone gets it", ja: "最初の MOD を作りましょう: 下の「自分の MOD を作る」— モデレーターの確認後、全員に届きます", pt: "Crie o primeiro: \"Criar seu mod\" abaixo — depois que um moderador verificar, todos recebem", zh: "来做第一个吧：点下方的“制作自己的模组”——审核通过后所有人都能用上", es: "Crea el primero con «Crea tu propio mod» aquí abajo: cuando un moderador lo revise, les llegará a todos", de: "Erstellen Sie den ersten: „Eigenen Mod erstellen“ unten — sobald ein Moderator ihn geprüft hat, bekommen ihn alle", fr: "Soyez le premier : « Créez votre propre mod » ci-dessous. Après vérification par un modérateur, il sera accessible à tous.", tr: "İlkini sen yap: aşağıdaki \"Kendi modunu yap\" seçeneğine bak; moderatör onaylayınca herkese açılır", tw: "製作第一個模組：按一下下方的「製作自己的模組」；經審核員審查後，大家都能使用", uk: "Створіть перший: «Створити власний мод» унизу — після перевірки модератором він з'явиться в усіх"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         }
         Some(true) if vis.is_empty() => text(dc, fonts[F_NAME], dim, centre, t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено"), DT_SINGLELINE | DT_VCENTER | DT_CENTER),
         _ => {}
@@ -671,9 +680,11 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     // footer
     fill(dc, p(SIDE), p(SH - FOOT_H), p(SW - SIDE), p(SH - FOOT_H) + 1, line);
     for (hit, glyph, label, l, r) in [
+
         (Hit::Folder, "\u{E838}", t!("Папка модов", "Mods folder", ja: "MOD フォルダー", pt: "Pasta de mods", zh: "模组文件夹", es: "Carpeta de mods", de: "Mods-Ordner", fr: "Dossier des mods", tr: "Mod klasörü", tw: "模組資料夾", uk: "Тека модів"), SIDE, SIDE + 160),
         (Hit::Howto, "\u{E897}", t!("Как писать моды", "How to write mods", ja: "MOD の書き方", pt: "Como escrever mods", zh: "如何编写模组", es: "Cómo escribir mods", de: "So schreibt man Mods", fr: "Comment créer des mods", tr: "Mod yazma rehberi", tw: "如何編寫模組", uk: "Як писати моди"), SIDE + 172, SIDE + 380),
         (Hit::NewMod, "\u{E70F}", t!("Новый мод", "New mod", ja: "新しい MOD", pt: "Novo mod", zh: "新建模组", es: "Nuevo mod", de: "Neuer Mod", fr: "Nouveau mod", tr: "Yeni mod", tw: "新增模組", uk: "Новий мод"), SIDE + 392, SIDE + 560),
+        (Hit::Issue, "\u{E9CE}", t!("Сообщить о проблеме", "Report an issue", ja: "問題を報告", pt: "Reportar um problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"), SIDE + 572, SIDE + 760),
     ] {
         let c = if hover == Some(hit) { acc } else { dim };
         text(dc, fonts[F_GLYPH], c, rect((l, SH - FOOT_H, l + 22, SH)), glyph, DT_SINGLELINE | DT_VCENTER);

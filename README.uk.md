@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
   <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
@@ -24,10 +25,11 @@
   <a href="#що-встановлюється">Що всередині</a> ·
   <a href="#бенчмарк">Бенчмарк</a> ·
   <a href="#спільнота">Спільнота</a> ·
-  <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
+  <a href="https://discord.gg/5H4r7kBsxP">Discord</a> ·
+  <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Робочий стіл WinRust у темі «Звичайний»: темна панель угорі зі значками програм, віджетами ЦП і пам'яті та чистими шпалерами Windows 11" width="100%"></p>
 
@@ -108,7 +110,7 @@
 
 **Ручне оновлення:** завантажте новий `WinRust.exe` зі сторінки релізів, запустіть від імені адміністратора й натисніть **Оновити…** на першій сторінці: усі встановлені компоненти вже відмічено, зніміть позначку з того, що має залишитися без змін, і натисніть **Оновити**. Ваші налаштування та збережені вихідні значення Windows зберігаються.
 
-Інсталятор відкривається англійською (або мовою інтерфейсу Windows, якщо вона підтримується). У його кутку є список мов — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (тексти без перекладу показуються англійською); такий самий список відкривається через шестірню на панелі (**Налаштування панелі → Мова**) і в rust-settings на сторінці «Персоналізація» (**Мова інтерфейсу**). Вибір зберігається в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); кожна запущена програма WinRust перемикається протягом секунди, перезапуск не потрібен (вікно, яке формує частину текстів під час відкриття, як-от меню чи заголовки стовпців, покаже їх новою мовою під час наступного відкриття).
+Інсталятор відкривається англійською (або мовою інтерфейсу Windows, якщо вона підтримується). У його кутку є список мов — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська (тексти без перекладу показуються англійською); такий самий список відкривається через шестірню на панелі (**Налаштування панелі → Мова**) і в rust-settings на сторінці «Персоналізація» (**Мова інтерфейсу**). Вибір зберігається в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); кожна запущена програма WinRust перемикається протягом секунди, перезапуск не потрібен (вікно, яке формує частину текстів під час відкриття, як-от меню чи заголовки стовпців, покаже їх новою мовою під час наступного відкриття).
 
 </details>
 

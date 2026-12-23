@@ -21,6 +21,10 @@ mod script;
 mod signed;
 #[path = "../store_win.rs"]
 mod store_win;
+#[path = "../issue_win.rs"]
+mod issue_win;
+#[path = "../apps_win.rs"]
+mod apps_win;
 #[path = "../script_host.rs"]
 mod script_host;
 #[path = "../mods_rt.rs"]
@@ -720,6 +724,10 @@ unsafe fn quick_act(h: HWND, act: &str) {
         winrust_common::proc::kill(pid);
     } else if act == "store" {
         store_win::open(h);
+    } else if act == "issue" {
+        issue_win::open(h);
+    } else if act == "apps" {
+        apps_win::open(h);
     } else if act == "mods" {
         if let Some(d) = winrust_common::mods::dir() {
             let _ = fs::create_dir_all(&d);
@@ -2410,7 +2418,7 @@ fn search_host_guard() {
         SetWinEventHook(0x8000, 0x8000, null_mut(), Some(created), 0, 0, 0x0002);
         SetTimer(null_mut(), 0, 30_000, None);
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             if m.message == WM_TIMER {
                 kill_search_host();
             }
@@ -2486,7 +2494,7 @@ fn main() {
             std::thread::spawn(search_host_guard);
         }
         let mut msg: MSG = zeroed();
-        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORIN
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 thread_local! {
+    static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
     static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
     static BASE: Cell<f32> = const { Cell::new(1.0) };
@@ -276,6 +277,25 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     workarea::drifted(primary, &others, at_top())
 }
 
+/// Repair lost strips without changing z-order or repainting bars on unaffected monitors.
+pub(crate) unsafe fn repair_work_areas() {
+    let list = if enabled() { with_bar() } else { Vec::new() };
+    let barred: Vec<_> = list.iter().map(|b| b.0).collect();
+    if bars().iter().map(|b| b.1).ne(barred.iter().copied()) {
+        sync();
+        return;
+    }
+    for (m, current) in list {
+        let b = real_bar(m);
+        let strip = if i18n::style::autohide() { 0 } else { b[3] - b[1] };
+        let want = work(m, strip, at_top());
+        if current != want { set_work_area(rect(want)); }
+    }
+    for (m, current) in free_work_areas(&barred) {
+        if current != m { set_work_area(rect(m)); }
+    }
+}
+
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
     APPLIED.set(Some(hidden()));
@@ -313,6 +333,15 @@ pub(crate) unsafe fn sync() {
         set_work_area(rect(m));
     }
     update(BAR.load(Relaxed) as HWND);
+}
+
+/// The work area reserved by a secondary bar, if the monitor has one.
+pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
+    if i18n::style::autohide() || !bars().iter().any(|b| b.1 == m) {
+        return None;
+    }
+    let b = real_bar(m);
+    Some(work(m, b[3] - b[1], at_top()))
 }
 
 /// Hidden under a fullscreen window of its monitor, and with auto-hide while the pointer is away.
@@ -356,6 +385,9 @@ pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
         crate::drop_target::uninstall(w);
         DestroyWindow(w);
+        if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
+            slot.get().release();
+        }
     }
     restore_work_areas();
 }
@@ -631,9 +663,14 @@ unsafe fn paint(hwnd: HWND) {
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
     let alpha = bar_alpha();
-    let dc = CreateCompatibleDC(wdc);
-    let (bmp, bits) = back_buffer(wdc, cr.right, cr.bottom, alpha < 255);
-    let old = SelectObject(dc, bmp);
+    let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
+        let slot = frames.entry(hwnd).or_insert_with(|| Cell::new(FrameBuf::EMPTY));
+        frame_buffer(slot, wdc, cr.right, cr.bottom, alpha < 255)
+    });
+    if dc.is_null() {
+        EndPaint(hwnd, &ps);
+        return;
+    }
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -742,9 +779,6 @@ unsafe fn paint(hwnd: HWND) {
 
     present(hwnd, wdc, dc, bits, &bg, cr, alpha);
     SelectObject(dc, of);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     EndPaint(hwnd, &ps);
 }
 
@@ -755,6 +789,7 @@ unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 }
 
 unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
+    let press = TogglePress::begin(hwnd, i);
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
@@ -774,10 +809,7 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                     if !crate::click_group(&wins) {
                         let at = wins.iter().position(|&w| w == GetForegroundWindow());
                         let w = wins[at.map_or(0, |a| (a + 1) % wins.len())];
-                        if IsIconic(w) != 0 {
-                            ShowWindow(w, SW_RESTORE);
-                        }
-                        SetForegroundWindow(w);
+                        bring(w);
                     }
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
@@ -789,7 +821,7 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                         }
                     }
                 }
-                WM_LBUTTONDOWN => click(i, true, false),
+                WM_LBUTTONDOWN => click_after_press(i, true, false, Some(press)),
                 WM_MBUTTONDOWN => click(i, false, true),
                 _ => {}
             }
@@ -896,6 +928,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             InvalidateRect(hwnd, null(), 0);
         }
         WM_RBUTTONDOWN => {
+            TogglePress::cancel();
             right_click(hwnd, x);
             InvalidateRect(hwnd, null(), 0);
         }
