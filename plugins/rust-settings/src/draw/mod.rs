@@ -211,4 +211,6 @@ mod chrome;
 mod paint;
 mod rows;
 
+#[cfg(test)]
+pub(super) use cache::scaled_wallpaper;
 pub(super) use paint::paint;

@@ -87,6 +87,7 @@ pub(crate) enum Op {
     LiveSpeed,
     LiveFit,
     LivePause,
+    DeskColor, // a solid color as the desktop background
     FwDomain,
     FwPrivate,
     FwPublic,
