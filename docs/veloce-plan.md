@@ -32,6 +32,10 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
   Enter opens the file. Without the service there are no files.
 - Explorer's desktop icons under the bar move down when veloce takes the top of the screen (`deskicons.rs`).
+- Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
+  unpin, show in folder, copy path. Arrows and Enter pick one; Esc, Backspace, Tab or typing go back to the results.
+- Right-click on a dock icon lists its open windows by title (the one in front ticked) and "New window": picking a
+  window brings it forward. Plain menu rows, no live thumbnails, so nothing is drawn or kept in memory for previews.
 - The taskbar is given back before a restart, shut down or sign out (veloce's own or Windows').
 - Power buttons in the CPU / memory flyout: lock, sleep, sign out, restart, shut down (the last three ask twice).
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
@@ -44,10 +48,6 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
-- Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
-  unpin, show in folder, copy path. Arrows and Enter pick one; Esc, Backspace, Tab or typing go back to the results.
-- Right-click on a dock icon lists its open windows by title (the one in front ticked) and "New window": picking a
-  window brings it forward. Plain menu rows, no live thumbnails, so nothing is drawn or kept in memory for previews.
 
 ## Next
 
