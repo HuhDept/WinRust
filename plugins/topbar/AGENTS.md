@@ -66,7 +66,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `run_tests.rs`) |
 | `second.rs` | a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the t |
 | `settings/` | the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the |
-| `shot.rs` | PrtSc screenshots without Explorer |
+| `shot/` | PrtSc screenshots without Explorer |
 | `slider.rs` | The quick-panel sliders' arithmetic, on its own so the rules can be tested without Windows. / The brightness a |
 | `snap/` | snapping, sticking and tiling windows. |
 | `snip.rs` | which capture hotkey the bar takes for itself |
