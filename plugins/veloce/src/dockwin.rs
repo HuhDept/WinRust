@@ -449,7 +449,7 @@ fn load_icon(gpu: &Gpu, key: u64, item: &DockItem, px: i32) -> bool {
 
 /// What the shell can read an icon from: a full path as it is, a Store app id through the Apps folder, an exe name
 /// through the App Paths (as the Run box finds it) or the Windows folder.
-fn icon_path(icon: &str) -> Option<String> {
+pub(crate) fn icon_path(icon: &str) -> Option<String> {
     if icon.is_empty() {
         return None;
     }

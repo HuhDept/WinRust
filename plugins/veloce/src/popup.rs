@@ -1428,7 +1428,13 @@ fn pin_rows(pins: &[String]) -> Vec<(String, String)> {
     pins.iter()
         .filter_map(|p| crate::dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists))
         .map(|r| {
-            let row = if crate::dock::Pin::new(&r).is_app_id() { format!("{}{r}", winrust_common::apps::ROW_PREFIX) } else { r.clone() };
+            // An exe name ("msedge.exe") is made a full path, as the dock does: the shell finds no icon for a bare name,
+            // and the launch goes through the same path.
+            let row = if crate::dock::Pin::new(&r).is_app_id() {
+                format!("{}{r}", winrust_common::apps::ROW_PREFIX)
+            } else {
+                crate::dockwin::icon_path(&r).unwrap_or_else(|| r.clone())
+            };
             (r, row)
         })
         .collect()
