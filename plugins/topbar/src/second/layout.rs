@@ -61,7 +61,7 @@ impl Side {
 /// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
 /// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
 pub(super) const BTN_W: i32 = 36; // button width, logical px
-pub(super) const BTN_GAP: i32 = 2; // gap between buttons, logical px
+const BTN_GAP: i32 = 2; // gap between buttons, logical px
 
 pub(super) fn clock_w() -> i32 {
     // Measure under at_monitor's scale. The paint rectangle also leaves a 6 px outer inset.
@@ -69,7 +69,7 @@ pub(super) fn clock_w() -> i32 {
 }
 
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
-pub(super) const TRAY_W: i32 = 28; // one tray cell, logical px
+const TRAY_W: i32 = 28; // one tray cell, logical px
 
 /// topbar-tray-monitors.txt: one "left,top<TAB>icon key" line per icon kept on a monitor.
 pub(super) fn kept(file: &str, monitor: [i32; 4]) -> Vec<String> {
@@ -86,7 +86,7 @@ pub(super) fn flipped(file: &str, monitor: [i32; 4], key: &str) -> String {
     v.join("\n")
 }
 
-pub(super) fn tray_file() -> PathBuf {
+fn tray_file() -> PathBuf {
     appdata_file("topbar-tray-monitors.txt")
 }
 
@@ -94,7 +94,7 @@ thread_local! {
     pub(super) static KEPT: RefCell<Option<String>> = const { RefCell::new(None) }; // the file, read once: paint asks all the time
 }
 
-pub(super) fn kept_file() -> String {
+fn kept_file() -> String {
     KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone())
 }
 

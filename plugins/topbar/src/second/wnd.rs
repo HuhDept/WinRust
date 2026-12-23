@@ -13,7 +13,7 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
     fly::move_to_bar(kind, hwnd, at_top());
 }
 
-pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
+unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     let press = TogglePress::begin(hwnd, i);
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
@@ -56,7 +56,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
 }
 
 /// Screen x of the middle of button `i` on this bar, when the bar shows it.
-pub(super) unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
+unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
     if GetClientRect(hwnd, &mut r) == 0 || GetWindowRect(hwnd, &mut b) == 0 {
         return None;
@@ -69,7 +69,7 @@ pub(super) unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
 
 /// Right click on this bar: the primary bar's menus, opened over this bar at the click. What the click hit is looked up in
 /// this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
-pub(super) unsafe fn right_click(hwnd: HWND, x: i32) {
+unsafe fn right_click(hwnd: HWND, x: i32) {
     let (h, cx) = at_monitor(hwnd, || {
         let h = hit(hwnd, x);
         let mut b: RECT = zeroed();

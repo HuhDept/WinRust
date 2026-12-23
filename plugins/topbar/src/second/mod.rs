@@ -12,13 +12,13 @@ thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
     pub(super) static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
-    pub(super) static BASE: Cell<f32> = const { Cell::new(1.0) };
-    pub(super) static DEPTH: Cell<u32> = const { Cell::new(0) };
+    static BASE: Cell<f32> = const { Cell::new(1.0) };
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
     // icon caches of the other scales (scale in percent): the shared ones hold icons rendered at the main bar's pixel size,
     // and a 24 px icon stretched over 42 px is jagged, so each scale gets icons rendered at its own size
     pub(super) static ICONS: RefCell<HashMap<i32, HashMap<String, HICON>>> = RefCell::new(HashMap::new());
     pub(super) static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
-    pub(super) static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
+    static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
     pub(super) static APPLIED: RefCell<Option<String>> = const { RefCell::new(None) }; // the list the bars and taskbars follow now
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn has_bar(id: isize) -> bool {
     bars().iter().any(|(_, m)| key(*m) == id)
 }
 
-pub(super) fn off_marker() -> PathBuf {
+fn off_marker() -> PathBuf {
     appdata_file("topbar-primary-only.txt")
 }
 
