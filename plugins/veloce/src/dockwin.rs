@@ -3,7 +3,7 @@
 //! front stays in front and a click on its icon can minimize it.
 
 use crate::anim::Fade;
-use crate::dock::{self, Click, DockItem, DockLayout, DockMetrics, IconState, Pin, Win};
+use crate::dock::{self, Click, DockItem, DockLayout, DockMetrics, Expected, IconState, Pin, Win};
 use crate::layout::Bounds;
 use crate::palette::Palette;
 use crate::renderer::{Frame, Gpu, Renderer};
@@ -162,6 +162,7 @@ impl Dock {
     /// Reads the open windows and the one in front again. True if the dock must be drawn again.
     pub fn refresh(&mut self) -> bool {
         let wins = list_windows(&mut self.seen);
+        bring_expected(&wins);
         let items = dock::items(&self.pins, &wins);
         // SAFETY: plain value out.
         let fg = unsafe { GetForegroundWindow() }.0 as isize;
@@ -323,6 +324,37 @@ impl Dock {
             }
             None => {}
         }
+    }
+}
+
+/// The start veloce waits for, and when it gives up.
+static EXPECTED: std::sync::Mutex<Option<(Expected, std::time::Instant)>> = std::sync::Mutex::new(None);
+const EXPECT_FOR: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Called before veloce starts `target` (on any thread): its first window is brought to the front when it shows.
+pub fn expect_window(target: &str) {
+    let before = list_windows(&mut Vec::new()).iter().map(|w| w.hwnd).collect();
+    if let Ok(mut e) = EXPECTED.lock() {
+        *e = Some((Expected::new(target, before), std::time::Instant::now()));
+    }
+}
+
+fn bring_expected(wins: &[Win]) {
+    let Ok(mut slot) = EXPECTED.lock() else { return };
+    let Some((e, since)) = slot.as_ref() else { return };
+    if since.elapsed() > EXPECT_FOR {
+        *slot = None;
+        return;
+    }
+    let Some(h) = e.window(wins) else { return };
+    *slot = None;
+    drop(slot);
+    // SAFETY: plain query.
+    if unsafe { GetForegroundWindow() }.0 as isize != h {
+        if cfg!(debug_assertions) {
+            eprintln!("veloce: bringing the new window {h:#x} to the front");
+        }
+        winrust_common::fg::force_restore(h as *mut core::ffi::c_void);
     }
 }
 
@@ -552,12 +584,14 @@ pub fn watch_windows() {
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
         SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        // a window that shows untitled and gets its title later joins the dock then
+        SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT);
     }
 }
 
 unsafe extern "system" fn on_event(_hook: HWINEVENTHOOK, event: u32, h: HWND, object: i32, child: i32, _thread: u32, _time: u32) {
     // Show, hide and destroy come for every caret and menu: only whole top-level windows count.
-    let object_event = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event);
+    let object_event = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event) || event == EVENT_OBJECT_NAMECHANGE;
     // SAFETY: plain query.
     if object_event && (object != OBJID_WINDOW.0 || child != 0 || unsafe { GetParent(h) }.is_ok_and(|p| !p.is_invalid())) {
         return;

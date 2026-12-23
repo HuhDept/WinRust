@@ -72,6 +72,33 @@ pub fn exe_key(path: &str) -> String {
     path.rsplit(['\\', '/']).next().unwrap_or(path).trim().to_lowercase()
 }
 
+/// A program veloce just started: its first new window is brought to the front. Started from an elevated veloce,
+/// Windows does not let the new window come to the front by itself, so it opened behind the one in front.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expected {
+    /// The exe's file name in lower case; None when the target is not an exe (a shortcut, a Store app, a file).
+    pub exe: Option<String>,
+    /// The windows open before the start.
+    pub before: Vec<isize>,
+}
+
+impl Expected {
+    pub fn new(target: &str, before: Vec<isize>) -> Expected {
+        let target = target.trim().trim_matches('"');
+        let exe = Some(exe_key(target)).filter(|k| k.ends_with(".exe"));
+        Expected { exe, before }
+    }
+
+    /// The new window that answers the start, newest first.
+    pub fn window(&self, wins: &[Win]) -> Option<isize> {
+        wins.iter()
+            .rev()
+            .filter(|w| !self.before.contains(&w.hwnd))
+            .find(|w| self.exe.as_ref().is_none_or(|e| exe_key(&w.path) == *e))
+            .map(|w| w.hwnd)
+    }
+}
+
 /// An open window that belongs on the dock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Win {
@@ -279,6 +306,19 @@ mod tests {
 
     fn win(hwnd: isize, path: &str) -> Win {
         Win { hwnd, path: path.into() }
+    }
+
+    #[test]
+    fn a_started_program_s_new_window_is_found() {
+        let e = Expected::new(r#""C:\Program Files\Edge\msedge.exe""#, vec![1, 2]);
+        assert_eq!(e.exe.as_deref(), Some("msedge.exe"));
+        assert_eq!(e.window(&[win(1, r"C:\Edge\msedge.exe"), win(2, r"C:\w\wt.exe")]), None);
+        assert_eq!(e.window(&[win(1, r"C:\Edge\msedge.exe"), win(3, r"C:\w\wt.exe")]), None);
+        assert_eq!(e.window(&[win(3, r"C:\w\wt.exe"), win(4, r"C:\Edge\MSEDGE.EXE")]), Some(4));
+        // not an exe: any new window
+        let e = Expected::new(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", vec![1]);
+        assert_eq!(e.exe, None);
+        assert_eq!(e.window(&[win(1, ""), win(5, r"C:\calc.exe")]), Some(5));
     }
 
     #[test]

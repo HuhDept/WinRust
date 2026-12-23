@@ -1046,6 +1046,7 @@ fn launch(row: &str) -> bool {
 /// started with a token borrowed from the session (what `launch::program` does for an elevated caller) were created
 /// and then ended at once on some PCs, before they showed a window.
 fn start(target: &str) -> bool {
+    crate::dockwin::expect_window(target);
     // SAFETY: plain query.
     let elevated = unsafe { windows::Win32::UI::Shell::IsUserAnAdmin() }.as_bool();
     if elevated {
