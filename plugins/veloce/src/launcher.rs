@@ -49,6 +49,61 @@ pub fn most_used(items: &[(&str, u32)], n: usize) -> Vec<usize> {
     idx
 }
 
+/// The name a dock pin is listed under in the launcher: WinRust's programs and the common browsers and tools by their
+/// usual names, any other program by its file name (`own` is the name the app list gives a Store app id; `None` for a
+/// program).
+pub fn pin_name(spec: &str, own: Option<&str>) -> String {
+    if let Some(n) = own {
+        return n.to_string();
+    }
+    let file = spec.rsplit(['\\', '/']).next().unwrap_or(spec).trim();
+    let stem = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file);
+    let known = match stem.to_lowercase().as_str() {
+        "rust-explorer" => "Rust Explorer",
+        "rtaskmgr-win32" => "Task Manager (Rust)",
+        "rust-settings" => "WinRust Settings",
+        "rs-launcher" => "WinRust Search",
+        "wiztree" => "WizTree",
+        "photoview" => "Photo View",
+        "msedge" => "Microsoft Edge",
+        "chrome" => "Google Chrome",
+        "firefox" => "Firefox",
+        "code" => "Visual Studio Code",
+        "wt" | "windowsterminal" => "Terminal",
+        "notepad" => "Notepad",
+        "explorer" => "File Explorer",
+        "taskmgr" => "Task Manager",
+        _ => "",
+    };
+    if !known.is_empty() {
+        return known.to_string();
+    }
+    let mut c = stem.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The list before anything is typed: the apps the user started (most first), then the dock's pins not among them;
+/// the apps by name only when neither gives anything. `apps` are (name, launches), `pins` names; returns
+/// (from apps, index) or (from pins, index), at most `n`.
+pub fn start_list(apps: &[(&str, u32)], pins: &[&str], n: usize) -> Vec<(bool, usize)> {
+    let mut out: Vec<(bool, usize)> =
+        most_used(apps, n).into_iter().filter(|&i| apps[i].1 > 0).map(|i| (true, i)).collect();
+    for (k, p) in pins.iter().enumerate() {
+        if out.len() >= n {
+            break;
+        }
+        let listed = |name: &str| name.eq_ignore_ascii_case(p);
+        if out.iter().any(|&(from_apps, i)| if from_apps { listed(apps[i].0) } else { listed(pins[i]) }) {
+            continue;
+        }
+        out.push((false, k));
+    }
+    if out.is_empty() {
+        out = most_used(apps, n).into_iter().map(|i| (true, i)).collect();
+    }
+    out
+}
+
 /// Columns and visible rows of the "all apps" grid.
 pub const GRID_COLS: usize = 5;
 pub const GRID_ROWS: usize = 4;
@@ -146,6 +201,26 @@ mod tests {
         assert_eq!(move_selection(4, 5, 1), 0);
         assert_eq!(move_selection(0, 5, -1), 4);
         assert_eq!(move_selection(3, 0, 1), 0);
+    }
+
+    #[test]
+    fn pins_get_their_usual_names() {
+        assert_eq!(pin_name(r"C:\Program Files\rust-explorer\rust-explorer.exe", None), "Rust Explorer");
+        assert_eq!(pin_name("msedge.exe", None), "Microsoft Edge");
+        assert_eq!(pin_name(r"D:\Tools\putty.exe", None), "Putty");
+        assert_eq!(pin_name("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", Some("Calculator")), "Calculator");
+    }
+
+    #[test]
+    fn the_start_list_is_used_apps_then_pins() {
+        let apps = [("Administrative Tools", 0), ("Visual Studio 2022", 9), ("Microsoft Edge", 2), ("Run", 1)];
+        let pins = ["Rust Explorer", "Microsoft Edge", "WinRust Settings"];
+        assert_eq!(start_list(&apps, &pins, 8), [(true, 1), (true, 2), (true, 3), (false, 0), (false, 2)]);
+        assert_eq!(start_list(&apps, &pins, 2), [(true, 1), (true, 2)]);
+        // nothing used and nothing pinned: the apps by name, so the list is not empty
+        let fresh = [("B", 0), ("A", 0)];
+        assert_eq!(start_list(&fresh, &[], 8), [(true, 1), (true, 0)]);
+        assert_eq!(start_list(&fresh, &["Rust Explorer"], 8), [(false, 0)]);
     }
 
     #[test]

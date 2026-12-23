@@ -90,7 +90,7 @@ fn split_value(q: &str) -> (&str, Value) {
 }
 
 /// Whether every word of `query` starts a word of `text` (case ignored).
-fn words_match(query: &str, text: &str) -> bool {
+pub fn words_match(query: &str, text: &str) -> bool {
     let text = text.to_lowercase();
     let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let mut any = false;

@@ -50,6 +50,9 @@ pub struct Flyout {
     query: String,
     /// The launcher's rows, best first: apps and commands.
     results: Vec<Row>,
+    /// The dock's pins as launcher rows (name, row), for the list before anything is typed and for searches: WinRust's
+    /// own programs are not in the Start menu's app list.
+    pins: Vec<(String, String)>,
     selected: usize,
     /// The launcher shows all apps as a grid ("Show all apps"), and its first visible row.
     grid: bool,
@@ -91,6 +94,7 @@ impl Flyout {
             opacity: Fade::at(0.0),
             query: String::new(),
             results: Vec::new(),
+            pins: Vec::new(),
             selected: 0,
             grid: false,
             scroll: 0,
@@ -115,6 +119,7 @@ impl Flyout {
         if kind == FlyoutKind::Launcher {
             // Apps get installed while the bar runs: read the list again when it is older than ten minutes.
             winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(600));
+            f.pins = pin_rows(&app.config.dock.pinned);
             f.search();
         }
         f.scene = f.build(app);
@@ -312,8 +317,14 @@ impl Flyout {
             let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
             launcher::by_name(&names).into_iter().map(|i| app_row(&list[i].name, &list[i].row)).collect()
         } else if q.is_empty() {
+            // The apps the user starts, then the dock's pins.
             let items: Vec<(&str, u32)> = list.iter().map(|a| (a.name.as_str(), usage::count(&a.name.to_lowercase()))).collect();
-            launcher::most_used(&items, MAX_ROWS).into_iter().map(|i| app_row(&list[i].name, &list[i].row)).collect()
+            let names: Vec<String> = self.pins.iter().map(|(n, _)| pin_display(n, &list)).collect();
+            let pins: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            launcher::start_list(&items, &pins, MAX_ROWS)
+                .into_iter()
+                .map(|(from_apps, i)| if from_apps { app_row(&list[i].name, &list[i].row) } else { app_row(&names[i], &self.pins[i].1) })
+                .collect()
         } else {
             // Commands (Settings pages, veloce's actions) share the list, not the grid.
             let (cmds, first) =
@@ -322,10 +333,19 @@ impl Flyout {
             let apps: Vec<Row> = if prefixed {
                 Vec::new()
             } else {
-                apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
+                let mut found: Vec<Row> = apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
                     .into_iter()
                     .filter_map(|row| list.iter().find(|a| a.row == row).map(|a| app_row(&a.name, &row)))
-                    .collect()
+                    .collect();
+                // Pins the app list does not have (WinRust's programs, a program by its path), by name.
+                for (name, row) in &self.pins {
+                    let name = pin_display(name, &list);
+                    let listed = found.iter().any(|r| matches!(r, Row::App { name: n, .. } if n.eq_ignore_ascii_case(&name)));
+                    if !listed && commands::words_match(q, &name) {
+                        found.push(app_row(&name, row));
+                    }
+                }
+                found
             };
             if self.grid {
                 apps
@@ -1142,4 +1162,24 @@ fn command_entries() -> Vec<Entry> {
         page("storage disk space cleanup", t!("Память", "Storage", ja: "記憶域", pt: "Armazenamento", zh: "存储", tw: "儲存體",
             ko: "저장소", cs: "Úložiště", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama"), "ms-settings:storagesense"),
     ]
+}
+
+/// The dock's pins as launcher rows: (name, row to start). A Store app id becomes its Apps folder row.
+fn pin_rows(pins: &[String]) -> Vec<(String, String)> {
+    let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
+    let exists = |p: &str| std::path::Path::new(p).is_file();
+    pins.iter()
+        .filter_map(|p| crate::dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists))
+        .map(|r| {
+            let row = if crate::dock::Pin::new(&r).is_app_id() { format!("{}{r}", winrust_common::apps::ROW_PREFIX) } else { r.clone() };
+            (r, row)
+        })
+        .collect()
+}
+
+/// The name a pin is listed under: a Store app's name from the app list, else its usual name (`launcher::pin_name`).
+fn pin_display(spec: &str, list: &[winrust_common::apps::App]) -> String {
+    let own = list.iter().find(|a| winrust_common::apps::id_of(&a.row) == Some(spec)).map(|a| a.name.as_str());
+    launcher::pin_name(spec, own)
 }
