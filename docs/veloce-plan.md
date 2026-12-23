@@ -18,7 +18,7 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Bottom dock: pinned and open apps; a click starts, brings to the front or minimizes.
 - Maximized windows stay between the bar and the dock (the reserved strips are put back if reset); the bar and
   dock hide for fullscreen apps (games, videos, F11) and stay when the desktop is in front.
-- Launcher: app search with icons, Store apps with their own logos, "Show all apps" grid. The Win key opens it.
+- Launcher: app search with icons, Store apps with their own logos, dock pins written as an exe name (msedge.exe) with theirs, "Show all apps" grid. The Win key opens it.
   Before typing it lists the apps you start, then the dock's pins (WinRust's programs included, found by typing too).
 - Quick settings: connection line, Wi-Fi / Bluetooth / airplane tiles, volume and brightness sliders, Wi-Fi networks.
 - Notifications: count on the bar, list with dismiss and "Clear all".
