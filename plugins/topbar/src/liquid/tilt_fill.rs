@@ -3,7 +3,7 @@
 use super::*;
 use super::capture::{CACHE, trace};
 
-pub(super) struct Tilt {
+struct Tilt {
     pub(super) hwnd: isize,
     pub(super) k: f32, // 0 = it stands, 1 = it lies flat
     pub(super) frame: Vec<u32>,
