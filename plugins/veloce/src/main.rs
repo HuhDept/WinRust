@@ -82,6 +82,8 @@ fn main() {
     if args.autostart {
         // SAFETY: no pointers; this process's console only.
         let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
+        // With no console, veloce's messages go to %LOCALAPPDATA%\Veloce\veloce.log.
+        run::log_to_file();
     }
     // After a crash or a kill: give the taskbar and the full work area back, then end.
     if args.restore {

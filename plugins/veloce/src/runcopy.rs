@@ -222,6 +222,26 @@ pub mod sys {
         }
     }
 
+    /// Sends this process's messages (stderr) to `%LOCALAPPDATA%\Veloce\veloce.log`, after a line with the time and
+    /// the command line: a start at sign-in has no console. The log is started afresh when it grows past 1 MB.
+    pub fn log_to_file() {
+        use std::io::Write;
+        use std::os::windows::io::IntoRawHandle;
+        use windows::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
+        let Some(dir) = run_dir().and_then(|d| d.parent().map(Path::to_path_buf)) else { return };
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("veloce.log");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
+            let _ = std::fs::remove_file(&path);
+        }
+        let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else { return };
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let line: Vec<String> = std::env::args().collect();
+        let _ = writeln!(f, "---- {secs} (unix time), pid {}: {}", std::process::id(), line.join(" "));
+        // SAFETY: the handle stays open for the life of the process, as a standard handle must.
+        let _ = unsafe { SetStdHandle(STD_ERROR_HANDLE, windows::Win32::Foundation::HANDLE(f.into_raw_handle())) };
+    }
+
     /// The working folder from `--home` (a start at sign-in begins elsewhere).
     pub fn enter_home(args: &Args) {
         if let Some(h) = &args.home {
