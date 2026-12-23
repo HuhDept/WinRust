@@ -159,8 +159,6 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 
 /// `paths` moved / copied into `dir` by the shell; remembers the destinations when the result is unambiguous
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
-/// true = all of it was done; false = the shell failed or the user cancelled.
-
 mod ops;
 mod run;
 mod steps;
@@ -172,6 +170,7 @@ use steps::remove_created;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::steps::recreate_created;
 
     fn stack_of(values: &[i32]) -> UndoStack<i32> {
         let mut stack = UndoStack::new();
