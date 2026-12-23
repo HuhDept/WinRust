@@ -911,6 +911,18 @@ fn colors() -> Colors {
     }
 }
 
+/// Alpha mask for a glyph/icon shadow, tinted for the surface behind it. On dark bodies the old near-black shadow is
+/// effectively invisible against the dark fill and just adds depth. On light bodies dark text already carries the
+/// contrast: repeating a half-opaque black halo in eight directions around every stroke made glyphs look bold and
+/// fuzzy. Use a much lighter, neutral-gray drop shadow there instead; dark mode keeps the darker halo.
+fn shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
+    const GRAY: u32 = 0x0080_8080;
+    pixels.iter().map(|p| {
+        let a = (p >> 24) & 255;
+        if a == 0 { 0 } else if dark { (a / 2) << 24 } else { (((a * 64 + 127) / 255) << 24) | GRAY }
+    }).collect()
+}
+
 /// The inline name box reads as a recessed field: the active tab's tint pulled back toward the body, with an accent ring.
 fn rename_bg(c: &Colors) -> u32 { style::mix(c.tab_active, c.body, 0.35) }
 
@@ -1087,16 +1099,22 @@ unsafe fn paint(h: HWND, i: usize) {
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
-    // texts and icons: each on a scratch surface, composed opaque with a soft shadow
+    // Texts and icons are composed opaque. Dark surfaces keep the dark outline shadow; light surfaces use a faint
+    // neutral-gray drop shadow in one direction, so glyph edges stay crisp instead of acquiring an eight-way halo.
     let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
             draw_text_gp(sc_.dc, s, RECT { left: sc(1), top: sc(1), right: tw + sc(1), bottom: th + sc(1) }, colorref, left);
             let px = sc_.pixels();
             drop(sc_);
-            let shadow: Vec<u32> = px.iter().map(|p| { let a = (p >> 24) & 255; (a / 2) << 24 }).collect();
-            for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1), (0, 1), (0, -1), (1, 0), (-1, 0)] { surf.over(&shadow, tw + sc(2), th + sc(2), r.left - sc(1) + dx, r.top - sc(1) + dy); }
-            surf.over(&px, tw + sc(2), th + sc(2), r.left - sc(1), r.top - sc(1));
+            let shadow = shadow_pixels(&px, c.dark);
+            let (sx, sy) = (r.left - sc(1), r.top - sc(1));
+            if c.dark {
+                for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1), (0, 1), (0, -1), (1, 0), (-1, 0)] { surf.over(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
+            } else {
+                surf.over(&shadow, tw + sc(2), th + sc(2), sx, sy + sc(1).max(1));
+            }
+            surf.over(&px, tw + sc(2), th + sc(2), sx, sy);
         }
     };
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
@@ -1155,8 +1173,13 @@ unsafe fn paint(h: HWND, i: usize) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
-                    let shadow: Vec<u32> = px.iter().map(|p| { let a = (p >> 24) & 255; (a / 2) << 24 }).collect();
-                    for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] { surf.over(&shadow, ipx, ipx, ix + dx, iy + dy); }
+                    let shadow = shadow_pixels(&px, c.dark);
+                    let step = sc(1).max(1);
+                    if c.dark {
+                        for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] { surf.over(&shadow, ipx, ipx, ix + dx, iy + dy); }
+                    } else {
+                        surf.over(&shadow, ipx, ipx, ix + step, iy + step);
+                    }
                     surf.over(&px, ipx, ipx, ix, iy);
                 }
             }
@@ -2823,6 +2846,20 @@ mod tests {
             assert_eq!(out[(px * px / 2) as usize], 0xFF09_94DD, "direct cached draw keeps the icon's fill and RGBA color");
             GdipDisposeImage(bitmap as *mut GpImage);
         }
+    }
+
+    #[test]
+    fn light_mode_shadows_are_low_alpha_neutral_gray_while_dark_mode_keeps_its_black_shadow() {
+        let source = [0xFF26_2626u32, 0x8012_3456, 0x0000_0000];
+        let light = shadow_pixels(&source, false);
+        assert_eq!((light[0] >> 24, light[0] & 0x00FF_FFFF), (64, 0x0080_8080)); // quarter strength, neutral gray
+        assert_eq!((light[1] >> 24, light[1] & 0x00FF_FFFF), (32, 0x0080_8080)); // scales with antialiased coverage
+        assert_eq!(light[2], 0);
+        assert!(light[0] >> 24 < source[0] >> 24, "the shadow must stay much lighter than its glyph");
+        let dark = shadow_pixels(&source, true);
+        assert_eq!(dark[0], 127 << 24); // existing near-black half-alpha halo for white-on-dark text
+        assert_eq!(dark[1], 64 << 24);
+        assert_eq!(dark[2], 0);
     }
 
     #[test]
