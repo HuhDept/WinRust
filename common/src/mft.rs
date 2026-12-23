@@ -229,7 +229,11 @@ enum ReadError { Os(u32), TooMany, Stopped }
 /// recorded as issues and skipped.
 fn next_walk_id(next: &mut u32, end: &mut u32, counter: &AtomicU32) -> Option<u32> {
     if *next == *end {
-        let start = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |c| c.checked_add(WALK_ID_BLOCK)).ok()?;
+        let start = loop {
+            let c = counter.load(Ordering::Relaxed);
+            let n = c.checked_add(WALK_ID_BLOCK)?;
+            if counter.compare_exchange_weak(c, n, Ordering::Relaxed, Ordering::Relaxed).is_ok() { break c; }
+        };
         *next = start;
         *end = start + WALK_ID_BLOCK;
     }
