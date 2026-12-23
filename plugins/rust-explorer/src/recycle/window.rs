@@ -4,7 +4,7 @@ use super::paint::{draw, enabled, label, paint, sort};
 use super::ui::{apply, command, create, drop_big_icon, hit, invalidate_header, layout, reload, selected, style_edit};
 use super::*;
 use crate::{menu, put, SORT_ASC, SORT_COL};
-use windows_sys::Win32::{Graphics::Gdi::*, UI::{Controls::*, Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, WM_MOUSELEAVE}, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Graphics::Gdi::*, UI::{Controls::*, Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT}, WindowsAndMessaging::*}};
 
 pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let style_changed = m == winrust_common::style::msg() || (m == WM_SETTINGCHANGE && wp == SPI_SETNONCLIENTMETRICS as usize);
@@ -76,7 +76,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             0
         }
-        WM_MOUSELEAVE => { if HOT.replace(0) != 0 { InvalidateRect(h, ptr::null(), 0); } 0 }
+        super::WM_MOUSELEAVE => { if HOT.replace(0) != 0 { InvalidateRect(h, ptr::null(), 0); } 0 }
         WM_SETCURSOR if HOT.get() != 0 && enabled(HOT.get()) => { SetCursor(LoadCursorW(ptr::null_mut(), IDC_HAND)); 1 }
         WM_LBUTTONUP => {
             let id = hit(h, lp);
