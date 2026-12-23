@@ -42,6 +42,18 @@ fn desktop_window() -> Option<windows::Win32::Foundation::HWND> {
     unsafe { FindWindowW(w!("Progman"), w!("rs-desktop")) }.ok().filter(|h| !h.is_invalid())
 }
 
+/// Asks WinRust's desktop to lay its icons out again from the work area as it is now, as it does when the work area
+/// changes: after the bar's strip was reserved, its icons stay below the bar.
+pub fn relayout() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SPI_SETWORKAREA, WM_SETTINGCHANGE};
+    if let Some(h) = desktop_window() {
+        // SAFETY: a message with no pointers to another program's window.
+        let _ = unsafe { PostMessageW(Some(h), WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0)) };
+        trace!("asked WinRust's desktop to lay its icons out again");
+    }
+}
+
 /// Where rust-explorer.exe is: installed under Program Files, or built next to veloce.exe.
 fn exe() -> Option<String> {
     let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
