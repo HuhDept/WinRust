@@ -1,6 +1,6 @@
 //! rust-explorer: WM_NOTIFY dispatch and list context menus.
 
-use super::{ask_picture, look_soon, renamed, retry_rename, utf16_prefix_len};
+use super::{EDITING, RETRY, ask_picture, look_soon, renamed, utf16_prefix_len};
 use crate::*;
 
 pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
