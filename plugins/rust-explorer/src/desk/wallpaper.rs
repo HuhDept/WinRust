@@ -237,3 +237,4 @@ fn reserve_each_monitor_edge_before_native_placement() {
     assert_eq!(bounds(&[]), (0,0,4480,1440));
     assert_eq!(bounds(&[r(0,0,1920,1080)]), (0,0,1920,1080));
 }
+

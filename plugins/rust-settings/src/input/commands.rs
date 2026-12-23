@@ -235,3 +235,4 @@ unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
         (!name.is_empty()).then_some(name)
     }
 }
+

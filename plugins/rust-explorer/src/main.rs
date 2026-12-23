@@ -48,8 +48,7 @@ mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod slideshow; // Windows' desktop slideshow, moved on while Explorer is not there to do it (#1934)
-mod desktop;
-mod desk_sys; // desktop system rows and Windows desktop-icon-settings linkage
+mod desktop; mod desk_sys; // desktop system rows and Windows desktop-icon-settings linkage
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
@@ -72,8 +71,7 @@ mod folders; // each folder's sort order, view and how often it is opened
 mod wm;
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
 use places::*;
-use desktop::*;
-use desk_sys::*;
+use desktop::*; use desk_sys::*;
 use listing::*;
 use actions::*;
 use undo::*;
