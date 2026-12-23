@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn lcd_io(code: u32, input: Option<[u8; 3]>) -> Option<[u8; 3]> {
+fn lcd_io(code: u32, input: Option<[u8; 3]>) -> Option<[u8; 3]> {
     use windows_sys::Win32::{
         Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
         System::IO::DeviceIoControl,

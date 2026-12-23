@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
+unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
     if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
         return;
@@ -28,7 +28,7 @@ pub(in crate::fly) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl 
 }
 
 /// The visible networks, current connection and location permission of one adapter (#279).
-pub(super) unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<Conn>, bool) {
+unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<Conn>, bool) {
     {
         let mut out: Vec<Net> = Vec::new();
         let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
@@ -244,7 +244,7 @@ pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
 }
 
 /// The adapter's own software radio switch (the fallback): it cannot undo what Windows' radio manager switched off.
-pub(super) unsafe fn wifi_radio_wlan(on: bool) {
+unsafe fn wifi_radio_wlan(on: bool) {
     for_each_wlan(|h, g| {
         let s = WLAN_PHY_RADIO_STATE { dwPhyIndex: 0, dot11SoftwareRadioState: if on { dot11_radio_state_on } else { dot11_radio_state_off }, dot11HardwareRadioState: dot11_radio_state_on };
         WlanSetInterface(h, g, wlan_intf_opcode_radio_state, size_of::<WLAN_PHY_RADIO_STATE>() as u32, &s as *const _ as *const _, null());
