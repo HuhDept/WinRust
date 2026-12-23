@@ -70,3 +70,4 @@ same `Rec` map and `totals` aggregation.
 - Add text the user sees: `t!`/`tf!` (see `common/AGENTS.md`).
 - Add a configurable shortcut: `docs/agents/shortcuts.md`.
 - Add a plugin: the checklist in the root `AGENTS.md`.
+- Module size and layout rules: `docs/adr/0001-module-size-and-structure.md`.
