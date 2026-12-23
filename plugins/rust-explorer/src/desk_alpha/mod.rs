@@ -174,9 +174,9 @@ mod input;
 mod label;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
-pub(crate) use font::label_font_px;
+pub(crate) use font::{label_font_px, label_max_width, wrap_label};
 #[cfg(test)]
-use font::{font_family_candidates, wrap_label};
+use font::font_family_candidates;
 #[cfg(test)]
 use input::{SuppressPostGuard, desk_list_sub, native_hit, tile_click_selection};
 #[cfg(test)]

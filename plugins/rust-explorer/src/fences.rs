@@ -1137,6 +1137,45 @@ unsafe fn paint(h: HWND, i: usize) {
             else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
     };
+    // Icon captions follow the desktop's own label rules: the desktop tile's usable width and wrap_label's word/CJK
+    // breaks, with a hard two-line limit and an ellipsis on the last line when more text remains. A short one-line
+    // caption stays vertically centred exactly as before; a two-line caption uses the two reserved lines.
+    let wrapped_text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, max_lines: usize| {
+        let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
+        if let Some(mut sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
+            let lines = wrapped_icon_label(sc_.dc, s, tw, max_lines);
+            let line_h = fence_line_height(sc_.dc).max(1);
+            let block_h = line_h * lines.len() as i32;
+            let top = if block_h <= th { sc(1) + (th - block_h) / 2 } else { sc(1) };
+            // A selected caption may be taller than its cell. Give its scratch the whole wrapped block so the lower
+            // lines really contain glyphs; compositing then clips only at the fence window, not at the icon cell.
+            let needed_h = (top + block_h + sc(1)).max(th + sc(2));
+            if needed_h > sc_.h {
+                drop(sc_);
+                let Some(larger) = Scratch::new(tw + sc(2), needed_h) else { return };
+                sc_ = larger;
+            }
+            let mut native = true;
+            for (i, line) in lines.iter().enumerate() {
+                let lr = RECT { left: sc(1), top: top + i as i32 * line_h, right: tw + sc(1), bottom: top + (i as i32 + 1) * line_h };
+                if !draw_text_native(sc_.dc, line, lr, colorref, false) { native = false; break; }
+            }
+            if !native {
+                // Compatibility fallback for systems without Direct2D/DirectWrite keeps the old single-line GDI+ label.
+                std::ptr::write_bytes(sc_.bits, 0, (sc_.w * sc_.h) as usize);
+                draw_text_gp(sc_.dc, s, RECT { left: sc(1), top: sc(1), right: tw + sc(1), bottom: sc(1) + th }, colorref, false);
+            }
+            let (sw, sh) = (sc_.w, sc_.h);
+            let px = sc_.pixels();
+            drop(sc_);
+            let (sx, mut sy) = (r.left - sc(1), r.top - sc(1));
+            // An expanded caption in the bottom rows would run past the layered surface. Lift the complete block just
+            // enough to keep every line inside the fence (it may then also cover its own icon / rows above).
+            if sy + sh > surf.h { sy = (surf.h - sh).max(0); }
+            if native { surf.over_premultiplied(&px, sw, sh, sx, sy); }
+            else { surf.over(&px, sw, sh, sx, sy); }
+        }
+    };
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
     for (k, sh) in f.sheets.iter().enumerate() {
         tab.right = tab.left + tab_width(k);
@@ -1206,11 +1245,32 @@ unsafe fn paint(h: HWND, i: usize) {
         }
         let label = crate::shown_name(name, true);
         if big {
-            let tr = RECT { left: x, top: y + sc(4) + sc(sh.px()), right: x + cw, bottom: y + ch };
-            text_at(&mut surf, &label, tr, c.text, false);
+            // Selected icon captions are deferred to a topmost pass after every icon is drawn.
+            if !selected.contains(&k) {
+                let label_w = desk_alpha::label_max_width(ipx, cw);
+                let left = x + (cw - label_w) / 2;
+                let tr = RECT { left, top: y + sc(4) + ipx, right: left + label_w, bottom: y + ch };
+                wrapped_text_at(&mut surf, &label, tr, c.text, MAX_ICON_LABEL_LINES);
+            }
         } else {
             let tr = RECT { left: x + sc(24), top: y, right: x + cw - sc(2), bottom: y + ch };
             text_at(&mut surf, &label, tr, c.text, true);
+        }
+    }
+    // Selected icon captions are drawn last, with no line limit or ellipsis, so the full name may extend past its
+    // cell and cover icons below. Draw lower rows first and upper rows last: an upper expanded label stays on top.
+    if big && n > 0 {
+        let mut expanded: Vec<usize> = selected.iter().copied().filter(|&k| k < n).collect();
+        expanded.sort_unstable();
+        expanded.dedup();
+        let icon_px = sc(sh.px());
+        for k in expanded.into_iter().rev() {
+            let Some(name) = sh.items.get(k) else { continue };
+            let (x, y, cw, ch) = icon_slot(k, rc.right, sh.scale);
+            let label_w = desk_alpha::label_max_width(icon_px, cw);
+            let left = x + (cw - label_w) / 2;
+            let tr = RECT { left, top: y + sc(4) + icon_px, right: left + label_w, bottom: y + ch };
+            wrapped_text_at(&mut surf, &crate::shown_name(name, true), tr, c.text, usize::MAX);
         }
     }
     if n == 0 {
@@ -1264,7 +1324,47 @@ unsafe fn paint(h: HWND, i: usize) {
     }
 }
 
-thread_local! { static FENCE_TEXT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }
+const MAX_ICON_LABEL_LINES: usize = 2;
+
+thread_local! {
+    static FENCE_TEXT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static FENCE_LINE_H: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Measures with the very DirectWrite font used to paint fence labels, not GDI metrics that could wrap at a slightly
+/// different character. Used only when a wrapping result is not in the cache yet.
+unsafe fn measure_fence_text(dc: HDC, s: &str) -> (i32, i32) {
+    unsafe {
+        let font = fence_text_font();
+        let old = SelectObject(dc, font as HGDIOBJ);
+        let size = winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, old);
+        size
+    }
+}
+
+unsafe fn fence_line_height(dc: HDC) -> i32 {
+    let hit = FENCE_LINE_H.with(|h| h.get());
+    if hit > 0 { return hit; }
+    let h = unsafe { measure_fence_text(dc, "Ag国").1 }.max(1);
+    FENCE_LINE_H.with(|slot| slot.set(h));
+    h
+}
+
+/// Applies desktop `wrap_label` to a fence icon caption: CJK breaks between characters, Latin words stay together
+/// until a word must be split, and a caption that still overflows ends its last allowed line with a single ellipsis.
+/// `max_lines == usize::MAX` keeps every line without ellipsis for a selected icon's expanded label.
+unsafe fn wrapped_icon_label(dc: HDC, label: &str, max_w: i32, max_lines: usize) -> Vec<String> {
+    let key = (label.to_string(), max_w, max_lines);
+    if let Some(hit) = WRAPPED_ICON_LABELS.with_borrow(|m| m.get(&key).cloned()) { return hit; }
+    let lines = desk_alpha::wrap_label(label, max_w, max_lines, &|part| unsafe { measure_fence_text(dc, part).0 });
+    WRAPPED_ICON_LABELS.with_borrow_mut(|m| {
+        if m.len() >= 1024 { m.clear(); }
+        m.insert(key, lines.clone());
+    });
+    lines
+}
 
 /// GDI HFONT only supplies family/size/weight to the shared DirectWrite renderer. Regular 400 matches the clock's
 /// date line and the fence's previous GDI+ FontStyleRegular; weight is not synthesized by a dark halo.
@@ -2908,12 +3008,49 @@ mod tests {
     }
 
     #[test]
+    fn icon_captions_wrap_like_desktop_labels_and_expand_without_truncation_when_selected() {
+        crate::ui::set_dpi(96);
+        assert_eq!(desk_alpha::label_max_width(48, 78), 66); // 100 % desktop Medium tile, inside its 4 px side padding
+        assert_eq!(desk_alpha::label_max_width(32, 76), 58); // 75 % Small preset
+        unsafe {
+            let scratch = Scratch::new(320, 64).unwrap();
+            let w = 102; // a two-column-width caption area: wide enough to show realistic word breaks
+            for label in ["示例应用", "SampleTool Alpha.bat", "SampleTool 示例.bat", "SampleProject_TechnicalSpecification_TestFixture_Revision_2026.docx"] {
+                let lines = wrapped_icon_label(scratch.dc, label, w, MAX_ICON_LABEL_LINES);
+                assert!((1..=MAX_ICON_LABEL_LINES).contains(&lines.len()));
+                assert!(lines.iter().all(|line| measure_fence_text(scratch.dc, line).0 <= w), "{lines:?} overflows {w}");
+                if !lines.last().is_some_and(|l| l.ends_with('\u{2026}')) {
+                    let rejoined = lines.join(" ");
+                    assert!(rejoined == label || rejoined.replace(' ', "") == label.replace(' ', ""), "text lost without an ellipsis: {label:?} => {lines:?}");
+                }
+            }
+            let short = wrapped_icon_label(scratch.dc, "示例应用", w, MAX_ICON_LABEL_LINES);
+            assert_eq!(short, ["示例应用"], "a short caption uses one line and is not padded or truncated");
+            // Long mixed names must spell the desktop's single Unicode ellipsis on the final line, never a third line.
+            let full_name = "SampleProject_TechnicalSpecification_TestFixture_Revision_2026.docx";
+            let long = wrapped_icon_label(scratch.dc, full_name, w, MAX_ICON_LABEL_LINES);
+            assert_eq!(long.len(), 2);
+            assert!(long[1].ends_with('\u{2026}') && long[1].matches('\u{2026}').count() == 1, "{long:?}");
+            // A selected icon expands the same wrap to every line, with no ellipsis and no character lost.
+            let all = wrapped_icon_label(scratch.dc, full_name, w, usize::MAX);
+            assert!(all.len() > MAX_ICON_LABEL_LINES, "{all:?}");
+            assert_eq!(all.concat(), full_name);
+            assert!(all.iter().all(|line| !line.contains('\u{2026}')), "{all:?}");
+            assert!(all.iter().all(|line| measure_fence_text(scratch.dc, line).0 <= w), "{all:?}");
+            let spaced_name = "SampleTool 示例.bat";
+            let spaced = wrapped_icon_label(scratch.dc, spaced_name, w, usize::MAX);
+            assert_eq!(spaced.concat(), spaced_name, "expanded wrapping keeps the complete caption at any font width: {spaced:?}");
+            assert!(spaced.iter().all(|line| !line.contains('\u{2026}')), "{spaced:?}");
+        }
+    }
+
+    #[test]
     fn directwrite_renders_native_grayscale_coverage_for_fence_text() {
         crate::ui::set_dpi(96);
         unsafe {
             let scratch = Scratch::new(160, 48).unwrap();
             let r = RECT { left: 4, top: 4, right: 156, bottom: 44 };
-            assert!(draw_text_native(scratch.dc, "13:34 QAS800", r, 0x001A_1A1A, false));
+            assert!(draw_text_native(scratch.dc, "13:34 Sample Text", r, 0x001A_1A1A, false));
             let px = scratch.pixels();
             let covered: Vec<u32> = px.iter().copied().filter(|p| p >> 24 != 0).collect();
             assert!(covered.len() > 20, "the native renderer must produce visible glyph coverage");
