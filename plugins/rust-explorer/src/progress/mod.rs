@@ -7,7 +7,7 @@ use super::*;
 mod panel;
 use panel::{Action, Panel};
 mod paint;
-use paint::{draw_button, hit, lay, paint};
+use paint::{draw_button, hit, paint};
 use std::{cell::{Cell, RefCell}, ptr, mem::zeroed, sync::atomic::{AtomicIsize, Ordering}, time::{Duration, Instant}};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::{
