@@ -151,7 +151,7 @@ pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) {
     }
     // the other monitors too: after a restart Explorer's hidden secondary taskbars gave their strips back after our bars
     // had claimed theirs, and only the primary was put right, so maximized windows went under the side bars for good
-    second::sync();
+    second::repair_work_areas();
 }
 
 /// Explorer and display changes can reset the work area after the bar has already claimed its edge.
@@ -185,9 +185,9 @@ pub(super) fn reset_drift_gate() {
 mod fit;
 
 use fit::fit_maximized;
-pub(crate) use fit::{clamp_rect, workspace, fit_normal, fit_restored};
+pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
 #[cfg(test)]
-pub(crate) use fit::{frame_overhang, maximized_rect};
+pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};
 
 #[cfg(test)]
 #[test]
