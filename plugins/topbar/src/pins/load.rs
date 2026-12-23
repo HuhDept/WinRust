@@ -43,7 +43,7 @@ pub(super) fn real_dir(dir: &std::path::Path) -> bool {
 /// Windows keeps every taskbar pin, in order, as serialized shortcuts in `Taskband\FavoritesResolve` (also those with no
 /// .lnk in the TaskBar folder: Steam, Chrome app shortcuts, #93). Each one is written out as a .lnk of our own, named by
 /// target and arguments so the name stays the same between runs. Returns (key = target + args, file) in the taskbar's order.
-pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
+unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
     let mut n = 0u32;
     let (key, val) = (wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband"), wide("FavoritesResolve"));
