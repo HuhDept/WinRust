@@ -46,7 +46,7 @@ pub(super) struct Cache {
 
 /// A frame on its way to `Cache::last`: where it comes from, since when, and a picture of its own to show the steps
 /// with (a paint's picture is gone when the paint is over).
-struct Fade {
+pub(super) struct Fade {
     pub(super) from: Vec<u32>,
     pub(super) t0: std::time::Instant,
     pub(super) ms: u32,
