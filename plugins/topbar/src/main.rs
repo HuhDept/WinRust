@@ -18,6 +18,7 @@ use std::{
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
+use winrust_common::frame::{self, Frame};
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
@@ -944,6 +945,13 @@ fn tray_flashing(ix: usize) -> bool {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(tick) = frame::message(hwnd, msg, wp) {
+        match tick {
+            Frame::Paint => _ = InvalidateRect(hwnd, null(), 0),
+            Frame::Step => bar_step(hwnd),
+        }
+        return 0;
+    }
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if msg == i18n::shortcuts::msg() {
@@ -1117,10 +1125,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         LANG_READY => lang_ready(hwnd),
         WM_TIMER if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
-        WM_TIMER if wp == 4 => {
-            InvalidateRect(hwnd, null(), 0);
-        }
-        WM_TIMER if wp == 5 => bar_step(hwnd),
         START_CHANGED => {
             fs_update(hwnd);
             // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start

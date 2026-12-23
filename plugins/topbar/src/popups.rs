@@ -167,7 +167,7 @@ pub(super) unsafe fn fly_toggle() {
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     if animate {
-        SetTimer(w, 1, 15, None);
+        frame::request(w, Frame::Step);
     }
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
 }
@@ -178,7 +178,7 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     FHOT.set(-1);
     TRAY_MENU_OWNER.set(0);
     TRAY_MENU_UNTIL.set(0);
-    KillTimer(window, 1);
+    frame::cancel(window, Frame::Step);
     ShowWindow(window, SW_HIDE);
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() {
@@ -292,6 +292,17 @@ unsafe fn release_fly_press(hwnd: HWND, lp: LPARAM, press: FlyPress) {
 }
 
 pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if frame::message(hwnd, msg, wp) == Some(Frame::Step) {
+        let (_, x, y) = TF_ANIM.get();
+        let e = tf_progress(0);
+        SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA);
+        SetWindowPos(hwnd, null_mut(), x, y + tf_slide(e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, null(), 0);
+        if e < 1.0 {
+            frame::request(hwnd, Frame::Step);
+        }
+        return 0;
+    }
     if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE) && IsWindowVisible(hwnd) != 0 {
         fly_refresh();
     }
@@ -404,17 +415,6 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_KEYDOWN if wp == VK_ESCAPE as usize => {
             hide_tray_flyout(hwnd);
-            0
-        }
-        WM_TIMER => {
-            let (_, x, y) = TF_ANIM.get();
-            let e = tf_progress(0);
-            SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA);
-            SetWindowPos(hwnd, null_mut(), x, y + tf_slide(e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            InvalidateRect(hwnd, null(), 0);
-            if e >= 1.0 {
-                KillTimer(hwnd, 1);
-            }
             0
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
