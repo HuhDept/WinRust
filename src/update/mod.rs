@@ -39,5 +39,7 @@ pub(crate) use settings::{
 };
 pub(crate) use release_targets::StaleCheck;
 pub(crate) use watch::{
-    NEWER, autoupdate_watch, autoupdate_watch_debug, current, internet_online, look_for_update,
+    NEWER, autoupdate_watch, current, internet_online, look_for_update,
 };
+#[cfg(debug_assertions)]
+pub(crate) use watch::autoupdate_watch_debug;
