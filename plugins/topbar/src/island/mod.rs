@@ -21,13 +21,11 @@ mod tick;
 mod wnd;
 
 use draw::*;
-pub(crate) use feed::*;
-pub(crate) use feed::keys;
+pub(crate) use feed::{keys, note, remind, update};
 use gfx::*;
-pub(crate) use layout::*;
-use layout::hit;
+use layout::*;
 use tick::*;
-pub(crate) use wnd::*;
+pub(crate) use wnd::wake;
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
@@ -76,7 +74,7 @@ const G_SHOT: &str = "\u{E722}";
 const G_TIMER: &str = "\u{E916}";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Size {
+enum Size {
     Hidden,
     Nub,
     Compact,
@@ -86,7 +84,7 @@ pub(crate) enum Size {
 
 /// What the open island's buttons do.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Btn {
+enum Btn {
     Seek,
     Prev,
     Play,

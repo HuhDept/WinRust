@@ -54,13 +54,13 @@ pub(super) unsafe fn fullscreen_app() -> bool {
 
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
 /// since it left; `pinned`: a click asked to keep it. Nothing keeps it open for good.
-pub(crate) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
+pub(super) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
     quiet < if pinned { PIN_MS } else if over { IDLE_MS } else { GRACE_MS }
 }
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it
 /// open; `hud`: it has a change to show; `rest`: the setting (rest_mode); `covered`: a maximized window is under it.
-pub(crate) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
+pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
     if open {
         Size::Expanded
     } else if hud {
@@ -94,7 +94,7 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
 }
 
 /// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
-pub(crate) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
+pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
     const K: f32 = 700.0; // stiffness: open / close in about a quarter second
     const D: f32 = 48.0; // damping: a hint of overshoot
     // small fixed sub-steps: a late frame (50 ms) must not make the spring blow up
@@ -121,7 +121,7 @@ pub(super) unsafe fn edge_y() -> i32 {
 /// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (wider while it runs: it
 /// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
-pub(crate) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32) -> Vec<(RECT, Btn)> {
+pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32) -> Vec<(RECT, Btn)> {
     let mut v = Vec::with_capacity(9);
     if !has_media && date_w > 0 {
         let cy = h - sc(19);
