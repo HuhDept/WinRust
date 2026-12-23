@@ -24,7 +24,7 @@ pub(in crate::fly) fn store_on() -> bool {
 /// Height of Start's favourites row in the macOS style (0 when it is off, a search is typed, or nothing qualifies).
 pub(in crate::fly) fn fav_h() -> i32 { if fav_on() { fav_full() } else { 0 } }
 /// That height with nothing typed, whatever is typed now: Start keeps its size while a search is typed.
-pub(super) fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else { 0 } }
+fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else { 0 } }
 
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
@@ -61,7 +61,7 @@ pub(in crate::fly) fn links_on() -> bool {
     crate::mac() && i18n::style::glass_cfg().links != 0 && QUERY.with_borrow(|q| q.is_empty()) && !grid()
 }
 /// Where the app list ends at the right.
-pub(super) fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }
+fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }
 
 /// Opens a link of the column.
 pub(in crate::fly) unsafe fn link_go(i: usize) {
@@ -132,7 +132,7 @@ pub(super) fn born_of(path: &str) -> u64 {
     std::fs::metadata(file).and_then(|m| m.created()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 /// Rows of favourites: one, and more when more apps are pinned than a row holds.
-pub(super) fn fav_rows() -> i32 { favorites().len().div_ceil(FAV_N).clamp(1, FAV_ROWS) as i32 }
+fn fav_rows() -> i32 { favorites().len().div_ceil(FAV_N).clamp(1, FAV_ROWS) as i32 }
 pub(in crate::fly) fn start_h() -> i32 {
     let px = match BAR_ROOM.get() { 0 => unsafe { pop_room() }, other => other }; // next to the bar of another monitor: its room
     let room = (px as f32 / SCALE.get()) as i32;

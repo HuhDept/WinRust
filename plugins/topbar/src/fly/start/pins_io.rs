@@ -11,7 +11,7 @@ pub(in crate::fly) fn score(name: &str, q: &str) -> Option<u8> {
     score_pre(name, &initials, q, q.chars().count())
 }
 
-pub(super) fn pin_file() -> PathBuf {
+fn pin_file() -> PathBuf {
     appdata_file("topbar-start.txt")
 }
 
@@ -86,7 +86,7 @@ pub fn start_toggle(path: &str) {
     sync_start_after_pin_change(empty_now);
 }
 
-pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
+fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
         std::thread::spawn(|| {

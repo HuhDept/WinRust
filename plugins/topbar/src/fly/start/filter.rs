@@ -19,7 +19,7 @@ pub(in crate::fly) fn clear_windows_recent() {
     WINDOWS_RECENT.with_borrow_mut(Vec::clear);
 }
 
-pub(super) fn note_windows_recent(path: &str) {
+fn note_windows_recent(path: &str) {
     if crate::mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off {
         return;
     }
@@ -47,7 +47,7 @@ pub(in crate::fly) unsafe fn note_windows_recent_launch(app: &AppEntry) {
     note_windows_recent(&app.path_str);
 }
 
-pub(super) fn windows_recent_candidate(app: &AppEntry) -> bool {
+fn windows_recent_candidate(app: &AppEntry) -> bool {
     let p = app.path_str.to_ascii_lowercase();
     !app.is_group && (app.is_store || p.ends_with(".exe") || p.ends_with(".lnk") || p.ends_with(".appref-ms"))
 }
@@ -57,7 +57,7 @@ pub(super) fn select_windows_recent(history: &[String], eligible: impl Fn(&str) 
 }
 
 /// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
-pub(super) fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
+fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
     if crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
         return (all, Seg { at: 0, n: 0, new: 0 });
     }
@@ -104,7 +104,7 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
 }
 
 /// The list as WinRust shows it: what matches the typed text, or the pinned apps and then the rest.
-pub(super) fn filtered_all() -> (Vec<usize>, Seg) {
+fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let recent = if crate::mac() { cfg.recent as usize } else { 0 };
     let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 8 | (recent as u64) << 1 | cfg.favorites as u64);

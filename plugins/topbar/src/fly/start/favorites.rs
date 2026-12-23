@@ -63,7 +63,7 @@ pub(super) fn pin_alive(p: &str) -> bool {
     p.starts_with("shell:") || std::path::Path::new(p).exists()
 }
 
-pub(super) fn favorites_now() -> Vec<usize> {
+fn favorites_now() -> Vec<usize> {
     let pinned: Vec<String> = lock_pins().all_paths().into_iter().filter(|p| pin_alive(p)).map(str::to_string).collect();
     // names first: looking one up reads the Start menu's name table, which is not to be held together with APPS
     let named: Vec<(Vec<u16>, String)> = pinned.iter().map(|p| (wide(p), pin_name(p))).collect();
