@@ -21,7 +21,9 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, tab, 0 as _, inst, ptr::null());
             EDIT_OLD.store(SetWindowLongPtrW(edit, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         }
-        let view = if desk() { LVS_ICON | WS_CLIPCHILDREN } else { LVS_REPORT };
+        // The desktop never scrolls: an icon view starts its view at the topmost icon, so with a bar reserving the top
+        // of the screen the icons placed below it were drawn a bar's height higher, under it.
+        let view = if desk() { LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN } else { LVS_REPORT };
         let mut glist: HWND = ptr::null_mut();
         let mut ghiml: isize = 0;
         let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
