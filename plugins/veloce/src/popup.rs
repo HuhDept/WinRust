@@ -167,11 +167,8 @@ impl Flyout {
             }
             FlyoutKind::Launcher => {
                 let v = LauncherView {
-                    query: match &self.acts {
-                        Some((row, _)) => format!("{}  \u{203A}", self.row_label(row)),
-                        None => self.query.clone(),
-                    },
-                    query_width: app.measure_ui(&self.query),
+                    query: self.field_text(),
+                    query_width: app.measure_ui(&self.field_text()),
                     placeholder: t!("Приложения, параметры, действия", "Apps, settings, actions", ja: "アプリ、設定、操作",
                         pt: "Apps, configurações, ações", zh: "应用、设置、操作", tw: "應用程式、設定、動作", ko: "앱, 설정, 작업",
                         cs: "Aplikace, nastavení, akce", es: "Aplicaciones, configuración, acciones", de: "Apps, Einstellungen, Aktionen",
@@ -190,7 +187,10 @@ impl Flyout {
                     grid: self.grid,
                     first: self.first_shown(),
                     total: self.results.len(),
-                    toggle_label: if self.grid {
+                    toggle_label: if self.acts.is_some() {
+                        t!("Назад (Esc)", "Back (Esc)", ja: "戻る (Esc)", pt: "Voltar (Esc)", zh: "返回 (Esc)", tw: "返回 (Esc)",
+                            ko: "뒤로 (Esc)", cs: "Zpět (Esc)", es: "Volver (Esc)", de: "Zurück (Esc)", fr: "Retour (Échap)", tr: "Geri (Esc)")
+                    } else if self.grid {
                         t!("Свернуть", "Show less", ja: "表示を減らす", pt: "Mostrar menos", zh: "收起", tw: "顯示較少", ko: "간단히 보기",
                             cs: "Zobrazit méně", es: "Mostrar menos", de: "Weniger anzeigen", fr: "Afficher moins", tr: "Daha az göster")
                     } else {
@@ -435,12 +435,16 @@ impl Flyout {
         if self.kind != FlyoutKind::Launcher {
             return;
         }
-        // Typing in a row's actions goes back to the results and types there.
-        self.acts = None;
-        if change(&mut self.query) {
-            self.search();
-            self.update(app);
+        // Typing in a row's actions goes back to the results and types there. (Tab also arrives here as a character,
+        // which changes nothing and must not leave the actions.)
+        let mut q = self.query.clone();
+        if !change(&mut q) {
+            return;
         }
+        self.acts = None;
+        self.query = q;
+        self.search();
+        self.update(app);
     }
 
     /// A row's text: an app's name, a command's label (and "Confirm" on a power command waiting for its second Enter).
@@ -506,6 +510,18 @@ impl Flyout {
         self.results = rows;
         self.selected = 0;
         self.update(app);
+    }
+
+    /// The search field's text: the query, or in a row's actions "name ›" (a file's name without its folder).
+    fn field_text(&self) -> String {
+        match &self.acts {
+            Some((Row::File(path), _)) => {
+                let name = path.trim_end_matches('\\').rsplit('\\').next().unwrap_or(path);
+                format!("{name}  \u{203A}")
+            }
+            Some((row, _)) => format!("{}  \u{203A}", self.row_label(row)),
+            None => self.query.clone(),
+        }
     }
 
     /// Back from a row's actions to the results (with any files that came meanwhile).
@@ -788,6 +804,9 @@ impl Flyout {
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
             Action::Launch(i) => return self.launch(i, app),
             Action::ToggleGrid => {
+                if self.leave_acts(app) {
+                    return;
+                }
                 self.grid = !self.grid;
                 self.search();
                 self.update(app);

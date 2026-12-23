@@ -124,6 +124,36 @@ impl Dock {
         }
     }
 
+    /// The right-clicked icon's open windows: (window, title), and which one is in front.
+    pub fn menu_windows(&self) -> (Vec<(isize, String)>, isize) {
+        let Some(item) = self.hovered.and_then(|i| self.items.get(i)) else { return (Vec::new(), 0) };
+        let titles = item
+            .windows
+            .iter()
+            .map(|&w| {
+                let mut buf = [0u16; 256];
+                // SAFETY: `buf` outlives the call and its length is passed.
+                let n = unsafe { GetWindowTextW(HWND(w as *mut _), &mut buf) }.max(0) as usize;
+                let t = String::from_utf16_lossy(&buf[..n]);
+                (w, if t.trim().is_empty() { "(untitled)".to_string() } else { t })
+            })
+            .collect();
+        // SAFETY: plain query.
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) }.0 as isize;
+        (titles, front)
+    }
+
+    /// What starts one more of the right-clicked icon's app: its pin, or the exe of its windows.
+    pub fn menu_new(&self) -> Option<String> {
+        let item = self.hovered.and_then(|i| self.items.get(i))?;
+        if let Some(pin) = item.pin.and_then(|p| self.pins.get(p)) {
+            return Some(if pin.is_app_id() { format!(r"shell:AppsFolder\{}", pin.spec) } else { icon_path(&pin.spec).unwrap_or_else(|| pin.spec.clone()) });
+        }
+        let exe = item.icon.trim();
+        let frame = dock::exe_key(exe) == "applicationframehost.exe";
+        (exe.to_ascii_lowercase().ends_with(".exe") && !frame).then(|| exe.to_string())
+    }
+
     /// The strip at the bottom of the screen the dock keeps.
     pub fn reserved(&self) -> i32 {
         self.metrics.reserved()
@@ -588,7 +618,9 @@ extern "system" fn dock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_RBUTTONUP => {
             with_app(|a| {
                 let pin = a.dock.as_ref().and_then(|d| d.menu_pin());
-                a.show_menu(pin);
+                let (windows, front) = a.dock.as_ref().map(|d| d.menu_windows()).unwrap_or_default();
+                let new = a.dock.as_ref().and_then(|d| d.menu_new());
+                a.show_menu(pin, crate::DockMenu { windows, front, new });
             });
             return LRESULT(0);
         }

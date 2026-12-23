@@ -84,9 +84,26 @@ fn main() {
     }
 }
 
+/// What a right-click on a dock icon adds to veloce's menu: the icon's windows (window, title), the one in front, and
+/// what starts one more of its app.
+#[cfg(windows)]
+#[derive(Default)]
+pub(crate) struct DockMenu {
+    pub windows: Vec<(isize, String)>,
+    pub front: isize,
+    pub new: Option<String>,
+}
+
+/// Menu ids of a dock icon's windows, and how many are listed.
+#[cfg(windows)]
+const MENU_FIRST_WINDOW: u32 = 100;
+#[cfg(windows)]
+const MENU_WINDOWS: usize = 20;
+
 #[cfg(windows)]
 mod win {
     use crate::anim::{self, Fade};
+    use crate::{DockMenu, MENU_FIRST_WINDOW, MENU_WINDOWS};
     use crate::bar::{self, BarStyle, Measured, PillContent};
     use crate::config::{Config, ModuleKind};
     use crate::dockwin::Dock;
@@ -580,13 +597,15 @@ mod win {
         /// and quitting.
         /// The bar's and the dock's right-click menu. `pin`: the dock icon right-clicked, its pin and whether it is
         /// pinned now, for "Pin to dock" / "Unpin from dock" at the top.
-        pub(crate) fn show_menu(&mut self, pin: Option<(String, bool)>) {
+        pub(crate) fn show_menu(&mut self, pin: Option<(String, bool)>, dock: DockMenu) {
             let Some(owner) = self.pills.first().map(|p| p.hwnd) else { return };
             let pin_label = pin_label(pin.as_ref().is_some_and(|(_, on)| *on));
             let windows = t!("Панель задач Windows", "Windows taskbar", ja: "Windows タスクバー",
                 pt: "Barra de tarefas do Windows", zh: "Windows 任务栏", tw: "Windows 工作列", ko: "Windows 작업 표시줄",
                 cs: "Hlavní panel Windows", es: "Barra de tareas de Windows", de: "Windows-Taskleiste",
                 fr: "Barre des tâches Windows", tr: "Windows görev çubuğu");
+            let new_window = t!("Новое окно", "New window", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", tw: "新視窗",
+                ko: "새 창", cs: "Nové okno", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere");
             let quit = t!("Закрыть veloce", "Quit veloce", ja: "veloce を終了", pt: "Sair do veloce",
                 zh: "退出 veloce", tw: "結束 veloce", ko: "veloce 종료", cs: "Ukončit veloce", es: "Salir de veloce",
                 de: "veloce beenden", fr: "Quitter veloce", tr: "veloce'dan çık");
@@ -597,6 +616,17 @@ mod win {
                 use winrust_common::menu;
                 let Ok(m) = CreatePopupMenu() else { return };
                 let m = m.0;
+                // A dock icon's windows by title, the one in front ticked: pick one without Windows' thumbnails.
+                for (k, (w, title)) in dock.windows.iter().enumerate().take(MENU_WINDOWS) {
+                    let title: String = if title.chars().count() > 60 { title.chars().take(59).chain(['…']).collect() } else { title.clone() };
+                    menu::item(m, (MENU_FIRST_WINDOW + k as u32) as usize, "\u{E737}", &title, *w == dock.front);
+                }
+                if dock.new.is_some() {
+                    menu::item(m, 11, "\u{E710}", new_window, false);
+                }
+                if !dock.windows.is_empty() || dock.new.is_some() {
+                    menu::sep(m);
+                }
                 if let Some((_, pinned)) = &pin {
                     menu::item(m, 10, if *pinned { "\u{E77A}" } else { "\u{E718}" }, pin_label, false);
                     menu::sep(m);
@@ -611,6 +641,16 @@ mod win {
                 cmd as u32
             };
             match cmd {
+                c if (MENU_FIRST_WINDOW..MENU_FIRST_WINDOW + MENU_WINDOWS as u32).contains(&c) => {
+                    if let Some((w, _)) = dock.windows.get((c - MENU_FIRST_WINDOW) as usize) {
+                        winrust_common::fg::force_restore(*w as *mut core::ffi::c_void);
+                    }
+                }
+                11 => {
+                    if let Some(row) = dock.new {
+                        let _ = std::thread::Builder::new().name("launch".into()).spawn(move || crate::popup::launch_row(row));
+                    }
+                }
                 1 | 2 => {
                     let windows = cmd == 2;
                     if windows != self.windows_mode {
@@ -1415,7 +1455,7 @@ mod win {
                     let icon = a.pill_of(hwnd).and_then(|i| a.tray_icon_at(i, a.bar_point(i, lp).0));
                     match icon {
                         Some(icon) => crate::traywin::click(icon, false),
-                        None => a.show_menu(None),
+                        None => a.show_menu(None, DockMenu::default()),
                     }
                 });
                 return LRESULT(0);
