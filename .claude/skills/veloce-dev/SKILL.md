@@ -159,3 +159,5 @@ runs them in `run_command`. A new action: a `Kind` and `Do` variant, an entry, a
 - Files (`finder.rs`): asked from WinRust's search service on the "files" worker thread, debounced 150 ms; the answer
   comes back as `WM_APP_FILES` with the request number, and `Flyout::files_ready` adds them (`Row::File`). `/` = files
   only. `search()` asks only when the query changed; `compose()` builds the rows.
+- Row actions (`actions.rs`): Tab swaps `results` for the row's actions (`Do::Act`) and keeps the row in
+  `Flyout::acts`; `leave_acts()` composes the results again. Which actions a row gets is `actions::of`.

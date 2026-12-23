@@ -23,6 +23,8 @@ pub enum Do {
     Power(Power),
     /// Copies an answer of the calculator.
     Copy(String),
+    /// An action of the row Tab was pressed on (step 4).
+    Act(crate::actions::Act),
 }
 
 /// One kind of command, before a query fills in its value.

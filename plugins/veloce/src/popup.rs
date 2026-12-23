@@ -20,7 +20,7 @@ use crate::win::{App, WM_MOUSELEAVE, client_point, create_layer_window, log, reg
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -57,6 +57,8 @@ pub struct Flyout {
     files: Vec<String>,
     files_for: String,
     files_req: u64,
+    /// Tab on a row: the row, the selection to go back to; `results` then holds its actions.
+    acts: Option<(Row, usize)>,
     selected: usize,
     /// The launcher shows all apps as a grid ("Show all apps"), and its first visible row.
     grid: bool,
@@ -102,6 +104,7 @@ impl Flyout {
             files: Vec::new(),
             files_for: String::new(),
             files_req: 0,
+            acts: None,
             selected: 0,
             grid: false,
             scroll: 0,
@@ -164,7 +167,10 @@ impl Flyout {
             }
             FlyoutKind::Launcher => {
                 let v = LauncherView {
-                    query: self.query.clone(),
+                    query: match &self.acts {
+                        Some((row, _)) => format!("{}  \u{203A}", self.row_label(row)),
+                        None => self.query.clone(),
+                    },
                     query_width: app.measure_ui(&self.query),
                     placeholder: t!("Приложения, параметры, действия", "Apps, settings, actions", ja: "アプリ、設定、操作",
                         pt: "Apps, configurações, ações", zh: "应用、设置、操作", tw: "應用程式、設定、動作", ko: "앱, 설정, 작업",
@@ -335,6 +341,9 @@ impl Flyout {
             eprintln!("veloce: WinRust's search is not running: no files in the launcher");
         }
         self.files = files;
+        if self.acts.is_some() {
+            return; // shown when the actions are left
+        }
         let selected = self.selected;
         self.compose();
         self.selected = selected.min(self.results.len().saturating_sub(1));
@@ -423,7 +432,12 @@ impl Flyout {
 
     /// A typed character or Backspace in the launcher.
     fn edit_query(&mut self, app: &App, change: impl FnOnce(&mut String) -> bool) {
-        if self.kind == FlyoutKind::Launcher && change(&mut self.query) {
+        if self.kind != FlyoutKind::Launcher {
+            return;
+        }
+        // Typing in a row's actions goes back to the results and types there.
+        self.acts = None;
+        if change(&mut self.query) {
             self.search();
             self.update(app);
         }
@@ -455,6 +469,7 @@ impl Flyout {
                 app.status_changed();
             }
             Do::Brightness(v) => crate::radio::set_brightness(v),
+            Do::Act(act) => return self.run_act(act, app),
             Do::Copy(text) => {
                 if !copy_text(self.hwnd, &text) {
                     eprintln!("veloce: could not copy {text:?} to the clipboard");
@@ -467,6 +482,102 @@ impl Flyout {
                     return;
                 }
                 return self.power(p);
+            }
+        }
+        self.closing = true;
+    }
+
+    /// Tab: the selected row's actions in place of the results; Tab again (or Shift+Tab) goes back.
+    fn tab(&mut self, back: bool, app: &App) {
+        if self.kind != FlyoutKind::Launcher || self.grid {
+            return;
+        }
+        // Tab or Shift+Tab in a row's actions goes back; Shift+Tab on the results does nothing.
+        if self.leave_acts(app) || back {
+            return;
+        }
+        let Some(row) = self.results.get(self.selected).cloned() else { return };
+        let Some(subject) = self.subject(&row, app) else { return };
+        let rows = crate::actions::of(&subject)
+            .into_iter()
+            .map(|a| Row::Cmd(Command { label: act_label(a).to_string(), glyph: crate::actions::glyph(a), run: Do::Act(a) }))
+            .collect();
+        self.acts = Some((row, self.selected));
+        self.results = rows;
+        self.selected = 0;
+        self.update(app);
+    }
+
+    /// Back from a row's actions to the results (with any files that came meanwhile).
+    fn leave_acts(&mut self, app: &App) -> bool {
+        let Some((_, selected)) = self.acts.take() else { return false };
+        self.compose();
+        self.selected = selected.min(self.results.len().saturating_sub(1));
+        self.update(app);
+        true
+    }
+
+    /// What is known about a row for its actions; `None` for a command.
+    fn subject(&self, row: &Row, app: &App) -> Option<crate::actions::Subject> {
+        let pinned = |spec: &str| app.config.dock.pinned.iter().any(|p| p.trim().eq_ignore_ascii_case(spec));
+        match row {
+            Row::Cmd(_) => None,
+            Row::File(path) => {
+                let dir = std::path::Path::new(path).is_dir();
+                let exe = path.to_ascii_lowercase().ends_with(".exe");
+                let path = if dir && !path.ends_with('\\') { format!("{path}\\") } else { path.clone() };
+                Some(crate::actions::Subject { file: true, pinned: exe.then(|| pinned(&path)), path: Some(path) })
+            }
+            Row::App { row, .. } => {
+                use winrust_common::apps;
+                let path = match apps::id_of(row) {
+                    Some(id) => apps::program_path(id),
+                    None => Some(row.clone()),
+                };
+                let spec = pin_spec(row);
+                Some(crate::actions::Subject { file: false, pinned: spec.map(|s| pinned(&s)), path })
+            }
+        }
+    }
+
+    /// Runs an action of the row Tab was pressed on, and closes the launcher.
+    fn run_act(&mut self, act: crate::actions::Act, app: &mut App) {
+        use crate::actions::Act;
+        let Some((row, _)) = self.acts.take() else { return };
+        let subject = self.subject(&row, app);
+        let path = subject.as_ref().and_then(|s| s.path.clone()).map(|p| p.trim_end_matches('\\').to_string());
+        match act {
+            Act::Open => {
+                self.results = vec![row];
+                return self.launch(0, app);
+            }
+            Act::Pin | Act::Unpin => {
+                let spec = match &row {
+                    Row::App { row, .. } => pin_spec(row),
+                    _ => path.clone(),
+                };
+                if let Some(spec) = spec {
+                    app.set_pin(&spec, act == Act::Pin);
+                }
+            }
+            Act::CopyPath => {
+                if let Some(p) = &path {
+                    copy_text(self.hwnd, p);
+                }
+            }
+            Act::OpenWith | Act::RunAsAdmin | Act::ShowInFolder => {
+                if let Some(p) = path {
+                    let _ = std::thread::Builder::new().name("action".into()).spawn(move || {
+                        let ok = match act {
+                            Act::OpenWith => shell_verb("openas", &p),
+                            Act::RunAsAdmin => shell_verb("runas", &p),
+                            _ => show_in_folder(&p),
+                        };
+                        if !ok {
+                            eprintln!("veloce: {act:?} {p:?} failed");
+                        }
+                    });
+                }
             }
         }
         self.closing = true;
@@ -752,6 +863,9 @@ impl Flyout {
 
     /// The launcher row `i`'s right-click menu: "Pin to dock" or "Unpin from dock".
     fn pin_menu(&mut self, i: usize, app: &mut App) {
+        if self.acts.is_some() {
+            return;
+        }
         let Some(Row::App { row, .. }) = self.results.get(i) else { return };
         let Some(spec) = pin_spec(row) else { return };
         let pinned = app.config.dock.pinned.iter().any(|p| p.trim().eq_ignore_ascii_case(&spec));
@@ -1091,9 +1205,22 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             // SAFETY: plain value out.
             let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
             if key == VK_ESCAPE.0 {
-                with_app(|a| a.close_flyout(false));
+                // Esc in a row's actions goes back to the results; else it closes.
+                let mut back = false;
+                with_flyout(hwnd, |f, a| back = f.leave_acts(a));
+                if !back {
+                    with_app(|a| a.close_flyout(false));
+                }
+            } else if key == VK_TAB.0 {
+                // SAFETY: plain value out.
+                let shift = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                with_flyout(hwnd, |f, a| f.tab(shift, a));
             } else if key == VK_BACK.0 {
-                with_flyout(hwnd, |f, a| f.edit_query(a, |q| launcher::backspace(q, ctrl)));
+                with_flyout(hwnd, |f, a| {
+                    if !f.leave_acts(a) {
+                        f.edit_query(a, |q| launcher::backspace(q, ctrl));
+                    }
+                });
             } else if key == VK_UP.0 || key == VK_DOWN.0 {
                 with_flyout(hwnd, |f, a| {
                     if f.kind == FlyoutKind::Launcher {
@@ -1300,6 +1427,58 @@ fn copy_text(owner: HWND, text: &str) -> bool {
             let _ = GlobalFree(Some(g));
         }
         let _ = CloseClipboard();
+        ok
+    }
+}
+
+/// The text of a row's action, in the user's language.
+fn act_label(a: crate::actions::Act) -> &'static str {
+    use crate::actions::Act;
+    match a {
+        Act::Open => t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", tw: "開啟", ko: "열기", cs: "Otevřít", es: "Abrir",
+            de: "Öffnen", fr: "Ouvrir", tr: "Aç"),
+        Act::OpenWith => t!("Открыть с помощью…", "Open with…", ja: "プログラムから開く…", pt: "Abrir com…", zh: "打开方式…",
+            tw: "開啟檔案…", ko: "연결 프로그램…", cs: "Otevřít v programu…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…",
+            tr: "Birlikte aç…"),
+        Act::RunAsAdmin => t!("Запуск от имени администратора", "Run as administrator", ja: "管理者として実行",
+            pt: "Executar como administrador", zh: "以管理员身份运行", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행",
+            cs: "Spustit jako správce", es: "Ejecutar como administrador", de: "Als Administrator ausführen",
+            fr: "Exécuter en tant qu'administrateur", tr: "Yönetici olarak çalıştır"),
+        Act::ShowInFolder => t!("Показать в папке", "Show in folder", ja: "フォルダーに表示", pt: "Mostrar na pasta", zh: "在文件夹中显示",
+            tw: "在資料夾中顯示", ko: "폴더에서 보기", cs: "Zobrazit ve složce", es: "Mostrar en la carpeta", de: "Im Ordner anzeigen",
+            fr: "Afficher dans le dossier", tr: "Klasörde göster"),
+        Act::CopyPath => t!("Копировать путь", "Copy path", ja: "パスのコピー", pt: "Copiar caminho", zh: "复制路径", tw: "複製路徑",
+            ko: "경로 복사", cs: "Kopírovat cestu", es: "Copiar ruta", de: "Pfad kopieren", fr: "Copier le chemin", tr: "Yolu kopyala"),
+        Act::Pin | Act::Unpin => crate::win::pin_label(a == Act::Unpin),
+    }
+}
+
+/// ShellExecute with a verb ("openas", "runas") on a file. True when the shell took it.
+fn shell_verb(verb: &str, path: &str) -> bool {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::HSTRING;
+    // SAFETY: this thread's own apartment for the shell; strings that outlive the call.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let r = ShellExecuteW(None, &HSTRING::from(verb), &HSTRING::from(path), None, None, SW_SHOWNORMAL);
+        r.0 as isize > 32
+    }
+}
+
+/// Opens the folder a file is in with the file selected.
+fn show_in_folder(path: &str) -> bool {
+    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+    use windows::core::HSTRING;
+    // SAFETY: this thread's own apartment for the shell; the item id list is freed after the call.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let id = ILCreateFromPathW(&HSTRING::from(path));
+        if id.is_null() {
+            return false;
+        }
+        let ok = SHOpenFolderAndSelectItems(id, None, 0).is_ok();
+        ILFree(Some(id));
         ok
     }
 }

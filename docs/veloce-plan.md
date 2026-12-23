@@ -44,6 +44,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
+- Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
+  unpin, show in folder, copy path. Arrows and Enter pick one; Esc, Backspace, Tab or typing go back to the results.
 
 ## Next
 

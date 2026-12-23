@@ -15,6 +15,7 @@
 #[macro_use]
 extern crate winrust_common;
 
+mod actions;
 mod anim;
 mod bar;
 mod calendar;
