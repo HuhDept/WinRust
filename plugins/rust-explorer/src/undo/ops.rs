@@ -1,5 +1,5 @@
 use crate::*;
-use super::{HistoryEvent, OPERATING, PENDING, UndoAction, record, record_unsupported};
+use super::{HistoryEvent, UndoAction, record, record_unsupported};
 
 pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
     let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);

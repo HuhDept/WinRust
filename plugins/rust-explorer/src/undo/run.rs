@@ -1,10 +1,10 @@
 use crate::*;
-use super::{OPERATING, STACK, UndoAction, Take, drain_pending, steps::{already_exists_text, copy_forward, move_back, move_forward, moved_missing_text, not_found_text, recreate_created, remove_created}};
+use super::{OPERATING, STACK, UndoAction, Take, drain_pending, steps::{copy_forward, move_back, move_forward, not_found_text, recreate_created, remove_created}};
 
 pub(super) struct UndoOutcome {
-    remaining: Option<UndoAction>,
-    completed: Option<UndoAction>,
-    error: Option<String>,
+    pub(super) remaining: Option<UndoAction>,
+    pub(super) completed: Option<UndoAction>,
+    pub(super) error: Option<String>,
 }
 
 pub(super) fn done(completed: UndoAction) -> UndoOutcome { UndoOutcome { remaining: None, completed: Some(completed), error: None } }

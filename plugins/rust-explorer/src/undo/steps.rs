@@ -1,5 +1,5 @@
 use crate::*;
-use super::{UndoAction, run::{UndoOutcome, cancelled, done, failed, noop}};
+use super::{UndoAction, run::UndoOutcome};
 
 pub(super) fn already_exists_text(path: &Path) -> String {
     tf!("Уже существует: {}", "Already exists: {}", ja: "既に存在します: {}", pt: "Já existe: {}", zh: "已存在：{}", es: "Ya existe: {}", de: "Bereits vorhanden: {}", fr: "Existe déjà : {}", tr: "Zaten var: {}", tw: "已存在：{}", ko: "이미 있습니다: {}", uk: "Уже існує: {}", path.display())
