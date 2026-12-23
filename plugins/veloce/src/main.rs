@@ -138,6 +138,12 @@ mod win {
     const DOCK_TIMER: usize = 3;
     /// A fullscreen app was reported: checked again once the window in front has settled.
     const FULLSCREEN_TIMER: usize = 7;
+    /// After a Win key shortcut: the strips are reserved again, at once and on this timer's few ticks. Pressing Win
+    /// shows the auto-hidden Windows taskbar for a moment and Explorer works out the work area again without the bar's
+    /// strip: a window opened by Win+1 then covered the bar.
+    const WORKAREA_TIMER: usize = 8;
+    const WORKAREA_MS: u32 = 150;
+    const WORKAREA_TICKS: u32 = 8;
     const FULLSCREEN_SETTLE_MS: u32 = 300;
     const DOCK_SETTLE_MS: u32 = 60;
     /// "TaskbarCreated": explorer (re)started; its appbar list is empty and its taskbar visible again.
@@ -202,6 +208,8 @@ mod win {
         took_taskbar: bool,
         /// The bar and dock are hidden for a fullscreen app.
         fullscreen: bool,
+        /// Ticks of `WORKAREA_TIMER` left.
+        workarea_ticks: u32,
         pub(crate) dock: Option<Dock>,
         /// Switched to the Windows taskbar from the menu: taskbar shown, no dock, until switched back.
         windows_mode: bool,
@@ -340,6 +348,7 @@ mod win {
             shown_once: false,
             took_taskbar: false,
             fullscreen: false,
+            workarea_ticks: 0,
             dock: None,
             windows_mode: false,
             template_widths: std::collections::HashMap::new(),
@@ -1195,6 +1204,24 @@ mod win {
             }
         }
 
+        /// Reserves the bar's and the dock's strips again if Explorer reset them, and hides its taskbar again.
+        fn keep_strips(&mut self) {
+            if self.took_taskbar {
+                shell::hide_taskbar_if_shown();
+                if shell::keep_work_area() {
+                    trace!("the work area was reset (Win key): the strips are reserved again");
+                }
+            }
+        }
+
+        /// A Win key shortcut: keeps the strips now and for the next second or so (see `WORKAREA_TIMER`).
+        fn watch_strips(&mut self) {
+            self.keep_strips();
+            self.workarea_ticks = WORKAREA_TICKS;
+            // SAFETY: our own timer.
+            let _ = unsafe { SetTimer(Some(self.hwnd), WORKAREA_TIMER, WORKAREA_MS, None) };
+        }
+
         /// Win+1…9: the dock's app at that place, as a click on it would (start, bring forward, next window, minimize).
         /// Win+A: quick settings, from the status pill (or the network, volume or battery pill).
         fn combo(&mut self, c: crate::keys::Combo) {
@@ -1307,6 +1334,17 @@ mod win {
                 });
                 return LRESULT(0);
             }
+            WM_TIMER if wp.0 == WORKAREA_TIMER => {
+                with_app(|a| {
+                    a.keep_strips();
+                    a.workarea_ticks = a.workarea_ticks.saturating_sub(1);
+                    if a.workarea_ticks == 0 {
+                        // SAFETY: our own timer.
+                        let _ = unsafe { KillTimer(Some(hwnd), WORKAREA_TIMER) };
+                    }
+                });
+                return LRESULT(0);
+            }
             WM_TIMER if wp.0 == FULLSCREEN_TIMER => {
                 // SAFETY: our own timer.
                 let _ = unsafe { KillTimer(Some(hwnd), FULLSCREEN_TIMER) };
@@ -1339,12 +1377,18 @@ mod win {
                 return LRESULT(0);
             }
             crate::keys::sys::WM_APP_START => {
-                with_app(App::start_key);
+                with_app(|a| {
+                    a.watch_strips();
+                    a.start_key();
+                });
                 return LRESULT(0);
             }
             crate::keys::sys::WM_APP_COMBO => {
                 if let Some(c) = crate::keys::Combo::from_code(wp.0) {
-                    with_app(|a| a.combo(c));
+                    with_app(|a| {
+                        a.watch_strips();
+                        a.combo(c);
+                    });
                 }
                 return LRESULT(0);
             }
