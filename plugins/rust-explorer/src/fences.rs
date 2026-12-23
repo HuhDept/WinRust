@@ -976,6 +976,25 @@ impl Surface {
         self.px[k] = (oa << 24) | (mix(sr, (d >> 16) & 255) << 16) | (mix(sg, (d >> 8) & 255) << 8) | mix(sb, d & 255);
     }
 
+    /// Source-over a premultiplied RGBA scratch surface (DirectWrite grayscale coverage on a layered surface). The
+    /// destination stores straight alpha, so recover each covered pixel's color by dividing out its coverage (`over`
+    /// would multiply by alpha a second time and darken antialiased edges).
+    fn over_premultiplied(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
+        for sy in 0..sh {
+            let y = y0 + sy;
+            if y < 0 || y >= self.h { continue; }
+            for sx in 0..sw {
+                let x = x0 + sx;
+                if x < 0 || x >= self.w { continue; }
+                let s = scratch[(sy * sw + sx) as usize];
+                let sa = (s >> 24) & 255;
+                if sa == 0 { continue; }
+                let straight = |c: u32| ((c * 255 + sa / 2) / sa).min(255);
+                self.blend(x, y, sa, straight((s >> 16) & 255), straight((s >> 8) & 255), straight(s & 255));
+            }
+        }
+    }
+
     /// Source-over a straight-alpha scratch surface (read back from a GDI+ bitmap) at (x0, y0).
     fn over(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
         for sy in 0..sh {
@@ -1104,7 +1123,14 @@ unsafe fn paint(h: HWND, i: usize) {
     let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
-            draw_text_gp(sc_.dc, s, RECT { left: sc(1), top: sc(1), right: tw + sc(1), bottom: th + sc(1) }, colorref, left);
+            let tr = RECT { left: sc(1), top: sc(1), right: tw + sc(1), bottom: th + sc(1) };
+            // DirectWrite + Direct2D, the same text engine as the topbar clock/date. Transparent scratch requires its
+            // premultiplied grayscale-alpha target; ClearType subpixel AA cannot be lifted from a DIB as a clean mask.
+            let native = draw_text_native(sc_.dc, s, tr, colorref, left);
+            if !native {
+                std::ptr::write_bytes(sc_.bits, 0, (sc_.w * sc_.h) as usize);
+                draw_text_gp(sc_.dc, s, tr, colorref, left);
+            }
             let px = sc_.pixels();
             drop(sc_);
             let shadow = shadow_pixels(&px, c.dark);
@@ -1114,7 +1140,8 @@ unsafe fn paint(h: HWND, i: usize) {
             } else {
                 surf.over(&shadow, tw + sc(2), th + sc(2), sx, sy + sc(1).max(1));
             }
-            surf.over(&px, tw + sc(2), th + sc(2), sx, sy);
+            if native { surf.over_premultiplied(&px, tw + sc(2), th + sc(2), sx, sy); }
+            else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
     };
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
@@ -1244,7 +1271,37 @@ unsafe fn paint(h: HWND, i: usize) {
     }
 }
 
-/// Draws text with GDI+ onto a scratch DC (opaque), centred or left-aligned in `r`.
+thread_local! { static FENCE_TEXT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }
+
+/// GDI HFONT only supplies family/size/weight to the shared DirectWrite renderer. Regular 400 matches the clock's
+/// date line and the fence's previous GDI+ FontStyleRegular; weight is not synthesized by a dark halo.
+unsafe fn fence_text_font() -> HFONT {
+    FENCE_TEXT_FONT.with(|slot| {
+        let mut font = slot.get();
+        if font == 0 {
+            let px = (unsafe { desk_alpha::label_font_px() } / ui::scale()).round().max(9.0) as i32;
+            font = ui::font(px, 400, ui_face());
+            slot.set(font);
+        }
+        font as HFONT
+    })
+}
+
+/// Draws fence text with DirectWrite through the shared `winrust_common::dwrite` renderer, on a premultiplied-alpha
+/// grayscale scratch target. Returns false when Direct2D/DirectWrite could not render (the caller then uses GDI+).
+unsafe fn draw_text_native(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool) -> bool {
+    unsafe {
+        let _pm = winrust_common::dwrite::premultiplied_scope(true);
+        let font = fence_text_font();
+        let old = SelectObject(dc, font as HGDIOBJ);
+        let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if left { DT_LEFT } else { DT_CENTER };
+        let ok = winrust_common::dwrite::draw_text(dc, s, r, colorref, flags);
+        SelectObject(dc, old);
+        ok
+    }
+}
+
+/// GDI+ fallback for systems where DirectWrite/Direct2D is unavailable; centred or left-aligned in `r`.
 unsafe fn draw_text_gp(dc: HDC, s: &str, r: RECT, colorref: u32, left: bool) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     unsafe {
@@ -2845,6 +2902,30 @@ mod tests {
             drop(scratch);
             assert_eq!(out[(px * px / 2) as usize], 0xFF09_94DD, "direct cached draw keeps the icon's fill and RGBA color");
             GdipDisposeImage(bitmap as *mut GpImage);
+        }
+    }
+
+    #[test]
+    fn premultiplied_text_is_unpremultiplied_once_before_source_over() {
+        let mut surf = Surface::new(1, 1);
+        surf.fill_round(RECT { left: 0, top: 0, right: 1, bottom: 1 }, 0xFFFF_FFFF, 0);
+        // 50 % coverage of a white brush in a premultiplied scratch buffer: RGB already equals the coverage.
+        surf.over_premultiplied(&[0x8080_8080], 1, 1, 0, 0);
+        assert_eq!(surf.px[0], 0xFFFF_FFFF, "multiplying by alpha twice would turn this into a dark gray edge");
+    }
+
+    #[test]
+    fn directwrite_renders_native_grayscale_coverage_for_fence_text() {
+        crate::ui::set_dpi(96);
+        unsafe {
+            let scratch = Scratch::new(160, 48).unwrap();
+            let r = RECT { left: 4, top: 4, right: 156, bottom: 44 };
+            assert!(draw_text_native(scratch.dc, "13:34 QAS800", r, 0x001A_1A1A, false));
+            let px = scratch.pixels();
+            let covered: Vec<u32> = px.iter().copied().filter(|p| p >> 24 != 0).collect();
+            assert!(covered.len() > 20, "the native renderer must produce visible glyph coverage");
+            assert!(covered.iter().all(|p| { let a = p >> 24; let (r, g, b) = ((p >> 16) & 255, (p >> 8) & 255, p & 255); r == g && g == b && r <= a + 1 }), "grayscale premultiplied coverage, not ClearType color fringes");
+            assert!(covered.iter().any(|p| { let a = p >> 24; a > 32 && a < 240 }), "antialiased edge coverage must be present");
         }
     }
 
