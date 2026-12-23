@@ -9,6 +9,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   Modules, order and look come from `veloce.toml` and `palette.toml`, and changes apply while it runs.
 - Takes the taskbar's place (Explorer keeps running); right-click menu to switch back to the Windows taskbar or quit.
 - Bottom dock: pinned and open apps; a click starts, brings to the front or minimizes.
+- Maximized windows stay between the bar and the dock (the reserved strips are put back if reset); the bar and
+  dock hide for fullscreen apps (games, videos, F11) and stay when the desktop is in front.
 - Launcher: app search with icons, Store apps with their own logos, "Show all apps" grid. The Win key opens it.
 - Quick settings: connection line, Wi-Fi / Bluetooth / airplane tiles, volume and brightness sliders, Wi-Fi networks.
 - Notifications: count on the bar, list with dismiss and "Clear all".
