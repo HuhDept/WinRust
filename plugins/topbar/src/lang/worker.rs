@@ -111,14 +111,14 @@ static LANG_BUSY: AtomicBool = AtomicBool::new(false);
 
 pub(crate) unsafe fn init(bar: HWND) {
     let (tx, rx) = mpsc::channel();
-    LANG_WORK.lock().unwrap().replace(tx);
+    LANG_WORK.lock().unwrap_or_else(|e| e.into_inner()).replace(tx);
     let bar = bar as isize;
     thread::spawn(move || {
         while let Ok(target) = rx.recv() {
             let target = target as HWND;
             let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
             let label = lang_name(target, layout);
-            LANG_RESULT.lock().unwrap().replace((target as isize, layout as isize, label));
+            LANG_RESULT.lock().unwrap_or_else(|e| e.into_inner()).replace((target as isize, layout as isize, label));
             if PostMessageW(bar as HWND, LANG_READY, 0, 0) == 0 {
                 LANG_BUSY.store(false, Relaxed);
             }
@@ -127,21 +127,27 @@ pub(crate) unsafe fn init(bar: HWND) {
 }
 
 pub(crate) unsafe fn stop() {
-    LANG_WORK.lock().unwrap().take();
+    LANG_WORK.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
 pub(crate) unsafe fn refresh_lang() {
+    let target = lang_target();
+    let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
+    // Non-IME layouts cannot change their indicator without target or HKL changing; skip idle worker wakeups.
+    if layout as usize & 0x3ff != LANG_CHINESE as usize && LANG_SOURCE.get() == Some((target as isize, layout as isize)) {
+        return;
+    }
     if LANG_BUSY.swap(true, Relaxed) {
         return;
     }
-    if LANG_WORK.lock().unwrap().as_ref().is_none_or(|tx| tx.send(lang_target() as isize).is_err()) {
+    if LANG_WORK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|tx| tx.send(target as isize).is_err()) {
         LANG_BUSY.store(false, Relaxed);
     }
 }
 
 pub(crate) unsafe fn lang_ready(bar: HWND) {
     LANG_BUSY.store(false, Relaxed);
-    let Some(result) = LANG_RESULT.lock().unwrap().take() else {
+    let Some(result) = LANG_RESULT.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         refresh_lang();
         return;
     };

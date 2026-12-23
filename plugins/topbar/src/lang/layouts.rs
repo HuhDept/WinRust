@@ -133,9 +133,15 @@ pub(super) fn lang_short_of(lang: u32) -> String {
     if s == "ENU" { "ENG".into() } else { s }
 }
 
-/// Keyboard layout name and its short tag ("ROP", "ITA", …).
+static LAYOUT_NAMES: Mutex<Vec<(usize, String, String)>> = Mutex::new(Vec::new());
+
+/// Keyboard layout name and its short tag ("ROP", "ITA", …), cached per HKL so polling never hits the registry.
 pub(crate) unsafe fn layout_names(k: HKL) -> (String, String) {
-    let bits = k as usize as u32;
+    let key = k as usize;
+    if let Some((_, name, short)) = LAYOUT_NAMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(h, _, _)| *h == key) {
+        return (name.clone(), short.clone());
+    }
+    let bits = key as u32;
     let lang = bits & 0xffff;
     let lang_short = lang_short_of(lang);
     let get_lang_name = || {
@@ -143,12 +149,20 @@ pub(crate) unsafe fn layout_names(k: HKL) -> (String, String) {
         let n = GetLocaleInfoW(lang, 2, b.as_mut_ptr(), 96).max(1) as usize - 1; // LOCALE_SLOCALIZEDDISPLAYNAME
         String::from_utf16_lossy(&b[..n])
     };
-    match klid_of(bits) {
+    let pair = match klid_of(bits) {
         Some(id) => {
             let name = layout_label(&id).unwrap_or_else(get_lang_name);
             let short = layout_short(&id, &lang_short);
             (name, short)
         }
         None => (get_lang_name(), lang_short),
+    };
+    let mut cache = LAYOUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if !cache.iter().any(|(h, _, _)| *h == key) {
+        if cache.len() >= 64 {
+            cache.clear();
+        }
+        cache.push((key, pair.0.clone(), pair.1.clone()));
     }
+    pair
 }
