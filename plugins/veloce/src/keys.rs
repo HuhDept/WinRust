@@ -212,6 +212,12 @@ pub mod sys {
             let down = wp.0 == WM_KEYDOWN as usize || wp.0 == WM_SYSKEYDOWN as usize;
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
             let is_win = k.vkCode == super::VK_LWIN || k.vkCode == super::VK_RWIN;
+            // Temporary, to find where Win+A goes: Win, Ctrl, Alt and A as the hook sees them.
+            if cfg!(debug_assertions) && matches!(k.vkCode, 0x5B | 0x5C | 0x11 | 0xA2 | 0xA3 | 0x12 | 0xA4 | 0xA5 | 0x41) {
+                let held = STATE.with(|s| s.get().held());
+                eprintln!("veloce: key {:#x} {} scan {:#x}{}, Win held before: {held}", k.vkCode, if down { "down" } else { "up" }, k.scanCode,
+                    if injected { " (injected)" } else { "" });
+            }
             // Win+1…9 and Win+A: the hidden taskbar answered them; now veloce does. The key never reaches Windows.
             if !is_win && !injected {
                 if COMBO_KEY.get() == k.vkCode {
@@ -221,9 +227,6 @@ pub mod sys {
                     return LRESULT(1);
                 }
                 let held = STATE.with(|s| s.get().held());
-                if cfg!(debug_assertions) && down && Combo::of(k.vkCode).is_some() && COMBO_KEY.get() == 0 {
-                    eprintln!("veloce: key {:#x} down, Win held: {held}, remote window in front: {}", k.vkCode, foreground_is_remote());
-                }
                 if down && held && !foreground_is_remote() {
                     if let Some(c) = Combo::of(k.vkCode) {
                         STATE.with(|s| {
