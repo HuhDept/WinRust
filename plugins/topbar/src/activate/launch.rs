@@ -62,7 +62,7 @@ pub(crate) unsafe fn launch_instance(button: DragButton) {
 }
 
 /// App id of the Store app a .lnk of a pin points into (its package folder), None for anything else.
-pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
+unsafe fn msix_app_id(lnk: &str) -> Option<String> {
     let (family, _) = msix_family(&lnk_target(&wide(lnk)))?;
     let prefix = format!("{family}!").to_lowercase();
     fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix))

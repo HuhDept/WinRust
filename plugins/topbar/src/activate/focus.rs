@@ -10,12 +10,12 @@ pub(crate) unsafe fn force_fg(hw: HWND) {
 }
 
 /// Restores a minimized window without injecting a keystroke into whatever was in front: see `fg::force_restore`.
-pub(super) unsafe fn force_fg_restore(hw: HWND) {
+unsafe fn force_fg_restore(hw: HWND) {
     winrust_common::fg::force_restore(hw);
 }
 
 /// Restores a minimized window without waiting on this thread for the activation: see `fg::force_restore_async`.
-pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
+unsafe fn force_fg_restore_async(hw: HWND) {
     winrust_common::fg::force_restore_async(hw);
 }
 
