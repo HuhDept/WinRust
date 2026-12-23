@@ -121,7 +121,7 @@ pub(crate) unsafe fn register(host: HWND, wins: &[HWND], rects: &[RECT]) -> Vec<
     register_cards(host, wins, rects, &[])
 }
 
-pub(super) unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: &[bool]) -> Vec<Option<Thumbnail>> {
+unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: &[bool]) -> Vec<Option<Thumbnail>> {
     let icons = wins.iter().map(|&w| load_card_icon(host, w)).collect();
     CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, icons); });
     wins.iter().zip(rects).enumerate().map(|(k, (&w, r))| {

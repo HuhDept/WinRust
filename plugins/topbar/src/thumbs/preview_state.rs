@@ -120,7 +120,7 @@ thread_local! {
 /// controls never sit on a window the media does not belong to. The session names its app (an AppUserModelID or exe);
 /// when several windows of that app could be the player and the track title is distinctive, only the windows whose own
 /// title carries the track count.
-pub(super) unsafe fn media_for(wins: &[HWND]) -> Vec<bool> {
+unsafe fn media_for(wins: &[HWND]) -> Vec<bool> {
     let Some(m) = crate::quick::MEDIA.lock().ok().and_then(|g| g.clone()) else {
         return vec![false; wins.len()];
     };
@@ -153,7 +153,7 @@ pub(super) fn media_flags(cards: &[PreviewCard]) -> Vec<bool> {
     cards.iter().map(|c| if c.window_hwnd().is_some() { k += 1; flags[k - 1] } else { false }).collect()
 }
 
-pub(super) fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
+fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
     cards.iter().filter_map(PreviewCard::window_hwnd).collect()
 }
 

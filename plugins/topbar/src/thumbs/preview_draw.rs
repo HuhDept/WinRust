@@ -19,7 +19,7 @@ pub(super) unsafe fn release_pv(state: &mut PvState) {
     }
 }
 
-pub(super) unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnail> {
+unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnail> {
     let mut affinity = WDA_NONE;
     if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE {
         return None;
@@ -79,7 +79,7 @@ pub(super) unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects:
     (thumbs, icons)
 }
 
-pub(super) unsafe fn draw_snap_icon(dc: HDC, x: i32, y: i32, size: i32, work: RECT, members: &[(HWND, RECT)], col: u32) {
+unsafe fn draw_snap_icon(dc: HDC, x: i32, y: i32, size: i32, work: RECT, members: &[(HWND, RECT)], col: u32) {
     let canvas = RECT { left: x, top: y, right: x + size, bottom: y + size };
     for &(_, mr) in members {
         if let Some(p) = group_pane_rect(canvas, work, mr, sc(1).max(1)) {
