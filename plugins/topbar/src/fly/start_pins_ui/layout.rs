@@ -28,7 +28,7 @@ fn folder_indent() -> i32 {
     (crate::app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), crate::opt(crate::Opt::AppIconPx)) / 2).max(1)
 }
 
-pub(super) fn letter_bucket(name: &str) -> String {
+fn letter_bucket(name: &str) -> String {
     match name.trim_start().chars().next() {
         Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
         _ => "#".to_string(),

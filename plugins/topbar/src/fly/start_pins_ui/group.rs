@@ -13,7 +13,7 @@ pub(in crate::fly) fn group_visible_rows(h: i32, member_count: usize) -> usize {
     member_count.div_ceil(GROUP_COLS).max(1).min(max_fit)
 }
 
-pub(super) fn group_max_scroll_row(h: i32, member_count: usize) -> usize {
+fn group_max_scroll_row(h: i32, member_count: usize) -> usize {
     let total_rows = member_count.div_ceil(GROUP_COLS).max(1);
     total_rows.saturating_sub(group_visible_rows(h, member_count))
 }
