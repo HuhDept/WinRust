@@ -26,6 +26,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Command bar, step 1: the launcher also finds Settings pages and veloce's actions (`commands.rs`). "wifi off",
   "bluetooth on", "vol 30", "mute", "bright 60", "lock", "restart" (Enter twice), "display", "update"; `>` lists actions
   only, `?` Settings pages only. Matched by English words and by the name in the user's language.
+- Command bar, step 2: a calculator and unit conversion (`calc.rs`). "12*37", "2^10", "15% of 80", "5 km in miles",
+  "100 f in c", "2 gb in mb"; the answer is the first row and Enter copies it; `=` asks for the calculator only.
 - The taskbar is given back before a restart, shut down or sign out (veloce's own or Windows').
 - Power buttons in the CPU / memory flyout: lock, sleep, sign out, restart, shut down (the last three ask twice).
 - "Pin to dock" / "Unpin from dock" from a dock icon's or a launcher app's right-click menu.
@@ -38,8 +40,6 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
-- Command bar, step 2: a calculator and unit conversion (`calc.rs`). "12*37", "2^10", "15% of 80", "5 km in miles",
-  "100 f in c", "2 gb in mb"; the answer is the first row and Enter copies it; `=` asks for the calculator only.
 
 ## Next
 
