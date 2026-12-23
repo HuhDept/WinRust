@@ -100,7 +100,7 @@ fn shown_files(done: u64, total: u64) -> u64 {
 
 /// The status line text while a job runs.
 pub fn status_text() -> Option<String> {
-    let p = JOB.lock().unwrap().clone()?;
+    let p = JOB.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
@@ -172,25 +172,25 @@ fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
 
 /// A snapshot of the running job for the progress dialog; None while nothing runs.
 pub fn progress() -> Option<Snapshot> {
-    let j = JOB.lock().unwrap();
+    let j = JOB.lock().unwrap_or_else(|e| e.into_inner());
     j.as_ref().map(|p| snapshot_of(p, true))
 }
 
 /// The final snapshot of the job that just ended (taken before JOB was cleared), so a very short job still shows
 /// its real counts and completion instead of the last polled state.
 pub fn finished() -> Option<Snapshot> {
-    FINISHED.lock().unwrap().clone()
+    FINISHED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Asks the running job to stop (copy/move, delete, pack, unpack). Half-made files or archives are cleaned up.
 pub fn cancel() {
-    if let Some(p) = JOB.lock().unwrap().as_ref() {
+    if let Some(p) = JOB.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         p.cancel.store(true, Relaxed);
     }
 }
 
 pub(super) fn answer(id: u64, choice: Choice) {
-    if let Some(p) = JOB.lock().unwrap().as_ref() {
+    if let Some(p) = JOB.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         p.conflicts.answer(id, choice);
     }
 }
@@ -206,12 +206,12 @@ pub fn last_failed() -> bool {
 
 /// Whether the running job is paused.
 pub fn paused() -> bool {
-    JOB.lock().unwrap().as_ref().is_some_and(|p| p.is_paused())
+    JOB.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.is_paused())
 }
 
 /// Pauses or resumes the running job.
 pub fn set_paused(on: bool) {
-    let j = JOB.lock().unwrap();
+    let j = JOB.lock().unwrap_or_else(|e| e.into_inner());
     let Some(p) = j.as_ref() else { return };
     let was = p.pause.swap(on, Relaxed);
     let elapsed = p.started.elapsed().as_millis() as u64;
@@ -253,10 +253,10 @@ fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     let p = Progress::new(what);
     LAST_CANCELLED.store(false, Relaxed);
     LAST_FAILED.store(false, Relaxed);
-    *FINISHED.lock().unwrap() = None; // a new job: the previous final snapshot is no longer relevant
-    *JOB.lock().unwrap() = Some(p.clone());
+    *FINISHED.lock().unwrap_or_else(|e| e.into_inner()) = None; // a new job: the previous final snapshot is no longer relevant
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
     if !unsafe { super::progress::show(&p.what) } {
-        *JOB.lock().unwrap() = None;
+        *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
         RUNNING.store(false, Relaxed);
         return None; // never start a job that could wait for a missing dialog
     }
@@ -266,8 +266,8 @@ fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
 fn complete(p: &Progress, failed: bool) {
     LAST_CANCELLED.store(p.cancelled(), Relaxed);
     LAST_FAILED.store(failed, Relaxed);
-    *FINISHED.lock().unwrap() = Some(snapshot_of(p, false));
-    *JOB.lock().unwrap() = None;
+    *FINISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot_of(p, false));
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     RUNNING.store(false, Relaxed);
     unsafe { super::progress::job_ended(); }
 }
@@ -552,6 +552,27 @@ fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
 
 const BIG: u64 = 256 << 20;
 
+/// Null-terminated wide path for the Win32 file calls. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
+/// does for its own calls; shorter paths stay as they are. The prefix turns off normalization, so the path is made absolute first.
+pub(crate) fn long_path(p: &Path) -> Vec<u16> {
+    use std::{os::windows::ffi::OsStrExt, path::{Component, Prefix}};
+    const LONG: usize = 248; // the limit for a folder: MAX_PATH less an 8.3 name
+    let plain = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let short = plain(p);
+    if short.len() < LONG { return short; }
+    let Ok(full) = std::path::absolute(p) else { return short; };
+    let wide = plain(&full);
+    let (prefix, skip) = match full.components().next() {
+        Some(Component::Prefix(k)) => match k.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2), // without the two leading separators
+            _ => return wide, // already verbatim, or a device
+        },
+        _ => return wide,
+    };
+    prefix.encode_utf16().chain(wide[skip..].iter().copied()).collect()
+}
+
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
 /// Only on separate SSDs (`unbuffered`): on a spinning disk unbuffered I/O makes the head seek between the small
 /// alternating reads of the source and writes of the copy, cutting a same-disk copy to ~58 MB/s where the cached
@@ -565,9 +586,9 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
         // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
         if !prog.wait() { 1 } else { 0 }
     }
-    let w = |p: &Path| -> Vec<u16> { std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()).chain([0]).collect() };
+    let (from, to) = (long_path(src), long_path(dst));
     let run = |flags: u32, state: &mut (&Progress, u64)| -> std::io::Result<()> {
-        let ok = unsafe { CopyFileExW(w(src).as_ptr(), w(dst).as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
+        let ok = unsafe { CopyFileExW(from.as_ptr(), to.as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
         if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     };
     let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
@@ -705,13 +726,12 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress
 }
 
 fn keep_attributes(src: &Path, dst: &Path) {
-    use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+    use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::*;
     let Ok(m) = fs::metadata(src) else { return };
     let marks = m.file_attributes() & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
     if marks != 0 {
-        let path: Vec<u16> = dst.as_os_str().encode_wide().chain([0]).collect();
-        unsafe { SetFileAttributesW(path.as_ptr(), marks) };
+        unsafe { SetFileAttributesW(long_path(dst).as_ptr(), marks) };
     }
 }
 
@@ -772,7 +792,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
                             _ = p.files.fetch_add(1, Relaxed);
                         }
                         Ok(false) => {
-                            skipped.lock().unwrap().insert(e.0.clone());
+                            skipped.lock().unwrap_or_else(|e| e.into_inner()).insert(e.0.clone());
                             p.total_bytes.fetch_sub(e.2.unwrap(), Relaxed);
                             p.total_files.fetch_sub(1, Relaxed);
                         }
@@ -781,7 +801,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
                         }
                         Err(err) => {
                             if fs::symlink_metadata(&dst).is_ok() { mutated.store(true, Relaxed); } // a partial file may remain
-                            errors.lock().unwrap().push(format!("{}: {err}", e.0.display()));
+                            errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {err}", e.0.display()));
                         }
                     }
                 }
@@ -868,11 +888,11 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
                                 p.files.fetch_add(1, Relaxed);
                             }
                             Ok(false) => {
-                                keep.lock().unwrap().extend(path.ancestors().skip(1).map(Path::to_owned));
+                                keep.lock().unwrap_or_else(|e| e.into_inner()).extend(path.ancestors().skip(1).map(Path::to_owned));
                                 p.total_bytes.fetch_sub(len, Relaxed);
                                 p.total_files.fetch_sub(1, Relaxed);
                             }
-                            Err(e) => errors.lock().unwrap().push(format!("{}: {e}", path.display())),
+                            Err(e) => errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", path.display())),
                         }
                     }
                 });
@@ -883,7 +903,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         }
         // deepest first so children are gone before their parent
         let mut folders = folders;
-        let mut keep = keep.into_inner().unwrap();
+        let mut keep = keep.into_inner().unwrap_or_else(|e| e.into_inner());
         folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
         for dir in &folders {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
@@ -892,12 +912,12 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
             match p.run_item(dir, || remove_entry(dir, true)) {
                 Ok(false) => keep.extend(dir.ancestors().skip(1).map(Path::to_owned)),
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    errors.lock().unwrap().push(format!("{}: {e}", dir.display()));
+                    errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", dir.display()));
                 }
                 _ => {}
             }
         }
-        let errors = errors.into_inner().unwrap();
+        let errors = errors.into_inner().unwrap_or_else(|e| e.into_inner());
         if !errors.is_empty() {
             return Err(JobError { message: tf!("Не удалено: {}", "Could not delete: {}", ja: "削除できませんでした: {}", pt: "Não foi possível excluir: {}", zh: "无法删除：{}", es: "No se pudo eliminar: {}", de: "Konnte nicht löschen: {}", fr: "Impossible de supprimer : {}", tr: "Silinemedi: {}", tw: "無法刪除：{}", uk: "Не видалено: {}", errors[..errors.len().min(5)].join("\n")), invalidate_undo: true });
         }
@@ -1369,6 +1389,37 @@ mod tests {
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
         assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn only_long_paths_get_the_verbatim_prefix() {
+        let s = |p: &str| String::from_utf16(long_path(Path::new(p)).strip_suffix(&[0]).unwrap()).unwrap();
+        let long = "x".repeat(250);
+        assert_eq!(s(r"C:\a\b.txt"), r"C:\a\b.txt");
+        assert_eq!(s(r"\\srv\share\b.txt"), r"\\srv\share\b.txt");
+        assert_eq!(s(&format!(r"C:\{long}")), format!(r"\\?\C:\{long}"));
+        assert_eq!(s(&format!(r"C:/a/../{long}")), format!(r"\\?\C:\{long}"), "normalized before the prefix");
+        assert_eq!(s(&format!(r"\\srv\share\{long}")), format!(r"\\?\UNC\srv\share\{long}"));
+        assert_eq!(s(&format!(r"\\?\C:\{long}")), format!(r"\\?\C:\{long}"), "never twice");
+    }
+
+    #[test]
+    fn files_deeper_than_max_path_are_copied() {
+        let d = tmp("longpath");
+        // the folder names alone are 200 characters, so both sides pass MAX_PATH (260) wherever the temp folder is
+        let deep: PathBuf = ["n".repeat(100), "m".repeat(100)].iter().collect();
+        let name = format!("{}.txt", "f".repeat(60));
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(src.join(&deep)).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join(&deep).join(&name), b"deep").unwrap();
+        let p = Progress::new(String::new());
+        let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
+        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        let copied = dst.join("src").join(&deep).join(&name);
+        assert!(copied.as_os_str().len() > 260);
+        assert_eq!(fs::read(&copied).unwrap(), b"deep");
         fs::remove_dir_all(&d).unwrap();
     }
 
