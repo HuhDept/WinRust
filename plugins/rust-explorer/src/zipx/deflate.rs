@@ -1,6 +1,7 @@
 use super::*;
 use super::huffman::{BitW, HASH_BITS, LAZY_BELOW, MAX_CHAIN, WIN, code_lengths, codes};
 
+/// Deflate with a bit stream that continues across chunks; a match may reach back into the last 32 KB of the previous chunk.
 pub struct Deflater {
     bw: BitW,
     head: Vec<u32>,

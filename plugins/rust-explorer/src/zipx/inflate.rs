@@ -1,6 +1,6 @@
 use super::*;
 use super::deflate::{FLUSH_AT};
-use super::huffman::{WIN, codes};
+use super::huffman::{WIN};
 use std::{io::{self, Read, Write}};
 
 // ---------- inflate ----------

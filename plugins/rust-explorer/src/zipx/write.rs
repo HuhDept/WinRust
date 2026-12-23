@@ -66,7 +66,7 @@ impl<W: Write> Writer<W> {
 
     /// Tests: ZIP64 fields from a small size on, to exercise them without gigabytes.
     #[cfg(test)]
-    fn with_limit(mut self, limit: u64) -> Self {
+    pub(super) fn with_limit(mut self, limit: u64) -> Self {
         self.limit = limit;
         self
     }

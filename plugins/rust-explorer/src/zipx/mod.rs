@@ -1,12 +1,9 @@
 //! Our own ZIP: CRC-32, inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. No crates.
 //! shortcuts: encrypted entries and methods other than stored / deflate are refused (upgrade when someone needs them); a sample
 //! with random-looking bytes is stored without trying to compress it, so a repeated random block would not be squeezed.
-use std::{
-    fs,
-    io::{self, BufWriter, Read, Seek, SeekFrom, Write},
-    path::{Component, Path, PathBuf},
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::io::{Read, Write};
+#[cfg(test)]
+use std::{fs, io, path::{Path, PathBuf}, time::{Duration, UNIX_EPOCH}};
 
 // ---------- CRC-32 ----------
 
@@ -108,12 +105,12 @@ mod huffman;
 mod inflate;
 mod read;
 mod write;
-pub use deflate::{Deflater, deflate, CHUNK};
-pub use inflate::{inflate};
-pub use read::{Item, list_dir, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
-pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
-use inflate::{bad};
+use deflate::{deflate, CHUNK};
+#[cfg(test)]
+use inflate::{inflate};
+pub use read::{list_dir, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
 use write::{set_mtime};
 #[cfg(test)]

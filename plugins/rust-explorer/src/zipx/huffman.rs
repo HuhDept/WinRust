@@ -89,8 +89,8 @@ pub(super) fn codes(len: &[u8]) -> Vec<u32> {
 }
 
 pub(super) struct BitW {
-    acc: u64,
-    n: u32,
+    pub(super) acc: u64,
+    pub(super) n: u32,
 }
 
 impl BitW {
@@ -116,5 +116,3 @@ pub(super) const WIN: usize = 32768;
 pub(super) const HASH_BITS: u32 = 15;
 pub(super) const MAX_CHAIN: u32 = 16;
 pub(super) const LAZY_BELOW: u32 = 16;
-
-/// Deflate with a bit stream that continues across chunks; a match may reach back into the last 32 KB of the previous chunk.
