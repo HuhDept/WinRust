@@ -1,5 +1,7 @@
 use crate::*;
-use super::{cur_dir, open_path, put, this_pc, w};
+use super::{cur_dir, put, this_pc};
+#[cfg(test)]
+use super::w;
 
 pub(crate) fn toggle_view(h: HWND) {
     if this_pc(&cur_dir()) && !ui::searching() { return; }

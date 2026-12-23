@@ -1,5 +1,7 @@
 use crate::*;
-use super::{col, cur_dir, label, open_path, put, tab_text, w, wstr};
+use super::{cur_dir, put, tab_text};
+#[cfg(test)]
+use super::{col, w};
 
 fn active_list() -> Option<HWND> {
     if desk() || ui::searching() { return None; }
