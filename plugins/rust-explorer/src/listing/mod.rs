@@ -1,9 +1,9 @@
+//! rust-explorer: reading a folder into rows, sorting and grouping them.
+//! (split out of main.rs; shares its items through `super::*`).
 #[cfg(test)]
 pub(super) use load::fill_icon_groups;
 #[cfg(test)]
 pub(super) use rows::rows_of;
-//! rust-explorer: reading a folder into rows, sorting and grouping them.
-//! (split out of main.rs; shares its items through `super::*`).
 
 mod load;
 mod rows;
