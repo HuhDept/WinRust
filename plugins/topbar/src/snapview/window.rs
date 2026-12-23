@@ -143,7 +143,7 @@ unsafe fn on_tick() {
 }
 
 /// Shows the preview on `r` (physical pixels), just below window `w` in the z-order (topmost too when `w` is).
-pub(crate) unsafe fn show_at(w: HWND, r: RECT) {
+pub(super) unsafe fn show_at(w: HWND, r: RECT) {
     let p = window();
     if p.is_null() || SHOWN.get() == Some((w as isize, t(r))) {
         return;
