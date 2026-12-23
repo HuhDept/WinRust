@@ -212,8 +212,6 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
-/// Original icon top-left in list coordinates for a row (the same rectangle desk_alpha paints).
-
 mod drag;
 mod wallpaper;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
