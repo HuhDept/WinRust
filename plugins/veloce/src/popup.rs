@@ -4,6 +4,7 @@
 
 use crate::anim::Fade;
 use crate::calendar;
+use crate::commands::{self, Command, Do, Entry, Kind};
 use crate::flyout::{self, FlyoutKind, LauncherView, Metrics};
 use crate::quick::QuickView;
 use crate::launcher::{self, MAX_ROWS};
@@ -47,8 +48,8 @@ pub struct Flyout {
     opacity: Fade,
     /// The launcher's state.
     query: String,
-    /// (name, search row) of the apps listed, best first.
-    results: Vec<(String, String)>,
+    /// The launcher's rows, best first: apps and commands.
+    results: Vec<Row>,
     selected: usize,
     /// The launcher shows all apps as a grid ("Show all apps"), and its first visible row.
     grid: bool,
@@ -141,23 +142,11 @@ impl Flyout {
         match self.kind {
             FlyoutKind::Calendar => flyout::calendar_scene(&calendar_view(self.month.0, self.month.1), &m, self.hover),
             FlyoutKind::System => {
-                let labels = [
-                    t!("Блокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", ko: "잠금", cs: "Zamknout",
-                        es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle"),
-                    t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", tw: "睡眠", ko: "절전", cs: "Režim spánku",
-                        es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku"),
-                    t!("Выйти", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", tw: "登出", ko: "로그아웃", cs: "Odhlásit",
-                        es: "Cerrar sesión", de: "Abmelden", fr: "Se déconnecter", tr: "Oturumu kapat"),
-                    t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", ko: "다시 시작",
-                        cs: "Restartovat", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat"),
-                    t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", ko: "시스템 종료",
-                        cs: "Vypnout", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat"),
-                ];
+                let labels = power_labels();
                 let power = flyout::PowerView {
                     labels: labels.iter().map(|l| l.to_string()).collect(),
                     armed: self.armed.map(|(p, _)| p),
-                    confirm: t!("Ещё раз", "Confirm", ja: "確認", pt: "Confirmar", zh: "确认", tw: "確認", ko: "확인", cs: "Potvrdit",
-                        es: "Confirmar", de: "Bestätigen", fr: "Confirmer", tr: "Onayla").to_string(),
+                    confirm: confirm_label().to_string(),
                 };
                 flyout::system_scene(&system_rows(&app.sampler, &app.config), &m, Some(&power), self.hover)
             }
@@ -165,11 +154,20 @@ impl Flyout {
                 let v = LauncherView {
                     query: self.query.clone(),
                     query_width: app.measure_ui(&self.query),
-                    placeholder: t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用",
-                        tw: "搜尋應用程式", ko: "앱 검색", cs: "Hledat aplikace", es: "Buscar aplicaciones", de: "Apps suchen",
-                        fr: "Rechercher des applications", tr: "Uygulama ara").to_string(),
-                    rows: self.shown().iter().map(|(n, _)| n.clone()).collect(),
-                    images: self.shown().iter().map(|(_, row)| self.app_icon(row, self.icon_px(app.scale))).collect(),
+                    placeholder: t!("Приложения, параметры, действия", "Apps, settings, actions", ja: "アプリ、設定、操作",
+                        pt: "Apps, configurações, ações", zh: "应用、设置、操作", tw: "應用程式、設定、動作", ko: "앱, 설정, 작업",
+                        cs: "Aplikace, nastavení, akce", es: "Aplicaciones, configuración, acciones", de: "Apps, Einstellungen, Aktionen",
+                        fr: "Applications, paramètres, actions", tr: "Uygulamalar, ayarlar, eylemler").to_string(),
+                    rows: self.shown().iter().map(|r| self.row_label(r)).collect(),
+                    images: self
+                        .shown()
+                        .iter()
+                        .map(|r| match r {
+                            Row::App { row, .. } => self.app_icon(row, self.icon_px(app.scale)),
+                            Row::Cmd(_) => 0,
+                        })
+                        .collect(),
+                    glyphs: self.shown().iter().map(|r| if let Row::Cmd(c) = r { Some(c.glyph) } else { None }).collect(),
                     selected: self.selected,
                     grid: self.grid,
                     first: self.first_shown(),
@@ -268,7 +266,7 @@ impl Flyout {
     }
 
     /// The results on screen now: all in the list (at most MAX_ROWS), a window of the grid.
-    fn shown(&self) -> &[(String, String)] {
+    fn shown(&self) -> &[Row] {
         let n = if self.grid { launcher::GRID_COLS * launcher::GRID_ROWS } else { MAX_ROWS };
         let first = self.first_shown().min(self.results.len());
         &self.results[first..(first + n).min(self.results.len())]
@@ -309,18 +307,39 @@ impl Flyout {
         self.apps_loaded = true;
         let q = self.query.trim();
         self.scroll = 0;
+        let app_row = |name: &str, row: &str| Row::App { name: name.to_string(), row: row.to_string() };
         self.results = if q.is_empty() && self.grid {
             let names: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
-            launcher::by_name(&names).into_iter().map(|i| (list[i].name.clone(), list[i].row.clone())).collect()
+            launcher::by_name(&names).into_iter().map(|i| app_row(&list[i].name, &list[i].row)).collect()
         } else if q.is_empty() {
             let items: Vec<(&str, u32)> = list.iter().map(|a| (a.name.as_str(), usage::count(&a.name.to_lowercase()))).collect();
-            launcher::most_used(&items, MAX_ROWS).into_iter().map(|i| (list[i].name.clone(), list[i].row.clone())).collect()
+            launcher::most_used(&items, MAX_ROWS).into_iter().map(|i| app_row(&list[i].name, &list[i].row)).collect()
         } else {
-            apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
-                .into_iter()
-                .filter_map(|row| list.iter().find(|a| a.row == row).map(|a| (a.name.clone(), row)))
-                .take(if self.grid { usize::MAX } else { MAX_ROWS })
-                .collect()
+            // Commands (Settings pages, veloce's actions) share the list, not the grid.
+            let (cmds, first) =
+                if self.grid { (Vec::new(), false) } else { commands::find(q, &command_entries(), &command_words()) };
+            let prefixed = q.starts_with('>') || q.starts_with('?');
+            let apps: Vec<Row> = if prefixed {
+                Vec::new()
+            } else {
+                apps::app_rows_by(&mut Vec::new(), &list, q, usage::count)
+                    .into_iter()
+                    .filter_map(|row| list.iter().find(|a| a.row == row).map(|a| app_row(&a.name, &row)))
+                    .collect()
+            };
+            if self.grid {
+                apps
+            } else {
+                // A command with its value ("vol 30") goes first; the others after the apps, keeping room for a few.
+                let mut cmds = cmds.into_iter().map(Row::Cmd);
+                let mut rows: Vec<Row> = if first { cmds.next().into_iter().collect() } else { Vec::new() };
+                let rest: Vec<Row> = cmds.collect();
+                let room = MAX_ROWS.saturating_sub(rows.len() + rest.len().min(3));
+                rows.extend(apps.into_iter().take(room));
+                rows.extend(rest);
+                rows.truncate(MAX_ROWS);
+                rows
+            }
         };
         self.selected = 0;
     }
@@ -333,9 +352,50 @@ impl Flyout {
         }
     }
 
-    /// Starts the launcher's row `i` and asks for the flyout to close.
-    fn launch(&mut self, i: usize) {
-        let Some((_, row)) = self.results.get(i).cloned() else { return };
+    /// A row's text: an app's name, a command's label (and "Confirm" on a power command waiting for its second Enter).
+    fn row_label(&self, r: &Row) -> String {
+        match r {
+            Row::App { name, .. } => name.clone(),
+            Row::Cmd(Command { label, run: Do::Power(p), .. }) if self.armed.map(|(a, _)| a) == Some(*p) => {
+                format!("{label}: {}", confirm_label())
+            }
+            Row::Cmd(c) => c.label.clone(),
+        }
+    }
+
+    /// Runs a command of the launcher, and closes it.
+    fn run_command(&mut self, run: Do, app: &mut App) {
+        match run {
+            Do::Settings(page) => return self.open_settings(page),
+            Do::Tile(t, on) => crate::radio::set_tile(t, on.unwrap_or_else(|| !crate::radio::tile(t).unwrap_or(false))),
+            Do::Volume(v) => {
+                app.sampler.devices().set_volume(v);
+                app.status_changed();
+            }
+            Do::Mute => {
+                app.sampler.devices().toggle_mute();
+                app.status_changed();
+            }
+            Do::Brightness(v) => crate::radio::set_brightness(v),
+            Do::Power(p) => {
+                if p.needs_confirm() && self.armed.map(|(a, _)| a) != Some(p) {
+                    self.armed = Some((p, crate::win::now_ms()));
+                    self.update(app);
+                    return;
+                }
+                return self.power(p);
+            }
+        }
+        self.closing = true;
+    }
+
+    /// Starts the launcher's row `i` (an app, or a command) and asks for the flyout to close.
+    fn launch(&mut self, i: usize, app: &mut App) {
+        let row = match self.results.get(i) {
+            Some(Row::App { row, .. }) => row.clone(),
+            Some(Row::Cmd(c)) => return self.run_command(c.run, app),
+            None => return,
+        };
         // Off the UI thread: activating a Store app or starting a program can take a moment.
         let _ = std::thread::Builder::new().name("launch".into()).spawn(move || launch_row(row));
         self.closing = true;
@@ -521,7 +581,7 @@ impl Flyout {
             Action::PrevMonth => calendar::add_months(self.month.0, self.month.1, -1),
             Action::NextMonth => calendar::add_months(self.month.0, self.month.1, 1),
             Action::ThisMonth => (i32::from(now.wYear), u32::from(now.wMonth)),
-            Action::Launch(i) => return self.launch(i),
+            Action::Launch(i) => return self.launch(i, app),
             Action::ToggleGrid => {
                 self.grid = !self.grid;
                 self.search();
@@ -598,7 +658,7 @@ impl Flyout {
 
     /// The launcher row `i`'s right-click menu: "Pin to dock" or "Unpin from dock".
     fn pin_menu(&mut self, i: usize, app: &mut App) {
-        let Some((_, row)) = self.results.get(i) else { return };
+        let Some(Row::App { row, .. }) = self.results.get(i) else { return };
         let Some(spec) = pin_spec(row) else { return };
         let pinned = app.config.dock.pinned.iter().any(|p| p.trim().eq_ignore_ascii_case(&spec));
         // SAFETY: a WinRust menu made, shown and destroyed here; our window proc draws its rows.
@@ -930,9 +990,9 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     }
                 });
             } else if key == VK_RETURN.0 {
-                with_flyout(hwnd, |f, _| {
+                with_flyout(hwnd, |f, a| {
                     if f.kind == FlyoutKind::Launcher {
-                        f.launch(f.selected);
+                        f.launch(f.selected, a);
                     }
                 });
             } else if key == VK_LEFT.0 || key == VK_RIGHT.0 {
@@ -972,4 +1032,109 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     }
     // SAFETY: default handling of a message for our own window.
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+/// A launcher row: an app (its name and search row), or a command.
+#[derive(Clone, Debug)]
+enum Row {
+    App { name: String, row: String },
+    Cmd(Command),
+}
+
+fn power_labels() -> [&'static str; 5] {
+    [
+        t!("Блокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", ko: "잠금", cs: "Zamknout",
+            es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle"),
+        t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", tw: "睡眠", ko: "절전", cs: "Režim spánku",
+            es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku"),
+        t!("Выйти", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", tw: "登出", ko: "로그아웃", cs: "Odhlásit",
+            es: "Cerrar sesión", de: "Abmelden", fr: "Se déconnecter", tr: "Oturumu kapat"),
+        t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", ko: "다시 시작",
+            cs: "Restartovat", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat"),
+        t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", ko: "시스템 종료",
+            cs: "Vypnout", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat"),
+    ]
+}
+
+fn confirm_label() -> &'static str {
+    t!("Ещё раз", "Confirm", ja: "確認", pt: "Confirmar", zh: "确认", tw: "確認", ko: "확인", cs: "Potvrdit", es: "Confirmar",
+        de: "Bestätigen", fr: "Confirmer", tr: "Onayla")
+}
+
+fn command_words() -> commands::Words {
+    commands::Words {
+        on: t!("вкл.", "on", ja: "オン", pt: "ligado", zh: "开", tw: "開", ko: "켬", cs: "zapnuto", es: "activado", de: "ein",
+            fr: "activé", tr: "açık").to_string(),
+        off: t!("выкл.", "off", ja: "オフ", pt: "desligado", zh: "关", tw: "關", ko: "끔", cs: "vypnuto", es: "desactivado",
+            de: "aus", fr: "désactivé", tr: "kapalı").to_string(),
+    }
+}
+
+/// The commands the launcher knows: veloce's actions, then Settings pages. English words always match; the names are
+/// the user's language.
+fn command_entries() -> Vec<Entry> {
+    use crate::flyout::Power;
+    use crate::quick::{AIRPLANE_GLYPH, BLUETOOTH_GLYPH, BRIGHTNESS_GLYPH, SETTINGS_GLYPH, Tile, WIFI_GLYPH};
+    let e = |keys: &'static str, name: &str, glyph: char, kind: Kind| Entry { keys, name: name.to_string(), glyph, kind };
+    let page = |keys: &'static str, name: &str, uri: &'static str| e(keys, name, SETTINGS_GLYPH, Kind::Settings(uri));
+    let [lock, sleep, sign_out, restart, shut_down] = power_labels();
+    vec![
+        e("wifi wi-fi wireless wlan", "Wi-Fi", WIFI_GLYPH, Kind::Tile(Tile::Wifi)),
+        e("bluetooth bt", "Bluetooth", BLUETOOTH_GLYPH, Kind::Tile(Tile::Bluetooth)),
+        e("airplane flight mode", t!("Режим «в самолёте»", "Airplane mode", ja: "機内モード", pt: "Modo avião", zh: "飞行模式",
+            tw: "飛航模式", ko: "비행기 모드", cs: "Režim letadlo", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode Avion",
+            tr: "Uçak modu"), AIRPLANE_GLYPH, Kind::Tile(Tile::Airplane)),
+        e("volume vol sound", t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", tw: "音量", ko: "볼륨", cs: "Hlasitost",
+            es: "Volumen", de: "Lautstärke", fr: "Volume", tr: "Ses düzeyi"), '\u{E767}', Kind::Volume),
+        e("mute unmute silence", t!("Выключить звук", "Mute", ja: "ミュート", pt: "Silenciar", zh: "静音", tw: "靜音", ko: "음소거",
+            cs: "Ztlumit", es: "Silenciar", de: "Stummschalten", fr: "Couper le son", tr: "Sesi kapat"), '\u{E74F}', Kind::Mute),
+        e("brightness bright screen", t!("Яркость", "Brightness", ja: "明るさ", pt: "Brilho", zh: "亮度", tw: "亮度", ko: "밝기",
+            cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık"), BRIGHTNESS_GLYPH, Kind::Brightness),
+        e("lock", lock, '\u{E72E}', Kind::Power(Power::Lock)),
+        e("sleep suspend", sleep, '\u{E708}', Kind::Power(Power::Sleep)),
+        e("sign out log off logout", sign_out, '\u{E748}', Kind::Power(Power::SignOut)),
+        e("restart reboot", restart, '\u{E72C}', Kind::Power(Power::Restart)),
+        e("shut down shutdown power off", shut_down, '\u{E7E8}', Kind::Power(Power::ShutDown)),
+        page("settings all", t!("Все параметры", "All settings", ja: "すべての設定", pt: "Todas as configurações", zh: "所有设置",
+            tw: "所有設定", ko: "모든 설정", cs: "Všechna nastavení", es: "Toda la configuración", de: "Alle Einstellungen",
+            fr: "Tous les paramètres", tr: "Tüm ayarlar"), "ms-settings:"),
+        page("display screen monitor resolution scale", t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "屏幕",
+            tw: "螢幕", ko: "디스플레이", cs: "Obrazovka", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran"), "ms-settings:display"),
+        page("sound audio speakers microphone", t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", tw: "音效", ko: "소리",
+            cs: "Zvuk", es: "Sonido", de: "Sound", fr: "Son", tr: "Ses"), "ms-settings:sound"),
+        page("network internet wifi ethernet", t!("Сеть и Интернет", "Network & internet", ja: "ネットワークとインターネット",
+            pt: "Rede e Internet", zh: "网络和 Internet", tw: "網路和網際網路", ko: "네트워크 및 인터넷", cs: "Síť a internet",
+            es: "Red e Internet", de: "Netzwerk und Internet", fr: "Réseau et Internet", tr: "Ağ ve internet"), "ms-settings:network-status"),
+        page("bluetooth devices printers mouse", t!("Bluetooth и устройства", "Bluetooth & devices", ja: "Bluetooth とデバイス",
+            pt: "Bluetooth e dispositivos", zh: "蓝牙和其他设备", tw: "藍牙與裝置", ko: "Bluetooth 및 장치", cs: "Bluetooth a zařízení",
+            es: "Bluetooth y dispositivos", de: "Bluetooth und Geräte", fr: "Bluetooth et appareils", tr: "Bluetooth ve cihazlar"),
+            "ms-settings:bluetooth"),
+        page("notifications focus", t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", tw: "通知",
+            ko: "알림", cs: "Oznámení", es: "Notificaciones", de: "Benachrichtigungen", fr: "Notifications", tr: "Bildirimler"),
+            "ms-settings:notifications"),
+        page("power battery energy", t!("Питание и батарея", "Power & battery", ja: "電源とバッテリー", pt: "Energia e bateria",
+            zh: "电源和电池", tw: "電源與電池", ko: "전원 및 배터리", cs: "Napájení a baterie", es: "Inicio/apagado y batería",
+            de: "Netzbetrieb und Akku", fr: "Alimentation et batterie", tr: "Güç ve pil"), "ms-settings:powersleep"),
+        page("personalization background wallpaper colors theme", t!("Персонализация", "Personalization", ja: "個人用設定",
+            pt: "Personalização", zh: "个性化", tw: "個人化", ko: "개인 설정", cs: "Přizpůsobení", es: "Personalización",
+            de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme"), "ms-settings:personalization"),
+        page("apps installed uninstall programs", t!("Установленные приложения", "Installed apps", ja: "インストールされているアプリ",
+            pt: "Aplicativos instalados", zh: "已安装的应用", tw: "已安裝的應用程式", ko: "설치된 앱", cs: "Nainstalované aplikace",
+            es: "Aplicaciones instaladas", de: "Installierte Apps", fr: "Applications installées", tr: "Yüklü uygulamalar"),
+            "ms-settings:appsfeatures"),
+        page("default apps browser", t!("Приложения по умолчанию", "Default apps", ja: "既定のアプリ", pt: "Aplicativos padrão",
+            zh: "默认应用", tw: "預設應用程式", ko: "기본 앱", cs: "Výchozí aplikace", es: "Aplicaciones predeterminadas",
+            de: "Standard-Apps", fr: "Applications par défaut", tr: "Varsayılan uygulamalar"), "ms-settings:defaultapps"),
+        page("update windows update", t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update",
+            zh: "Windows 更新", tw: "Windows Update", ko: "Windows 업데이트", cs: "Windows Update", es: "Windows Update",
+            de: "Windows Update", fr: "Windows Update", tr: "Windows Update"), "ms-settings:windowsupdate"),
+        page("date time clock timezone", t!("Дата и время", "Date & time", ja: "日付と時刻", pt: "Data e hora", zh: "日期和时间",
+            tw: "日期和時間", ko: "날짜 및 시간", cs: "Datum a čas", es: "Fecha y hora", de: "Datum und Uhrzeit", fr: "Date et heure",
+            tr: "Tarih ve saat"), "ms-settings:dateandtime"),
+        page("language region keyboard", t!("Язык и регион", "Language & region", ja: "言語と地域", pt: "Idioma e região",
+            zh: "语言和区域", tw: "語言與地區", ko: "언어 및 지역", cs: "Jazyk a oblast", es: "Idioma y región", de: "Sprache und Region",
+            fr: "Langue et région", tr: "Dil ve bölge"), "ms-settings:regionlanguage"),
+        page("storage disk space cleanup", t!("Память", "Storage", ja: "記憶域", pt: "Armazenamento", zh: "存储", tw: "儲存體",
+            ko: "저장소", cs: "Úložiště", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama"), "ms-settings:storagesense"),
+    ]
 }

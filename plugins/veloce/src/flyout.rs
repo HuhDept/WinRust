@@ -145,8 +145,10 @@ pub struct LauncherView {
     pub placeholder: String,
     /// App names, best first.
     pub rows: Vec<String>,
-    /// Each row's icon in the renderer's picture cache; 0 (or missing) draws the app glyph instead.
+    /// Each row's icon in the renderer's picture cache; 0 (or missing) draws the row's glyph instead.
     pub images: Vec<u64>,
+    /// Each row's glyph when it has no icon (a command's); missing or `None`: the app glyph.
+    pub glyphs: Vec<Option<char>>,
     pub selected: usize,
     /// Shown instead of rows when there are none ("No apps found", "Loading apps…").
     pub empty: String,
@@ -242,7 +244,7 @@ pub fn launcher_scene(v: &LauncherView, m: &Metrics, hover: Option<usize>) -> Sc
         }
         None => sc.items.push(Item::Text {
             bounds: cell,
-            text: APP_GLYPH.to_string(),
+            text: v.glyphs.get(k).copied().flatten().map_or_else(|| APP_GLYPH.to_string(), |g| g.to_string()),
             font: Font::Icons,
             size_px: if size > launcher_icon_px(s) { (m.font_px * 1.8).round() } else { m.font_px },
             weight: Weight::Regular,
@@ -579,6 +581,7 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             placeholder: "Search apps".into(),
             rows: rows.iter().map(|r| r.to_string()).collect(),
             images: Vec::new(),
+            glyphs: Vec::new(),
             selected: 0,
             empty: "No apps found".into(),
             grid: false,

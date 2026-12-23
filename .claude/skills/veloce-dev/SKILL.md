@@ -149,3 +149,9 @@ borrowed while the menu is open), and return `LRESULT(1)` when it is true. `pill
 `desk.rs`: `[bar] desktop = "winrust"` starts `rust-explorer --desktop` from `place()` (`desk::sync`) and ends it in
 `desk::stop` (quit, switch to the Windows taskbar, console close, panic). It runs in a kill-on-close job object, so it
 also ends when veloce is killed. A desktop veloce did not start is never touched.
+
+## Launcher commands
+
+`commands.rs` (pure, tested) finds Settings pages and actions for a query; `popup.rs` builds the entries
+(`command_entries`, English keys plus `t!` names), mixes them into `results: Vec<Row>` (`Row::App` / `Row::Cmd`) and
+runs them in `run_command`. A new action: a `Kind` and `Do` variant, an entry, and its arm in `run_command`.

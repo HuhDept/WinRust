@@ -26,6 +26,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 ## Built, not yet tried on Windows
 
 - Lock, sleep and restart from the power buttons (sign out and shut down were tried).
+- Command bar, step 1: the launcher also finds Settings pages and veloce's actions (`commands.rs`). "wifi off",
+  "bluetooth on", "vol 30", "mute", "bright 60", "lock", "restart" (Enter twice), "display", "update"; `>` lists actions
+  only, `?` Settings pages only. Matched by English words and by the name in the user's language.
 
 ## Next
 

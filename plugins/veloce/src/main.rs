@@ -18,6 +18,7 @@ extern crate winrust_common;
 mod anim;
 mod bar;
 mod calendar;
+mod commands;
 mod config;
 mod dock;
 #[cfg(windows)]
