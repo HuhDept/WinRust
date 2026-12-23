@@ -158,8 +158,14 @@ impl Flyout {
             FlyoutKind::Calendar => flyout::calendar_scene(&calendar_view(self.month.0, self.month.1), &m, self.hover),
             FlyoutKind::System => {
                 let labels = power_labels();
+                let sleeps = can_sleep();
                 let power = flyout::PowerView {
-                    labels: labels.iter().map(|l| l.to_string()).collect(),
+                    buttons: flyout::Power::ALL
+                        .into_iter()
+                        .zip(labels)
+                        .filter(|(p, _)| sleeps || *p != flyout::Power::Sleep)
+                        .map(|(p, l)| (p, l.to_string()))
+                        .collect(),
                     armed: self.armed.map(|(p, _)| p),
                     confirm: confirm_label().to_string(),
                 };
@@ -1301,6 +1307,19 @@ enum Row {
     File(String),
 }
 
+/// Whether the PC can sleep. Windows leaves Sleep out of its own power menu otherwise (a Hyper-V virtual machine, sleep
+/// turned off by policy); there it would do nothing.
+fn can_sleep() -> bool {
+    #[cfg(windows)]
+    {
+        winrust_common::power::can_sleep()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 fn power_labels() -> [&'static str; 5] {
     [
         t!("Блокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", ko: "잠금", cs: "Zamknout",
@@ -1351,7 +1370,6 @@ fn command_entries() -> Vec<Entry> {
         e("brightness bright screen", t!("Яркость", "Brightness", ja: "明るさ", pt: "Brilho", zh: "亮度", tw: "亮度", ko: "밝기",
             cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık"), BRIGHTNESS_GLYPH, Kind::Brightness),
         e("lock", lock, '\u{E72E}', Kind::Power(Power::Lock)),
-        e("sleep suspend", sleep, '\u{E708}', Kind::Power(Power::Sleep)),
         e("sign out log off logout", sign_out, '\u{E748}', Kind::Power(Power::SignOut)),
         e("restart reboot", restart, '\u{E72C}', Kind::Power(Power::Restart)),
         e("shut down shutdown power off", shut_down, '\u{E7E8}', Kind::Power(Power::ShutDown)),
@@ -1397,6 +1415,9 @@ fn command_entries() -> Vec<Entry> {
         page("storage disk space cleanup", t!("Память", "Storage", ja: "記憶域", pt: "Armazenamento", zh: "存储", tw: "儲存體",
             ko: "저장소", cs: "Úložiště", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama"), "ms-settings:storagesense"),
     ]
+    .into_iter()
+    .chain(can_sleep().then(|| e("sleep suspend", sleep, '\u{E708}', Kind::Power(Power::Sleep))))
+    .collect()
 }
 
 /// The dock's pins as launcher rows: (name, row to start). A Store app id becomes its Apps folder row.

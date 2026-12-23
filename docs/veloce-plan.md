@@ -34,6 +34,7 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Explorer's desktop icons under the bar move down when veloce takes the top of the screen (`deskicons.rs`).
 - A program veloce starts comes to the front, also when veloce runs as administrator (its first new window is
   brought forward).
+- Power buttons: lock, sign out, restart and shut down.
 - WinRust's desktop keeps its icons below the bar: its icon list no longer scrolls (it scrolled a bar's height down
   and drew the icons under the bar).
 - Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
@@ -51,7 +52,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
-- Lock, sleep and restart from the power buttons (sign out and shut down were tried).
+- Sleep on a PC that can sleep. Where it cannot (a Hyper-V VM), the Sleep button and command are left out, as in
+  Windows' own power menu.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.
   Win+1…9 tried. Win+A not yet: from a Mac, Windows App in Mac keyboard mode sends ⌘+A as Ctrl+A (PC mode sends

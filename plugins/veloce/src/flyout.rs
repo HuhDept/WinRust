@@ -405,10 +405,11 @@ impl Power {
     }
 }
 
-/// The power buttons under the system rows: labels in `Power::ALL` order, the button waiting for its second click.
+/// The power buttons under the system rows (Sleep is left out where the PC cannot sleep), the button waiting for its
+/// second click.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PowerView {
-    pub labels: Vec<String>,
+    pub buttons: Vec<(Power, String)>,
     pub armed: Option<Power>,
     /// Shown on the armed button ("Confirm").
     pub confirm: String,
@@ -459,9 +460,10 @@ pub fn system_scene(rows: &[SystemRow], m: &Metrics, power: Option<&PowerView>, 
         let line = s.round().max(1.0);
         sc.items.push(Item::Fill { bounds: Bounds { x: pad, y, w: inner, h: line }, radius: 0.0, paint: Paint::Border, alpha: 1.0 });
         y += row_gap;
-        let n = Power::ALL.len() as f32;
+        let n = p.buttons.len().max(1) as f32;
         let w = ((inner - gap * (n - 1.0)) / n).floor();
-        for (k, kind) in Power::ALL.into_iter().enumerate() {
+        for (k, (kind, label)) in p.buttons.iter().enumerate() {
+            let kind = *kind;
             let b = Bounds { x: pad + k as f32 * (w + gap), y, w, h };
             let armed = p.armed == Some(kind);
             let fill = if armed { Paint::Danger } else if hover == Some(Action::Power(kind)) { Paint::Active } else { Paint::Hover };
@@ -469,7 +471,7 @@ pub fn system_scene(rows: &[SystemRow], m: &Metrics, power: Option<&PowerView>, 
             let ink = if armed { Paint::OnAccent } else { Paint::Primary };
             sc.items.push(Item::Text { bounds: Bounds { h: (h * 0.58).round(), ..b }, text: kind.glyph().to_string(), font: Font::Icons,
                 size_px: (m.font_px * 1.15).round(), weight: Weight::Regular, align: Align::Center, paint: ink });
-            let label = if armed { &p.confirm } else { p.labels.get(k).map_or("", |l| l.as_str()) };
+            let label = if armed { &p.confirm } else { label };
             let lb = Bounds { x: b.x + (2.0 * s).round(), y: b.y + (h * 0.52).round(), w: b.w - (4.0 * s).round(), h: (h * 0.4).round() };
             sc.items.push(text(lb, label, (m.font_px * 0.78).round(), Weight::Regular, Align::Center, ink));
             sc.hits.push((b, Action::Power(kind)));
@@ -715,8 +717,9 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
     #[test]
     fn power_buttons_under_the_rows() {
         let rows = [SystemRow { label: "CPU".into(), value: "23%".into(), meter: None }];
-        let labels: Vec<String> = ["Lock", "Sleep", "Sign out", "Restart", "Shut down"].map(String::from).to_vec();
-        let p = PowerView { labels, armed: Some(Power::Restart), confirm: "Confirm".into() };
+        let labels = ["Lock", "Sleep", "Sign out", "Restart", "Shut down"];
+        let buttons = Power::ALL.into_iter().zip(labels).map(|(p, l)| (p, l.to_string())).collect();
+        let p = PowerView { buttons, armed: Some(Power::Restart), confirm: "Confirm".into() };
         let sc = system_scene(&rows, &metrics(), Some(&p), None);
         let kinds: Vec<Action> = sc.hits.iter().map(|(_, a)| *a).collect();
         assert_eq!(kinds, Power::ALL.map(Action::Power));
@@ -730,5 +733,16 @@ fn today_index(grid: &[Cell; 42], today: (i32, u32, u32)) -> Option<usize> {
             other => panic!("{other:?}"),
         }
         assert!(Power::ShutDown.needs_confirm() && !Power::Lock.needs_confirm() && !Power::Sleep.needs_confirm());
+    }
+
+    #[test]
+    fn a_pc_that_cannot_sleep_has_no_sleep_button() {
+        let buttons = [Power::Lock, Power::SignOut, Power::Restart, Power::ShutDown].map(|p| (p, format!("{p:?}"))).to_vec();
+        let p = PowerView { buttons, armed: None, confirm: "Confirm".into() };
+        let sc = system_scene(&[], &metrics(), Some(&p), None);
+        assert_eq!(sc.hits.len(), 4);
+        assert!(!sc.hits.iter().any(|(_, a)| *a == Action::Power(Power::Sleep)));
+        let last = sc.hits.last().map(|(b, _)| b.right()).unwrap_or(0.0);
+        assert!(last <= sc.width - 14.0 && last > sc.width - 14.0 - 4.0, "the four buttons fill the row: {last}");
     }
 }
