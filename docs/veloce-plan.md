@@ -54,6 +54,11 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
+- **Start at sign-in** (right-click menu, "Start at sign-in"; `veloce --no-autostart` removes it): a `Veloce` value
+  under the user's `Run` key, nothing else; Explorer keeps running. veloce always runs from a copy of the newest build
+  in `%LOCALAPPDATA%\Veloce\run\` (WinRust's desktop too), so `cargo build` never meets a locked `veloce.exe`;
+  `VELOCE_NO_COPY=1` runs it in place. A new veloce asks a running one to end first. A small watcher process gives
+  the taskbar back when veloce ends without cleaning up (a crash, or ended from Task Manager).
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.
@@ -63,11 +68,10 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Next
 
-1. **Start at sign-in, next to Explorer**, giving the taskbar back if veloce crashes.
-2. **Installer and pull request**: veloce as a WinRust plugin (`src/install/`, `payload.txt`, READMEs in every language).
-3. **Pin a running Store app from the dock**: its windows belong to `ApplicationFrameHost.exe`, so the dock does not know
+1. **Installer and pull request**: veloce as a WinRust plugin (`src/install/`, `payload.txt`, READMEs in every language).
+2. **Pin a running Store app from the dock**: its windows belong to `ApplicationFrameHost.exe`, so the dock does not know
    the app's id yet.
-4. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
+3. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
 
 ## Clipboard history with multi-paste (idea)
 

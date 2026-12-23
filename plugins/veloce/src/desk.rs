@@ -42,10 +42,11 @@ fn desktop_window() -> Option<windows::Win32::Foundation::HWND> {
     unsafe { FindWindowW(w!("Progman"), w!("rs-desktop")) }.ok().filter(|h| !h.is_invalid())
 }
 
-/// Where rust-explorer.exe is: installed under Program Files, or built next to veloce.exe.
+/// Where rust-explorer.exe is: installed under Program Files, or built next to veloce.exe (in the build folder veloce
+/// was copied from).
 fn exe() -> Option<String> {
     let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
-    let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
+    let own_dir = crate::runcopy::sys::source_dir();
     let exists = |p: &str| std::path::Path::new(p).is_file();
     dock::resolve_pin("winrust:files", &program_files, own_dir.as_deref(), exists)
 }
@@ -75,6 +76,8 @@ fn start() {
     if winrust_common::wallpaper::bmp(false).is_none() {
         eprintln!("veloce: no wallpaper copy for WinRust's desktop (no wallpaper set, or it could not be converted)");
     }
+    // From a copy, as veloce runs from one: a rebuild then finds rust-explorer.exe free.
+    let path = crate::runcopy::sys::copy_of(std::path::Path::new(&path), "rust-explorer").map_or(path, |p| p.display().to_string());
     let mut cmd: Vec<u16> = format!("\"{path}\" --desktop").encode_utf16().chain([0]).collect();
     let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut pi = PROCESS_INFORMATION::default();

@@ -1423,7 +1423,7 @@ fn command_entries() -> Vec<Entry> {
 /// The dock's pins as launcher rows: (name, row to start). A Store app id becomes its Apps folder row.
 fn pin_rows(pins: &[String]) -> Vec<(String, String)> {
     let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
-    let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
+    let own_dir = crate::runcopy::sys::source_dir();
     let exists = |p: &str| std::path::Path::new(p).is_file();
     pins.iter()
         .filter_map(|p| crate::dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists))

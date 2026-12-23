@@ -150,6 +150,16 @@ borrowed while the menu is open), and return `LRESULT(1)` when it is true. `pill
 `desk::stop` (quit, switch to the Windows taskbar, console close, panic). It runs in a kill-on-close job object, so it
 also ends when veloce is killed. A desktop veloce did not start is never touched.
 
+## Running from a copy, sign-in, takeover
+
+- `runcopy.rs`: veloce copies the newest `veloce.exe` of its build folder to `%LOCALAPPDATA%\Veloce\run\` and runs
+  that copy (WinRust's desktop too), so Cargo can always rebuild. The build folder is `runcopy::sys::source_dir()`:
+  use it, never `current_exe()`'s folder, to find WinRust programs built next to veloce. `VELOCE_NO_COPY=1` runs in
+  place.
+- A new veloce sends the registered message `WinRustVeloceQuit` to the running one and waits for it to end.
+- "Start at sign-in" writes only `HKCU\...\Run\Veloce`; a watcher process (`--watch <pid>`) restores the taskbar
+  after an unclean end (exit code not 0, and no other veloce running).
+
 ## Launcher commands
 
 `commands.rs` (pure, tested) finds Settings pages and actions for a query; `popup.rs` builds the entries

@@ -97,7 +97,7 @@ impl Dock {
         self.metrics = DockMetrics::new(icon_size, scale, palette.layout.pill_radius * 1.4, palette.layout.border_width);
         let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
         let exists = |p: &str| std::path::Path::new(p).is_file();
-        let own_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.display().to_string()));
+        let own_dir = crate::runcopy::sys::source_dir();
         let resolved: Vec<(String, Pin)> = pins
             .iter()
             .filter_map(|p| dock::resolve_pin(p, &program_files, own_dir.as_deref(), exists).map(|r| (p.clone(), Pin::new(&r))))

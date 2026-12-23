@@ -52,6 +52,8 @@ mod palette;
 mod popup;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod quick;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod runcopy;
 #[cfg(windows)]
 mod radio;
 #[cfg(windows)]
@@ -73,11 +75,35 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
+    use crate::runcopy::{Args, sys as run};
+    let args = Args::parse(&std::env::args().skip(1).collect::<Vec<_>>());
+    // Started at sign-in: a debug build is a console program, and its console (which would end veloce when closed)
+    // is let go at once.
+    if args.autostart {
+        // SAFETY: no pointers; this process's console only.
+        let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
+    }
     // After a crash or a kill: give the taskbar and the full work area back, then end.
-    if std::env::args().any(|a| a == "--restore") {
+    if args.restore {
         win::restore_after_crash();
         return;
     }
+    // The watcher of a running veloce (`runcopy`).
+    if let Some(pid) = args.watch {
+        run::watch(pid, win::restore_after_crash);
+        return;
+    }
+    if args.no_autostart {
+        let ok = run::set_autostart(false);
+        eprintln!("veloce: {}", if ok { "no longer starts at sign-in" } else { "could not remove the sign-in entry" });
+        return;
+    }
+    // From a copy, so a rebuild finds veloce.exe free.
+    if run::relaunch_from_copy(&args) {
+        return;
+    }
+    run::enter_home(&args);
+    run::take_over();
     if let Err(e) = win::run() {
         eprintln!("veloce: {e}");
         std::process::exit(1);
@@ -306,6 +332,9 @@ mod win {
         trace!("starting in {}", std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default());
         let hwnd = create_window()?;
         trace!("host window created");
+        crate::runcopy::sys::accept_quit(hwnd);
+        crate::runcopy::sys::start_watcher();
+        crate::runcopy::sys::refresh_autostart();
         // Ctrl+C, a closed console or a panic must give the taskbar back too.
         shell::restore_on_abnormal_exit();
         // SAFETY: a static string.
@@ -630,6 +659,9 @@ mod win {
                 fr: "Barre des tâches Windows", tr: "Windows görev çubuğu");
             let new_window = t!("Новое окно", "New window", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", tw: "新視窗",
                 ko: "새 창", cs: "Nové okno", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere");
+            let at_sign_in = t!("Запускать при входе", "Start at sign-in", ja: "サインイン時に起動", pt: "Iniciar ao entrar",
+                zh: "登录时启动", tw: "登入時啟動", ko: "로그인 시 시작", cs: "Spustit po přihlášení", es: "Iniciar al iniciar sesión",
+                de: "Bei Anmeldung starten", fr: "Lancer à la connexion", tr: "Oturum açınca başlat");
             let quit = t!("Закрыть veloce", "Quit veloce", ja: "veloce を終了", pt: "Sair do veloce",
                 zh: "退出 veloce", tw: "結束 veloce", ko: "veloce 종료", cs: "Ukončit veloce", es: "Salir de veloce",
                 de: "veloce beenden", fr: "Quitter veloce", tr: "veloce'dan çık");
@@ -658,6 +690,7 @@ mod win {
                 menu::item(m, 1, "\u{E8A9}", "Veloce", !self.windows_mode);
                 menu::item(m, 2, "\u{E7C4}", windows, self.windows_mode);
                 menu::sep(m);
+                menu::item(m, 4, "\u{E7E8}", at_sign_in, crate::runcopy::sys::autostart_on());
                 menu::item(m, 3, "\u{E711}", quit, false);
                 let _ = SetForegroundWindow(owner);
                 let cmd = menu::track(owner.0, m);
@@ -687,6 +720,11 @@ mod win {
                     if let Some((spec, pinned)) = pin {
                         self.set_pin(&spec, !pinned);
                     }
+                }
+                4 => {
+                    let on = !crate::runcopy::sys::autostart_on();
+                    let ok = crate::runcopy::sys::set_autostart(on);
+                    trace!("start at sign-in: {} ({})", if on { "on" } else { "off" }, if ok { "saved" } else { "FAILED" });
                 }
                 3 => {
                     // SAFETY: posting to our own window; it closes once this handler has returned.
@@ -1333,6 +1371,13 @@ mod win {
 
     /// The host window: timers and display changes.
     extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // A newer veloce takes over: end as on "Quit veloce".
+        if msg == crate::runcopy::sys::quit_message() {
+            trace!("another veloce takes over: ending");
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            return LRESULT(0);
+        }
         match msg {
             WM_TIMER if wp.0 == CLOCK_TIMER => {
                 with_app(|a| {
