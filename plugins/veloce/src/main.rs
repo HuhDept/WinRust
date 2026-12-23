@@ -498,7 +498,6 @@ mod win {
             self.no_tip();
             crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode);
             trace!("desktop: {:?}{}", self.config.desktop, if self.windows_mode { " (Windows taskbar mode: Windows' desktop)" } else { "" });
-            crate::desk::sync(self.config.desktop == crate::config::Desktop::WinRust && !self.windows_mode);
             let Some(mon) = primary_monitor() else {
                 eprintln!("veloce: no primary monitor found");
                 return;
@@ -520,6 +519,8 @@ mod win {
             );
             let bottom = self.place_dock();
             self.take_taskbar(mon, bottom);
+            // After the strips are reserved: WinRust's desktop lays its icons out from the work area it finds at start.
+            crate::desk::sync(self.config.desktop == crate::config::Desktop::WinRust && !self.windows_mode);
             // Size, DPI or font changed: new GPU resources, text formats and pill windows' surfaces.
             self.drop_gpu();
             self.paint();
