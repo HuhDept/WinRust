@@ -210,6 +210,22 @@ mod win {
         };
     }
 
+    /// Whether the window in front is a desktop (Explorer's or WinRust's, both of class "Progman", or a "WorkerW").
+    fn desktop_in_front() -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetForegroundWindow};
+        // SAFETY: plain lookups of the window in front and its class name into our buffer.
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.is_invalid() {
+                return false;
+            }
+            let root = GetAncestor(h, GA_ROOT);
+            let mut class = [0u16; 32];
+            let n = GetClassNameW(if root.is_invalid() { h } else { root }, &mut class).max(0) as usize;
+            matches!(String::from_utf16_lossy(&class[..n]).as_str(), "Progman" | "WorkerW")
+        }
+    }
+
     pub(crate) fn now_ms() -> u64 {
         // SAFETY: plain value out.
         unsafe { GetTickCount64() }
@@ -586,6 +602,12 @@ mod win {
 
         /// A fullscreen app (a game, a video) came up or went away on the bar's monitor: get out of its way.
         fn set_fullscreen(&mut self, fullscreen: bool) {
+            // WinRust's desktop is a window over the whole screen: in front (the last window minimized), Windows takes
+            // it for a fullscreen app. The desktop is never one.
+            if fullscreen && desktop_in_front() {
+                trace!("fullscreen app reported, but it is the desktop: the bar stays");
+                return;
+            }
             if fullscreen {
                 self.close_flyout(false);
             }
