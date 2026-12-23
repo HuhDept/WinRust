@@ -371,6 +371,14 @@ struct RenderGuard;
 impl Drop for RenderGuard { fn drop(&mut self) { RENDERING.set(false); } }
 
 unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
+    // The desktop list never scrolls (desk::unscroll): a list view scrolls its icon view by itself now and then, and
+    // the icons were then drawn a bar's height higher than placed.
+    let mut origin = POINT { x: 0, y: 0 };
+    put(list, LVM_GETORIGIN, 0, &mut origin as *mut _ as isize);
+    if (origin.x, origin.y) != (0, 0) {
+        crate::places::desk_log(&format!("list view had scrolled to {},{}: back to 0,0", origin.x, origin.y));
+        put(list, LVM_SCROLL, (-origin.x) as usize, (-origin.y) as isize);
+    }
     // Snapshot without holding ST across icon_of: SHGetFileInfoW can pump COM messages on .lnk shortcuts (#722).
     let Some((dir, mut rows_snap)) = ST.with(|c| {
         let Ok(st) = c.try_borrow() else { return None };

@@ -120,7 +120,12 @@ pub(super) fn work_strips() -> (i32, i32) {
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let fallback = (r.top.max(0), (sh - r.bottom).max(0));
     let bar = unsafe { FindWindowW(w("topbar").as_ptr(), ptr::null()) };
-    desk_log(&format!("work area {},{} {},{}; screen height {sh}; topbar window {}", r.left, r.top, r.right, r.bottom, if bar.is_null() { "none" } else { "found" }));
+    {
+        // only when it changes: this is read every two seconds
+        static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let line = format!("work area {},{} {},{}; screen height {sh}; topbar window {}", r.left, r.top, r.right, r.bottom, if bar.is_null() { "none" } else { "found" });
+        if let Ok(mut last) = LAST.lock() { if *last != line { desk_log(&line); *last = line; } }
+    }
     if bar.is_null() { return fallback; }
     use winrust_common::style;
     let mut b: RECT = unsafe { std::mem::zeroed() };
