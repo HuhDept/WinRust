@@ -14,11 +14,11 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `main.rs` | argument dispatch; tool order = icon resource ids in `app.rc` |
 | `gui/` | the Win32 wrappers every tool uses: window, controls (`controls.rs`), dialogs (`dialogs.rs`) |
 | `theme/`, `anim.rs`, `draw.rs`, `look_order.rs` | painting in the style from `common::style` (`theme/mod.rs`, `theme/paint.rs`); motion; hand-painted surfaces; RichEdit look order |
-| `notepad/`, `richedit.rs` | tabbed RichEdit editor (`mod.rs`, `codec.rs`, `find.rs`, `io.rs`, `tabs.rs`, `view.rs`) and the declarations `windows-sys` lacks |
-| `calc/` | standard, scientific, programmer, converter (`mod.rs`, `convert.rs`, `eval.rs`) |
-| `regedit/`, `regsearch.rs`, `regperm.rs` | registry editor (`mod.rs`, `ops.rs`, `values.rs`), search, permissions |
+| `notepad/`, `richedit.rs` | tabbed RichEdit editor (`mod.rs`, `actions.rs`, `codec.rs`, `conflict.rs`, `state.rs`, `tabs.rs`) and the declarations `windows-sys` lacks |
+| `calc/` | standard, scientific, programmer, converter (`mod.rs`, `eval.rs`, `ui.rs`) |
+| `regedit/`, `regsearch.rs`, `regperm.rs` | registry editor (`mod.rs`, `ops.rs`, `value.rs`), search, permissions |
 | `events.rs` | event log viewer |
 | `devices.rs`, `disks/` | Device Manager, Disk Management (`disks/mod.rs`, `disks/ops.rs`) |
-| `player/` | audio and video through Media Foundation (MFPlay): `mod.rs`, `com.rs`, `controls.rs`, `effects.rs`, `media.rs`, `playlist.rs`, `render.rs`, `state.rs`, `wndproc.rs` |
-| `notify/` | `notify <title> <text> [--open <file or link>]` card and history (`mod.rs`, `card.rs`, `history.rs`, `render.rs`) |
+| `player/` | audio and video through Media Foundation (MFPlay): `mod.rs`, `gdip.rs`, `icons.rs`, `layout.rs`, `media.rs`, `paint.rs`, `playlist.rs`, `state.rs`, `wndproc.rs` |
+| `notify/` | `notify <title> <text> [--open <file or link>]` card and history (`mod.rs`, `centre.rs`, `history.rs`, `toast.rs`) |
 | `redirect.rs` | standing in for Windows programs (IFEO) |
