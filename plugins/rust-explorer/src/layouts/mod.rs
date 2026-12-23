@@ -3,7 +3,9 @@
 mod store;
 
 pub use store::Store;
-use store::{atomic, bad, read, validate, CopyPoint, LIMIT};
+use store::{bad, read, validate, CopyPoint};
+#[cfg(test)]
+use store::unique;
 use super::*;
 use std::io;
 

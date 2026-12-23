@@ -12,7 +12,6 @@ use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetL
 use winrust_common::t;
 
 pub(super) const LIMIT: usize = 20;
-const FIRST: i32 = 1000;
 const MAX: u64 = 8 * 1024 * 1024;
 type Points = HashMap<String, (i32, i32)>;
 
@@ -45,7 +44,7 @@ pub(super) fn validate(text: &str) -> io::Result<((i32, i32), Points)> {
     Ok((grid, points))
 }
 
-fn unique() -> String {
+pub(super) fn unique() -> String {
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos(),
         std::process::id(), SERIAL.fetch_add(1, Relaxed))
