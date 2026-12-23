@@ -32,6 +32,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   files under the apps after two typed characters, 150 ms after the last key, on a worker thread; `/` lists files only.
   Enter opens the file. Without the service there are no files.
 - Explorer's desktop icons under the bar move down when veloce takes the top of the screen (`deskicons.rs`).
+- A program veloce starts comes to the front, also when veloce runs as administrator (its first new window is
+  brought forward).
 - WinRust's desktop keeps its icons below the bar: its icon list no longer scrolls (it scrolled a bar's height down
   and drew the icons under the bar).
 - Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
