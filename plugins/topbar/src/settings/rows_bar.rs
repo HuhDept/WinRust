@@ -88,7 +88,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(true); // a fitted bar changes length with it
         }),
         choice(t!("Уведомления приложений", "App attention", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", tw: "訊息提醒", uk: "Сповіщення програм"), &[
-            (0, t!("Постоянная подсветка", "Steady", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", tw: "固定亮起", uk: "Постійне підсвічування").to_string()),
+            (0, t!("Постоянная подсветка", "Steady", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", tw: "持續亮起", uk: "Постійне підсвічування").to_string()),
             (1, t!("Мигание", "Blink", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", tw: "閃爍提醒", uk: "Блимання").to_string()),
             (2, t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "完全关闭", tw: "完全關閉", uk: "Вимк.").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
