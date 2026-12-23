@@ -8,23 +8,24 @@ mod sizes;
 
 use super::*;
 use local::{local_search_note, walk_local_search};
-pub(super) use local::flip_layout;
 #[cfg(test)]
-use local::{Listed, local_search, scan_dir, wide_path};
-pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_shares, shares_of, shares_of_cached, unc_root_server, unc_server, unc_share};
-pub(super) use scope::ask;
+use local::{Listed, scan_dir, wide_path};
+#[cfg(test)]
+pub(super) use local::{flip_layout, local_search};
+pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_shares, shares_of_cached, unc_root_server, unc_server, unc_share};
 pub(crate) use scope::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
 use scope::query_pipes;
 pub(super) use sizes::{AUTO_SIZE_MAX_DIRS, can_calc_folder_sizes, cancel_dir_sizes, dir_size_era, fill_known_sizes, folder_sizes, remember_size, should_auto_calc_folder_sizes};
 #[cfg(test)]
-use sizes::{can_spill, dir_count_within_limit, MAX_QUEUED_CHUNKS, SPILL};
+use sizes::{Flight, can_spill, claim_inflight, clear_inflight, dir_count_within_limit, MAX_QUEUED_CHUNKS, SPILL};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 
 #[cfg(test)]
+use net::connected_folder;
 use scope::in_recycle_bin;
 #[cfg(test)]
-use local::{has_wildcards, wildcard_match};
+use local::wildcard_match;
 
 static SEARCH_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

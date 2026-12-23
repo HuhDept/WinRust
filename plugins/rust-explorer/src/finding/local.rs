@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::VecDeque;
 
 pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
     let mut more = if flipped {
@@ -145,7 +144,7 @@ pub(super) fn walk_local_search(
 /// Files and folders under `dir` whose name contains `q` (any case), as rows with absolute names.
 /// Synchronous wrapper kept for unit tests; interactive searches stream in the background via `start_local_search`.
 #[cfg(test)]
-pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
+pub(crate) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
     let mut out = Vec::new();
     let (fallback, cut, flipped) = walk_local_search(dir, q, 500, Some(1500), || false, |batch| out.extend(batch));
     if flipped { (fallback, cut, true) } else { (out, cut, false) }

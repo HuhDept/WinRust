@@ -116,7 +116,7 @@ pub(crate) fn net_connect(h: HWND, unc: &Path, share: &Path) -> std::io::Result<
     connected_folder(unc, rc)
 }
 
-fn connected_folder(path: &Path, rc: u32) -> std::io::Result<()> {
+pub(super) fn connected_folder(path: &Path, rc: u32) -> std::io::Result<()> {
     if rc == ERROR_CANCELLED { return Err(net_error(rc)); }
     match path.metadata() {
         Ok(m) if m.is_dir() => Ok(()), // an existing session may still give access

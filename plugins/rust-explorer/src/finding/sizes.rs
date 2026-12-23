@@ -39,7 +39,7 @@ fn inflight() -> &'static Mutex<InFlight> {
     ACTIVE.get_or_init(|| Mutex::new(InFlight { era: 0, active: HashMap::new() }))
 }
 
-fn claim_inflight(era: u32, name: &str, time: u64, capped: bool) -> bool {
+pub(super) fn claim_inflight(era: u32, name: &str, time: u64, capped: bool) -> bool {
     let Ok(mut st) = inflight().lock() else { return true };
     if st.era != era {
         st.era = era;
@@ -53,14 +53,14 @@ fn claim_inflight(era: u32, name: &str, time: u64, capped: bool) -> bool {
     true
 }
 
-fn clear_inflight(era: u32, name: &str, time: u64, capped: bool) {
+pub(super) fn clear_inflight(era: u32, name: &str, time: u64, capped: bool) {
     let Ok(mut st) = inflight().lock() else { return };
     if st.era == era && st.active.get(name) == Some(&(time, capped)) {
         st.active.remove(name);
     }
 }
 
-struct Flight { era: u32, name: String, time: u64, capped: bool }
+pub(super) struct Flight { pub(super) era: u32, pub(super) name: String, pub(super) time: u64, pub(super) capped: bool }
 
 impl Drop for Flight {
     fn drop(&mut self) {
