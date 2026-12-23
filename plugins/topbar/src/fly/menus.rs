@@ -181,7 +181,7 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
 }
 
 /// The keyboard hint of an item of the bar's menu, shown at its right end ("" = none).
-pub(crate) fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
+fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
         B::WinSettings => "Win+I",
