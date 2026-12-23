@@ -27,8 +27,8 @@ pub(super) enum Hit {
 }
 
 thread_local! {
-    pub(super) static HW: Cell<HWND> = const { Cell::new(null_mut()) };
-    pub(super) static TARGET: Cell<HWND> = const { Cell::new(null_mut()) };
+    static HW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static TARGET: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(super) static SYM_MODE: Cell<bool> = const { Cell::new(false) };
     pub(super) static CAT: Cell<u8> = const { Cell::new(1) };
     pub(super) static SEL: Cell<usize> = const { Cell::new(0) };
@@ -95,7 +95,7 @@ pub(super) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32,
     (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
 }
 
-pub(super) unsafe fn anchor_pos(target: HWND, w: i32, h: i32) -> (i32, i32) {
+unsafe fn anchor_pos(target: HWND, w: i32, h: i32) -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     let mut found = false;
     if !target.is_null() {
