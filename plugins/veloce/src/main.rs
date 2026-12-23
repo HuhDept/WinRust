@@ -419,15 +419,21 @@ mod win {
         Ok(())
     }
 
-    /// The host: a hidden tool window (no WS_VISIBLE), so it never shows and never takes clicks. Top-level, not
-    /// message-only, so it still gets WM_DISPLAYCHANGE.
+    /// The host: a 1x1 tool window, fully transparent and click-through, so it never shows and never takes clicks.
+    /// Top-level, not message-only, so it still gets WM_DISPLAYCHANGE. It is the bar's appbar, and it is shown
+    /// (though nothing of it can be seen): Explorer leaves out the appbars of hidden windows when it works out the
+    /// work area again, and then maximized windows covered the bar and the desktop laid its icons out under it.
     fn create_window() -> Result<HWND> {
         register_class(CLASS, Some(wnd_proc))?;
         register_class(PILL_CLASS, Some(pill_proc))?;
         // SAFETY: a window of a class this program registered; the strings are static.
         unsafe {
             let instance = GetModuleHandleW(None)?;
-            CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("veloce"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None)
+            let style = WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+            let h = CreateWindowExW(style, CLASS, w!("veloce"), WS_POPUP, 0, 0, 1, 1, None, None, Some(instance.into()), None)?;
+            let _ = SetLayeredWindowAttributes(h, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            Ok(h)
         }
     }
 
