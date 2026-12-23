@@ -2,6 +2,10 @@
 
 use super::*;
 
+thread_local! {
+    static NAMES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new()); // exe -> product name
+}
+
 /// The product name of an exe ("Google Chrome"), else its file name; cached.
 pub(crate) unsafe fn app_name(exe: &str) -> String {
     use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};

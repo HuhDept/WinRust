@@ -2,9 +2,9 @@
 
 use super::*;
 
-pub(super) static CORNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static CORNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-pub(super) unsafe extern "system" fn corner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+unsafe extern "system" fn corner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_LBUTTONUP => {
             let (down, up) = winrust_common::desktop::toggle_report();
@@ -79,14 +79,14 @@ pub(crate) fn floats() -> bool {
 }
 
 /// This window's app takes the whole screen when maximized (the setting, turned around for the apps in dock-apps.txt).
-pub(super) unsafe fn fills(w: HWND) -> bool {
+unsafe fn fills(w: HWND) -> bool {
     let exe = exe_of(w);
     let name = exe.rsplit('\\').next().unwrap_or("").to_lowercase();
     i18n::style::glass_cfg().fill != (!name.is_empty() && i18n::style::dock_apps().contains(&name))
 }
 
 /// The frame a maximized window of this bar's screen hangs over the edges by, None for any other window.
-pub(super) unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
+unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     if IsWindowVisible(w) == 0 || IsIconic(w) != 0 || IsZoomed(w) == 0 {
         return None;
     }

@@ -2,10 +2,16 @@
 
 use super::*;
 
+const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
+
+thread_local! {
+    static BMPS: RefCell<HashMap<isize, (usize, Vec<u8>)>> = RefCell::new(HashMap::new()); // HICON -> GDI+ bitmap and its pixels
+}
+
 /// For legacy icons whose colour bitmap has no alpha channel, derive alpha from `mask`.
 /// Never turn an all-zero bitmap paired with an all-zero mask (e.g. an all-transparent 32-bit
 /// icon wrapped by `apps::item_icon`) into a solid opaque black square (#1033).
-pub(super) fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
+fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
     if px.chunks_exact(4).any(|p| p[3] != 0) {
         return;
     }
@@ -20,7 +26,7 @@ pub(super) fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
 }
 
 /// Reads `ic` into a GDI+ bitmap and keeps the pixels alive for it. The caller disposes the image.
-pub(super) unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
+unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> {
     let mut ii: ICONINFO = zeroed();
     if GetIconInfo(ic, &mut ii) == 0 {
         return None;
@@ -58,7 +64,7 @@ pub(super) unsafe fn load_bitmap(ic: HICON) -> Option<(*mut GpBitmap, Vec<u8>)> 
 }
 
 /// GDI+ bitmap of an icon with its alpha (GdipCreateBitmapFromHICON drops it), cached by handle.
-pub(super) unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
+unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
     if ic.is_null() {
         return null_mut();
     }
@@ -77,7 +83,7 @@ pub(super) unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
     b
 }
 
-pub(super) unsafe fn forget_icons_in(m: &mut HashMap<isize, (usize, Vec<u8>)>) {
+unsafe fn forget_icons_in(m: &mut HashMap<isize, (usize, Vec<u8>)>) {
     for (b, _) in m.values() {
         GdipDisposeImage(*b as *mut GpImage);
     }
@@ -102,7 +108,7 @@ pub(crate) unsafe fn canvas(dc: HDC) -> *mut GpGraphics {
 }
 
 /// Draws bitmap `b` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed).
-pub(super) unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f32) -> bool {
+unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f32) -> bool {
     if b.is_null() {
         return false;
     }
@@ -158,4 +164,36 @@ pub(crate) unsafe fn draw_icon_temp(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) 
     let ok = draw_bitmap(dc, b, x, y, s, 0.0);
     GdipDisposeImage(b as *mut GpImage);
     ok
+}
+
+#[cfg(test)]
+mod icon_mask_tests {
+    use super::apply_legacy_mask;
+
+    #[test]
+    fn transparent_icon_with_zero_mask_does_not_become_black_square() {
+        let mut px = [0u8; 8];
+        let mask = [0u8; 8];
+        apply_legacy_mask(&mut px, &mask);
+        assert_eq!(px, [0u8; 8]);
+    }
+
+    #[test]
+    fn legacy_mask_applies_when_rgb_or_mask_is_present() {
+        // Black glyph with a real transparency mask: pixel 0 opaque, pixel 1 transparent.
+        let mut glyph = [0u8; 8];
+        let mask = [0, 0, 0, 0, 255, 255, 255, 0];
+        apply_legacy_mask(&mut glyph, &mask);
+        assert_eq!([glyph[3], glyph[7]], [255, 0]);
+
+        // Opaque coloured RGB bitmap without alpha and all-zero mask becomes opaque.
+        let mut color = [10, 20, 30, 0, 40, 50, 60, 0];
+        apply_legacy_mask(&mut color, &[0u8; 8]);
+        assert_eq!([color[3], color[7]], [255, 255]);
+
+        // 32-bit ARGB icon with existing alpha is left untouched.
+        let mut argb = [10, 20, 30, 128, 0, 0, 0, 0];
+        apply_legacy_mask(&mut argb, &[0u8; 8]);
+        assert_eq!([argb[3], argb[7]], [128, 0]);
+    }
 }

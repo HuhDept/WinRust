@@ -51,7 +51,7 @@ pub(crate) fn user_name() -> String {
 
 /// The picture of that account, or null when it has none: Windows keeps the sizes it made of it listed under
 /// HKLM\...\AccountPicture\Users\<the account's SID>. Loaded once.
-pub(super) unsafe fn account_picture() -> *mut GpImage {
+unsafe fn account_picture() -> *mut GpImage {
     use windows_sys::Win32::{
         Graphics::GdiPlus::GdipLoadImageFromFile,
         Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},

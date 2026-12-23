@@ -17,16 +17,17 @@ mod labels;
 mod shapes;
 mod system;
 
-pub(crate) use anim::*;
-pub(crate) use corner::*;
-pub(crate) use corner::floats;
+pub(crate) use anim::{bounce, tick};
+pub(crate) use corner::{corner_hide, corner_place, corner_wanted, covered, fit_app, floats};
 pub(crate) use draw::paint;
-pub(crate) use icons::*;
-pub(crate) use labels::*;
-pub(crate) use shapes::*;
-pub(crate) use system::*;
+pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, forget_icons};
+pub(crate) use labels::{app_name, clock_line, label, real_name};
+pub(crate) use shapes::{field, fill_round, hair, wash};
+pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, user_name, welcome};
 
-const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
+use anim::hop;
+use labels::button_app;
+use shapes::{argb, divider, magnifier, round_path, start_mark, windows_mark};
 
 thread_local! {
     static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each dock icon first showed
@@ -51,13 +52,6 @@ unsafe fn appear(key: isize) -> f32 {
     }
     BUSY.set(true);
     ease(t)
-}
-
-thread_local! {
-    static BMPS: RefCell<HashMap<isize, (usize, Vec<u8>)>> = RefCell::new(HashMap::new()); // HICON -> GDI+ bitmap and its pixels
-    static BOUNCE: RefCell<HashMap<isize, (u64, bool)>> = RefCell::new(HashMap::new()); // button key -> (since, attention)
-    static NAMES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new()); // exe -> product name
-    static UNDER: Cell<(bool, [i32; 4])> = const { Cell::new((false, [0; 4])) }; // a window lies under the dock, and where
 }
 
 fn size_step() -> i32 {
@@ -151,7 +145,7 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
 }
 
 /// An app icon, px.
-pub(crate) fn icon_rest() -> f32 {
+fn icon_rest() -> f32 {
     sizes().0 * crate::display_scale()
 }
 
@@ -237,7 +231,7 @@ fn apps_end(n: i32) -> i32 {
 }
 
 /// The width the bar wants: everything on it, and no more.
-pub(crate) unsafe fn target_w() -> i32 {
+unsafe fn target_w() -> i32 {
     let big = 100_000;
     let l = layout(big);
     let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
@@ -263,41 +257,4 @@ pub(crate) unsafe fn width_step(hwnd: HWND) {
     SetWindowPos(hwnd, null_mut(), x, bar_y(), w, bar_h(), SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(hwnd, null(), 0);
     corner_place(hwnd);
-}
-
-// ---------- the corner ----------
-//
-// The bottom right corner of the screen shows the desktop, as the end of the Windows taskbar does. Nothing is drawn
-// there: a window of 1/255 opacity (a fully clear one would not be clicked) in the bar's own strip, right of the bar.
-
-#[cfg(test)]
-mod icon_mask_tests {
-    use super::apply_legacy_mask;
-
-    #[test]
-    fn transparent_icon_with_zero_mask_does_not_become_black_square() {
-        let mut px = [0u8; 8];
-        let mask = [0u8; 8];
-        apply_legacy_mask(&mut px, &mask);
-        assert_eq!(px, [0u8; 8]);
-    }
-
-    #[test]
-    fn legacy_mask_applies_when_rgb_or_mask_is_present() {
-        // Black glyph with a real transparency mask: pixel 0 opaque, pixel 1 transparent.
-        let mut glyph = [0u8; 8];
-        let mask = [0, 0, 0, 0, 255, 255, 255, 0];
-        apply_legacy_mask(&mut glyph, &mask);
-        assert_eq!([glyph[3], glyph[7]], [255, 0]);
-
-        // Opaque coloured RGB bitmap without alpha and all-zero mask becomes opaque.
-        let mut color = [10, 20, 30, 0, 40, 50, 60, 0];
-        apply_legacy_mask(&mut color, &[0u8; 8]);
-        assert_eq!([color[3], color[7]], [255, 255]);
-
-        // 32-bit ARGB icon with existing alpha is left untouched.
-        let mut argb = [10, 20, 30, 128, 0, 0, 0, 0];
-        apply_legacy_mask(&mut argb, &[0u8; 8]);
-        assert_eq!([argb[3], argb[7]], [128, 0]);
-    }
 }

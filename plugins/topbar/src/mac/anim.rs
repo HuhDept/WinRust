@@ -1,9 +1,14 @@
-//! topbar: macOS dock magnification and bounce animations.
+//! topbar: macOS dock periodic tick and bounce animations.
 
 use super::*;
 
+thread_local! {
+    static BOUNCE: RefCell<HashMap<isize, (u64, bool)>> = RefCell::new(HashMap::new()); // button key -> (since, attention)
+    static UNDER: Cell<(bool, [i32; 4])> = const { Cell::new((false, [0; 4])) }; // a window lies under the dock, and where
+}
+
 /// The apps on the dock, written down for Oxid's settings app when they change (it lists them for the exceptions).
-pub(super) unsafe fn seen_apps() {
+unsafe fn seen_apps() {
     thread_local! { static LAST: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) }; }
     let n = BTNS.with_borrow(|b| b.len());
     let mut v: Vec<(String, String)> = vec![];
@@ -60,7 +65,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     let age = AGE.get() + 1;
     AGE.set(age);
     let every = i18n::style::glass_cfg().look as u32;
-    if over && every > 0 && age.is_multiple_of(every) && HOT.get() == NONE && !fly::any_open() {
+    if over && every > 0 && age % every == 0 && HOT.get() == NONE && !fly::any_open() {
         liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
