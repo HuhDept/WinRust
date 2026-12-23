@@ -2,12 +2,12 @@
 use super::{cmd_label, copy_path_label, more_label, open_cmd, open_label, open_tab_label, open_term, path_text, properties_label, term_label, wt};
 use crate::*;
 
-pub(super) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
+pub(crate) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
     pins_saved(h, ui::save_pin(path, action));
 }
 
 /// A Quick access pin dragged to place `to` of the list without it.
-pub(super) fn move_pin(h: HWND, path: &Path, to: usize) {
+pub(crate) fn move_pin(h: HWND, path: &Path, to: usize) {
     pins_saved(h, ui::save_pin_place(path, to));
 }
 
@@ -59,7 +59,7 @@ fn open_nav(h: HWND, path: &Path) {
     else { load(h, path.to_path_buf()); }
 }
 
-pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
+pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
     if sh::is_portable(&path) { return; }
     // the fixed OneDrive row can be hidden; Home's menu brings it back
     let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::onedrive().is_some_and(|p| p == path) {
