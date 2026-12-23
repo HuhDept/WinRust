@@ -3,6 +3,8 @@
 use super::paint::{draw, enabled, label, paint, sort};
 use super::ui::{apply, command, create, drop_big_icon, hit, invalidate_header, layout, reload, selected, style_edit};
 use super::*;
+#[cfg(test)]
+use super::paint::matches;
 use crate::{menu, put, SORT_ASC, SORT_COL};
 use windows_sys::Win32::{Graphics::Gdi::*, UI::{Controls::*, Input::KeyboardAndMouse::{SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT}, WindowsAndMessaging::*}};
 
