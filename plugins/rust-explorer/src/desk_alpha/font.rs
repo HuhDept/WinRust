@@ -1,6 +1,5 @@
 use super::*;
-use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use std::{RefCell, size_of, ptr};
+use std::{cell::RefCell, mem::size_of, ptr};
 use crate::{ui, w};
 
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
@@ -203,7 +202,3 @@ pub(super) fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn
     }
     lines
 }
-
-/// Draws the wrapped, centred label with GDI (hinted glyphs, grayscale AA) into a white-on-black DIB
-/// and returns its coverage as an alpha mask. The label is `max_w` wide, uses the font's own line
-/// height, and is limited to `lines` lines with `…` on the last line when the text does not fit.

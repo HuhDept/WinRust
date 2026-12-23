@@ -3,11 +3,13 @@ use std::result::Result::Ok;
 use super::font::{desktop_logfont, open_gp_font, wrap_label};
 use super::input::{desk_list_sub};
 use super::render::{render_core};
-use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use std::{size_of, ptr};
+use std::{mem::size_of, ptr};
 use crate::{w};
 use crate::wm::WM_DESK_RENDER;
 
+/// Draws the wrapped, centred label with GDI (hinted glyphs, grayscale AA) into a white-on-black DIB
+/// and returns its coverage as an alpha mask. The label is `max_w` wide, uses the font's own line
+/// height, and is limited to `lines` lines with `…` on the last line when the text does not fit.
 unsafe fn gdi_text_mask(lf: &LOGFONTW, text: &str, max_w: i32, lines: u8, pad: i32) -> Option<(Vec<u8>, i32, i32, i32)> {
     let hdc = CreateCompatibleDC(ptr::null_mut());
     if hdc.is_null() { return None; }

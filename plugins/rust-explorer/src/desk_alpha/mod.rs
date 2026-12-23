@@ -6,9 +6,11 @@
 //! - Static wallpaper mode: identical compositing over WALL HBITMAP via dirty-rect BitBlt.
 //! - Per-item cached Gaussian-shadowed labels (SPI_GETICONTITLELOGFONT) keep hover/marquee < 1 ms (144Hz+).
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathBuf, ptr, result::Result::Ok};
+use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathBuf, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use crate::{WALL, put, w};
+use crate::{desk_icons::{PX_PARGB, argb}};
+#[cfg(test)]
+use crate::{put, w};
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool }

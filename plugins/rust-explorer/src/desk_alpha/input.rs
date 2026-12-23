@@ -1,8 +1,8 @@
 use super::*; use super::label::{ensure_label, mark_surface_dirty, request_render, surface_is_ready}; use super::render::{render_core};
-use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use std::{size_of, ptr};
+use std::{mem::size_of, ptr};
 use crate::{desk, put, ui};
 use crate::wm::WM_DESK_RENDER;
+use super::WM_MOUSELEAVE;
 
 // ---------- Hit-Testing, Marquee, and Subclass ----------
 
@@ -63,7 +63,7 @@ pub(super) fn tile_click_selection(current: &[usize], anchor: Option<usize>, idx
 
 pub(super) struct SuppressPostGuard(bool);
 impl SuppressPostGuard {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(SUPPRESS_POST.replace(true))
     }
 }

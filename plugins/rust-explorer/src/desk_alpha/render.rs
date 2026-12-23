@@ -2,9 +2,8 @@ use super::*;
 use std::result::Result::Ok;
 use super::font::{label_font_px};
 use super::label::{draw_crisp_marquee, draw_plain_text, ensure_label, request_render, surface_extent};
-use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use std::{size_of, ptr};
-use crate::{ST, WALL, desk, put, shown_name, ui, w, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
+use std::{mem::size_of, ptr};
+use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
 
 // ---------- Dirty-Rect Compositor ----------
 
