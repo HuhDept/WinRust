@@ -97,6 +97,32 @@ pub fn pids(name: &str) -> Vec<u32> {
     list().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).collect()
 }
 
+/// Reads the command line from an already-opened process handle (`PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`).
+unsafe fn cmdline_handle(h: *mut c_void) -> Option<String> {
+    unsafe {
+        let read = |addr: usize, buf: *mut c_void, n: usize| ReadProcessMemory(h, addr as *const c_void, buf, n, null_mut()) != 0;
+        let mut pbi = [0usize; 6]; // PROCESS_BASIC_INFORMATION: [1] = PebBaseAddress
+        if NtQueryInformationProcess(h, 0, pbi.as_mut_ptr().cast(), 48, null_mut()) != 0 {
+            return None;
+        }
+        let mut params = 0usize; // PEB.ProcessParameters
+        if !read(pbi[1] + 0x20, (&mut params as *mut usize).cast(), 8) {
+            return None;
+        }
+        let mut us = [0u8; 16]; // RTL_USER_PROCESS_PARAMETERS.CommandLine, a UNICODE_STRING: len u16, max u16, pad, buffer ptr
+        if !read(params + 0x70, us.as_mut_ptr().cast(), 16) {
+            return None;
+        }
+        let len = crate::utf16::whole_units(u16::from_le_bytes([us[0], us[1]]) as usize);
+        let buf = usize::from_le_bytes(us[8..16].try_into().ok()?);
+        let mut w = vec![0u16; len / 2];
+        if !read(buf, w.as_mut_ptr().cast(), len) {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&w))
+    }
+}
+
 /// The command line of a process of the same user, read from its PEB. None when it cannot be opened.
 pub fn cmdline(pid: u32) -> Option<String> {
     unsafe {
@@ -104,28 +130,7 @@ pub fn cmdline(pid: u32) -> Option<String> {
         if h.is_null() {
             return None;
         }
-        let read = |addr: usize, buf: *mut c_void, n: usize| ReadProcessMemory(h, addr as *const c_void, buf, n, null_mut()) != 0;
-        let r = (|| {
-            let mut pbi = [0usize; 6]; // PROCESS_BASIC_INFORMATION: [1] = PebBaseAddress
-            if NtQueryInformationProcess(h, 0, pbi.as_mut_ptr().cast(), 48, null_mut()) != 0 {
-                return None;
-            }
-            let mut params = 0usize; // PEB.ProcessParameters
-            if !read(pbi[1] + 0x20, (&mut params as *mut usize).cast(), 8) {
-                return None;
-            }
-            let mut us = [0u8; 16]; // RTL_USER_PROCESS_PARAMETERS.CommandLine, a UNICODE_STRING: len u16, max u16, pad, buffer ptr
-            if !read(params + 0x70, us.as_mut_ptr().cast(), 16) {
-                return None;
-            }
-            let len = crate::utf16::whole_units(u16::from_le_bytes([us[0], us[1]]) as usize);
-            let buf = usize::from_le_bytes(us[8..16].try_into().ok()?);
-            let mut w = vec![0u16; len / 2];
-            if !read(buf, w.as_mut_ptr().cast(), len) {
-                return None;
-            }
-            Some(String::from_utf16_lossy(&w))
-        })();
+        let r = cmdline_handle(h);
         CloseHandle(h);
         r
     }
@@ -159,30 +164,55 @@ fn is_explorer(exe: &str) -> bool {
     exe.rsplit(['\\', '/']).next().unwrap_or(exe).eq_ignore_ascii_case("explorer.exe")
 }
 
-/// An explorer.exe started with no path: the one that runs as the shell. Folder windows (started with a path) and the COM host
-/// (`/factory ... -Embedding`) are other explorer.exe processes and must stay while their window is open.
-fn is_shell_cmdline(c: &str) -> bool {
-    let Some((exe, rest)) = split_exe(c) else { return false };
-    if !is_explorer(exe) {
-        return false;
-    }
-    // The remainder must be empty or consist solely of simple switches. Switches with a comma or a path
-    // (`/e,C:\Users`, `/select,...`, `/root,...`, `/factory,{...}`) start folder windows or the COM host.
+/// Whether `rest` contains only simple shell switches (no path, comma, or colon).
+fn is_shell_args(rest: &str) -> bool {
     rest.split_whitespace().all(|tok| {
         tok.strip_prefix('/').is_some_and(|name| !name.is_empty() && !name.contains([',', '\\', '/', ':', '"']))
     })
+}
+
+/// An explorer.exe started with no path: the one that runs as the shell. Folder windows (started with a path) and the COM host
+/// (`/factory ... -Embedding`) are other explorer.exe processes and must stay while their window is open.
+fn is_shell_cmdline(c: &str) -> bool {
+    split_exe(c).is_some_and(|(exe, rest)| is_explorer(exe) && is_shell_args(rest))
 }
 
 /// An explorer.exe that is not the shell: a folder window (a path, `/e,`, `/select,`) or the COM host a folder open starts
 /// (`/factory,{...} -Embedding`). Windows starts one process per such command, and the process outlives its window when
 /// the window is closed from outside (#1957).
 fn is_folder_host_cmdline(c: &str) -> bool {
-    split_exe(c).is_some_and(|(exe, _)| is_explorer(exe)) && !is_shell_cmdline(c)
+    split_exe(c).is_some_and(|(exe, rest)| is_explorer(exe) && !is_shell_args(rest))
 }
 
-/// Whether `pid` is such a folder host: an explorer.exe whose command line is not the shell's.
+/// Whether `path` is the real Windows `explorer.exe` under `%SystemRoot%`.
+fn is_windows_explorer_path(path: &str) -> bool {
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    path.eq_ignore_ascii_case(&format!(r"{}\explorer.exe", root.trim_end_matches('\\')))
+}
+
+/// Whether `pid` is such a folder host: the real `%SystemRoot%\explorer.exe` whose command line is not the shell's.
 pub fn is_folder_host(pid: u32) -> bool {
-    exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe")) && cmdline(pid).is_some_and(|c| is_folder_host_cmdline(&c))
+    exe_path(pid).is_some_and(|p| is_windows_explorer_path(&p)) && cmdline(pid).is_some_and(|c| is_folder_host_cmdline(&c))
+}
+
+/// Verifies `pid` is a Windows folder host and terminates it using the same process handle (no PID-reuse race).
+pub fn kill_folder_host(pid: u32) -> bool {
+    use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
+    unsafe {
+        let h = OpenProcess(0x0411, 0, pid); // TERMINATE | QUERY_INFORMATION | VM_READ
+        if h.is_null() {
+            return false;
+        }
+        let (mut b, mut n) = ([0u16; 520], 520u32);
+        let ok = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0
+            && is_windows_explorer_path(&String::from_utf16_lossy(&b[..n as usize]))
+            && cmdline_handle(h).is_some_and(|c| is_folder_host_cmdline(&c));
+        if ok {
+            TerminateProcess(h, 1);
+        }
+        CloseHandle(h);
+        ok
+    }
 }
 
 /// Pids of the explorer.exe processes that are a shell.

@@ -126,8 +126,8 @@ fn end_host(h: isize, pid: u32) {
         let deadline = Instant::now() + CLOSE_WAIT;
         loop {
             if unsafe { IsWindow(h as HWND) } == 0 {
-                if !shows_a_window(pid) && winrust_common::proc::is_folder_host(pid) {
-                    winrust_common::proc::kill(pid);
+                if !shows_a_window(pid) {
+                    winrust_common::proc::kill_folder_host(pid);
                 }
                 return;
             }
@@ -139,13 +139,13 @@ fn end_host(h: isize, pid: u32) {
     });
 }
 
-/// Whether the process shows a top-level window (the hidden window we took over is not visible).
+/// Whether the process owns a visible top-level window or another pending Explorer folder window.
 fn shows_a_window(pid: u32) -> bool {
     unsafe extern "system" fn visit(h: HWND, pid: isize) -> i32 {
         let mut owner = 0u32;
         unsafe {
             GetWindowThreadProcessId(h, &mut owner);
-            if owner == pid as u32 && IsWindowVisible(h) != 0 {
+            if owner == pid as u32 && (IsWindowVisible(h) != 0 || is_explorer_window(h)) {
                 return 0;
             }
         }
