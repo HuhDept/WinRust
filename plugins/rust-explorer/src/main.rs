@@ -52,6 +52,7 @@ mod newfile; // "New" submenu: registry ShellNew file types with their icons, pl
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
 mod actions;
+mod ask_delete; // the question before files go to the Recycle Bin (#1931)
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
 mod menus;
 mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
