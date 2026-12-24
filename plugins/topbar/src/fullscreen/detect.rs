@@ -172,19 +172,24 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
     // game that only switches modes keeps its window shown)
+    let w_hidden = !w.is_null() && IsWindowVisible(w) == 0;
     let front = front_of_another_program(w, fg);
-    if !w.is_null() && left_for_real(IsIconic(w) != 0 || IsWindowVisible(w) == 0, front.is_some(), front.unwrap_or(0)) {
+    if !w.is_null() && left_for_real(IsIconic(w) != 0 || w_hidden, front.is_some(), front.unwrap_or(0)) {
         FS_OFF.set(0);
         return false;
     }
     // Telegram's viewer hides and its chat window takes the front back inside the same process (#2003): no waiting
-    if !w.is_null() && !fg.is_null() && fg != w {
+    if w_hidden && !fg.is_null() && fg != w {
         let (mut mine, mut theirs) = (0u32, 0u32);
         GetWindowThreadProcessId(w, &mut mine);
         GetWindowThreadProcessId(fg, &mut theirs);
-        if back_to_own_window(IsWindowVisible(w) == 0, mine != 0 && mine == theirs, IsWindowVisible(fg) != 0, IsIconic(fg) != 0, covers_own_monitor(fg)) {
-            FS_OFF.set(0);
-            return false;
+        if mine != 0 && mine == theirs {
+            let fg_ex = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+            let tool = fg_ex & WS_EX_TOOLWINDOW != 0 && fg_ex & WS_EX_APPWINDOW == 0;
+            if !tool && back_to_own_window(w_hidden, true, IsWindowVisible(fg) != 0, IsIconic(fg) != 0, covers_own_monitor(fg)) {
+                FS_OFF.set(0);
+                return false;
+            }
         }
     }
     let now = now_ms();
@@ -206,10 +211,11 @@ pub(crate) fn bare(style: u32) -> bool {
 }
 
 /// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
+/// Fails closed (returns true) if monitor info cannot be queried during a display mode switch.
 unsafe fn covers_own_monitor(w: HWND) -> bool {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return false; }
+    if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return true; }
     window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
 }
 
