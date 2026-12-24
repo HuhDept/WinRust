@@ -12,6 +12,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::invalidate();
         return 0;
     }
+    if msg != 0 && msg == winrust_common::quiet::msg() {
+        quiet::reload(); // the notification centre turned "Do not disturb"
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         // Send the usual style notification once, so open plugins also rebuild their text fonts.
@@ -62,6 +66,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
         let t = tray()[0];
         if !t.is_null() && t != EXP_TRAY.get() {
+            reset_drift_gate();
             appbar_new(hwnd);
             hide_taskbar();
             place(hwnd);
@@ -83,17 +88,29 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         EXPLORER_GONE => explorer_gone(hwnd),
         CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         ATTENTION_CHANGED => sync_attention(hwnd),
+        DIM_CHANGED => dim::sync(hwnd),
         LANG_READY => lang_ready(hwnd),
         START_CHANGED => {
             fs_update(hwnd);
+            dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start
             if fly::is_open(fly::Kind::Start) {
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
-        WIN_START => fly::toggle(fly::Kind::Start),
-        ALT_TAB => alt_tab(wp == 1),
-        WIN_TAB => toggle_task_grid(),
+        WIN_START => {
+            // wp 1: the program chosen for Start did not start
+            if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
+            dim::wake(hwnd);
+        }
+        ALT_TAB => {
+            dim::wake(hwnd);
+            alt_tab(wp == 1);
+        }
+        WIN_TAB => {
+            toggle_task_grid();
+            dim::wake(hwnd);
+        }
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -105,20 +122,34 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WIN_V => {
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
+            dim::wake(hwnd);
         }
         WIN_PANEL => match wp {
-            0x41 => fly::toggle(fly::Kind::Quick),
-            0x4E => fly::toggle(fly::Kind::Cal),
+            0x41 => {
+                fly::toggle(fly::Kind::Quick);
+                dim::wake(hwnd);
+            }
+            0x4E => {
+                fly::toggle(fly::Kind::Cal);
+                dim::wake(hwnd);
+            }
             0x50 => fly::project(),
             _ => {}
         },
-        WIN_EMOJI => emoji::show(),
+        WIN_EMOJI => {
+            emoji::show();
+            dim::wake(hwnd);
+        }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
+        VOLUME_READ => {
+            take_volume();
+            repaint_if_changed(hwnd, false);
+        }
         TOAST => {
             let fresh: Vec<notif::Note> = notif::FRESH.lock().unwrap().drain(..).collect();
             if let Some(n) = fresh.last() {
@@ -129,10 +160,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SetTimer(hwnd, 6, 6000, None);
             }
         }
+        SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)),
         SNIP if wp == 8 => clip::pin::global(lp as usize),
         SNIP if wp == 9 => say(hwnd, t!("Нет изображения или текста", "No image or text in the clipboard", ja: "クリップボードに画像もテキストもありません", pt: "Não há imagem nem texto na área de transferência", zh: "剪贴板中没有可贴出的图片或文字", cs: "Ve schránce není obrázek ani text", es: "No hay imágenes ni texto en el portapapeles", de: "Kein Bild oder Text in der Zwischenablage", fr: "Aucune image ni aucun texte dans le presse-papiers", tr: "Panoda görüntü veya metin yok", tw: "剪貼簿中沒有圖片或文字", ko: "클립보드에 이미지나 텍스트가 없습니다").into()),
         SNIP if wp == 10 => say(hwnd, t!("Вернуть мышь можно в настройках снимков", "Restore mouse input in Screenshots settings", ja: "スクリーンショット設定でマウス操作を元に戻せます", pt: "Reative o mouse nas configurações de captura de tela", zh: "可在截图设置中恢复贴图的鼠标操作", cs: "Ovládání myší obnovíte v nastavení snímků obrazovky", es: "Restablece el uso del ratón en los ajustes de capturas de pantalla", de: "Maussteuerung in den Screenshot-Einstellungen wieder aktivieren", fr: "Réactivez la souris dans les paramètres des captures d’écran", tr: "Ekran görüntüsü ayarlarından fare girişini geri yükleyin", tw: "可在螢幕擷取設定中還原滑鼠操作", ko: "스크린샷 설정에서 마우스 입력을 복원하세요").into()),
         SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
+        SNIP if wp == 1 && opt(Opt::PrtScWindows) != 0 => snip::windows_capture(),
+        SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
         SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
         SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
         SNIP if wp == 4 => upload_notice(hwnd),
@@ -144,7 +178,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
             // everything of ours (the desktop corner would take the selection's first click)
             mac::corner_hide();
-            clip::start(wp == 6);
+            clip::start(wp == 6, lp as u32);
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
@@ -199,7 +233,9 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
+        WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
+            dim::shutdown(hwnd);
             lang::stop();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();

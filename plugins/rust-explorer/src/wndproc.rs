@@ -3,10 +3,8 @@ use super::*;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if !desk() && m != WM_NULL && m == pins::changed_msg() {
-            if wp != h as usize { ui::nav_refresh_pins(); }
-            return 0;
-        }
+        if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
+        if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && folders::changed_path_is(&cur_dir()) { reload(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
@@ -17,7 +15,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             && winrust_common::style::refresh_windows_look();
         if style_changed || windows_changed {
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
-            if style_changed { winrust_common::style::reload(); }
+            if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             if desk() {
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
@@ -95,7 +93,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     let mut ht: LVHITTESTINFO = std::mem::zeroed();
                     ht.pt = pt;
                     let i = put(list, LVM_SUBITEMHITTEST, 0, &mut ht as *mut _ as isize);
-                    let dir = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| r.dir && !r.hdr).map(|r| st.dir.join(&r.name)));
+                    let dir = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| r.dir && !r.hdr).map(|r| crate::exact::row_path(&st.dir, &r.name)));
                     if let Some(d) = dir { tab_open(d); }
                 }
                 0
@@ -210,7 +208,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let done = wm::JOB.take(wp);
                 if done.invalidate_undo { record_unsupported(); }
                 else if let Some(undo) = done.undo { record(undo); }
-                reload(h);
+                after_job(h);
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
                 if let Some(seq) = done.cut { actions::cut_arrived(seq); }
@@ -274,10 +272,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 0
             }
             WM_ICON => { on_found(wp); 0 }
-            WM_SEARCH => {
-                on_search_step(h, wm::SEARCH.take(wp));
-                0
-            }
+            WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
+            wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
             WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = wm::THUMB.take(wp);

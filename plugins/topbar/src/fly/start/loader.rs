@@ -5,6 +5,7 @@ use super::catalog::{Shown, replaced_by_wintools, shown_like_windows, windows_to
 use super::layout::has_exe_suffix;
 use super::catalog::catalog;
 use super::layout::BORN;
+use winrust_common::apps::{is_gone, program_path};
 
 pub(super) struct Apartment(bool);
 impl Apartment {
@@ -90,6 +91,12 @@ pub fn load_apps() {
         for job in jobs { links.extend(job.join().unwrap()); }
         folder
     });
+    if like {
+        // the shortcut of an uninstalled program (#2092). `links` has the targets in lower case, which is not always the same name
+        // for the disk ("İ"): ask again with the name as written
+        let _com = Apartment::new();
+        v.retain(|a| !is_gone(&links[&a.path].0) || !is_gone(&unsafe { crate::lnk_path(&a.path) }));
+    }
     {
         let mut exes = std::collections::HashMap::<String, (bool, String)>::new();
         for (i, AppEntry { name, path, .. }) in v.iter().enumerate() {
@@ -119,7 +126,10 @@ pub fn load_apps() {
             }
             continue;
         }
-        if ok {
+        if like && program_path(&id).is_some_and(|p| is_gone(&p)) {
+            continue;
+        }
+        if ok && !uninstall::gone(&id) {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
             if !have.contains(&entry.lower) && !entry.lower.contains("uninstall") {
                 if time > 0 { born.insert(entry.path_str.clone(), time); }
@@ -174,6 +184,7 @@ pub fn load_apps() {
     // scrolling caught blank rows).
     let px = icon_px().max(sc(48)).max(16);
     *BORN.lock().unwrap() = Some(born);
+    uninstall::refresh(&v);
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
     let mut apps = APPS.lock().unwrap();

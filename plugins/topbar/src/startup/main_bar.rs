@@ -76,8 +76,8 @@ pub(super) unsafe fn start_main_bar() {
     // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
     RegisterShellHookWindow(hwnd);
     hide_taskbar();
-    lang::init(hwnd);
-    refresh_lang();
+    lang::init(hwnd); refresh_lang();
+    listen_unlock(hwnd);
     place(hwnd);
     refresh();
     update_remote_fg(GetForegroundWindow());
@@ -90,7 +90,7 @@ pub(super) unsafe fn start_main_bar() {
     i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
     shared::let_users_write();
     hist::init(hwnd);
-    island::update(); // the Dynamic Island, when it is switched on
+    island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
     bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
     mac::welcome(); // a first install of Oxid: its welcome page, once
     SetTimer(hwnd, 3, 250, None); // fullscreen watch

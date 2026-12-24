@@ -1,6 +1,9 @@
 use super::*;
 
 /// `5.min` and friends: seconds.
+/// A century: a longer interval does not fit the clock, and adding it would panic.
+const LONGEST: f64 = 100.0 * 365.0 * 86400.0;
+
 fn secs(x: &Dynamic) -> Option<f64> {
     x.as_int().map(|i| i as f64).or_else(|_| x.as_float()).ok()
 }
@@ -50,30 +53,37 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     // settings the user edits (the store's gear opens the file) and the mod's own memory
     {
         let c = ctx.clone();
-        e.register_fn("setting", move |key: &str, default: Dynamic| -> String {
+        e.register_fn("setting", move |key: &str, default: Dynamic| -> Dynamic {
             let f = c.settings_file();
             let mut kv = kv_read(&f);
             match kv.iter().find(|(k, _)| k == key) {
-                Some((_, v)) => v.clone(),
+                Some((_, v)) => value_of(v.clone(), default),
                 None => {
-                    let d = default.to_string();
+                    let d = text_of(&default);
                     kv.push((key.to_string(), d.clone()));
                     kv_write(&f, &kv, &format!("# {}: change the values, the mod reads them the next time it uses them\n", c.name));
-                    d
+                    value_of(d, default)
                 }
             }
         });
+        // setting("n", 5) was text once: a mod may still convert it
+        e.register_fn("parse_int", |n: i64| n);
+        e.register_fn("parse_float", |n: f64| n);
+        e.register_fn("parse_float", |n: i64| n as f64);
         let c = ctx.clone();
         e.register_fn("save", move |key: &str, value: Dynamic| {
             let f = c.file("data", "txt");
             let mut kv = kv_read(&f);
             kv.retain(|(k, _)| k != key);
-            kv.push((key.to_string(), escape(&value.to_string())));
+            kv.push((key.to_string(), escape(&text_of(&value))));
             kv_write(&f, &kv, "");
         });
         let c = ctx.clone();
         e.register_fn("load", move |key: &str, default: Dynamic| -> Dynamic {
-            kv_read(&c.file("data", "txt")).into_iter().find(|(k, _)| k == key).map_or(default, |(_, v)| unescape(&v).into())
+            match kv_read(&c.file("data", "txt")).into_iter().find(|(k, _)| k == key) {
+                Some((_, v)) => value_of(unescape(&v), default),
+                None => default,
+            }
         });
     }
 
@@ -191,7 +201,7 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.register_fn("command", move |name: &str, f: FnPtr| a(&|r| r.commands.push((name.to_string(), f.clone()))));
     let a = add.clone();
     e.register_fn("every", move |s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
+        let s = secs(&s).filter(|s| *s >= 1.0).map(|s| s.min(LONGEST)).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
         a(&|r| r.every.push((s, f.clone())));
         Ok(())
     });
@@ -210,13 +220,13 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
             let names: Vec<&str> = EVENTS.iter().map(|e| e.0).collect();
             return Err(tf!("on: неизвестное событие «{ev}» (есть: {})", "on: unknown event \"{ev}\" (there are: {})", ja: "on: 不明なイベント「{ev}」(使えるもの: {})", pt: "on: evento desconhecido \"{ev}\" (existem: {})", zh: "on：未知事件“{ev}”（可用：{}）", es: "on: evento desconocido \"{ev}\" (existen: {})", de: "on: unbekanntes Ereignis „{ev}“ (verfügbar: {})", fr: "on : événement « {ev} » inconnu (événements disponibles : {})", tr: "on: \"{ev}\" olayı bilinmiyor (mevcutlar: {})", tw: "on：未知事件「{ev}」（可用事件：{}）", uk: "on: невідома подія «{ev}» (доступні: {})", names.join(", ")).into());
         };
-        need(match *perm { "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
+        need(match *perm { "" => true, "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
         a(&|r| r.on.push((ev.to_string(), f.clone())));
         Ok(())
     });
     let a = add.clone();
     e.register_fn("widget", move |name: &str, s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).unwrap_or(5.0);
+        let s = secs(&s).filter(|s| *s >= 1.0).map_or(5.0, |s| s.min(LONGEST));
         a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
         Ok(())
     });

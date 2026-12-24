@@ -116,6 +116,9 @@ mod pin_match_tests {
         assert!(pin_of_other_exe(up, "--processStart Discord.exe", "", app, ""));
         assert!(pin_of_other_exe(up, "--processStart=\"Discord.exe\"", "", app, ""));
         assert!(pin_of_other_exe(r"c:\users\a\appdata\local\discord\app-1.0.9001\discord.exe", "", "", app, ""));
+        let phoenix = r"c:\users\a\appdata\local\discord\phoenix-2.0.101989\discord.exe"; // (#1742)
+        assert!(pin_of_other_exe(app, "", "", phoenix, ""));
+        assert!(pin_of_other_exe(up, "--processStart Discord.exe", "", phoenix, ""));
         assert!(pin_of_other_exe(r"c:\x\launcher.exe", "", "com.app", app, "com.app"));
         assert!(!pin_of_other_exe(up, "--processStart Slack.exe", "", app, ""));
         assert!(!pin_of_other_exe(r"c:\x\launcher.exe", "", "", app, ""));
@@ -477,11 +480,15 @@ mod bar_tests {
             return; // this PC runs the Oxid dock, which lays the group out by its symbols' ink (mac::status)
         }
         set_opt(Opt::NoLang, 0);
+        set_opt(Opt::NoNet, 0);
         BAT.set((-1, false)); // a desktop: no battery in the group
         assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
         BAT.set((80, false));
         assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
         BAT.set((-1, false));
+        set_opt(Opt::NoNet, 1);
+        assert_eq!(sys_w(), SYS_LANG + SYS_VOL + SYS_END);
+        set_opt(Opt::NoNet, 0);
     }
 
     #[test]
@@ -699,9 +706,22 @@ mod monitor_tests {
         // Heavy crowding: both compact and labeled shrink together down to icon_min
         assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, false), (26, 26));
         assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, false), (16, 16));
-        // Content-fit bars preserve natural button widths instead of shrinking to the fitted window.
-        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (44, 160));
-        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        // A content-fit bar keeps natural button widths while its row fits left of the tray ...
+        assert_eq!(super::compute_widths(468, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        // ... and compresses once it does not (#1915): a bar capped by the screen kept its natural widths, so its
+        // last buttons were painted under the tray icons instead of shrinking.
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (26, 26));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (16, 16));
+    }
+
+    #[test]
+    fn a_content_fit_row_never_runs_past_the_tray() {
+        // #1915: never-combine plus a content-fit bar. Whatever the room left of the tray, the row has to fit in it.
+        for avail in [96, 150, 300, 467, 468, 1000] {
+            let (bw, lw) = super::compute_widths(avail, 4, 3, 2, 16, 44, 160, true);
+            let row = 3 * bw + 2 * lw + 4 * 4;
+            assert!(row <= avail, "avail {avail}: a row of {bw}/{lw} px is {row} px wide");
+        }
     }
 
 }
@@ -732,6 +752,36 @@ mod opacity_tests {
         assert_eq!(composite_pixel(bg, 0xFF10_2030, 128), 0xFF10_2030); // an icon pixel
     }
 
+    #[test]
+    fn a_dimmed_frame_is_darker_and_keeps_its_alpha_in_both_modes() {
+        unsafe {
+            let class = wide("STATIC");
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, 0, 0, 40, 20, null_mut(), null_mut(), null_mut(), null());
+            assert!(!w.is_null());
+            let wdc = GetDC(w);
+            let dc = CreateCompatibleDC(wdc);
+            let (bmp, bits) = back_buffer(wdc, 40, 20, true);
+            let old = SelectObject(dc, bmp);
+            for per_pixel in [false, true] {
+                layer(w, per_pixel);
+                let frame = |dim| {
+                    std::slice::from_raw_parts_mut(bits, 40 * 20).fill(0xFFC8_6432);
+                    let bg = vec![0; 40 * 20];
+                    assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 255, per_pixel, dim));
+                    GdiFlush();
+                    *bits
+                };
+                assert_eq!(frame(0), 0xFFC8_6432);
+                assert_eq!(frame(127), 0xFF64_3219);
+            }
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+            ReleaseDC(w, wdc);
+            DestroyWindow(w);
+        }
+    }
+
     /// The window must keep getting WM_PAINT and take each mode in turn, or the bar would stay invisible.
     #[test]
     fn a_window_changes_between_both_layered_modes() {
@@ -748,7 +798,7 @@ mod opacity_tests {
                 let (bmp, bits) = back_buffer(wdc, 40, 20, per_pixel);
                 let old = SelectObject(dc, bmp);
                 let bg = background(bits, 40, 20);
-                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128));
+                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128, per_pixel, 0));
                 if per_pixel {
                     assert_eq!(GetLayeredWindowAttributes(w, null_mut(), null_mut(), null_mut()), 0);
                 } else {
@@ -779,10 +829,25 @@ mod fullscreen_hold_tests {
 
     #[test]
     fn work_on_another_monitor_keeps_the_fullscreen_one() {
-        assert!(keeps_fullscreen(false, false, false)); // a window clicked on the other screen
-        assert!(keeps_fullscreen(false, true, true)); // the desktop spans every screen
-        assert!(keeps_fullscreen(true, false, true));
-        assert!(!keeps_fullscreen(false, false, true)); // another window brought up over it
+        assert!(keeps_fullscreen(false, false, false, false)); // a window clicked on the other screen
+        assert!(keeps_fullscreen(false, true, true, false)); // the desktop spans every screen
+        assert!(!keeps_fullscreen(false, false, true, false)); // another window brought up over it
+    }
+
+    #[test]
+    fn alt_esc_to_desktop_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, true, true, true));
+    }
+
+    #[test]
+    fn alt_esc_to_another_monitor_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, false, false, true));
+    }
+
+    #[test]
+    fn foreground_game_keeps_fullscreen_even_when_covered() {
+        assert!(keeps_fullscreen(true, false, true, false));
+        assert!(keeps_fullscreen(true, false, true, true));
     }
 }
 
@@ -807,6 +872,18 @@ mod announce_tests {
         assert!(!left_for_real(true, true, 100)); // the front changed just now: give it a moment
         assert!(!left_for_real(false, true, 5000)); // still shown: a mode switch, wait it out
         assert!(!left_for_real(true, false, 5000)); // no other program's window in front (none, or its own)
+    }
+
+    #[test]
+    fn a_hidden_full_screen_window_with_its_own_app_window_in_front_ends_fullscreen() {
+        use crate::back_to_own_window;
+        // Telegram Desktop's fullscreen media viewer closes by hiding its window and focusing the chat window (#2003)
+        assert!(back_to_own_window(true, true, true, false, false));
+        assert!(!back_to_own_window(false, true, true, false, false)); // still shown: a game switching modes, wait it out
+        assert!(!back_to_own_window(true, false, true, false, false)); // another program in front: left_for_real decides
+        assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
+        assert!(!back_to_own_window(true, true, true, true, false)); // minimized
+        assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
     }
 
     #[test]

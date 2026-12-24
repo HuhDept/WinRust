@@ -35,8 +35,10 @@ pub(super) struct Cache {
     pub(super) key: Key,
     pub(super) baked: Vec<u32>,
     pub(super) spans: Vec<(i32, i32)>,
-    /// A render the GPU has not answered yet, and what it is of.
-    pub(super) asked: Option<(Key, Receiver<Vec<u8>>)>,
+    /// A new copy on its way from a thread of its own (see `look_again`), and its rectangle.
+    pub(super) look: Option<(Area, Receiver<Vec<u32>>)>,
+    /// A render the GPU has not answered yet, what it is of and since when.
+    pub(super) asked: Option<(Key, Receiver<Vec<u8>>, std::time::Instant)>,
     /// A surface that stays (the dock) goes over to new glass in a moment (see fade.rs). `last`: the frame painted
     /// last, kept only for a surface `present` shows; `was`: the glass that frame was painted over, kept from when
     /// the glass is made anew until the next frame; `fade`: the way under way.
@@ -98,7 +100,12 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
             e.fade = None;
             return None;
         }
-        crate::fade::mix(&f.from, &e.last, std::slice::from_raw_parts_mut(f.bits, f.from.len()), k);
+        let out = std::slice::from_raw_parts_mut(f.bits, f.from.len());
+        crate::fade::mix(&f.from, &e.last, out, k);
+        let dim_k = crate::dim::amount(hwnd);
+        if dim_k > 0 {
+            crate::dim::darken_pixels(out, dim_k);
+        }
         Some((f.dc, f.w, f.h, k >= 256))
     });
     let Some((dc, w, h, done)) = step else {

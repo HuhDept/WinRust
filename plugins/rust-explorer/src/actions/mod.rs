@@ -137,6 +137,8 @@ pub(super) fn rename_new(name: Option<String>) {
 // A same-drive move can merge two trees one file at a time. Keep the shell's conflict
 // dialogs and undo, but never wait for PerformOperations in the browser's message loop.
 
+mod folder;
+pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod paste;
 pub(super) use paste::*;
 
@@ -223,13 +225,27 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     };
     let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
-    else if is_dir && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
     else { shell_open(h, p); }
+}
+
+/// Whether to run the default verb after "open" returned `r`, with the thread's last `error`.
+pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
+    r <= 32 && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
+}
+
+#[cfg(test)]
+#[test]
+fn a_declined_uac_prompt_is_not_asked_again() {
+    use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION};
+    assert!(!try_default_verb(5, ERROR_CANCELLED)); // SE_ERR_ACCESSDENIED: the user said no
+    assert!(try_default_verb(31, ERROR_NO_ASSOCIATION)); // SE_ERR_NOASSOC: the type has no "open"
+    assert!(!try_default_verb(42, ERROR_NO_ASSOCIATION)); // it started
 }
 
 /// Opens a file with the user's default program through `ShellExecuteW("open")` on a worker thread (a zip too, when
@@ -248,8 +264,7 @@ fn shell_open(h: HWND, p: PathBuf) {
         let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
         let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
         let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-        // declined UAC prompt: no means no
-        if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
+        if try_default_verb(r as isize, windows_sys::Win32::Foundation::GetLastError()) {
             // a type that has no "open" verb keeps the default one
             ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
         }

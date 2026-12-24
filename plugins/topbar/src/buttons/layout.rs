@@ -11,11 +11,11 @@ pub(crate) fn layout(w: i32) -> Layout {
         let sys = (power.0 - sys_w(), power.0);
         let wid = (sys.0 - g - widgets::width() - argus::width(), sys.0 - g);
         let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
-        let start_w = mac::cell();
+        let start_w = mac::start_w();
         let n = primary_n() as i32;
         let a0 = mac::apps_x0();
         let room = (apps.0 - mac::divider_room() - a0).max(0);
-        let bw = fit::dock_cell(n - 1, room, start_w, sc(16));
+        let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
         let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
         return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, btn_x, btn_w, edge: false };
@@ -84,7 +84,9 @@ pub(crate) fn layout(w: i32) -> Layout {
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
-    let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
+    // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
+    let bw = fit::compact_slot(group_n, room, gap, pitch, sc(16));
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
@@ -106,7 +108,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let n = primary_n() as i32;
         let (sx, sw, _) = mac::search();
         let (tx, tw) = mac::taskview();
-        if x < l.start_x + l.btn_width(0) {
+        if mac::start_w() > 0 && x < l.start_x + l.btn_width(0) {
             return 0; // Start reaches to the bar's left end
         }
         if sw > 0 && x >= sx && x < sx + sw {
@@ -158,9 +160,19 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let d = x - l.sys.0;
         if mac_dock() {
             let st = mac::status().0;
-            return if d < st.lang { LANG } else if d < st.cuts.0 { WIFI_I } else if d < st.cuts.1 || BAT.get().0 < 0 { VOL_I } else { BAT_I };
+            return if d < st.lang {
+                LANG
+            } else if d < st.cuts.0 {
+                WIFI_I
+            } else if d >= st.dev_cut {
+                DEV_I
+            } else if d < st.cuts.1 || BAT.get().0 < 0 {
+                VOL_I
+            } else {
+                BAT_I
+            };
         }
-        let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
+        let (lw, ww) = (sc(lang_slot()), sc(net_slot()));
         let vol_end = lw + ww + sc(SYS_VOL);
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
