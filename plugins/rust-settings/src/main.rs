@@ -29,6 +29,7 @@ mod default_apps;
 mod disk;
 mod display;
 mod ext;
+mod find;
 mod hotspot;
 mod menu;
 mod net;
