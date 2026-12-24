@@ -96,7 +96,9 @@ pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
 pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
-        enable()?;
+        if let Some(e) = schedule::switch_on(enable, || crate::task::run(TASK))? {
+            log(&format!("autoupdate: start: {e}"));
+        }
         let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", es: "actualizaciones automáticas activadas", tw: "已啟用自動更新", uk: "автооновлення ввімкнено").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)

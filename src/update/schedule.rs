@@ -26,6 +26,14 @@ pub fn after_check() -> Phase {
     Phase::WaitTimer { remaining_secs: CHECK_INTERVAL_SECS }
 }
 
+/// Automatic updates were switched on: sets up the task (`enable`) and starts its watcher (`start`). The task's only trigger
+/// is the next boot, and the watcher that ran before ended itself when updates were switched off. A second copy is refused
+/// by the task's IgnoreNew policy and `WatchLock`. A failed start is returned for the log only.
+pub fn switch_on(enable: impl FnOnce() -> Result<(), String>, start: impl FnOnce() -> Result<(), String>) -> Result<Option<String>, String> {
+    enable()?;
+    Ok(start().err())
+}
+
 pub fn step(phase: Phase, elapsed_secs: u64, online: bool) -> Phase {
     match phase {
         Phase::CheckNow => Phase::CheckNow,
@@ -90,5 +98,20 @@ mod tests {
     fn timer_expiry_while_online_checks_again() {
         let p = step(Phase::WaitTimer { remaining_secs: 10 }, 15, true);
         assert_eq!(p, Phase::CheckNow);
+    }
+
+    #[test]
+    fn switching_on_starts_the_watcher_at_once() {
+        let started = std::cell::Cell::new(false);
+        let start = |r: Result<(), String>| {
+            started.set(true);
+            r
+        };
+        assert_eq!(switch_on(|| Err("no task".into()), || start(Ok(()))), Err("no task".into()));
+        assert!(!started.get(), "nothing to start without the task");
+        assert_eq!(switch_on(|| Ok(()), || start(Ok(()))), Ok(None));
+        assert!(started.get());
+        // the switch is on all the same: the task starts at the next boot
+        assert_eq!(switch_on(|| Ok(()), || start(Err("busy".into()))), Ok(Some("busy".into())));
     }
 }
