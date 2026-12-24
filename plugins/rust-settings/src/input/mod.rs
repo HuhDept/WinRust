@@ -50,7 +50,14 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
         }
         let rows = &a.pages.get(a.page)?.rows;
-        match rows.get(row_at_scrolled(a, cw, x, y)?)? {
+        let i = row_at_scrolled(a, cw, x, y)?;
+        let row = rows.get(i)?;
+        if let Row::Item(_, _, Cmd::Video(v)) = row {
+            if live::in_own(&v.path) && live::remove_hit(a, cw, i, x, y) {
+                return Some(Act::Cmd(Cmd::RemoveVideo(v.path.clone())));
+            }
+        }
+        match row {
             Row::Cycle(_, _, op) if listed(*op) => Some(Act::Pick(*op, row_at_scrolled(a, cw, x, y)?)),
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src) => {

@@ -130,6 +130,8 @@ pub(crate) enum Cmd {
     OpenShortcuts(Option<&'static str>),
     /// A live wallpaper (a video of the user's own, or one of Wallpaper Engine's): a click plays it.
     Video(live::Video),
+    /// Deletes one of the user's own wallpaper videos (a second click confirms).
+    RemoveVideo(String),
     LiveOff,
     /// Wallpaper Engine's own window.
     Engine,

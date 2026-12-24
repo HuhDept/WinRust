@@ -210,5 +210,6 @@ mod cache;
 mod chrome;
 mod paint;
 mod rows;
+mod video;
 
 pub(super) use paint::paint;

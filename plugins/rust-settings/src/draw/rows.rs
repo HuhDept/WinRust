@@ -1,6 +1,7 @@
 //! Page row list rendering (cards, switches, toggles, sliders, pickers, and previews).
 
 use super::cache::{picture, program_icon};
+use super::video::video_row;
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -193,15 +194,7 @@ pub(super) unsafe fn paint_rows(
                             inner.left += sz + p(12);
                         }
                         if let Cmd::Video(v) = cmd {
-                            let (w, h) = (p(64), p(36));
-                            let top = (inner.top + inner.bottom - h) / 2;
-                            picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.clone(), None));
-                            let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
-                            let chosen = live::chosen(playing, &v.path);
-                            text(mem, body, label, RECT { left: inner.left + w + p(14), right: inner.right - p(30), ..inner }, if chosen { t.accent } else { t.fg }, DT_LEFT);
-                            if chosen {
-                                text(mem, icon_s, "\u{E73E}", inner, t.accent, DT_RIGHT);
-                            }
+                            video_row(mem, a, t, inner, label, v, &mut playing);
                         } else {
                         let armed = a.armed.as_deref() == Some(label.as_str());
                         let lw = text_width(mem, body, label).min((inner.right - inner.left) * 3 / 5);

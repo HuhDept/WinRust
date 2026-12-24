@@ -34,6 +34,18 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     security::remove_exclusion(path);
                 }
             }
+            Cmd::RemoveVideo(path) => {
+                if once_more(label) {
+                    match live::remove_own(std::path::Path::new(&path)) {
+                        Ok(()) => {
+                            say(tf!("Видео «{}» удалено", "Video \"{}\" removed", ja: "動画「{}」を削除しました", pt: "Vídeo \"{}\" removido", zh: "视频“{}”已删除", cs: "Video \"{}\" odstraněno", es: "Vídeo «{}» eliminado", de: "Video „{}“ gelöscht", fr: "Vidéo « {} » supprimée", tr: "\"{}\" videosu silindi", tw: "影片「{}」已刪除", ko: "동영상 \"{}\" 삭제됨", uk: "Відео «{}» видалено", label));
+                            APP.with_borrow_mut(|a| a.pages = pages()); // the row is gone
+                            refresh_page(hwnd);
+                        }
+                        Err(e) => say(e),
+                    }
+                }
+            }
             // never removes: a second click used to unpair the headset someone was trying to connect (#768)
             Cmd::BtDevice(id) => {
                 if bt::state().paired.iter().any(|d| d.id == id && d.connected) {
@@ -172,7 +184,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
-                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) => {}
+                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }
         }

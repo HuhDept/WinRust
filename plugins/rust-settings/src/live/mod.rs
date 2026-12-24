@@ -11,6 +11,8 @@ use winrust_common::live_wallpaper::{Live, displays};
 mod engine;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};
+mod remove;
+pub(crate) use remove::{in_own, remove_hit, remove_own};
 
 pub(super) use winrust_common::startup::RUN_KEY as RUN;
 pub(super) const RUN_NAME: &str = "WinRustWallpaper";
@@ -37,6 +39,11 @@ pub fn is_video(p: &Path) -> bool {
 }
 
 pub(super) fn own_dir() -> Option<PathBuf> {
+    thread_local! { static DIR: std::cell::OnceCell<Option<PathBuf>> = const { std::cell::OnceCell::new() }; }
+    DIR.with(|c| c.get_or_init(known_videos).clone())
+}
+
+fn known_videos() -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     unsafe {
         let p = SHGetKnownFolderPath(&FOLDERID_Videos, KF_FLAG_DEFAULT, None).ok()?;

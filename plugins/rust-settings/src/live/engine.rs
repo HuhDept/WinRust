@@ -84,9 +84,18 @@ pub(super) fn same(item: &str, selected: &str) -> bool {
     }
 }
 
+thread_local! { static SEEN: std::cell::RefCell<(Option<std::time::Instant>, Vec<String>)> = const { std::cell::RefCell::new((None, Vec::new())) } }
+
+/// Forgets what Wallpaper Engine showed, after a command of ours changed it: the next look reads its config again.
+pub(super) fn forget_shown() {
+    SEEN.with_borrow_mut(|(at, v)| {
+        *at = None;
+        v.clear();
+    });
+}
+
 /// What Wallpaper Engine shows on each of its monitors (Monitor0, Monitor1, …), from its config.json for this Windows user.
 fn engine_selected(exe: &Path) -> Vec<String> {
-    thread_local! { static SEEN: std::cell::RefCell<(Option<std::time::Instant>, Vec<String>)> = const { std::cell::RefCell::new((None, Vec::new())) } }
     // drawn for every row of the list: looked at again at most twice a second
     if let Some(v) = SEEN.with_borrow(|(at, v)| at.filter(|a| a.elapsed().as_millis() < 500).map(|_| v.clone())) {
         return v;
@@ -162,6 +171,29 @@ pub(super) fn engine_play(exe: &Path, video: Option<&str>) {
                 None => vec!["-control", "closeWallpaper", "-monitor", &m],
             };
             let _ = std::process::Command::new(&exe).args(args).creation_flags(NO_WINDOW).status();
+        }
+    });
+}
+
+/// The monitors Wallpaper Engine shows the user's own video `file` on (its `MonitorN` numbers).
+pub(super) fn engine_where(exe: &Path, file: &Path) -> Vec<usize> {
+    let f = file.to_string_lossy();
+    engine_selected(exe).iter().enumerate().filter(|(_, s)| !s.is_empty() && same(&f, s)).map(|(i, _)| i).collect()
+}
+
+/// Has Wallpaper Engine take `file` off the monitors it shows it on; the desktop shows through there.
+pub(super) fn engine_take_off(exe: &Path, monitors: &[usize]) {
+    use std::os::windows::process::CommandExt;
+    forget_shown();
+    let (exe, monitors) = (exe.to_path_buf(), monitors.to_vec());
+    std::thread::spawn(move || {
+        const NO_WINDOW: u32 = 0x0800_0000;
+        let running = || ["wallpaper64.exe", "wallpaper32.exe"].iter().any(|n| !winrust_common::proc::pids(n).is_empty());
+        if !running() {
+            return; // nothing shows: nothing to take away
+        }
+        for m in monitors {
+            let _ = std::process::Command::new(&exe).args(["-control", "closeWallpaper", "-monitor", &m.to_string()]).creation_flags(NO_WINDOW).status();
         }
     });
 }
