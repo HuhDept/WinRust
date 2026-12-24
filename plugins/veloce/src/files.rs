@@ -8,13 +8,20 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Where `name` is looked for, in order.
+/// Where `name` is looked for, in order: the working folder (a developer's checkout), the user's own copy, then the
+/// defaults the installer put down (read-only for the user).
 pub fn candidates(name: &str) -> Vec<PathBuf> {
     let mut v = vec![PathBuf::from(name)];
+    v.extend(user_file(name));
     if let Some(pd) = std::env::var_os("ProgramData") {
         v.push(PathBuf::from(pd).join("WinRust").join(name));
     }
     v
+}
+
+/// The user's own copy of `name`: `%APPDATA%\WinRust\name`, written when a file in use cannot be.
+pub fn user_file(name: &str) -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("WinRust").join(name))
 }
 
 /// The outcome of looking for a settings file.

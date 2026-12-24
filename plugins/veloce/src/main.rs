@@ -738,14 +738,24 @@ mod win {
         }
 
         /// Pins `spec` to the dock or unpins it: writes `[dock] pinned` in the settings file in use (or a new
-        /// `.\veloce.toml`), keeping its comments; the file watcher then reloads the settings.
+        /// `.\veloce.toml`; the user's own copy when that one is read-only), keeping its comments; the file watcher then
+        /// reloads the settings.
         pub(crate) fn set_pin(&mut self, spec: &str, pin: bool) {
             let candidates = files::candidates(Config::FILE);
             let Some(path) = candidates.iter().find(|p| p.is_file()).or(candidates.first()).cloned() else { return };
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let pins = crate::config::change_pins(&self.config.dock.pinned, spec, pin);
-            match std::fs::write(&path, crate::config::write_pins(&text, &pins)) {
-                Ok(()) => trace!("{} {spec} in {}", if pin { "pinned" } else { "unpinned" }, path.display()),
+            let new = crate::config::write_pins(&text, &pins);
+            // the installer's defaults are read-only for the user: the change goes to the user's own copy, which is
+            // read before them from then on
+            let written = std::fs::write(&path, &new).map(|_| path.clone()).or_else(|e| match files::user_file(Config::FILE) {
+                Some(u) if u != path => {
+                    u.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&u, &new)).map(|_| u)
+                }
+                _ => Err(e),
+            });
+            match written {
+                Ok(p) => trace!("{} {spec} in {}", if pin { "pinned" } else { "unpinned" }, p.display()),
                 Err(e) => eprintln!("veloce: could not write {}: {e}", path.display()),
             }
         }
