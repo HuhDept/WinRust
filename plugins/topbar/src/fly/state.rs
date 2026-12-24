@@ -3,6 +3,8 @@
 use super::*;
 
 thread_local! {
+    pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(super) static NOTE_SCROLL: Cell<i32> = const { Cell::new(0) };
     // real px a panel next to a bar of another monitor can take (`move_to_bar`); 0 = next to the main bar (`pop_room`)
     pub(super) static BAR_ROOM: Cell<i32> = const { Cell::new(0) };
     pub(super) static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
@@ -52,7 +54,7 @@ thread_local! {
     pub(super) static NET_READ: RefCell<ReadSlot<NetworkSnapshot>> = const { RefCell::new(ReadSlot::new()) };
     pub(super) static QUICK_READ: RefCell<ReadSlot<QuickState>> = const { RefCell::new(ReadSlot::new()) };
     pub(super) static BRIGHT_READ: RefCell<ReadSlot<i32>> = const { RefCell::new(ReadSlot::new()) };
-    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: 0 }) };
+    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: 0, light: [true; 2] }) };
     pub(super) static BT_DEVS: RefCell<Vec<BtDev>> = const { RefCell::new(Vec::new()) };
     pub(super) static BT_ON: Cell<Option<bool>> = const { Cell::new(None) };
     pub(super) static BT_READY: Cell<bool> = const { Cell::new(false) };
@@ -157,6 +159,7 @@ pub(super) struct QuickState {
     pub(super) saver: bool,
     pub(super) night_light: Option<bool>,
     pub(super) night_k: u32, // the own filter's strength, 0 when off
+    pub(super) light: [bool; 2],
 }
 
 impl QuickState {
@@ -167,6 +170,7 @@ impl QuickState {
             saver: quick::energy_saver(),
             night_light: quick::night_light(),
             night_k: quick::night_kelvin(),
+            light: quick::windows_light(),
         }
     }
 }

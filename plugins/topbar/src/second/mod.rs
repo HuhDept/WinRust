@@ -70,7 +70,7 @@ pub(crate) unsafe fn follow_hidden() {
     sync();
     let hide = ours_to_hide();
     for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t) && !on_bar_monitor(*t)) {
-        ShowWindow(t, SW_SHOWNA);
+        give_back(t, OLD_STATE.get());
     }
     hide_taskbar_if_shown();
     refresh_windows(); // the buttons follow at once: that display's windows move to the primary bar or back to their own
@@ -97,7 +97,7 @@ pub(crate) fn set_enabled(on: bool) {
     let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
     if !on {
         for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) || on_bar_monitor(t) }) {
-            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar, nor under the main bar)
+            unsafe { give_back(t, OLD_STATE.get()) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar, nor under the main bar)
         }
     }
 }
@@ -175,6 +175,7 @@ pub(super) unsafe fn crisp_icon(b: &Btn, fallback: HICON) -> HICON {
 
 /// Drops the icons of the other scales (the size or the theme changed).
 pub(crate) unsafe fn clear_icons() {
+    clock_width::forget();
     for (_, m) in ICONS.take() {
         for (_, ic) in m {
             if !ic.is_null() {
@@ -184,6 +185,7 @@ pub(crate) unsafe fn clear_icons() {
     }
 }
 
+mod clock_width;
 mod draw;
 mod layout;
 mod monitors;
