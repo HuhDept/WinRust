@@ -36,6 +36,72 @@ pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
     changed
 }
 
+/// Priority message loop: input is never queued behind a paint.
+///
+/// `GetMessageW` returns strictly FIFO, so a ~15 ms full-window paint
+/// delayed every `WM_MOUSEMOVE`/click posted during it by a whole frame.
+/// This loop first drains *queued input* (keyboard/mouse, `0x100..=0x2FF`
+/// plus `WM_INPUT`) with `PeekMessageW`, dispatching clicks/keys as they
+/// arrive and coalescing `WM_MOUSEMOVE` bursts to the latest position per
+/// drain, and only then takes the next message with blocking `GetMessageW`
+/// (paint, timers, shell messages). A paint already pending is therefore
+/// serviced only once no input is waiting, and input posted while a paint
+/// runs is picked up on the next drain, before the following paint.
+///
+/// Why not `PeekMessageW` for `WM_PAINT` too: paints and timers are
+/// *generated*, not queued, and `PeekMessageW(PM_REMOVE)` does not remove
+/// a `WM_PAINT` — it clears only when `BeginPaint` runs. Holding a peeked
+/// paint in a pending list re-peeks the same message forever: 100% CPU
+/// and no paint ever dispatched. `GetMessageW` is the correct primitive
+/// for generated messages; `PeekMessageW` is correct only for queued
+/// input, which is all this loop peeks.
+///
+/// Windows still delivers messages to the thread that owns the window, so
+/// this cannot move windows to another thread — it is the structural fix
+/// available on one UI thread: paints become best-effort, input is
+/// latency-critical. Clicks, keys and timers are never dropped.
+unsafe fn run_priority_loop(mut on_msg: impl FnMut(&MSG) -> bool) {
+    loop {
+        // Drain queued input. Queued messages *are* removed by PM_REMOVE.
+        let mut latest_move: Option<MSG> = None;
+        for (lo, hi) in [(WM_KEYFIRST, WM_KEYLAST), (WM_MOUSEFIRST, WM_MOUSELAST), (WM_INPUT, WM_INPUT)] {
+            loop {
+                let mut m: MSG = zeroed();
+                if PeekMessageW(&mut m, null_mut(), lo, hi, PM_REMOVE) == 0 {
+                    break;
+                }
+                if m.message == WM_QUIT { return; }
+                if m.message == WM_MOUSEMOVE {
+                    // Keep only the newest move per window per drain.
+                    // Hover only ever reads the latest x/y, so superseded
+                    // moves are redundant, not lost input.
+                    if !on_msg(&m) {
+                        latest_move = Some(m);
+                    }
+                    continue;
+                }
+                if on_msg(&m) { continue; }
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        // Latest pointer position before any pending paint, so hover
+        // state is current for the frame that follows.
+        if let Some(m) = latest_move {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        // Everything else: blocking, generated messages included.
+        let mut m: MSG = zeroed();
+        if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
+            return; // WM_QUIT (0) or error (-1)
+        }
+        if on_msg(&m) { continue; }
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+}
+
 pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
@@ -152,12 +218,7 @@ pub(super) fn run() {
             } else {
                 fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, _ => fly::Kind::Quick });
             }
-            let mut msg: MSG = zeroed();
-            while winrust_common::msg::next(&mut msg) {
-                if fly::start_admin_key(&msg) { continue; }
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
+            run_priority_loop(|msg| fly::start_admin_key(msg));
             return;
         }
         // Atomic single-instance guard (FindWindow alone raced when two launchers started us at once); the handle lives until exit.
@@ -290,11 +351,6 @@ pub(super) fn run() {
                 }
             }
         });
-        let mut m: MSG = zeroed();
-        while winrust_common::msg::next(&mut m) {
-            if fly::start_admin_key(&m) { continue; }
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
+        run_priority_loop(|m| fly::start_admin_key(m));
     }
 }

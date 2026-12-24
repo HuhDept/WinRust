@@ -114,7 +114,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
     let mut canvas = CANVAS.take();
-    if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
+    let resized = canvas.resize(wdc, cr.right, cr.bottom, needs_dib);
+    if !resized {
         EndPaint(hw, &ps);
         return;
     }
@@ -145,14 +146,16 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
+    // One deferred D2D text pass for the whole flyout: painters draw their
+    // backgrounds with GDI and defer labels via `text()`; a single
+    // BindDC/BeginDraw/EndDraw in `finish_text_frame` flushes them all.
+    // (Previously only Calendar did this; every other kind paid a full
+    // D2D cycle per label, ~70 ms per Quick hover repaint.)
+    unsafe { winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom); }
     match k {
         Kind::Quick if crate::mac() => mac_quick(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Quick => paint_quick(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_gs, f_tiny),
-        Kind::Cal => {
-            winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
-            paint_cal(dc, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs, f_label, f_tiny);
-            winrust_common::dwrite::finish_text_frame();
-        }
+        Kind::Cal => paint_cal(dc, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs, f_label, f_tiny),
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
@@ -161,6 +164,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Start if crate::mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
+    unsafe { winrust_common::dwrite::finish_text_frame(); }
 
     drop(_pc);
     if style().glass() {
