@@ -3,6 +3,22 @@
 use super::*;
 
 pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
+    show_panel(k, catalog, true);
+}
+
+pub(crate) fn preview_start_settings() {
+    if crate::BAR.load(Relaxed) == 0 { return; }
+    close_now();
+    show_panel(Kind::Start, None, false);
+    let hwnd = FH.get();
+    if !hwnd.is_null() {
+        unsafe { SetTimer(hwnd, START_PREVIEW_TIMER, 2400, None); }
+    }
+}
+
+pub(super) const START_PREVIEW_TIMER: usize = 0x538;
+
+fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: bool) {
     // The panel counts as open only while its window is alive: Alt+F4 (or anything else destroying the window behind our
     // back) leaves the state saying "open", and then every Win press would only "close" a dead window and never open a new
     // one — the button looks dead until the bar restarts.
@@ -35,14 +51,16 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
+        quick_time::dismiss();
         REM_PAST.set(false);
         match k {
             Kind::Wifi => {
                 // Until the first reply, do not offer an adapter/network from a previous opening.
                 NETS.set(Vec::new());
-                CONN.set(None);
                 NO_ACCESS.set(false);
                 NET_READY.set(false);
+                // drop any stale radio refusal from before this panel opened
+                crate::quick::take_radio_denied();
             }
             Kind::Bt => {
                 BT_DEVS.set(Vec::new());
@@ -83,6 +101,8 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         }
         crate::liquid::note("open: state read");
         let (sys_bx, sys_bw) = crate::bar_x_w();
+        // screen y of the Start button on a side bar, at the bar's own scale
+        let sys_start_y = if vert() && k == Kind::Start { crate::barmon::top() + crate::bar_layout(crate::BAR.load(Relaxed) as HWND).btn_pos(0) } else { 0 };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
@@ -117,6 +137,8 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
             let fy = if vert() && k == Kind::Menu {
                 let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
                 (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
+            } else if vert() && k == Kind::Start {
+                side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
             } else if at_top() {
@@ -166,7 +188,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         });
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
-        ShowWindow(hw, SW_SHOW);
+        ShowWindow(hw, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
         if k == Kind::Cal { hover_calendar(hw); }
         crate::liquid::note("open: shown");
         if let Some(job) = catalog {
@@ -181,7 +203,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
             // until its once-a-second refresh came round: up to a second of nothing after the click.
             RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         }
-        if !quiet {
+        if activate && !quiet {
             force_fg(hw);
         }
         crate::liquid::note("open: focused");

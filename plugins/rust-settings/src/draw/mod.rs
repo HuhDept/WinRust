@@ -2,7 +2,6 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use winrust_common::style::Style;
 
 /// `a` -> `b` by `t` (0..1), per channel.
@@ -211,4 +210,6 @@ mod chrome;
 mod paint;
 mod rows;
 
+#[cfg(test)]
+pub(super) use cache::scaled_wallpaper;
 pub(super) use paint::paint;

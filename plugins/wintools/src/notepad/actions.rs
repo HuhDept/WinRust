@@ -1,11 +1,12 @@
 use super::codec::replace_all;
+use super::print::print;
+use super::session::{enabled as session_enabled, on_session_sync, persist_session, schedule_save, toggle_restore_session};
 use super::state::*;
 use super::tabs::{WM_SHOW_ME, close_all, close_tab, new_tab, open, open_request, save, switch};
 use crate::{gui::*, richedit::*};
 use std::path::PathBuf;
 use windows_sys::Win32::{
     Graphics::Gdi::*,
-    Storage::Xps::{DOCINFOW, EndDoc, EndPage, StartDocW, StartPage},
     UI::{
         Controls::Dialogs::*,
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
@@ -90,48 +91,9 @@ pub(super) fn zoom(step: i32) {
     status_redraw();
 }
 
-pub(super) fn print() {
-    let e = edit();
-    let mut pd: PRINTDLGW = unsafe { std::mem::zeroed() };
-    pd.lStructSize = size_of::<PRINTDLGW>() as u32;
-    pd.hwndOwner = main_h();
-    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOPAGENUMS;
-    if unsafe { PrintDlgW(&mut pd) } == 0 {
-        return;
-    }
-    let title = w(&name(&doc()));
-    unsafe {
-        let dc = pd.hDC;
-        let mut di: DOCINFOW = std::mem::zeroed();
-        di.cbSize = size_of::<DOCINFOW>() as i32;
-        di.lpszDocName = title.as_ptr();
-        // rich edit measures pages in twips (1/1440 inch)
-        let twips = |index, dpi_index| GetDeviceCaps(dc, index as i32) * 1440 / GetDeviceCaps(dc, dpi_index as i32).max(1);
-        let (width, height, margin) = (twips(HORZRES, LOGPIXELSX), twips(VERTRES, LOGPIXELSY), 1134);
-        let area = RECT { left: margin, top: margin, right: width - margin, bottom: height - margin };
-        let mut len_q: GETTEXTLENGTHEX = std::mem::zeroed();
-        len_q.flags = GTL_NUMCHARS | GTL_PRECISE;
-        len_q.codepage = 1200;
-        let len = send(e, EM_GETTEXTLENGTHEX, &len_q as *const _ as usize, 0) as i32;
-        if StartDocW(dc, &di) > 0 {
-            let mut at = 0;
-            while at < len {
-                StartPage(dc);
-                let mut f: FORMATRANGE = std::mem::zeroed();
-                (f.hdc, f.hdcTarget, f.rc, f.rcPage) = (dc, dc, area, area);
-                f.chrg = CHARRANGE { cpMin: at, cpMax: -1 };
-                let next = send(e, EM_FORMATRANGE, 1, &f as *const _ as isize) as i32;
-                EndPage(dc);
-                if next <= at {
-                    break;
-                }
-                at = next;
-            }
-            EndDoc(dc);
-        }
-        send(e, EM_FORMATRANGE, 0, 0);
-        DeleteDC(dc);
-    }
+fn sync_restore_menu() {
+    let flag = if session_enabled() { MF_CHECKED } else { MF_UNCHECKED };
+    unsafe { CheckMenuItem(BAR.get() as HMENU, 19, MF_BYCOMMAND | flag) };
 }
 
 pub(super) fn command(id: usize) {
@@ -179,6 +141,10 @@ pub(super) fn command(id: usize) {
             let n = DOCS.with_borrow(Vec::len);
             switch((CUR.get() + 1) % n);
         }
+        19 => {
+            toggle_restore_session();
+            sync_restore_menu();
+        }
         _ => {}
     }
 }
@@ -192,13 +158,15 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             menu(h, &[
                 (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N", tw: "新增索引標籤\tCtrl+N", uk: "Нова вкладка\tCtrl+N", es: "Nueva pestaña\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S", tw: "儲存\tCtrl+S", uk: "Зберегти\tCtrl+S", es: "Guardar\tCtrl+S")), (4, t!("Сохранить как…", "Save as…", tw: "另存新檔…", uk: "Зберегти як…", es: "Guardar como…")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P", tw: "列印…\tCtrl+P", uk: "Друк…\tCtrl+P", es: "Imprimir…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W", tw: "關閉索引標籤\tCtrl+W", uk: "Закрити вкладку\tCtrl+W", es: "Cerrar pestaña\tCtrl+W")), (5, t!("Выход", "Exit", tw: "結束", uk: "Вихід", es: "Salir"))]),
                 (t!("Правка", "Edit", tw: "編輯", uk: "Редагування", es: "Editar"), &[(11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z", tw: "復原\tCtrl+Z", uk: "Скасувати\tCtrl+Z", es: "Deshacer\tCtrl+Z")), (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y", tw: "重做\tCtrl+Y", uk: "Повторити\tCtrl+Y", es: "Rehacer\tCtrl+Y")), (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", es: "Buscar…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", es: "Buscar siguiente\tF3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", es: "Reemplazar…\tCtrl+H")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", es: "Seleccionar todo\tCtrl+A"))]),
-                (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", es: "Fuente…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", es: "Acercar\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", es: "Alejar\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", es: "Restablecer zoom\tCtrl+0"))]),
+                (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", es: "Fuente…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", es: "Acercar\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", es: "Alejar\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", es: "Restablecer zoom\tCtrl+0")), (0, ""), (19, t!("Восстанавливать предыдущую сессию", "Restore previous session", tw: "還原上一次的工作階段", uk: "Відновлювати попередню сесію", es: "Restaurar sesión anterior"))]),
             ]);
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
                 BAR.set(GetMenu(h) as isize);
+                crate::theme::mark_checkable_menu(GetSubMenu(BAR.get() as HMENU, 2));
                 SetMenu(h, std::ptr::null_mut());
             }
+            sync_restore_menu();
             for (i, name) in [t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo"), t!("Правка", "Edit", tw: "編輯", uk: "Редагування", es: "Editar"), t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver")].into_iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
             }
@@ -213,10 +181,15 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_COMMAND if lp != 0 => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             if code == EN_CHANGE && id == 1 {
+                DOCS.with_borrow_mut(|all| if let Some(d) = all.iter_mut().find(|d| d.edit == lp) { d.text_id = 0; });
                 titles();
+                schedule_save();
             } else if code == BN_CLICKED && id == 90 {
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
+                if id == MENUS + 2 {
+                    sync_restore_menu();
+                }
                 drop_menu(id - MENUS);
             } else if code == BN_CLICKED {
                 if let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
@@ -236,6 +209,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_COMMAND => command(wp & 0xffff),
         WM_COPYDATA => return open_request(h, lp),
         WM_SHOW_ME => winrust_common::fg::force_restore(h),
+        WM_SESSION_SYNC => on_session_sync(wp != 0),
         WM_DROPFILES => {
             let mut b = vec![0u16; 32768];
             let drop = wp as HDROP;
@@ -246,11 +220,22 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             unsafe { DragFinish(drop) };
             files.into_iter().for_each(open);
         }
+        WM_TIMER if wp == SAVE_TIMER => {
+            unsafe { KillTimer(h, SAVE_TIMER) };
+            persist_session();
+        }
         WM_CLOSE => close_all(),
-        WM_QUERYENDSESSION => return DOCS.with_borrow(|d| d.clone()).iter().all(|d| !modified(d.edit as HWND)) as LRESULT,
+        WM_QUERYENDSESSION => {
+            if OWNS_SESSION.get() && session_enabled() {
+                unsafe { KillTimer(h, SAVE_TIMER) };
+                if persist_session() {
+                    return 1;
+                }
+            }
+            return DOCS.with_borrow(|d| d.clone()).iter().all(|d| !modified(d.edit as HWND)) as LRESULT;
+        }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0
 }
-

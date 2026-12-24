@@ -21,16 +21,23 @@ pub(crate) unsafe fn bar_settings() {
     GetMonitorInfoW(crate::barmon::hmon(), &mut mi); // not the hidden bar's own place: that can be on another monitor
     let a = mi.rcWork;
     let (ww, wh) = (sc(840).min(a.right - a.left), sc(600).min(a.bottom - a.top));
-    SEC.set(0); FOCUS.set(None); IN_SIDE.set(true); SCROLL.set(0); ARMED.set(false); HOVER.set(None);
+    SEC.set(0); FOCUS.set(None); IN_SIDE.set(true); SCROLL.set(0); ARMED.set(false); HOVER.set(None); POINTER.set(None);
     let h = CreateWindowExW(0, class.as_ptr(), wide(title()).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, null_mut(), null_mut(), hi, null());
     if h.is_null() {
         return;
     }
     WIN.set(h);
+    refresh_page();
     frame(h);
     winrust_common::icons::apply(h, 1);
     ShowWindow(h, SW_SHOW);
     SetForegroundWindow(h);
+}
+
+unsafe fn track_pointer(h: HWND, x: i32, y: i32) {
+    let mut te = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+    TrackMouseEvent(&mut te);
+    POINTER.set(Some((x, y)));
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -40,9 +47,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
+            clear_measurements();
             InvalidateRect(h, null(), 0);
         }
         WM_DPICHANGED => {
+            clear_measurements();
             if lp != 0 {
                 let r = &*(lp as *const RECT);
                 SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -54,14 +63,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it
         }
         WM_MOUSEMOVE => {
-            let mut te = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
-            TrackMouseEvent(&mut te);
+            track_pointer(h, x, y);
             let now = hit(x, y);
             if HOVER.replace(now) != now {
                 InvalidateRect(h, null(), 0);
             }
         }
         WM_MOUSELEAVE => {
+            POINTER.set(None);
             if HOVER.replace(None).is_some() {
                 InvalidateRect(h, null(), 0);
             }
@@ -71,7 +80,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, x, y);
             let clicked = hit(x, y);
             if FIELD.with(|f| f.borrow().is_some()) {
-                let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(rows(SEC.get()).get(i).map(|r| &r.kind), Some(Kind::Field)));
+                let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(page().get(i).map(|r| &r.kind), Some(Kind::Field)));
                 if !on_field {
                     FIELD.with(|f| *f.borrow_mut() = None); // a click elsewhere drops the open text box
                 } else {
@@ -146,7 +155,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     let total = TOPS.with_borrow(|v| v.last().copied().unwrap_or(0));
                     let max = max_scroll(total, content_h(h));
                     SCROLL.set((SCROLL.get() + MID_V.get()).clamp(0, max));
-                    HOVER.set(None);
+                    POINTER.set(None);
                     InvalidateRect(h, null(), 0);
                 }
             } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
@@ -157,7 +166,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_MOUSEWHEEL => {
             let d = (wp >> 16) as i16 as i32;
             SCROLL.set((SCROLL.get() - d * ROW / 120 * 2).max(0)); // paint clamps the bottom end
-            HOVER.set(None);
+            let mut pt = POINT { x, y }; // wheel coordinates are screen pixels
+            if ScreenToClient(h, &mut pt) != 0 {
+                track_pointer(h, pt.x, pt.y);
+            }
             InvalidateRect(h, null(), 0);
         }
         winrust_common::touch::WM_GESTURENOTIFY => {
@@ -168,7 +180,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             if let Some(dy) = winrust_common::touch::vertical_pan_logical(h, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
                     SCROLL.set(SCROLL.get().saturating_add(dy).max(0)); // paint clamps the bottom end
-                    HOVER.set(None);
+                    POINTER.set(None);
                     InvalidateRect(h, null(), 0);
                 }
                 return 0;
@@ -210,6 +222,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             InvalidateRect(h, null(), 0);
         }
         WM_DESTROY => {
+            super::cache::PAGE.take();
+            MENU_ROWS.take();
+            clear_measurements();
             super::draw::CANVAS.take();
             autoscroll(h, false, 0, 0);
             KillTimer(h, SLIDE_TIMER);
@@ -233,6 +248,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             InvalidateRect(h, null(), 0);
         }
         _ => return DefWindowProcW(h, msg, wp, lp),
+    }
+    if !WIN.get().is_null() && (matches!(msg, WM_LBUTTONDOWN | WM_CHAR)
+        || (msg == WM_KEYDOWN && matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_SPACE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT))
+        || msg == WM_APP + 86 || msg == i18n::style::msg() || msg == i18n::shortcuts::msg()) {
+        refresh_page();
     }
     0
 }
