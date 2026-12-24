@@ -53,14 +53,28 @@ fn exe() -> Option<String> {
 
 /// Starts or ends WinRust's desktop to match `want`. Called whenever veloce places itself (start, settings change,
 /// switch between veloce and the Windows taskbar).
-pub fn sync(want: bool) {
+/// `screen`: the primary monitor's size and scale (in %). A desktop started at another size or scale is started again:
+/// it keeps the text size and icon spacing it measured at start, so after a switch (a VM's window that signs in at
+/// 1024x768 and then takes 200 %) its icons were off and slid under the bar.
+pub fn sync(want: bool, screen: (i32, i32, u32)) {
     let running = OURS.lock().map(|o| o.is_some()).unwrap_or(false);
-    if want && !running {
+    let changed = SCREEN.lock().map(|s| s.is_some_and(|s| s != screen)).unwrap_or(false);
+    if want && running && changed {
+        eprintln!("veloce: the screen changed to {}x{} at {} %: starting WinRust's desktop again", screen.0, screen.1, screen.2);
+        stop();
+        start();
+    } else if want && !running {
         start();
     } else if !want && running {
         stop();
     }
+    if let Ok(mut s) = SCREEN.lock() {
+        *s = Some(screen);
+    }
 }
+
+/// The screen the desktop was last synced at.
+static SCREEN: Mutex<Option<(i32, i32, u32)>> = Mutex::new(None);
 
 fn start() {
     if desktop_window().is_some() {

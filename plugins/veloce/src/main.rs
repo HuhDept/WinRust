@@ -551,7 +551,8 @@ mod win {
             let bottom = self.place_dock();
             self.take_taskbar(mon, bottom);
             // After the strips are reserved: WinRust's desktop lays its icons out from the work area it finds at start.
-            crate::desk::sync(self.config.desktop == crate::config::Desktop::WinRust && !self.windows_mode);
+            let screen = (mon.right - mon.left, mon.bottom - mon.top, (self.scale * 100.0).round() as u32);
+            crate::desk::sync(self.config.desktop == crate::config::Desktop::WinRust && !self.windows_mode, screen);
             // Size, DPI or font changed: new GPU resources, text formats and pill windows' surfaces.
             self.drop_gpu();
             self.paint();
