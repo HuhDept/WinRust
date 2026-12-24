@@ -16,7 +16,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::eval::{calc_with, clean, convert, eval, show};
+    use super::{eval::{calc_with, clean, convert, eval, show}, ui::negated};
+
+    #[test]
+    fn the_sign_key_keeps_brackets_paired() {
+        assert_eq!(negated("5"), "-(5)");
+        assert_eq!(negated("-(5)"), "5");
+        assert_eq!(negated("-((1+2)*3)"), "(1+2)*3");
+        assert_eq!(negated("-(5)*(3+1)"), "-(-(5)*(3+1))");
+        assert_eq!(eval(&negated("-(5)*(3+1)")), Some(20.0));
+    }
 
     #[test]
     fn whole_numbers_keep_every_digit_up_to_the_exact_limit() {
