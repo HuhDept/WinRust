@@ -136,7 +136,15 @@ fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
     CURSOR.set(usize::try_from(cursor).unwrap_or(usize::MAX));
     PREEDIT.set(preedit);
     let Some(result) = result.filter(|s| !s.is_empty()) else { return false };
-    QUERY.with_borrow_mut(|q| insert(q, &result));
+    if FLY.get() == Some(Kind::Cal) {
+        REM_PAST.set(false);
+        REM_TEXT.with_borrow_mut(|t| {
+            let left = 80usize.saturating_sub(t.chars().count());
+            t.extend(result.chars().take(left));
+        });
+    } else {
+        QUERY.with_borrow_mut(|q| insert(q, &result));
+    }
     true
 }
 
@@ -144,7 +152,7 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
     match msg {
         WM_SETFOCUS => {
             // A hidden system caret gives TSF clients the same position we paint.
-            CreateCaret(hw, null_mut(), 1, sc(if crate::mac() { 24 } else { 20 }));
+            CreateCaret(hw, null_mut(), 1, sc(if FLY.get() == Some(Kind::Cal) { 16 } else if crate::mac() { 24 } else { 20 }));
             position(hw);
             return None;
         }
@@ -169,7 +177,7 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             let cursor = ImmGetCompositionStringW(ctx, GCS_CURSORPOS, null_mut(), 0);
             ImmReleaseContext(hw, ctx);
             if flags & GCS_RESULTSTR != 0 && result.is_none() { return None }
-            if compose(result, preedit, cursor) {
+            if compose(result, preedit, cursor) && FLY.get() != Some(Kind::Cal) {
                 query_changed(hw);
                 repaint_bar();
             }
@@ -298,4 +306,26 @@ fn preedit_moves_the_caret_inside_the_field_without_committing() {
         reset();
         DeleteDC(dc);
     }
+}
+
+#[test]
+fn calendar_ime_commits_into_rem_text_without_touching_query() {
+    reset();
+    FLY.set(Some(Kind::Cal));
+    QUERY.set("keep".into());
+    REM_TEXT.set("15:30 ".into());
+    REM_PAST.set(true);
+    assert!(!compose(None, "dadian".into(), 6));
+    assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 ");
+    assert!(REM_PAST.get());
+    assert!(compose(Some("打电话".into()), String::new(), 0));
+    assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 打电话");
+    assert!(!REM_PAST.get());
+    assert_eq!(QUERY.with_borrow(Clone::clone), "keep");
+    REM_TEXT.set("a".repeat(78));
+    assert!(compose(Some("中文字".into()), String::new(), 0));
+    assert_eq!(REM_TEXT.with_borrow(|t| t.chars().count()), 80);
+    assert!(REM_TEXT.with_borrow(|t| t.ends_with("中文")));
+    FLY.set(None);
+    reset();
 }
