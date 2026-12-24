@@ -37,17 +37,22 @@ pub(crate) fn toggle_compact() {
     if main_list.is_null() { return; }
     unsafe {
         let details = put(main_list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
-        ui::row_height(main_list, details);
+        if details { repitch_details(main_list); } else { ui::row_height(main_list, false); }
         if !glist.is_null() { ui::thumb_spacing(glist); InvalidateRect(glist, ptr::null(), 0); } // grouped icons: cells follow the spacing
-        if active != glist {
-            if details { // a fresh count lays the rows out at the new pitch
-                let n = put(main_list, LVM_GETITEMCOUNT, 0, 0) as usize;
-                put(main_list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
-            }
-            InvalidateRect(main_list, ptr::null(), 0);
-        }
+        if active != glist { InvalidateRect(main_list, ptr::null(), 0); }
     }
     ui::nav_dirty(); // the navigation pane rows are shorter or taller now
+}
+
+/// A details list's row pitch is the height of its state image list, and SysListView32 reads that height only when
+/// the view changes: after `row_height` installed the new list the rows kept the old pitch until a view switch or the
+/// next launch (#1786). Switching away and straight back lays them out at once; the top row and selection stay.
+fn repitch_details(list: HWND) {
+    let top = put(list, LVM_GETTOPINDEX, 0, 0) as i32;
+    ui::row_height(list, true);
+    put(list, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
+    put(list, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
+    if top > 0 { super::tabs::restore_details_top(list, top); }
 }
 
 /// Replaces a ListView's `LVSIL_NORMAL` image list with a fresh `w x h` handle.
@@ -123,6 +128,47 @@ pub(crate) fn zoom(h: HWND, delta: i32) {
 #[cfg(test)]
 mod imagelist_resize_tests {
     use super::*;
+
+    /// Toggling compact in Details re-pitches the rows at once (QA on #1786: they kept 41 px until a view switch) and
+    /// keeps the selection and the top row where they were.
+    #[test]
+    fn repitch_details_applies_the_compact_pitch_in_place() {
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 360, 500, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA | LVS_SHAREIMAGELISTS, 0, 0, 340, 480, host, ptr::null_mut(), inst, ptr::null());
+            assert!(!lv.is_null());
+            let il = ImageList_Create(16, 16, ILC_COLOR32, 4, 4) as isize;
+            put(lv, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
+            let h = || { let mut r: RECT = std::mem::zeroed(); assert_ne!(put(lv, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize), 0); r.bottom - r.top };
+            compact::set(false);
+            ui::row_height(lv, true);
+            put(lv, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
+            put(lv, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
+            put(lv, LVM_SETITEMCOUNT, 40, 0);
+            assert_eq!(h(), 41);
+            let mut sel: LVITEMW = std::mem::zeroed();
+            sel.stateMask = LVIS_SELECTED;
+            sel.state = LVIS_SELECTED;
+            put(lv, LVM_SETITEMSTATE, 17, &sel as *const _ as isize);
+            put(lv, LVM_ENSUREVISIBLE, 30, 1);
+            let (top, selected) = (put(lv, LVM_GETTOPINDEX, 0, 0), put(lv, LVM_GETITEMSTATE, 17, LVIS_SELECTED as isize));
+            assert!(top > 0);
+            compact::set(true);
+            // the state image list alone does not re-measure the rows
+            ui::row_height(lv, true);
+            assert_eq!(h(), 41);
+            repitch_details(lv);
+            assert_eq!(h(), 29);
+            assert_eq!(put(lv, LVM_GETTOPINDEX, 0, 0), top);
+            assert_eq!(put(lv, LVM_GETITEMSTATE, 17, LVIS_SELECTED as isize), selected);
+            compact::set(false);
+            DestroyWindow(lv);
+            DestroyWindow(host);
+            ImageList_Destroy(il as _);
+        }
+    }
 
     #[test]
     fn replace_normal_imagelist_installs_a_new_handle_with_the_new_size() {
