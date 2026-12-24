@@ -10,6 +10,7 @@ use sysinfo::{Networks, Pid, System};
 
 mod hints;
 mod refresh;
+mod warm;
 
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
@@ -134,6 +135,8 @@ pub struct Data {
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
     pub perf: Option<perf::Perf>,
+    /// Готовится в фоновом потоке при запуске (#1790): адаптеры и счётчики PDH.
+    warm: Option<std::sync::mpsc::Receiver<warm::WarmInit>>,
     pub sample: perf::Sample,
     pub sysinfo: perf::SysInfo,
     pub meminfo: perf::MemInfo,
@@ -197,10 +200,9 @@ impl Data {
     pub fn new(cfg: store::Settings) -> Data {
         let is_admin = sys::is_admin();
         let mut d = Data::new_inner(cfg, is_admin);
-        d.gpus = gpu::adapters()
-            .into_iter()
-            .map(|a| GpuState { reg: hw::gpu_registry(&a.name), adapter: a, util: 0.0, ded_used: 0, shr_used: 0, temp: None, series: GpuSeries::default() })
-            .collect();
+        // адаптеры (DXGI/D3D12) и счётчики PDH — в фоне: на UI-потоке это 0.4–0.8 с до первого кадра здесь
+        // (замер на этом ПК: адаптеры 402–489 мс, холодный PDH 299 мс), #1790
+        d.warm = Some(warm::start());
         d
     }
 
@@ -223,7 +225,8 @@ impl Data {
             sig: suspect::SigCache::new(),
             susp_info: HashMap::new(),
             net: HashMap::new(),
-            perf: perf::Perf::new(),
+            perf: None,
+            warm: None,
             sample: perf::Sample::default(),
             sysinfo: perf::static_info(),
             meminfo: perf::MemInfo::default(),
