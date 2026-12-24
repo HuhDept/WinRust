@@ -30,6 +30,7 @@ mod disk;
 mod display;
 mod ext;
 mod find;
+mod frame;
 mod hotspot;
 mod menu;
 mod net;
