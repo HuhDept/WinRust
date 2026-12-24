@@ -12,6 +12,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::invalidate();
         return 0;
     }
+    if msg != 0 && msg == winrust_common::quiet::msg() {
+        quiet::reload(); // the notification centre turned "Do not disturb"
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         // Send the usual style notification once, so open plugins also rebuild their text fonts.
@@ -62,6 +66,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
         let t = tray()[0];
         if !t.is_null() && t != EXP_TRAY.get() {
+            reset_drift_gate();
             appbar_new(hwnd);
             hide_taskbar();
             place(hwnd);
@@ -167,7 +172,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
             // everything of ours (the desktop corner would take the selection's first click)
             mac::corner_hide();
-            clip::start(wp == 6);
+            clip::start(wp == 6, lp as u32);
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
