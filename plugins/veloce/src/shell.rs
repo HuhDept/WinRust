@@ -28,6 +28,23 @@ pub fn sane_edge(offset: i32, size: i32) -> i32 {
     if (0..=size / 4).contains(&offset) { offset } else { 0 }
 }
 
+/// The work area of a monitor whose taskbar sits at `edge` (0 left, 1 top, 2 right, 3 bottom: the ABE_* numbers) and
+/// takes `strip` pixels there. An unknown edge or a strip over a quarter of the monitor counts as no taskbar.
+pub fn beside_taskbar(monitor: Edges, edge: u32, strip: i32) -> Edges {
+    let (l, t, r, b) = monitor;
+    let size = if matches!(edge, 0 | 2) { r - l } else { b - t };
+    if !(0..=size / 4).contains(&strip) {
+        return monitor;
+    }
+    match edge {
+        0 => (l + strip, t, r, b),
+        1 => (l, t + strip, r, b),
+        2 => (l, t, r - strip, b),
+        3 => (l, t, r, b - strip),
+        _ => monitor,
+    }
+}
+
 /// The taskbar mode to write down and read back: the ABS_* bits as a number.
 pub fn parse_state(text: &str) -> Option<usize> {
     text.trim().parse().ok()
@@ -35,17 +52,17 @@ pub fn parse_state(text: &str) -> Option<usize> {
 
 #[cfg(windows)]
 pub mod sys {
-    use super::{Edges, parse_state, sane_edge, work_area};
+    use super::{Edges, beside_taskbar, parse_state, sane_edge, work_area};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::System::Console::SetConsoleCtrlHandler;
     use windows::Win32::UI::Shell::{
-        ABE_BOTTOM, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP,
-        ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+        ABE_BOTTOM, ABE_TOP, ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE,
+        ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA,
+        FindWindowExW, GetWindowRect, HWND_BROADCAST, IsWindowVisible, PostMessageW, SPI_GETWORKAREA, SPI_SETWORKAREA,
         SW_HIDE, SW_SHOWNA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, ShowWindow, SystemParametersInfoW, WM_APP,
         WM_SETTINGCHANGE,
     };
@@ -294,14 +311,36 @@ pub mod sys {
         let _ = std::fs::remove_file(file);
     }
 
-    /// `veloce --restore`: after a crash or a kill, gives the taskbar and the full work area back.
+    /// `veloce --restore`: after a crash or a kill, gives the taskbar and the full work area back. Also run when veloce
+    /// ended well (the uninstall does, to be sure): the taskbar's mode is then already the user's and stays.
     pub fn restore_after_crash(monitor: Edges) {
         for (slot, v) in MONITOR.iter().zip([monitor.0, monitor.1, monitor.2, monitor.3]) {
             slot.store(v as isize, Ordering::SeqCst);
         }
-        HIDDEN.store(true, Ordering::SeqCst);
+        // SAFETY: plain query.
+        let shown = explorer_tray().is_some_and(|t| unsafe { IsWindowVisible(t) }.as_bool());
+        HIDDEN.store(!shown, Ordering::SeqCst);
         restore();
-        set_work_area(monitor);
+        set_work_area(free_area(monitor));
+    }
+
+    /// The work area Explorer's own taskbar leaves on its monitor: all of it when the taskbar hides itself. Explorer
+    /// works this out only when something of its own changes, so it cannot be left to it here.
+    fn free_area(monitor: Edges) -> Edges {
+        let Some(tray) = explorer_tray() else { return monitor };
+        let mut ab = appbar_data(tray);
+        let mut rc = RECT::default();
+        // SAFETY: `ab` and `rc` outlive the calls.
+        unsafe {
+            if SHAppBarMessage(ABM_GETSTATE, &mut ab) & ABS_AUTOHIDE as usize != 0
+                || SHAppBarMessage(ABM_GETTASKBARPOS, &mut ab) == 0
+                || GetWindowRect(tray, &mut rc).is_err()
+            {
+                return monitor;
+            }
+        }
+        let strip = if matches!(ab.uEdge, 0 | 2) { rc.right - rc.left } else { rc.bottom - rc.top };
+        beside_taskbar(monitor, ab.uEdge, strip)
     }
 
     unsafe extern "system" fn on_console_close(_kind: u32) -> BOOL {
@@ -338,6 +377,17 @@ mod tests {
     #[test]
     fn a_strip_is_never_more_than_a_quarter_of_the_monitor() {
         assert_eq!(work_area((0, 0, 1920, 1000), 900, -5), (0, 250, 1920, 1000));
+    }
+
+    #[test]
+    fn the_taskbar_keeps_its_strip_after_a_restore() {
+        let m = (0, 0, 1920, 1200);
+        assert_eq!(beside_taskbar(m, 3, 48), (0, 0, 1920, 1152));
+        assert_eq!(beside_taskbar(m, 1, 48), (0, 48, 1920, 1200));
+        assert_eq!(beside_taskbar(m, 0, 60), (60, 0, 1920, 1200));
+        assert_eq!(beside_taskbar(m, 2, 60), (0, 0, 1860, 1200));
+        assert_eq!(beside_taskbar(m, 3, 900), m, "not a taskbar's size");
+        assert_eq!(beside_taskbar(m, 9, 48), m);
     }
 
     #[test]

@@ -72,6 +72,7 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Installer: `plugin-launcher install veloce` (command line only; not together with topbar). Program Files\veloce, a
   Start menu shortcut, default settings in `%ProgramData%\WinRust` (pins you change go to `%APPDATA%\WinRust`), the
   Run value. `uninstall veloce` takes it all away and gives the taskbar back.
+  Install and uninstall tried; starting at sign-in from the installed copy not yet.
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.

@@ -81,6 +81,11 @@ pub(crate) fn vl_uninstall() -> Result<(), String> {
             let _ = fs::remove_file(&p);
         }
     }
+    // the folders go only when nothing else is in them (other WinRust plugins and the user's pins live there too)
+    let _ = fs::remove_dir(settings_dir());
+    if let Some(roaming) = std::env::var_os("APPDATA") {
+        let _ = fs::remove_dir(Path::new(&roaming).join("WinRust"));
+    }
     // the copies veloce ran from and its log (the signed-in user's, as rust-search does)
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let _ = fs::remove_dir_all(Path::new(&local).join("Veloce"));
