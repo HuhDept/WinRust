@@ -2,7 +2,7 @@
 //! (one `yyyy-mm-dd hh:mm|text` per line), shown in a message box when they fall due.
 //! One that fell due hours ago, while the PC was off or asleep, was missed: it stays in the calendar until it is deleted.
 
-use std::sync::{LazyLock, Mutex};
+use std::{path::Path, sync::{LazyLock, Mutex}};
 
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
 
@@ -15,16 +15,52 @@ pub struct Rem {
     pub text: String,
 }
 
-static LIST: LazyLock<Mutex<Vec<Rem>>> = LazyLock::new(|| Mutex::new(load()));
+/// The reminders, and whether those of the file are among them. Until they are, nothing is saved: it would erase them.
+#[derive(Default)]
+struct List {
+    rows: Vec<Rem>,
+    read: bool,
+}
+
+static LIST: LazyLock<Mutex<List>> = LazyLock::new(|| {
+    let mut l = List::default();
+    l.load(&file());
+    Mutex::new(l)
+});
 
 fn file() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("topbar-reminders.txt")
 }
 
-fn load() -> Vec<Rem> {
-    let mut v: Vec<Rem> = std::fs::read_to_string(file()).unwrap_or_default().lines().filter_map(line).collect();
-    v.sort_by_key(|r| r.at);
-    v
+impl List {
+    /// Reads the file, unless that worked before. The reminders added while it could not be read join its own.
+    fn load(&mut self, f: &Path) {
+        if self.read {
+            return;
+        }
+        let Ok(text) = winrust_common::style::read_or_missing(f) else { return };
+        self.read = true;
+        let added = !self.rows.is_empty();
+        self.rows.extend(text.lines().filter_map(line));
+        self.rows.sort_by_key(|r| r.at);
+        if added {
+            self.save(f);
+        }
+    }
+
+    fn save(&self, f: &Path) {
+        if !self.read {
+            return;
+        }
+        let s: String = self.rows.iter().map(|r| format!("{:04}-{:02}-{:02} {:02}:{:02}|{}\n", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)).collect();
+        let _ = std::fs::write(f, s);
+    }
+
+    fn add(&mut self, r: Rem, f: &Path) {
+        self.rows.push(r);
+        self.rows.sort_by_key(|r| r.at);
+        self.save(f);
+    }
 }
 
 fn line(l: &str) -> Option<Rem> {
@@ -34,11 +70,6 @@ fn line(l: &str) -> Option<Rem> {
     let mut t = time.split(':').map(|x| x.parse::<i32>());
     let at = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?, t.next()?.ok()?, t.next()?.ok()?);
     Some(Rem { at, text: text.to_string() })
-}
-
-fn save(v: &[Rem]) {
-    let s: String = v.iter().map(|r| format!("{:04}-{:02}-{:02} {:02}:{:02}|{}\n", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)).collect();
-    let _ = std::fs::write(file(), s);
 }
 
 fn clock(first: &str) -> Option<(i32, i32)> {
@@ -79,17 +110,14 @@ pub fn now() -> (i32, i32, i32, i32, i32) {
 }
 
 pub fn add(r: Rem) {
-    let mut v = LIST.lock().unwrap();
-    v.push(r);
-    v.sort_by_key(|r| r.at);
-    save(&v);
+    LIST.lock().unwrap().add(r, &file());
 }
 
 pub fn remove(r: &Rem) {
-    let mut v = LIST.lock().unwrap();
-    if let Some(i) = v.iter().position(|x| x == r) {
-        v.remove(i);
-        save(&v);
+    let mut l = LIST.lock().unwrap();
+    if let Some(i) = l.rows.iter().position(|x| x == r) {
+        l.rows.remove(i);
+        l.save(&file());
     }
 }
 
@@ -100,11 +128,11 @@ fn day_mask(rows: &[Rem], (year, month): (i32, i32)) -> u32 {
 }
 
 pub fn marked_days(month: (i32, i32)) -> u32 {
-    day_mask(&LIST.lock().unwrap(), month)
+    day_mask(&LIST.lock().unwrap().rows, month)
 }
 /// The reminders of one day, in time order.
 pub fn on_day(d: (i32, i32, i32)) -> Vec<Rem> {
-    LIST.lock().unwrap().iter().filter(|r| (r.at.0, r.at.1, r.at.2) == d).cloned().collect()
+    LIST.lock().unwrap().rows.iter().filter(|r| (r.at.0, r.at.1, r.at.2) == d).cloned().collect()
 }
 
 /// Is a reminder for `at` too late at `n` to be shown as due?
@@ -128,7 +156,13 @@ fn missed_since(rows: &[Rem], told: When, n: When) -> Vec<String> {
 fn tell_missed(n: When) {
     use std::sync::atomic::Ordering::Relaxed;
     thread_local! { static TOLD: std::cell::Cell<When> = const { std::cell::Cell::new((0, 0, 0, 0, 0)) }; }
-    let mut lines = missed_since(&LIST.lock().unwrap(), TOLD.get(), n);
+    let mut lines = {
+        let l = LIST.lock().unwrap();
+        if !l.read {
+            return; // the ones in the file are still to be told
+        }
+        missed_since(&l.rows, TOLD.get(), n)
+    };
     if !lines.is_empty() {
         // not while nobody would see it: the bar is starting, a panel is open, the screen is locked or a program fills it
         let mut quns = 0;
@@ -151,18 +185,20 @@ fn tell_missed(n: When) {
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(crate::BAR.load(Relaxed) as _, crate::TOAST, 0, 0) };
 }
 
-/// Called every second: the ones that fell due are shown (one box for all) and dropped; the missed ones stay.
+/// Called every second: the ones that fell due are shown (one box for all) and dropped; the missed ones stay. A file that
+/// could not be read is tried again here.
 pub fn check() {
     let n = now();
+    LIST.lock().unwrap().load(&file());
     tell_missed(n);
     let due: Vec<Rem> = {
-        let mut v = LIST.lock().unwrap();
-        if !v.iter().any(|r| is_due(r.at, n)) {
+        let mut l = LIST.lock().unwrap();
+        if !l.rows.iter().any(|r| is_due(r.at, n)) {
             return;
         }
-        let (due, keep): (Vec<_>, Vec<_>) = v.drain(..).partition(|r| is_due(r.at, n));
-        *v = keep;
-        save(&v);
+        let (due, keep): (Vec<_>, Vec<_>) = l.rows.drain(..).partition(|r| is_due(r.at, n));
+        l.rows = keep;
+        l.save(&file());
         due
     };
     for r in &due {
@@ -215,6 +251,39 @@ mod tests {
         assert_eq!(missed_since(&rows, (0, 0, 0, 0, 0), NOW), ["2026-12-07 09:00  a", "2026-12-08 09:00  b"]); // at the start
         assert_eq!(missed_since(&rows, (2026, 12, 7, 20, 0), NOW), ["2026-12-08 09:00  b"]); // asleep since the 7th
         assert!(missed_since(&rows, NOW, NOW).is_empty());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_keeps_its_reminders() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::env::temp_dir().join(format!("winrust-reminders-{}.txt", std::process::id()));
+        let saved = "2026-12-10 09:00|buy milk\n";
+        std::fs::write(&f, saved).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap(); // a backup or a virus scanner has it
+        let mut l = List::default();
+        l.load(&f);
+        l.add(parse("08:00 call mum", (2026, 12, 10), NOW).unwrap(), &f);
+        assert_eq!(l.rows.len(), 1, "it still reminds");
+        drop(held);
+        l.save(&f);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), saved, "nothing is written before the file was read");
+        l.load(&f);
+        let both = "2026-12-10 08:00|call mum\n2026-12-10 09:00|buy milk\n";
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), both, "the added one joins the saved one");
+        l.load(&f);
+        assert_eq!(l.rows.len(), 2, "read once");
+        std::fs::remove_file(&f).unwrap();
+    }
+
+    #[test]
+    fn the_first_reminder_makes_the_file() {
+        let f = std::env::temp_dir().join(format!("winrust-first-reminder-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let mut l = List::default();
+        l.load(&f);
+        l.add(parse("08:00 call mum", (2026, 12, 10), NOW).unwrap(), &f);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "2026-12-10 08:00|call mum\n");
+        std::fs::remove_file(&f).unwrap();
     }
 }
 
