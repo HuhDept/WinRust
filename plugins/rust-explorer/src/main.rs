@@ -65,6 +65,7 @@ mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share;
+mod goto;
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode;
 mod folders; // each folder's sort order and how often it is opened
@@ -81,7 +82,6 @@ pub(crate) use navigate::*;
 use rowicons::*;
 use finding::*;
 use edits::*;
-
 
 mod state;
 use state::*;

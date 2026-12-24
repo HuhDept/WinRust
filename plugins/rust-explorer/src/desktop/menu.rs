@@ -33,6 +33,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
         menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟", uk: "Термінал"), term);
     }
+    let dir_now = cur_dir();
+    let goto_entries = goto::append_submenu(m, &[], Some(&dir_now));
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -103,6 +105,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     }
     let id = menu::track_at(h, m, at);
     if choices.run(h, id) { return; }
+    if id > 0 && goto::is_goto_id(id as u32) {
+        goto::execute(h, id as u32, &goto_entries, &[]);
+        return;
+    }
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),

@@ -17,6 +17,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
 | `finding/` | search, folder sizes and network drives (`mod.rs`, `net.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
+| `goto/` | Goto context submenu: hot-reloaded `goto.txt` bookmarks, quick access, drives, and copy/move to favorite folders (`mod.rs`, `config.rs`, `action.rs`). |
 | `handlers/` | the big arms of the window procedure. |
 | `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`). |
 | `layouts/` | desktop icon history, manual checkpoints and undo restore. |
