@@ -24,7 +24,7 @@ fn reparse(m: &std::fs::Metadata) -> bool {
     m.file_attributes() & 0x400 != 0
 }
 
-/// Deletes the files under `dir` that are at least `min_age` old (empty folders go too); files in use, links and junctions are
+/// Deletes the files under `dir` that are at least `min_age` old (old empty folders go too); files in use, links and junctions are
 /// left alone. Returns (bytes freed, files deleted).
 pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
     let (mut bytes, mut files) = (0u64, 0u32);
@@ -37,7 +37,11 @@ pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
         if m.is_dir() {
             let (b, f) = clean_dir(&e.path(), min_age);
             (bytes, files) = (bytes + b, files + f);
-            let _ = std::fs::remove_dir(e.path()); // only succeeds when empty
+            // `m` was read before the contents went, so this is the age from before the clean-up. A newer folder may be one a
+            // running program has just made and not yet written to.
+            if old_enough(&m, min_age) {
+                let _ = std::fs::remove_dir(e.path()); // only succeeds when empty
+            }
         } else if old_enough(&m, min_age) && std::fs::remove_file(e.path()).is_ok() {
             (bytes, files) = (bytes + m.len(), files + 1);
         }

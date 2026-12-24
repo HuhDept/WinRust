@@ -77,6 +77,24 @@ mod tests {
     }
 
     #[test]
+    fn cleaning_keeps_folders_newer_than_the_age_limit() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("rs-clean-folder-test-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("new")).unwrap();
+        std::fs::create_dir_all(d.join("old/deeper")).unwrap();
+        for p in ["old/deeper", "old"] {
+            // FILE_FLAG_BACKUP_SEMANTICS opens a folder
+            let f = std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(7200)).unwrap();
+        }
+        clean_dir(&d, Duration::from_secs(3600));
+        let (new, old) = (d.join("new").exists(), d.join("old").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(new, "a folder made just now stays");
+        assert!(!old, "an old empty tree still goes");
+    }
+
+    #[test]
     fn program_icons_are_read_like_windows_list() {
         let s = |p: &str, i| Some((p.to_string(), i));
         assert_eq!(icon_spec(r"C:\Apps\a.exe"), s(r"C:\Apps\a.exe", 0));
