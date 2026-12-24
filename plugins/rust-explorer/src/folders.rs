@@ -227,6 +227,9 @@ pub(super) fn default_view() -> (bool, i32) {
     *DEFAULT.get_or_init(|| (thumbs_marker().exists(), saved_thumb_size()))
 }
 
+/// A details view is saved without a picture size (0): the icons it can be switched to get the usual one.
+fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if size == 0 { usual } else { size }) }
+
 /// The order and view `dir` is shown in, in one cache lookup.
 /// Sort defaults to Downloads newest first and the rest by name; view defaults to `default_view()`.
 pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
@@ -235,7 +238,7 @@ pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
     match c.index.get(&norm(&dir.to_string_lossy())) {
         Some(&i) => {
             let f = &c.v[i];
-            (f.sort.unwrap_or(default_sort), f.view.unwrap_or_else(default_view))
+            (f.sort.unwrap_or(default_sort), f.view.map_or_else(default_view, |v| sized(v, default_view().1)))
         }
         None => (default_sort, default_view()),
     }
@@ -307,6 +310,8 @@ mod tests {
         assert_eq!(parse_view("t256"), Some((true, 256)));
         assert_eq!(parse_view("t16"), Some((true, viewmode::SMALL)));
         assert_eq!(parse_view("t999"), None);
+        assert_eq!(sized(parse_view("d").unwrap(), 96), (false, 96));
+        assert_eq!(sized((true, 256), 96), (true, 256));
         assert_eq!(parse_view("-"), None);
         assert_eq!(format_view(Some((false, 96))), "d");
         assert_eq!(format_view(Some((true, 96))), "t96");
