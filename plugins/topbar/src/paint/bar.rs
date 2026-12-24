@@ -1,7 +1,7 @@
 //! Main horizontal bar paint routine.
 
 use super::*;
-use super::icons::{battery_level, mark_color};
+use super::icons::{battery_level, battery_moves, mark_color};
 use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
 
@@ -12,19 +12,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
-    if cr.right <= 0 || h <= 0 {
-        EndPaint(hwnd, &ps);
-        return;
-    }
-    BUSY.set(false);
+    if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
     let alpha = bar_alpha();
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
+    let previous = FRAME.get().bmp;
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
-    if dc.is_null() {
-        EndPaint(hwnd, &ps);
-        return;
-    }
+    if dc.is_null() { EndPaint(hwnd, &ps); return; }
+    // Keep the other pixels and the animation timers from the last full frame.
+    if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
+    BUSY.set(false);
     if style().glass() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
     }
@@ -197,7 +194,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
     });
 
-    widgets::paint(dc, l.wid.0, top, bot);
+    draw_widgets(dc, &l, top, bot);
     argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
@@ -279,7 +276,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     // the charging bars move: a repaint per step, only while charging
     let (pct, ac) = BAT.get();
-    if ac && CHARGING.load(Relaxed) && (0..100).contains(&pct) {
+    if battery_moves(pct, ac) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
     } else {
         KillTimer(hwnd, 9);

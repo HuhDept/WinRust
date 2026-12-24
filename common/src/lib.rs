@@ -13,6 +13,7 @@ pub mod audio;
 pub mod apps;
 pub mod assoc;
 pub mod bar_displays;
+pub mod brightness;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
@@ -30,6 +31,7 @@ pub mod mft;
 pub(crate) mod mft_walk;
 pub mod mft_runs;
 pub mod mods;
+pub mod numbers;
 pub mod frames;
 pub mod motion;
 pub mod msg;

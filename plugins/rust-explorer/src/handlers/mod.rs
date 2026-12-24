@@ -36,7 +36,7 @@ pub(super) unsafe fn look(row: usize) {
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
     if r.thumb != -2 || r.hdr { return; }
     r.thumb = -1;
-    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: dir.join(&r.name), make: false });
+    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
@@ -79,12 +79,13 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
         } else {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
-            THUMB_PX.store(ui::sc(saved_thumb_size()), Relaxed);
-            viewmode::size_set(saved_thumb_size());
+            let (thumbs, size) = folders::default_view();
+            VIEW_SIZE.store(size, Relaxed);
+            THUMB_PX.store(ui::sc(size), Relaxed);
+            viewmode::size_set(size);
             let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
             sh::start_thumbs(h as isize);
-            let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
             compact::set(compact_marker().exists());
             load_show_hidden();

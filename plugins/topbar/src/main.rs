@@ -56,6 +56,7 @@ mod start_pins; // Start menu Pinned Start Apps and Pinned Groups: pure, testabl
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
+mod lowbat; // the low battery notice without Explorer: once a level, the rule is pure
 mod quiet; // "Do not disturb"
 mod rem; // reminders of the calendar
 mod days; // days off, moved working days and day names of the calendar, from the user's file
@@ -108,6 +109,7 @@ mod bar_proc;
 mod bar_timer;
 mod bar_input;
 mod startup;
+mod start_program; // the program Start opens instead of ours
 #[cfg(test)]
 mod main_tests;
 use geometry::*;

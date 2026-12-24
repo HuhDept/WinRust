@@ -148,7 +148,10 @@ pub(super) fn rem_commit() {
             REM_EVERY.set(crate::rem::Every::Once);
             crate::rem::add(r);
         }
-        None => REM_TEXT.set(text),
+        None => {
+            REM_PAST.set(crate::rem::bad_time(&text));
+            REM_TEXT.set(text);
+        }
     }
 }
 
