@@ -3,6 +3,7 @@
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
+pub(crate) mod toolbar;
 mod ui;
 pub(crate) mod pin;
 mod lens;
@@ -18,6 +19,7 @@ mod paint_view;
 mod wnd;
 
 pub(crate) use actions::text_notice;
+pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
 use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
@@ -60,6 +62,7 @@ pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
 
 pub(in crate::clip) struct St {
+    toolbar: Vec<(SelAction, bool)>,
     pub(in crate::clip) orig: HBITMAP,
     pub(in crate::clip) dim: HBITMAP,
     pub(in crate::clip) dim_sel: HBITMAP,
@@ -77,6 +80,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
     pub(in crate::clip) strokes: Vec<Stroke>,
+    undone: Vec<Stroke>,
     pub(in crate::clip) active_stroke: Option<Stroke>,
     pub(in crate::clip) windows: Vec<Rect>,
     pub(in crate::clip) handles: Vec<isize>, // of `windows`, in the same order
@@ -141,10 +145,10 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
 
 pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
     match act {
-        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо")),
-        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка")),
-        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка")),
-        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити")),
+        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜")),
+        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형")),
+        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка", ja: "矢印", pt: "Seta", cs: "Šipka", de: "Pfeil", fr: "Flèche", tr: "Ok", ko: "화살표")),
+        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити", ja: "ぼかし", pt: "Desfoque", cs: "Rozmazání", de: "Weichzeichnen", fr: "Flou", tr: "Bulanıklaştır", ko: "흐림")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.")),
