@@ -14,7 +14,7 @@ const SAVE: i32 = 90;
 const UNDO: i32 = 91;
 
 fn report(h: HWND, error: io::Error) {
-    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків.")));
+    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar o restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.")));
 }
 
 pub fn on_first_fill(list: HWND) {

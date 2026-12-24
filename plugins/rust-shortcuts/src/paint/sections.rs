@@ -138,7 +138,7 @@ pub(super) unsafe fn draw_header(mem: HDC, a: &App, t: &Theme, items: &[Item], c
         let rfill = if a.armed_reset { t.bad } else if a.hover == Some(Hit::ResetScope) { t.hover } else { t.card };
         shape(mem, rr_btn, if a.armed_reset { t.bad } else { t.sep }, rd(10));
         shape(mem, RECT { left: rr_btn.left + 1, top: rr_btn.top + 1, right: rr_btn.right - 1, bottom: rr_btn.bottom - 1 }, rfill, rd(9));
-        let rlbl = if a.armed_reset { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique novamente", zh: "再次点击确认", es: "Haz clic de nuevo", tw: "再按一下確認", uk: "Натисніть ще раз") } else { t!("Сбросить всё", "Reset defaults", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer valores predeterminados", tw: "重設為預設值", uk: "Скинути все") };
+        let rlbl = if a.armed_reset { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique novamente", zh: "再次点击确认", es: "Haz clic de nuevo", tw: "再按一下確認", uk: "Натисніть ще раз") } else { t!("Сбросить всё", "Reset defaults", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer", tw: "重設為預設值", uk: "Скинути все") };
         text(mem, f_bold, rlbl, rr_btn, if a.armed_reset { 0x00FFFFFF } else { t.fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
 }
