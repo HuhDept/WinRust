@@ -81,6 +81,7 @@ pub(crate) fn refresh_status() {
         if !up && n % 4 == 1 && opt(Opt::NoToasts) == 0 {
             notif::poll(); // Explorer shows the pop-ups itself when it is there (#223)
         }
+        lowbat::check(up);
         // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();

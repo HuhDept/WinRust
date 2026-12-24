@@ -77,6 +77,12 @@ fn fresh(seen: &mut Option<Vec<u32>>, now: &[Note]) -> Vec<Note> {
     old.map(|o| now.iter().filter(|n| !o.contains(&n.id)).cloned().collect()).unwrap_or_default()
 }
 
+/// Whether a pop-up may show now: not over a game, a presentation or in quiet hours.
+pub fn welcome() -> bool {
+    let mut quns = 0;
+    unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
+}
+
 /// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll() {
@@ -85,9 +91,7 @@ pub fn poll() {
         if let Ok(Some(v)) = read() {
             let new = fresh(&mut SEEN.lock().unwrap(), &v);
             *LIST.lock().unwrap() = Some(v);
-            let mut quns = 0;
-            let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
-            if !new.is_empty() && free {
+            if !new.is_empty() && welcome() {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
             }
