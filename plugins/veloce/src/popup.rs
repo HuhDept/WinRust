@@ -1032,7 +1032,14 @@ pub(crate) fn launch_row(row: String) {
 
 fn launch(row: &str) -> bool {
     use winrust_common::{apps, usage};
-    let row = row.to_string();
+    let mut row = row.to_string();
+    // A Store app's program in the WindowsApps folder (a pin made from its window): a normal user may not start that
+    // file, only the app by its id.
+    if apps::package_family(&row).is_some() {
+        if let Some(id) = apps::store_id_for(&row, &apps::catalog()) {
+            row = format!("{}{id}", apps::ROW_PREFIX);
+        }
+    }
     if let Some(name) = apps::usage_name(&row, apps::name_of) {
         usage::bump(&name);
     }

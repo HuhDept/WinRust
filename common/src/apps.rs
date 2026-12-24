@@ -54,6 +54,28 @@ pub fn id_of(row: &str) -> Option<&str> {
     head.eq_ignore_ascii_case(ROW_PREFIX).then(|| &row[ROW_PREFIX.len()..]).filter(|id| !id.is_empty())
 }
 
+/// The package family of a program in the protected WindowsApps folder: `...\WindowsApps\Microsoft.WindowsTerminal_1.20.
+/// 11781.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe` is `Microsoft.WindowsTerminal_8wekyb3d8bbwe` (the package's name and
+/// publisher id). None for any other path.
+pub fn package_family(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase(); // same byte positions as `path`
+    let at = lower.find(r"\windowsapps\")? + r"\windowsapps\".len();
+    let folder = path[at..].split('\\').next()?;
+    let name = folder.split('_').next().filter(|n| !n.is_empty())?;
+    let publisher = folder.rsplit('_').next().filter(|p| !p.is_empty() && folder.contains("__"))?;
+    Some(format!("{name}_{publisher}"))
+}
+
+/// The Store app id (`Family!App`) of a program in the WindowsApps folder, from the installed apps: a normal user may
+/// not start that file itself, only the app by its id (an elevated one could, which hid this).
+pub fn store_id_for(path: &str, apps: &[App]) -> Option<String> {
+    let family = package_family(path)?.to_lowercase();
+    apps.iter()
+        .filter_map(|a| id_of(&a.row))
+        .find(|id| id.split_once('!').is_some_and(|(f, _)| f.eq_ignore_ascii_case(&family)))
+        .map(str::to_string)
+}
+
 /// An Apps folder id that is an app (a package's `Family!App`, a program path, a Windows component), not a document,
 /// manual or web link the folder also lists.
 pub fn is_app_id(id: &str) -> bool {
@@ -386,6 +408,15 @@ mod tests {
             App::new("Visual Studio Code", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Microsoft VS Code\Code.exe"),
             App::new("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
         ]
+    }
+
+    #[test]
+    fn a_program_in_windowsapps_is_started_by_its_store_app_id() {
+        let wt = r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.20.11781.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe";
+        assert_eq!(package_family(wt).as_deref(), Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe"));
+        assert_eq!(store_id_for(wt, &store_apps()).as_deref(), Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
+        assert_eq!(package_family(r"C:\Program Files\Microsoft VS Code\Code.exe"), None);
+        assert_eq!(store_id_for(r"C:\Program Files\WindowsApps\Unknown.App_1.0.0.0_x64__abc\x.exe", &store_apps()), None);
     }
 
     #[test]
