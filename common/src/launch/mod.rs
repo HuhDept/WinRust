@@ -12,8 +12,10 @@
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
 //! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
 
+mod job;
 mod paths;
 
+pub use job::leave_job;
 pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
 
 use paths::{cpl_target, exe_target, ext_of, line_params, quoted_arg, script_line, shortcut_line};
@@ -155,28 +157,22 @@ fn elevated() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
 }
 
-/// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
-/// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
-/// wants SeImpersonatePrivilege). False when nothing was started.
-fn as_session_user(cmdline: &str) -> bool {
+/// The processes of this session that run as the desktop user: sihost.exe first (always there, never elevated), then Explorer.
+fn session_hosts() -> Vec<u32> {
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
+        Foundation::CloseHandle,
         System::{
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
         },
     };
-    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     unsafe {
         let mut mine = 0u32;
         ProcessIdToSessionId(std::process::id(), &mut mine);
         // the donors in this session, sihost first
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap.is_null() || snap as isize == -1 {
-            return false;
+            return vec![];
         }
         let mut pe: PROCESSENTRY32W = std::mem::zeroed();
         pe.dwSize = size_of::<PROCESSENTRY32W>() as u32;
@@ -200,8 +196,28 @@ fn as_session_user(cmdline: &str) -> bool {
         }
         CloseHandle(snap);
         donors.sort();
+        donors.into_iter().map(|(_, pid)| pid).collect()
+    }
+}
+
+/// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
+/// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
+/// wants SeImpersonatePrivilege). False when nothing was started.
+fn as_session_user(cmdline: &str) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
+        System::Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
+    };
+    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let leave = job::closed();
+    unsafe {
         let dir = std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]);
-        for (_, pid) in donors {
+        for pid in session_hosts() {
+            if leave && job::start_outside(pid, cmdline, true) {
+                return true;
+            }
             let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if p.is_null() {
                 continue;
