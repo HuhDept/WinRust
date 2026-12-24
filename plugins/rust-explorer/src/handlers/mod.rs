@@ -150,14 +150,11 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
-                let (list, dir, paths) = selected();
+                let (_, dir, paths) = selected();
                 match wp {
                     10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
                     12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
-                    13 if !this_pc(&dir) && !in_zip() => {
-                        let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                        if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
-                    }
+                    13 if !this_pc(&dir) && !in_zip() => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
                 }

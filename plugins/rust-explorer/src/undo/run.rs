@@ -1,5 +1,5 @@
 use crate::*;
-use super::{OPERATING, STACK, UndoAction, Take, drain_pending, steps::{copy_forward, move_back, move_forward, not_found_text, recreate_created, remove_created}};
+use super::{OPERATING, STACK, UndoAction, Take, drain_pending, steps::{copy_forward, move_back, move_forward, rename_many, not_found_text, recreate_created, remove_created}};
 
 pub(super) struct UndoOutcome {
     pub(super) remaining: Option<UndoAction>,
@@ -55,6 +55,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Move(pairs) => move_back(h, pairs),
+        UndoAction::Renames(pairs) => rename_many(h, pairs, true),
         UndoAction::Copy(pairs) => {
             let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
             if before.is_empty() { return noop(); }
@@ -109,6 +110,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Move(pairs) => move_forward(h, pairs),
+        UndoAction::Renames(pairs) => rename_many(h, pairs, false),
         UndoAction::Copy(pairs) => copy_forward(h, pairs),
         UndoAction::Layout { after, .. } => match layouts::apply_snapshot(after) {
             Ok(()) => done(action.clone()),

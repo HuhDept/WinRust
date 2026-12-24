@@ -57,6 +57,23 @@ fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<
     }).collect()))
 }
 
+/// The same for several at once, so that two icons can swap names. The cell of an icon that is gone gives up its name.
+fn renamed_positions_text(text: &str, names: &[(String, String)]) -> io::Result<String> {
+    validate(text)?;
+    let new_names: HashMap<&str, &str> = names.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
+    let taken: HashSet<&str> = new_names.values().copied().collect();
+    Ok(text.lines().filter_map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(x), Some(y), Some(name)) if x != "#cell" => match new_names.get(name) {
+                Some(new) => Some(format!("{x}\t{y}\t{new}\n")),
+                None => (!taken.contains(name)).then(|| format!("{line}\n")),
+            },
+            _ => Some(format!("{line}\n")),
+        }
+    }).collect())
+}
+
 pub(super) fn unique() -> String {
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos(),
@@ -197,6 +214,11 @@ impl Store {
         let Some(text) = self.current()? else { return Ok(()) };
         if let Some(renamed) = renamed_position_text(&text, old, new)? { self.persist(&renamed)?; }
         Ok(())
+    }
+
+    pub(super) fn rename_positions(&self, names: &[(String, String)]) -> io::Result<()> {
+        let Some(text) = self.current()? else { return Ok(()) };
+        self.persist(&renamed_positions_text(&text, names)?)
     }
 
     pub(super) fn arrange(&self) -> io::Result<()> {
