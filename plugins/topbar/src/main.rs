@@ -82,6 +82,7 @@ mod pins;
 mod buttons;
 mod power;
 mod anim;
+mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
