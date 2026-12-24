@@ -1,5 +1,6 @@
 //! Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`
 //! (one `yyyy-mm-dd hh:mm|text` per line). One that fell due is asked about: done, or remind again later.
+//! One that fell due hours ago, while the PC was off or asleep, was missed: it stays in the calendar until it is deleted.
 
 use std::sync::{LazyLock, Mutex};
 
@@ -11,6 +12,9 @@ enum Snooze {
     Minutes(i32),
     Tomorrow, // at its own time of day
 }
+
+/// How many minutes late a reminder is still shown as one that is due now.
+const GRACE: i32 = 4 * 60;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rem {
@@ -163,14 +167,63 @@ fn ask(due: &[Rem]) -> Option<Snooze> {
     }
 }
 
-/// Called every second: the ones that fell due are asked about, one dialog for all. A full-screen program is not
-/// interrupted: they wait until it is left, only the island may show them.
-pub fn check() {
+/// Is a reminder for `at` too late at `n` to be shown as due?
+pub fn missed(at: When, n: When) -> bool {
+    let minutes = |w: When| crate::lunar::days_from_civil(w.0, w.1 as u32, w.2 as u32) * 1440 + w.3 * 60 + w.4;
+    at <= n && minutes(n) - minutes(at) > GRACE
+}
+
+/// Due at `n` and not too late for it.
+fn is_due(at: When, n: When) -> bool {
+    at <= n && !missed(at, n)
+}
+
+/// The missed ones nobody was told about: they fell due after `told`, the last look before `n`.
+fn missed_since(rows: &[Rem], told: When, n: When) -> Vec<String> {
+    rows.iter().filter(|r| r.at > told && missed(r.at, n)).map(|r| format!("{:04}-{:02}-{:02} {:02}:{:02}  {}", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)).collect()
+}
+
+/// Says by the clock, for a few seconds and without taking the keyboard, which reminders were missed: after the start of the
+/// bar and after a long sleep.
+fn tell_missed(n: When) {
+    use std::sync::atomic::Ordering::Relaxed;
     thread_local! { static TOLD: std::cell::Cell<When> = const { std::cell::Cell::new((0, 0, 0, 0, 0)) }; }
+    let mut lines = missed_since(&LIST.lock().unwrap(), TOLD.get(), n);
+    if !lines.is_empty() {
+        // not while nobody would see it: the bar is starting, a panel is open, the screen is locked or a program fills it
+        let mut quns = 0;
+        let away = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } >= 0 && matches!(quns, 1..=4); // QUNS_NOT_PRESENT..=QUNS_PRESENTATION_MODE
+        if away || crate::BAR.load(Relaxed) == 0 || crate::FULLSCREEN.load(Relaxed) || crate::fly::any_open() {
+            return; // asked again the next second
+        }
+    }
+    TOLD.set(n);
+    if lines.is_empty() {
+        return;
+    }
+    let more = lines.len().saturating_sub(5);
+    if more > 0 {
+        lines.drain(..more); // the latest ones
+        lines.push(format!("+{more}"));
+    }
+    let title = t!("Пропущенные напоминания", "Missed reminders", ja: "見逃したリマインダー", pt: "Lembretes perdidos", zh: "错过的提醒", es: "Recordatorios perdidos", de: "Verpasste Erinnerungen", fr: "Rappels manqués", tr: "Kaçırılan anımsatıcılar", tw: "錯過的提醒", ko: "놓친 알림", uk: "Пропущені нагадування");
+    crate::notif::FRESH.lock().unwrap().push(crate::notif::Note { id: 0, aumid: String::new(), app: title.into(), text: lines.join("\n") });
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(crate::BAR.load(Relaxed) as _, crate::TOAST, 0, 0) };
+}
+
+/// Called every second: the ones that fell due are asked about, one dialog for all; the missed ones stay. A full-screen
+/// program is not interrupted: they wait until it is left, however long that takes, only the island may show them.
+pub fn check() {
+    thread_local! {
+        static TOLD: std::cell::Cell<When> = const { std::cell::Cell::new((0, 0, 0, 0, 0)) };
+        static WAITING: std::cell::RefCell<Vec<Rem>> = const { std::cell::RefCell::new(Vec::new()) }; // for the full-screen program to be left
+    }
     let n = now();
+    tell_missed(n);
     let due: Vec<Rem> = {
         let asked = ASKED.lock().unwrap();
-        LIST.lock().unwrap().iter().filter(|r| r.at <= n && !asked.contains(r)).cloned().collect()
+        let waited = |r: &Rem| WAITING.with_borrow(|w| w.contains(r));
+        LIST.lock().unwrap().iter().filter(|r| (is_due(r.at, n) || waited(r)) && !asked.contains(r)).cloned().collect()
     };
     if due.is_empty() {
         return;
@@ -180,8 +233,10 @@ pub fn check() {
         crate::island::remind(&r.text); // the island shows it too, without taking the keyboard
     }
     if unsafe { crate::tip_suppressed() } {
+        WAITING.set(due);
         return;
     }
+    WAITING.take();
     ASKED.lock().unwrap().extend(due.iter().cloned());
     let asked = due.clone();
     let started = crate::shared::spawn(move || {
@@ -240,6 +295,26 @@ mod tests {
         let mut rows = all[1..].to_vec(); // "a" was deleted in the calendar while the dialog was open
         settle(&mut rows, &all[..2], Some(Snooze::Minutes(5)), NOW);
         assert_eq!(rows, [Rem { at: (2026, 12, 9, 14, 35), text: "b".into() }, at(10, "c")]);
+    }
+
+    #[test]
+    fn hours_late_is_missed_and_a_little_late_is_due() {
+        assert!(is_due((2026, 12, 9, 14, 30), NOW)); // this very minute
+        assert!(is_due((2026, 12, 9, 10, 30), NOW)); // the last minute of the grace period
+        assert!(missed((2026, 12, 9, 10, 29), NOW) && !is_due((2026, 12, 9, 10, 29), NOW));
+        assert!(!missed((2026, 12, 9, 14, 31), NOW) && !is_due((2026, 12, 9, 14, 31), NOW)); // still to come
+        assert!(is_due((2025, 12, 31, 23, 0), (2026, 1, 1, 1, 0))); // over the new year
+        assert!(missed((2024, 2, 28, 23, 0), (2024, 3, 1, 1, 0))); // February 29 lies between
+        assert!(is_due((2026, 2, 28, 23, 0), (2026, 3, 1, 1, 0)));
+    }
+
+    #[test]
+    fn missed_reminders_are_told_once() {
+        let at = |d, h, text: &str| Rem { at: (2026, 12, d, h, 0), text: text.into() };
+        let rows = [at(7, 9, "a"), at(8, 9, "b"), at(9, 14, "due"), at(10, 9, "later")];
+        assert_eq!(missed_since(&rows, (0, 0, 0, 0, 0), NOW), ["2026-12-07 09:00  a", "2026-12-08 09:00  b"]); // at the start
+        assert_eq!(missed_since(&rows, (2026, 12, 7, 20, 0), NOW), ["2026-12-08 09:00  b"]); // asleep since the 7th
+        assert!(missed_since(&rows, NOW, NOW).is_empty());
     }
 }
 
