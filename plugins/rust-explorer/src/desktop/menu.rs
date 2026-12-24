@@ -33,6 +33,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
         menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟", uk: "Термінал"), term);
     }
+    let dir_now = cur_dir();
+    if lan_qr::enabled() && console_dir(&dir_now) {
+        menu::item(m, 55, "\u{ED14}", lan_qr::label(), false);
+    }
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -61,6 +65,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи"), SHOW_HIDDEN.load(Relaxed));
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組", uk: "Групувати за датою"), group_on(&cur_dir()));
         menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗", uk: "Усі теки в одному вікні"), single_marker().exists());
+        menu::item(m, 56, "\u{ED14}", lan_qr::label(), lan_qr::enabled());
         menu::item(m, 47, "\u{E9D9}", t!("Автовычисление размеров папок", "Auto-calculate folder sizes", ja: "フォルダーサイズを自動計算", pt: "Calcular tamanho das pastas automaticamente", zh: "自动计算文件夹大小", es: "Calcular tamaño de carpetas automáticamente", de: "Ordnergrößen automatisch berechnen", fr: "Calculer automatiquement la taille des dossiers", tr: "Klasör boyutlarını otomatik hesapla", tw: "自動計算資料夾大小", ko: "폴더 크기 자동 계산", cs: "Automaticky počítat velikost složek", uk: "Автоматично обчислювати розміри тек"), auto_sizes_marker().exists());
         menu::item(m, 49, "\u{E8B7}", t!("Открывать .zip файлы приложением по умолчанию", "Open .zip files with the default app", ja: ".zip ファイルを既定のアプリで開く", pt: "Abrir arquivos .zip com o aplicativo padrão", zh: "使用默认应用打开 .zip 文件", cs: "Otevírat soubory .zip ve výchozí aplikaci", es: "Abrir archivos .zip con la aplicación predeterminada", de: ".zip-Dateien mit der Standard-App öffnen", fr: "Ouvrir les fichiers .zip avec l’application par défaut", tr: ".zip dosyalarını varsayılan uygulamayla aç", tw: "使用預設應用程式開啟 .zip 檔案", ko: "기본 앱으로 .zip 파일 열기", uk: "Відкривати .zip файли програмою за замовчуванням"), zip_default_app());
         menu::sep(m);
@@ -106,6 +111,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let dir = cur_dir();
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
+        55 => return lan_qr::launch(h, Vec::new(), dir),
+        56 => return flip_marker(&lan_qr::enabled_marker()),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         46 => { calc_dir_folder_sizes(h, false, None); return; }
         47 => {

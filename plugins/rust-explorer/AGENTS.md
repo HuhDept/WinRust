@@ -19,6 +19,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
 | `handlers/` | the big arms of the window procedure. |
 | `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`). |
+| `lan_qr/` | Opt-in LAN QR local file transfer: HTTP/1.1 server, staged uploads with PC Save/Reject, QR encoder, and popup card (`mod.rs`, `net.rs`, `qr.rs`, `session.rs`, `http.rs`, `page.rs`, `ui.rs`, `ui_layout.rs`, `ui_paint.rs`). |
 | `layouts/` | desktop icon history, manual checkpoints and undo restore. |
 | `listing/` | reading a folder into rows, sorting and grouping them. |
 | `main.rs` | module declarations, re-exports and `fn main()`. |

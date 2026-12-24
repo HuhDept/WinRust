@@ -2,6 +2,8 @@ use super::*;
 
 pub(crate) static DESKTOP: AtomicBool = AtomicBool::new(false);
 pub(crate) fn desk() -> bool { DESKTOP.load(Relaxed) }
+pub(crate) static OWNER_ALIVE: AtomicBool = AtomicBool::new(true);
+pub(crate) fn owner_alive() -> bool { OWNER_ALIVE.load(Relaxed) }
 pub(crate) const CLR_NONE: isize = 0xFFFF_FFFF; // list background / text background: let the parent's wallpaper show through
 thread_local! { pub(crate) static WALL: std::cell::Cell<(isize, i32, i32)> = const { std::cell::Cell::new((0, 0, 0)) }; } // (HBITMAP, w, h)
 /// The virtual screen (every monitor): x, y, width, height. The desktop window covers it so each monitor gets its wallpaper.
@@ -128,6 +130,7 @@ pub(crate) const MENU_LOCATION: u32 = 0x9019;
 pub(crate) const MENU_OPEN_TAB: u32 = 0x901A;
 pub(crate) const MENU_RUNAS: u32 = 0x901C;
 pub(crate) const MENU_EDIT: u32 = 0x901D;
+pub(crate) const MENU_LAN_QR: u32 = 0x901E;
 
 
 
