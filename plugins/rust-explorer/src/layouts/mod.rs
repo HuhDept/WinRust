@@ -143,16 +143,26 @@ mod tests {
     #[test]
     fn a_renamed_icon_keeps_its_saved_cell() {
         isolated(|s| {
-            let (old, new) = (r"C:\Public\Desktop\Name.txt", r"C:\Public\Desktop\name.txt");
+            let (from, to) = (s.root.with_file_name("Name.txt"), s.root.with_file_name("name.txt"));
+            let (old, new) = (from.to_str().unwrap(), to.to_str().unwrap());
             let before = format!("#cell\t100\t100\n-200\t300\t{old}\n0\t100\tother\n");
             let after = before.replace(old, new);
             s.persist(&before).unwrap();
+            fs::write(&from, b"original").unwrap();
+            let (_held, id) = desk::rename_entry(&from).unwrap();
+            fs::rename(&from, &to).unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate == id));
             s.rename_position(old, new).unwrap();
             assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
             s.rename_position(new, "other").unwrap();
             assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
+            fs::rename(&to, &from).unwrap();
+            assert!(desk::rename_entry(&from).is_some_and(|(_, candidate)| candidate == id));
             s.rename_position(new, old).unwrap(); // undo moves the same cell back
             assert_eq!(s.current().unwrap().as_deref(), Some(before.as_str()));
+            fs::rename(&from, from.with_file_name("moved.txt")).unwrap();
+            fs::write(&to, b"replacement").unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate != id));
         });
     }
 

@@ -59,14 +59,31 @@ fn rename_names(from: &Path, new: &str) -> Option<(bool, bool)> {
     Some(found)
 }
 
+// Keep the source handle open through the Shell rename, without blocking rename or following links.
+pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let file = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    let mut info = FILE_ID_INFO::default();
+    if unsafe { GetFileInformationByHandleEx(file.as_raw_handle() as _, FileIdInfo, (&raw mut info).cast(), size_of::<FILE_ID_INFO>() as u32) } == 0
+        || info.FileId.Identifier == [0; 16] { return None; }
+    Some((file, (info.VolumeSerialNumber, info.FileId.Identifier)))
+}
+
 pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
     if !desk() { return sh::rename(h as _, from, new); }
     let was_renaming = RENAMING.swap(true, Relaxed);
     let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
+    let before = old.as_ref().and_then(|_| rename_entry(from));
     let outcome = sh::rename(h as _, from, new);
-    if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done) && rename_names(from, new) == Some((false, true))) {
-        let stored = if Path::new(&old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
+    let to = from.with_file_name(new);
+    if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done)
+        && rename_names(from, new) == Some((false, true))
+        && before.as_ref().is_some_and(|(_, id)| rename_entry(&to).is_some_and(|(_, actual)| actual == *id))) {
+        let stored = if Path::new(&old).is_absolute() { to.to_string_lossy().into_owned() } else { new.to_string() };
         layouts::rename_position(h, &old, &stored);
     }
     RENAMING.store(was_renaming, Relaxed);
@@ -116,6 +133,7 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
 }
 
 pub fn save(list: HWND) {
+    if RENAMING.load(Relaxed) { return; }
     let (text, _) = snapshot(list);
     if !text.is_empty() { layouts::persist(list, &text); }
 }
@@ -232,7 +250,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
         taken.insert(c);
         set_pos(list, i, g.at(c));
     }
-    if persist_new && only_new && !RENAMING.load(Relaxed) { save(list); }
+    if persist_new && only_new { save(list); }
     unsafe { desk_alpha::request_render(list) };
 }
 
