@@ -198,10 +198,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     quick_changed();
                 }
             }
-            8 => {
-                close();
-                let _ = std::process::Command::new("DisplaySwitch.exe").spawn(); // Win+P's own panel; it needs no Explorer
-            }
+                8 => project(),
             9 => {
                 if !crate::quick::toggle_vpn() {
                     NOTE.set(t!("VPN не настроен, открываю параметры", "No VPN set up, opening Settings", ja: "VPN が設定されていません。設定を開きます", pt: "Nenhuma VPN configurada, abrindo Configurações", zh: "未设置 VPN，正在打开设置", es: "No hay ninguna VPN configurada, abriendo Configuración", de: "Kein VPN eingerichtet, Einstellungen werden geöffnet", fr: "Aucun VPN configuré, ouverture des Paramètres", tr: "VPN ayarlanmamış, Ayarlar açılıyor", tw: "未設定 VPN，正在開啟設定", uk: "VPN не налаштовано, відкриваю параметри").into());
@@ -209,6 +206,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     close();
                 }
             }
+                10 => {
+                    if crate::quick::toggle_windows_theme() {
+                        quick_changed();
+                    } else {
+                        open(&wide("ms-settings:colors"));
+                        close();
+                    }
+                }
             _ => {}
         },
         Act::NightMenu => {
@@ -243,10 +248,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::Mute => toggle_mute(),
         Act::Mixer => {
             close();
-            // Windows' own mixer (SndVol.exe): it opens at once, needs no Explorer, and the bar keeps nothing running for it;
-            // Settings' Volume mixer page takes seconds
-            let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
-            let _ = Command::new(windows.join(r"System32\SndVol.exe")).creation_flags(NO_WINDOW).spawn();
+            open_mixer();
         }
         Act::Outputs => output_menu(true),
         Act::Menu(i) => pick_menu(i as usize),
