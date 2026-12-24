@@ -1,4 +1,5 @@
 use super::codec::replace_all;
+use super::print::print;
 use super::session::{enabled as session_enabled, on_session_sync, persist_session, schedule_save, toggle_restore_session};
 use super::state::*;
 use super::tabs::{WM_SHOW_ME, close_all, close_tab, new_tab, open, open_request, save, switch};
@@ -6,7 +7,6 @@ use crate::{gui::*, richedit::*};
 use std::path::PathBuf;
 use windows_sys::Win32::{
     Graphics::Gdi::*,
-    Storage::Xps::{DOCINFOW, EndDoc, EndPage, StartDocW, StartPage},
     UI::{
         Controls::Dialogs::*,
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
@@ -89,50 +89,6 @@ pub(super) fn zoom(step: i32) {
         send(d.edit as HWND, EM_SETZOOM, ZOOM.get() as usize, 100);
     }
     status_redraw();
-}
-
-pub(super) fn print() {
-    let e = edit();
-    let mut pd: PRINTDLGW = unsafe { std::mem::zeroed() };
-    pd.lStructSize = size_of::<PRINTDLGW>() as u32;
-    pd.hwndOwner = main_h();
-    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOPAGENUMS;
-    if unsafe { PrintDlgW(&mut pd) } == 0 {
-        return;
-    }
-    let title = w(&name(&doc()));
-    unsafe {
-        let dc = pd.hDC;
-        let mut di: DOCINFOW = std::mem::zeroed();
-        di.cbSize = size_of::<DOCINFOW>() as i32;
-        di.lpszDocName = title.as_ptr();
-        // rich edit measures pages in twips (1/1440 inch)
-        let twips = |index, dpi_index| GetDeviceCaps(dc, index as i32) * 1440 / GetDeviceCaps(dc, dpi_index as i32).max(1);
-        let (width, height, margin) = (twips(HORZRES, LOGPIXELSX), twips(VERTRES, LOGPIXELSY), 1134);
-        let area = RECT { left: margin, top: margin, right: width - margin, bottom: height - margin };
-        let mut len_q: GETTEXTLENGTHEX = std::mem::zeroed();
-        len_q.flags = GTL_NUMCHARS | GTL_PRECISE;
-        len_q.codepage = 1200;
-        let len = send(e, EM_GETTEXTLENGTHEX, &len_q as *const _ as usize, 0) as i32;
-        if StartDocW(dc, &di) > 0 {
-            let mut at = 0;
-            while at < len {
-                StartPage(dc);
-                let mut f: FORMATRANGE = std::mem::zeroed();
-                (f.hdc, f.hdcTarget, f.rc, f.rcPage) = (dc, dc, area, area);
-                f.chrg = CHARRANGE { cpMin: at, cpMax: -1 };
-                let next = send(e, EM_FORMATRANGE, 1, &f as *const _ as isize) as i32;
-                EndPage(dc);
-                if next <= at {
-                    break;
-                }
-                at = next;
-            }
-            EndDoc(dc);
-        }
-        send(e, EM_FORMATRANGE, 0, 0);
-        DeleteDC(dc);
-    }
 }
 
 fn sync_restore_menu() {
@@ -283,4 +239,3 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
     }
     0
 }
-
