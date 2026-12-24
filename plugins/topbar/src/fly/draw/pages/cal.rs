@@ -73,7 +73,18 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
         SelectObject(dc, f_semi);
         let rems = &page.reminders;
-        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
+        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"), picked.2, month_title(picked.0, picked.1)), RECT { right: rem_every(w).left - sc(4), ..r(20, CAL_H + 6, w, CAL_H + 34) }, pal().text, DT_LEFT);
+        g(Act::RemEvery, rem_every(w), pal().bg, pal().hover, sc(8));
+        match every_label(REM_EVERY.get()) {
+            "" => {
+                SelectObject(dc, f_gs);
+                text(dc, "\u{E8EE}", rem_every(w), pal().dim, DT_CENTER); // repeat
+            }
+            label => {
+                SelectObject(dc, f_small);
+                text(dc, label, rem_every(w), pal().accent, DT_CENTER);
+            }
+        }
         let (inp, add) = (rem_input(w), rem_add(w));
         fill(dc, inp, mix(card, pal().text, 0.06), sc(10));
         SelectObject(dc, f_small);
@@ -92,7 +103,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             let top = CAL_H + 74 + 30 * i as i32;
             fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
             text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), r(20, top, 64, top + 26), pal().accent, DT_LEFT);
-            text(dc, &rm.text, r(66, top, w - 48, top + 26), pal().text, DT_LEFT);
+            let label = every_label(rm.every);
+            text(dc, &if label.is_empty() { rm.text.clone() } else { format!("{label} · {}", rm.text) }, r(66, top, w - 48, top + 26), pal().text, DT_LEFT);
             let x = rem_del(w, i as i32);
             g(Act::RemDel(i), x, pal().bg, mix(pal().bg, pal().text, 0.12), sc(13));
             SelectObject(dc, f_gs);

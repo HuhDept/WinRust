@@ -32,6 +32,16 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             let (y, m) = CAL.get();
             SELDAY.set((y, m, d));
         }
+        Act::RemEvery => {
+            use crate::rem::Every;
+            REM_PAST.set(false);
+            REM_EVERY.set(match REM_EVERY.get() {
+                Every::Once => Every::Day,
+                Every::Day => Every::Week,
+                Every::Week => Every::Month(0), // the picked day's number, once it is added
+                Every::Month(_) => Every::Once,
+            });
+        }
         Act::RemAdd => {
             REM_PAST.set(false);
             rem_commit();

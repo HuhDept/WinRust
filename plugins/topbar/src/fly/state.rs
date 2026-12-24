@@ -14,6 +14,7 @@ thread_local! {
     pub(super) static CAL: Cell<(i32, i32)> = const { Cell::new((2026, 1)) };
     pub(super) static SELDAY: Cell<(i32, i32, i32)> = const { Cell::new((0, 0, 0)) }; // the day clicked in the month; 0 = today
     pub(super) static REM_TEXT: RefCell<String> = const { RefCell::new(String::new()) }; // the reminder being typed
+    pub(super) static REM_EVERY: Cell<crate::rem::Every> = const { Cell::new(crate::rem::Every::Once) }; // how the reminder being typed repeats
     pub(super) static REM_PAST: Cell<bool> = const { Cell::new(false) }; // the last Add was refused: that time has passed
     pub(super) static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
     pub(super) static CONN: RefCell<Option<Conn>> = const { RefCell::new(None) };

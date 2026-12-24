@@ -103,6 +103,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day of the shown month: the reminders below are for it
+    RemEvery, // the reminder being typed: once, every day, week or month
     RemAdd,
     RemDel(usize), // the picked day's reminder, by row
     Note(u32), // dismiss this notification

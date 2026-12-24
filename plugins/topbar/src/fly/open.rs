@@ -35,6 +35,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
+        REM_EVERY.set(crate::rem::Every::Once);
         REM_PAST.set(false);
         match k {
             Kind::Wifi => {
