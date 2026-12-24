@@ -19,6 +19,7 @@ pub fn close() {
         cancel_pin_drag(true);
     }
     match FLY.replace(None) {
+        Some(Kind::Cal) => draw::release_month(),
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
@@ -112,6 +113,7 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let (x, y) = FIN.get();
         SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
+            if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
         }
     } else {
@@ -202,6 +204,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             FIN_TOP.set(true);
             let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            hover_calendar(FH.get());
         });
     }
 }

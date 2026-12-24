@@ -2,28 +2,35 @@
 
 use super::*;
 
-/// Text preview formatted cleanly for multi-line card display (collapses excessive blank lines/tabs).
+pub(super) const PREVIEW_CHARS: usize = 240;
+
+/// Text preview formatted cleanly for multi-line card display (collapses excessive blank lines/tabs): the first four
+/// non-blank lines, words joined by one space, cut at `PREVIEW_CHARS` with an ellipsis. Every paint runs this for each
+/// visible card and a copy may be a megabyte long, so it stops reading as soon as the card has one character too many.
 pub(super) fn preview_text(s: &str) -> String {
-    let mut lines = Vec::new();
-    for line in s.lines() {
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            lines.push(trimmed.split_whitespace().collect::<Vec<_>>().join(" "));
-            if lines.len() == 4 {
-                break;
+    let mut out = String::new();
+    let mut n = 0;
+    let mut lines = 0;
+    let mut pending = None;
+    for c in s.chars() {
+        if c == '\n' {
+            if lines == 4 { break; }
+            if lines > 0 { pending = Some('\n'); }
+        } else if c.is_whitespace() {
+            if lines > 0 && pending.is_none() { pending = Some(' '); }
+        } else {
+            if lines == 0 || pending == Some('\n') { lines += 1; }
+            for ch in pending.take().into_iter().chain([c]) {
+                if n == PREVIEW_CHARS {
+                    out.push('\u{2026}');
+                    return out;
+                }
+                out.push(ch);
+                n += 1;
             }
         }
     }
-    let joined = if lines.is_empty() {
-        s.split_whitespace().collect::<Vec<_>>().join(" ")
-    } else {
-        lines.join("\n")
-    };
-    if joined.chars().count() > 240 {
-        format!("{}…", joined.chars().take(240).collect::<String>())
-    } else {
-        joined
-    }
+    out
 }
 
 /// Scales `(w, h)` proportionally to fit inside `(max_w, max_h)`.
@@ -90,21 +97,22 @@ pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
         .collect()
 }
 
-pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT) {
+pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT, RECT) {
     let t = HEAD_H + top - scroll;
     let b = HEAD_H + bottom - scroll;
     let card = rc(PAD_X, t, PANEL_W - PAD_X, b);
     let rx = PANEL_W - PAD_X - 8 - BTN_SZ;
     let rem = rc(rx, t + 8, rx + BTN_SZ, t + 8 + BTN_SZ);
     let pin = rc(rx, b - 8 - BTN_SZ, rx + BTN_SZ, b - 8);
-    (card, rem, pin)
+    let lock = rc(rx - BTN_SZ - 4, b - 8 - BTN_SZ, rx - 4, b - 8);
+    (card, rem, pin, lock)
 }
 
 pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
-    if v.iter().any(|e| !e.pinned) && pt_in(clear_btn_rect(), x, y) {
+    if v.iter().any(|e| !e.kept()) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
     }
     let view_top = crate::sc(HEAD_H);
@@ -113,7 +121,7 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         return None;
     }
     for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-        let (card, rem, pin) = card_rects(top, bottom, scroll);
+        let (card, rem, pin, lock) = card_rects(top, bottom, scroll);
         if card.bottom <= view_top || card.top >= view_bot {
             continue;
         }
@@ -123,6 +131,7 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         if pt_in(pin, x, y) {
             return Some(Hit::Pin(i));
         }
+        if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
         if pt_in(card, x, y) {
             return Some(Hit::Card(i));
         }

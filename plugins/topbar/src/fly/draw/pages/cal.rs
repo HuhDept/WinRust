@@ -29,6 +29,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let (first, dim) = cal_grid(y, m);
         let n = crate::rem::now();
         let picked = pick_day();
+        let page = calendar_page();
         let lunar_ui = lunar_ui();
         SelectObject(dc, f_txt);
         for d in 1..=dim {
@@ -54,7 +55,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             } else {
                 text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
             }
-            if !crate::rem::on_day((y, m, d)).is_empty() {
+            if page.marks & (1 << d) != 0 {
                 // a dot: something is set for this day; top-right when the lunar line uses the bottom
                 let (cx, cy) = if has_lunar {
                     (cell.right - sc(mz(9)), cell.top + sc(mz(9)))
@@ -71,23 +72,23 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         // reminders for the picked day
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
         SelectObject(dc, f_semi);
-        let rems = crate::rem::on_day(picked);
-        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", tw: "提醒", uk: "Нагадування"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
+        let rems = &page.reminders;
+        text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
         let (inp, add) = (rem_input(w), rem_add(w));
         fill(dc, inp, mix(card, pal().text, 0.06), sc(10));
         SelectObject(dc, f_small);
         let typed = REM_TEXT.with_borrow(|t| t.clone());
         let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
         if typed.is_empty() {
-            text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter"), inner, pal().dim, DT_LEFT);
+            text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter"), inner, pal().dim, DT_LEFT);
         } else {
             text(dc, &format!("{typed}|"), inner, pal().text, DT_LEFT);
         }
         fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
         g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
-        text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", tw: "新增", uk: "Додати"), add, pal().bg, DT_CENTER);
+        text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати"), add, pal().bg, DT_CENTER);
         if REM_PAST.get() {
-            text(dc, t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший"), r(20, CAL_H + 74, w - 20, CAL_H + 100), WARN, DT_LEFT);
+            text(dc, t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший"), r(20, CAL_H + 74, w - 20, CAL_H + 100), WARN, DT_LEFT);
         }
         for (i, rm) in rems.iter().take(REM_ROWS).enumerate() {
             let top = CAL_H + 74 + 30 * i as i32;
@@ -107,21 +108,30 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         fill(dc, r(16, NOTE_Y - 2, w - 16, NOTE_Y - 1), pal().line, 0);
         SelectObject(dc, f_semi);
         text(dc, t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення"), r(20, NOTE_Y + 6, w - 120, NOTE_Y + 34), pal().text, DT_LEFT);
-        let list = crate::notif::LIST.lock().unwrap().clone();
+        let list = &page.notes;
         match list.as_deref() {
-            Some([_, ..]) => {
+            Some(notes @ [_, ..]) => {
                 let clear = r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34);
                 g(Act::NoteClear, clear, pal().bg, pal().hover, sc(8));
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити"), clear, pal().dim, DT_CENTER);
-                for (i, n) in list.iter().flatten().take(crate::notif::ROWS).enumerate() {
-                    let top = NOTE_Y + 40 + 56 * i as i32;
-                    g(Act::NoteOpen(n.id), r(14, top, w - 14, top + 50), card, mix(card, pal().text, 0.06), sc(10));
+                for (n, rect, x) in note_cards(notes, w) {
+                    g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
                     SelectObject(dc, f_label);
-                    text(dc, &n.app, r(24, top + 6, w - 56, top + 24), pal().text, DT_LEFT);
+                    let title = RECT { left: sc(24), top: rect.top + sc(6), right: sc(w - 56), bottom: rect.top + sc(24) };
+                    text(dc, &n.app, title, pal().text, DT_LEFT);
                     SelectObject(dc, f_small);
-                    text(dc, &n.text, r(24, top + 26, w - 56, top + 44), pal().dim, DT_LEFT);
-                    let x = note_x(w, i as i32);
+                    let area = RECT { left: title.left, top: rect.top + sc(26), right: title.right, bottom: rect.bottom - sc(6) };
+                    if READING.get() == Some(n.id) {
+                        let flags = DT_WORDBREAK | DT_NOPREFIX;
+                        let (_, h) = winrust_common::dwrite::measure_text(dc, &n.text, area.right - area.left, flags);
+                        let offset = NOTE_SCROLL.get().min((h - (area.bottom - area.top)).max(0));
+                        NOTE_SCROLL.set(offset);
+                        let body = RECT { top: area.top - offset, bottom: area.top + h - offset, ..area };
+                        winrust_common::dwrite::draw_text_clipped(dc, &n.text, body, area, pal().dim, flags);
+                    } else {
+                        text(dc, &n.text, area, pal().dim, DT_LEFT);
+                    }
                     g(Act::Note(n.id), x, card, mix(card, pal().text, 0.12), sc(14));
                     SelectObject(dc, f_gs);
                     text(dc, "\u{E711}", x, pal().dim, DT_CENTER);

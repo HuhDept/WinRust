@@ -2,6 +2,7 @@
 
 use super::*;
 use super::icons::{CardIcon, Thumbnail, fit_thumbnail};
+use super::thumbbar::TbButton;
 
 // ---------- previews above an app button ----------
 
@@ -38,6 +39,7 @@ pub(super) struct PvState {
     pub(super) sel: Option<usize>,
     pub(super) media: Vec<bool>,
     pub(super) media_hot: Option<(usize, u8)>,
+    pub(super) tb: Vec<Vec<TbButton>>,
     pub(super) cx: i32,
 }
 
@@ -160,6 +162,12 @@ pub(super) fn media_flags(cards: &[PreviewCard]) -> Vec<bool> {
     cards.iter().map(|c| if c.window_hwnd().is_some() { k += 1; flags[k - 1] } else { false }).collect()
 }
 
+/// The bottom-strip flag per card: a card carries the strip when it belongs to the media session or its window
+/// registered thumbnail-toolbar buttons (#1813). Runs parallel to `cards`.
+pub(super) fn strip_flags(cards: &[PreviewCard], tb: &[Vec<TbButton>]) -> Vec<bool> {
+    media_flags(cards).iter().zip(tb).map(|(&m, t)| m || !t.is_empty()).collect()
+}
+
 fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
     cards.iter().filter_map(PreviewCard::window_hwnd).collect()
 }
@@ -232,7 +240,7 @@ pub(super) unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
             names.push(name);
         }
     }
-    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组", tw: "群組", uk: "Група");
+    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група");
     if names.is_empty() {
         format!("{base} ({})", members.len())
     } else if names.len() == 1 {

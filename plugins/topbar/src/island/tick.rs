@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", uk: "Таймер завершився").to_string(), -1, 6000);
+            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився").to_string(), -1, 6000);
         }
         rang
     });
@@ -39,7 +39,7 @@ pub(super) unsafe fn watch(t: u64) {
                 s.out = name;
             } else if s.vol.is_some_and(|old| old != v) && !open {
                 if v.1 {
-                    s.flash(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", uk: "Без звуку").to_string(), -1, 1600);
+                    s.flash(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").to_string(), -1, 1600);
                 } else {
                     s.flash(vol_glyph(v.0), String::new(), v.0, 1600);
                 }
@@ -48,7 +48,7 @@ pub(super) unsafe fn watch(t: u64) {
         }
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", tw: "充電中", zh: "正在充电", uk: "Заряджається") } else { t!("От батареи", "On battery", tw: "使用電池", zh: "使用电池", uk: "Від батареї") };
+            let what = if ac { t!("Заряжается", "Charging", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається") } else { t!("От батареи", "On battery", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -77,7 +77,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let t = now();
     let cov = covered();
     let show = hud_on();
-    let (hwnd, moving, draw) = ST.with_borrow_mut(|s| {
+    let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
@@ -89,7 +89,13 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
-        let size = target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats());
+        let size = if on() {
+            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
+        } else if s.hud.is_some() {
+            Size::Hud
+        } else {
+            Size::Hidden
+        };
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
@@ -99,7 +105,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         let dt = secs * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
-            _ if !on() || fs => 0.0,
+            _ if fs => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
@@ -133,7 +139,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.last_draw = t;
             s.dirty = false;
         }
-        (s.hwnd, animating, draw)
+        (s.hwnd, animating, draw, size == Size::Hud)
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
@@ -144,7 +150,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         return moving;
     }
     if draw {
-        render(hwnd, m.as_ref());
+        render(hwnd, m.as_ref(), alert);
     }
     moving
 }

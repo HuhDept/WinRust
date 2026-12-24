@@ -119,7 +119,7 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let main = client_bounds(bar).and_then(|client| {
         let axis = if vert() { client.bottom } else { client.right };
         let tray_start = layout(axis).apps.0;
-        let along = tray_start + sc(24) * slot.map_or(0, |i| i as i32 + 1);
+        let along = tray_start + sc(24) * slot.map_or(0, |i| tray_slot(i, chevron_shown()) as i32);
         screen_bounds(bar, main_icon_bounds(client, along))
     });
     let fly = TRAYFLY.get();
@@ -149,7 +149,7 @@ pub(super) unsafe fn icon_rect(d: &[u8]) -> Option<LRESULT> {
     } else {
         x.hwnd as isize == h && x.uid == uid
     }))?;
-    let rect = drawn_icon_bounds(index)?;
+    let rect = hover::icon_rect(index).or_else(|| drawn_icon_bounds(index))?;
     let (a, b) = match op {
         1 => (rect.left, rect.top),
         2 => (rect.right - rect.left, rect.bottom - rect.top),
@@ -175,6 +175,11 @@ pub(super) fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl 
 pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
+        return 0;
+    }
+    if msg == THUMBBAR_ADD || msg == THUMBBAR_UPDATE {
+        // the app's own buttons under its preview (#1813); S_OK either way, as the taskbar answers
+        crate::thumbs::thumbbar::receive(wp as HWND, lp, msg == THUMBBAR_ADD);
         return 0;
     }
     if msg != 0 && msg == SH_MSG.get() {

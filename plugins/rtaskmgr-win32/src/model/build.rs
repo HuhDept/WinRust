@@ -22,9 +22,12 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             for p in &d.procs {
                 groups.entry(group_key(&host_of(&by_pid, p).name)).or_default().push(p);
             }
+            // the suspicion labels are lowercased once per build, not once per process
+            let label_hit = [0, 1, 2, 3].map(|s| suspect::label(s).to_lowercase().contains(&q));
+            let sev_hit = |p: &Proc| label_hit.get(usize::from(p.reasons.iter().map(|r| r.sev).max().unwrap_or(0))).copied().unwrap_or(false);
             let mut out: Vec<(Row, Vec<Row>)> = vec![];
             for (key, mut members) in groups {
-                if !q.is_empty() && !members.iter().any(|p| matches(d, p, &q) || suspect::label(p.reasons.iter().map(|r| r.sev).max().unwrap_or(0)).to_lowercase().contains(&q)) {
+                if !q.is_empty() && !members.iter().any(|p| matches(d, p, &q) || sev_hit(p)) {
                     continue;
                 }
                 members.sort_by(|a, b| is_webview(a).cmp(&is_webview(b)).then(b.cpu.total_cmp(&a.cpu))); // the app names the group
@@ -111,7 +114,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 // без администратора журнал загрузки не читается: «нет данных», а не «не замедляет»
                 let impact = if d.is_admin { crate::startup::boot_impact(s, crate::startup::boot_log()) } else { None };
                 let impact_txt = match impact {
-                    Some(ms) => tf!("+{} с", "+{} s", ja: "+{} 秒", pt: "+{} s", zh: "+{} 秒", tr: "+{} sn", tw: "+{} 秒", uk: "+{} с", dec(ms as f64 / 1000.0, 1)),
+                    Some(ms) => tf!("+{} с", "+{} s", ja: "+{} 秒", pt: "+{} s", zh: "+{} 秒", es: "+{} s", tr: "+{} sn", tw: "+{} 秒", uk: "+{} с", dec(ms as f64 / 1000.0, 1)),
                     None if d.is_admin => "—".into(),
                     None => t!("нужен администратор", "administrator needed", ja: "管理者権限が必要です", pt: "requer administrador", zh: "需要管理员权限", es: "se necesita administrador", de: "Administrator erforderlich", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限", uk: "потрібен адміністратор").into(),
                 };

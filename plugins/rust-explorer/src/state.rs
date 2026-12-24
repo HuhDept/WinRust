@@ -17,6 +17,8 @@ pub(crate) const THUMB_SIZES: [i32; 9] = [viewmode::SMALL, 48, 64, 80, 96, 128, 
 pub(crate) fn thumb_size_file() -> PathBuf { icons_marker().with_file_name("folder-thumb-size.txt") }
 /// Present: folder windows open in the thumbnail view, as last picked (#849).
 pub(crate) fn thumbs_marker() -> PathBuf { icons_marker().with_file_name("folder-thumbs") }
+/// Present: folder windows show the compact spacing, "Decrease space between items" (#1786).
+pub(crate) fn compact_marker() -> PathBuf { icons_marker().with_file_name("folder-compact") }
 /// The size last picked, in logical pixels; 64 by default (the fixed 96 px of before on a 150% screen).
 pub(crate) fn saved_thumb_size() -> i32 {
     fs::read_to_string(thumb_size_file()).ok().and_then(|s| s.trim().parse().ok()).filter(|v| THUMB_SIZES.contains(v)).unwrap_or(64)
@@ -85,7 +87,7 @@ pub(crate) struct State { pub(crate) list: HWND, pub(crate) main_list: HWND, pub
 thread_local! {
     pub(crate) static ST: RefCell<State> = const { RefCell::new(State { list: 0 as _, main_list: 0 as _, glist: 0 as _, grouped_icons: false, collapsed: 0, hidden: [const { Vec::new() }; 8], tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], labels: vec![], thumbs: false, himl: 0, ghiml: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } }) };
 }
-pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 size, 2 modified
+pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again

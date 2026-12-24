@@ -136,11 +136,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 WATCH_MS
             };
             // the media is read on time whatever moves: the equalizer's 50 ms ticks used to skip the poll for good
-            if ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= if s.hover || s.pinned { POLL_MS } else { POLL_REST_MS }) {
+            if (on() || hud_on()) && ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= if s.hover || s.pinned { POLL_MS } else { POLL_REST_MS }) {
                 ST.with_borrow_mut(|s| s.last_poll = t);
                 poll_media();
             }
-            if !on() && alpha == 0.0 {
+            if !on() && !hud_on() && alpha == 0.0 && ST.with_borrow(|s| s.hud.is_none()) {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
                 SetTimer(h, TIMER, ms, None);
@@ -180,10 +180,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_LOCK_STATE => {
             if hud_on() {
                 let msg = match (wp as u16, lp != 0) {
-                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено"),
-                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено"),
-                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено"),
-                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено"),
+                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено"),
+                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено"),
+                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено"),
+                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено"),
                 };
                 ST.with_borrow_mut(|s| s.flash(G_KEYS, msg.to_string(), -1, 1500));
                 SetTimer(h, TIMER, FRAME_MS, None);

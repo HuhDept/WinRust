@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_TYPE, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory,
     ID2D1SolidColorBrush,
 };
@@ -45,8 +45,6 @@ pub(super) struct Engine {
     pub(super) brush_opaque: ID2D1SolidColorBrush,
     pub(super) rt_alpha: Option<ID2D1DCRenderTarget>,
     pub(super) brush_alpha: Option<ID2D1SolidColorBrush>,
-    pub(super) rt_software: Option<ID2D1DCRenderTarget>,
-    pub(super) brush_software: Option<ID2D1SolidColorBrush>,
     pub(super) dw: IDWriteFactory,
     formats: HashMap<FormatKey, IDWriteTextFormat>,
 }
@@ -56,10 +54,9 @@ impl Engine {
         factory: &ID2D1Factory,
         alpha_mode: D2D1_ALPHA_MODE,
         grayscale: bool,
-        kind: D2D1_RENDER_TARGET_TYPE,
     ) -> Option<(ID2D1DCRenderTarget, ID2D1SolidColorBrush)> {
         let props = D2D1_RENDER_TARGET_PROPERTIES {
-            r#type: kind,
+            r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 alphaMode: alpha_mode,
@@ -90,19 +87,15 @@ impl Engine {
         let factory: ID2D1Factory =
             unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
         let (rt_opaque, brush_opaque) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false, D2D1_RENDER_TARGET_TYPE_DEFAULT) }?;
+            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false) }?;
         let (rt_alpha, brush_alpha) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true, D2D1_RENDER_TARGET_TYPE_DEFAULT) }.unzip();
-        let (rt_software, brush_software) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false, D2D1_RENDER_TARGET_TYPE_SOFTWARE) }.unzip();
+            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
         Some(Self {
             rt_opaque,
             brush_opaque,
             rt_alpha,
             brush_alpha,
-            rt_software,
-            brush_software,
             dw,
             formats: HashMap::new(),
         })
@@ -177,7 +170,6 @@ impl Drop for Kept {
 thread_local! {
     static ENGINE: RefCell<Kept> = const { RefCell::new(Kept(None)) };
     static PREMULTIPLIED: Cell<bool> = const { Cell::new(false) };
-    static SOFTWARE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) fn with_engine<R>(f: impl FnOnce(&mut Option<Engine>) -> R) -> R {
@@ -207,23 +199,4 @@ pub fn premultiplied_scope(enabled: bool) -> PremultipliedGuard {
 
 pub(super) fn is_premultiplied() -> bool {
     PREMULTIPLIED.get()
-}
-
-/// RAII guard that has opaque `draw_text` rasterized on the processor.
-pub struct SoftwareGuard(bool);
-
-impl Drop for SoftwareGuard {
-    fn drop(&mut self) {
-        SOFTWARE.set(self.0);
-    }
-}
-
-/// For a small surface redrawn every frame: each string drawn through the graphics card waits for it (about 1 ms),
-/// on the processor it costs a fraction of that. Lasts until the returned guard is dropped.
-pub fn software_scope() -> SoftwareGuard {
-    SoftwareGuard(SOFTWARE.replace(true))
-}
-
-pub(super) fn is_software() -> bool {
-    SOFTWARE.get()
 }
