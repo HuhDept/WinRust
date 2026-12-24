@@ -97,9 +97,6 @@ mod main_tests;
 
 /// Shell integration through COM (windows crate): file operations, context menu, drag and drop.
 mod sh;
-mod menu_text;
-#[path = "menu_native.rs"]
-mod native;
 
 /// The desktop's own logic: icons stay where the user puts them (positions saved per name), dropping one onto a folder
 /// icon moves it into the folder, and a host window for Wallpaper Engine (it draws behind the icons).

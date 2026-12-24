@@ -13,7 +13,7 @@ pub(crate) unsafe fn folder_commands(h: HWND, at: Option<POINT>, toolbar: bool) 
     if this_pc(&cur_dir()) {
         let menu = CreatePopupMenu();
         menu::item(menu, 1, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"), false);
-        if toolbar { menu::item(menu, 98, "\u{E713}", crate::menu_text::caption(), false); }
+        if toolbar { menu::item(menu, 98, "\u{E713}", crate::sh::menu_text::caption(), false); }
         match menu::track(h, menu) { 1 => { ui::nav_refresh(); reload(h); }, 98 => sh::menu_settings(h), _=>{} }
         return;
     }
@@ -108,7 +108,7 @@ pub(crate) unsafe fn folder_commands(h: HWND, at: Option<POINT>, toolbar: bool) 
     let mut custom = sh::QuickState::default();
     if toolbar {
         menu::sep(m);
-        menu::item(m, 98, "\u{E713}", crate::menu_text::caption(), false);
+        menu::item(m, 98, "\u{E713}", crate::sh::menu_text::caption(), false);
     } else if !desk() && console_dir(&cur_dir()) {
         custom.build(windows::Win32::UI::WindowsAndMessaging::HMENU::default(), windows::Win32::UI::WindowsAndMessaging::HMENU(m), 2);
     }

@@ -4,6 +4,10 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
+#[path = "../menu_text.rs"]
+pub(crate) mod menu_text;
+#[path = "../menu_native.rs"]
+pub(crate) mod native;
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
