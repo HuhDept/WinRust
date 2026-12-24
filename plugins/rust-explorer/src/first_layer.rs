@@ -370,7 +370,7 @@ pub(crate) fn settings(h: *mut c_void) {
     let folder = paths.iter().find(|p| p.is_dir()).unwrap_or(&dir).clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        init();
+        crate::sh::init();
         let _ = tx.send([available(&file), available(&folder)]);
         unsafe {
             windows::Win32::System::Ole::OleUninitialize();
