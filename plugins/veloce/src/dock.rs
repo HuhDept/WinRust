@@ -105,6 +105,23 @@ pub struct Win {
     pub hwnd: isize,
     /// Full path of its exe ("" when the process cannot be read).
     pub path: String,
+    /// A Store app's id ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"), "" for any other program. A Store app's
+    /// windows are grouped by it: many of them belong to ApplicationFrameHost.exe, whatever the app.
+    pub app: String,
+}
+
+impl Win {
+    /// What the window is grouped by.
+    fn key(&self) -> String {
+        if self.app.is_empty() { exe_key(&self.path) } else { format!("id:{}", self.app.to_lowercase()) }
+    }
+}
+
+/// Whether a window of `path` may belong to a Store app: its exe is the frame host or lives under WindowsApps.
+/// Only for those is the app id looked up (other programs may set one of their own, which must not split a pin).
+pub fn maybe_store(path: &str) -> bool {
+    let l = path.to_ascii_lowercase();
+    l.contains(r"\windowsapps\") || exe_key(&l) == "applicationframehost.exe"
 }
 
 /// One icon on the dock.
@@ -119,24 +136,27 @@ pub struct DockItem {
 }
 
 /// The pins in their order, then every other app with windows, in the order its first window was listed. Windows of
-/// one exe share an icon; a window whose exe is unknown gets one of its own.
+/// one exe, or of one Store app, share an icon; a window whose exe is unknown gets one of its own.
 pub fn items(pins: &[Pin], wins: &[Win]) -> Vec<DockItem> {
     let mut out: Vec<DockItem> =
         pins.iter().enumerate().map(|(i, p)| DockItem { pin: Some(i), windows: Vec::new(), icon: p.spec.clone() }).collect();
-    let mut keys: Vec<String> = pins.iter().map(|p| p.exe.clone()).collect();
+    let mut keys: Vec<String> =
+        pins.iter().map(|p| if p.is_app_id() { format!("id:{}", p.spec.to_lowercase()) } else { p.exe.clone() }).collect();
     for w in wins {
-        let key = exe_key(&w.path);
+        let key = w.key();
         let at = if key.is_empty() { None } else { keys.iter().position(|k| *k == key) };
         match at {
             Some(i) => {
-                if out[i].windows.is_empty() && !w.path.is_empty() {
-                    // A running pin's icon comes from the very exe that runs.
+                if out[i].windows.is_empty() && !w.path.is_empty() && w.app.is_empty() {
+                    // A running pin's icon comes from the very exe that runs (a Store app keeps its logo).
                     out[i].icon = w.path.clone();
                 }
                 out[i].windows.push(w.hwnd);
             }
             None => {
-                out.push(DockItem { pin: None, windows: vec![w.hwnd], icon: w.path.clone() });
+                // a Store app's icon is its logo, read through its id
+                let icon = if w.app.is_empty() { w.path.clone() } else { w.app.clone() };
+                out.push(DockItem { pin: None, windows: vec![w.hwnd], icon });
                 keys.push(key);
             }
         }
@@ -305,7 +325,38 @@ mod tests {
     use super::*;
 
     fn win(hwnd: isize, path: &str) -> Win {
-        Win { hwnd, path: path.into() }
+        Win { hwnd, path: path.into(), app: String::new() }
+    }
+
+    fn store(hwnd: isize, path: &str, app: &str) -> Win {
+        Win { hwnd, path: path.into(), app: app.into() }
+    }
+
+    #[test]
+    fn a_store_app_s_windows_gather_under_its_pin_by_app_id() {
+        let frame = r"C:\Windows\System32\ApplicationFrameHost.exe";
+        let term = r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.21.0.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe";
+        let pins = [Pin::new("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App")];
+        let wins = [
+            store(1, term, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+            store(2, frame, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            store(3, frame, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+            store(4, term, "microsoft.windowsterminal_8wekyb3d8bbwe!app"),
+        ];
+        let it = items(&pins, &wins);
+        assert_eq!(it.len(), 3, "the frame host's windows are two apps, not one");
+        assert_eq!(it[0].windows, vec![1, 4]);
+        assert_eq!(it[0].icon, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "a running Store pin keeps its logo");
+        assert_eq!((it[1].pin, it[1].icon.as_str()), (None, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert_eq!(it[2].windows, vec![3]);
+    }
+
+    #[test]
+    fn only_store_programs_are_asked_for_an_app_id() {
+        assert!(maybe_store(r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(maybe_store(r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1_x64__8we\WindowsTerminal.exe"));
+        assert!(!maybe_store(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"));
+        assert!(!maybe_store(""));
     }
 
     #[test]

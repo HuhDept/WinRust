@@ -116,6 +116,7 @@ impl Dock {
         match item.pin {
             Some(p) => self.specs.get(p).map(|s| (s.clone(), true)),
             None => {
+                // a Store app's icon is its app id (see dock::items), which is what gets pinned
                 let exe = item.icon.trim();
                 // A Store app's frame host is not the app: it cannot be pinned by its exe.
                 let frame = dock::exe_key(exe) == "applicationframehost.exe";
@@ -150,6 +151,9 @@ impl Dock {
             return Some(if pin.is_app_id() { format!(r"shell:AppsFolder\{}", pin.spec) } else { icon_path(&pin.spec).unwrap_or_else(|| pin.spec.clone()) });
         }
         let exe = item.icon.trim();
+        if Pin::new(exe).is_app_id() {
+            return Some(format!(r"shell:AppsFolder\{exe}"));
+        }
         let frame = dock::exe_key(exe) == "applicationframehost.exe";
         (exe.to_ascii_lowercase().ends_with(".exe") && !frame).then(|| exe.to_string())
     }
@@ -387,9 +391,91 @@ fn list_windows(seen: &mut Vec<isize>) -> Vec<Win> {
             let mut pid = 0u32;
             // SAFETY: out value outlives the call.
             unsafe { GetWindowThreadProcessId(HWND(w as *mut _), Some(&mut pid)) };
-            Win { hwnd: w, path: winrust_common::proc::exe_path(pid).unwrap_or_default() }
+            let path = winrust_common::proc::exe_path(pid).unwrap_or_default();
+            let app = if dock::maybe_store(&path) { store_app_id(HWND(w as *mut _), pid) } else { String::new() };
+            Win { hwnd: w, path, app }
         })
         .collect()
+}
+
+thread_local! {
+    /// Store app ids found so far, by window: a window's app does not change once it is known.
+    static APP_IDS: std::cell::RefCell<std::collections::HashMap<isize, String>> = Default::default();
+}
+
+/// The Store app a window shows: the id the window carries (as the taskbar groups by it), else the id of its process
+/// (a packaged exe such as Terminal), else, for a frame host window, the id of the app's own window inside it. ""
+/// while none is known (a frame that is still starting its app): asked again on the next refresh.
+fn store_app_id(h: HWND, pid: u32) -> String {
+    if let Some(id) = APP_IDS.with(|c| c.borrow().get(&(h.0 as isize)).cloned()) {
+        return id;
+    }
+    let mut id = window_app_id(h);
+    if id.is_empty() {
+        id = process_app_id(pid);
+    }
+    if id.is_empty() {
+        // SAFETY: plain lookup of a child window by class.
+        if let Ok(core) = unsafe { FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) } {
+            let mut child = 0u32;
+            // SAFETY: out value outlives the call.
+            unsafe { GetWindowThreadProcessId(core, Some(&mut child)) };
+            if child != 0 && child != pid {
+                id = process_app_id(child);
+            }
+        }
+    }
+    if !id.is_empty() {
+        APP_IDS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 512 {
+                // closed windows: forget them all, the open ones are found again
+                c.clear();
+            }
+            c.insert(h.0 as isize, id.clone());
+        });
+    }
+    id
+}
+
+/// PKEY_AppUserModel_ID of a window, "" if it has none.
+fn window_app_id(h: HWND) -> String {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+    let key = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
+    (|| -> Option<String> {
+        // SAFETY: a window handle and a key; the returned string is freed below.
+        unsafe {
+            let store: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
+            let p = PropVariantToStringAlloc(&store.GetValue(&key).ok()?).ok()?;
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as *const _));
+            s
+        }
+    })()
+    .unwrap_or_default()
+}
+
+/// The app id of a packaged process, "" for any other.
+fn process_app_id(pid: u32) -> String {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: the handle is closed below; the buffer and its length outlive the call.
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let mut buf = [0u16; 256];
+        let mut len = buf.len() as u32;
+        let ok = GetApplicationUserModelId(p, &mut len, Some(windows::core::PWSTR(buf.as_mut_ptr()))) == windows::Win32::Foundation::ERROR_SUCCESS;
+        let _ = CloseHandle(p);
+        if !ok {
+            return String::new();
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..n])
+    }
 }
 
 unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> BOOL {

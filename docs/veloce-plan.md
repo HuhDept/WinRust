@@ -61,6 +61,12 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
+- Store apps on the dock: their windows are grouped by app id, not by exe (many belong to ApplicationFrameHost.exe),
+  so Calculator and Notepad get an icon each with their own logo, and a pinned Store app (Terminal) gathers its
+  windows. Right-click a running Store app → Pin to dock pins its app id.
+- Installer: `plugin-launcher install veloce` (command line only; not together with topbar). Program Files\veloce, a
+  Start menu shortcut, default settings in `%ProgramData%\WinRust` (pins you change go to `%APPDATA%\WinRust`), the
+  Run value. `uninstall veloce` takes it all away and gives the taskbar back.
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.
@@ -70,10 +76,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Next
 
-1. **Installer and pull request**: veloce as a WinRust plugin (`src/install/`, `payload.txt`, READMEs in every language).
-2. **Pin a running Store app from the dock**: its windows belong to `ApplicationFrameHost.exe`, so the dock does not know
-   the app's id yet.
-3. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
+1. **Pull request** for veloce, once the installer is tried.
+2. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
 
 ## Clipboard history with multi-paste (idea)
 
