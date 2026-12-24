@@ -64,6 +64,7 @@ pub(crate) enum Op {
     Sleep,
     Lid { battery: bool, actions: power::LidActions },
     Plan,
+    PowerMode,
     Radio,  // Wi-Fi on/off
     Hidden, // asks for the name of a hidden network
     Nop, // a live value that does nothing when clicked
