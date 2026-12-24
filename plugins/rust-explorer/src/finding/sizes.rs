@@ -1,13 +1,23 @@
+pub(crate) mod smart;
+
 use super::*;
-use super::local::{Listed, scan_dir, walkable, wide_path};
+use super::local::{Listed, scan_dir, scan_entries, walkable, wide_path};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire}}};
+
+// Closing a real Explorer test window cancels all walks in this process.
+// Serialize those tests with the live NTFS tests, which also share a volume journal.
+#[cfg(test)]
+pub(super) static SIZE_TEST: Mutex<()> = Mutex::new(());
 
 static DIRSIZE_GEN: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn dir_size_era() -> u32 { DIRSIZE_GEN.load(Relaxed) }
 
-pub(crate) fn cancel_dir_sizes() { DIRSIZE_GEN.fetch_add(1, Relaxed); }
+pub(crate) fn cancel_dir_sizes() {
+    DIRSIZE_GEN.fetch_add(1, Relaxed);
+    smart::clear_previews();
+}
 
 pub(crate) const AUTO_SIZE_MAX_DIRS: usize = 5_000;
 pub(super) const MAX_QUEUED_CHUNKS: usize = 128;
@@ -114,7 +124,9 @@ pub(crate) fn fill_known_sizes(dir: &Path, rows: &mut [Row]) {
 
 /// Remembers a folder size that arrived from a walker, with the write time ticks the row was read with.
 pub(crate) fn remember_size(path: &Path, time: u64, bytes: u64) {
-    if time == 0 { return; } // no time on the row: nothing to check a later listing against
+    // Renames also call this on the UI thread. A directory timestamp alone must never
+    // let the next listing skip journal validation, even if the name just changed.
+    if time == 0 || smart::enabled() { return; }
     if let Ok(mut sizes) = sizes().lock() { sizes.insert(path.to_path_buf(), (time, bytes)); }
 }
 
@@ -124,13 +136,15 @@ pub(crate) fn can_calc_folder_sizes(dir: &Path) -> bool {
         && !dir.to_string_lossy().starts_with(r"\\") && zipx::split_zip(dir).is_none()
 }
 
-/// Fills the Size column of `items` `(name, time)` in `dir` with four background walkers.
+/// Fills the Size column of `items` `(name, time)` in `dir` with the selected strategy.
 /// `max_dirs` caps auto-walks so huge trees bail out blank instead of saturating disk I/O.
-/// Shortcut: walks with FindFirstFileEx (no MFT, no cache); a spinning HDD is skipped so walking folders does
+/// The default walks with FindFirstFileEx (no MFT, no cache); a spinning HDD is skipped so walking folders does
 /// not saturate mechanical disks with recursive seeks.
 pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max_dirs: Option<usize>) {
     // a running copy or delete job is using the disks: do not add folder-size walks on top of it
-    if items.is_empty() || !can_calc_folder_sizes(&dir) || jobs::busy() { return; }
+    if items.is_empty() || !can_calc_folder_sizes(&dir) { return; }
+    if smart::enabled() { return smart::schedule(h, dir, items, max_dirs); }
+    if jobs::busy() { return; }
     static DIRSIZE_POOL: OnceLock<Arc<Pool>> = OnceLock::new();
     let pool = DIRSIZE_POOL.get_or_init(|| {
         let pool = Arc::new(Pool { q: Mutex::new(WorkQueue { roots: VecDeque::new(), chunks: VecDeque::new(), idle: 0 }), cv: Condvar::new() });

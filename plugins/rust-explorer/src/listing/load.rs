@@ -148,6 +148,11 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     let collapsed = if same { prev_collapsed } else { 0 };
     let grouped = group_on(&dir);
     let grouped_icons = thumbs && grouped;
+    let smart_sizes = smart::enabled() && can_calc_folder_sizes(&dir);
+    // A background read could have filled these from the timestamp cache just before Enable.
+    if smart_sizes {
+        for row in rows.iter_mut().filter(|r| r.dir && !r.hdr) { row.size = SIZE_UNKNOWN; }
+    }
     let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
     if grouped && !grouped_icons { hidden = insert_headers(&mut rows, collapsed); }
     SEEN_CHANGE.set(seen);
@@ -157,7 +162,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     // before the rows change: anything below may repaint the list, and a picture asked for then under the old
     // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh
     reset_thumbs();
-    if !same { cancel_dir_sizes(); }
+    if !same || smart_sizes { cancel_dir_sizes(); }
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
         if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(dir.clone()); }
         st.dir = dir.clone(); st.rows = rows; st.hidden = hidden; st.collapsed = collapsed;

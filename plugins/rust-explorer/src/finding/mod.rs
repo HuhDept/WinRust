@@ -6,6 +6,7 @@ mod local;
 mod net;
 mod scope;
 mod sizes;
+pub(crate) use sizes::smart;
 
 use super::*;
 use gone::{drop_waiting, show_title};

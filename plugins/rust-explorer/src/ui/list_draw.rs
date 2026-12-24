@@ -220,8 +220,10 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             text(dc, &details, rc(x[1] + sc(10), pill.top, x[2] - sc(8), pill.bottom), dim, DT_LEFT);
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
             text(dc, &kind, rc(x[2] + sc(10), pill.top, x[3] - sc(8), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
-            if drives || size != SIZE_UNKNOWN { // folders show their size once the background walk has found it
-                let capacity = if drives { drive_text(&name, 3) } else { size_text(size) };
+            let capacity = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
+                Some(size_text(size))
+            } else if is_dir { smart::preview(&name) } else { None };
+            if let Some(capacity) = capacity {
                 text(dc, &capacity, rc(x[3] + sc(10), pill.top, x[3] + cw[3] - sc(14), pill.bottom), dim, DT_LEFT);
             }
             SelectObject(dc, of);

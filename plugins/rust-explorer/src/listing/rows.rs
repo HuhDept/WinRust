@@ -169,7 +169,7 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let thumbs = ST.with_borrow(|st| st.thumbs);
     let minimized = unsafe { IsIconic(h) != 0 };
     if should_auto_calc_folder_sizes(
-        auto_sizes_marker().exists(),
+        smart::enabled() || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),

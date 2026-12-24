@@ -43,6 +43,9 @@ pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: 
 pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<listing::Answer>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 
+pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 49; // another Explorer window changed the size cache settings
+pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 51; // a batch of folder sizes is ready for this generation
+
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
     pub(crate) id: u32,
@@ -164,6 +167,8 @@ mod tests {
             ("WM_LOOK", WM_LOOK),
             ("WM_PREVIEW", WM_PREVIEW),
             ("WM_ROWS", WM_ROWS),
+            ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),
+            ("WM_SIZE_RESULTS", WM_SIZE_RESULTS),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {
