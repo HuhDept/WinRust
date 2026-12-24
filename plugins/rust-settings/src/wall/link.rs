@@ -44,7 +44,8 @@ impl Drop for Busy {
     }
 }
 
-/// The value of the "Picture from a copied link" row, read at every paint.
+/// The value of the "Picture from a copied link" row. The window keeps the rows' values between paints and reads them again
+/// after any message that may have changed one (draw/values.rs): the click that starts a download and the note that ends it do.
 fn link_text() -> String {
     if BUSY.load(SeqCst) {
         t!("загрузка…", "downloading…", ja: "ダウンロード中…", pt: "baixando…", zh: "正在下载…", es: "descargando…", de: "wird heruntergeladen …", fr: "téléchargement…", tr: "indiriliyor…", tw: "正在下載…", ko: "다운로드 중…", uk: "завантаження…").into()
