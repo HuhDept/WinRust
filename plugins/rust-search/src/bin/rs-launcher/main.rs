@@ -31,6 +31,9 @@ mod script_host;
 mod mods_rt;
 #[path = "../../recent.rs"]
 mod recent;
+#[path = "../../launcher_edit.rs"]
+mod editor;
+use editor::{chip, history_h};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -151,7 +154,7 @@ fn main() {
         let hi = GetModuleHandleW(null());
         let cls = wide("rs_launcher");
         RegisterClassW(&WNDCLASSW {
-            style: 0,
+            style: CS_DROPSHADOW,
             lpfnWndProc: Some(wndproc),
             cbClsExtra: 0,
             cbWndExtra: 0,
@@ -164,7 +167,7 @@ fn main() {
         });
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide("rs launcher").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
-            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", GetLastError()));
+            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", zh: "无法创建搜索窗口（错误代码 {}）", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", GetLastError()));
             MessageBoxW(null_mut(), msg.as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
             return;
         }

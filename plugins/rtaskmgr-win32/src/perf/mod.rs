@@ -7,10 +7,12 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-struct Counter(PDH_HCOUNTER);
+/// Хэндл счётчика как usize: `Perf` создаётся в фоновом потоке и живёт в UI-потоке (#1790), а сырой указатель
+/// не дал бы отправить его между потоками. Тип тот же, что у PDH_HCOUNTER.
+struct Counter(usize);
 
 pub struct Perf {
-    query: PDH_HQUERY,
+    query: usize, // PDH_HQUERY; usize по той же причине, что и у Counter
     disk_time: Option<Counter>,
     disk_read: Option<Counter>,
     disk_write: Option<Counter>,
@@ -101,10 +103,10 @@ impl Perf {
             }
             let add = |path: &str| -> Option<Counter> {
                 let mut c: PDH_HCOUNTER = null_mut();
-                (PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) == 0).then_some(Counter(c))
+                (PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) == 0).then_some(Counter(c as usize))
             };
             let p = Perf {
-                query,
+                query: query as usize,
                 disk_time: add(r"\PhysicalDisk(_Total)\% Disk Time"),
                 disk_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
                 disk_write: add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
@@ -135,7 +137,7 @@ impl Perf {
         let Some(c) = c else { return 0.0 };
         unsafe {
             let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
-            if PdhGetFormattedCounterValue(c.0, PDH_FMT_DOUBLE, null_mut(), &mut v) == 0 && v.CStatus == 0 {
+            if PdhGetFormattedCounterValue(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, null_mut(), &mut v) == 0 && v.CStatus == 0 {
                 v.Anonymous.doubleValue
             } else {
                 0.0
@@ -148,13 +150,13 @@ impl Perf {
         let Some(c) = c else { return vec![] };
         unsafe {
             let (mut size, mut count) = (0u32, 0u32);
-            let rc = PdhGetFormattedCounterArrayW(c.0, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut());
+            let rc = PdhGetFormattedCounterArrayW(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut());
             if rc != PDH_MORE_DATA || size == 0 {
                 return vec![];
             }
             let mut buf = vec![0u64; size as usize / 8 + 8]; // u64 — выравнивание под структуры
             let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(c.0, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
+            if PdhGetFormattedCounterArrayW(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
                 return vec![];
             }
             (0..count as usize)
@@ -175,7 +177,7 @@ impl Perf {
     }
 
     pub fn sample(&mut self) -> Sample {
-        unsafe { PdhCollectQueryData(self.query) };
+        unsafe { PdhCollectQueryData(self.query as PDH_HQUERY) };
         let mut s = Sample {
             disk_active: Self::value(&self.disk_time).clamp(0.0, 100.0) as f32,
             disk_read: Self::value(&self.disk_read),
@@ -184,47 +186,8 @@ impl Perf {
             cpu_perf: Self::value(&self.cpu_perf) as f32,
             ..Default::default()
         };
-        let (mut by_type, mut by_pid_type): (HashMap<String, f64>, HashMap<(u32, String), f64>) = Default::default();
-        for (name, v) in Self::array(&self.gpu_eng) {
-            let pid = name.strip_prefix("pid_").and_then(|r| r.split('_').next()).and_then(|p| p.parse::<u32>().ok());
-            let ty = name.rsplit("engtype_").next().unwrap_or("").to_string();
-            *by_type.entry(ty.clone()).or_default() += v;
-            if let Some(pid) = pid {
-                *by_pid_type.entry((pid, ty)).or_default() += v;
-            }
-        }
-        s.gpu_total = by_type.values().cloned().fold(0.0, f64::max).min(100.0) as f32;
-        s.gpu_types = by_type.iter().map(|(k, v)| (k.clone(), v.min(100.0) as f32)).collect();
-        for ((pid, _), v) in by_pid_type {
-            let e = s.gpu_by_pid.entry(pid).or_insert(0.0);
-            *e = e.max(v.min(100.0) as f32);
-        }
-        s.gpu_ded = Self::array(&self.gpu_ded).iter().map(|x| x.1).sum::<f64>() as u64;
-        s.gpu_shr = Self::array(&self.gpu_shr).iter().map(|x| x.1).sum::<f64>() as u64;
-
-        // те же данные по каждому адаптеру (LUID)
-        let mut per_type: HashMap<((u32, i32), String), f64> = HashMap::new();
-        for (name, v) in Self::array(&self.gpu_eng) {
-            if let Some(l) = parse_luid(&name) {
-                let ty = name.rsplit("engtype_").next().unwrap_or("").to_string();
-                *per_type.entry((l, ty)).or_default() += v;
-            }
-        }
-        for ((l, ty), v) in per_type {
-            let g = s.gpus.entry(l).or_default();
-            g.types.insert(ty, v.min(100.0) as f32);
-            g.total = g.total.max(v.min(100.0) as f32);
-        }
-        for (name, v) in Self::array(&self.gpu_ded) {
-            if let Some(l) = parse_luid(&name) {
-                s.gpus.entry(l).or_default().ded += v as u64;
-            }
-        }
-        for (name, v) in Self::array(&self.gpu_shr) {
-            if let Some(l) = parse_luid(&name) {
-                s.gpus.entry(l).or_default().shr += v as u64;
-            }
-        }
+        // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
+        gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
 
         // физические диски: экземпляры вида «0 C:» или «1 D: E:»
         let (act, rd, wr, lat) = (Self::array(&self.disk_time_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a));
@@ -280,11 +243,12 @@ impl Perf {
 
 impl Drop for Perf {
     fn drop(&mut self) {
-        unsafe { PdhCloseQuery(self.query) };
+        unsafe { PdhCloseQuery(self.query as PDH_HQUERY) };
     }
 }
 
 
+mod gpu;
 mod sysinfo;
 pub use sysinfo::{MemInfo, SysInfo, mem_info, static_info, uptime_secs};
 
