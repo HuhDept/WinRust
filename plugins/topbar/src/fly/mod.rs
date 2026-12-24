@@ -6,10 +6,12 @@ mod start_pins_ui;
 mod radio;
 mod bt;
 mod calendar;
+mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 pub(super) use admin::{Launcher, start_admin_key};
+pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
 mod ime;
@@ -31,6 +33,7 @@ use actions::*;
 use actions::launch; // ours, not the bar's of the same name
 use layout::*;
 use open::*;
+pub(crate) use open::preview_start_settings;
 use panel::*;
 use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
@@ -104,6 +107,7 @@ enum Act {
     CalToday,
     CalDay(i32), // a day of the shown month: the reminders below are for it
     RemAdd,
+    RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row
     Note(u32), // dismiss this notification
     NoteOpen(u32), // read it in full (#339)

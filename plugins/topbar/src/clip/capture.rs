@@ -97,6 +97,7 @@ pub(crate) unsafe fn run(video: bool) {
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
 
     ST.set(Some(St {
+        toolbar: toolbar::current(),
         orig,
         dim,
         dim_sel,
@@ -114,6 +115,7 @@ pub(crate) unsafe fn run(video: bool) {
         drag: None,
         tool: None,
         strokes: Vec::new(),
+        undone: Vec::new(),
         active_stroke: None,
         windows,
         handles,

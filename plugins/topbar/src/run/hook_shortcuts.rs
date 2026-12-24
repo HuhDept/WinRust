@@ -2,7 +2,7 @@
 
 use super::*;
 use super::desktops::switch_desktop;
-use super::hook_match::{ShellHook, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -105,7 +105,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Win+1..9: the n-th app button of the bar (Windows 11 taskbar behaviour)
     if (0x31..=0x39).contains(&k.vkCode) && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
-        if down0 {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
             suppress_start(); // a key between Win down and up: no Start menu on release
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, k.vkCode as usize - 0x31, 0);
         }
@@ -129,8 +129,9 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Win+Space / Win+Shift+Space: without explorer nobody switches the keyboard layout (Alt+Shift still works, the
     // system handles that one itself). Our own Start in front: the system switcher's request never reaches the elevated
-    // bar (UIPI drops it), so it is done here too (#105).
-    if (!system_switcher() || own_foreground()) && k.vkCode == VK_SPACE as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
+    // bar (UIPI drops it), so it is done here too (#105). Next to explorer its switcher is only the fallback (timer 7):
+    // it can stop reacting to the key until explorer restarts.
+    if (!system_switcher() || own_foreground() || lang::OWN_SWITCH.load(Relaxed)) && k.vkCode == VK_SPACE as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
         if down0 {
             suppress_start(); // a key between Win down and up: no Start menu on release
             PostMessageW(BAR.load(Relaxed) as HWND, NEXT_LANG, held(VK_SHIFT) as usize, 0);
@@ -159,7 +160,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
     if is(Action::SearchRun) {
-        if down0 {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
             run_box();
         }
@@ -169,7 +170,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     if is(Action::SearchWinS) || matches_win_q_fallback(&sc::cached_table(), cur, k.vkCode) {
         let h = launcher_hwnd();
         if !h.is_null() {
-            if down0 {
+            if first_press(&WIN_HELD, k.vkCode, down0) {
                 eat_win();
                 allow_fg(h);
                 PostMessageW(h, WM_HOTKEY, 1, 0); // id 1: search mode, like Win+S
@@ -180,7 +181,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     // Win+V: clipboard history is Explorer's; without it, ours (#171)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
     if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip) {
-        if down0 {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
         }
@@ -189,7 +190,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
     if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
-        if down0 {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
         }

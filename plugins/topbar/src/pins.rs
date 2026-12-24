@@ -5,6 +5,8 @@ use super::*;
 
 
 mod load;
+mod store;
+pub(crate) use store::{pin_store_app, store_window_id};
 pub(crate) use load::{key_line, load_pins};
 use load::{unpinned_file, real_dir};
 #[cfg(test)]
@@ -22,8 +24,9 @@ pub(super) fn as_pinned_exe(exe: &str, explorer: &str, explorer_pinned: bool) ->
 }
 
 /// `...\app-1.0.9001\discord.exe` without the version folder: Squirrel apps (Discord, Slack...) move on every update.
+/// Discord's newer updater names that folder `phoenix-<version>` (#1742).
 pub(super) fn unversioned(exe: &str) -> String {
-    exe.split('\\').filter(|p| !p.strip_prefix("app-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))).collect::<Vec<_>>().join(r"\")
+    exe.split('\\').filter(|p| !p.strip_prefix("app-").or_else(|| p.strip_prefix("phoenix-")).is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))).collect::<Vec<_>>().join(r"\")
 }
 
 /// A window of `exe` (with AppUserModelID `id`) belongs to a pin of another exe (#198): the same AppUserModelID, a pin of
@@ -114,6 +117,19 @@ unsafe fn new_pin(lnk: Vec<u16>, exe: &str, args: String, file_manager: bool) ->
     Pin { lnk, target: exe.to_string(), args, aumid, icon, file_manager }
 }
 
+/// A free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other.
+fn free_pin_file(name: &str) -> Option<PathBuf> {
+    (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists())
+}
+
+/// Pinned again: no longer on the unpinned list.
+fn forget_unpinned(key: &(String, String)) {
+    let line = key_line(key);
+    if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
+        let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
+    }
+}
+
 /// Pins an app: a shortcut to its exe (with `args`) in the folder where Windows keeps taskbar pins.
 /// A dropped .lnk is copied as it is, so its arguments (browser profile) and icon stay. Already pinned (same target and
 /// arguments) = nothing.
@@ -140,8 +156,7 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
     let stem = std::path::Path::new(if is_lnk { path } else { exe }).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let name: String = stem.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c }).collect();
     let _ = std::fs::create_dir_all(pin_dir());
-    // a free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other
-    let Some(file) = (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists()) else { return };
+    let Some(file) = free_pin_file(&name) else { return };
     let lnk = wide(&file.to_string_lossy());
     let ok = if is_lnk && std::fs::copy(path, &file).is_ok() {
         Some(())
@@ -156,11 +171,7 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
         })()
     };
     if ok.is_some() {
-        // pinned again: no longer on the unpinned list
-        let line = key_line(&(exe.to_string(), args.to_lowercase()));
-        if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
-            let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
-        }
+        forget_unpinned(&(exe.to_string(), args.to_lowercase()));
         let pin = new_pin(lnk, exe, args, manager.is_some());
         PINS.with_borrow_mut(|p| p.push(pin));
     }

@@ -116,6 +116,9 @@ mod pin_match_tests {
         assert!(pin_of_other_exe(up, "--processStart Discord.exe", "", app, ""));
         assert!(pin_of_other_exe(up, "--processStart=\"Discord.exe\"", "", app, ""));
         assert!(pin_of_other_exe(r"c:\users\a\appdata\local\discord\app-1.0.9001\discord.exe", "", "", app, ""));
+        let phoenix = r"c:\users\a\appdata\local\discord\phoenix-2.0.101989\discord.exe"; // (#1742)
+        assert!(pin_of_other_exe(app, "", "", phoenix, ""));
+        assert!(pin_of_other_exe(up, "--processStart Discord.exe", "", phoenix, ""));
         assert!(pin_of_other_exe(r"c:\x\launcher.exe", "", "com.app", app, "com.app"));
         assert!(!pin_of_other_exe(up, "--processStart Slack.exe", "", app, ""));
         assert!(!pin_of_other_exe(r"c:\x\launcher.exe", "", "", app, ""));
@@ -732,6 +735,36 @@ mod opacity_tests {
         assert_eq!(composite_pixel(bg, 0xFF10_2030, 128), 0xFF10_2030); // an icon pixel
     }
 
+    #[test]
+    fn a_dimmed_frame_is_darker_and_keeps_its_alpha_in_both_modes() {
+        unsafe {
+            let class = wide("STATIC");
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, 0, 0, 40, 20, null_mut(), null_mut(), null_mut(), null());
+            assert!(!w.is_null());
+            let wdc = GetDC(w);
+            let dc = CreateCompatibleDC(wdc);
+            let (bmp, bits) = back_buffer(wdc, 40, 20, true);
+            let old = SelectObject(dc, bmp);
+            for per_pixel in [false, true] {
+                layer(w, per_pixel);
+                let frame = |dim| {
+                    std::slice::from_raw_parts_mut(bits, 40 * 20).fill(0xFFC8_6432);
+                    let bg = vec![0; 40 * 20];
+                    assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 255, per_pixel, dim));
+                    GdiFlush();
+                    *bits
+                };
+                assert_eq!(frame(0), 0xFFC8_6432);
+                assert_eq!(frame(127), 0xFF64_3219);
+            }
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+            ReleaseDC(w, wdc);
+            DestroyWindow(w);
+        }
+    }
+
     /// The window must keep getting WM_PAINT and take each mode in turn, or the bar would stay invisible.
     #[test]
     fn a_window_changes_between_both_layered_modes() {
@@ -748,7 +781,7 @@ mod opacity_tests {
                 let (bmp, bits) = back_buffer(wdc, 40, 20, per_pixel);
                 let old = SelectObject(dc, bmp);
                 let bg = background(bits, 40, 20);
-                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128));
+                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128, per_pixel, 0));
                 if per_pixel {
                     assert_eq!(GetLayeredWindowAttributes(w, null_mut(), null_mut(), null_mut()), 0);
                 } else {
@@ -779,10 +812,25 @@ mod fullscreen_hold_tests {
 
     #[test]
     fn work_on_another_monitor_keeps_the_fullscreen_one() {
-        assert!(keeps_fullscreen(false, false, false)); // a window clicked on the other screen
-        assert!(keeps_fullscreen(false, true, true)); // the desktop spans every screen
-        assert!(keeps_fullscreen(true, false, true));
-        assert!(!keeps_fullscreen(false, false, true)); // another window brought up over it
+        assert!(keeps_fullscreen(false, false, false, false)); // a window clicked on the other screen
+        assert!(keeps_fullscreen(false, true, true, false)); // the desktop spans every screen
+        assert!(!keeps_fullscreen(false, false, true, false)); // another window brought up over it
+    }
+
+    #[test]
+    fn alt_esc_to_desktop_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, true, true, true));
+    }
+
+    #[test]
+    fn alt_esc_to_another_monitor_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, false, false, true));
+    }
+
+    #[test]
+    fn foreground_game_keeps_fullscreen_even_when_covered() {
+        assert!(keeps_fullscreen(true, false, true, false));
+        assert!(keeps_fullscreen(true, false, true, true));
     }
 }
 
