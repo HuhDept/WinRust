@@ -92,18 +92,46 @@ pub(super) unsafe fn lnk_args(lnk: &[u16]) -> String {
     .unwrap_or_default()
 }
 
-/// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`).
-pub(super) fn proc_args(pid: u32) -> String {
+/// The arguments a pin of the running program `exe` (lower-case) takes over from its command line: all of them, unless
+/// they are only the document or link the app was opened with.
+fn pin_args<'a>(cl: &'a str, exe: &str) -> &'a str {
+    let rest = match cl.strip_prefix('"') {
+        Some(r) => r.split_once('"').map_or("", |x| x.1),
+        // without quotes the exe's own path may hold spaces
+        None if !exe.is_empty() && cl.get(..exe.len()).is_some_and(|p| p.to_lowercase() == exe) => &cl[exe.len()..],
+        None => cl.split_once(' ').map_or("", |x| x.1),
+    };
+    let rest = rest.trim();
+    if only_opened(rest) { "" } else { rest }
+}
+
+/// Whether `args` are one existing document, as Windows hands it over on a double click, or one web address from a link
+/// (Chrome and Edge get it after `--single-argument`, Firefox after `-osint -url`). Anything else may be what the program
+/// needs to be this app, so it does not count: a script, an unknown file type, an address without those switches.
+fn only_opened(args: &str) -> bool {
+    const DOCS: [&str; 30] = ["txt", "log", "md", "csv", "rtf", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+        "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac", "mp4", "mkv", "avi", "mov"];
+    let link = ["--single-argument ", "-osint -url "].iter().find_map(|p| args.strip_prefix(p));
+    let one = link.unwrap_or(args).trim();
+    let one = one.strip_prefix('"').and_then(|a| a.strip_suffix('"')).unwrap_or(one);
+    let scheme = one.split_once("://").map_or("", |x| x.0);
+    if ["http", "https"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
+        return link.is_some() && !one.contains([' ', '"']);
+    }
+    let path = std::path::Path::new(one);
+    let doc = path.extension().is_some_and(|e| DOCS.iter().any(|d| e.eq_ignore_ascii_case(d)));
+    doc && path.is_absolute() && path.is_file() // two paths in a row are no file
+}
+
+/// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`) and what it opened.
+pub(super) fn proc_args(pid: u32, exe: &str) -> String {
     if pid == 0 {
         return String::new();
     }
     // the PEB first (microseconds); WMI only for a process that cannot be opened for reading
     let cl = winrust_common::proc::cmdline(pid).or_else(|| wmi::string(r"root\cimv2", &format!("SELECT CommandLine FROM Win32_Process WHERE ProcessId={pid}"), "CommandLine"));
     let cl = cl.map(|c| c.trim().to_string()).unwrap_or_default();
-    let rest = match cl.strip_prefix('"') {
-        Some(r) => r.split_once('"').map_or("", |x| x.1),
-        None => cl.split_once(' ').map_or("", |x| x.1),
-    };
+    let rest = pin_args(&cl, exe);
     rest.trim().to_string()
 }
 
@@ -242,6 +270,36 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pin_does_not_keep_the_document_the_app_was_opened_with() {
+        let dir = std::env::temp_dir().join(format!("winrust pin args {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str| {
+            std::fs::write(dir.join(name), "x").unwrap();
+            dir.join(name).to_string_lossy().into_owned()
+        };
+        let (note, script, clip) = (file("to do.TXT"), file("tool.ahk"), file("a.mp4"));
+        let exe = r"c:\program files\app\app.exe";
+        let args = |rest: &str| pin_args(&format!(r#""C:\Program Files\App\App.exe" {rest}"#), exe).to_string();
+        // opened with a document or from a link: the pin starts the app alone
+        assert_eq!(args(&format!("\"{note}\"")), "", "a document");
+        assert_eq!(args(&note), "", "a document handed over without quotes, as Notepad gets it");
+        assert_eq!(args("--single-argument https://example.org/a?b=1"), "", "a link in Chrome or Edge");
+        assert_eq!(args("-osint -url \"https://example.org/\""), "", "a link in Firefox");
+        // everything else may be what makes it this app
+        let script = format!("\"{script}\"");
+        let playlist = format!("--loop \"{clip}\"");
+        for kept in [r#"--profile-directory="Profile 2""#, "--profile-directory=Default --app-id=abc", "--kiosk https://example.org/", "--app=https://example.org/",
+            "https://example.org/", r#""https://example.org/tool.hta""#, r"-jar C:\apps\tool.jar", "devmgmt.msc", &script, &playlist, r#""C:\gone\old.txt""#] {
+            assert_eq!(args(kept), kept);
+        }
+        // an exe path with spaces that nobody quoted
+        assert_eq!(pin_args(r"C:\Program Files\App\App.exe", exe), "");
+        assert_eq!(pin_args(r"C:\Program Files\App\App.exe --tray", exe), "--tray");
+        assert_eq!(pin_args("app.exe --tray", exe), "--tray");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_dropped_shortcut_keeps_its_app_id() {
