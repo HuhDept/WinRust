@@ -44,7 +44,7 @@ pub(crate) unsafe fn unlock_look(hwnd: HWND) {
 #[test]
 fn looks_after_an_unlock_come_soon_and_end_before_the_drift_gate_opens() {
     // the strip is lost four times in the first second: the gate lets three corrections through and closes
-    let mut g = (0, 0);
+    let mut g = (0, 0, 0);
     let ok: Vec<bool> = [100, 400, 700, 900].map(|t| { let (n, ok) = drift_gate(g, t); g = n; ok }).to_vec();
     assert_eq!(ok, [true, true, true, false]);
     assert!(LOOKS[0] <= 2000, "windows stay under the bar until the first look");

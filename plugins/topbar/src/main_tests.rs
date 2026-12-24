@@ -360,10 +360,14 @@ mod bar_tests {
 
     #[test]
     fn work_area_fights_end() {
-        let mut g = (0, 0);
-        let ok: Vec<bool> = (0..5).map(|i| { let (n, ok) = super::drift_gate(g, 1000 + i); g = n; ok }).collect();
+        let mut g = (0, 0, 0);
+        let ok: Vec<bool> = (0..5).map(|i| { let (n, ok) = super::drift_gate(g, 1000 + i * 1000); g = n; ok }).collect();
         assert_eq!(ok, [true, true, true, false, false]);
         assert!(super::drift_gate(g, 70_000).1);
+        // a drift after the work area stayed right for longer than a burst is a new event and is fixed at once
+        let (g, ok) = super::drift_gate((10_000, 13_000, 3), 16_000);
+        assert!(ok);
+        assert_eq!(g, (16_000, 16_000, 1));
     }
 
     #[test]

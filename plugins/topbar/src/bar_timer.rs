@@ -70,6 +70,21 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
         _ if wp == HOST_TIMER => host_back(hwnd),
         _ if wp == UNLOCK_TIMER => unlock_look(hwnd),
+        _ if wp == DRIFT_SETTLE_TIMER => {
+            KillTimer(hwnd, DRIFT_SETTLE_TIMER);
+            if !work_area_drifted() {
+                reset_drift_gate(); // the correction held: the next drift is a new event, not Explorer fighting back
+            }
+        }
+        _ if wp == DRIFT_DEBOUNCE_TIMER => {
+            // Explorer broadcasts SPI_SETWORKAREA several times while a fullscreen app or capture overlay opens and
+            // closes: fuse the burst into one correction instead of spending the whole budget on one transition
+            KillTimer(hwnd, DRIFT_DEBOUNCE_TIMER);
+            if work_area_drifted() && may_fix_drift() {
+                fix_work_area_drift(hwnd);
+                SetTimer(hwnd, DRIFT_SETTLE_TIMER, 350, None);
+            }
+        }
         _ if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
@@ -133,7 +148,15 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             hide_taskbar_if_shown();
             desk_icons::ensure();
-            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+            if work_area_drifted() {
+                if may_fix_drift() {
+                    fix_work_area_drift(hwnd);
+                    SetTimer(hwnd, DRIFT_SETTLE_TIMER, 350, None); // check the correction held before giving the burst a new budget
+                }
+            } else {
+                reset_drift_gate();
+                refit_strays();
+            }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();
