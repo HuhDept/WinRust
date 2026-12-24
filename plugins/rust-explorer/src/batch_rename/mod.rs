@@ -19,7 +19,7 @@ pub(super) fn start(h: HWND) {
         return;
     }
     if jobs::busy() { return warn_busy(h); }
-    let folders: HashSet<PathBuf> = ST.with_borrow(|st| st.rows.iter().filter(|r| r.dir).map(|r| st.dir.join(&r.name)).collect());
+    let folders: HashSet<PathBuf> = ST.with_borrow(|st| st.rows.iter().filter(|r| r.dir).map(|r| exact::row_path(&st.dir, &r.name)).collect());
     let items: Vec<Item> = paths.into_iter().map(|path| Item { dir: folders.contains(&path), path }).collect();
     let taken = off_ui(|| {
         let dirs: HashSet<&Path> = items.iter().filter_map(|i| i.path.parent()).collect();
@@ -61,7 +61,7 @@ fn rename_rows(moved: &HashMap<&PathBuf, &PathBuf>) -> Vec<(String, String)> {
     let (list, names) = ST.with_borrow_mut(|st| {
         let mut names = Vec::new();
         for (i, r) in st.rows.iter_mut().enumerate().filter(|(_, r)| !r.hdr) {
-            let Some(to) = moved.get(&st.dir.join(&r.name)) else { continue };
+            let Some(to) = moved.get(&exact::row_path(&st.dir, &r.name)) else { continue };
             // a search result and an icon of the public desktop carry their whole path
             let new = Path::new(&r.name).with_file_name(name_of(to)).to_string_lossy().into_owned();
             names.push((std::mem::replace(&mut r.name, new.clone()), new));
