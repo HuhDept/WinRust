@@ -85,6 +85,8 @@ impl Flyout {
     /// Builds the content, creates the window under `anchor` (screen pixels) and gives it focus, so a click elsewhere
     /// closes it.
     pub fn open(app: &mut App, kind: FlyoutKind, pill: usize, anchor: Bounds, monitor: Bounds) -> Result<Flyout> {
+        // where the clipboard history pastes, if it is opened from here (the launcher's "Clipboard")
+        crate::clips::sys::remember_target();
         let now = local_time();
         let mut f = Flyout {
             hwnd: HWND::default(),
@@ -481,6 +483,10 @@ impl Flyout {
             }
             Do::Brightness(v) => crate::radio::set_brightness(v),
             Do::Act(act) => return self.run_act(act, app),
+            Do::Clips => {
+                // opened by the host once the launcher is gone
+                crate::clips::sys::open_later(app.host());
+            }
             Do::Copy(text) => {
                 if !copy_text(self.hwnd, &text) {
                     eprintln!("veloce: could not copy {text:?} to the clipboard");
@@ -1465,6 +1471,9 @@ fn command_entries() -> Vec<Entry> {
             es: "Volumen", de: "Lautstärke", fr: "Volume", tr: "Ses düzeyi"), '\u{E767}', Kind::Volume),
         e("mute unmute silence", t!("Выключить звук", "Mute", ja: "ミュート", pt: "Silenciar", zh: "静音", tw: "靜音", ko: "음소거",
             cs: "Ztlumit", es: "Silenciar", de: "Stummschalten", fr: "Couper le son", tr: "Sesi kapat"), '\u{E74F}', Kind::Mute),
+        e("clipboard clip paste history", t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência",
+            zh: "剪贴板", tw: "剪貼簿", ko: "클립보드", cs: "Schránka", es: "Portapapeles", de: "Zwischenablage",
+            fr: "Presse-papiers", tr: "Pano"), '\u{E77F}', Kind::Clips),
         e("brightness bright screen", t!("Яркость", "Brightness", ja: "明るさ", pt: "Brilho", zh: "亮度", tw: "亮度", ko: "밝기",
             cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık"), BRIGHTNESS_GLYPH, Kind::Brightness),
         e("lock", lock, '\u{E72E}', Kind::Power(Power::Lock)),

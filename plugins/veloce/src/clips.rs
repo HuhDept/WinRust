@@ -270,8 +270,28 @@ pub mod sys {
         static TARGET: Cell<isize> = const { Cell::new(0) };
     }
 
-    pub fn set_target(h: HWND) {
-        TARGET.with(|t| t.set(h.0 as isize));
+    /// Remembers the window in front as where a pick is pasted, unless it is one of veloce's own (the launcher the
+    /// history was opened from): then the one remembered when that opened stays.
+    pub fn remember_target() {
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId};
+        // SAFETY: plain queries.
+        let (h, pid) = unsafe {
+            let h = GetAncestor(GetForegroundWindow(), GA_ROOT);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            (h, pid)
+        };
+        if !h.is_invalid() && pid != std::process::id() {
+            TARGET.with(|t| t.set(h.0 as isize));
+        }
+    }
+
+    /// Posted to the host to open the history after the launcher has closed (its "Clipboard" command).
+    pub const WM_APP_OPEN: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 31;
+
+    pub fn open_later(host: HWND) {
+        // SAFETY: posting to our own window.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(host), WM_APP_OPEN, Default::default(), Default::default()) };
     }
 
     pub fn target() -> HWND {

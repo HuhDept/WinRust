@@ -1317,8 +1317,7 @@ mod win {
                 return;
             }
             self.close_flyout(false);
-            // SAFETY: plain query.
-            crate::clips::sys::set_target(unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) });
+            crate::clips::sys::remember_target();
             let (y, h) = self.layout.pills.first().map_or((0.0, 1.0), |p| (p.y, p.h));
             let anchor = Bounds { x: self.monitor.x + (self.monitor.w / 2.0).round() - 1.0, y: self.monitor.y + y, w: 2.0, h };
             match Flyout::open(self, flyout::FlyoutKind::Clips, usize::MAX, anchor, self.monitor) {
@@ -1474,6 +1473,10 @@ mod win {
             }
             WM_CLIPBOARDUPDATE => {
                 crate::clips::sys::on_update(hwnd);
+                return LRESULT(0);
+            }
+            crate::clips::sys::WM_APP_OPEN => {
+                with_app(|a| a.open_clips());
                 return LRESULT(0);
             }
             crate::clips::sys::WM_APP_PASTE => {

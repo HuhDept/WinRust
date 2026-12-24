@@ -25,6 +25,8 @@ pub enum Do {
     Copy(String),
     /// An action of the row Tab was pressed on (step 4).
     Act(crate::actions::Act),
+    /// Opens the clipboard history (as Win+V).
+    Clips,
 }
 
 /// One kind of command, before a query fills in its value.
@@ -36,6 +38,7 @@ pub enum Kind {
     Mute,
     Brightness,
     Power(Power),
+    Clips,
 }
 
 impl Kind {
@@ -147,6 +150,7 @@ pub fn find(query: &str, entries: &[Entry], w: &Words) -> (Vec<Command>, bool) {
                 Kind::Brightness => Do::Settings("ms-settings:display"),
                 Kind::Mute => Do::Mute,
                 Kind::Power(p) => Do::Power(p),
+                Kind::Clips => Do::Clips,
             };
             by_name.push(Command { label: e.name.clone(), glyph: e.glyph, run });
         }
@@ -170,6 +174,7 @@ mod tests {
             e("restart reboot", "Перезагрузка", Kind::Power(Power::Restart)),
             e("display screen monitor", "Display", Kind::Settings("ms-settings:display")),
             e("sound audio", "Sound", Kind::Settings("ms-settings:sound")),
+            e("clipboard clip paste history", "Clipboard", Kind::Clips),
         ]
     }
 
@@ -203,6 +208,8 @@ mod tests {
 
     #[test]
     fn english_words_and_translated_names_both_match() {
+        assert_eq!(runs("clip"), [Do::Clips]);
+        assert_eq!(runs(">paste"), [Do::Clips], "an action, not a settings page");
         assert_eq!(runs("reboot"), [Do::Power(Power::Restart)]);
         assert_eq!(runs("перезаг"), [Do::Power(Power::Restart)]);
     }
@@ -211,7 +218,7 @@ mod tests {
     fn prefixes_ask_for_one_kind() {
         assert_eq!(runs("? sound"), [Do::Settings("ms-settings:sound")]);
         assert_eq!(runs(">sound"), [Do::Settings("ms-settings:sound")]); // the volume action's own page
-        assert_eq!(runs(">").len(), 5);
+        assert_eq!(runs(">").len(), 6);
         assert_eq!(runs("?").len(), 2);
     }
 

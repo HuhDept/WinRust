@@ -61,7 +61,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
-- **Clipboard history with multi-paste** (Win+V, in place of Windows' own while veloce runs): the last 25 texts copied,
+- **Clipboard history with multi-paste** (Win+V, in place of Windows' own while veloce runs; or the launcher's
+  "Clipboard" command, for a keyboard that sends no Win+V such as a Mac's in Mac keyboard mode): the last 25 texts copied,
   newest first. Enter (or a click) pastes one into the window that was in front; Space (or the box) ticks several and
   Enter pastes them together, one per line, in the order ticked (the box shows the number). P pins, Delete removes,
   "Clear all" keeps pins. In memory only; copies a password manager marks as private are never kept. Text only for now.
