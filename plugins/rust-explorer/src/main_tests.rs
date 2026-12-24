@@ -36,6 +36,21 @@ mod tests {
     }
 
     #[test]
+    fn a_zip_on_the_command_line_opens_the_archive_itself() {
+        let d = std::env::temp_dir().join(format!("rx-startzip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let z = d.join("a.zip");
+        std::fs::write(&z, b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        let parse = |args: &[String]| super::parse_start_target(args.iter().cloned());
+        // a double click on the desktop starts us with the archive: open it, not the folder holding it (#1788)
+        assert_eq!(parse(&[z.to_string_lossy().into_owned()]), (z.clone(), None));
+        // /select still means "show this file in its folder"
+        assert_eq!(parse(&[format!("/select,{}", z.display())]), (d.clone(), Some("a.zip".into())));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn new_window_keeps_the_default_folder_and_file_selection() {
         use std::path::PathBuf;
         let parse = |args: &[&str]| super::parse_start_target(args.iter().map(|a| (*a).to_string()));
@@ -267,6 +282,42 @@ mod tests {
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
         sort_rows(&mut v, 1, true, false); // oldest first
         assert_eq!(names(&v), ["A", "b.txt", "a.txt"]);
+    }
+
+    #[test]
+    fn type_key_orders_by_kind_extension_and_name() {
+        let kind = |n: &str, d: bool| { let (t, e, _) = type_key(n, d); (t, e) };
+        assert_eq!(kind(r"C:\d\b.tar.gz", false), ("Файл GZ".into(), "GZ".into()));
+        assert_eq!(kind("notes.TXT", false), ("Файл TXT".into(), "TXT".into()));
+        assert_eq!(kind(".gitignore", false), ("Файл".into(), String::new()));
+        assert_eq!(kind("Makefile", false), ("Файл".into(), String::new()));
+        assert_eq!(kind("folder", true), ("Папка с файлами".into(), String::new()));
+        assert!(type_key("a.png", false) < type_key("b.txt", false), "the type and its extension come before the name");
+        assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");
+        assert!(type_key("file 2.txt", false) < type_key("file 10.txt", false), "names in Windows' logical order");
+    }
+
+    #[test]
+    fn type_sort_groups_files_by_type_then_name() {
+        let mut v = vec![
+            r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("b.png", false, 0, 0),
+            r("Makefile", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
+        ];
+        sort_rows(&mut v, 2, true, false);
+        // folders first; plain files ("Файл") before typed ones; then by extension, same type by name
+        assert_eq!(names(&v), ["Docs", "Makefile", "b.png", "a.TXT", "c.txt", "z.txt"]);
+        sort_rows(&mut v, 2, false, false);
+        assert_eq!(names(&v), ["Docs", "z.txt", "c.txt", "a.TXT", "b.png", "Makefile"]);
+    }
+
+    #[test]
+    fn desktop_sort_menu_maps_every_item_to_its_column() {
+        assert_eq!(desk_sort_col(8), Some(0)); // name
+        assert_eq!(desk_sort_col(9), Some(1)); // date
+        assert_eq!(desk_sort_col(10), Some(3)); // size
+        assert_eq!(desk_sort_col(12), Some(2)); // type
+        assert_eq!(desk_sort_col(11), None); // arrange icons: keeps the current order
+        assert_eq!(desk_sort_col(20), None); // the folder menu's own sort ids
     }
 
     #[test]
