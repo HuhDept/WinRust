@@ -6,6 +6,10 @@
 
 use std::sync::{LazyLock, Mutex};
 
+mod repeat;
+pub use repeat::{Every, repeating};
+use repeat::{month_days, move_on, next_after, next_day, occurs};
+
 type Day = (i32, i32, i32); // y, m, d
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
 
@@ -18,15 +22,6 @@ enum Snooze {
 
 /// How many minutes late a reminder is still shown as one that is due now.
 const GRACE: i32 = 4 * 60;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Every {
-    #[default]
-    Once,
-    Day,
-    Week,
-    Month(i32), // the day of the month it was set for: `at` has an earlier one in a shorter month
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rem {
@@ -77,50 +72,6 @@ fn to_line(r: &Rem) -> String {
 
 fn save(v: &[Rem]) {
     let _ = std::fs::write(file(), v.iter().map(to_line).collect::<String>());
-}
-
-fn month_days(y: i32, m: i32) -> i32 {
-    let first = |y: i32, m: i32| crate::lunar::days_from_civil(y, m as u32, 1);
-    if m == 12 { 31 } else { first(y, m + 1) - first(y, m) }
-}
-
-fn next_day((y, m, d): Day) -> Day {
-    if d < month_days(y, m) { (y, m, d + 1) } else if m < 12 { (y, m + 1, 1) } else { (y + 1, 1, 1) }
-}
-
-/// Is `r` set for this day? One that repeats: from its next time on.
-fn occurs(r: &Rem, day: Day) -> bool {
-    let start = (r.at.0, r.at.1, r.at.2);
-    let days = |d: Day| crate::lunar::days_from_civil(d.0, d.1 as u32, d.2 as u32);
-    match r.every {
-        Every::Once => day == start,
-        Every::Day => day >= start,
-        Every::Week => day >= start && (days(day) - days(start)) % 7 == 0,
-        Every::Month(d) => day >= start && day.2 == d.min(month_days(day.0, day.1)), // the 31st: the last day of a shorter month
-    }
-}
-
-/// The first time of `r` after `n`; the ones in between are skipped. By the clock on the wall, so daylight saving does not
-/// move it; a time in the hour the clock skips is due when it jumps, one in the hour it repeats is due once.
-fn next_after(r: &Rem, n: When) -> When {
-    if r.every == Every::Once {
-        return r.at;
-    }
-    let mut day = (r.at.0, r.at.1, r.at.2).max((n.0, n.1, n.2));
-    loop {
-        let at = (day.0, day.1, day.2, r.at.3, r.at.4);
-        if at > n && occurs(r, day) {
-            return at;
-        }
-        day = next_day(day);
-    }
-}
-
-/// `r` made to repeat, on the weekday or the day of the month it is for. A first time already gone is skipped.
-pub fn repeating(mut r: Rem, every: Every, now: When) -> Rem {
-    r.every = if let Every::Month(_) = every { Every::Month(r.at.2) } else { every };
-    r.at = next_after(&r, now);
-    r
 }
 
 fn clock(first: &str) -> Option<(i32, i32)> {
@@ -284,22 +235,6 @@ fn tell_missed(n: When) -> When {
     n
 }
 
-/// Moves the missed ones that repeat on: to the time that is due now, or to the next one if they were told about (`told`).
-/// Not the ones still to be answered (`open`).
-fn move_on(rows: &mut [Rem], told: When, n: When, open: impl Fn(&Rem) -> bool) -> bool {
-    let mut moved = false;
-    for r in rows.iter_mut().filter(|r| r.every != Every::Once && missed(r.at, n) && !open(r)) {
-        let mut at = r.at;
-        while missed(at, n) {
-            at = next_after(r, at);
-        }
-        if r.at <= told || is_due(at, n) {
-            (r.at, moved) = (at, true);
-        }
-    }
-    moved
-}
-
 /// Called every second: the ones that fell due are asked about, one dialog for all; the missed ones stay. A full-screen
 /// program is not interrupted: they wait until it is left, however long that takes, only the island may show them.
 pub fn check() {
@@ -412,7 +347,7 @@ mod tests {
             rows
         };
         let next = rem((2026, 10, 26, 2, 30), Every::Day); // not again at 2:30 when the clock goes back at 3:00
-        assert_eq!(answer(None), [next.clone()]);
+        assert_eq!(answer(None), std::slice::from_ref(&next));
         assert_eq!(answer(Some(Snooze::Minutes(5))), [rem((2026, 10, 25, 2, 36), Every::Once), next.clone()]);
         assert_eq!(answer(Some(Snooze::Tomorrow)), [next]); // it comes tomorrow anyway: one, not two
     }
