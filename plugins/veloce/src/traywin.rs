@@ -254,7 +254,7 @@ fn destroy_icon(icon: isize) {
 }
 
 fn drop_icons(t: &mut Tray) {
-    let dropped: Vec<(isize, u64)> = t.dropped.drain(..).collect();
+    let dropped = std::mem::take(&mut t.dropped);
     STALE.with(|s| {
         if let Ok(mut s) = s.try_borrow_mut() {
             s.extend(dropped.iter().map(|d| d.1).filter(|&k| k != 0));
