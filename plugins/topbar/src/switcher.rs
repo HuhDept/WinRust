@@ -16,6 +16,54 @@ thread_local! {
     pub(super) static SW_PT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     // a game's cursor clip when the switcher opened, and its window: put back on close when we return to it
     pub(super) static SW_CLIP: Cell<Option<(RECT, HWND)>> = const { Cell::new(None) };
+    static SW_MOUSE: Cell<HHOOK> = const { Cell::new(null_mut()) }; // the mouse hook, only while the grid is open
+    static SW_EATEN: Cell<u8> = const { Cell::new(0) }; // buttons whose press it took: their release must not get through alone
+}
+
+/// Only while the grid is open: a click outside it closes it exactly as Esc does. The click is taken away, so it neither
+/// presses anything nor moves the focus.
+unsafe extern "system" fn outside_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if n >= 0 {
+        let (bit, down) = match w as u32 {
+            WM_LBUTTONDOWN => (1, true),
+            WM_LBUTTONUP => (1, false),
+            WM_RBUTTONDOWN => (2, true),
+            WM_RBUTTONUP => (2, false),
+            WM_MBUTTONDOWN => (4, true),
+            WM_MBUTTONUP => (4, false),
+            _ => (0, false),
+        };
+        let sw = SWWND.get();
+        if down && IsWindowVisible(sw) != 0 {
+            let (p, mut r) = ((*(l as *const MSLLHOOKSTRUCT)).pt, zeroed::<RECT>());
+            GetWindowRect(sw, &mut r);
+            let outside = p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom;
+            // the Task View button closes it itself: closing here too would let its release open the grid again
+            if outside && HOT.get() != TASKVIEW {
+                SW_EATEN.set(SW_EATEN.get() | bit);
+                SWITCHING.store(false, Relaxed);
+                PostMessageW(BAR.load(Relaxed) as HWND, ALT_UP, 1, 0);
+                return 1;
+            }
+        } else if !down && SW_EATEN.get() & bit != 0 {
+            SW_EATEN.set(SW_EATEN.get() & !bit);
+            if IsWindowVisible(sw) == 0 {
+                outside_unhook();
+            }
+            return 1;
+        }
+    }
+    CallNextHookEx(null_mut(), n, w, l)
+}
+
+/// Removes the hook, unless the release of a button it took is still to come (the hook then removes itself).
+unsafe fn outside_unhook() {
+    if SW_EATEN.get() == 0 {
+        let h = SW_MOUSE.replace(null_mut());
+        if !h.is_null() {
+            UnhookWindowsHookEx(h);
+        }
+    }
 }
 
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
@@ -89,6 +137,9 @@ pub(super) unsafe fn alt_tab(back: bool) {
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
         sw_layout(sw);
+        if SW_MOUSE.get().is_null() {
+            SW_MOUSE.set(SetWindowsHookExW(WH_MOUSE_LL, Some(outside_hook), GetModuleHandleW(null()), 0));
+        }
         // Own the foreground until the handoff, even when the cursor was not clipped.
         force_fg(sw);
     } else {
@@ -181,15 +232,13 @@ pub(super) unsafe fn toggle_task_grid() {
     } else {
         SWITCHING.store(true, Relaxed);
         alt_tab(false);
-        // no Alt to release here, so an outside click has to close it (#863)
-        SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
     }
 }
 
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
-    KillTimer(sw, SW_OUTSIDE_TIMER);
+    outside_unhook();
     let previous = ORIGIN.take();
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
     let target = if cancel || selected.is_none() {
@@ -278,17 +327,6 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
-        // shortcut: polled, so a touchpad tap under 30 ms can be missed; use a mouse hook if that shows up
-        WM_TIMER if wp == SW_OUTSIDE_TIMER => {
-            let (p, mut r) = (cursor(), zeroed::<RECT>());
-            GetWindowRect(hwnd, &mut r);
-            let outside = p.0 < r.left || p.0 >= r.right || p.1 < r.top || p.1 >= r.bottom;
-            // the Task View button closes it itself: closing here too would let its release open the grid again
-            if outside && HOT.get() != TASKVIEW && thumbs::mouse_down() {
-                SWITCHING.store(false, Relaxed);
-                alt_done(true);
-            }
-        }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
