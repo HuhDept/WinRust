@@ -361,7 +361,7 @@ mod tile_tests {
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
         let vis = visible_order(base, none);
         assert_eq!(vis, vec![3, 4, 5, 7, 8, 10, 11]);
-        assert_eq!(tile_rows_for(vis.len()), 2);
+        assert_eq!(tile_rows_for(vis.len()), 3);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
         assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10, 11]);
