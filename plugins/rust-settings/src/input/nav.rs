@@ -61,7 +61,10 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
         // Reads below can pump messages: the first paint of the page must already know its transition.
         home::FX.with_borrow_mut(|f| f.enter(from_tile.then_some((i, true))));
         match i {
-            APPS_PAGE => open_app_search(hwnd),
+            APPS_PAGE => {
+                open_app_search(hwnd);
+                ext::read_programs(ping);
+            }
             NET_PAGE => {
                 wifi::scan();
                 hotspot::refresh(ping);
