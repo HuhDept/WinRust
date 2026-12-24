@@ -54,7 +54,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, tab, 0 as _, inst, ptr::null());
             EDIT_OLD.store(SetWindowLongPtrW(edit, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         }
-        let view = if desk() { LVS_ICON | WS_CLIPCHILDREN } else { LVS_REPORT };
+        let view = if desk() { desk::LIST_VIEW } else { LVS_REPORT };
         let mut glist: HWND = ptr::null_mut();
         let mut ghiml: isize = 0;
         let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
@@ -75,6 +75,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // like explorer's desktop: wallpaper apps look for a SHELLDLL_DefView under Progman
             CreateWindowExW(WS_EX_LAYERED, w("SHELLDLL_DefView").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             watch_desktop(h as isize);
+            slideshow::start();
             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
         } else {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
@@ -202,11 +203,13 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         0
 }
 
+pub(super) fn bad_name_text() -> &'static str { t!("Имя файла не может содержать ни один из следующих символов:\n\\ / : * ? \" < > |", "A file name can't contain any of the following characters:\n\\ / : * ? \" < > |", ja: "ファイル名に次の文字を含めることはできません:\n\\ / : * ? \" < > |", pt: "Um nome de arquivo não pode conter nenhum dos seguintes caracteres:\n\\ / : * ? \" < > |", zh: "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |", es: "Un nombre de archivo no puede contener ninguno de los siguientes caracteres:\n\\ / : * ? \" < > |", de: "Ein Dateiname darf keines der folgenden Zeichen enthalten:\n\\ / : * ? \" < > |", fr: "Un nom de fichier ne peut contenir aucun des caractères suivants :\n\\ / : * ? \" < > |", tr: "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |", tw: "檔案名稱不能包含以下任何字元:\n\\ / : * ? \" < > |", uk: "Ім'я файлу не може містити жодного з таких символів:\n\\ / : * ? \" < > |") }
+
 /// A rename typed with bad characters was refused: say why (as Explorer does), then reopen the editor on the same row;
 /// LVN_BEGINLABELEDIT puts the typed text back and selects it (#683).
 pub(super) unsafe fn retry_rename(h: HWND) {
     let Some((i, _, _)) = RETRY.with_borrow(|r| r.clone()) else { return };
-    warn(h, t!("Имя файла не может содержать ни один из следующих символов:\n\\ / : * ? \" < > |", "A file name can't contain any of the following characters:\n\\ / : * ? \" < > |", ja: "ファイル名に次の文字を含めることはできません:\n\\ / : * ? \" < > |", pt: "Um nome de arquivo não pode conter nenhum dos seguintes caracteres:\n\\ / : * ? \" < > |", zh: "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |", es: "Un nombre de archivo no puede contener ninguno de los siguientes caracteres:\n\\ / : * ? \" < > |", de: "Ein Dateiname darf keines der folgenden Zeichen enthalten:\n\\ / : * ? \" < > |", fr: "Un nom de fichier ne peut contenir aucun des caractères suivants :\n\\ / : * ? \" < > |", tr: "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |", tw: "檔案名稱不能包含以下任何字元:\n\\ / : * ? \" < > |", uk: "Ім'я файлу не може містити жодного з таких символів:\n\\ / : * ? \" < > |"));
+    warn(h, bad_name_text());
     let list = ST.with_borrow(|st| st.list);
     SetFocus(list);
     put(list, LVM_EDITLABELW, i, 0); // LVN_BEGINLABELEDIT consumes RETRY and restores the text
@@ -215,7 +218,10 @@ pub(super) unsafe fn retry_rename(h: HWND) {
 
 /// A rename finished in a folder window: change that row where it stands (name, label, icon), as Explorer does,
 /// so the list keeps its order and the selection. Only the row is repainted once the label box is gone (`WM_RENAMED`).
-unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+unsafe fn renamed(h: HWND, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+    // while the shell asks about a taken name, rows can move and another folder can open: go by folder and old name, never by the index
+    let row = ST.with_borrow(|st| if st.dir == dir { st.rows.iter().position(|r| !r.hdr && r.name == old) } else { None });
+    let Some(i) = row else { PostMessageW(h, WM_APP, 0, 0); return; };
     let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
     let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
     let retype = ext(old) != ext(new);
@@ -267,3 +273,15 @@ fn utf16_prefix_len(s: &str, limit: usize) -> usize {
     n
 }
 
+#[test]
+fn a_rename_lands_on_its_own_row_when_the_rows_moved_meanwhile() {
+    let dir = Path::new(r"C:\folder");
+    let row = |name: &str| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    ST.with_borrow_mut(|st| { st.dir = dir.into(); st.rows = ["b.txt", "c.txt"].map(row).into(); }); // a.txt above them was deleted while the question was open
+    let names = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
+    unsafe { renamed(ptr::null_mut(), "b.txt", &dir.join("b.txt"), "c (2).txt", dir, false) };
+    assert_eq!(names(), ["c (2).txt", "c.txt"]);
+    let left = Path::new(r"C:\left"); // the window went on to another folder that has a c.txt too
+    unsafe { renamed(ptr::null_mut(), "c.txt", &left.join("c.txt"), "d.txt", left, false) };
+    assert_eq!(names(), ["c (2).txt", "c.txt"]);
+}

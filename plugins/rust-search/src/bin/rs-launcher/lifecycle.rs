@@ -112,6 +112,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         };
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
+        s.set_stale(!run && !s.text.is_empty());
         if matches!(s.purge, Some(Purge::Confirm { .. })) {
             s.purge = None;
         }
@@ -223,6 +224,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
         // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
         let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
+        winrust_common::apps::drop_gone(&mut found);
         let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
         let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
         res.extend(pinned_apps);
@@ -268,6 +270,7 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         // a content search adds rows under the old ones: the selection must not jump back
         let grown = !s.results.is_empty() && res.starts_with(&s.results);
         s.results = res;
+        s.set_stale(false);
         s.recent = false;
         if !grown {
             s.menu = None;
@@ -284,6 +287,7 @@ pub(crate) unsafe fn apply_recent(h: HWND) {
         s.results = recent::paths();
         s.recent = !s.results.is_empty();
         s.menu = None;
+        s.set_stale(false);
         (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
         s.th = target_height(s);
     });

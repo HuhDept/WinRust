@@ -2,7 +2,7 @@ use crate::autostart::{autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
 use crate::restarts::Restarts;
 use crate::{NO_WINDOW, quiet};
-use std::{os::windows::process::CommandExt, path::PathBuf, ptr, thread, time::{Duration, Instant}};
+use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{
     core::BOOL,
     Win32::{
@@ -15,11 +15,30 @@ pub(crate) fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() 
 
 pub(crate) fn dir() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 
+fn program_files() -> PathBuf {
+    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
+}
+
 /// An exe next to us, else the one the topbar plugin installed (the rust-explorer plugin keeps only its own files in its folder).
 pub(crate) fn find_exe(name: &str) -> PathBuf {
     let own = dir().join(name);
     if own.exists() { return own; }
-    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("topbar").join(name)
+    program_files().join("topbar").join(name)
+}
+
+/// Finds `rust-explorer.exe` next to `rs-shell.exe`, else in its Program Files folder, else in topbar's folder.
+pub(crate) fn find_explorer(own_dir: &Path, program_files: &Path) -> Option<PathBuf> {
+    [
+        own_dir.join("rust-explorer.exe"),
+        program_files.join("rust-explorer").join("rust-explorer.exe"),
+        program_files.join("topbar").join("rust-explorer.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
+    find_explorer(&dir(), &program_files())
 }
 
 pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
@@ -108,7 +127,7 @@ pub(crate) fn run_shell() {
     // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
     thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
     // the desktop first: with no explorer the screen stays black until it is up
-    let desktop = dir().join("rust-explorer.exe");
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     // the rust-explorer desktop: class "Progman" (so Wallpaper Engine finds it), title "rs-desktop" (explorer's is "Program Manager")
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
@@ -127,13 +146,34 @@ pub(crate) fn run_shell() {
     hotkey_loop();
 }
 
+/// Nothing the system accepted for a hotkey slot yet (a packed shortcut is at most 0x000F_FFFF: `Shortcut::pack` keeps
+/// 4 bits of modifiers and 16 of virtual key).
+pub(crate) const NEVER_APPLIED: u32 = u32::MAX;
+
+/// Whether a hotkey slot whose last *accepted* shortcut is `applied` must try `want` again (`false` = the system already
+/// holds that shortcut). `applied` is what `RegisterHotKey` accepted, never merely what was requested: when the overlay
+/// starts next to an Explorer that is still the shell, Explorer holds Win+D and Win+E, so `RegisterHotKey` fails with
+/// ERROR_HOTKEY_ALREADY_REGISTERED (1409, seen on Windows 11 26300). The overlay ends Explorer shortly after, so the 30 s
+/// timer has to try again instead of treating the failed call as done (#1829).
+pub(crate) fn wants_hotkey(applied: u32, want: u32) -> bool {
+    applied != want
+}
+
+/// The state to keep after one try: the shortcut the system accepted (`ok`), else the one applied before, so the next
+/// tick retries. A disabled shortcut needs no `RegisterHotKey` call and counts as accepted.
+pub(crate) fn hotkey_applied(applied: u32, want: u32, ok: bool) -> u32 {
+    if ok { want } else { applied }
+}
+
 /// Show desktop (default Win+D) and the file manager (Win+E) for sessions where Explorer is not the shell; the keys are the
 /// configurable ones (rust-shortcuts) and follow a change at once. Never returns.
 pub(crate) fn hotkey_loop() {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     use winrust_common::shortcuts::{self as sc, Action};
     use windows_sys::Win32::{Foundation::{LPARAM, WPARAM, HWND as H}, System::LibraryLoader::GetModuleHandleW, UI::Input::KeyboardAndMouse::UnregisterHotKey};
-    static LAST: [AtomicU32; 2] = [const { AtomicU32::new(u32::MAX) }; 2];
+    // what the system accepted per slot, not what was asked for: a failed RegisterHotKey stays pending and is retried on the
+    // 30 s timer (once per slot per tick, no faster) until Explorer has let go of Win+D / Win+E
+    static APPLIED: [AtomicU32; 2] = [const { AtomicU32::new(NEVER_APPLIED) }; 2];
     unsafe extern "system" fn proc(h: H, m: u32, w: WPARAM, l: LPARAM) -> isize {
         if m == winrust_common::shortcuts::msg() || m == WM_TIMER {
             winrust_common::shortcuts::reload();
@@ -145,14 +185,15 @@ pub(crate) fn hotkey_loop() {
     unsafe fn sync(h: H) {
         for (idx, (id, a)) in [(1, Action::ShellShowDesktop), (2, Action::ShellOpenFiles)].into_iter().enumerate() {
             let s = sc::get(a);
-            let packed = s.pack();
-            if LAST[idx].swap(packed, Relaxed) == packed {
+            let want = s.pack();
+            let applied = APPLIED[idx].load(Relaxed);
+            if !wants_hotkey(applied, want) {
                 continue;
             }
             unsafe { UnregisterHotKey(h, id) };
-            if !s.is_none() {
-                unsafe { RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) };
-            }
+            // a disabled shortcut needs no call; one still held elsewhere (Explorer while it is the shell) fails and is retried
+            let ok = s.is_none() || unsafe { RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) } != 0;
+            APPLIED[idx].store(hotkey_applied(applied, want, ok), Relaxed);
         }
     }
     unsafe {
@@ -168,7 +209,10 @@ pub(crate) fn hotkey_loop() {
         while winrust_common::msg::next(&mut m) {
             match (m.message == WM_HOTKEY).then_some(m.wParam) {
                 Some(1) => winrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
-                Some(2) => { let fm = dir().join("rust-explorer.exe"); let _ = quiet(if fm.exists() { fm } else { "explorer.exe".into() }).spawn(); }
+                Some(2) => {
+                    let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
+                    let _ = quiet(fm).spawn();
+                }
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }
         }
@@ -196,3 +240,40 @@ pub(crate) fn supervise() {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winrust_common::shortcuts::{Action, NONE};
+
+    #[test]
+    fn a_hotkey_explorer_still_holds_is_retried_until_it_takes() {
+        let win_e = Action::ShellOpenFiles.default().pack();
+        let mut applied = NEVER_APPLIED;
+        // overlay start while Explorer is the shell and holds Win+E: RegisterHotKey fails with error 1409
+        assert!(wants_hotkey(applied, win_e));
+        applied = hotkey_applied(applied, win_e, false);
+        assert_eq!(applied, NEVER_APPLIED, "a failed call must not be remembered as applied");
+        // every 30 s tick keeps trying while Explorer runs ...
+        for _ in 0..3 {
+            assert!(wants_hotkey(applied, win_e), "still pending");
+            applied = hotkey_applied(applied, win_e, false);
+        }
+        // ... and once Explorer has ended, the next tick registers it and the slot then stays quiet
+        assert!(wants_hotkey(applied, win_e));
+        applied = hotkey_applied(applied, win_e, true);
+        assert!(!wants_hotkey(applied, win_e));
+        // a shortcut the user changes is tried at once
+        let win_d = Action::ShellShowDesktop.default().pack();
+        assert!(wants_hotkey(applied, win_d));
+        // turning it off unregisters without a RegisterHotKey call (ok) and is not retried
+        let off = NONE.pack();
+        assert!(wants_hotkey(applied, off));
+        applied = hotkey_applied(applied, off, true);
+        assert!(!wants_hotkey(applied, off));
+        // turning it back on is tried again
+        assert!(wants_hotkey(applied, win_e));
+        // a shortcut another program now owns keeps its pending state instead of being dropped
+        assert_eq!(hotkey_applied(win_e, win_d, false), win_e);
+        assert!(wants_hotkey(hotkey_applied(win_e, win_d, false), win_d));
+    }
+}

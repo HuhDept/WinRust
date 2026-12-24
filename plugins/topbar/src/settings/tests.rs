@@ -70,6 +70,22 @@ fn a_tall_note_pushes_the_rows_after_it_down() {
 }
 
 #[test]
+fn a_stationary_pointer_follows_the_new_layout_after_a_wheel_step() {
+    let row = |i: i32, scroll: i32| {
+        let top = TOP + i * ROW - scroll;
+        RECT { left: 250, right: 800, top, bottom: top + ROW }
+    };
+    let pointer = Some((300, TOP + ROW / 2));
+    assert!(over(&row(0, 0), pointer));
+    assert!(!over(&row(0, 2 * ROW), pointer));
+    let next = row(2, 2 * ROW);
+    assert!(over(&next, pointer));
+    assert!(!over(&next, None));
+    assert!(!over(&next, Some((next.right, next.top))));
+    assert!(!over(&next, Some((next.left, next.bottom))));
+}
+
+#[test]
 fn a_click_on_a_chip_picks_the_chip_not_its_row() {
     let rc = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
     // the order paint() records them in: the side list, then each chip of a row, then the whole row on top
@@ -112,6 +128,19 @@ fn navigation_icons_have_a_separate_size_picker() {
 #[test]
 fn oxid_uses_its_official_name_in_the_theme_picker() {
     assert_eq!(style_name(i18n::style::Style::Mac), "Oxid");
+}
+
+#[test]
+fn idle_dimming_controls_appear_in_theme_section() {
+    let page = unsafe { rows(0) };
+    let toggle_row = page.iter().find(|r| r.label == "Затемнять панель при простое").expect("idle dim toggle");
+    assert!(matches!(toggle_row.kind, Kind::Toggle(_)));
+    let strength_row = page.iter().find(|r| r.label == "Степень затемнения").expect("dim strength picker");
+    let Kind::Choice(strengths, _) = &strength_row.kind else { panic!("expected dim strength choices") };
+    assert_eq!(strengths, &["40 %", "50 %", "60 %", "70 %", "80 %", "90 %"]);
+    let delay_row = page.iter().find(|r| r.label == "Затемнять после ухода курсора").expect("dim delay picker");
+    let Kind::Choice(delays, _) = &delay_row.kind else { panic!("expected dim delay choices") };
+    assert_eq!(delays, &["Сразу", "0.3 с", "0.6 с", "1.5 с", "3 с"]);
 }
 
 #[test]
