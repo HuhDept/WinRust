@@ -78,6 +78,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   Win+1…9 and Win+A tried (from a Mac, Windows App in Mac keyboard mode sends ⌘+A as Ctrl+A; PC mode sends ⌘ as
   the Windows key).
 - Win+N opens veloce's notifications in place of Windows' own panel.
+- The Win key and its shortcuts from a remote tool that types as a program: `remote_keys`, on by default. Tried through
+  TailRemote.
 - Desktop icons are looked at again 3 s and 15 s after start and whenever the work area was reset.
 
 ## Next

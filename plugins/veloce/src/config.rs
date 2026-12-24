@@ -285,6 +285,8 @@ pub struct Config {
     pub hide_taskbar: bool,
     /// The Win key on its own opens veloce's launcher instead of the Start menu. Win+other keys stay Windows'.
     pub win_key: bool,
+    /// The Win key and its shortcuts also work when a remote tool (TailRemote, RustDesk) sends them.
+    pub remote_keys: bool,
     /// Who draws the desktop while veloce has the taskbar's place.
     pub desktop: Desktop,
     pub dock: DockConfig,
@@ -301,6 +303,7 @@ impl Default for Config {
             groups: Groups::default(),
             hide_taskbar: true,
             win_key: true,
+            remote_keys: true,
             desktop: Desktop::Windows,
             dock: DockConfig::default(),
             tray: TrayConfig::default(),
@@ -333,6 +336,7 @@ struct RawBar {
     right: Option<Vec<String>>,
     hide_taskbar: Option<bool>,
     win_key: Option<bool>,
+    remote_keys: Option<bool>,
     desktop: Option<String>,
 }
 
@@ -384,6 +388,7 @@ impl Config {
         };
         let hide_taskbar = raw.bar.hide_taskbar.unwrap_or(true);
         let win_key = raw.bar.win_key.unwrap_or(true);
+        let remote_keys = raw.bar.remote_keys.unwrap_or(true);
         let desktop = match raw.bar.desktop.as_deref() {
             None => Desktop::Windows,
             Some(n) => Desktop::from_name(n).unwrap_or_else(|| {
@@ -397,7 +402,7 @@ impl Config {
         }
         let mut tray = raw.tray;
         tray.max_icons = tray.max_icons.clamp(1, 64);
-        let mut cfg = Config { groups, hide_taskbar, win_key, desktop, dock, tray, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
+        let mut cfg = Config { groups, hide_taskbar, win_key, remote_keys, desktop, dock, tray, clock: raw.clock, date: raw.date, cpu: raw.cpu, memory: raw.memory };
         for load in [&mut cfg.cpu, &mut cfg.memory] {
             load.danger_percent = load.danger_percent.min(101);
         }
@@ -526,6 +531,8 @@ mod tests {
         assert!(!Config::parse("[bar]\nhide_taskbar = false").unwrap().0.hide_taskbar);
         assert!(Config::parse("").unwrap().0.win_key);
         assert!(!Config::parse("[bar]\nwin_key = false").unwrap().0.win_key);
+        assert!(Config::parse("").unwrap().0.remote_keys);
+        assert!(!Config::parse("[bar]\nremote_keys = false").unwrap().0.remote_keys);
     }
 
     #[test]

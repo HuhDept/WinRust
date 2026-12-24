@@ -529,7 +529,7 @@ mod win {
         fn place(&mut self) {
             self.close_flyout(false);
             self.no_tip();
-            crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode);
+            crate::keys::sys::set_enabled(self.config.win_key && !self.windows_mode, self.config.remote_keys);
             trace!("desktop: {:?}{}", self.config.desktop, if self.windows_mode { " (Windows taskbar mode: Windows' desktop)" } else { "" });
             let Some(mon) = primary_monitor() else {
                 eprintln!("veloce: no primary monitor found");

@@ -7,6 +7,15 @@ pub const VK_RWIN: u32 = 0x5C;
 /// An unassigned key. Windows opens Start on a Win release only when no other key came since the Win press, so a tap
 /// of this one before the release keeps Start shut. Other programs (topbar, Windows itself) use it the same way.
 pub const VK_UNASSIGNED: u32 = 0xE8;
+/// The mark (`dwExtraInfo`) on every key veloce sends itself, so its own hook knows them.
+pub const OURS: usize = 0x5645_4C4F;
+
+/// Whether a key event is not the user's. A key a program sent (`sent`) may be the user's all the same: remote tools
+/// (TailRemote, RustDesk) and the on-screen keyboard type that way. With `remote_keys` on they count, as they do for
+/// Windows; veloce's own never do.
+pub fn not_the_users(sent: bool, extra: usize, remote_keys: bool) -> bool {
+    sent && (extra == OURS || !remote_keys)
+}
 
 /// What the hook has seen of the Win keys.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,8 +28,8 @@ pub struct WinKey {
 
 impl WinKey {
     /// One key event. True when this is the release of a Win key pressed on its own: open the launcher.
-    /// `injected`: sent by a program (SendInput), not typed. Those never start or end a Win press of ours (a remote
-    /// tool or a macro must not open the launcher), but an injected key between Win down and up still makes it a
+    /// `injected`: not the user's (see `not_the_users`). Those never start or end a Win press of ours (veloce's own
+    /// keys must not open the launcher), but an injected key between Win down and up still makes it a
     /// shortcut, as it does for Windows.
     pub fn event(&mut self, vk: u32, down: bool, injected: bool) -> bool {
         let bit = match vk {
@@ -124,7 +133,7 @@ pub fn remote_class(class: &str) -> bool {
 
 #[cfg(windows)]
 pub mod sys {
-    use super::{Combo, VK_UNASSIGNED, WinKey, remote_class};
+    use super::{Combo, OURS, VK_UNASSIGNED, WinKey, not_the_users, remote_class};
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -148,6 +157,8 @@ pub mod sys {
     /// The host window (as a number: a handle cannot cross threads) and whether the Win key is ours right now.
     static HOST: AtomicIsize = AtomicIsize::new(0);
     static ENABLED: AtomicBool = AtomicBool::new(false);
+    /// Whether keys sent by a remote tool count as typed (`remote_keys`).
+    static REMOTE_KEYS: AtomicBool = AtomicBool::new(true);
 
     thread_local! {
         /// The hook runs only on its own thread, so its state needs no lock.
@@ -184,7 +195,9 @@ pub mod sys {
     }
 
     /// Whether a lone Win opens the launcher: on while veloce has the taskbar's place and `win_key` is set.
-    pub fn set_enabled(on: bool) {
+    /// `remote_keys`: keys a remote tool sends count too.
+    pub fn set_enabled(on: bool, remote_keys: bool) {
+        REMOTE_KEYS.store(remote_keys, Ordering::SeqCst);
         ENABLED.store(on, Ordering::SeqCst);
     }
 
@@ -201,7 +214,7 @@ pub mod sys {
     fn release_quietly(vk: u32) -> bool {
         let key = |vk: u32, flags: KEYBD_EVENT_FLAGS| INPUT {
             r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk as u16), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk as u16), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: OURS } },
         };
         let v = [key(VK_UNASSIGNED, KEYBD_EVENT_FLAGS(0)), key(VK_UNASSIGNED, KEYEVENTF_KEYUP), key(vk, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)];
         // SAFETY: the array outlives the call.
@@ -220,7 +233,7 @@ pub mod sys {
             // SAFETY: for WH_KEYBOARD_LL, lParam points to this struct for the length of the call.
             let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
             let down = wp.0 == WM_KEYDOWN as usize || wp.0 == WM_SYSKEYDOWN as usize;
-            let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
+            let injected = not_the_users(k.flags.0 & LLKHF_INJECTED.0 != 0, k.dwExtraInfo, REMOTE_KEYS.load(Ordering::Relaxed));
             let is_win = k.vkCode == super::VK_LWIN || k.vkCode == super::VK_RWIN;
             // Win+1…9, Win+A, Win+N and Win+V: the hidden taskbar answered them; now veloce does. The key never reaches Windows.
             if !is_win && !injected {
@@ -357,6 +370,15 @@ mod tests {
         assert!(!k.event(VK_LWIN, true, false));
         assert!(!k.event(VK_UNASSIGNED, true, true));
         assert!(!k.event(VK_LWIN, false, false));
+    }
+
+    #[test]
+    fn keys_from_a_remote_tool_count_but_never_our_own() {
+        assert!(!not_the_users(false, 0, true), "typed");
+        assert!(!not_the_users(false, 0, false), "typed");
+        assert!(!not_the_users(true, 0, true), "a remote tool");
+        assert!(not_the_users(true, 0, false), "a remote tool, turned off");
+        assert!(not_the_users(true, OURS, true), "our own quiet release");
     }
 
     #[test]

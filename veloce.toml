@@ -26,6 +26,9 @@ hide_taskbar = true
 # The Win key on its own opens the launcher instead of the Start menu (while veloce has the taskbar's place, not after
 # a right-click switch to the Windows taskbar). Win+E, Win+R and the other Win shortcuts stay Windows'.
 win_key = true
+# The Win key and its shortcuts also work from a remote tool that types for you (TailRemote, RustDesk) and from the
+# on-screen keyboard. false: only keys typed on this PC count, so a macro program cannot open the launcher.
+remote_keys = true
 # Who draws the desktop: "windows" (Windows' own, untouched) or "winrust" (WinRust's desktop, rust-explorer --desktop,
 # with WinRust's right-click menu). Veloce starts WinRust's desktop and ends it when veloce quits or you switch to the
 # Windows taskbar, so Windows' desktop comes back. It needs rust-explorer.exe (installed, or built next to veloce.exe).
