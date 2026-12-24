@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
   <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
@@ -28,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主题下的 WinRust 桌面：顶部深色任务栏、应用图标、CPU 与内存小组件，以及干净的 Windows 11 壁纸" width="100%"></p>
 
@@ -106,7 +107,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 **手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 
-安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文、한국어、Українська（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
+安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
 
 </details>
 
@@ -172,7 +173,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 | **平铺** | 顶部一条细栏，琥珀色点缀，圆角同「正常」；「平铺窗口」把打开的窗口并排放好 |
 | **白色道路** | 浅象牙色配金色：栏、面板和 rust-settings 背后是淡淡的多边形三角形，有些用金色勾边 |
 | **红宝石** | 深石榴红配明亮的红宝石色点缀：平滑的上下渐变，带一层柔和光泽，出现在栏和面板背后 |
-| **Windows 98** (BETA) | 经典灰色配藏青色点缀，直角，Tahoma。目前仅包含颜色、圆角和字体，尚无 3D 斜面边框 |
+| **Windows 98** (BETA) | 经典灰色配藏青色点缀，直角，Tahoma。任务栏和资源管理器带 3D 斜面边框 |
 | **Windows 7** (BETA) | 类 Aero 毛玻璃蓝配白色文字 |
 | **Oxid** (BETA; [@bloodyhill](https://github.com/bloodyhill)) | 在 GPU 上渲染的 Liquid Glass 停靠栏与面板；玻璃效果可关闭 |
 

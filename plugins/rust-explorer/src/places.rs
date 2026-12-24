@@ -9,8 +9,7 @@ thread_local! {
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
 pub(super) fn place_desk_list(list: HWND) {
-    let (.., vw, vh) = virt();
-    unsafe { MoveWindow(list, 0, 0, vw, vh, 1) };
+    desk::place_list(list);
     desk::relayout(list); // the bar's strips or a monitor changed
 }
 
@@ -56,11 +55,7 @@ pub(super) fn save_place(h: HWND) {
     let f = place_file();
     let _ = fs::create_dir_all(f.parent().unwrap_or(&f));
     let _ = fs::write(f, format!("{} {} {} {} {}", if wp.showCmd == SW_SHOWMAXIMIZED as u32 { "max" } else { "normal" }, r.left, r.top, r.right, r.bottom));
-    let _ = fs::write(sort_file(), format!("{} {}", SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed) as u8));
 }
-
-/// The file manager's sort order: %APPDATA%\rust-explorer\sort.txt, `column ascending` (columns of sort_rows, 1 = ascending).
-pub(super) fn sort_file() -> PathBuf { place_file().with_file_name("sort.txt") }
 
 /// Saved width (in DIP) of the left navigation pane: %APPDATA%\rust-explorer\nav.txt.
 pub(super) fn nav_file() -> PathBuf { place_file().with_file_name("nav.txt") }
@@ -75,6 +70,7 @@ pub(super) fn save_nav_w(w: i32) {
     let _ = fs::write(f, w.to_string());
 }
 
+/// A folder's sort order in folders.txt: `column ascending` (columns of sort_rows, 1 = ascending).
 pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     let (c, a) = s.trim().split_once(' ')?;
     let c: usize = c.parse().ok()?;
@@ -95,7 +91,7 @@ pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_commo
     if autohide || (theme == Style::Dock && side == Side::Bottom) { return (0, 0); }
     let thick = b.bottom - b.top;
     let valid_thick = thick > 0 && thick <= (sh / 4).max(1);
-    if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
+    if side == Side::Top {
         if valid_thick && b.top <= sh / 4 && b.bottom >= 0 { (b.bottom.max(thick), 0) } else { (0, 0) }
     } else if side == Side::Bottom {
         if valid_thick && b.bottom >= sh * 3 / 4 && b.top <= sh { (0, (sh - b.top).max(thick)) } else { (0, 0) }
@@ -128,12 +124,12 @@ pub(super) fn work_strips() -> (i32, i32) {
     use winrust_common::style::{self, Side, Style};
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let (side, theme) = (style::side(), style::style());
+    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::style());
     let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
     let autohide = style::autohide() || floats;
     let bar_s = bar_strips(side, theme, autohide, b, sh);
     if bar_s == (0, 0) && !autohide && !(theme == Style::Dock && side == Side::Bottom) {
-        if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
+        if side == Side::Top {
             return (fallback.0, 0);
         } else if side == Side::Bottom {
             return (0, fallback.1);

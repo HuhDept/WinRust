@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
   <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
@@ -28,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <b>한국어</b> · <a href="README.fr.md">Français</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.fr.md">Français</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal 테마의 WinRust 바탕 화면: 상단의 어두운 바, 앱 아이콘, CPU 및 메모리 위젯, 깔끔한 Windows 11 배경" width="100%"></p>
 
@@ -172,7 +173,7 @@ WinRust 바탕 화면의 빈 공간을 마우스 오른쪽 버튼으로 클릭�
 | **Tiling** | 위쪽의 얇은 작업 표시줄, 호박색 강조색, Normal과 같은 둥근 모서리. "Tile the windows"로 창을 나란히 배치합니다. |
 | **White road** | 아이보리색과 금색. 작업 표시줄, 패널, rust-settings 뒤에 옅은 저폴리곤 삼각형과 금색 선이 표시됩니다. |
 | **Ruby** | 짙은 가넷색과 밝은 루비 강조색. 작업 표시줄과 패널 뒤에 부드러운 수직 그라데이션과 은은한 광택이 표시됩니다. |
-| **Windows 98 (베타)** | 고전적인 회색과 남색 강조색, 각진 모서리, Tahoma. 아직 3D 입체 효과는 없으며 색상, 모서리, 글꼴만 적용합니다. |
+| **Windows 98 (베타)** | 고전적인 회색과 남색 강조색, 각진 모서리, Tahoma. 패널과 탐색기에 3D 입체 효과가 있습니다. |
 | **Windows 7 (베타)** | 흰색 글자의 Aero풍 반투명 파란색 |
 | **Oxid** (베타; [@bloodyhill](https://github.com/bloodyhill)) | GPU에서 렌더링되는 Liquid Glass 독 및 패널; 유리 효과는 끌 수 있습니다. |
 
