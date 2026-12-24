@@ -20,7 +20,7 @@ use crate::win::{App, WM_MOUSELEAVE, client_point, create_layer_window, log, reg
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP, VK_SPACE, VK_DELETE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
@@ -34,7 +34,7 @@ pub fn register() -> Result<()> {
 
 pub struct Flyout {
     hwnd: HWND,
-    kind: FlyoutKind,
+    pub kind: FlyoutKind,
     /// The pill that opened it.
     pub pill: usize,
     anchor: Bounds,
@@ -226,6 +226,7 @@ impl Flyout {
             }
             FlyoutKind::Quick => crate::quick::quick_scene(&self.quick_view(), &m, self.hover),
             FlyoutKind::Notifications => crate::notes::notes_scene(&notes_view(), &m, self.hover),
+            FlyoutKind::Clips => crate::clips::clips_scene(&clips_view(self.selected), &m, self.hover),
             FlyoutKind::TrayOverflow => {
                 let keys = crate::traywin::image_keys();
                 let hover = match self.hover {
@@ -864,8 +865,68 @@ impl Flyout {
                 }
                 return self.power(p);
             }
+            Action::Clip(i) => return self.paste_clips(Some(i), app),
+            Action::PasteClips => return self.paste_clips(None, app),
+            Action::TickClip(i) => {
+                crate::clips::sys::with(|c| c.toggle_tick(i));
+                self.selected = i;
+                self.month
+            }
+            Action::PinClip(i) => {
+                crate::clips::sys::with(|c| c.toggle_pin(i));
+                self.month
+            }
+            Action::RemoveClip(i) => {
+                crate::clips::sys::with(|c| c.remove(i));
+                self.month
+            }
+            Action::ClearClips => {
+                crate::clips::sys::with(crate::clips::Clips::clear);
+                self.selected = 0;
+                self.month
+            }
             Action::VolumeSlider | Action::BrightnessSlider => return,
         };
+        self.update(app);
+    }
+
+    /// Pastes clip `one`, or the ticked clips together, into the window that was in front when the history opened.
+    fn paste_clips(&mut self, one: Option<usize>, app: &mut App) {
+        let text = crate::clips::sys::with(|c| match one {
+            Some(i) => c.list.get(i).map(|x| x.text.clone()),
+            None => c.joined(),
+        });
+        let Some(text) = text else { return };
+        crate::clips::sys::with(|c| c.ticked.clear());
+        self.closing = true;
+        // pasted by the host once this flyout is gone, so the focus can go back to the target
+        crate::clips::sys::paste_later(app.host(), text);
+    }
+
+    /// The history's keys: Up and Down choose, Space ticks, Enter pastes (the ticked ones, if any), Delete removes,
+    /// P pins.
+    fn clips_key(&mut self, key: u16, app: &mut App) {
+        let (len, ticked) = crate::clips::sys::with(|c| (c.list.len(), !c.ticked.is_empty()));
+        if len == 0 {
+            return;
+        }
+        let i = self.selected.min(len - 1);
+        if key == VK_UP.0 {
+            self.selected = i.saturating_sub(1);
+        } else if key == VK_DOWN.0 {
+            self.selected = (i + 1).min(len - 1);
+        } else if key == VK_SPACE.0 {
+            return self.act(Action::TickClip(i), app);
+        } else if key == VK_RETURN.0 {
+            return self.paste_clips(if ticked { None } else { Some(i) }, app);
+        } else if key == VK_DELETE.0 {
+            crate::clips::sys::with(|c| c.remove(i));
+            self.selected = i.min(len.saturating_sub(2));
+        } else if key == u16::from(b'P') {
+            return self.act(Action::PinClip(i), app);
+        } else {
+            return;
+        }
         self.update(app);
     }
 
@@ -959,6 +1020,32 @@ fn shortcut_target(lnk: &str) -> Option<String> {
         link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
         let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         Some(String::from_utf16_lossy(&buf[..n])).filter(|s| !s.is_empty())
+    }
+}
+
+/// What the clipboard history shows.
+fn clips_view(selected: usize) -> crate::clips::ClipsView {
+    let clips = crate::clips::sys::with(|c| c.clone());
+    let n = clips.ticked.len();
+    crate::clips::ClipsView {
+        selected: selected.min(clips.list.len().saturating_sub(1)),
+        clips,
+        title: t!("Буфер обмена", "Clipboard", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", tw: "剪貼簿",
+            ko: "클립보드", cs: "Schránka", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano").to_string(),
+        clear_label: t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", tw: "全部清除",
+            ko: "모두 지우기", cs: "Vymazat vše", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Tümünü temizle").to_string(),
+        empty_label: t!("Пока ничего не скопировано", "Nothing copied yet", ja: "まだ何もコピーされていません",
+            pt: "Nada copiado ainda", zh: "尚未复制任何内容", tw: "尚未複製任何內容", ko: "아직 복사한 항목이 없음",
+            cs: "Zatím nic nezkopírováno", es: "Aún no se ha copiado nada", de: "Noch nichts kopiert",
+            fr: "Rien n’a encore été copié", tr: "Henüz bir şey kopyalanmadı").to_string(),
+        hint: t!("Enter вставляет, пробел отмечает несколько", "Enter pastes, Space ticks several",
+            ja: "Enter で貼り付け、Space で複数選択", pt: "Enter cola, Espaço marca vários", zh: "Enter 粘贴，空格勾选多项",
+            tw: "Enter 貼上，空白鍵勾選多項", ko: "Enter로 붙여넣기, Space로 여러 개 선택", cs: "Enter vloží, mezerník označí více",
+            es: "Intro pega, Espacio marca varios", de: "Enter fügt ein, Leertaste markiert mehrere",
+            fr: "Entrée colle, Espace en coche plusieurs", tr: "Enter yapıştırır, Boşluk birkaçını işaretler").to_string(),
+        paste_label: tf!("Вставить вместе: {n}", "Paste {n} together", ja: "{n} 件をまとめて貼り付け", pt: "Colar {n} juntos",
+            zh: "一起粘贴 {n} 项", tw: "一起貼上 {n} 項", ko: "{n}개 함께 붙여넣기", cs: "Vložit {n} najednou",
+            es: "Pegar {n} juntos", de: "{n} zusammen einfügen", fr: "Coller {n} ensemble", tr: "{n} öğeyi birlikte yapıştır"),
     }
 }
 
@@ -1237,7 +1324,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let key = wp.0 as u16;
             // SAFETY: plain value out.
             let ctrl = unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0;
-            if key == VK_ESCAPE.0 {
+            let mut clips = false;
+            with_flyout(hwnd, |f, _| clips = f.kind == FlyoutKind::Clips);
+            if clips && key != VK_ESCAPE.0 {
+                with_flyout(hwnd, |f, a| f.clips_key(key, a));
+            } else if key == VK_ESCAPE.0 {
                 // Esc in a row's actions goes back to the results; else it closes.
                 let mut back = false;
                 with_flyout(hwnd, |f, a| back = f.leave_acts(a));

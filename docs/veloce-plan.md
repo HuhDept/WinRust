@@ -61,6 +61,10 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
+- **Clipboard history with multi-paste** (Win+V, in place of Windows' own while veloce runs): the last 25 texts copied,
+  newest first. Enter (or a click) pastes one into the window that was in front; Space (or the box) ticks several and
+  Enter pastes them together, one per line, in the order ticked (the box shows the number). P pins, Delete removes,
+  "Clear all" keeps pins. In memory only; copies a password manager marks as private are never kept. Text only for now.
 - Store apps on the dock: their windows are grouped by app id, not by exe (many belong to ApplicationFrameHost.exe),
   so Calculator and Notepad get an icon each with their own logo, and a pinned Store app (Terminal) gathers its
   windows. Right-click a running Store app → Pin to dock pins its app id.
@@ -79,14 +83,15 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 1. **Pull request** for veloce, once the installer is tried.
 2. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
 
-## Clipboard history with multi-paste (idea)
+## Clipboard history with multi-paste
 
 What exists: WinRust's topbar has its own Win+V clipboard panel (`plugins/topbar/src/hist.rs`): the last texts and
 images copied, pin / unpin, remove one, clear all (pins stay). It is kept in memory only, and copies a password manager
 marks as private are left out. Under veloce, Explorer still runs, so Win+V opens Windows' own clipboard history. Neither
 one has Android-style multi-paste.
 
-Plan for veloce: a clipboard flyout (Win+V, and a pill or a dock button), built on topbar's `hist.rs` logic, with what
+Built (`plugins/veloce/src/clips.rs`): text clips, multi-paste, pins, privacy. Still to do from the plan: images,
+paste as plain text, editing a clip, a separator setting, pins that survive a restart, a pill or dock button. What
 Android's keyboard clipboard offers:
 
 - **Recent clips as chips/cards**, newest first, text and images, pinned ones kept on top.

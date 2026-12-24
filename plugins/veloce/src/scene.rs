@@ -83,6 +83,13 @@ pub enum Action {
     NotesAccess,
     /// A power button of the system flyout.
     Power(crate::flyout::Power),
+    /// Clipboard history: paste clip n, tick it for a multi-paste, pin or remove it, clear all, paste the ticked ones.
+    Clip(usize),
+    TickClip(usize),
+    PinClip(usize),
+    RemoveClip(usize),
+    ClearClips,
+    PasteClips,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

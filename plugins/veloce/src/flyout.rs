@@ -17,6 +17,8 @@ pub enum FlyoutKind {
     Quick,
     /// The notifications Windows keeps.
     Notifications,
+    /// Clipboard history (Win+V); no pill opens it.
+    Clips,
 }
 
 /// The flyout a module's pill opens, if any.

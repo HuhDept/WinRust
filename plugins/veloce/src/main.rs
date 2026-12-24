@@ -20,6 +20,7 @@ mod anim;
 mod bar;
 mod calendar;
 mod calc;
+mod clips;
 mod commands;
 mod config;
 mod dock;
@@ -346,6 +347,7 @@ mod win {
         crate::dockwin::register()?;
         crate::dockwin::watch_windows();
         crate::keys::sys::start(hwnd);
+        crate::clips::sys::listen(hwnd);
         // The launcher's app list: read once in the background now (a few hundred ms), so it is there on first use.
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO);
         let mut watched = files::candidates(Palette::FILE);
@@ -1304,6 +1306,27 @@ mod win {
                         None => trace!("Win+A: no status pill in veloce.toml"),
                     }
                 }
+                crate::keys::Combo::Clips => self.open_clips(),
+            }
+        }
+
+        /// Win+V: clipboard history, under the middle of the bar. A pick is pasted into the window in front now.
+        pub(crate) fn open_clips(&mut self) {
+            if self.flyout.as_ref().is_some_and(|f| f.kind == flyout::FlyoutKind::Clips) {
+                self.close_flyout(false);
+                return;
+            }
+            self.close_flyout(false);
+            // SAFETY: plain query.
+            crate::clips::sys::set_target(unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) });
+            let (y, h) = self.layout.pills.first().map_or((0.0, 1.0), |p| (p.y, p.h));
+            let anchor = Bounds { x: self.monitor.x + (self.monitor.w / 2.0).round() - 1.0, y: self.monitor.y + y, w: 2.0, h };
+            match Flyout::open(self, flyout::FlyoutKind::Clips, usize::MAX, anchor, self.monitor) {
+                Ok(f) => {
+                    self.flyout = Some(f);
+                    self.start_anim();
+                }
+                Err(e) => log("flyout", &e),
             }
         }
 
@@ -1447,6 +1470,14 @@ mod win {
                     a.watch_strips();
                     a.start_key();
                 });
+                return LRESULT(0);
+            }
+            WM_CLIPBOARDUPDATE => {
+                crate::clips::sys::on_update(hwnd);
+                return LRESULT(0);
+            }
+            crate::clips::sys::WM_APP_PASTE => {
+                crate::clips::sys::paste_pending(hwnd);
                 return LRESULT(0);
             }
             crate::keys::sys::WM_APP_COMBO => {

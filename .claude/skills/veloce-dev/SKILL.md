@@ -171,3 +171,15 @@ runs them in `run_command`. A new action: a `Kind` and `Do` variant, an entry, a
   only. `search()` asks only when the query changed; `compose()` builds the rows.
 - Row actions (`actions.rs`): Tab swaps `results` for the row's actions (`Do::Act`) and keeps the row in
   `Flyout::acts`; `leave_acts()` composes the results again. Which actions a row gets is `actions::of`.
+
+## Flyouts without a pill, posted work, Store apps
+
+- A flyout no pill opens (clipboard history, `FlyoutKind::Clips`) is opened with pill index `usize::MAX` and an anchor
+  in the middle of the bar (`App::open_clips`). Never index `layout.pills` with a flyout's `pill`.
+- Code in a flyout's handlers runs inside `with_flyout`, while the flyout is taken out of the `App`: close it with
+  `self.closing = true`, not `app.close_flyout`, and post anything that needs the focus back on another window to the
+  host (`clips::sys::paste_later` → `WM_APP_PASTE`). `WM_APP` numbers in use: 1–5, 21, 30.
+- Store apps on the dock are grouped by app id (`dock::Win::app`, read only for `dock::maybe_store` exes), never by
+  exe: many share ApplicationFrameHost.exe. A Store item's `icon` is its app id, so its logo loads and Pin pins the id.
+- The installer (`src/install/veloce.rs`) puts default settings in `%ProgramData%\WinRust`, read-only for the user:
+  writes the user makes (pins) go to `%APPDATA%\WinRust` (`files::user_file`), which is read before ProgramData.
