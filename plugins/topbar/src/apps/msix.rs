@@ -17,18 +17,22 @@ pub(crate) unsafe fn version_strings(exe: &str) -> Vec<String> {
     let w = wide(exe);
     let size = GetFileVersionInfoSizeW(w.as_ptr(), null_mut());
     if size > 0 {
-        let mut buf = vec![0u8; size as usize];
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
         if GetFileVersionInfoW(w.as_ptr(), 0, size, buf.as_mut_ptr() as _) != 0 {
             // the first language / code page the file lists
             let (mut p, mut n) = (null_mut(), 0u32);
-            if VerQueryValueW(buf.as_ptr() as _, wide(r"\VarFileInfo\Translation").as_ptr(), &mut p, &mut n) != 0 && n >= 4 {
-                let (lang, cp) = (*(p as *const u16), *(p as *const u16).add(1));
+            if VerQueryValueW(buf.as_ptr() as _, wide(r"\VarFileInfo\Translation").as_ptr(), &mut p, &mut n) != 0 && !p.is_null() && n >= 4 {
+                let (lang, cp) = (std::ptr::read_unaligned(p as *const u16), std::ptr::read_unaligned((p as *const u16).add(1)));
                 for key in ["FileDescription", "ProductName"] {
                     let q = wide(&format!(r"\StringFileInfo\{lang:04x}{cp:04x}\{key}"));
                     let (mut v, mut vn) = (null_mut(), 0u32);
-                    if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && vn > 1 {
-                        let s = String::from_utf16_lossy(std::slice::from_raw_parts(v as *const u16, vn as usize - 1)).trim().to_string();
-                        if !s.is_empty() && s.len() < 48 {
+                    if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && !v.is_null() && vn > 0 {
+                        let units: Vec<u16> = (0..vn as usize)
+                            .map(|i| std::ptr::read_unaligned((v as *const u16).add(i)))
+                            .take_while(|&c| c != 0)
+                            .collect();
+                        let s = String::from_utf16_lossy(&units).trim().to_string();
+                        if !s.is_empty() && s.chars().count() < 48 {
                             names.push(s);
                         }
                     }
@@ -46,8 +50,8 @@ pub(crate) unsafe fn exe_names(exe: &str) -> Vec<String> {
     let file = exe.rsplit('\\').next().unwrap_or(exe);
     if !file.is_empty() {
         names.push(file.to_string());
-        if let Some(stem) = file.strip_suffix(".exe") {
-            names.push(stem.to_string());
+        if file.len() > 4 && file[file.len() - 4..].eq_ignore_ascii_case(".exe") {
+            names.push(file[..file.len() - 4].to_string());
         }
     }
     names.extend(version_strings(exe));

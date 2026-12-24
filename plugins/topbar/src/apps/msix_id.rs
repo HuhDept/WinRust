@@ -30,7 +30,7 @@ pub(crate) fn pick_app_id(family: &str, known: &str, names: &[String], entries: 
         .collect();
     let known_trimmed = known.trim();
     let known = known_trimmed.to_lowercase();
-    if known.starts_with(&prefix) {
+    if known.starts_with(&prefix) && !known_trimmed.contains(['\\', '/', '\0']) {
         // the shortcut or the window names its app itself: that is the answer, listed or not
         return Some(of_family.iter().find(|(_, id)| id.to_lowercase() == known).map_or_else(|| known_trimmed.to_string(), |(_, id)| id.to_string()));
     }

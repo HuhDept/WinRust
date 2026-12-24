@@ -63,7 +63,8 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 /// inside a package folder or no app of the package is its own (`pick_app_id`).
 pub(super) unsafe fn msix_exe_icon(exe: &str, known: impl FnOnce() -> String) -> HICON {
     let Some((family, _)) = msix_family(exe) else { return null_mut() };
-    let (known, names) = (known(), exe_names(exe));
+    let known = known();
+    let names = if known.trim().to_lowercase().starts_with(&format!("{family}!")) { vec![] } else { exe_names(exe) };
     let list = || fly::apps_folder();
     let Some(id) = APP_IDS.with(|ids| family_app_id(ids, &family, &known, &names, list)) else { return null_mut() };
     item_icon(&format!(r"shell:AppsFolder\{id}"), icon_px())

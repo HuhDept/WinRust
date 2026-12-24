@@ -80,8 +80,10 @@ unsafe fn msix_app_id(lnk: &str) -> Option<String> {
     let w = wide(lnk);
     let target = lnk_target(&w);
     // the exe's version strings and the Apps folder listing only for a shortcut into a package folder
-    msix_family(&target)?;
-    shortcut_target_id(&target, &lnk_aumid(&w), &exe_names(&target), &fly::apps_folder())
+    let (family, _) = msix_family(&target)?;
+    let known = lnk_aumid(&w);
+    let names = if known.trim().to_lowercase().starts_with(&format!("{family}!")) { vec![] } else { exe_names(&target) };
+    shortcut_target_id(&target, &known, &names, &fly::apps_folder())
 }
 
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).
