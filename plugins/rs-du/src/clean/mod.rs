@@ -1,6 +1,7 @@
 // Cleaner for ordinary users: every item says what it is, how risky it is and how it goes away.
 // Safe/Rebuild items regenerate on their own and are picked by default; Ask items (old files, recycle bin, Windows.old)
 // are only removed when chosen. Files go to a per-drive quarantine for 30 days (`--restore`, `--purge`).
+// The component store and the hibernation file are Windows' own: DISM and powercfg shrink them, no file is touched here.
 // shortcuts: Windows.old/SoftwareDistribution may need ownership rights (reported as "partly kept");
 // leftovers of uninstalled programs in AppData are not detected; no restore point is created (quarantine instead).
 use crate::*;
@@ -12,11 +13,16 @@ pub(super) const QUAR_DAYS: u64 = 30;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Risk { Safe, Rebuild, Ask }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum How { Wipe, Remove, Quarantine }
+enum How { Wipe, Remove, Quarantine, Components, Hibernation }
 
 struct Item { risk: Risk, how: How, label: String, note: &'static str, paths: Vec<PathBuf>, bytes: u64, min_age: Duration }
 
 pub(super) fn size_of(p: &Path) -> u64 { if p.is_dir() { dir_size(p) } else { p.metadata().map_or(0, |m| m.len()) } }
+
+/// True when `p` or a folder above it is a symlink or junction. A user can put one in place of %TEMP%, a cache or the
+/// quarantine, and this elevated process would then delete or move what it points at.
+// shortcut: checked right before use, not held open: a swap during the operation itself still wins; open by handle if that matters.
+pub(super) fn linked(p: &Path) -> bool { p.ancestors().any(|a| a.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())) }
 
 pub(super) fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
@@ -117,6 +123,11 @@ fn old_downloads() -> Option<Item> {
         note: t!("Скорее всего, программы уже установлены.", "Most likely the programs are already installed.", ja: "おそらくそのプログラムはすでにインストール済みです。", pt: "Provavelmente os programas já estão instalados.", zh: "程序很可能已经安装。", es: "Lo más probable es que esos programas ya estén instalados.", de: "Die Programme sind höchstwahrscheinlich bereits installiert.", fr: "Les programmes sont probablement déjà installés.", tr: "Programlar büyük olasılıkla zaten yüklü.", tw: "這些程式多半已經安裝完成。", uk: "Найімовірніше, програми вже встановлено."), paths, bytes: 0, min_age: Duration::ZERO })
 }
 
+/// Is this file inside the user's profile? Both in lower case, `profile` with its closing backslash; the drive letter does not count.
+fn in_profile(path: &str, profile: &str) -> bool {
+    path.get(3..).zip(profile.get(3..)).is_some_and(|(p, me)| p.starts_with(me))
+}
+
 /// Biggest forgotten videos/archives/installers in the user's own folders (not cloud folders, not AppData).
 fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip: &[PathBuf]) -> Vec<Item> {
     const EXT: [&str; 10] = ["mp4", "mkv", "avi", "mov", "iso", "zip", "rar", "7z", "exe", "msi"];
@@ -126,12 +137,17 @@ fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip:
         .filter(|(id, r)| !r.dir && tot.get(*id).is_some_and(|&s| s >= 1 << 30) && r.name.rsplit_once('.').is_some_and(|(_, e)| EXT.contains(&e.to_lowercase().as_str())))
         .map(|(&id, _)| (tot[&id], id)).collect();
     c.sort_by_key(|&(s, _)| Reverse(s));
+    let note = if records_access(winrust_common::reg::get_dword(r"HKLM\SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate")) {
+        t!("Большой файл, который давно не открывали.", "A large file that has not been opened for a long time.", ja: "長期間開かれていない大きなファイルです。", pt: "Um arquivo grande que não é aberto há muito tempo.", zh: "很久没有打开过的大文件。", es: "Un archivo grande que no se abre desde hace mucho.", de: "Eine große Datei, die lange nicht geöffnet wurde.", fr: "Fichier volumineux qui n’a pas été ouvert depuis longtemps.", tr: "Uzun süredir açılmamış büyük bir dosya.", tw: "很久沒有開啟過的大型檔案。", uk: "Великий файл, який давно не відкривали.")
+    } else {
+        t!("Большой файл, который давно не менялся. Открывали ли его, неизвестно: Windows не записывает время доступа.", "A large file that has not changed for a long time. Whether it was opened is unknown: Windows does not record access times here.", ja: "長期間変更されていない大きなファイルです。Windows がアクセス日時を記録していないため、開かれたかどうかは不明です。", pt: "Um arquivo grande que não muda há muito tempo. Não dá para saber se foi aberto: o Windows não registra a hora de acesso aqui.", zh: "很久没有更改过的大文件。是否打开过未知：Windows 未记录访问时间。", es: "Un archivo grande que no cambia desde hace mucho. No se sabe si se abrió: Windows no registra aquí la hora de acceso.", de: "Eine große Datei, die lange nicht geändert wurde. Ob sie geöffnet wurde, ist unbekannt: Windows zeichnet hier keine Zugriffszeiten auf.", fr: "Fichier volumineux qui n’a pas changé depuis longtemps. Impossible de savoir s’il a été ouvert : Windows n’enregistre pas les dates d’accès ici.", tr: "Uzun süredir değişmemiş büyük bir dosya. Açılıp açılmadığı bilinmiyor: Windows burada erişim zamanını kaydetmiyor.", tw: "很久沒有變更過的大型檔案。是否開啟過不得而知：Windows 未記錄存取時間。", uk: "Великий файл, який давно не змінювався. Чи відкривали його, невідомо: Windows не записує час доступу.")
+    };
     let mut out = vec![];
     for (s, id) in c {
         let p = PathBuf::from(path_of(recs, id, drive).0);
         let low = p.to_string_lossy().to_lowercase();
-        if low.get(3..) != me.get(3..).and_then(|rel| low.get(3..3 + rel.len())) || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
-        out.push(Item { risk: Risk::Ask, how: How::Quarantine, label: p.to_string_lossy().into(), note: t!("Большой файл, который давно не открывали.", "A large file that has not been opened for a long time.", ja: "長期間開かれていない大きなファイルです。", pt: "Um arquivo grande que não é aberto há muito tempo.", zh: "很久没有打开过的大文件。", es: "Un archivo grande que no se abre desde hace mucho.", de: "Eine große Datei, die lange nicht geöffnet wurde.", fr: "Fichier volumineux qui n’a pas été ouvert depuis longtemps.", tr: "Uzun süredir açılmamış büyük bir dosya.", tw: "很久沒有開啟過的大型檔案。", uk: "Великий файл, який давно не відкривали."), paths: vec![p], bytes: s, min_age: Duration::ZERO });
+        if !in_profile(&low, &me) || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
+        out.push(Item { risk: Risk::Ask, how: How::Quarantine, label: p.to_string_lossy().into(), note, paths: vec![p], bytes: s, min_age: Duration::ZERO });
         if out.len() == 15 { break; }
     }
     out
@@ -159,6 +175,8 @@ fn select(s: &str, sel: &mut [bool]) {
 
 
 mod quarantine;
+mod system;
+use system::{free_space, measure, records_access, system_items, system_tool};
 
 pub use quarantine::{purge, restore};
 use quarantine::{quarantine, remove};
@@ -180,10 +198,11 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     let skip = dl.as_ref().map(|d| d.paths.clone()).unwrap_or_default();
     items.extend(dl);
     items.extend(big_old(recs, tot, drive, &skip));
+    items.extend(system_items(drive));
     items.retain_mut(|i| {
-        i.paths.retain(|p| p.exists());
-        if i.bytes == 0 { i.bytes = i.paths.iter().map(|p| size_of(p)).sum(); }
-        i.bytes >= 1 << 20 // crumbs (an "empty" recycle bin is 987 bytes) are noise
+        i.paths.retain(|p| p.exists() && !linked(p));
+        if i.bytes == 0 { i.bytes = i.paths.iter().map(|p| measure(i.how, p)).sum(); }
+        i.how == How::Components || i.bytes >= 1 << 20 // crumbs (an "empty" recycle bin is 987 bytes) are noise
     });
     items.sort_by_key(|i| (i.risk as u8, Reverse(i.bytes)));
 
@@ -199,8 +218,8 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
                 Risk::Ask => t!("ТОЛЬКО ПО ВАШЕМУ ВЫБОРУ: проверьте, что это вам не нужно", "YOUR CHOICE ONLY: make sure you do not need this", ja: "ご自身で判断: 不要かどうか確認してください", pt: "SÓ VOCÊ DECIDE: confirme que você não precisa disso", zh: "仅由你决定：请确认你不需要此项", es: "SOLO SI TÚ LO DECIDES: asegúrate de que no lo necesitas", de: "NUR NACH IHRER WAHL: Stellen Sie sicher, dass Sie das nicht brauchen", fr: "À VOUS DE DÉCIDER : vérifiez que vous n’en avez pas besoin", tr: "YALNIZCA SENİN KARARIN: buna gerçekten ihtiyacın olmadığından emin ol", tw: "自行決定：請確認您不再需要此項目", uk: "ЛИШЕ НА ВАШ РОЗСУД: переконайтеся, що це вам не потрібно"),
             });
         }
-        let fate = match (i.risk, i.how) { (Risk::Ask, How::Quarantine) => t!(" Уйдёт в карантин на 30 дней, можно вернуть (rs-du --restore).", " It goes to quarantine for 30 days and can be restored (rs-du --restore).", ja: "30 日間は隔離され、復元できます (rs-du --restore)。", pt: " Vai para a quarentena por 30 dias e pode ser restaurado (rs-du --restore).", zh: " 会进入隔离区保留 30 天，可以恢复（rs-du --restore）。", es: " Va a cuarentena durante 30 días y se puede restaurar (rs-du --restore).", de: " Es kommt für 30 Tage in die Quarantäne und kann wiederhergestellt werden (rs-du --restore).", fr: " Il est mis en quarantaine pendant 30 jours et peut être restauré (rs-du --restore).", tr: " 30 gün karantinada tutulur ve geri yüklenebilir (rs-du --restore).", tw: " 將移至隔離區保留 30 天，可透過 rs-du --restore 還原。", uk: " Переміститься до карантину на 30 днів, можна відновити (rs-du --restore)."), (Risk::Ask, _) => t!(" Удалится навсегда.", " It is deleted permanently.", ja: "完全に削除されます。", pt: " É excluído permanentemente.", zh: " 将永久删除。", es: " Se elimina de forma permanente.", de: " Es wird dauerhaft gelöscht.", fr: " Il est SUPPRIMÉ DÉFINITIVEMENT.", tr: " Kalıcı olarak silinir.", tw: " 將永久刪除。", uk: " Буде видалено назавжди."), _ => "" };
-        println!("{:>3}. {:>9}  {}\n{:>16}{}{fate}", n + 1, human(i.bytes), i.label, "", i.note);
+        let fate = match (i.risk, i.how) { (Risk::Ask, How::Quarantine) => t!(" Уйдёт в карантин на 30 дней, можно вернуть (rs-du --restore).", " It goes to quarantine for 30 days and can be restored (rs-du --restore).", ja: "30 日間は隔離され、復元できます (rs-du --restore)。", pt: " Vai para a quarentena por 30 dias e pode ser restaurado (rs-du --restore).", zh: " 会进入隔离区保留 30 天，可以恢复（rs-du --restore）。", es: " Va a cuarentena durante 30 días y se puede restaurar (rs-du --restore).", de: " Es kommt für 30 Tage in die Quarantäne und kann wiederhergestellt werden (rs-du --restore).", fr: " Il est mis en quarantaine pendant 30 jours et peut être restauré (rs-du --restore).", tr: " 30 gün karantinada tutulur ve geri yüklenebilir (rs-du --restore).", tw: " 將移至隔離區保留 30 天，可透過 rs-du --restore 還原。", uk: " Переміститься до карантину на 30 днів, можна відновити (rs-du --restore)."), (Risk::Ask, How::Wipe | How::Remove) => t!(" Удалится навсегда.", " It is deleted permanently.", ja: "完全に削除されます。", pt: " É excluído permanentemente.", zh: " 将永久删除。", es: " Se elimina de forma permanente.", de: " Es wird dauerhaft gelöscht.", fr: " Il est SUPPRIMÉ DÉFINITIVEMENT.", tr: " Kalıcı olarak silinir.", tw: " 將永久刪除。", uk: " Буде видалено назавжди."), _ => "" };
+        println!("{:>3}. {:>9}  {}\n{:>16}{}{fate}", n + 1, if i.how == How::Components { "?".into() } else { human(i.bytes) }, i.label, "", i.note);
     }
     let mut sel: Vec<bool> = items.iter().map(|i| all || if safe_only { i.risk == Risk::Safe } else { i.risk != Risk::Ask }).collect();
     let sum = |sel: &[bool]| -> u64 { items.iter().zip(sel).filter(|(_, s)| **s).map(|(i, _)| i.bytes).sum() };
@@ -215,19 +234,32 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     purge(drive, false);
     let log = env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("rs-du")).unwrap_or_default();
     let _ = fs::create_dir_all(&log);
-    if let Ok(mut f) = fs::File::create(log.join("clean-log.txt")) {
+    if !linked(&log) && let Ok(mut f) = fs::File::create(log.join("clean-log.txt")) {
         for (i, _) in items.iter().zip(&sel).filter(|(_, s)| **s) { for p in &i.paths { let _ = writeln!(f, "{}\t{}", i.bytes, p.display()); } }
     }
     let (stamp, mut seq, mut freed, mut held) = (now(), 0, 0u64, 0u64);
     for (i, _) in items.iter().zip(&sel).filter(|(_, s)| **s) {
+        if matches!(i.how, How::Components | How::Hibernation) {
+            let before = free_space(drive);
+            let ok = if i.how == How::Components {
+                system_tool("dism.exe", &["/Online", "/Cleanup-Image", "/StartComponentCleanup"])
+            } else {
+                // a size somebody set by hand keeps the file full until it is reset
+                system_tool("powercfg.exe", &["/h", "/type", "reduced"]) || (system_tool("powercfg.exe", &["/h", "/size", "0"]) && system_tool("powercfg.exe", &["/h", "/type", "reduced"]))
+            };
+            if ok { freed += free_space(drive).saturating_sub(before); } else { println!("{}", tf!("не удалось убрать: {}", "could not remove: {}", ja: "削除できませんでした: {}", pt: "não foi possível remover: {}", zh: "无法移除：{}", es: "no se pudo eliminar: {}", de: "konnte nicht entfernt werden: {}", fr: "impossible de supprimer : {}", tr: "kaldırılamadı: {}", tw: "無法移除：{}", uk: "не вдалося прибрати: {}", i.label)); }
+            continue;
+        }
         for p in &i.paths {
+            if linked(p) { continue; } // again: the answer above may have taken minutes
             match i.how {
+                How::Components | How::Hibernation => {}
                 How::Wipe => wipe(p, i.min_age),
                 How::Remove => remove(p),
                 How::Quarantine => { seq += 1; if !quarantine(p, stamp, seq) { println!("{}", tf!("не удалось убрать: {}", "could not remove: {}", ja: "削除できませんでした: {}", pt: "não foi possível remover: {}", zh: "无法移除：{}", es: "no se pudo eliminar: {}", de: "konnte nicht entfernt werden: {}", fr: "impossible de supprimer : {}", tr: "kaldırılamadı: {}", tw: "無法移除：{}", uk: "не вдалося прибрати: {}", p.display())); } }
             }
         }
-        let left: u64 = i.paths.iter().map(|p| size_of(p)).sum();
+        let left: u64 = i.paths.iter().map(|p| measure(i.how, p)).sum();
         let gone = i.bytes.saturating_sub(left);
         if i.how == How::Quarantine { held += gone } else { freed += gone }
         if left > 0 && i.how != How::Quarantine { println!("{}", tf!("частично осталось {} (занято программой или нет прав): {}", "partially left {} (in use by a program or no rights): {}", ja: "{} が残りました (プログラムが使用中、または権限がありません): {}", pt: "{} restaram parcialmente (em uso por um programa ou sem permissão): {}", zh: "部分残留 {}（被程序占用或没有权限）：{}", es: "quedó en parte {} (en uso por un programa o sin permisos): {}", de: "teilweise übrig geblieben: {} (von einem Programm verwendet oder keine Rechte): {}", fr: "{} partiellement conservé (utilisé par un programme ou droits insuffisants) : {}", tr: "{} kısmen kaldı (program kullanıyor veya izin yok): {}", tw: "部分殘留 {}（正被程式使用中或權限不足）：{}", uk: "частково залишилося {} (зайнято програмою або немає прав): {}", human(left), i.label)); }
@@ -253,9 +285,44 @@ mod tests {
     }
 
     #[test]
+    fn big_files_are_looked_for_inside_the_profile_only() {
+        let me = r"c:\users\me\";
+        assert!(in_profile(r"c:\users\me\videos\a.mkv", me));
+        for other in [r"c:\users\other\a.mkv", r"c:\users\me2\a.mkv", r"c:\a.mkv", r"c:\"] { assert!(!in_profile(other, me), "{other}"); }
+    }
+
+    #[test]
+    fn last_access_setting() {
+        for (value, on) in [(None, true), (Some(0), true), (Some(2), true), (Some(0x8000_0002), true), (Some(1), false), (Some(3), false), (Some(0x8000_0001), false), (Some(0x8000_0003), false)] {
+            assert_eq!(records_access(value), on, "{value:x?}");
+        }
+    }
+
+    #[test]
+    fn windows_items_are_offered_only_on_its_own_drive_and_never_by_default() {
+        let win = env::var("SystemRoot").unwrap().chars().next().unwrap();
+        assert!(system_items(win).iter().all(|i| i.risk == Risk::Ask) && !system_items(win).is_empty());
+        assert!(system_items(if win.eq_ignore_ascii_case(&'Z') { 'Y' } else { 'Z' }).is_empty());
+    }
+
+    #[test]
     fn rule_paths_are_absolute() {
         // a missing env var must never turn into a relative path that wipes something in the current dir
         for i in rules() { for p in &i.paths { assert!(p.is_absolute(), "{}", p.display()); } }
+    }
+
+    #[test]
+    fn junctions_and_everything_under_them_are_linked() {
+        let d = env::temp_dir().join(format!("rs-du-test-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("real/sub")).unwrap();
+        let link = d.join("link");
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(d.join("real")).output().unwrap().status.success());
+        assert!(!linked(&d.join("real/sub")) && !linked(&d.join("missing")));
+        assert!(linked(&link) && linked(&link.join("sub")));
+        fs::remove_dir(&link).unwrap(); // the junction itself, never its target
+        assert!(d.join("real/sub").is_dir());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

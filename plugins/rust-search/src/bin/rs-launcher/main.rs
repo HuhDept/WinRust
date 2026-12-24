@@ -1,5 +1,6 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
-// Type to search, Up/Down (or mouse) to pick, Enter to open, Ctrl+Enter to show in Explorer, Esc to close.
+// Type to search, Up/Down (or mouse) to pick, Enter to open, Ctrl+Enter to show in Explorer,
+// Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -165,10 +166,10 @@ fn main() {
             lpszMenuName: null(),
             lpszClassName: cls.as_ptr(),
         });
-        let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide("rs launcher").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
+        let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
             let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", zh: "无法创建搜索窗口（错误代码 {}）", es: "no se puede crear la ventana (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", GetLastError()));
-            MessageBoxW(null_mut(), msg.as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
+            MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
             return;
         }
 
@@ -181,7 +182,7 @@ fn main() {
         if sync_hotkeys(main, true) == Some(false) {
             let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen).display();
             let text = winrust_common::tf!("{} занят (запускатель уже работает?)", "{} is taken (is the launcher already running?)", ja: "{} は使用中です（ランチャーが既に実行中では？）", pt: "{} está em uso (o iniciador já está em execução?)", zh: "{} 已被占用（启动器是否已在运行？）", es: "{} está ocupado (¿el iniciador ya está en ejecución?)", tw: "{} 已被佔用（啟動器是否已在執行中？）", uk: "{} зайнято (запускач уже працює?)", key);
-            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
+            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
             return;
         }
         load_mods(main);
@@ -239,6 +240,15 @@ mod tests {
         assert!(!doomed.exists());
         assert!(outside.join("keep.txt").exists(), "junction target must survive");
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn copy_path_gives_files_and_programs_but_not_rows_without_a_path() {
+        assert_eq!(path_text(r"C:\My files\a b.txt").as_deref(), Some(r#""C:\My files\a b.txt""#));
+        assert_eq!(path_text(r"shell:AppsFolder\C:\Tools\x.exe").as_deref(), Some(r#""C:\Tools\x.exe""#));
+        assert_eq!(path_text(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), None);
+        let sum = quick::answers("2+2", &[], Vec::new);
+        assert!(!sum.is_empty() && sum.iter().all(|r| path_text(r).is_none()), "{sum:?}");
     }
 
     #[test]

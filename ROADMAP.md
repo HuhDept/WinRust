@@ -6,6 +6,12 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 ## Done
 
+### After v0.8.8
+
+- **Less work in the background** (*tests; not run on a live system*): the updater is a scheduled task that runs once an hour instead of a program that never ends; the search index is saved when the change journal has moved 16 MB (before: every 10 minutes, about 50 MB each time); the bar checks the input language 4 times a second instead of 12, except with a Chinese layout; debloat switches off the telemetry tasks and `background` gives Defender's scheduled scans low CPU priority, both reversible.
+- **Disk cleaner rs-du** (*tests; DISM and powercfg not run*): two new items, only when chosen: old Windows components (DISM) and a hibernation file of half the size (Fast Startup stays, Hibernate goes); big files are called "not changed" instead of "not opened" when Windows does not record access times.
+- **Fixes** (*tests; not run on a live system*): debloat wrote four Start and Settings suggestions under names Windows does not read; undoing the Speed page no longer fails when a program was uninstalled together with its update service; the Game profile no longer slows the game after Alt+Tab; deleting with traces leaves registry lists that also name other paths; the update popup comes later instead of never when a game is in front.
+
 ### v0.8.8
 
 - **Also new** (*built, tests; not run on a live system*): snip toolbar with annotations and OCR, quarter snapping, Snap Groups, three-finger touchpad gestures, choice of the main bar's monitor, export and import of looks, search in bar settings, Bluetooth flyout, volume OSD; rust-explorer: details pane, Windows 11 style copy dialog with pause, Share submenu, search scopes; rust-shortcuts; auto-update hand-off fixes.
@@ -85,7 +91,7 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 ### v0.5.7
 - **Lighter in the background:** topbar follows window events (WinEvent hooks) instead of listing every window twice a second, caches each window's app ID and icon, draws its background and fonts once instead of every frame; the 250 ms pointer watch runs only for auto-hide / dock / desktop. Idle CPU 6.3 → 0.5 ms/s. rs-launcher ends SearchHost on a window event instead of a full process refresh every 2 s (6.3 ms/s → 0, 800 → 110 handles, 12.7 → 1.4 MB private). rs-shell: no reg.exe, no snapshots (2.1 ms/s → 0). Task Manager in the tray looks every 5 s. Search index slots 12 → 10 bytes. *measured: README, Background load*
-- **Setup wizard:** the installer is a dark step-by-step wizard: Express (the recommended set, nothing removed) or Custom (check boxes, the old warnings), a progress page, a results page. *built; pages screenshot-checked except the progress page*
+- **Setup window:** the installer is a small desktop where each window and the taskbar is a component: click to pick or remove, the old warnings before anything is replaced, progress and results on the same windows. *built; checked by screenshots, a full install with it not run yet*
 - Settings pages open again with Explorer replaced (a marker keeps rs-shell from raising the desktop under the lent Explorer; a stale frame host is restarted); Win+R is always our Run box; Win+X opens our menu from the keyboard; Start search asks the search service's pipe directly. *built, installed; the keys not pressed by hand*
 - Community: Simplified Chinese (#104), the Win key ignored (#119), sharper preview icons (#128), programs started with the user's token (#114).
 

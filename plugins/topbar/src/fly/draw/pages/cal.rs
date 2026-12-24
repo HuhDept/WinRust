@@ -79,10 +79,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         SelectObject(dc, f_small);
         let typed = REM_TEXT.with_borrow(|t| t.clone());
         let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
-        if typed.is_empty() {
+        if !ime::paint(dc, &typed, inner) {
             text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter"), inner, pal().dim, DT_LEFT);
-        } else {
-            text(dc, &format!("{typed}|"), inner, pal().text, DT_LEFT);
         }
         fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
         g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
@@ -115,6 +113,12 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 g(Act::NoteClear, clear, pal().bg, pal().hover, sc(8));
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити"), clear, pal().dim, DT_CENTER);
+                if READING.get().is_none() && page.total > crate::notif::ROWS {
+                    let height = NOTES_H - 48;
+                    let thumb = (height * crate::notif::ROWS as i32 / page.total as i32).max(12);
+                    let y = NOTE_Y + 40 + (height - thumb) * page.first as i32 / (page.total - crate::notif::ROWS) as i32;
+                    fill(dc, r(w - 10, y, w - 7, y + thumb), pal().dim, sc(2));
+                }
                 for (n, rect, x) in note_cards(notes, w) {
                     g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
                     SelectObject(dc, f_label);
@@ -127,6 +131,12 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                         let (_, h) = winrust_common::dwrite::measure_text(dc, &n.text, area.right - area.left, flags);
                         let offset = NOTE_SCROLL.get().min((h - (area.bottom - area.top)).max(0));
                         NOTE_SCROLL.set(offset);
+                        let height = area.bottom - area.top;
+                        if h > height {
+                            let thumb = (height * height / h).max(sc(12));
+                            let y = area.top + (height - thumb) * offset / (h - height);
+                            fill(dc, RECT { left: sc(w - 10), top: y, right: sc(w - 7), bottom: y + thumb }, pal().dim, sc(2));
+                        }
                         let body = RECT { top: area.top - offset, bottom: area.top + h - offset, ..area };
                         winrust_common::dwrite::draw_text_clipped(dc, &n.text, body, area, pal().dim, flags);
                     } else {

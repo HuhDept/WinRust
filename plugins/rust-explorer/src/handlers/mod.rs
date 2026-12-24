@@ -86,6 +86,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
             compact::set(compact_marker().exists());
+            load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), ui::sc(360));
@@ -144,7 +145,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             3 => tab_new(),
             4 => nav(h, true),
             5 => nav(h, false),
-            6 => { if let Some(p) = up_target(&cur_dir()) { load(h, p) } }
+            6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
             7 => { clear_shares(); ui::nav_refresh(); reload(h) }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
@@ -195,7 +196,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
-            21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
+            21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}
         }
         0

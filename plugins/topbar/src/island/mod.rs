@@ -1,7 +1,7 @@
 //! topbar: the island, a small black pill in the middle of the top of the primary screen that stays out of the way.
 //! At rest it is a tiny dim line (or nothing, or a pill with the clock: the setting), and clicks go through it.
 //! It grows by itself only to say that something changed, for a second or two and still click-through:
-//! the volume, the brightness, Caps Lock, Num Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
+//! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs.
@@ -106,6 +106,21 @@ struct Hud {
     text: String,
     level: i32,
     until: u64,
+    paused: Option<u64>,
+}
+
+impl Hud {
+    fn hold(&mut self, now: u64, over: bool) {
+        if over {
+            self.paused.get_or_insert(now);
+        } else if let Some(start) = self.paused.take() {
+            self.until += now.saturating_sub(start);
+        }
+    }
+
+    fn expired(&self, now: u64) -> bool {
+        self.paused.is_none() && now >= self.until
+    }
 }
 
 struct State {
@@ -130,7 +145,7 @@ struct State {
     shown: bool,
     through: bool,   // clicks go through the window (always, unless it is open)
     dirty: bool,     // something it shows changed: draw at the next step
-    last_frame: Option<std::time::Instant>, // the last animation step: the spring runs on real time
+    last_frame: Option<std::time::Instant>, // the tick of the last animation step: the spring runs on real time
     last_draw: u64,
     last_poll: u64,
     last_watch: u64,
@@ -163,6 +178,17 @@ static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' thr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hovering_preserves_the_remaining_alert_time() {
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None };
+        hud.hold(250, true);
+        hud.hold(720, true);
+        assert!(!hud.expired(720));
+        hud.hold(800, false);
+        assert!(!hud.expired(849));
+        assert!(hud.expired(850));
+    }
 
     #[test]
     fn alerts_preserve_defaults_and_scale_independently() {
@@ -212,13 +238,6 @@ mod tests {
     #[test]
     fn the_line_at_rest_is_tiny() {
         assert!(NUB.0 <= 40.0 && NUB.1 <= 4.0 && NUB_ALPHA <= 0.5);
-    }
-
-    #[test]
-    fn fade_does_not_depend_on_the_frame_rate() {
-        let slow = fade(0.0, 1.0, 0.016);
-        let fast = (0..5).fold(0.0, |a, _| fade(a, 1.0, 0.0032));
-        assert!((slow - 0.3).abs() < 0.001 && (slow - fast).abs() < 0.001, "{slow} {fast}");
     }
 
     #[test]

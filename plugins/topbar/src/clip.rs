@@ -38,7 +38,7 @@ use windows_sys::Win32::{
         Gdi::*,
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
-            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics,
+            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipFillRectangle, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics,
             GpPath, GpPen, GpSolidFill, LineCapRound, PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
         },
     },
@@ -112,13 +112,7 @@ pub fn running() -> bool {
 
 /// `video`: opened to record (Win+Shift+R).
 pub fn start(video: bool) {
-    if BUSY.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(move || {
-        unsafe { run(video) };
-        BUSY.store(false, Relaxed);
-    });
+    crate::shared::spawn_one(&BUSY, move || unsafe { run(video) });
 }
 
 pub(in crate::clip) fn sound_on() -> bool {

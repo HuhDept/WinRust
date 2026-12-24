@@ -4,7 +4,7 @@ use super::*;
 
 impl State {
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None });
         self.dirty = true;
     }
 }
@@ -129,11 +129,6 @@ pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
         x += v * h;
     }
     (x, v)
-}
-
-/// The opacity after `secs`: 30 % of the way to `to` per 16 ms, however many frames that takes.
-pub(super) fn fade(a: f32, to: f32, secs: f32) -> f32 {
-    to + (a - to) * 0.7f32.powf(secs / 0.016)
 }
 
 /// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).

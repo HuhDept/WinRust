@@ -84,7 +84,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.flash(G_NOTE, title.clone(), -1, 2600);
         }
         s.track = title;
-        if s.hud.as_ref().is_some_and(|h| t >= h.until) {
+        if s.hud.as_ref().is_some_and(|h| h.expired(t)) {
             s.hud = None;
             s.dirty = true;
         }
@@ -101,8 +101,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
-        let secs = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05));
-        let dt = secs * speed();
+        let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
             _ if fs => 0.0,
@@ -113,7 +112,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         if animate {
             (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
             (s.h, s.vh) = spring(s.h, s.vh, th, dt);
-            s.alpha = fade(s.alpha, ta, secs);
+            s.alpha += (ta - s.alpha) * (1.0 - 0.7f32.powf(dt / speed() / 0.016)); // 0.3 per 16 ms, at any frame rate
             if (s.alpha - ta).abs() < 0.01 {
                 s.alpha = ta;
             }
@@ -153,26 +152,6 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         render(hwnd, m.as_ref(), alert);
     }
     moving
-}
-
-/// Steps the island again after the next screen refresh: SetTimer cannot go under about 16 ms. One worker, asleep
-/// unless asked, and it posts at most one step per refresh.
-pub(super) fn request_frame() {
-    static WORKER: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
-    WORKER
-        .get_or_init(|| {
-            let worker = std::thread::spawn(|| loop {
-                std::thread::park();
-                unsafe {
-                    if windows_sys::Win32::Graphics::Dwm::DwmFlush() != 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(16)); // no compositor: do not spin
-                    }
-                    PostMessageW(HWND_ISL.load(Relaxed) as HWND, WM_TIMER, TIMER, 0);
-                }
-            });
-            worker.thread().clone()
-        })
-        .unpark();
 }
 
 /// Today's next reminder, as "18:00 call mum".
