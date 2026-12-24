@@ -23,11 +23,16 @@ pub(super) use scrolls::{remember_scroll, restore as restore_scroll};
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
+/// To Windows `D:` without a backslash is the current folder of this process on D:. Whoever types it means the drive.
+fn drive_root(path: &str) -> Option<PathBuf> {
+    matches!(path.as_bytes(), [d, b':'] if d.is_ascii_alphabetic()).then(|| format!(r"{path}\").into())
+}
+
 /// Expand a leading environment variable as a folder path, not as a command or its arguments.
 pub(super) fn address_path(raw: &str) -> PathBuf {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
-    if !raw.starts_with('%') { return raw.into(); }
+    if !raw.starts_with('%') { return drive_root(raw).unwrap_or_else(|| raw.into()); }
     let src: Vec<u16> = raw.encode_utf16().chain([0]).collect();
     let n = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), std::ptr::null_mut(), 0) };
     if n == 0 || n > 32_768 { return raw.into(); }
@@ -35,6 +40,7 @@ pub(super) fn address_path(raw: &str) -> PathBuf {
     let used = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), buf.as_mut_ptr(), n) };
     if used == 0 || used > n { return raw.into(); }
     let path = PathBuf::from(OsString::from_wide(&buf[..used as usize - 1]));
+    if let Some(root) = path.to_str().and_then(drive_root) { return root; } // %SystemDrive%
     if path.is_absolute() { path } else { raw.into() }
 }
 
@@ -209,7 +215,7 @@ fn display_label(name: &str, desktop: bool, search: bool) -> String {
     if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").to_string(); }
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name };
-    strip_link_ext(shown).to_string()
+    if desktop { strip_link_ext(shown) } else { shown }.to_string()
 }
 
 /// Whether `name`, lowercased, begins with `lower` (already lowercase). Only as much of `name` is lowercased as `lower`
@@ -268,8 +274,10 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
 }
 
 
+mod closed;
 mod tabs;
 mod view;
+pub(super) use closed::{Closed, tab_put_back, tab_reopen};
 pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select};
 pub(super) use view::{replace_normal_imagelist, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
@@ -328,6 +336,20 @@ mod path_tests {
         assert_eq!(address_path("%WINRUST_TEST_ADDRESS_1932%"), PathBuf::from("%WINRUST_TEST_ADDRESS_1932%"));
         assert_eq!(split_address_cmd("%WINRUST_TEST_ADDRESS_1932%"), None);
     }
+
+    #[test]
+    fn a_drive_without_a_backslash_is_its_root() {
+        // PathBuf equality looks at components: check the spelling that file names are joined to
+        assert_eq!(address_path("d:").as_os_str(), r"d:\");
+        let variable = "WINRUST_TEST_DRIVE";
+        unsafe { std::env::set_var(variable, "D:"); } // as %SystemDrive% and %HOMEDRIVE% are
+        let (expanded, inside) = (address_path("%WINRUST_TEST_DRIVE%"), address_path(r"%WINRUST_TEST_DRIVE%\Games"));
+        unsafe { std::env::remove_var(variable); }
+        assert_eq!(expanded.as_os_str(), r"D:\");
+        assert_eq!(inside.as_os_str(), r"D:\Games");
+        assert_eq!(up_target(&address_path("d:")), Some(PathBuf::from(THIS_PC)));
+        for other in [":", "dd:", "é:", "cmd", r"D:\Games"] { assert_eq!(address_path(other).as_os_str(), other); }
+    }
 }
 
 #[cfg(test)]
@@ -384,9 +406,9 @@ mod name_tests {
     }
 
     #[test]
-    fn labels_cut_the_shortcut_extension_of_the_file_name() {
-        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", false, true), "Steam");
-        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam");
+    fn only_desktop_labels_hide_the_shortcut_extension() {
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false), "Steam");
+        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam.lnk");
         assert_eq!(display_label(r"C:\", true, false), r"C:\"); // no file name: the whole text
         assert_eq!(display_label(r"C:\x\.lnk", true, false), ".lnk");
     }
@@ -395,7 +417,7 @@ mod name_tests {
     fn search_results_show_the_file_name_not_the_whole_path() {
         // search rows carry absolute paths (finding.rs): the column shows the last part
         assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true), "report.txt");
-        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool");
+        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool.lnk");
         // a folder listing keeps its own row names
         assert_eq!(display_label("report.txt", false, false), "report.txt");
         // the desktop shortens too

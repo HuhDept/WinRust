@@ -181,10 +181,21 @@ pub(super) fn reset_drift_gate() {
     DRIFT_GATE.set((0, 0));
 }
 
+/// Clears stale drift-correction counts once the work area has stayed intact for 10 s
+/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
+pub(super) unsafe fn note_work_area_healthy() {
+    let (start, n) = DRIFT_GATE.get();
+    if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
+        DRIFT_GATE.set((0, 0));
+    }
+}
+
 
 mod fit;
+mod unlock;
 
 use fit::fit_maximized;
+pub(crate) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
 pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};
