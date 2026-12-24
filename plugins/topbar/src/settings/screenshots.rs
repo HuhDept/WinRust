@@ -2,6 +2,9 @@
 
 use super::*;
 
+mod names;
+pub(super) use names::save_prefix;
+
 pub(super) fn snip_toggle_label(snip: i18n::shortcuts::Shortcut, shot: i18n::shortcuts::Shortcut) -> String {
     match (snip.is_none(), shot.is_none()) {
         (true, true) => t!("Перехватывать снимки экрана", "Intercept screenshots", ja: "スクリーンショットを横取り", pt: "Interceptar capturas de tela", zh: "接管截图", es: "Interceptar capturas de pantalla", tw: "接管截圖", uk: "Перехоплювати знімки екрана").into(),
@@ -202,10 +205,13 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
                 if let Some(text) = shot_text() { let _ = std::fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
             }
         }).hint(shot::folder(&c).to_string_lossy()),
+    ];
+    names::rows(&mut v, &c.name);
+    v.extend([
         Row::new(t!("Шаблон имени и загрузка (текстовый файл)", "Name template and upload (text file)", ja: "ファイル名とアップロード (テキスト)", pt: "Nome do arquivo e envio (arquivo de texto)", zh: "文件名模板与上传（文本文件）", es: "Plantilla de nombre y subida (archivo de texto)", tw: "檔名範本與上傳（文字檔）", uk: "Шаблон імені та завантаження (текстовий файл)"), Kind::Action, |_| edit_shot_file()).hint(if c.name.is_empty() { shotcfg::DEFAULT_NAME.to_string() } else { c.name.clone() }),
         head(t!("Формат", "Format", ja: "形式", pt: "Formato", zh: "格式", es: "Formato", tw: "格式", uk: "Формат")),
         choice(t!("Формат файла", "File format", ja: "ファイル形式", pt: "Formato do arquivo", zh: "文件格式", es: "Formato de archivo", tw: "檔案格式", uk: "Формат файлу"), &[(0, "PNG".to_string()), (1, "JPG".to_string()), (2, "WEBP".to_string())], crate::opt(Opt::ShotFormat), |f| crate::set_opt(Opt::ShotFormat, f)),
-    ];
+    ]);
     if crate::opt(Opt::ShotFormat) == 1 {
         let q: Vec<_> = [60u32, 75, 85, 90, 95, 100].into_iter().map(|q| (q, q.to_string())).collect();
         v.push(choice(t!("Качество JPG", "JPG quality", ja: "JPG の品質", pt: "Qualidade do JPG", zh: "JPG 质量", es: "Calidad JPG", tw: "JPG 品質", uk: "Якість JPG"), &q, match crate::opt(Opt::ShotQuality) { 0 => 90, q => q }, |q| crate::set_opt(Opt::ShotQuality, q)));
@@ -215,5 +221,17 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
     v.push(head(t!("Загрузка на сервер", "Upload", ja: "アップロード", pt: "Envio", zh: "上传", es: "Subir", tw: "上傳", uk: "Завантаження на сервер")));
     let url = if c.url.is_empty() { t!("Адрес не задан (в текстовом файле)", "No address yet (in the text file)", ja: "URL 未設定 (テキストファイル)", pt: "Sem endereço (no arquivo de texto)", zh: "未设置网址（见文本文件）", es: "Sin dirección aún (en el archivo de texto)", tw: "尚未設定網址（見文字檔）", uk: "Адресу не задано (у текстовому файлі)").to_string() } else { c.url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("").to_string() };
     v.push(toggle(t!("Загружать каждый снимок", "Upload every screenshot", ja: "撮影のたびにアップロード", pt: "Enviar cada captura", zh: "每次截图后上传", es: "Subir cada captura", tw: "每次截圖後上傳", uk: "Завантажувати кожен знімок"), !on(Opt::ShotUpload), || flip(Opt::ShotUpload)).hint(url));
+    use crate::clip::toolbar;
+    let mut prev = None;
+    for (index, (label, tool, visible)) in toolbar::buttons().into_iter().enumerate() {
+        if prev != Some(tool) {
+            v.push(head(if tool { t!("Панель снимка: разметка", "Screenshot toolbar: annotation tools", zh: "截图工具栏 · 标注工具", tw: "擷取工具列 · 標註工具", ja: "スクリーンショットツールバー：注釈ツール", pt: "Barra de captura: anotações", cs: "Panel snímku: anotace", es: "Barra de captura: anotaciones", de: "Screenshot-Leiste: Anmerkungen", fr: "Barre de capture : annotations", tr: "Ekran görüntüsü araç çubuğu: işaretleme", ko: "스크린샷 도구 모음 · 주석", uk: "Панель знімка: розмітка") } else { t!("Панель снимка: действия", "Screenshot toolbar: actions", zh: "截图工具栏 · 操作", tw: "擷取工具列 · 動作", ja: "スクリーンショットツールバー：操作", pt: "Barra de captura: ações", cs: "Panel snímku: akce", es: "Barra de captura: acciones", de: "Screenshot-Leiste: Aktionen", fr: "Barre de capture : actions", tr: "Ekran görüntüsü araç çubuğu: işlemler", ko: "스크린샷 도구 모음 · 작업", uk: "Панель знімка: дії") }));
+            prev = Some(tool);
+        }
+        let toggle = if visible { t!("Скрыть", "Hide", zh: "隐藏", tw: "隱藏", ja: "非表示", pt: "Ocultar", cs: "Skrýt", es: "Ocultar", de: "Ausblenden", fr: "Masquer", tr: "Gizle", ko: "숨기기", uk: "Приховати") } else { t!("Показать", "Show", zh: "显示", tw: "顯示", ja: "表示", pt: "Mostrar", cs: "Zobrazit", es: "Mostrar", de: "Einblenden", fr: "Afficher", tr: "Göster", ko: "표시", uk: "Показати") };
+        let chips = vec!["←".into(), "→".into(), toggle.into()];
+        v.push(Row::new(label, Kind::Choice(chips, None), move |op| toolbar::change(index, op)));
+    }
+    v.push(Row::new(t!("Сбросить панель снимка", "Reset screenshot toolbar", zh: "恢复截图工具栏默认顺序和显隐", tw: "還原擷取工具列預設順序與顯示狀態", ja: "スクリーンショットツールバーをリセット", pt: "Redefinir barra de captura", cs: "Obnovit výchozí panel snímku", es: "Restablecer barra de captura", de: "Screenshot-Leiste zurücksetzen", fr: "Réinitialiser la barre de capture", tr: "Ekran görüntüsü araç çubuğunu sıfırla", ko: "스크린샷 도구 모음 초기화", uk: "Скинути панель знімка"), Kind::Action, |_| toolbar::reset()));
     v
 }
