@@ -52,7 +52,7 @@ fn json_at(body: &str, path: &str) -> Option<String> {
             Err(_) => windows::core::Interface::cast(&v.GetObject().ok()?.GetNamedValue(&HSTRING::from(key)).ok()?).ok()?,
         };
     }
-    Some(v.GetString().ok()?.to_string())
+    Some(v.GetString().ok()?.display().to_string())
 }
 
 /// The upload is over: the address goes to the clipboard, and either way the bar says so.

@@ -1034,6 +1034,7 @@ impl Renderer {
                     | wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let atlas = tex2d("glyphs", ATLAS_SIZE, wgpu::TextureFormat::R8Unorm);
@@ -1173,6 +1174,7 @@ impl Renderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         self.write_texture(&t, 0, 0, 0, w, h, 4, rgba);
         // Smaller versions, so scaled down images stay smooth.
@@ -1280,6 +1282,7 @@ impl Renderer {
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let old = self.atlas_size.min(size);
         let mut enc = self.device.create_command_encoder(&Default::default());
@@ -1311,6 +1314,7 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let scene_view = scene.create_view(&Default::default());
         let present_group = self.blur_group(&scene_view);
@@ -1323,6 +1327,7 @@ impl Renderer {
             format: HALF_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let half_view = half.create_view(&Default::default());
         let half_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1377,6 +1382,7 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let full = backdrop.create_view(&Default::default());
         let mip_views: Vec<_> = (0..MIPS)

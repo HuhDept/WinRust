@@ -188,9 +188,9 @@ pub struct LidActions { sleep: bool, hibernate: bool }
 
 pub fn lid_actions() -> Option<LidActions> {
     let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
-    (unsafe { GetPwrCapabilities(&mut c) } && c.LidPresent).then_some(LidActions {
-        sleep: c.SystemS1 || c.SystemS2 || c.SystemS3 || c.AoAc,
-        hibernate: c.SystemS4 && c.HiberFilePresent && c.HiberFileType == 2, // HIBERFILE_TYPE_FULL; reduced is Fast Startup only
+    (unsafe { GetPwrCapabilities(&mut c) } != 0 && c.LidPresent != 0).then_some(LidActions {
+        sleep: c.SystemS1 != 0 || c.SystemS2 != 0 || c.SystemS3 != 0 || c.AoAc != 0,
+        hibernate: c.SystemS4 != 0 && c.HiberFilePresent != 0 && c.HiberFileType == 2, // HIBERFILE_TYPE_FULL; reduced is Fast Startup only
     })
 }
 

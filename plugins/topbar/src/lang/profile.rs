@@ -40,7 +40,7 @@ impl Profile {
     pub(super) unsafe fn name(self) -> String {
         MANAGER.with(|mgr| {
             let profiles = mgr.as_ref()?.cast::<ITfInputProcessorProfiles>().ok()?;
-            profiles.GetLanguageProfileDescription(&self.class, self.lang, &self.id).ok().map(|s| s.to_string())
+            profiles.GetLanguageProfileDescription(&self.class, self.lang, &self.id).ok().map(|s| s.display().to_string())
         }).filter(|s| !s.is_empty()).unwrap_or_else(|| lang_short_of(self.lang.into()))
     }
 

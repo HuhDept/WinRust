@@ -74,7 +74,7 @@ fn list(paired: bool) -> Vec<Dev> {
     let mut out: Vec<Dev> = all
         .into_iter()
         .filter_map(|d| {
-            let (id, name) = (d.Id().ok()?.to_string(), d.Name().ok()?.to_string());
+            let (id, name) = (d.Id().ok()?.display().to_string(), d.Name().ok()?.display().to_string());
             let connected = paired && BluetoothDevice::FromIdAsync(&HSTRING::from(&id)).and_then(|a| a.join()).and_then(|b| b.ConnectionStatus()).is_ok_and(|c| c.0 == 1);
             (!name.trim().is_empty()).then_some(Dev { id, name, connected })
         })

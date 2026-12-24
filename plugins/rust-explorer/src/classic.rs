@@ -60,7 +60,7 @@ enum Seen {
 }
 
 fn look(h: isize) -> Seen {
-    let text = |b: windows_core::Result<windows_core::BSTR>| b.ok().map(|s| PathBuf::from(s.to_string()));
+    let text = |b: windows_core::Result<windows_core::BSTR>| b.ok().map(|s| PathBuf::from(s.display().to_string()));
     unsafe {
         let Ok(sw) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) else { return Seen::NotYet };
         for i in 0..sw.Count().unwrap_or(0) {

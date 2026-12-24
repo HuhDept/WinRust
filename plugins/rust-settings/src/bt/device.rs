@@ -43,12 +43,12 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
                 if let Some(a) = args.as_ref() {
                     let kind = a.PairingKind()?;
                     if kind == DevicePairingKinds::ConfirmPinMatch {
-                        if !pin_matches(&a.Pin().map(|p| p.to_string()).unwrap_or_default()) {
+                        if !pin_matches(&a.Pin().map(|p| p.display().to_string()).unwrap_or_default()) {
                             no.store(true, Relaxed);
                             return Ok(()); // not accepted: the pairing fails
                         }
                     } else if kind == DevicePairingKinds::DisplayPin {
-                        let pin = a.Pin().map(|p| p.to_string()).unwrap_or_default();
+                        let pin = a.Pin().map(|p| p.display().to_string()).unwrap_or_default();
                         with(|s| s.note = tf!("PIN: {}  (сравните с устройством)", "PIN: {}  (compare with the device)", ja: "PIN: {}  (デバイスと照合してください)", pt: "PIN: {}  (compare com o dispositivo)", zh: "PIN：{}（与设备比对）", es: "PIN: {}  (compáralo con el del dispositivo)", de: "PIN: {}  (mit dem Gerät vergleichen)", fr: "PIN : {}  (à comparer avec l’appareil)", tr: "PIN: {}  (cihazdakini karşılaştır)", tw: "PIN 碼：{}（請與裝置端比對）", uk: "PIN: {}  (звірте з пристроєм)", pin));
                     }
                     a.Accept()?;

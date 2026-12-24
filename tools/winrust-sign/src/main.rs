@@ -35,7 +35,7 @@ fn main() {
                 fail(&format!("{} already exists: refusing to replace a key that installed copies trust", p.display()));
             }
             let mut seed = [0u8; 32];
-            getrandom::getrandom(&mut seed).unwrap_or_else(|e| fail(&e.to_string()));
+            getrandom::fill(&mut seed).unwrap_or_else(|e| fail(&e.to_string()));
             let k = SigningKey::from_bytes(&seed);
             fs::create_dir_all(p.parent().unwrap()).unwrap_or_else(|e| fail(&e.to_string()));
             fs::write(&p, hex(&seed)).unwrap_or_else(|e| fail(&e.to_string()));

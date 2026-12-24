@@ -4,7 +4,11 @@ use super::{drop_util::{hdrop_paths, create_shortcut}, drop::{to_do, transfer}};
 
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they
 /// can be dropped into its list (or a second window's) instead.
-#[implement(IDropTarget)]
+// SAFETY: created and used on one STA thread; `Agile = false` makes COM marshal calls back to it.
+unsafe impl Send for TabDrop {}
+unsafe impl Sync for TabDrop {}
+
+#[implement(IDropTarget, Agile = false)]
 struct TabDrop { main: isize, chrome: isize, dragged: RefCell<Vec<PathBuf>> }
 
 thread_local! { static OVER: std::cell::Cell<Option<(usize, std::time::Instant)>> = const { std::cell::Cell::new(None) }; }

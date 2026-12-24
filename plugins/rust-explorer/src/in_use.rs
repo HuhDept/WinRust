@@ -18,7 +18,7 @@ pub(super) fn locked(code: i32) -> bool {
         return true;
     }
     [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE, ERROR_CLOUD_FILE_IN_USE].into_iter()
-        .any(|e| code == e as i32 || code == windows::core::HRESULT::from_win32(e).0)
+        .any(|e| code == e as i32 || code == windows::core::WIN32_ERROR(e).to_hresult().0)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,7 +121,7 @@ mod tests {
     fn only_sharing_errors_interrupt_the_queue() {
         for e in [32, 33, 1224] {
             assert!(locked(e));
-            assert!(locked(windows::core::HRESULT::from_win32(e as u32).0));
+            assert!(locked(windows::core::WIN32_ERROR(e as u32).to_hresult().0));
         }
         assert!(locked(COPYENGINE_E_SHARING_VIOLATION_SRC.0));
         assert!(locked(COPYENGINE_E_SHARING_VIOLATION_DEST.0));

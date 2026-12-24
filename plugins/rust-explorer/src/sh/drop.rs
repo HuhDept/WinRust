@@ -2,7 +2,11 @@ use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
-#[implement(IDropTarget)]
+// SAFETY: created and used on one STA thread; `Agile = false` makes COM marshal calls back to it.
+unsafe impl Send for DropT {}
+unsafe impl Sync for DropT {}
+
+#[implement(IDropTarget, Agile = false)]
 struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
 
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {

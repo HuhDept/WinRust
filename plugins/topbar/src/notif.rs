@@ -28,9 +28,9 @@ fn one_line(parts: &[String]) -> String {
 
 fn note(n: &UserNotification) -> windows::core::Result<Note> {
     let texts = n.Notification()?.Visual()?.GetBinding(&KnownNotificationBindings::ToastGeneric()?)?.GetTextElements()?;
-    let parts: Vec<String> = texts.into_iter().filter_map(|t| t.Text().ok().map(|s| s.to_string())).collect();
-    let app = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()).map(|s| s.to_string()).unwrap_or_default();
-    let aumid = n.AppInfo().and_then(|a| a.AppUserModelId()).map(|s| s.to_string()).unwrap_or_default();
+    let parts: Vec<String> = texts.into_iter().filter_map(|t| t.Text().ok().map(|s| s.display().to_string())).collect();
+    let app = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()).map(|s| s.display().to_string()).unwrap_or_default();
+    let aumid = n.AppInfo().and_then(|a| a.AppUserModelId()).map(|s| s.display().to_string()).unwrap_or_default();
     Ok(Note { id: n.Id()?, aumid, app, text: one_line(&parts) })
 }
 

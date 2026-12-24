@@ -54,7 +54,7 @@ fn hiber_file() -> Option<u8> {
     use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
     let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
     let ok = unsafe { GetPwrCapabilities(&mut c) };
-    (ok && c.SystemS4 && c.HiberFilePresent).then_some(c.HiberFileType)
+    (ok != 0 && c.SystemS4 != 0 && c.HiberFilePresent != 0).then_some(c.HiberFileType)
 }
 
 /// Hibernation is switched on (`powercfg /h on`) and the PC can do it. Windows' own menus leave Hibernate out otherwise:
@@ -80,7 +80,7 @@ pub fn sleep_now() {
         UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, SC_MONITORPOWER, WM_SYSCOMMAND},
     };
     let mut caps: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
-    if unsafe { GetPwrCapabilities(&mut caps) } && caps.AoAc {
+    if unsafe { GetPwrCapabilities(&mut caps) } != 0 && caps.AoAc != 0 {
         unsafe { PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER as usize, 2) };
         return;
     }
@@ -96,7 +96,7 @@ pub fn sleep_now() {
             }
             CloseHandle(tok);
         }
-        SetSuspendState(false, false, false);
+        SetSuspendState(0, 0, 0);
     }
 }
 

@@ -131,7 +131,7 @@ pub(super) fn wmi_str_list(o: &windows::Win32::System::Wmi::IWbemClassObject, pr
         for i in lo..=hi {
             let mut raw = BSTR::new();
             if SafeArrayGetElement(sa, &i, &mut raw as *mut _ as *mut c_void).is_ok() {
-                let s = raw.to_string();
+                let s = raw.display().to_string();
                 if s.starts_with("N/A:") {
                     return None; // Defender masks exclusions for non-admin callers
                 }

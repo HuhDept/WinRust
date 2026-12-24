@@ -79,7 +79,7 @@ unsafe fn read(engine: &OcrEngine, w: i32, h: i32, bgra: &[u8]) -> windows::core
     writer.WriteBytes(bgra)?;
     bitmap.CopyFromBuffer(&writer.DetachBuffer()?)?;
     let result = engine.RecognizeAsync(&bitmap)?.join()?;
-    let lines: Vec<String> = result.Lines()?.into_iter().filter_map(|l| l.Text().ok().map(|t| t.to_string())).collect();
+    let lines: Vec<String> = result.Lines()?.into_iter().filter_map(|l| l.Text().ok().map(|t| t.display().to_string())).collect();
     Ok(joined(&lines))
 }
 

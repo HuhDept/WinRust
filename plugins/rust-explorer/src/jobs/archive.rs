@@ -150,7 +150,9 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
-        // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP
+        // every name first: the library refuses a bad one in English only, ours is translated
+        for f in sevenz_rust2::Archive::open(archive).map_err(|e| e.to_string())?.files { crate::zipx::safe_path(out, f.name())?; }
+        // then our path again: the library's own once let a drive letter inside a name ("a/D:/x") leave the folder
         let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
             let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };

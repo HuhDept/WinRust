@@ -95,7 +95,7 @@ pub fn run_prefix(prefix: &str) -> usize {
     for i in 1..=count {
         let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
         let Ok(name) = (unsafe { t.Name() }) else { continue };
-        if !name.to_string().starts_with(prefix) {
+        if !name.display().to_string().starts_with(prefix) {
             continue;
         }
         if unsafe { t.Enabled() }.ok() == Some(VARIANT_TRUE) && unsafe { t.Run(&VARIANT::default()) }.is_ok() {

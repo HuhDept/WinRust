@@ -26,7 +26,7 @@ fn json(path: &Path) -> Option<windows::Data::Json::JsonObject> {
 pub(super) fn project(dir: &Path) -> Option<Video> {
     use windows::core::HSTRING;
     let json = json(&dir.join("project.json"))?;
-    let get = |k: &str| json.GetNamedString(&HSTRING::from(k)).ok().map(|s| s.to_string());
+    let get = |k: &str| json.GetNamedString(&HSTRING::from(k)).ok().map(|s| s.display().to_string());
     get("type").filter(|t| !t.trim().is_empty())?;
     // a file name only: the folder is Workshop content, somebody else's data
     let inside = |k: &str| get(k).filter(|n| Path::new(n).file_name().is_some_and(|f| f == n.as_str())).map(|n| dir.join(n)).filter(|p| p.is_file());
@@ -97,7 +97,7 @@ fn engine_selected(exe: &Path) -> Vec<String> {
         let user = std::env::var("USERNAME").unwrap_or_default();
         let mine = cfg.GetNamedObject(&HSTRING::from(user)).ok()?;
         let picked = mine.GetNamedObject(&"general".into()).ok()?.GetNamedObject(&"wallpaperconfig".into()).ok()?.GetNamedObject(&"selectedwallpapers".into()).ok()?;
-        Some((0..16).map_while(|i| picked.GetNamedObject(&HSTRING::from(format!("Monitor{i}"))).ok()).map(|m| m.GetNamedString(&"file".into()).map(|s| s.to_string()).unwrap_or_default()).collect())
+        Some((0..16).map_while(|i| picked.GetNamedObject(&HSTRING::from(format!("Monitor{i}"))).ok()).map(|m| m.GetNamedString(&"file".into()).map(|s| s.display().to_string()).unwrap_or_default()).collect())
     })()
     .unwrap_or_default();
     SEEN.set((Some(std::time::Instant::now()), v.clone()));

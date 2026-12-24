@@ -62,7 +62,11 @@ fn effect_of(has: bool, h: i32) -> DROPEFFECT {
     }
 }
 
-#[implement(IDropTarget)]
+// SAFETY: created and used on one STA thread; `Agile = false` makes COM marshal calls back to it.
+unsafe impl Send for BarDropT {}
+unsafe impl Sync for BarDropT {}
+
+#[implement(IDropTarget, Agile = false)]
 pub(super) struct BarDropT { pub(super) bar: isize, pub(super) helper: Option<IDropTargetHelper> }
 
 impl BarDropT {

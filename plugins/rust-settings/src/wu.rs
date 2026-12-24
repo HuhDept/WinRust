@@ -73,8 +73,8 @@ fn is_optional(u: &IUpdate) -> bool {
 fn describe(u: &IUpdate) -> Option<Found> {
     unsafe {
         Some(Found {
-            id: u.Identity().ok()?.UpdateID().ok()?.to_string(),
-            title: u.Title().ok()?.to_string(),
+            id: u.Identity().ok()?.UpdateID().ok()?.display().to_string(),
+            title: u.Title().ok()?.display().to_string(),
             optional: is_optional(u),
             driver: u.Type().is_ok_and(|t| t == utDriver),
         })
@@ -163,7 +163,7 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                     let u = all.get_Item(i)?;
                     if let Some(f) = describe(&u).filter(|f| wanted(f)) {
                         if !u.EulaAccepted()?.as_bool() {
-                            if !agrees(&f.title, &u.EulaText()?.to_string()) {
+                            if !agrees(&f.title, &u.EulaText()?.display().to_string()) {
                                 continue;
                             }
                             u.AcceptEula()?;

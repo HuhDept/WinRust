@@ -66,8 +66,8 @@ fn seek_probe(p: &Path) -> Option<bool> {
     if !ok {
         return None;
     }
-    SEEK_CACHE[slot].store(if d.IncursSeekPenalty { 2 } else { 1 }, Relaxed);
-    Some(d.IncursSeekPenalty)
+    SEEK_CACHE[slot].store(if d.IncursSeekPenalty != 0 { 2 } else { 1 }, Relaxed);
+    Some(d.IncursSeekPenalty != 0)
 }
 
 /// Whether the volume of `p` is a spinning disk (seeking costs time: avoid parallel I/O and background tree walks).

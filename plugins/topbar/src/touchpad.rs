@@ -59,7 +59,7 @@ unsafe fn pad(dev: isize) -> Option<usize> {
             return None;
         }
         let caps = &caps[..len as usize];
-        let usage = |c: &HIDP_VALUE_CAPS| if c.IsRange { c.Anonymous.Range.UsageMin } else { c.Anonymous.NotRange.Usage };
+        let usage = |c: &HIDP_VALUE_CAPS| if c.IsRange != 0 { c.Anonymous.Range.UsageMin } else { c.Anonymous.NotRange.Usage };
         let max = |link: u16, u: u16| caps.iter().find(|c| c.UsagePage == GENERIC && c.LinkCollection == link && usage(c) == u).map(|c| c.LogicalMax);
         let fingers = caps
             .iter()

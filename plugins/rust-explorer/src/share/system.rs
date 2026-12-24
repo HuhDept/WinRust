@@ -17,7 +17,11 @@ pub(super) fn show_system_share(h: HWND, paths: &[PathBuf]) -> std::result::Resu
         core::{GUID, IUnknown, IUnknownImpl, Interface, PCSTR, Result as WinResult, implement},
     };
 
-    #[implement(IOleWindow, IServiceProvider)]
+    // SAFETY: created and used on one STA thread; `Agile = false` makes COM marshal calls back to it.
+    unsafe impl Send for ShareSite {}
+    unsafe impl Sync for ShareSite {}
+
+    #[implement(IOleWindow, IServiceProvider, Agile = false)]
     struct ShareSite(WinHwnd);
     impl IOleWindow_Impl for ShareSite_Impl {
         fn GetWindow(&self) -> WinResult<WinHwnd> { Ok(self.0) }

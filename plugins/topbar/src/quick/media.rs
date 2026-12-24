@@ -82,11 +82,11 @@ pub(crate) fn read_media() {
             .GetTimelineProperties()
             .ok()
             .and_then(|t| {
-                let (start, end) = (t.StartTime().ok()?.Duration, t.EndTime().ok()?.Duration);
-                let mut pos = t.Position().ok()?.Duration - start; // 100 ns units
+                let (start, end) = (t.StartTime().ok()?.duration, t.EndTime().ok()?.duration);
+                let mut pos = t.Position().ok()?.duration - start; // 100 ns units
                 if playing {
                     // the player said this a while ago (LastUpdatedTime counts from 1601): the track went on meanwhile
-                    let age = (at as i64 + 11_644_473_600_000) * 10_000 - t.LastUpdatedTime().ok()?.UniversalTime;
+                    let age = (at as i64 + 11_644_473_600_000) * 10_000 - t.LastUpdatedTime().ok()?.universal_time;
                     if (0..36_000_000_000).contains(&age) {
                         pos += age;
                     }
@@ -94,8 +94,8 @@ pub(crate) fn read_media() {
                 Some((pos.clamp(0, (end - start).max(0)) / 10_000, (end - start).max(0) / 10_000))
             })
             .unwrap_or((0, 0));
-        let app_id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-        Some(Media { session: Some(s), title: p.Title().map(|t| t.to_string()).unwrap_or_default(), artist: p.Artist().map(|t| t.to_string()).unwrap_or_default(), playing, app_id, pos, len, at })
+        let app_id = s.SourceAppUserModelId().map(|a| a.display().to_string()).unwrap_or_default();
+        Some(Media { session: Some(s), title: p.Title().map(|t| t.display().to_string()).unwrap_or_default(), artist: p.Artist().map(|t| t.display().to_string()).unwrap_or_default(), playing, app_id, pos, len, at })
     });
     *MEDIA.lock().unwrap() = m;
 }
@@ -158,7 +158,7 @@ pub fn seek(part: f32) {
     };
     crate::shared::spawn(move || {
         if let Some(s) = session() {
-            let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map_or(0, |t| t.Duration);
+            let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map_or(0, |t| t.duration);
             let _ = s.TryChangePlaybackPositionAsync(start + (len as f64 * part as f64) as i64 * 10_000).and_then(|a| a.join());
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
