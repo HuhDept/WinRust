@@ -47,6 +47,32 @@ fn saved() -> HashMap<String, (i32, i32)> {
 
 fn names() -> Vec<String> { ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect()) }
 
+// Directory entries give the actual spelling on Windows, including case-only renames.
+fn rename_names(from: &Path, new: &str) -> Option<(bool, bool)> {
+    let old = from.file_name()?;
+    let mut found = (false, false);
+    for entry in fs::read_dir(from.parent()?).ok()? {
+        let name = entry.ok()?.file_name();
+        found.0 |= name.as_os_str() == old;
+        found.1 |= name.as_os_str() == std::ffi::OsStr::new(new);
+    }
+    Some(found)
+}
+
+pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
+    if !desk() { return sh::rename(h as _, from, new); }
+    let was_renaming = RENAMING.swap(true, Relaxed);
+    let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
+        .filter(|_| rename_names(from, new) == Some((true, false)));
+    let outcome = sh::rename(h as _, from, new);
+    if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done) && rename_names(from, new) == Some((false, true))) {
+        let stored = if Path::new(&old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
+        layouts::rename_position(h, &old, &stored);
+    }
+    RENAMING.store(was_renaming, Relaxed);
+    outcome
+}
+
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on
 /// the left or a bar on top does not shift the saved icons.
 fn origin() -> (i32, i32) {
@@ -206,7 +232,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
         taken.insert(c);
         set_pos(list, i, g.at(c));
     }
-    if persist_new && only_new { save(list); }
+    if persist_new && only_new && !RENAMING.load(Relaxed) { save(list); }
     unsafe { desk_alpha::request_render(list) };
 }
 
