@@ -71,6 +71,8 @@ pub enum Combo {
     Quick,
     /// Win+V: clipboard history.
     Clips,
+    /// Win+N: notifications.
+    Notes,
 }
 
 impl Combo {
@@ -81,6 +83,7 @@ impl Combo {
             0x30 => Some(Combo::Dock(9)),
             0x41 => Some(Combo::Quick),
             0x56 => Some(Combo::Clips),
+            0x4E => Some(Combo::Notes),
             _ => None,
         }
     }
@@ -91,6 +94,7 @@ impl Combo {
             Combo::Dock(i) => i,
             Combo::Quick => 100,
             Combo::Clips => 101,
+            Combo::Notes => 102,
         }
     }
 
@@ -99,6 +103,7 @@ impl Combo {
             0..=9 => Some(Combo::Dock(c)),
             100 => Some(Combo::Quick),
             101 => Some(Combo::Clips),
+            102 => Some(Combo::Notes),
             _ => None,
         }
     }
@@ -217,7 +222,7 @@ pub mod sys {
             let down = wp.0 == WM_KEYDOWN as usize || wp.0 == WM_SYSKEYDOWN as usize;
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
             let is_win = k.vkCode == super::VK_LWIN || k.vkCode == super::VK_RWIN;
-            // Win+1…9, Win+A and Win+V: the hidden taskbar answered them; now veloce does. The key never reaches Windows.
+            // Win+1…9, Win+A, Win+N and Win+V: the hidden taskbar answered them; now veloce does. The key never reaches Windows.
             if !is_win && !injected {
                 if COMBO_KEY.get() == k.vkCode {
                     if !down {
@@ -316,7 +321,8 @@ mod tests {
         assert_eq!(Combo::of(b'A' as u32), Some(Combo::Quick));
         assert_eq!(Combo::of(b'E' as u32), None);
         assert_eq!(Combo::of(b'V' as u32), Some(Combo::Clips));
-        for c in [Combo::Dock(0), Combo::Dock(9), Combo::Quick, Combo::Clips] {
+        assert_eq!(Combo::of(b'N' as u32), Some(Combo::Notes));
+        for c in [Combo::Dock(0), Combo::Dock(9), Combo::Quick, Combo::Clips, Combo::Notes] {
             assert_eq!(Combo::from_code(c.code()), Some(c));
         }
         let mut k = WinKey::default();

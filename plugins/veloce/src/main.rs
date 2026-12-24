@@ -1283,7 +1283,7 @@ mod win {
         }
 
         /// Win+1…9: the dock's app at that place, as a click on it would (start, bring forward, next window, minimize).
-        /// Win+A: quick settings, from the status pill (or the network, volume or battery pill).
+        /// Win+A: quick settings, from the status pill (or the network, volume or battery pill). Win+N: notifications.
         fn combo(&mut self, c: crate::keys::Combo) {
             trace!("Win shortcut {c:?}");
             if self.windows_mode {
@@ -1297,16 +1297,22 @@ mod win {
                     self.paint_dock();
                 }
                 crate::keys::Combo::Quick => {
-                    let kinds = [ModuleKind::Status, ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery];
-                    match (0..self.visible.len()).find(|&i| self.module_of(i).is_some_and(|k| kinds.contains(&k))) {
-                        Some(i) => {
-                            self.last_close = None;
-                            self.click_pill(i);
-                        }
-                        None => trace!("Win+A: no status pill in veloce.toml"),
-                    }
+                    self.key_pill(&[ModuleKind::Status, ModuleKind::Network, ModuleKind::Volume, ModuleKind::Battery]);
                 }
                 crate::keys::Combo::Clips => self.open_clips(),
+                crate::keys::Combo::Notes => self.key_pill(&[ModuleKind::Notifications]),
+            }
+        }
+
+        /// Opens (or closes) the flyout of the first shown pill of these kinds, for a shortcut.
+        fn key_pill(&mut self, kinds: &[ModuleKind]) {
+            match (0..self.visible.len()).find(|&i| self.module_of(i).is_some_and(|k| kinds.contains(&k))) {
+                Some(i) => {
+                    // As in `start_key`: no click guard applies to a key.
+                    self.last_close = None;
+                    self.click_pill(i);
+                }
+                None => trace!("Win shortcut: none of {kinds:?} is on the bar"),
             }
         }
 

@@ -75,8 +75,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.
-  Win+1…9 tried. Win+A not yet: from a Mac, Windows App in Mac keyboard mode sends ⌘+A as Ctrl+A (PC mode sends
-  ⌘ as the Windows key).
+  Win+1…9 and Win+A tried (from a Mac, Windows App in Mac keyboard mode sends ⌘+A as Ctrl+A; PC mode sends ⌘ as
+  the Windows key).
+- Win+N opens veloce's notifications in place of Windows' own panel.
 - Desktop icons are looked at again 3 s and 15 s after start and whenever the work area was reset.
 
 ## Next
