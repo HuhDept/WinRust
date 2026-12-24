@@ -105,13 +105,26 @@ pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
 pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
     unsafe {
         let data: IDataObject = ui(HWND(h), paths)?;
+        set_preference(&data, if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 })?;
+        OleSetClipboard(&data)
+    }
+}
+
+pub(super) fn set_preference(data: &IDataObject, effect: u32) -> Result<()> {
+    unsafe {
         let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Preferred DropEffect")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
         let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
-        *(GlobalLock(hg) as *mut u32) = if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 };
+        let mut med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+        let ptr = GlobalLock(hg) as *mut u32;
+        if ptr.is_null() {
+            ReleaseStgMedium(&mut med);
+            return Err(E_OUTOFMEMORY.into());
+        }
+        *ptr = effect;
         let _ = GlobalUnlock(hg);
-        let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
-        data.SetData(&fmt, &med, true)?; // the data object owns the memory from here
-        OleSetClipboard(&data)
+        let result = data.SetData(&fmt, &med, true);
+        if result.is_err() { ReleaseStgMedium(&mut med); }
+        result
     }
 }
 
@@ -176,6 +189,31 @@ pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
         })();
         let _ = CloseClipboard();
         put
+    }
+}
+
+/// The text on the clipboard. Waits for a program that holds the clipboard or is slow to give the text: for worker threads.
+pub fn clip_text_get() -> Option<String> {
+    use windows::Win32::System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::GlobalSize};
+    unsafe {
+        IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).ok()?;
+        let mut tries = 0;
+        while OpenClipboard(None).is_err() {
+            tries += 1;
+            if tries == 10 { return None; }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let text = GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|data| {
+            let hg = HGLOBAL(data.0);
+            let p = GlobalLock(hg) as *const u16;
+            if p.is_null() { return None; }
+            let units = std::slice::from_raw_parts(p, GlobalSize(hg) / 2);
+            let text = units.split(|&c| c == 0).next().map(String::from_utf16_lossy);
+            let _ = GlobalUnlock(hg);
+            text
+        });
+        let _ = CloseClipboard();
+        text
     }
 }
 
