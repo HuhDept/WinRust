@@ -105,13 +105,11 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
     }
 }
 
-/// Clears stale drift-correction counts once the work area has stayed intact for 10 s
-/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
-pub(super) unsafe fn note_work_area_healthy() {
-  let (start, n) = DRIFT_GATE.get();
-  if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
-      DRIFT_GATE.set((0, 0));
-  }
+/// How far from its screen edge the bar may sit after ABM_QUERYPOS (room left for other appbars). Explorer sometimes answers
+/// with a far-off edge (a stale or huge appbar entry), and the work area then shrank to half the screen (#106): past a
+/// quarter of the screen, or off it, the bar goes back to the edge.
+pub(super) fn sane_edge(offset: i32, size: i32) -> i32 {
+    if (0..=size / 4).contains(&offset) { offset } else { 0 }
 }
 
 pub(super) unsafe fn set_work_area(mut want: RECT) {
@@ -181,6 +179,15 @@ pub(super) unsafe fn may_fix_drift() -> bool {
 
 pub(super) fn reset_drift_gate() {
     DRIFT_GATE.set((0, 0));
+}
+
+/// Clears stale drift-correction counts once the work area has stayed intact for 10 s
+/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
+pub(super) unsafe fn note_work_area_healthy() {
+    let (start, n) = DRIFT_GATE.get();
+    if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
+        DRIFT_GATE.set((0, 0));
+    }
 }
 
 
