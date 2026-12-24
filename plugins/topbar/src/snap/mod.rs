@@ -9,9 +9,9 @@ thread_local! {
 }
 
 /// Puts the open, not minimized windows side by side in the work area.
-/// A window dropped with the pointer on the screen edge snaps (Windows 11 style): left / right edge = that half of the monitor's
-/// work area, top edge = maximized. Only resizable windows; without Explorer nothing else does this. While the window is
-/// dragged, snapview shows where it will land (the same rule, snapview::edge_target).
+/// A window dropped with the pointer on the screen edge snaps (Windows 11 style): left / right half on landscape monitors
+/// (top / bottom half on portrait monitors), top edge = maximized. Only resizable windows; without Explorer nothing else does
+/// this. While the window is dragged, snapview shows where it will land (the same rule, snapview::edge_target).
 pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK, ev: u32, w: HWND, id: i32, _: i32, _: u32, _: u32) {
     if id != 0 || w.is_null() {
         return;
