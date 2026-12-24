@@ -144,6 +144,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
                 SetTimer(h, TIMER, ms, None);
+                if shape_moves || changed {
+                    request_frame(); // the display's rate while the shape moves; the timer above is the fallback
+                }
             }
             0
         }

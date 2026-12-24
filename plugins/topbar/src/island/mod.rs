@@ -129,7 +129,7 @@ struct State {
     shown: bool,
     through: bool,   // clicks go through the window (always, unless it is open)
     dirty: bool,     // something it shows changed: draw at the next step
-    last_frame: u64, // the tick of the last animation step: the spring runs on real time
+    last_frame: Option<std::time::Instant>, // the last animation step: the spring runs on real time
     last_draw: u64,
     last_poll: u64,
     last_watch: u64,
@@ -148,7 +148,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: 0, last_draw: 0,
+        hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         no_lcd: false, last_bright: 0,
     }) };
@@ -199,6 +199,13 @@ mod tests {
     #[test]
     fn the_line_at_rest_is_tiny() {
         assert!(NUB.0 <= 40.0 && NUB.1 <= 4.0 && NUB_ALPHA <= 0.5);
+    }
+
+    #[test]
+    fn fade_does_not_depend_on_the_frame_rate() {
+        let slow = fade(0.0, 1.0, 0.016);
+        let fast = (0..5).fold(0.0, |a, _| fade(a, 1.0, 0.0032));
+        assert!((slow - 0.3).abs() < 0.001 && (slow - fast).abs() < 0.001, "{slow} {fast}");
     }
 
     #[test]
