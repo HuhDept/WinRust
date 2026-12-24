@@ -16,6 +16,9 @@ pub(crate) use toast::{
 use popup::show_custom_popup;
 use toast::show_windows_toast;
 
+/// Exit code of `--notify` when `show` returned `false`: the update watcher tries again later.
+pub(crate) const NOT_SHOWN: i32 = 3;
+
 /// Shows an update notification unless a fullscreen game/app/presentation is active (unless `ignore_fullscreen` is true).
 /// - If `topbar` is NOT installed: uses the native Windows 10/11 Toast notification system (falling back to the custom popup if unavailable).
 /// - If `topbar` IS installed: shows the custom WinRust popup anchored above `topbar`.

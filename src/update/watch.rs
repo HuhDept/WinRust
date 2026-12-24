@@ -44,6 +44,7 @@ pub(super) fn save_state(latest: Option<&str>, note: &str) {
 /// - Boot offline -> wait quietly until internet returns, then check immediately.
 /// - No update -> wait 1 hour (even if internet drops mid-hour, finish the 1-hour timer).
 /// - Timer ends offline -> stop timer and wait for internet to come back, then check immediately.
+/// - A notice nobody could see (no one signed in, fullscreen app) -> try again every 5 minutes.
 pub(crate) fn autoupdate_watch() -> Result<String, String> {
     if !autoupdate_enabled() {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено").into());
@@ -53,7 +54,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
     };
     const POLL_SECS: u64 = 15;
     let mut phase = schedule::initial_phase(internet_online());
-    let mut notified_ver: Option<String> = None;
+    let mut notice = schedule::Notice::default();
     loop {
         if !autoupdate_enabled() {
             return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено").into());
@@ -65,15 +66,8 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
             }
             if i18n::install::notify_only_enabled() {
                 match probe_latest() {
-                    Ok(Some(v)) => {
-                        if notified_ver.as_deref() != Some(v.as_str()) {
-                            notified_ver = Some(v.clone());
-                            notify_user_update(&v);
-                        }
-                    }
-                    Ok(None) => {
-                        notified_ver = None;
-                    }
+                    Ok(Some(v)) => notice.announce(&v),
+                    Ok(None) => notice = schedule::Notice::default(),
                     Err(e) => {
                         log(&format!("autoupdate watch: {e}"));
                     }
@@ -83,7 +77,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
                 let ver_before = tracked_version();
                 match autoupdate(None) {
                     Ok(m) => {
-                        notified_ver = None;
+                        notice = schedule::Notice::default();
                         let ver_after = tracked_version();
                         if ver_after != ver_before || m.contains(".exe") {
                             let stale = i18n::install::stale_components(&i18n::install::installed_components());
@@ -99,6 +93,8 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
             }
             phase = schedule::after_check();
         }
+        // while the notice waited, the user may have installed that version from Settings
+        notice.deliver(POLL_SECS, |v| tracked_version() == v || notify_user_update(v));
         thread::sleep(std::time::Duration::from_secs(POLL_SECS));
         phase = schedule::step(phase, POLL_SECS, internet_online());
     }
@@ -107,7 +103,8 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
 /// Launches the fullscreen-safe update popup (`WinRust Updater.exe --notify <ver>`).
 /// From an interactive session it checks `is_fullscreen_or_busy()` first; from Session 0 (SYSTEM)
 /// it launches into the active console user's session so the popup itself checks fullscreen state there.
-pub(crate) fn notify_user_update(version: &str) {
+/// Returns `false` when the user could not see it: nobody is signed in, or a fullscreen app is running.
+pub(crate) fn notify_user_update(version: &str) -> bool {
     let exe = {
         let s = self_exe();
         let u = i18n::install::updater_exe();
@@ -120,7 +117,7 @@ pub(crate) fn notify_user_update(version: &str) {
         }
     };
     if !exe.is_file() {
-        return;
+        return false;
     }
     let mut my_session = 0u32;
     let ok = unsafe {
@@ -128,14 +125,10 @@ pub(crate) fn notify_user_update(version: &str) {
         ProcessIdToSessionId(std::process::id(), &mut my_session) != 0
     };
     if ok && my_session != 0 {
-        if i18n::install::is_fullscreen_or_busy() {
-            return;
-        }
-        let _ = Command::new(exe).args(["--notify", version]).creation_flags(0x0800_0000).spawn();
-        return;
+        return !i18n::install::is_fullscreen_or_busy() && Command::new(exe).args(["--notify", version]).creation_flags(0x0800_0000).spawn().is_ok();
     }
     // Session 0 (SYSTEM watcher): launch inside the active console user's session.
-    let _ = spawn_notify_in_console_session(&exe, version);
+    spawn_notify_in_console_session(&exe, version)
 }
 
 pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool {
@@ -143,7 +136,7 @@ pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool
         Security::{DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, TOKEN_ALL_ACCESS, TokenLinkedToken, TokenPrimary},
         System::{
             RemoteDesktop::{WTSGetActiveConsoleSessionId, WTSQueryUserToken},
-            Threading::{CREATE_NO_WINDOW, CreateProcessAsUserW, PROCESS_INFORMATION, STARTUPINFOW},
+            Threading::{CREATE_NO_WINDOW, CreateProcessAsUserW, GetExitCodeProcess, PROCESS_INFORMATION, STARTUPINFOW, WaitForSingleObject},
         },
     };
     unsafe {
@@ -180,11 +173,15 @@ pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool
         let mut pi: PROCESS_INFORMATION = zeroed();
         let started = CreateProcessAsUserW(prim, null(), cmd.as_mut_ptr(), null(), null(), 0, CREATE_NO_WINDOW, null(), null(), &si, &mut pi) != 0;
         CloseHandle(prim);
-        if started {
-            CloseHandle(pi.hProcess);
-            CloseHandle(pi.hThread);
+        if !started {
+            return false;
         }
-        started
+        let mut code = 0u32;
+        WaitForSingleObject(pi.hProcess, 60_000); // the popup closes itself after 20 s
+        GetExitCodeProcess(pi.hProcess, &mut code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        code != notify_ui::NOT_SHOWN as u32
     }
 }
 

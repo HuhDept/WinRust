@@ -7,6 +7,8 @@
 //!   then check immediately and restart the 1-hour wait.
 
 pub const CHECK_INTERVAL_SECS: u64 = 3600;
+/// Not on every poll: each try starts a program in the user's session, maybe next to a running game.
+pub const NOTICE_RETRY_SECS: u64 = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -44,9 +46,77 @@ pub fn step(phase: Phase, elapsed_secs: u64, online: bool) -> Phase {
     }
 }
 
+/// The update notice for the user. Each version is shown once, but it counts as shown only when the user could see it:
+/// nobody may be signed in yet, or a fullscreen game may be running. Until then it is tried again.
+#[derive(Default)]
+pub struct Notice {
+    version: Option<String>,
+    shown: bool,
+    wait_secs: u64,
+}
+
+impl Notice {
+    pub fn announce(&mut self, version: &str) {
+        if self.version.as_deref() != Some(version) {
+            *self = Self { version: Some(version.into()), ..Self::default() };
+        }
+    }
+
+    /// Called on every poll. `show` says whether the user got the notice.
+    pub fn deliver(&mut self, elapsed_secs: u64, show: impl FnOnce(&str) -> bool) {
+        self.wait_secs = self.wait_secs.saturating_sub(elapsed_secs);
+        if self.shown || self.wait_secs > 0 {
+            return;
+        }
+        if let Some(v) = &self.version {
+            self.shown = show(v);
+            self.wait_secs = NOTICE_RETRY_SECS;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Polls once every 15 s for `polls` times and returns the versions `show` was called with.
+    fn poll(n: &mut Notice, polls: u64, seen: bool) -> Vec<String> {
+        let mut tried = vec![];
+        for _ in 0..polls {
+            n.deliver(15, |v| {
+                tried.push(v.to_string());
+                seen
+            });
+        }
+        tried
+    }
+
+    #[test]
+    fn a_notice_nobody_saw_is_tried_again_until_it_is_shown() {
+        let mut n = Notice::default();
+        n.announce("v2");
+        assert_eq!(poll(&mut n, 1, false), ["v2"], "tried at once");
+        let retry = NOTICE_RETRY_SECS / 15;
+        assert!(poll(&mut n, retry - 1, false).is_empty(), "but not on every poll");
+        assert_eq!(poll(&mut n, 1, false), ["v2"]);
+        n.announce("v2"); // the hourly check finds the same version
+        assert_eq!(poll(&mut n, retry, true), ["v2"]);
+        assert!(poll(&mut n, 1000, true).is_empty(), "shown once");
+    }
+
+    #[test]
+    fn a_version_is_announced_once_and_a_newer_one_again() {
+        let mut n = Notice::default();
+        assert!(poll(&mut n, 1000, true).is_empty(), "nothing to say");
+        n.announce("v2");
+        assert_eq!(poll(&mut n, 1000, true), ["v2"]);
+        n.announce("v2");
+        assert!(poll(&mut n, 1000, true).is_empty());
+        n.announce("v3");
+        assert_eq!(poll(&mut n, 1, false), ["v3"]);
+        n.announce("v4"); // while v3 still waits
+        assert_eq!(poll(&mut n, 1000, true), ["v4"]);
+    }
 
     #[test]
     fn boot_offline_waits_for_internet_then_checks_immediately() {
