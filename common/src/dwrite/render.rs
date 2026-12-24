@@ -15,7 +15,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     DT_CALCRECT, DrawTextW, GetCurrentObject, GetObjectW, HDC, LOGFONTW, OBJ_FONT, SetTextColor,
 };
 
-use super::engine::{is_premultiplied, with_engine};
+use super::engine::{is_premultiplied, is_software, with_engine};
 use super::{FontSpec, FormatKey, colorref_to_rgb, parse_flags};
 
 unsafe fn active_font(dc: HDC) -> Option<FontSpec> {
@@ -111,7 +111,10 @@ pub unsafe fn draw_text_clipped(
                 _ => return false,
             }
         } else {
-            (&eng.rt_opaque, &eng.brush_opaque)
+            match (&eng.rt_software, &eng.brush_software) {
+                (Some(rt), Some(br)) if is_software() => (rt, br),
+                _ => (&eng.rt_opaque, &eng.brush_opaque),
+            }
         };
         if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
             *slot = None;

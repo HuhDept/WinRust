@@ -8,7 +8,7 @@
 mod engine;
 mod render;
 
-pub use engine::{PremultipliedGuard, premultiplied_scope};
+pub use engine::{PremultipliedGuard, SoftwareGuard, premultiplied_scope, software_scope};
 pub use render::{draw_text, draw_text_batch, draw_text_clipped, measure_text};
 
 // Win32 DT_* bit values used for flag parsing (kept as constants so pure tests stay platform-neutral).

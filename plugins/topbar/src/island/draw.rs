@@ -10,6 +10,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let sx = crate::barmon::left() + (crate::barmon::width() - w) / 2;
     let sy = top_y();
 
+    let _software = winrust_common::dwrite::software_scope(); // a dozen strings a frame: see there
     let screen = GetDC(null_mut());
     let dc = CreateCompatibleDC(screen);
     let mut bi: BITMAPINFO = zeroed();
