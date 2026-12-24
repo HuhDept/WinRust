@@ -43,6 +43,8 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
                 CONN.set(None);
                 NO_ACCESS.set(false);
                 NET_READY.set(false);
+                // drop any stale radio refusal from before this panel opened
+                crate::quick::take_radio_denied();
             }
             Kind::Bt => {
                 BT_DEVS.set(Vec::new());
