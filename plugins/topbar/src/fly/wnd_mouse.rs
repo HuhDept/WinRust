@@ -46,8 +46,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     TrackMouseEvent(&mut track);
                 }
                 let o = act_at(k, x, y).map(|a| a.1);
-                if OVER.replace(o) != o {
-                    InvalidateRect(hw, null(), 0);
+                let old = OVER.replace(o);
+                if old != o {
+                    hover_changed(hw, k, old, o);
                 }
             }
         }
@@ -56,6 +57,10 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         WM_LBUTTONDOWN => {
             let hit = act_at(k, x, y);
+            if k == Kind::Cal && hit.is_none() && quick_time::dismiss() {
+                InvalidateRect(hw, null(), 0);
+                return 0;
+            }
             if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
                 CTX.set(None); // a click beside the open menu only closes it
             } else if let Some((rc, a)) = hit {
