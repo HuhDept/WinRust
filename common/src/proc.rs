@@ -141,23 +141,29 @@ pub fn kill(pid: u32) {
     }
 }
 
-/// An explorer.exe started with no path: the one that runs as the shell. Folder windows (started with a path) and the COM host
-/// (`/factory ... -Embedding`) are other explorer.exe processes and must stay.
-fn is_shell_cmdline(c: &str) -> bool {
+/// The executable token of a command line (unquoted) and the rest, trimmed.
+fn split_exe(c: &str) -> Option<(&str, &str)> {
     let c = c.trim();
-    // Extract the executable token (possibly quoted).
-    let (exe, rest) = if let Some(stripped) = c.strip_prefix('"') {
-        match stripped.find('"') {
-            Some(i) => (&stripped[..i], stripped[i + 1..].trim()),
-            None => return false,
-        }
+    if let Some(stripped) = c.strip_prefix('"') {
+        stripped.find('"').map(|i| (&stripped[..i], stripped[i + 1..].trim()))
     } else {
-        match c.find(char::is_whitespace) {
+        Some(match c.find(char::is_whitespace) {
             Some(i) => (&c[..i], c[i..].trim()),
             None => (c, ""),
-        }
-    };
-    if !exe.to_ascii_lowercase().ends_with("explorer.exe") {
+        })
+    }
+}
+
+/// Whether the token names the explorer.exe executable (its last path element).
+fn is_explorer(exe: &str) -> bool {
+    exe.rsplit(['\\', '/']).next().unwrap_or(exe).eq_ignore_ascii_case("explorer.exe")
+}
+
+/// An explorer.exe started with no path: the one that runs as the shell. Folder windows (started with a path) and the COM host
+/// (`/factory ... -Embedding`) are other explorer.exe processes and must stay while their window is open.
+fn is_shell_cmdline(c: &str) -> bool {
+    let Some((exe, rest)) = split_exe(c) else { return false };
+    if !is_explorer(exe) {
         return false;
     }
     // The remainder must be empty or consist solely of simple switches. Switches with a comma or a path
@@ -165,6 +171,18 @@ fn is_shell_cmdline(c: &str) -> bool {
     rest.split_whitespace().all(|tok| {
         tok.strip_prefix('/').is_some_and(|name| !name.is_empty() && !name.contains([',', '\\', '/', ':', '"']))
     })
+}
+
+/// An explorer.exe that is not the shell: a folder window (a path, `/e,`, `/select,`) or the COM host a folder open starts
+/// (`/factory,{...} -Embedding`). Windows starts one process per such command, and the process outlives its window when
+/// the window is closed from outside (#1957).
+fn is_folder_host_cmdline(c: &str) -> bool {
+    split_exe(c).is_some_and(|(exe, _)| is_explorer(exe)) && !is_shell_cmdline(c)
+}
+
+/// Whether `pid` is such a folder host: an explorer.exe whose command line is not the shell's.
+pub fn is_folder_host(pid: u32) -> bool {
+    exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe")) && cmdline(pid).is_some_and(|c| is_folder_host_cmdline(&c))
 }
 
 /// Pids of the explorer.exe processes that are a shell.
@@ -204,7 +222,7 @@ pub fn start_shell_explorer() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_shell_cmdline;
+    use super::{is_folder_host_cmdline, is_shell_cmdline};
 
     #[test]
     fn only_a_bare_explorer_is_the_shell() {
@@ -221,6 +239,20 @@ mod tests {
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe /select,C:\Users\a.txt"));
         assert!(!is_shell_cmdline(r#"C:\Windows\explorer.exe /select,"C:\Users\a b.txt""#));
         assert!(!is_shell_cmdline(r"C:\Windows\explorer.exe ms-settings:"));
+    }
+
+    #[test]
+    fn folder_hosts_are_explorer_processes_that_are_not_the_shell() {
+        // the COM host an app's folder open or explore verb starts, and folder windows started with a path
+        assert!(is_folder_host_cmdline(r"C:\Windows\explorer.exe /factory,{75dff2b7-6936-4c06-a8bb-676a7b00b24b} -Embedding"));
+        assert!(is_folder_host_cmdline(r#""C:\Windows\explorer.exe" /factory,{5BD95610-9434-43C2-886C-57852CC8A120} -Embedding"#));
+        assert!(is_folder_host_cmdline(r"C:\Windows\explorer.exe C:\Users"));
+        assert!(is_folder_host_cmdline(r"C:\Windows\explorer.exe /e,C:\Users"));
+        assert!(is_folder_host_cmdline(r"C:\Windows\explorer.exe /select,C:\Users\a.txt"));
+        assert!(!is_folder_host_cmdline(r"C:\Windows\explorer.exe"));
+        assert!(!is_folder_host_cmdline(r"C:\Windows\explorer.exe /NoUACCheck"));
+        assert!(!is_folder_host_cmdline(r"C:\Program Files\Not Explorer\myexplorer.exe C:\Users"));
+        assert!(!is_folder_host_cmdline(r"C:\Windows\notepad.exe C:\Users"));
     }
 
     #[test]
