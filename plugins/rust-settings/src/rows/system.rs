@@ -5,7 +5,7 @@ use super::*;
 /// Version, size and install date, whatever of them the program registered (#357); a program without EstimatedSize
 /// gets the size of its install folder once the background measurement has read it (#2080).
 pub(crate) fn app_info(a: &ext::App) -> String {
-    let kb = if a.kb != 0 { a.kb } else { ext::app_kb(&a.name).unwrap_or(0) };
+    let kb = if a.kb != 0 { a.kb } else { ext::app_kb(&a.location).unwrap_or(0) };
     super::app_meta::info_text(&a.version, kb, &a.date)
 }
 
