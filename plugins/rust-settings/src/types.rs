@@ -65,6 +65,7 @@ pub(crate) enum Op {
     Lid { battery: bool, actions: power::LidActions },
     SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
+    PowerMode,
     Radio,  // Wi-Fi on/off
     Hidden, // asks for the name of a hidden network
     Nop, // a live value that does nothing when clicked
@@ -158,6 +159,8 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
+    /// A search result: opens this page at the row with this section and label (both empty: the page itself).
+    Found(usize, String, String),
 }
 
 
