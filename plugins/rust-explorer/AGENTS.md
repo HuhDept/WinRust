@@ -29,7 +29,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
 | `menus/` | the context menus and "open terminal here". |
 | `navigate/` | going to folders, the address bar, tabs and drive names. |
-| `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "New file type…". |
+| `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
 | `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. |
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |
@@ -41,6 +41,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `rename_sink.rs`, `clip.rs`, `menu_util.rs`, `menu.rs`, `drop_util.rs`, `drop.rs`, `tab_drop.rs`). |
 | `share/` | Windows share dialog integration. |
 | `shellwin.rs` | Makes the file manager findable as a shell window (`SHOpenFolderAndSelectItems`). |
+| `slideshow.rs` | Windows' desktop slideshow (`slideshow.ini`, `Desktop Slideshow` key), moved on by a background thread while Explorer is not the shell (#1934). |
 | `startup.rs` | the command line and handing a folder to an open window. |
 | `state.rs` | shared types (`Row`, `Hist`, `Tab`, `State`), constants (`MENU_*`, `BIN`) and TLS state. |
 | `thumbq.rs` | which picture of a folder is made next: on-screen rows first (pure, tested). |
