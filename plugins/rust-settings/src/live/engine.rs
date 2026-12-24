@@ -1,5 +1,6 @@
 //! Steam Wallpaper Engine discovery, Workshop parsing, config polling, and playback control.
 
+use super::paths::path_key;
 use super::{RUN, RUN_NAME, SCREEN, Video, is_video, own, own_dir, screen_text};
 use crate::*;
 use std::path::{Path, PathBuf};
@@ -69,15 +70,10 @@ fn workshop(exe: &Path) -> Vec<Video> {
     v
 }
 
-/// A path as Wallpaper Engine and Windows write it, made comparable.
-fn norm(p: &str) -> String {
-    p.replace('/', r"\").trim_end_matches('\\').to_lowercase()
-}
-
 /// Whether Wallpaper Engine's `selected` file is the wallpaper `item`: a project is its whole folder (it names the
 /// project.json, scene.pkg or index.html in it), a video of the user's own is the file itself.
 pub(super) fn same(item: &str, selected: &str) -> bool {
-    let (item, selected) = (norm(item), norm(selected));
+    let (item, selected) = (path_key(item), path_key(selected));
     match item.strip_suffix(r"\project.json") {
         Some(dir) => selected.strip_prefix(dir).is_some_and(|rest| rest.starts_with('\\')),
         None => item == selected,
@@ -177,8 +173,14 @@ pub(super) fn engine_play(exe: &Path, video: Option<&str>) {
 
 /// The monitors Wallpaper Engine shows the user's own video `file` on (its `MonitorN` numbers).
 pub(super) fn engine_where(exe: &Path, file: &Path) -> Vec<usize> {
+    monitors_showing(&engine_selected(exe), file)
+}
+
+/// Which of Wallpaper Engine's `MonitorN` files are `file`: a plain forward-slash path there is the same as the
+/// `\\?\`-prefixed one `std::fs::canonicalize` gives.
+pub(super) fn monitors_showing(selected: &[String], file: &Path) -> Vec<usize> {
     let f = file.to_string_lossy();
-    engine_selected(exe).iter().enumerate().filter(|(_, s)| !s.is_empty() && same(&f, s)).map(|(i, _)| i).collect()
+    selected.iter().enumerate().filter(|(_, s)| !s.is_empty() && same(&f, s)).map(|(i, _)| i).collect()
 }
 
 /// Has Wallpaper Engine take `file` off the monitors it shows it on; the desktop shows through there.

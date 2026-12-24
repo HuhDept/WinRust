@@ -2,14 +2,15 @@
 //! Never a Wallpaper Engine Workshop item or anything else outside that folder.
 
 use super::engine::{engine_take_off, engine_where};
+use super::paths::path_key;
 use super::{RUN, RUN_NAME, is_video, own_dir};
 use crate::*;
 use std::path::{Path, PathBuf};
 use winrust_common::live_wallpaper::Live;
 
-/// A path made comparable: `\` separators, no trailing one, lower case.
+/// A path made comparable: without `canonicalize`'s `\\?\` prefix, `/` as `\`, no trailing one, lower case.
 fn key(p: &Path) -> String {
-    p.to_string_lossy().replace('/', r"\").trim_end_matches('\\').to_lowercase()
+    path_key(&p.to_string_lossy())
 }
 
 /// Whether `path` is a video of the user's own folder (a row that offers the delete button).
@@ -91,7 +92,6 @@ pub(crate) fn remove_own(path: &Path) -> Result<(), String> {
     if was_playing {
         stop(&mut live, &file)?;
     }
-    let mut last = None;
     for attempt in 0..if was_playing { 40 } else { 6 } {
         if attempt > 0 {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -99,10 +99,11 @@ pub(crate) fn remove_own(path: &Path) -> Result<(), String> {
         match std::fs::remove_file(&file) {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => last = Some(e),
+            Err(_) => {} // still held open: try again
         }
     }
-    Err(last.map_or_else(|| "?".to_string(), |e| e.to_string()))
+    // something else still holds the file open: a plain answer, not the OS's own words
+    Err(t!("Не удалось удалить видео: возможно, оно используется", "Could not remove the video: it may be in use", ja: "動画を削除できませんでした。使用中の可能性があります", pt: "Não foi possível remover o vídeo: talvez esteja em uso", zh: "无法删除视频：它可能正在使用中", cs: "Video se nepodařilo odstranit: možná se právě používá", es: "No se pudo eliminar el vídeo: puede que esté en uso", de: "Video konnte nicht entfernt werden: möglicherweise wird es verwendet", fr: "Impossible de supprimer la vidéo : elle est peut-être en cours d’utilisation", tr: "Video kaldırılamadı: şu anda kullanılıyor olabilir", tw: "無法刪除影片：可能正在使用中", ko: "동영상을 삭제할 수 없습니다. 사용 중일 수 있습니다", uk: "Не вдалося видалити відео: можливо, воно зараз використовується").into())
 }
 
 /// Whether the pointer (`x`, `y` device px) is on the delete button of row `row`: the right end of its row.
@@ -137,6 +138,14 @@ mod tests {
         let note = own.join("note.txt");
         std::fs::write(&note, b"x").unwrap();
         assert!(removable(&own, &video).is_some());
+        let canonical = removable(&own, &video).unwrap();
+        let shown = canonical.to_string_lossy().into_owned();
+        assert!(shown.starts_with(r"\\?\"), "canonicalize's extended form");
+        // what play() stores is the plain path: the temp folder is an 8.3 name, canonicalize's is the long one
+        let plain = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
+        let mut live = one(plain);
+        assert!(named(&live, &canonical), "the plain path play() stores is the canonical one");
+        assert!(forget(&mut live, &canonical));
         assert!(removable(&own, &outside).is_none(), "a video outside the folder");
         assert!(removable(&own, &other).is_none(), "a folder");
         assert!(removable(&own, &project).is_none(), "a Wallpaper Engine project");
@@ -166,6 +175,30 @@ mod tests {
         assert_eq!(live.video_for(r"\\?\DISPLAY#B"), Some(r"C:\Videos\Sea.mp4"), "another display keeps its video");
         assert_eq!(live.video_for(r"\\?\DISPLAY#A"), None, "the display shows the desktop");
         assert!(!forget(&mut live, rain), "already gone");
+    }
+
+    #[test]
+    fn a_playing_video_matches_the_canonical_path_that_names_it() {
+        let plain = r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4";
+        let canonical = Path::new(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4");
+        let mut live = one(plain);
+        live.set_video(Some(r"\\?\DISPLAY#A"), r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4");
+        live.set_video(Some(r"\\?\DISPLAY#B"), r"c:/users/a/videos/winrust wallpapers/Rain.mp4");
+        assert!(named(&live, canonical), "canonicalize's extended prefix still names the same file");
+        assert!(forget(&mut live, canonical), "the main choice and the displays' own ones go");
+        assert!(live.video.is_empty() && live.video_for(r"\\?\DISPLAY#A").is_none() && live.video_for(r"\\?\DISPLAY#B").is_none());
+        assert!(!named(&live, canonical), "already gone");
+    }
+
+    #[test]
+    fn a_canonical_path_to_another_file_or_share_is_not_the_video() {
+        let live = one(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4");
+        assert!(!named(&live, Path::new(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain (2).mp4")), "another file");
+        assert!(!named(&live, Path::new(r"\\?\D:\Users\a\Videos\WinRust Wallpapers\Rain.mp4")), "another drive");
+        let unc = one(r"\\server\share\WinRust Wallpapers\Rain.mp4");
+        assert!(named(&unc, Path::new(r"\\?\UNC\server\share\WinRust Wallpapers\Rain.mp4")), "a canonical UNC path");
+        assert!(!named(&unc, Path::new(r"\\?\UNC\server\other\WinRust Wallpapers\Rain.mp4")), "another share");
+        assert!(!named(&unc, Path::new(r"\\?\UNC\server\share\WinRust Wallpapers\Sea.mp4")), "another file");
     }
 
     #[test]

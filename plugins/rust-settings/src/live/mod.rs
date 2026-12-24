@@ -11,6 +11,7 @@ use winrust_common::live_wallpaper::{Live, displays};
 mod engine;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};
+mod paths;
 mod remove;
 pub(crate) use remove::{in_own, remove_hit, remove_own};
 
@@ -308,5 +309,18 @@ mod tests {
         assert!(!super::same(item, "D:/SteamLibrary/steamapps/workshop/content/431960/27228101970/scene.pkg"));
         assert!(super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4"));
         assert!(!super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain (2).mp4"));
+        // a path out of std::fs::canonicalize names the same wallpaper
+        assert!(super::same(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4"));
+        assert!(!super::same(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Sea.mp4"));
+        assert!(super::same(r"\\?\UNC\server\share\WinRust Wallpapers\Rain.mp4", "//server/share/WinRust Wallpapers/Rain.mp4"));
+    }
+
+    #[test]
+    fn a_canonical_path_is_found_on_wallpaper_engines_monitors() {
+        let selected = vec!["C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4".to_string(), String::new(), "C:/Users/a/Videos/WinRust Wallpapers/Sea.mp4".to_string()];
+        assert_eq!(super::engine::monitors_showing(&selected, std::path::Path::new(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4")), [0]);
+        assert!(super::engine::monitors_showing(&selected, std::path::Path::new(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain (2).mp4")).is_empty(), "another file");
+        let unc = vec![r"\\?\UNC\server\share\WinRust Wallpapers\Rain.mp4".to_string()];
+        assert_eq!(super::engine::monitors_showing(&unc, std::path::Path::new(r"\\?\UNC\server\share\WinRust Wallpapers\Rain.mp4")), [0]);
     }
 }
