@@ -6,6 +6,7 @@ use super::*;
 pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let [f_txt, f_small, f_glyph, _] = fonts;
     let h = cr.bottom;
+    winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // one pass for all the labels: each on its own cost 2 ms
     let _l = liquid::Span::new("    layout");
     let l = layout(cr.right);
     drop(_l);
@@ -119,7 +120,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             if !ti.icon.is_null() {
                 let size = sc(tray::tray_px());
                 let (dx, dy) = (x + (sc(24) - size) / 2, mid - size / 2);
-                if !draw_icon_temp(dc, ti.icon, dx as f32, dy as f32, size as f32) {
+                if !draw_tray_icon(dc, ti.icon, dx as f32, dy as f32, size as f32) {
                     DrawIconEx(dc, dx, dy, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
                 }
                 tray_attention(dc, ix, dx, dy, size);
@@ -136,8 +137,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick));
     wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)).max(press_t(DEV_I)) * 0.07, sc(8));
     SelectObject(dc, f_small);
-    paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3));
-    net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph);
+    if st.lang > 0 { paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3)); }
+    if net_slot() > 0 { net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph); }
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
     let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
@@ -209,4 +210,5 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
     SelectObject(dc, f_txt);
     text(dc, &clock_line(), cb, ink, DT_CENTER);
+    winrust_common::dwrite::finish_text_frame();
 }

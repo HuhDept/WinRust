@@ -180,6 +180,7 @@ pub fn nav_init(h: HWND) {
     if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
     }
+    if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None }); }
     let favorites = labels::folders();
     if !favorites.is_empty() {
         let folded = labels::folded();
@@ -210,9 +211,8 @@ pub const MAPDRIVE: &str = "::mapdrive";
 pub const FAVORITES: &str = "::favorites";
 /// Rows below "Favorites"; no other row has this glyph.
 pub(crate) const FAVORITE_GLYPH: &str = "\u{E735}";
-
-/// A row that does something instead of leading to a folder: no menu, nothing can be dropped on it.
-pub fn nav_command(path: &Path) -> bool { path.as_os_str() == MAPDRIVE || path.as_os_str() == FAVORITES }
+/// A row of the pane that is no folder: nothing can be dropped on it and it has no menu.
+pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
 
 pub fn nav_path(i: usize) -> Option<PathBuf> {
     NAV.with_borrow(|n| n.get(i).map(|x| x.path.clone()).filter(|p| !p.as_os_str().is_empty()))
