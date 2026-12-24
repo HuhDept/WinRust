@@ -40,7 +40,6 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
             Kind::Wifi => {
                 // Until the first reply, do not offer an adapter/network from a previous opening.
                 NETS.set(Vec::new());
-                CONN.set(None);
                 NO_ACCESS.set(false);
                 NET_READY.set(false);
             }
