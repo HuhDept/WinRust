@@ -56,7 +56,9 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             if is(action) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     eat_win();
-                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 8, command);
+                    if command != 6 || !crate::clip::route_pin() {
+                        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 8, command);
+                    }
                 }
                 return true;
             }
@@ -99,7 +101,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                 crate::snip::Snip::Screen => 1,
                 crate::snip::Snip::Window => 3,
             };
-            PostMessageW(BAR.load(Relaxed) as HWND, SNIP, wp, 0);
+            // WIN_HELD above filters repeats until key-up. Identify the binding for this overlay.
+            PostMessageW(BAR.load(Relaxed) as HWND, SNIP, wp, k.vkCode as LPARAM);
         }
         return true;
     }
