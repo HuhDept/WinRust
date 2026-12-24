@@ -65,6 +65,7 @@ mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share;
 mod thumbq; // which picture is made next: the rows on screen first
+mod ownstyle; // the file manager's own theme (#1426)
 mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folders; // each folder's sort order and how often it is opened
 mod wm;
@@ -144,6 +145,7 @@ fn main() {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
         ui::gdiplus_start();
+        ownstyle::load();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
