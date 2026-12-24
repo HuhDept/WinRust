@@ -47,6 +47,9 @@ fn hover_delay_is_unchanged_by_default_and_ordered() {
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
     match msg {
         WM_MOUSEMOVE => {
+            if dim::amount(hwnd) > 0 {
+                dim::wake(BAR.load(Relaxed) as HWND);
+            }
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().is_some_and(|d| d.moved));
