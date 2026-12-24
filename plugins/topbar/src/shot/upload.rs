@@ -18,7 +18,7 @@ pub(super) fn send(expiry: shotup::Expiry, name: String, mime: &'static str, byt
     if BAR.load(Relaxed) == 0 {
         run(); // `--shot`: the process ends right after
     } else {
-        std::thread::spawn(run);
+        crate::shared::spawn(run);
     }
 }
 

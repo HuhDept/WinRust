@@ -7,7 +7,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 
 | Piece | Where | Role |
 |---|---|---|
-| Installer | `src/` | Window (`ui.rs`), command line (`cli.rs`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
+| Installer | `src/` | Window (`ui.rs`, `ui/`), command line (`cli.rs`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
 | Install code | `src/install/` | Per plugin: what it changes in Windows and how that is undone. See `src/install/AGENTS.md`. |
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |
@@ -39,7 +39,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    install function, then deletes the folder. Only a cargo `target\release` build reads a `payload\` folder in the repository (two levels up); a `payload\` folder next to the installer is ignored.
 3. Every system change goes through the journal (`src/install/journal.rs`, format in `common/src/journal.rs`): the old value is
    written to `%ProgramFiles%\WinRust\journal\<plugin>.txt` first, and uninstall replays it. Failed first installs roll back at once.
-4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate`. It reads the signed manifest of the latest GitHub release,
+4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). It reads the signed manifest of the latest GitHub release,
    downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
    is `update-key.pub`.
 5. Programs find each other by path (`targets()` in `src/update/mod.rs` lists where each exe lives), by `winrust-common` helpers
