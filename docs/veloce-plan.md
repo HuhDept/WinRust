@@ -43,6 +43,8 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   `VELOCE_NO_COPY=1` runs it in place. A new veloce asks a running one to end first. A small watcher process gives
   the taskbar back when veloce ends without cleaning up (a crash, or ended from Task Manager): not yet tried, nor the
   hand-over. A start at sign-in writes its messages to `%LOCALAPPDATA%\Veloce\veloce.log`.
+  Signed in without admin rights, a pinned Store app (Terminal) starts by its app id, and WinRust's desktop is
+  started again when the screen's size or scale changes (a VM window that signs in at 1024x768).
 - WinRust's desktop keeps its icons below the bar: its icon list no longer scrolls (it scrolled a bar's height down
   and drew the icons under the bar).
 - Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
