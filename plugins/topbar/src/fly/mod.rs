@@ -10,10 +10,12 @@ mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
+mod uninstall;
 pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
+mod hover;
 mod ime;
 mod reads;
 mod actions;
@@ -31,6 +33,7 @@ mod wnd_mouse;
 mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
+use hover::*;
 use layout::*;
 use open::*;
 pub(crate) use open::preview_start_settings;
