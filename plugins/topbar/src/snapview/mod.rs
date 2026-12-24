@@ -23,14 +23,21 @@ pub(crate) enum Edge {
     Max,
     Left,
     Right,
+    Top,
+    Bottom,
     TopLeft,
     TopRight,
     BottomLeft,
     BottomRight,
 }
 
-/// Four corners tile the corresponding quarter of the work area. The top and side bands retain their existing
-/// maximize and half-screen behavior away from corners. Use this rule for both the preview and the drop.
+pub(crate) fn is_portrait(r: RECT) -> bool {
+    crate::winkeys::is_portrait([r.left, r.top, r.right, r.bottom])
+}
+
+/// Four corners tile the corresponding quarter of the work area. On landscape monitors the top and side bands keep
+/// maximize and left/right halves. On portrait monitors the bottom and side bands snap to top/bottom halves.
+/// Use this rule for both the preview and the drop.
 pub(crate) fn edge_rule(pt: POINT, m: RECT, a: RECT) -> Option<(Edge, RECT)> {
     let mid_x = a.left + (a.right - a.left) / 2;
     let mid_y = a.top + (a.bottom - a.top) / 2;
@@ -38,6 +45,7 @@ pub(crate) fn edge_rule(pt: POINT, m: RECT, a: RECT) -> Option<(Edge, RECT)> {
     let right_edge = pt.x >= m.right - 2;
     let top_edge = pt.y <= m.top + 1;
     let bottom_edge = pt.y >= m.bottom - 2;
+    let portrait = is_portrait(m);
     let r = |left, top, right, bottom| RECT { left, top, right, bottom };
     match (left_edge, right_edge, top_edge, bottom_edge) {
         (true, _, true, _) => Some((Edge::TopLeft, r(a.left, a.top, mid_x, mid_y))),
@@ -45,6 +53,9 @@ pub(crate) fn edge_rule(pt: POINT, m: RECT, a: RECT) -> Option<(Edge, RECT)> {
         (true, _, _, true) => Some((Edge::BottomLeft, r(a.left, mid_y, mid_x, a.bottom))),
         (_, true, _, true) => Some((Edge::BottomRight, r(mid_x, mid_y, a.right, a.bottom))),
         (_, _, true, _) => Some((Edge::Max, a)),
+        (_, _, _, true) if portrait => Some((Edge::Bottom, r(a.left, mid_y, a.right, a.bottom))),
+        (true, _, _, _) | (_, true, _, _) if portrait && pt.y < mid_y => Some((Edge::Top, r(a.left, a.top, a.right, mid_y))),
+        (true, _, _, _) | (_, true, _, _) if portrait => Some((Edge::Bottom, r(a.left, mid_y, a.right, a.bottom))),
         (true, _, _, _) => Some((Edge::Left, r(a.left, a.top, mid_x, a.bottom))),
         (_, true, _, _) => Some((Edge::Right, r(mid_x, a.top, a.right, a.bottom))),
         _ => None,
@@ -206,12 +217,25 @@ mod tests {
         assert_eq!(at(&mons, p(4500, -196)), Some((Edge::Max, (3840, -196, 5280, 2364))));
         assert_eq!(at(&mons, p(4500, -195)), Some((Edge::Max, (3840, -196, 5280, 2364))));
         assert_eq!(at(&mons, p(4500, -194)), None);
-        assert_eq!(at(&mons, p(3840, 100)), Some((Edge::Left, (3840, -196, 4560, 2364))));
-        assert_eq!(at(&mons, p(3841, -100)), Some((Edge::Left, (3840, -196, 4560, 2364))));
+        assert_eq!(at(&mons, p(3840, 100)), Some((Edge::Top, (3840, -196, 5280, 1084))));
+        assert_eq!(at(&mons, p(3841, -100)), Some((Edge::Top, (3840, -196, 5280, 1084))));
         assert_eq!(at(&mons, p(3842, 100)), None);
-        assert_eq!(at(&mons, p(5279, 2000)), Some((Edge::Right, (4560, -196, 5280, 2364))));
-        assert_eq!(at(&mons, p(5278, 2000)), Some((Edge::Right, (4560, -196, 5280, 2364))));
+        assert_eq!(at(&mons, p(5279, 2000)), Some((Edge::Bottom, (3840, 1084, 5280, 2364))));
+        assert_eq!(at(&mons, p(5278, 2000)), Some((Edge::Bottom, (3840, 1084, 5280, 2364))));
         assert_eq!(at(&mons, p(5277, 2000)), None);
+        assert_eq!(at(&mons, p(4500, 2363)), Some((Edge::Bottom, (3840, 1084, 5280, 2364))));
+        assert_eq!(at(&mons, p(3840, -196)), Some((Edge::TopLeft, (3840, -196, 4560, 1084))));
+        assert_eq!(at(&mons, p(5279, -196)), Some((Edge::TopRight, (4560, -196, 5280, 1084))));
+        assert_eq!(at(&mons, p(3840, 2363)), Some((Edge::BottomLeft, (3840, 1084, 4560, 2364))));
+        assert_eq!(at(&mons, p(5279, 2363)), Some((Edge::BottomRight, (4560, 1084, 5280, 2364))));
+        assert_eq!(at(&mons, p(3840, 1083)), Some((Edge::Top, (3840, -196, 5280, 1084))));
+        assert_eq!(at(&mons, p(3840, 1084)), Some((Edge::Bottom, (3840, 1084, 5280, 2364))));
+        assert!(is_portrait(POR.1) && !is_portrait(PRI.1));
+        // Orientation follows the monitor rectangle, not a taskbar-trimmed work area.
+        let near_square_m = RECT { left: 0, top: 0, right: 1080, bottom: 1120 };
+        let near_square_a = RECT { left: 0, top: 0, right: 1080, bottom: 1036 };
+        assert_eq!(edge_rule(p(0, 200), near_square_m, near_square_a).map(|(e, r)| (e, t(r))), Some((Edge::Top, (0, 0, 1080, 518))));
+        assert!(!is_portrait(RECT { left: 0, top: 0, right: 1000, bottom: 1000 }));
     }
 
     #[test]
@@ -280,7 +304,7 @@ mod tests {
             }
         }
         let rects: Vec<_> = seen.iter().map(|&(_, r)| r).collect();
-        assert_eq!(rects, vec![(1928, 8, 3832, 2068), (3848, -188, 4552, 2356)]);
+        assert_eq!(rects, vec![(1928, 8, 3832, 2068), (3848, -188, 5272, 1076)]);
         assert_eq!(seen[0].0, 3839);
         assert_eq!(seen[1].0, 3840);
     }
@@ -297,7 +321,7 @@ mod tests {
     fn inner_edges_have_a_wide_band_that_needs_a_rest() {
         let mons = [PRI, POR];
         let right = Some((Edge::Right, (1920, 0, 3840, 2076)));
-        let left = Some((Edge::Left, (3840, -196, 4560, 2364)));
+        let left = Some((Edge::Top, (3840, -196, 5280, 1084)));
         assert_eq!(both(&mons, p(3827, 900)), (None, None));
         assert_eq!(both(&mons, p(3828, 900)), (right, None));
         assert_eq!(both(&mons, p(3839, 900)), (right, None));
@@ -308,7 +332,7 @@ mod tests {
         assert_eq!(both(&mons, p(1, 900)).1, Some((Edge::Left, (0, 0, 1920, 2076))));
         assert_eq!(both(&mons, p(2, 900)), (None, None));
         assert_eq!(both(&mons, p(5277, 900)), (None, None));
-        assert_eq!(both(&mons, p(5278, 900)).1, Some((Edge::Right, (4560, -196, 5280, 2364))));
+        assert_eq!(both(&mons, p(5278, 900)).1, Some((Edge::Top, (3840, -196, 5280, 1084))));
         // the top edge keeps maximizing without a rest right up to the shared corner, which takes a quarter after one
         assert_eq!(both(&mons, p(3835, 0)), (Some((Edge::TopRight, (1920, 0, 3840, 1038))), Some((Edge::Max, (0, 0, 3840, 2076)))));
     }
@@ -317,13 +341,14 @@ mod tests {
     fn an_edge_is_shared_only_as_far_as_the_neighbour_reaches() {
         // the portrait monitor is taller than the primary: above y 0 and below y 2159 its left edge stops the pointer
         let mons = [PRI, POR];
-        let left = Some((Edge::Left, (3840, -196, 4560, 2364)));
+        let left = Some((Edge::Top, (3840, -196, 5280, 1084)));
+        let low = Some((Edge::Bottom, (3840, 1084, 5280, 2364)));
         assert_eq!(both(&mons, p(3840, -100)), (left, left));
         assert_eq!(both(&mons, p(3845, -100)), (None, None));
         assert_eq!(both(&mons, p(3845, 0)), (left, None));
-        assert_eq!(both(&mons, p(3845, 2159)), (left, None));
+        assert_eq!(both(&mons, p(3845, 2159)), (low, None));
         assert_eq!(both(&mons, p(3845, 2160)), (None, None));
-        assert_eq!(both(&mons, p(3841, 2160)), (left, left));
+        assert_eq!(both(&mons, p(3841, 2160)), (low, low));
         // stacked monitors share no side edge
         let below = (RECT { left: 0, top: 2160, right: 1920, bottom: 3240 }, RECT { left: 0, top: 2160, right: 1920, bottom: 3240 });
         assert_eq!(both(&[PRI, below], p(3835, 900)), (None, None));
@@ -378,14 +403,14 @@ mod tests {
         let mixed = [PRI, POR_SYS];
         assert_eq!(at(&mixed, p(3840, 900)), Some((Edge::Right, (1920, 0, 3840, 2076))));
         let physical = [PRI, POR];
-        assert_eq!(at(&physical, p(3840, 900)), Some((Edge::Left, (3840, -196, 4560, 2364))));
+        assert_eq!(at(&physical, p(3840, 900)), Some((Edge::Top, (3840, -196, 5280, 1084))));
         // and the drop lands where today's system-aware drop put it: its target, scaled back by 120/144, is the same
         // half within a pixel
         let (_, old) = at(&mixed, p(4608, 900)).unwrap();
-        assert_eq!(old, (4608, -235, 5472, 2837));
+        assert_eq!(old, (4608, -235, 6336, 1301));
         let back = |v: i32| (v as f64 * 120.0 / 144.0).round() as i32;
         let (l, tp, rt, b) = (back(old.0), back(old.1), back(old.2), back(old.3));
-        let new = (3840, -196, 4560, 2364);
+        let new = (3840, -196, 5280, 1084);
         assert!((l - new.0).abs() <= 1 && (tp - new.1).abs() <= 1 && (rt - new.2).abs() <= 1 && (b - new.3).abs() <= 1, "{:?}", (l, tp, rt, b));
     }
 
