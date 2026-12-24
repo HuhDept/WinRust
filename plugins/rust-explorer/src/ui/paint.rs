@@ -70,7 +70,7 @@ pub(crate) unsafe fn glow(dc: HDC, key: i32, r: RECT, base: u32, to: u32, rad: i
 
 /// A folder's colour label, 8 px round.
 pub(crate) unsafe fn spot(dc: HDC, cx: i32, cy: i32, c: u32) {
-    fill(dc, rc(cx - sc(4), cy - sc(4), cx + sc(4), cy + sc(4)), c, sc(4));
+    fill(dc, rc(cx - sc(4), cy - sc(4), cx + sc(4), cy + sc(4)), c, sc(8));
 }
 
 pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
