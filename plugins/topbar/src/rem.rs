@@ -119,6 +119,17 @@ fn take_due(rows: &mut Vec<Rem>, n: When) -> Vec<Rem> {
     due
 }
 
+fn clock(first: &str) -> Option<(i32, i32)> {
+    first.split_once(':').and_then(|(h, m)| Some((h.parse::<i32>().ok()?, m.parse::<i32>().ok()?))).filter(|&(h, m)| (0..24).contains(&h) && (0..60).contains(&m))
+}
+
+/// Only replace a prefix the reminder parser would read as a time.
+pub(crate) fn without_time(draft: &str) -> &str {
+    let s = draft.trim_start();
+    let (first, rest) = s.split_once(' ').unwrap_or((s, ""));
+    if clock(first).is_some() { rest.trim_start() } else { draft }
+}
+
 /// "15:30 call mum" → 15:30 on `day`; without a time: 09:00, or an hour from now when the day is today.
 pub fn parse(input: &str, day: (i32, i32, i32), now: (i32, i32, i32, i32, i32)) -> Option<Rem> {
     let s: String = input.chars().map(|c| if c == '|' || c.is_control() { ' ' } else { c }).collect();
@@ -127,7 +138,7 @@ pub fn parse(input: &str, day: (i32, i32, i32), now: (i32, i32, i32, i32, i32)) 
         return None;
     }
     let (first, rest) = s.split_once(' ').unwrap_or((s, ""));
-    let timed = first.split_once(':').and_then(|(h, m)| Some((h.parse::<i32>().ok()?, m.parse::<i32>().ok()?))).filter(|&(h, m)| (0..24).contains(&h) && (0..60).contains(&m));
+    let timed = clock(first);
     let ((h, m), text) = match timed {
         Some(hm) => (hm, if rest.trim().is_empty() { "Reminder" } else { rest.trim() }),
         None => {
