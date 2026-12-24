@@ -177,6 +177,12 @@ pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
     // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder)
     let shown = NAV.with_borrow(|nav| nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH));
+    if labels::reload() {
+        nav_refresh();
+        let tabs = ST.with_borrow(|st| st.tab);
+        if !tabs.is_null() { unsafe { InvalidateRect(tabs, ptr::null(), 0); } }
+        return;
+    }
     if shown != (onedrive().is_some() && !onedrive_hidden()) { nav_refresh(); return; }
     let rows = pin_rows();
     let changed = NAV.with_borrow_mut(|nav| {
