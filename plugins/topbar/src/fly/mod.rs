@@ -9,6 +9,7 @@ mod calendar;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
+mod uninstall;
 pub(super) use admin::{Launcher, start_admin_key};
 mod draw;
 pub(crate) use draw::win7;
