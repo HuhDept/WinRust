@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
+        _ if wp == DIM_TIMER => dim::tick(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);
@@ -68,6 +69,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward
         _ if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
         _ if wp == HOST_TIMER => host_back(hwnd),
+        _ if wp == UNLOCK_TIMER => unlock_look(hwnd),
         _ if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
@@ -79,12 +81,16 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                     // only listen there, not on the focused child)
                     PostMessageW(app_window(), WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
                 }
+                // an injected Win up while the key is still held would turn the next Space into a typed one: wait for the release
+                LangRetry::Retry if GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 => {
+                    SetTimer(hwnd, 7, 50, None);
+                }
                 LangRetry::Retry => {
                     let w = app_window();
                     if GetForegroundWindow() != w {
                         force_fg(w); // Win+Space switches the window in front: put the app back there first
                     }
-                    keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
+                    keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: explorer's switcher reaches it another way
                 }
             }
             refresh_lang();

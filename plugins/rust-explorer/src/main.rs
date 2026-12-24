@@ -36,7 +36,7 @@ mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /s
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
 mod copy_conflicts;
-mod task_dialog;
+mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins;
@@ -102,7 +102,6 @@ mod sh;
 /// icon moves it into the folder, and a host window for Wallpaper Engine (it draws behind the icons).
 mod desk;
 
-
 fn main() {
     winrust_common::crash::log_panics("rust-explorer");
     if env::args().nth(1).as_deref() == Some("--settings") {
@@ -129,6 +128,7 @@ fn main() {
         return;
     }
     let desktop = env::args().nth(1).as_deref() == Some("--desktop");
+    if !desktop && !bin && startup::forward_file_window() { return; }
     let _desktop_guard = if desktop {
         match claim_desktop_instance() {
             Some(g) => Some(g),
@@ -198,7 +198,7 @@ fn main() {
         while winrust_common::msg::next(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
-            // edit and navigation all share the close-tab shortcut, but owned dialogs have their own root
+            // edit and navigation all share the close-tab and reopen-tab shortcuts, but owned dialogs have their own root
             // and bare/Shift-only bindings must not steal typing in text boxes.
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
@@ -208,6 +208,12 @@ fn main() {
                     && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCloseTab).matches(mods, msg.wParam as u32)
                 {
                     if msg.lParam & (1 << 30) == 0 { tab_close(browser); }
+                    continue;
+                }
+                if handlers::allow_close_tab_globally(msg.hwnd == list, mods)
+                    && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerReopenTab).matches(mods, msg.wParam as u32)
+                {
+                    if msg.lParam & (1 << 30) == 0 { tab_reopen(browser); }
                     continue;
                 }
             }
