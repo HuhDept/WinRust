@@ -21,6 +21,35 @@ pub(crate) fn toggle_view(h: HWND) {
 /// Thumbnails (true) or details, whichever is not showing yet.
 pub(crate) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
 
+/// Explorer's "Decrease space between items": remembers the choice for the next windows and lays this one out anew (#1786).
+pub(crate) fn toggle_compact() {
+    let on = !compact::on();
+    compact::set(on);
+    let f = compact_marker();
+    if on {
+        if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::write(&f, "");
+    } else {
+        let _ = fs::remove_file(&f);
+    }
+    if desk() { return; } // the desktop lays its icons out itself
+    let (main_list, glist, active) = ST.with_borrow(|st| (st.main_list, st.glist, st.list));
+    if main_list.is_null() { return; }
+    unsafe {
+        let details = put(main_list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
+        ui::row_height(main_list, details);
+        if !glist.is_null() { ui::thumb_spacing(glist); InvalidateRect(glist, ptr::null(), 0); } // grouped icons: cells follow the spacing
+        if active != glist {
+            if details { // a fresh count lays the rows out at the new pitch
+                let n = put(main_list, LVM_GETITEMCOUNT, 0, 0) as usize;
+                put(main_list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
+            }
+            InvalidateRect(main_list, ptr::null(), 0);
+        }
+    }
+    ui::nav_dirty(); // the navigation pane rows are shorter or taller now
+}
+
 /// Replaces a ListView's `LVSIL_NORMAL` image list with a fresh `w x h` handle.
 /// Calling `ImageList_SetIconSize` in place and passing the same `HIMAGELIST` back to
 /// `LVM_SETIMAGELIST` can leave `SysListView32`'s cached icon size stale, clipping zoomed icons (#1111).
