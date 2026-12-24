@@ -13,10 +13,11 @@
 /// 3. Otherwise the exe's own names (`names`: its file name and stem, FileDescription, ProductName) are compared with
 ///    the display names of the package's entries; a single entry that names the exe is the app.
 /// 4. Nothing names it: the package's plain `!App` entry is its own app, if it has one.
-/// 5. Otherwise None - the exe keeps its own icon, which is better than another app's icon from the same package.
+/// 5. Otherwise None - no app of the package is named by the exe: it keeps its own icon, and a shortcut opens
+///    through the shell as written.
 ///
 /// `entries` is the Apps folder as listed: (display name, app id).
-pub(super) fn pick_app_id(family: &str, known: &str, names: &[String], entries: &[(String, String)]) -> Option<String> {
+pub(crate) fn pick_app_id(family: &str, known: &str, names: &[String], entries: &[(String, String)]) -> Option<String> {
     let family = family.trim().to_lowercase();
     if family.is_empty() {
         return None;
