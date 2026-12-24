@@ -56,8 +56,11 @@ mod start_pins; // Start menu Pinned Start Apps and Pinned Groups: pure, testabl
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
+mod quiet; // "Do not disturb"
 mod rem; // reminders of the calendar
+mod days; // days off, moved working days and day names of the calendar, from the user's file
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
+mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
@@ -72,6 +75,7 @@ mod discord; // Discord's unread count from its window title
 mod geometry;
 mod options;
 mod popups;
+mod outside_click;
 mod switcher;
 mod taskbar;
 mod placement;

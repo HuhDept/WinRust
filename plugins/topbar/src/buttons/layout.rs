@@ -84,7 +84,9 @@ pub(crate) fn layout(w: i32) -> Layout {
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
-    let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
+    // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
+    let bw = fit::compact_slot(group_n, room, gap, pitch, sc(16));
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
@@ -170,7 +172,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
                 BAT_I
             };
         }
-        let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
+        let (lw, ww) = (sc(lang_slot()), sc(net_slot()));
         let vol_end = lw + ww + sc(SYS_VOL);
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
