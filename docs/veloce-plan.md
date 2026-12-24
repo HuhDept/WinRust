@@ -37,6 +37,12 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   brought forward).
 - Power buttons: lock, sign out, restart and shut down. Where the PC cannot sleep (a Hyper-V VM), Sleep is left out,
   as in Windows' own power menu.
+- **Start at sign-in**, tried (right-click menu, "Start at sign-in"; `veloce --no-autostart` removes it): a `Veloce` value
+  under the user's `Run` key, nothing else; Explorer keeps running. veloce always runs from a copy of the newest build
+  in `%LOCALAPPDATA%\Veloce\run\` (WinRust's desktop too), so `cargo build` never meets a locked `veloce.exe`;
+  `VELOCE_NO_COPY=1` runs it in place. A new veloce asks a running one to end first. A small watcher process gives
+  the taskbar back when veloce ends without cleaning up (a crash, or ended from Task Manager): not yet tried, nor the
+  hand-over. A start at sign-in writes its messages to `%LOCALAPPDATA%\Veloce\veloce.log`.
 - WinRust's desktop keeps its icons below the bar: its icon list no longer scrolls (it scrolled a bar's height down
   and drew the icons under the bar).
 - Command bar, step 4: Tab on a row lists its actions (`actions.rs`): open, open with, run as administrator, pin or
@@ -54,11 +60,6 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Built, not yet tried on Windows
 
-- **Start at sign-in** (right-click menu, "Start at sign-in"; `veloce --no-autostart` removes it): a `Veloce` value
-  under the user's `Run` key, nothing else; Explorer keeps running. veloce always runs from a copy of the newest build
-  in `%LOCALAPPDATA%\Veloce\run\` (WinRust's desktop too), so `cargo build` never meets a locked `veloce.exe`;
-  `VELOCE_NO_COPY=1` runs it in place. A new veloce asks a running one to end first. A small watcher process gives
-  the taskbar back when veloce ends without cleaning up (a crash, or ended from Task Manager).
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.
