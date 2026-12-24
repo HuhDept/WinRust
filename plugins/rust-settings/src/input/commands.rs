@@ -35,12 +35,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
             }
             Cmd::RemoveVideo(path) => {
-                if once_more(label) {
+                if once_more(&path) {
                     match live::remove_own(std::path::Path::new(&path)) {
                         Ok(()) => {
                             say(tf!("Видео «{}» удалено", "Video \"{}\" removed", ja: "動画「{}」を削除しました", pt: "Vídeo \"{}\" removido", zh: "视频“{}”已删除", cs: "Video \"{}\" odstraněno", es: "Vídeo «{}» eliminado", de: "Video „{}“ gelöscht", fr: "Vidéo « {} » supprimée", tr: "\"{}\" videosu silindi", tw: "影片「{}」已刪除", ko: "동영상 \"{}\" 삭제됨", uk: "Відео «{}» видалено", label));
                             APP.with_borrow_mut(|a| a.pages = pages()); // the row is gone
-                            refresh_page(hwnd);
                         }
                         Err(e) => say(e),
                     }

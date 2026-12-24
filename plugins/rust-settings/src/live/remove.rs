@@ -81,11 +81,17 @@ fn stop(live: &mut Live, file: &Path) -> Result<(), String> {
 /// Deletes one of the user's own videos. When it is playing, playback stops first (the player holds the file open, so
 /// the delete is tried again while it lets go). Nothing else is ever touched.
 pub(crate) fn remove_own(path: &Path) -> Result<(), String> {
-    let dir = own_dir().ok_or_else(|| "Videos?".to_string())?;
+    let dir = own_dir().ok_or_else(|| t!("Папка «Видео» не найдена", "Videos folder not found", ja: "ビデオフォルダーが見つかりません", pt: "Pasta Vídeos não encontrada", zh: "找不到视频文件夹", cs: "Složka Videa nebyla nalezena", es: "No se encontró la carpeta Vídeos", de: "Ordner „Videos“ nicht gefunden", fr: "Dossier Vidéos introuvable", tr: "Videolar klasörü bulunamadı", tw: "找不到影片資料夾", ko: "동영상 폴더를 찾을 수 없습니다", uk: "Теку «Відео» не знайдено").to_string())?;
     let file = match removable(&dir, path) {
         Some(f) => f,
-        None if !path.exists() => return Ok(()), // already gone: the list just drops it
-        None => return Err(t!("Это не ваше видео", "That is not one of your videos", ja: "自分の動画ではありません", pt: "Esse não é um dos seus vídeos", zh: "这不是你的视频", cs: "Toto není jedno z vašich videí", es: "Ese no es uno de tus vídeos", de: "Das ist keines Ihrer Videos", fr: "Ce n’est pas une de vos vidéos", tr: "Bu sizin videolarınızden değil", tw: "這不是您的影片", ko: "내 동영상이 아닙니다", uk: "Це не ваше відео").into()),
+        None if matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) => {
+            if in_own(&path.to_string_lossy()) {
+                let mut live = Live::load();
+                let _ = stop(&mut live, path);
+            }
+            return Ok(());
+        }
+        None => return Err(t!("Это не ваше видео", "That is not one of your videos", ja: "自分の動画ではありません", pt: "Esse não é um dos seus vídeos", zh: "这不是你的视频", cs: "Toto není jedno z vašich videí", es: "Ese no es uno de tus vídeos", de: "Das ist keines Ihrer Videos", fr: "Ce n’est pas une de vos vidéos", tr: "Bu sizin videolarınızdan değil", tw: "這不是您的影片", ko: "내 동영상이 아닙니다", uk: "Це не ваше відео").into()),
     };
     let mut live = Live::load();
     let was_playing = playing(&live, &file);
@@ -99,7 +105,8 @@ pub(crate) fn remove_own(path: &Path) -> Result<(), String> {
         match std::fs::remove_file(&file) {
             Ok(()) => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) => {} // still held open: try again
+            Err(e) if matches!(e.raw_os_error(), Some(32 | 33)) => {} // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+            Err(_) => break,
         }
     }
     // something else still holds the file open: a plain answer, not the OS's own words

@@ -26,13 +26,14 @@ pub(super) unsafe fn video_row(
         let cur = playing.get_or_insert_with(Live::load);
         let chosen = live::chosen(cur, &v.path);
         let own = live::in_own(&v.path);
-        let armed = own && a.armed.as_deref() == Some(label);
+        let armed = own && a.armed.as_deref() == Some(v.path.as_str());
         let again = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", cs: "Klikněte znovu", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", ko: "다시 클릭", uk: "Натисніть ще раз") } else { "" };
         let reserve = if own { p(32) } else { 0 };
         let check = if chosen && !armed { p(26) } else { 0 };
         let ask = if armed { text_width(mem, small, again) + p(10) } else { 0 };
         let ink = if armed { winrust_common::style::BAD } else if chosen { t.accent } else { t.fg };
-        text(mem, body, label, RECT { left: inner.left + w + p(14), right: inner.right - reserve - check - ask, ..inner }, ink, DT_LEFT);
+        let text_left = inner.left + w + p(14);
+        text(mem, body, label, RECT { left: text_left, right: (inner.right - reserve - check - ask).max(text_left), ..inner }, ink, DT_LEFT);
         if chosen && !armed {
             text(mem, icon_s, "\u{E73E}", RECT { right: inner.right - reserve, ..inner }, t.accent, DT_RIGHT);
         }
