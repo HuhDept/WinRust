@@ -83,7 +83,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         let state = if v.on { t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") } else { t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено") };
         rows.push(Row::Item(v.name.clone(), state.into(), Cmd::Vpn(v)));
     }
-    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理", tw: "Proxy", uk: "Проксі-сервер").into()));
+    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理", es: "Proxy", tw: "Proxy", uk: "Проксі-сервер").into()));
     rows.push(toggle_row(t!("Использовать прокси-сервер", "Use a proxy server", ja: "プロキシ サーバーを使う", pt: "Usar um servidor proxy", zh: "使用代理服务器", es: "Usar un servidor proxy", de: "Proxyserver verwenden", fr: "Utiliser un serveur proxy", tr: "Proxy sunucusu kullan", tw: "使用 Proxy 伺服器", uk: "Використовувати проксі-сервер"), ext::INET, "ProxyEnable", 1, 0));
     rows.push(Row::Cycle(t!("Адрес прокси-сервера", "Proxy address", ja: "プロキシ アドレス", pt: "Endereço do proxy", zh: "代理地址", es: "Dirección del proxy", de: "Proxyadresse", fr: "Adresse du proxy", tr: "Proxy adresi", tw: "Proxy 位址", uk: "Адреса проксі-сервера").into(), ext::proxy_text, Op::Proxy));
     rows.push(Row::Cycle(t!("Скрипт настройки (PAC)", "Setup script (PAC)", ja: "セットアップ スクリプト (PAC)", pt: "Script de configuração (PAC)", zh: "设置脚本 (PAC)", es: "Script de configuración (PAC)", de: "Konfigurationsskript (PAC)", fr: "Script de configuration (PAC)", tr: "Kurulum betiği (PAC)", tw: "設定指令碼 (PAC)", uk: "Скрипт налаштування (PAC)").into(), ext::pac_text, Op::Pac));
@@ -95,9 +95,16 @@ pub(crate) fn toggle_row(label: &str, key: &'static str, name: &'static str, on_
 }
 
 pub(crate) fn display_rows() -> Vec<Row> {
+    // One read of the layout per refresh: each read enumerates every display device and its current mode.
+    display_rows_for(display::layout().len())
+}
+
+/// The Display page for `monitors` attached displays.
+pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
+    let multi = monitors > 1;
     let mut rows = vec![head(t!("Дисплеи", "Displays", ja: "ディスプレイ", pt: "Telas", zh: "显示器", es: "Pantallas", de: "Bildschirme", fr: "Écrans", tr: "Ekranlar", tw: "顯示器", ko: "디스플레이", uk: "Дисплеї"))];
-    if display::layout().len() > 1 {
+    if multi {
         rows.extend((0..4).map(Row::Arrange));
     }
     rows.extend([
@@ -109,15 +116,16 @@ pub(crate) fn display_rows() -> Vec<Row> {
         Row::Cycle(t!("Частота обновления", "Refresh rate", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", es: "Frecuencia de actualización", de: "Bildwiederholrate", fr: "Fréquence de rafraîchissement", tr: "Yenileme hızı", tw: "重新整理率", ko: "새로 고침 빈도", uk: "Частота оновлення").into(), hz_text, Op::Hz),
         Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放", es: "Escala", de: "Skalierung", fr: "Échelle", tr: "Ölçek", tw: "縮放比例", ko: "배율", uk: "Масштаб").into(), scale_text, Op::Scale),
         Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향", uk: "Орієнтація").into(), orient_text, Op::Orient),
-        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", tw: "HDR", uk: "HDR").into(), hdr_on, Op::Hdr),
+        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     // the topbar's bar on a second display, or none there; the main display always keeps its own
-    if display::layout().len() > 1 && topbar_installed() {
+    if multi && topbar_installed() {
         rows.push(Row::Switch(t!("Панель задач на этом дисплее", "Taskbar on this display", ja: "このディスプレイにタスクバーを表示", pt: "Barra de tarefas nesta tela", zh: "在此显示器上显示任务栏", es: "Barra de tareas en esta pantalla", de: "Taskleiste auf diesem Bildschirm", fr: "Barre des tâches sur cet écran", tr: "Bu ekranda görev çubuğu", tw: "在此顯示器上顯示工作列", ko: "이 디스플레이에 작업 표시줄 표시", uk: "Панель завдань на цьому дисплеї").into(), bar_here_on, Op::BarHere));
     }
     rows.extend([
         head(t!("Цвет", "Colour", ja: "色", pt: "Cor", zh: "颜色", es: "Color", de: "Farbe", fr: "Couleur", tr: "Renk", tw: "色彩", ko: "색상", uk: "Колір")),
         Row::Cycle(t!("Ночной свет", "Night light", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло").into(), ext::night_text, Op::Night),
+        Row::Cycle(t!("Расписание ночного света", "Night light schedule", ja: "夜間モードのスケジュール", pt: "Horário da luz noturna", zh: "夜间模式定时", cs: "Plán nočního světla", es: "Programación de la luz nocturna", de: "Nachtlicht-Zeitplan", fr: "Programmation de l’éclairage nocturne", tr: "Gece ışığı zamanlaması", tw: "夜間光線排程", ko: "야간 모드 일정", uk: "Розклад нічного світла").into(), ext::schedule_text, Op::NightSchedule),
     ]);
     rows
 }

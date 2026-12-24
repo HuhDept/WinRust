@@ -3,7 +3,9 @@
 use super::*;
 
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
-pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
+pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
+    let zoom = if alert { alert_scale() } else { 1.0 };
+    let scaled = |px: i32| (px as f32 * SCALE.get() * zoom).round() as i32;
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
@@ -26,7 +28,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
 
     // 1. the mask: the pill (or the notch, its top corners square under the screen edge) in white, anti-aliased
     px.fill(0);
-    let radius = (h as f32).min(sc(if notch() { 40 } else { 52 }) as f32); // corner diameter: a capsule while small, soft corners when open
+    let radius = (h as f32).min(scaled(if notch() { 40 } else { 52 }) as f32); // corner diameter: a capsule while small, soft corners when open
     pill_mask(dc, w, h, radius, notch());
     let mask: Vec<u8> = px.iter().map(|p| (p >> 8 & 0xFF) as u8).collect(); // green channel = coverage
 
@@ -43,13 +45,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(bg));
     SetBkMode(dc, TRANSPARENT as i32);
-    let fonts = island_fonts();
-    let top_pad = if notch() { sc(NOTCH_EXTRA as i32) } else { 0 };
+    let fonts = island_fonts(zoom);
+    let top_pad = if notch() { scaled(NOTCH_EXTRA as i32) } else { 0 };
     let mid = top_pad + (h - top_pad) / 2;
     let (time, _) = clock_texts();
     let timer = timer_end != 0;
     let left_ms = timer_end.saturating_sub(now()) as i64 + 999;
-    if lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
+    if !alert && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
         // open
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
@@ -57,11 +59,11 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
-            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", tw: "取消靜音", zh: "取消静音", uk: "Увімкнути звук") } else { t!("Выключить звук", "Mute", tw: "靜音", zh: "静音", uk: "Вимкнути звук") }.to_string()),
-            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出", zh: "声音输出", uk: "Пристрій виведення звуку").to_string() } else { n.clone() })),
-            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图", uk: "Знімок екрана").to_string()),
-            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", uk: "+5 хв, права кнопка — стоп").to_string()),
-            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", uk: "Таймер: 5 хв").to_string()),
+            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", tw: "取消靜音", zh: "取消静音", es: "Activar sonido", uk: "Увімкнути звук") } else { t!("Выключить звук", "Mute", tw: "靜音", zh: "静音", es: "Silenciar", uk: "Вимкнути звук") }.to_string()),
+            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку").to_string() } else { n.clone() })),
+            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана").to_string()),
+            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп").to_string()),
+            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв").to_string()),
             _ => None,
         };
         match m {
@@ -158,23 +160,23 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
                 }
             }
         }
-    } else if h > sc(16) {
+    } else if h > scaled(16) {
         if let Some((glyph, line1, level)) = hud {
             // a change: its icon, then a level or a line of text
             SelectObject(dc, fonts.glyph);
-            text(dc, glyph, RECT { left: sc(9), top: top_pad, right: sc(33), bottom: h }, white, DT_CENTER);
+            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
             if level >= 0 {
-                let (x0, x1, th) = (sc(38), w - sc(48), sc(4).max(2));
+                let (x0, x1, th) = (scaled(38), w - scaled(48), scaled(4).max(2));
                 let bar = RECT { left: x0, top: mid - th / 2, right: x1, bottom: mid - th / 2 + th };
                 round_fill(dc, bar, wash(0.2), th as f32);
                 if level > 0 {
                     round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, white, th as f32);
                 }
                 SelectObject(dc, fonts.small);
-                text(dc, &format!("{level}%"), RECT { left: w - sc(46), top: top_pad, right: w - sc(12), bottom: h }, dim, DT_RIGHT);
+                text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
             } else {
                 SelectObject(dc, fonts.semi);
-                text(dc, &line1, RECT { left: sc(38), top: top_pad, right: w - sc(14), bottom: h }, white, DT_LEFT);
+                text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(14), bottom: h }, white, DT_LEFT);
             }
         } else if timer {
             SelectObject(dc, fonts.glyph);

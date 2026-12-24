@@ -98,7 +98,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
 }
 
 pub(in crate::fly) fn output_title() -> &'static str {
-    t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
+    t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", es: "Salida de audio", tw: "音訊輸出", uk: "Вивід звуку")
 }
 
 pub(in crate::fly) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
@@ -119,7 +119,7 @@ pub(crate) unsafe fn output_menu(back: bool) {
     use winrust_common::audio;
     let devices = audio::devices(false);
     if devices.is_empty() {
-        let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення");
+        let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", es: "No hay salidas de audio disponibles", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення");
         MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -132,11 +132,54 @@ pub(crate) unsafe fn output_menu(back: bool) {
         let Some(dev) = devices.get(i) else { return };
         let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
         if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {
-            let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення");
+            let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", es: "No se pudo cambiar la salida de audio", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення");
             MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
         }
         if back {
             toggle(Kind::Quick);
         }
     });
+}
+
+/// SndVol can leave an existing mixer minimized when launched again.
+pub(in crate::fly) unsafe fn open_mixer() {
+    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+    let mixer = windows.join(r"System32\SndVol.exe");
+    let existing = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).copied().find(|&w| {
+        IsWindowVisible(w) != 0 && GetWindow(w, GW_OWNER).is_null() && exe_of(w).eq_ignore_ascii_case(&mixer.to_string_lossy())
+    }));
+    if let Some(w) = existing {
+        bring(w);
+    } else if Command::new(mixer).creation_flags(NO_WINDOW).spawn().is_err() {
+        open(&wide("ms-settings:apps-volume"));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpeakerAction { Mixer, Output, Settings }
+
+fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
+    [
+        (SpeakerAction::Mixer, t!("Микшер громкости", "Volume mixer", ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti", es: "Mezclador de volumen", de: "Lautstärkemixer", fr: "Mélangeur de volume", tr: "Ses düzeyi karıştırıcısı", tw: "音量混音器", ko: "볼륨 믹서", uk: "Мікшер гучності")),
+        (SpeakerAction::Output, output_title()),
+        (SpeakerAction::Settings, t!("Параметры звука", "Sound settings", ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku", es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio", tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку")),
+    ]
+}
+
+pub(crate) unsafe fn speaker_menu(cx: i32) {
+    let entries = speaker_items();
+    let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
+    menu(cx, None, rows, move |i| match entries[i].0 {
+        SpeakerAction::Mixer => open_mixer(),
+        SpeakerAction::Output => output_menu(false),
+        SpeakerAction::Settings => open(&wide("ms-settings:sound")),
+    });
+}
+
+#[test]
+fn speaker_menu_keeps_mixer_first_and_links_the_output_picker() {
+    let rows = speaker_items();
+    assert_eq!(rows.map(|(action, _)| action), [SpeakerAction::Mixer, SpeakerAction::Output, SpeakerAction::Settings]);
+    assert_eq!(rows[1].1, output_title());
+    assert!(rows.iter().all(|(_, label)| !label.is_empty()));
 }

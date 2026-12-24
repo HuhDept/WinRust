@@ -6,11 +6,14 @@ use super::input::*;
 use super::paint_view::paint;
 
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg != WM_DESTROY && scroll::active() {
+        return scroll::dispatch(hw, msg, wp, lp);
+    }
     match msg {
         WM_ERASEBKGND => 1,
         WM_SETCURSOR => {
             let cur = ST.with_borrow(|slot| slot.as_ref().map_or(IDC_CROSS, |s| s.cursor));
-            SetCursor(LoadCursorW(null_mut(), cur));
+            set_pointer(cur);
             1
         }
         WM_TIMER if wp == ANIM_TIMER => {
@@ -81,10 +84,11 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
-            let video = ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.video));
+            let shift = GetKeyState(VK_SHIFT as i32) < 0;
+            let alt = GetKeyState(VK_MENU as i32) < 0;
+            let (video, selected) = ST.with_borrow(|slot| slot.as_ref().map_or((false, false), |s| (s.video, s.sel.is_some())));
             if wp == VK_ESCAPE as usize {
-                let had_sel = ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.sel.is_some()));
-                if had_sel {
+                if selected {
                     handle_sel_action(hw, SelAction::Clear);
                 } else {
                     DestroyWindow(hw);
@@ -94,19 +98,16 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                     record(hw);
                 }
             } else if matches!(wp as u16, VK_LEFT | VK_UP | VK_RIGHT | VK_DOWN) {
-                lens::nudge(hw, wp as u16, ctrl, GetKeyState(VK_SHIFT as i32) < 0);
-            } else if !ctrl && wp == b'C' as usize && lens::enabled() {
+                lens::nudge(hw, wp as u16, ctrl, shift);
+            } else if !ctrl && !shift && !alt && wp == b'C' as usize {
                 if lens::copy_color(hw) { DestroyWindow(hw); }
-            } else if ctrl && wp == b'Z' as usize {
-                handle_sel_action(hw, SelAction::Undo);
-            } else if (ctrl && wp == b'C' as usize) || wp == VK_RETURN as usize {
-                complete(hw, CompleteKind::Copy);
-            } else if ctrl && wp == b'S' as usize {
-                complete(hw, CompleteKind::Save);
+            } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
+                handle_sel_action(hw, action);
             }
             0
         }
         WM_DESTROY => {
+            scroll::clear();
             KillTimer(hw, ANIM_TIMER);
             PostQuitMessage(0);
             0

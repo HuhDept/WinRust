@@ -81,7 +81,7 @@ pub(crate) unsafe fn real_name(exe: &str, w: HWND, pin_id: &str) -> String {
     match found {
         Some(n) => n,
         None if low.is_empty() || is_host(exe) => String::new(),
-        None if low.ends_with("\\explorer.exe") => t!("Проводник", "File Explorer", ja: "エクスプローラー", pt: "Explorador de Arquivos", zh: "文件资源管理器", tw: "檔案總管", uk: "Провідник").into(),
+        None if low.ends_with("\\explorer.exe") => t!("Проводник", "File Explorer", ja: "エクスプローラー", pt: "Explorador de Arquivos", zh: "文件资源管理器", es: "Explorador de archivos", tw: "檔案總管", uk: "Провідник").into(),
         None => app_name(exe),
     }
 }
@@ -103,7 +103,7 @@ pub(super) unsafe fn button_app(i: usize) -> Option<(String, HWND, String, Strin
 /// The name label of dock button `i`: the app's name (not a window title, as on a Mac).
 pub(crate) unsafe fn label(i: i32) -> String {
     if i == 0 {
-        return t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", tw: "開始", uk: "Пуск").into();
+        return t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", es: "Iniciar", tw: "開始", uk: "Пуск").into();
     }
     let Some((exe, w, pin_id, stem)) = button_app(i as usize) else { return String::new() };
     let name = real_name(&exe, w, &pin_id);
@@ -120,6 +120,10 @@ pub(crate) unsafe fn label(i: i32) -> String {
 
 /// The time and the date on one line.
 pub(crate) unsafe fn clock_line() -> String {
+    if settings::clock_format::custom() {
+        let (a, b) = clock_texts();
+        return if b.is_empty() { a } else { format!("{a}  •  {b}") };
+    }
     let mut t: SYSTEMTIME = zeroed();
     GetLocalTime(&mut t);
     let mut b = [0u16; 40];

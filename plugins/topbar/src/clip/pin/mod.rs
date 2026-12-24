@@ -1,6 +1,7 @@
 //! Each pin owns its bitmap on its own message loop. Global actions send messages only.
 use super::*;
 use crate::wide;
+use super::frame;
 
 static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 const SHOW: u32 = WM_APP + 1;
@@ -11,6 +12,7 @@ mod actions;
 mod window;
 
 pub(crate) use actions::{global};
+pub(in crate::clip) use window::spawn_long;
 pub(in crate::clip) use window::{spawn_pinned_window};
 #[cfg(test)]
 use actions::{scaled};

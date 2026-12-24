@@ -14,7 +14,7 @@ const SAVE: i32 = 90;
 const UNDO: i32 = 91;
 
 fn report(h: HWND, error: io::Error) {
-    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків.")));
+    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar o restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.")));
 }
 
 pub fn on_first_fill(list: HWND) {
@@ -43,9 +43,13 @@ pub fn persist(list: HWND, text: &str) {
 pub fn apply_snapshot(text: &str) -> Result<(), String> {
     let list = ST.with_borrow(|st| st.list);
     Store::local().and_then(|s| s.persist(text))
-        .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків.")))?;
+        .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar ni restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.")))?;
     if !list.is_null() { desk::relayout(list); }
     Ok(())
+}
+
+pub(super) fn rename_position(h: HWND, old: &str, new: &str) {
+    if let Err(e) = Store::local().and_then(|s| s.rename_position(old, new)) { report(h, e); }
 }
 
 pub fn before_arrange(h: HWND) -> bool {
@@ -60,14 +64,14 @@ impl Menu {
     pub unsafe fn append(&mut self, parent: HMENU, store: io::Result<Store>) {
         unsafe {
             let m = CreatePopupMenu();
-            menu::item(m, SAVE as usize, "\u{E74E}", t!("Сохранить расположение", "Save layout", tw: "儲存版面配置", zh: "保存当前布局", uk: "Зберегти розташування"), false);
+            menu::item(m, SAVE as usize, "\u{E74E}", t!("Сохранить расположение", "Save layout", tw: "儲存版面配置", zh: "保存当前布局", es: "Guardar disposición", uk: "Зберегти розташування"), false);
             let mut failed = true;
             if let Ok(s) = store {
                 self.undo = read(&s.undo()).ok().flatten().and_then(|v| CopyPoint::decode(&v).ok());
                 if let (Ok(manual), Ok(auto)) = (s.saved(), s.history()) {
                     failed = false;
-                    for (title, items) in [(t!("Восстановить сохранённое", "Restore saved layout", tw: "還原已儲存的版面配置", zh: "恢复已保存的布局", uk: "Відновити збережене"), manual),
-                                           (t!("Восстановить автоматическую копию", "Restore automatic backup", tw: "還原自動備份", zh: "恢复自动备份", uk: "Відновити автоматичну копію"), auto)] {
+                    for (title, items) in [(t!("Восстановить сохранённое", "Restore saved layout", tw: "還原已儲存的版面配置", zh: "恢复已保存的布局", es: "Restaurar disposición guardada", uk: "Відновити збережене"), manual),
+                                           (t!("Восстановить автоматическую копию", "Restore automatic backup", tw: "還原自動備份", zh: "恢复自动备份", es: "Restaurar copia de seguridad automática", uk: "Відновити автоматичну копію"), auto)] {
                         if items.is_empty() { menu::item_off(m, 0, "\u{E8B5}", title); continue; }
                         let sub = CreatePopupMenu();
                         for p in items {
@@ -79,11 +83,11 @@ impl Menu {
                     }
                 }
             }
-            if failed { menu::item_off(m, 0, "", t!("История недоступна", "History unavailable", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", uk: "Історія недоступна")); }
-            let title = t!("Отменить восстановление", "Undo restore", tw: "復原還原動作", zh: "撤销恢复", uk: "Скасувати відновлення");
+            if failed { menu::item_off(m, 0, "", t!("История недоступна", "History unavailable", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", es: "Historial no disponible", uk: "Історія недоступна")); }
+            let title = t!("Отменить восстановление", "Undo restore", tw: "復原還原動作", zh: "撤销恢复", es: "Deshacer restauración", uk: "Скасувати відновлення");
             if self.undo.is_some() { menu::item(m, UNDO as usize, "\u{E7A7}", title, false); }
             else { menu::item_off(m, UNDO as usize, "\u{E7A7}", title); }
-            menu::submenu(parent, "\u{E8A9}", t!("Расположение значков", "Icon layout", tw: "圖示版面配置", zh: "图标布局", uk: "Розташування значків"), m);
+            menu::submenu(parent, "\u{E8A9}", t!("Расположение значков", "Icon layout", tw: "圖示版面配置", zh: "图标布局", es: "Disposición de iconos", uk: "Розташування значків"), m);
         }
     }
 
@@ -103,7 +107,7 @@ impl Menu {
         match result {
             Err(e) => report(h, e),
             Ok(()) if id == SAVE => unsafe {
-                MessageBoxW(h, w(t!("Расположение значков сохранено.", "Icon layout saved.", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", uk: "Розташування значків збережено.")).as_ptr(),
+                MessageBoxW(h, w(t!("Расположение значков сохранено.", "Icon layout saved.", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", es: "Disposición de iconos guardada.", uk: "Розташування значків збережено.")).as_ptr(),
                     w("WinRust Explorer").as_ptr(), MB_OK | MB_ICONINFORMATION);
             },
             Ok(()) => {
@@ -134,6 +138,32 @@ mod tests {
         let store = Store { live: dir.join("roaming").join("desktop-icons.txt"), root: dir.join("local") };
         test(&store);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_renamed_icon_keeps_its_saved_cell() {
+        isolated(|s| {
+            let (from, to) = (s.root.with_file_name("Name.txt"), s.root.with_file_name("name.txt"));
+            let (old, new) = (from.to_str().unwrap(), to.to_str().unwrap());
+            let before = format!("#cell\t100\t100\n-200\t300\t{old}\n0\t100\tother\n");
+            let after = before.replace(old, new);
+            s.persist(&before).unwrap();
+            fs::write(&from, b"original").unwrap();
+            let (_held, id) = desk::rename_entry(&from).unwrap();
+            fs::rename(&from, &to).unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate == id));
+            s.rename_position(old, new).unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
+            s.rename_position(new, "other").unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
+            fs::rename(&to, &from).unwrap();
+            assert!(desk::rename_entry(&from).is_some_and(|(_, candidate)| candidate == id));
+            s.rename_position(new, old).unwrap(); // undo moves the same cell back
+            assert_eq!(s.current().unwrap().as_deref(), Some(before.as_str()));
+            fs::rename(&from, from.with_file_name("moved.txt")).unwrap();
+            fs::write(&to, b"replacement").unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate != id));
+        });
     }
 
     #[test]

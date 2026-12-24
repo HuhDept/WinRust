@@ -37,6 +37,34 @@ pub struct Theme {
     pub bad: Rgb,
 }
 
+/// Windows 98: grey face, white list, navy accent, whatever the light / dark choice says.
+fn win98_theme() -> Theme {
+    let p = winrust_common::style::pal();
+    let rgb = |c: u32| Rgb(c as u8, (c >> 8) as u8, (c >> 16) as u8);
+    let white = Rgb(255, 255, 255);
+    Theme {
+        dark: false,
+        bg: white,
+        nav: rgb(p.bg),
+        panel: rgb(p.bg),
+        text: rgb(p.text),
+        dim: rgb(p.dim),
+        border: rgb(p.line),
+        sel: rgb(p.active),
+        hover: rgb(p.hover),
+        accent: rgb(p.accent),
+        heat0: Rgb(226, 232, 248),
+        heat1: Rgb(128, 148, 216),
+        warn: Rgb(128, 96, 0),
+        bad: Rgb(160, 0, 0),
+    }
+}
+
+/// What the window wears: the WinRust Windows 98 style overrides the light / dark choice.
+pub fn current_theme(dark: bool) -> Theme {
+    if winrust_common::style::style() == winrust_common::style::Style::Win98 { win98_theme() } else { theme(dark) }
+}
+
 pub fn theme(dark: bool) -> Theme {
     if dark {
         Theme {
@@ -168,7 +196,7 @@ pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
 /// Человекочитаемые единицы.
 pub fn fmt_mem(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", mb) }
+    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", es: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", es: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", mb) }
 }
 
 pub fn group_thousands(n: u64) -> String {

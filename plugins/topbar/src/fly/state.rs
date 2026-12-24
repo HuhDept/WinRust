@@ -3,6 +3,8 @@
 use super::*;
 
 thread_local! {
+    pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(super) static NOTE_SCROLL: Cell<i32> = const { Cell::new(0) };
     // real px a panel next to a bar of another monitor can take (`move_to_bar`); 0 = next to the main bar (`pop_room`)
     pub(super) static BAR_ROOM: Cell<i32> = const { Cell::new(0) };
     pub(super) static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
@@ -52,7 +54,7 @@ thread_local! {
     pub(super) static NET_READ: RefCell<ReadSlot<NetworkSnapshot>> = const { RefCell::new(ReadSlot::new()) };
     pub(super) static QUICK_READ: RefCell<ReadSlot<QuickState>> = const { RefCell::new(ReadSlot::new()) };
     pub(super) static BRIGHT_READ: RefCell<ReadSlot<i32>> = const { RefCell::new(ReadSlot::new()) };
-    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: 0 }) };
+    pub(super) static QUICK_CACHE: Cell<QuickState> = const { Cell::new(QuickState { access: false, saver: false, night_light: None, night_k: 0, light: [true; 2] }) };
     pub(super) static BT_DEVS: RefCell<Vec<BtDev>> = const { RefCell::new(Vec::new()) };
     pub(super) static BT_ON: Cell<Option<bool>> = const { Cell::new(None) };
     pub(super) static BT_READY: Cell<bool> = const { Cell::new(false) };
@@ -74,9 +76,14 @@ pub(super) struct NetworkSnapshot {
 // ---------- geometry ----------
 
 
+/// One row of a menu flyout: a label (with a window's icon when it stands for a window), a dim keyboard hint on the right,
+/// a dot when it is the current choice, red when it destroys something, a separator line above it when `sep`. With `sub` it
+/// is a taller row of two lines, its icon or tag in a column at the left, lit like a tile of the quick panel when current.
 pub struct MItem {
     pub icon: HICON,
     pub label: String,
+    pub sub: String,
+    pub tag: (String, String), // the short name a two-line row shows without an icon, and what tells it from its namesakes
     pub hint: std::borrow::Cow<'static, str>,
     pub on: bool,
     pub danger: bool,
@@ -87,7 +94,7 @@ pub struct MItem {
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -98,6 +105,10 @@ impl MItem {
     }
     pub fn hint(mut self, h: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         self.hint = h.into();
+        self
+    }
+    pub fn two_lines(mut self, sub: String, icon: HICON, tag: (String, String)) -> Self {
+        (self.sub, self.icon, self.tag) = (sub, icon, tag);
         self
     }
     pub fn on(mut self, on: bool) -> Self {
@@ -126,6 +137,7 @@ thread_local! {
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
+pub(super) const MSUB: i32 = 14; // how much taller a row of two lines is
 pub(super) const MHEAD_H: i32 = 58;
 
 thread_local! {
@@ -157,6 +169,7 @@ pub(super) struct QuickState {
     pub(super) saver: bool,
     pub(super) night_light: Option<bool>,
     pub(super) night_k: u32, // the own filter's strength, 0 when off
+    pub(super) light: [bool; 2],
 }
 
 impl QuickState {
@@ -167,6 +180,7 @@ impl QuickState {
             saver: quick::energy_saver(),
             night_light: quick::night_light(),
             night_k: quick::night_kelvin(),
+            light: quick::windows_light(),
         }
     }
 }

@@ -51,7 +51,7 @@ impl App {
             return;
         }
         if !sys::run_task(&cmd) {
-            self.toast(&tf!("Не удалось запустить: {cmd}", "Could not start: {cmd}", ja: "起動できませんでした: {cmd}", pt: "Não foi possível iniciar: {cmd}", zh: "无法启动：{cmd}", tw: "無法啟動：{cmd}", uk: "Не вдалося запустити: {cmd}"));
+            self.toast(&tf!("Не удалось запустить: {cmd}", "Could not start: {cmd}", ja: "起動できませんでした: {cmd}", pt: "Não foi possível iniciar: {cmd}", zh: "无法启动：{cmd}", es: "No se pudo iniciar: {cmd}", tw: "無法啟動：{cmd}", uk: "Не вдалося запустити: {cmd}"));
         }
     }
 
@@ -93,7 +93,7 @@ impl App {
                 _ => sys::system_dark(),
             }
         };
-        let th = theme(dark);
+        let th = crate::ui::current_theme(dark);
         self.ui.borrow_mut().th = th;
         if let Some(h) = self.win.handle.hwnd() {
             sys::set_titlebar(h, th);
@@ -104,7 +104,7 @@ impl App {
                 winapi::um::wingdi::DeleteObject(old as _);
             }
         }
-        set_menu_theme(dark);
+        set_menu_theme(th.dark);
         self.invalidate();
         for h in [self.search.handle.hwnd(), self.run_input.handle.hwnd()].into_iter().flatten() {
             unsafe { InvalidateRect(h, null(), 1) };
@@ -131,6 +131,11 @@ impl App {
             3 => None,
             _ => Some(1000),
         }
+    }
+
+    /// Keep the 100 ms timer tolerance at each speed, and the existing tray throttle.
+    pub(super) fn refresh_floor_ms(speed: u8, hidden: bool) -> Option<u64> {
+        Self::speed_ms(speed).map(|ms| if hidden { 4900 } else { u64::from(ms.saturating_sub(100)) })
     }
 
     pub fn save_settings(&self) {
