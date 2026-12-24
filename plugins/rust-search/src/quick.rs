@@ -173,26 +173,32 @@ impl Parser<'_> {
         Some(v)
     }
     fn product(&mut self) -> Option<f64> {
-        let mut v = self.power()?;
+        let mut v = self.unary()?;
         while let Some(c @ ('*' | '/' | '%')) = self.peek() {
             self.i += 1;
-            let r = self.power()?;
+            let r = self.unary()?;
             v = match c { '*' => v * r, '/' => v / r, _ => v % r };
         }
         Some(v)
     }
-    fn power(&mut self) -> Option<f64> {
-        let b = self.unary()?;
-        if self.peek() == Some('^') {
-            self.i += 1;
-            return Some(b.powf(self.power()?)); // right-associative
-        }
-        Some(b)
-    }
+    /// A sign applies after the power, as in wintools' calculator: "-2^2" is -(2^2).
     fn unary(&mut self) -> Option<f64> {
         match self.peek()? {
             '-' => { self.i += 1; Some(-self.unary()?) }
             '+' => { self.i += 1; self.unary() }
+            _ => self.power(),
+        }
+    }
+    fn power(&mut self) -> Option<f64> {
+        let b = self.atom()?;
+        if self.peek() == Some('^') {
+            self.i += 1;
+            return Some(b.powf(self.unary()?)); // right-associative
+        }
+        Some(b)
+    }
+    fn atom(&mut self) -> Option<f64> {
+        match self.peek()? {
             '(' => {
                 self.i += 1;
                 let v = self.sum()?;
@@ -239,6 +245,17 @@ mod tests {
         assert_eq!(calc("1+(2+"), None);
         assert_eq!(num(0.1 + 0.2), "0.3");
         assert_eq!(num(-0.0), "0");
+    }
+
+    #[test]
+    fn a_sign_applies_after_the_power() {
+        // the same answers as wintools' calculator (`plugins/wintools/src/calc`)
+        for (s, v) in [("-2^2", -4.0), ("3*-2^2", -12.0), ("1--2^2", 5.0), ("2^-2^2", 0.0625), ("-4^0.5", -2.0)] {
+            assert_eq!(calc(s), Some(v), "{s}");
+        }
+        for (s, v) in [("(-2)^2", 4.0), ("5-2^2", 1.0), ("2^-1", 0.5), ("2^3^2", 512.0), ("--3+1", 4.0)] {
+            assert_eq!(calc(s), Some(v), "{s} is read as before");
+        }
     }
 
     #[test]
