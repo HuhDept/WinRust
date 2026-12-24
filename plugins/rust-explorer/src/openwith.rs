@@ -147,7 +147,7 @@ pub(super) unsafe fn run_other(h: HWND, file: &Path) {
 /// The file dialog for a program.
 pub(super) unsafe fn pick_program(h: HWND) -> Option<std::path::PathBuf> {
     let label = t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)", uk: "Програми (*.exe)");
-    winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_file(h, label, "*.exe", t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式", uk: "Оберіть програму"))
+    winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_file(h, label, "*.exe", t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式", uk: "Оберіть програму")))
 }
 
 /// Windows' own Open dialog, for files of type `spec`.
