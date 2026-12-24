@@ -3,7 +3,8 @@
 //! from the file's size and time, starts that copy and ends. A rebuild then always finds `veloce.exe` free: no "Access
 //! is denied" from Cargo while veloce runs. WinRust's desktop (rust-explorer.exe) is started from a copy the same way.
 //!
-//! Also here: starting at sign-in (a `Veloce` value under the user's `Run` key, nothing else; Explorer keeps running),
+//! Also here: starting at sign-in (the scheduled task `veloce`, with the user's normal rights: Windows starts the `Run`
+//! key's programs late, minutes after sign-in on a busy PC; Explorer keeps running),
 //! handing over from a veloce that already runs, and a small watcher process that gives the taskbar back when veloce
 //! ends without cleaning up (a crash, or ended from Task Manager).
 //!
@@ -12,7 +13,9 @@
 //! set it), `--autostart` marks a start at sign-in, `--watch <pid>` runs the watcher, `--no-autostart` removes the
 //! sign-in entry and ends.
 
-/// The user's `Run` key and the value veloce keeps there.
+/// The sign-in task; the installer (src/install/veloce.rs) uses the same name.
+pub const TASK: &str = "veloce";
+/// The user's `Run` key and the value used when the task is refused (and by older versions).
 pub const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_VALUE: &str = "Veloce";
 
@@ -118,7 +121,7 @@ pub fn must_restore(exit_code: u32, another_runs: bool) -> bool {
 
 #[cfg(windows)]
 pub mod sys {
-    use super::{Args, RUN_KEY, RUN_VALUE, command_line, copy_name, must_restore, stale};
+    use super::{Args, RUN_KEY, RUN_VALUE, TASK, command_line, copy_name, must_restore, quote, stale};
     use std::path::{Path, PathBuf};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
     use windows::Win32::System::Threading::{
@@ -129,6 +132,7 @@ pub mod sys {
         ChangeWindowMessageFilterEx, FindWindowW, GetWindowThreadProcessId, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW,
     };
     use windows::core::{PWSTR, w};
+    use winrust_common::task;
 
     /// The class and title of veloce's host window (`main.rs`).
     const HOST_CLASS: windows::core::PCWSTR = w!("WinRustVeloce");
@@ -209,7 +213,9 @@ pub mod sys {
         if same_file(&copy, &own) {
             return false;
         }
-        let home = args.home.clone().or_else(|| std::env::current_dir().ok().map(|d| d.display().to_string())).unwrap_or_default();
+        // The installer's sign-in task names no working folder and starts in System32: the user's own folder then.
+        let start = if args.autostart { std::env::var_os("USERPROFILE").map(PathBuf::from) } else { std::env::current_dir().ok() };
+        let home = args.home.clone().or_else(|| start.map(|d| d.display().to_string())).unwrap_or_default();
         // In this console when started from one (its messages show there); with none at sign-in.
         match spawn(&copy, &args.for_copy(&source, &home), !args.autostart) {
             Some(pid) => {
@@ -324,26 +330,58 @@ pub mod sys {
         }
     }
 
-    /// Whether veloce starts at sign-in.
+    /// Whether veloce starts at sign-in: by its task, or by the `Run` value (an older veloce's, or when Windows refused
+    /// the task).
     pub fn autostart_on() -> bool {
-        winrust_common::reg::get_text(RUN_KEY, RUN_VALUE).is_some()
+        task::enabled(TASK) || winrust_common::reg::get_text(RUN_KEY, RUN_VALUE).is_some()
     }
 
-    /// The sign-in entry: this copy, the build folder and the working folder. Written when it is switched on, and again
-    /// at each start while it is on, so it always starts the newest copy.
+    /// The sign-in entry: this copy, the build folder and the working folder. A scheduled task (it needs no admin rights
+    /// for one's own sign-in); the `Run` value only when that is refused. Written when it is switched on, and again at a
+    /// start that finds it out of date, so it always starts the newest copy.
     pub fn set_autostart(on: bool) -> bool {
         if !on {
-            return winrust_common::reg::delete_value(RUN_KEY, RUN_VALUE);
+            // One that may not be removed (made by an administrator) may still be switched off.
+            if task::delete(TASK).is_err() && task::enabled(TASK) {
+                let _ = task::set_enabled(TASK, false);
+            }
+            let _ = winrust_common::reg::delete_value(RUN_KEY, RUN_VALUE);
+            return !autostart_on();
         }
-        let (Some(own), Some(source)) = (own_exe(), source_dir()) else { return false };
-        let home = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-        let args = Args { autostart: true, ..Default::default() }.for_copy(&source, &home);
+        let Some((own, args)) = sign_in_command() else { return false };
+        let line = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
+        let sid = winrust_common::proc::user_sid(std::process::id());
+        let made = sid.ok_or_else(|| "the user's SID is unknown".to_string()).and_then(|sid| {
+            task::Task { name: TASK, exe: &own, args: &line, user: Some(&sid), highest: false, when: task::When::Logon }.register()
+        });
+        if let Err(e) = &made {
+            eprintln!("veloce: the sign-in task could not be written: {e}");
+        }
+        // A task that is there and on still starts veloce (the installed one, which then runs its newest copy).
+        if made.is_ok() || task::enabled(TASK) {
+            let _ = winrust_common::reg::delete_value(RUN_KEY, RUN_VALUE);
+            return true;
+        }
         winrust_common::reg::set_text(RUN_KEY, RUN_VALUE, &command_line(&own.display().to_string(), &args))
     }
 
-    /// At start: keeps the sign-in entry pointing at this copy while it is on.
+    /// What starts veloce at sign-in: this copy and its arguments.
+    fn sign_in_command() -> Option<(PathBuf, Vec<String>)> {
+        let (own, source) = (own_exe()?, source_dir()?);
+        let home = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+        Some((own, Args { autostart: true, ..Default::default() }.for_copy(&source, &home)))
+    }
+
+    /// At start: keeps the sign-in entry pointing at this copy while it is on, and turns an older veloce's `Run` value
+    /// into the task.
     pub fn refresh_autostart() {
-        if autostart_on() {
+        if !autostart_on() {
+            return;
+        }
+        let Some((own, args)) = sign_in_command() else { return };
+        let line = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
+        let current = task::enabled(TASK) && task::action(TASK).is_some_and(|(e, a)| e.eq_ignore_ascii_case(&own.display().to_string()) && a == line);
+        if !current || winrust_common::reg::get_text(RUN_KEY, RUN_VALUE).is_some() {
             let _ = set_autostart(true);
         }
     }

@@ -157,7 +157,8 @@ also ends when veloce is killed. A desktop veloce did not start is never touched
   use it, never `current_exe()`'s folder, to find WinRust programs built next to veloce. `VELOCE_NO_COPY=1` runs in
   place.
 - A new veloce sends the registered message `WinRustVeloceQuit` to the running one and waits for it to end.
-- "Start at sign-in" writes only `HKCU\...\Run\Veloce`; a watcher process (`--watch <pid>`) restores the taskbar
+- "Start at sign-in" is the scheduled task `veloce` (`winrust_common::task`, no admin needed; the `Run` value only as a
+  fallback), and `shell::sys::wait_for_taskbar` waits for Explorer first. A watcher process (`--watch <pid>`) restores the taskbar
   after an unclean end (exit code not 0, and no other veloce running).
 
 ## Launcher commands

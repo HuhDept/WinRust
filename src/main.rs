@@ -8,10 +8,10 @@
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
+use winrust_common::task;
 mod cli;
 mod install;
 mod selection;
-mod task;
 mod ui;
 mod update;
 use {cli::*, install::*, selection::*, ui::*, update::*};

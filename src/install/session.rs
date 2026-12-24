@@ -6,13 +6,13 @@ use crate::*;
 use std::sync::OnceLock;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-    Security::{GetTokenInformation, LookupAccountNameW, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser},
+    Security::{LookupAccountNameW, SID_NAME_USE},
     System::{
         Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
         RemoteDesktop::{
             ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_INFO_CLASS, WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
         },
-        Threading::{GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::GetCurrentProcessId,
     },
 };
 
@@ -23,52 +23,6 @@ pub(crate) struct Session {
 }
 
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
-
-/// "S-1-5-21-…" of a SID.
-fn sid_text(sid: *mut core::ffi::c_void) -> String {
-    let p = sid as *const u8;
-    unsafe {
-        let (revision, count) = (*p, *p.add(1) as usize);
-        let mut authority = 0u64;
-        for i in 0..6 {
-            authority = authority << 8 | *p.add(2 + i) as u64;
-        }
-        let mut s = format!("S-{revision}-{authority}");
-        for i in 0..count {
-            let o = 8 + i * 4;
-            let v = u32::from_le_bytes([*p.add(o), *p.add(o + 1), *p.add(o + 2), *p.add(o + 3)]);
-            s.push('-');
-            s.push_str(&v.to_string());
-        }
-        s
-    }
-}
-
-/// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
-fn process_sid(pid: u32) -> Option<String> {
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let mut token = std::ptr::null_mut();
-        let ok = OpenProcessToken(h, TOKEN_QUERY, &mut token);
-        CloseHandle(h);
-        if ok == 0 || token.is_null() {
-            return None;
-        }
-        let mut need = 0u32;
-        GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut need);
-        let mut buf = vec![0u8; need.max(1) as usize];
-        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), need, &mut need);
-        CloseHandle(token);
-        if ok == 0 || need < size_of::<TOKEN_USER>() as u32 {
-            return None;
-        }
-        let user = &*(buf.as_ptr() as *const TOKEN_USER);
-        Some(sid_text(user.User.Sid))
-    }
-}
 
 /// "DOMAIN\user" of a session, straight from the terminal-services session table: no process list, no WMI, and it
 /// answers in sessions where enumerating processes is restricted or the shell is not a process we know.
@@ -102,7 +56,7 @@ fn name_sid(account: &str) -> Option<String> {
         let mut dlen = domain.len() as u32;
         let mut kind: SID_NAME_USE = 0;
         let ok = LookupAccountNameW(std::ptr::null(), name.as_ptr(), sid.as_mut_ptr().cast(), &mut len, domain.as_mut_ptr(), &mut dlen, &mut kind);
-        (ok != 0).then(|| sid_text(sid.as_mut_ptr().cast()))
+        (ok != 0).then(|| i18n::proc::sid_text(sid.as_mut_ptr().cast()))
     }
 }
 
@@ -127,7 +81,7 @@ fn shell_sid(session: u32) -> Option<String> {
             if let Some(rank) = NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name)) {
                 let mut s = 0u32;
                 let same = ProcessIdToSessionId(e.th32ProcessID, &mut s) != 0 && s == session;
-                if let Some(sid) = process_sid(e.th32ProcessID) {
+                if let Some(sid) = i18n::proc::user_sid(e.th32ProcessID) {
                     let better = match &best {
                         None => true,
                         Some((r, bs, _)) => (same, rank) > (*bs, *r) || (same == *bs && rank < *r),
@@ -151,7 +105,7 @@ fn detect() -> Result<Session, String> {
         // The session table first: it is a query about the session, not an enumeration, so it answers even where
         // walking the process list does not (a restricted token, an unreachable WMI, an unknown shell executable).
         let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session));
-        let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID").to_string())?;
+        let token = i18n::proc::user_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID").to_string())?;
         // Neither way worked: change nothing, since the elevated account may be another admin's (init_soft lets uninstall go on).
         let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者").to_string())?;
         if matches!(sid.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20") {
@@ -181,7 +135,7 @@ pub(crate) fn init_soft() {
 
 /// The SID scheduled tasks are registered for: the desktop user's (WINRUST_SID), else this process's own.
 pub(crate) fn task_sid() -> String {
-    env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)).or_else(|| process_sid(std::process::id())).unwrap_or_default()
+    env::var(i18n::reg::SID_ENV).ok().filter(|s| i18n::reg::valid_sid(s)).or_else(|| i18n::proc::user_sid(std::process::id())).unwrap_or_default()
 }
 
 /// PowerShell: `$p` = this shell's CurrentUserCurrentHost profile of the target user (Documents may be redirected: the

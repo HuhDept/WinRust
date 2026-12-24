@@ -37,8 +37,10 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   brought forward).
 - Power buttons: lock, sign out, restart and shut down. Where the PC cannot sleep (a Hyper-V VM), Sleep is left out,
   as in Windows' own power menu.
-- **Start at sign-in**, tried (right-click menu, "Start at sign-in"; `veloce --no-autostart` removes it): a `Veloce` value
-  under the user's `Run` key, nothing else; Explorer keeps running. veloce always runs from a copy of the newest build
+- **Start at sign-in**, tried (right-click menu, "Start at sign-in"; `veloce --no-autostart` removes it): the
+  scheduled task `veloce`, with normal rights (the `Run` value it used before started 3 min 41 s after sign-in on a PC
+  with many startup programs); the `Run` value only when the task is refused. It waits for Explorer's taskbar first;
+  Explorer keeps running. veloce always runs from a copy of the newest build
   in `%LOCALAPPDATA%\Veloce\run\` (WinRust's desktop too), so `cargo build` never meets a locked `veloce.exe`;
   `VELOCE_NO_COPY=1` runs it in place. A new veloce asks a running one to end first. A small watcher process gives
   the taskbar back when veloce ends without cleaning up (a crash, or ended from Task Manager). All tried. A start at sign-in writes its messages to `%LOCALAPPDATA%\Veloce\veloce.log`.
@@ -71,8 +73,9 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
   windows. Right-click a running Store app → Pin to dock pins its app id.
 - Installer: `plugin-launcher install veloce` (command line only; not together with topbar). Program Files\veloce, a
   Start menu shortcut, default settings in `%ProgramData%\WinRust` (pins you change go to `%APPDATA%\WinRust`), the
-  Run value. `uninstall veloce` takes it all away and gives the taskbar back.
-  Install and uninstall tried; starting at sign-in from the installed copy not yet.
+  sign-in task. `uninstall veloce` takes it all away and gives the taskbar back.
+  All tried on a real PC: install, the start at sign-in (0.4 s after signing in, before Explorer), the menu item,
+  uninstall.
 - Sleep on a PC that can sleep.
 - Win+1 … Win+9 (and Win+0) start or bring forward the dock's apps in order, as a click would; Win+A opens quick
   settings. The keyboard hook answers them because the hidden Windows taskbar no longer does.

@@ -104,6 +104,21 @@ pub mod sys {
         None
     }
 
+    /// At sign-in the task can start veloce before Explorer has its taskbar: waits until it shows (at most 30 s), so there
+    /// is one to read the mode of and to hide, and Explorer finds no other tray window while it makes its own.
+    pub fn wait_for_taskbar() {
+        let start = std::time::Instant::now();
+        // SAFETY: plain query.
+        while !explorer_tray().is_some_and(|t| unsafe { IsWindowVisible(t) }.as_bool()) {
+            if start.elapsed().as_secs() >= 30 {
+                eprintln!("veloce: no Windows taskbar after 30 s: starting without it");
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        eprintln!("veloce: Windows taskbar found after {} ms", start.elapsed().as_millis());
+    }
+
     /// Explorer's taskbars: the main one first, then the other monitors' ones.
     fn trays() -> Vec<HWND> {
         let mut v: Vec<HWND> = explorer_tray().into_iter().collect();

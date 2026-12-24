@@ -11,7 +11,7 @@ taffy = { version = "0.17", default-features = false, features = ["std", "taffy_
 
 # The window and the GPU code exist only on Windows; palette.rs and layout.rs are pure and test anywhere.
 [target.'cfg(windows)'.dependencies]
-winrust-common = { path = "../../common", features = ["apps", "audio", "radios"] } # the app list, Core Audio device ids
+winrust-common = { path = "../../common", features = ["apps", "audio", "radios", "tasks"] } # the app list, Core Audio device ids, the sign-in task
 windows-numerics = "0.3" # D2D1_ELLIPSE takes a Vector2
 windows = { version = "0.62", features = [
     "Win32_Foundation",

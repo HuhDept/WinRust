@@ -107,6 +107,9 @@ fn main() {
     }
     run::enter_home(&args);
     run::take_over();
+    if args.autostart {
+        shell::sys::wait_for_taskbar();
+    }
     if let Err(e) = win::run() {
         eprintln!("veloce: {e}");
         std::process::exit(1);

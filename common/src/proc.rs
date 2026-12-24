@@ -2,12 +2,13 @@
 use std::{ffi::c_void, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+    Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
     System::{
         Diagnostics::{
             Debug::ReadProcessMemory,
             ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
         },
-        Threading::{OpenProcess, TerminateProcess},
+        Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, TerminateProcess},
     },
 };
 
@@ -183,6 +184,52 @@ pub fn start_shell_explorer() -> std::io::Result<()> {
     crate::launch::executable_args(std::path::Path::new(r"C:\Windows\explorer.exe"), &[]).then_some(()).ok_or_else(|| std::io::Error::other("explorer.exe was not started"))
 }
 
+/// "S-1-5-21-…" of a SID (a valid one, as Windows returns it).
+pub fn sid_text(sid: *mut core::ffi::c_void) -> String {
+    let p = sid as *const u8;
+    unsafe {
+        let (revision, count) = (*p, *p.add(1) as usize);
+        let mut authority = 0u64;
+        for i in 0..6 {
+            authority = authority << 8 | *p.add(2 + i) as u64;
+        }
+        let mut s = format!("S-{revision}-{authority}");
+        for i in 0..count {
+            let o = 8 + i * 4;
+            let v = u32::from_le_bytes([*p.add(o), *p.add(o + 1), *p.add(o + 2), *p.add(o + 3)]);
+            s.push('-');
+            s.push_str(&v.to_string());
+        }
+        s
+    }
+}
+
+/// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
+pub fn user_sid(pid: u32) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut token = std::ptr::null_mut();
+        let ok = OpenProcessToken(h, TOKEN_QUERY, &mut token);
+        CloseHandle(h);
+        if ok == 0 || token.is_null() {
+            return None;
+        }
+        let mut need = 0u32;
+        GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut need);
+        let mut buf = vec![0u8; need.max(1) as usize];
+        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), need, &mut need);
+        CloseHandle(token);
+        if ok == 0 || need < size_of::<TOKEN_USER>() as u32 {
+            return None;
+        }
+        let user = &*(buf.as_ptr() as *const TOKEN_USER);
+        Some(sid_text(user.User.Sid))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::is_shell_cmdline;
@@ -207,6 +254,12 @@ mod tests {
         let name = super::exe_name(me).unwrap();
         assert!(name.to_lowercase().ends_with(".exe") && !name.contains('\\'), "{name}");
         assert!(super::list().iter().any(|(p, n)| *p == me && n.eq_ignore_ascii_case(&name)));
+    }
+
+    #[test]
+    fn the_own_user_has_a_sid() {
+        let sid = super::user_sid(std::process::id()).unwrap();
+        assert!(crate::reg::valid_sid(&sid), "{sid}");
     }
 
     #[test]
