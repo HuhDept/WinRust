@@ -12,6 +12,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::invalidate();
         return 0;
     }
+    if msg != 0 && msg == winrust_common::quiet::msg() {
+        quiet::reload(); // the notification centre turned "Do not disturb"
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         // Send the usual style notification once, so open plugins also rebuild their text fonts.
@@ -141,6 +145,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         TILE_WINDOWS => tile_windows(),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
+        VOLUME_READ => {
+            take_volume();
+            repaint_if_changed(hwnd, false);
+        }
         TOAST => {
             let fresh: Vec<notif::Note> = notif::FRESH.lock().unwrap().drain(..).collect();
             if let Some(n) = fresh.last() {

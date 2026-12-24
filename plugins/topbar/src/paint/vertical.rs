@@ -94,11 +94,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         paint_language(dc, cell(l.sys.0, sc(lang_slot())), pal().text);
     }
     let y0 = l.sys.0 + sc(lang_slot());
-    net_icon(dc, cx, y0 + sc(SYS_WIFI) / 2, icon_sc(17), f_glyph);
+    if net_slot() > 0 { net_icon(dc, cx, y0 + sc(SYS_WIFI) / 2, icon_sc(17), f_glyph); }
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
     let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-    let y1 = y0 + sc(SYS_WIFI);
+    let y1 = y0 + sc(net_slot());
     text(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
     let (pct, ac) = BAT.get();
     if pct >= 0 {
@@ -115,11 +115,19 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
 
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
     glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-    let (tm, dt) = clock_texts();
-    let mid = (cb.top + cb.bottom) / 2;
+    let (tm, dt) = clock_texts_on(true);
+    // the bar is too narrow for the week number beside the date: a third line, and the number alone where even that is cut
+    let week = settings::clock_format::week(&display_now());
+    let end = if week.is_some() { cb.bottom - (cb.bottom - cb.top) / 3 } else { cb.bottom };
+    let mid = (cb.top + end) / 2;
     SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
+    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { end } else { mid + sc(1) } }, pal().text, DT_CENTER);
     SelectObject(dc, f_small);
-    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: end }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    if let Some(n) = week {
+        let label = settings::clock_format::week_label(n);
+        let label = if text_size(dc, f_small, &label).0 > cb.right - cb.left { n.to_string() } else { label };
+        text(dc, &label, RECT { top: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
 }
 
