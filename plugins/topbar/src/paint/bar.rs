@@ -72,6 +72,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let hot = if dragging.is_some() { -1 } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
+    let win98 = style() == i18n::style::Style::Win98;
     let mark_gap = bar_mark_gap();
 
     paint_lead(dc, &l, hot, f_glyph, cell);
@@ -85,7 +86,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
         }));
         let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
-            (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
+            glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
         };
         let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
         for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
@@ -105,8 +106,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), rad);
+            } else if labeled || win98 || (win7() && !b.wins.is_empty()) {
+                // 98 buttons are always raised; 7 puts a glass tile under every running app
+                let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
+                fill(dc, r, base, rad);
             }
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
@@ -163,6 +166,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     // a hairline between the app buttons and the tray side
     fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+
+    if win98 { // the notification area is one sunken field
+        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
+    }
 
     // tray apps
     let has_chevron = tray::chevron_shown();
@@ -266,7 +273,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     SelectObject(dc, of);
     if BUSY.get() {
-        SetTimer(hwnd, 4, 16, None); // next animation frame
+        winrust_common::frames::next(hwnd, 4); // next animation frame
     } else {
         KillTimer(hwnd, 4);
     }

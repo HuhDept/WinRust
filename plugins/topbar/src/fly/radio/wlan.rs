@@ -189,7 +189,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
 /// A new profile that has not connected within 25 s (a wrong password, mostly) is deleted: Windows would keep it and
 /// the row would never ask for the password again. On its own thread: the flyout may be closed by then.
 fn drop_if_never_connects(ssid: String, g: windows_sys::core::GUID) {
-    thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         for _ in 0..25 {
             thread::sleep(std::time::Duration::from_secs(1));
             if connected_to(&g, &ssid) {
@@ -249,5 +249,32 @@ unsafe fn wifi_radio_wlan(on: bool) {
         let s = WLAN_PHY_RADIO_STATE { dwPhyIndex: 0, dot11SoftwareRadioState: if on { dot11_radio_state_on } else { dot11_radio_state_off }, dot11HardwareRadioState: dot11_radio_state_on };
         WlanSetInterface(h, g, wlan_intf_opcode_radio_state, size_of::<WLAN_PHY_RADIO_STATE>() as u32, &s as *const _ as *const _, null());
     });
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::join_auth;
+
+    /// Only the networks a password alone can join return a profile name. Everything else returns None, which
+    /// is what keeps an unsaved enterprise network out of the passphrase prompt (#1339): WPA3-Enterprise 192-bit
+    /// is 8, and 2/3/5/6 are the other enterprise or obsolete algorithms, none of which a password can join.
+    #[test]
+    fn only_personal_networks_get_the_password_prompt() {
+        for a in [1, 4, 7, 9] {
+            assert!(join_auth(a).is_some(), "auth algorithm {a} is joinable with a password");
+        }
+        for a in [0, 2, 3, 5, 6, 8, 10, 99] {
+            assert_eq!(join_auth(a), None, "auth algorithm {a} must go to Windows' own settings, not a password prompt");
+        }
+    }
+
+    /// The names go into the profile XML as-is, so they are part of the on-disk format, not an implementation detail.
+    #[test]
+    fn personal_algorithms_keep_their_profile_xml_names() {
+        assert_eq!(join_auth(1), Some("open"));
+        assert_eq!(join_auth(4), Some("WPAPSK"));
+        assert_eq!(join_auth(7), Some("WPA2PSK"));
+        assert_eq!(join_auth(9), Some("WPA3SAE"));
+    }
 }
 

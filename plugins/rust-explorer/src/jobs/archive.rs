@@ -26,8 +26,12 @@ pub(super) fn zip_name(rel: &Path) -> String {
 pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
     use crate::zipx::{self, Prepared, Writer};
     let mut entries = vec![];
+    let mut taken = std::collections::HashSet::new(); // lowercased: Windows unpacks names that differ in case onto one file
     for src in from {
-        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?;
+        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy();
+        // search results and the desktop can hold same-named items from different folders: "x.txt", "x (2).txt"...
+        let is_dir = src.is_dir();
+        let name = (1..).map(|n| crate::new_entry_name(&name, is_dir, n)).find(|n| taken.insert(n.to_lowercase())).unwrap();
         walk(src, PathBuf::from(name), &mut entries).map_err(|e| format!("{}: {e}", src.display()))?;
     }
     entries.retain(|e| e.0 != dest); // packing the folder the archive is written into
@@ -146,9 +150,11 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
-        let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, path| {
+        // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP
+        let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
-            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), path)
+            let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };
+            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path)
         });
         if p.cancelled() { return Err("cancelled".into()); }
         return r.map_err(|e| e.to_string());

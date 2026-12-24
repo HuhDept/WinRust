@@ -16,7 +16,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
             primary = i as u32;
         }
         devs.push(dev);
-        mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
+        mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", es: "Pantalla {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
     }
     let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
     let dev_row = devs.clone();
@@ -36,7 +36,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         tile_windows();
     })
     .hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
-    Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…"), Kind::Action, |_| {
+    Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", es: "Atajos de teclado…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…"), Kind::Action, |_| {
         let _ = i18n::shortcuts::open_tool(None);
     })
     .hint("›"),
@@ -73,12 +73,16 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())),
     toggle(t!("Клик по кнопке с несколькими окнами показывает превью", "Clicking a button with several windows shows previews", ja: "複数ウィンドウのボタンをクリックするとプレビュー", pt: "Clicar num botão com várias janelas mostra miniaturas", zh: "点击多窗口按钮时显示预览", es: "Hacer clic en un botón con varias ventanas muestra vistas previas", de: "Ein Klick auf eine Schaltfläche mit mehreren Fenstern zeigt Vorschauen", fr: "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus", tr: "Birden çok penceresi olan düğmeye tıklayınca önizlemeleri göster", tw: "按一下包含多個視窗的按鈕時顯示預覽", ko: "여러 창이 있는 단추를 클릭하면 미리 보기 표시", uk: "Клацання по кнопці з кількома вікнами показує мініатюри"), crate::opt(Opt::MenuClick) == 0, || flip(Opt::MenuClick)).hint(if crate::opt(Opt::GroupClick) != 0 { t!("только в обычном режиме", "Default mode only", ja: "既定モードのみ", pt: "apenas no modo Padrão", zh: "仅默认模式生效", es: "solo en modo Por defecto", de: "nur im Standardmodus", fr: "mode Par défaut uniquement", tr: "yalnızca Varsayılan modda", tw: "僅預設模式生效", ko: "기본값 모드에서만", uk: "лише в типовому режимі") } else { "" }),
     choice(t!("Клик по группе окон", "Grouped icon click", ja: "グループアイコンのクリック", pt: "Clique em ícone agrupado", zh: "点击分组图标", es: "Clic en icono agrupado", de: "Klick auf Gruppensymbol", fr: "Clic sur icône groupée", tr: "Gruplanmış simge tıklaması", tw: "按一下群組圖示", ko: "그룹 아이콘 클릭", uk: "Клацання по групі вікон"), &group_clicks, crate::opt(Opt::GroupClick), |v| crate::set_opt(Opt::GroupClick, v)),
-    choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці"), &[(0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно").to_string()), (1, t!("Новое окно приложения", "Open new instance", ja: "アプリの新しいウィンドウを開く", pt: "Abrir nova instância", zh: "打开新实例", es: "Abrir nueva instancia", de: "Neue Instanz öffnen", fr: "Ouvrir une nouvelle instance", tr: "Yeni örnek aç", tw: "開啟新應用程式視窗", ko: "새 인스턴스 열기", uk: "Нове вікно програми").to_string())], crate::opt(Opt::MidNew), |v| crate::set_opt(Opt::MidNew, v)),
+    choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці", cs: "Kliknutí prostředním tlačítkem na tlačítko aplikace"), &[
+        (0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно", cs: "Zavřít okno").to_string()),
+        (1, t!("Новое окно приложения", "Open new instance", ja: "アプリの新しいウィンドウを開く", pt: "Abrir nova instância", zh: "打开新实例", es: "Abrir nueva instancia", de: "Neue Instanz öffnen", fr: "Ouvrir une nouvelle instance", tr: "Yeni örnek aç", tw: "開啟新應用程式視窗", ko: "새 인스턴스 열기", uk: "Нове вікно програми", cs: "Otevřít novou instanci").to_string()),
+        (2, t!("Без действия", "Do nothing", zh: "无动作", tw: "不執行動作", ja: "何もしない", pt: "Não fazer nada", cs: "Nedělat nic", es: "No hacer nada", de: "Keine Aktion", fr: "Ne rien faire", tr: "İşlem yapma", ko: "동작 없음", uk: "Без дії").to_string()),
+    ], crate::opt(Opt::MidNew), |v| crate::set_opt(Opt::MidNew, v)),
     choice(t!("Отмена перетаскивания", "Cancel a drag", ja: "ドラッグの取り消し", pt: "Cancelar um arrasto", zh: "取消拖拽", es: "Cancelar un arrastre", fr: "Annuler un glissement", tr: "Sürüklemeyi iptal et", tw: "取消拖曳", ko: "드래그 취소", de: "Ziehen abbrechen", uk: "Скасування перетягування"), &[
         (0, t!("Правой кнопкой", "Right button", ja: "右ボタン", pt: "Botão direito", zh: "右键", es: "Botón derecho", fr: "Bouton droit", tr: "Sağ tuş", tw: "滑鼠右鍵", ko: "오른쪽 버튼", de: "Rechte Maustaste", uk: "Правою кнопкою").to_string()),
         (1, t!("Средней кнопкой", "Middle button", ja: "中ボタン", pt: "Botão do meio", zh: "中键", es: "Botón central", fr: "Bouton du milieu", tr: "Orta tuş", tw: "滑鼠中鍵", ko: "가운데 버튼", de: "Mittlere Maustaste", uk: "Середньою кнопкою").to_string()),
         (2, t!("Выключено", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Apagado", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끄기", de: "Aus", uk: "Вимкнено").to_string()),
-    ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(t!("когда перетаскивание висит над панелью", "while something is dragged over the bar", ja: "バーの上に何かをドラッグしている間", pt: "enquanto algo é arrastado sobre a barra", zh: "当有东西拖到任务栏上时", de: "wenn etwas über die Leiste gezogen wird", tr: "bir şey çubuğun üzerine sürüklenirken", tw: "有項目拖曳至工作列上方時", ko: "항목이 작업 표시줄 위로 드래그되는 동안", uk: "коли щось перетягується над панеллю")),
+    ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(t!("когда перетаскивание висит над панелью", "while something is dragged over the bar", ja: "バーの上に何かをドラッグしている間", pt: "enquanto algo é arrastado sobre a barra", zh: "当有东西拖到任务栏上时", es: "mientras se arrastra algo sobre la barra", de: "wenn etwas über die Leiste gezogen wird", tr: "bir şey çubuğun üzerine sürüklenirken", tw: "有項目拖曳至工作列上方時", ko: "항목이 작업 표시줄 위로 드래그되는 동안", uk: "коли щось перетягується над панеллю")),
     toggle(t!("«Завершить процесс» в меню значка", "End process in the app menu", ja: "アプリのメニューに「プロセスを終了」", pt: "Finalizar processo no menu do app", zh: "应用菜单中显示“结束进程”", es: "Finalizar proceso en el menú de la app", fr: "Terminer le processus dans le menu de l’application", ko: "앱 메뉴에 '프로세스 종료' 표시", tw: "在應用程式功能表中顯示「結束處理程序」", uk: "«Завершити процес» у меню значка"), crate::opt(Opt::NoKill) == 0, || flip(Opt::NoKill)),
     toggle(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片", es: "Tarjetas de Alt+Tab grandes", de: "Große Alt+Tab-Karten", fr: "Grandes vignettes Alt+Tab", tr: "Büyük Alt+Tab kartları", tw: "大型 Alt+Tab 卡片", ko: "Alt+Tab 미리 보기 크게 표시", uk: "Великі картки Alt+Tab"), crate::opt(Opt::BigAltTab) != 0, || flip(Opt::BigAltTab)),
     toggle(t!("Alt+Tab: выбор окна мышью при наведении", "Alt+Tab: hovering picks a window", ja: "Alt+Tab: ポインターを重ねて選択", pt: "Alt+Tab: passar o mouse seleciona", zh: "Alt+Tab：鼠标悬停即选中", es: "Alt+Tab: pasar el ratón elige una ventana", de: "Alt+Tab: Zeigen wählt ein Fenster aus", fr: "Alt+Tab : survolez pour sélectionner une fenêtre", tr: "Alt+Tab: üzerine gelince pencereyi seç", tw: "Alt+Tab：滑鼠停留在視窗上即可選取", ko: "Alt+Tab에서 마우스를 올려 창 선택", uk: "Alt+Tab: вибір вікна наведенням миші"), crate::opt(Opt::NoAltHover) == 0, || flip(Opt::NoAltHover)),
@@ -89,14 +93,14 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
 }
 
 pub(super) unsafe fn island_rows() -> Vec<Row> {
-    let shapes = [(0u32, t!("Остров (парит)", "Island (floating)", ja: "アイランド (浮遊)", pt: "Ilha (flutuante)", zh: "岛（悬浮）", tw: "動態島（懸浮）", uk: "Острів (ширяє)").to_string()), (1, t!("Вырез (у края)", "Notch (on the edge)", ja: "ノッチ (端に接する)", pt: "Entalhe (na borda)", zh: "刘海（贴边）", tw: "瀏海（貼齊邊緣）", uk: "Виріз (біля краю)").to_string())];
-    let rests = [(0u32, t!("Тонкая черта", "A tiny line", tw: "細線", zh: "细线", uk: "Тонка риска").to_string()), (1, t!("Ничего", "Nothing", tw: "無", zh: "不显示", uk: "Нічого").to_string()), (2, t!("Часы", "The clock", tw: "時鐘", zh: "时钟", uk: "Годинник").to_string())];
+    let shapes = [(0u32, t!("Остров (парит)", "Island (floating)", ja: "アイランド (浮遊)", pt: "Ilha (flutuante)", zh: "岛（悬浮）", es: "Isla (flotante)", tw: "動態島（懸浮）", uk: "Острів (ширяє)").to_string()), (1, t!("Вырез (у края)", "Notch (on the edge)", ja: "ノッチ (端に接する)", pt: "Entalhe (na borda)", zh: "刘海（贴边）", es: "Muesca (en el borde)", tw: "瀏海（貼齊邊緣）", uk: "Виріз (біля краю)").to_string())];
+    let rests = [(0u32, t!("Тонкая черта", "A tiny line", tw: "細線", zh: "细线", es: "Una línea fina", uk: "Тонка риска").to_string()), (1, t!("Ничего", "Nothing", tw: "無", zh: "不显示", es: "Nada", uk: "Нічого").to_string()), (2, t!("Часы", "The clock", tw: "時鐘", zh: "时钟", es: "El reloj", uk: "Годинник").to_string())];
     let speeds = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").to_string()), (2, t!("Медленная", "Slow", ja: "遅い", pt: "Lenta", zh: "慢", cs: "Pomalá", es: "Lenta", de: "Langsam", fr: "Lente", tr: "Yavaş", tw: "慢", ko: "느리게", uk: "Повільна").to_string())];
     let delays = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normal", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Короткая", "Short", ja: "短い", pt: "Curto", zh: "短", cs: "Krátká", es: "Corto", de: "Kurz", fr: "Court", tr: "Kısa", tw: "短", ko: "짧게", uk: "Коротка").to_string()), (2, t!("Длинная", "Long", ja: "長い", pt: "Longo", zh: "长", cs: "Dlouhá", es: "Largo", de: "Lang", fr: "Long", tr: "Uzun", tw: "長", ko: "길게", uk: "Довга").to_string())];
             let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
     vec![
-        head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", tw: "動態島", uk: "Острів")),
-        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана"), crate::opt(Opt::Island) != 0, || {
+        head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", es: "Isla", tw: "動態島", uk: "Острів")),
+        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана"), crate::opt(Opt::Island) != 0, || {
                     // Only the legacy default ties the two switches together.
                     if crate::opt(Opt::IslandQuiet) == 0 {
                         crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 2 } else { 1 });
@@ -104,11 +108,11 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::Island);
             island::update();
         }),
-        choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
+        choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
             crate::set_opt(Opt::IslandNotch, v);
             island::update();
         }),
-        choice(t!("В покое", "At rest", tw: "閒置時", zh: "空闲时", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
+        choice(t!("В покое", "At rest", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
             crate::set_opt(Opt::IslandRest, v);
             island::update();
         }),
@@ -130,7 +134,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandFullscreen);
             island::update();
         }),
-        Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it", tw: "將滑鼠游標停在螢幕頂端邊緣即可展開；按一下可維持展開十秒，按一下滑鼠右鍵可關閉", zh: "将指针移到屏幕顶部边缘即可展开，单击可保持展开 10 秒，右键单击即可关闭。", uk: "Затримайте вказівник біля верхнього краю екрана, щоб розкрити; клацання утримує панель на десять секунд, праве клацання закриває її"), Kind::Note, |_| {}),
+        Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it", tw: "將滑鼠游標停在螢幕頂端邊緣即可展開；按一下可維持展開十秒，按一下滑鼠右鍵可關閉", zh: "将指针移到屏幕顶部边缘即可展开，单击可保持展开 10 秒，右键单击即可关闭。", es: "Coloca el puntero en el borde superior de la pantalla para abrirlo; un clic lo mantiene abierto diez segundos, un clic derecho lo cierra", uk: "Затримайте вказівник біля верхнього краю екрана, щоб розкрити; клацання утримує панель на десять секунд, праве клацання закриває її"), Kind::Note, |_| {}),
     ]
 }
 

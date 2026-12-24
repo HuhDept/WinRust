@@ -76,7 +76,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
             let items = vec![fly::MItem::new(t!("Очистить корзину", "Empty Recycle Bin", ja: "ごみ箱を空にする", pt: "Esvaziar Lixeira", zh: "清空回收站", es: "Vaciar la Papelera", de: "Papierkorb leeren", fr: "Vider la Corbeille", tr: "Geri Dönüşüm Kutusunu boşalt", tw: "清理資源回收筒", ko: "휴지통 비우기", uk: "Очистити Кошик"))];
             fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TRASH), None, items, |_| {
                 // Windows asks before it deletes; its own thread, a big bin takes a while
-                std::thread::spawn(|| unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
+                crate::shared::spawn(|| _ = unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
             });
         }
         // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
@@ -107,7 +107,8 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
         0 if left => fly::toggle_click(fly::Kind::Start),
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
-            if mid && opt(Opt::MidNew) != 0 {
+            if mid && opt(Opt::MidNew) == 2 { return; }
+            if mid && opt(Opt::MidNew) == 1 {
                 if let Some(button) = button_key(h) {
                     launch_instance(button);
                 }

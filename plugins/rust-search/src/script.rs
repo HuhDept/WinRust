@@ -122,9 +122,13 @@ fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str) {
     let _ = std::fs::write(f, format!("{head}{body}"));
 }
 
-/// The mod's own memory (`save` / `load`) holds any text on one line: \ and newlines escaped.
+/// The mod's own memory (`save` / `load`) holds any text on one line: \ and newlines escaped, and `\|` (nothing) at an end
+/// that is blank, because reading the file trims the value. A carriage return is `\|r`: files from before \ was escaped may
+/// hold C:\repos as it is.
 fn escape(v: &str) -> String {
-    v.replace('\\', "\\\\").replace('\n', "\\n")
+    let mark = |trimmed: &str| if trimmed.len() < v.len() { "\\|" } else { "" };
+    let text = v.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\|r");
+    format!("{}{text}{}", mark(v.trim_start()), mark(v.trim_end()))
 }
 
 fn unescape(v: &str) -> String {
@@ -132,6 +136,13 @@ fn unescape(v: &str) -> String {
     while let Some(c) = it.next() {
         match (c, it.peek()) {
             ('\\', Some('n')) => out.push('\n'),
+            ('\\', Some('|')) => {
+                it.next();
+                if it.next_if_eq(&'r').is_some() {
+                    out.push('\r');
+                }
+                continue;
+            }
             ('\\', Some('\\')) => out.push('\\'),
             _ => {
                 out.push(c);
@@ -351,6 +362,41 @@ mod tests {
     }
 
     #[test]
+    fn a_line_may_end_in_a_comment() {
+        for (src, want) in [
+            ("let a = 1 // one\nsay(a)\n", "let a = 1; // one\nsay(a)\n"),
+            ("let a = 1 /* one */\nsay(a)\n", "let a = 1; /* one */\nsay(a)\n"),
+            ("let a = 1\n\n// two\nsay(a)\n", "let a = 1;\n\n// two\nsay(a)\n"),
+            ("let b = a // the text\n  .len() // its length\n", "let b = a // the text\n  .len() // its length\n"),
+        ] {
+            assert_eq!(pre(src), want);
+        }
+        check("let a = 1 // one\nlet b = \"x\" /* two */\nsay(`${a} ${b}`)\n").unwrap();
+    }
+
+    #[test]
+    fn closures_in_parentheses_get_their_semicolons() {
+        let src = "let big = [1, 2, 3].filter(|x| {\n  let y = x * 2\n  y > 2\n})\nlet sum = max(\n  1,\n  2\n)\nsay(`${big.len()} ${sum}`)\n";
+        assert_eq!(pre(src), "let big = [1, 2, 3].filter(|x| {\n  let y = x * 2;\n  y > 2\n});\nlet sum = max(\n  1,\n  2\n);\nsay(`${big.len()} ${sum}`)\n");
+        check(src).unwrap();
+        check("hotkey(\"Win+Shift+D\", || {\n  say(\"a\")\n  say(\"b\")\n})\n").unwrap();
+    }
+
+    #[test]
+    fn a_statement_may_go_on_in_the_next_line() {
+        let failed: Vec<_> = ["!= 2", "in [2]", "in[2]", "!in [2]", "^ 2", "== 2", "&& true"]
+            .iter()
+            .flat_map(|op| [format!("let a = 1\nlet b = a\n  {op}\nsay(`${{b}}`)\n"), format!("let a = 1\nlet b = a // c\n  {op}\nsay(`${{b}}`)\n"), format!("let l = [1, 2].filter(|x| {{\n  x\n  {op}\n}})\nsay(`${{l.len()}}`)\n")])
+            .filter_map(|src| check(&src).err().map(|e| (src, e)))
+            .collect();
+        assert!(failed.is_empty(), "{failed:#?}");
+        for src in ["if false {} else // c\n  if true {}\n", "[1].map(|x| {\n  if x == 2 { 1 } else\n  if x == 1 { 2 }\n})\n", "[1].map(|x| {\n  for y in\n    [x] {}\n  let\n    z = x\n  z\n})\n"] {
+            check(src).map_err(|e| format!("{src}{e}")).unwrap();
+        }
+        assert_eq!(pre("let a = 1\ninside(a)\n!a\n"), "let a = 1;\ninside(a);\n!a\n", "these start a statement");
+    }
+
+    #[test]
     fn registers_every_kind_and_calls() {
         let (s, h) = run("// permissions: clipboard, windows, system, keyboard\nlet x = 2;\nhotkey \"Win+Shift+D\" { copy(now()) }\ncommand \"Say\" { say(`hi ${x} ${paste()}`) }\nevery 2.min { 1 }\nat \"09:30\" { 1 }\non window_opened(w) { w.snap(\"left\") }\nwidget \"CPU\" 2.sec { `${cpu()}%` }\nsearch q { if q == \"a\" { [\"one\", #{title: \"two\", open: \"https://x.org\"}] } }\nexpand \";d\" { today() }");
         let s = s.unwrap();
@@ -434,6 +480,26 @@ mod tests {
     fn memory_keeps_backslashes() {
         for v in ["C:\\new", "a\nb", "\\\\server\\n"] {
             assert_eq!(unescape(&escape(v)), v);
+        }
+    }
+
+    /// `save`, the file and `load` together.
+    #[test]
+    fn memory_keeps_text_exactly() {
+        let (s, _) = run("search q { save(\"x\", q); save(\"y\", 1); load(\"x\", \"none\") }\ncommand \"old\" { load(\"x\", \"none\") }");
+        let s = s.unwrap();
+        let back = |v: &str| s.call(&s.search[0], (v.to_string(),)).unwrap().to_string();
+        let texts = ["a\r\nb\r\n", "a\rb", "  a ", "\tx\t", " ", "\n", "", "\u{A0}a\u{3000}", "C:\\new", "C:\\run\\", "\\| a", "\r", "\rr ", " r", "\\|r"];
+        let changed: Vec<_> = texts.iter().map(|&v| (v, back(v))).filter(|(v, b)| v != b).collect();
+        assert!(changed.is_empty(), "(saved, loaded): {changed:?}");
+        // files from before: only \ and line feeds were escaped, and before that nothing was
+        let old = |line: &str| {
+            std::fs::write(s.ctx.file("data", "txt"), format!("x = {line}\n")).unwrap();
+            s.call(&s.commands[0].1, ()).unwrap().to_string()
+        };
+        assert_eq!(old("C:\\\\new\\\\run\\nb"), "C:\\new\\run\nb");
+        for path in ["C:\\repos\\run", "C:\\Users\\roman"] {
+            assert_eq!(old(path), path);
         }
     }
 

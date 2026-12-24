@@ -30,7 +30,7 @@ pub(in crate::fly) fn pinned_load() {
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    let _ = std::fs::write(pin_file(), layout.serialize());
+    let _ = winrust_common::style::write_atomic_bytes(&pin_file(), layout.serialize().as_bytes()); // never half a list
 }
 
 pub fn start_pinned(path: &str) -> bool {
@@ -53,8 +53,8 @@ pub(in crate::fly) unsafe fn on_files(hw: HWND, hd: HDROP) {
     DragFinish(hd);
     note(&match added.len() {
         0 => t!("Уже в Пуске", "Already in Start", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Start", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中", uk: "Уже в «Пуску»").to_string(),
-        1 => winrust_common::tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", added[0]),
-        n => winrust_common::tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
+        1 => winrust_common::tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", added[0]),
+        n => winrust_common::tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);
@@ -93,7 +93,7 @@ pub fn start_toggle(path: &str) {
 fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
-        std::thread::spawn(|| {
+        crate::shared::spawn(|| {
             let rs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"rs-search\rs.exe");
             let (lock, cvar) = LOOSE_WORK.get().unwrap();
             let mut last_done = 0u64;

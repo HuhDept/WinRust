@@ -40,21 +40,22 @@ pub(super) fn more(tile: u8) -> Option<Act> {
     }
 }
 
-/// Start's power buttons, left to right: lock, sleep, hibernate (where the PC can), restart, shut down.
+/// Start's power buttons, left to right: lock, sign out, sleep, hibernate (where the PC can), restart, shut down.
 pub(super) fn power_order() -> &'static [u8] {
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 1, 4, 2, 3] } else { &[0, 1, 2, 3] }
+    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 5, 1, 4, 2, 3] } else { &[0, 5, 1, 2, 3] }
 }
 
 /// A power button's icon and what it is called.
 pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
-        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", uk: "Заблокувати")),
-        1 => ("\u{E708}", t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", tw: "睡眠", uk: "Сон")),
-        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", uk: "Перезавантаження")),
-        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", uk: "Завершити роботу")),
+        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати")),
+        1 => ("\u{E708}", t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон")),
+        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження")),
+        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу")),
+        5 => ("\u{F3B1}", t!("Выход", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
-        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", tw: "休眠", uk: "Гібернація")),
+        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація")),
     }
 }
 
@@ -167,8 +168,8 @@ pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
         B::Personalization => t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", es: "Personalización", de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme", tw: "個人化", ko: "개인 설정", uk: "Персоналізація").to_string(),
         B::DiskCleaner => t!("Чистильщик диска", "Disk Cleaner", ja: "ディスク クリーナー", pt: "Limpador de Disco", zh: "磁盘清理", es: "Limpiador de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk Temizleyici", tw: "磁碟清理工具", uk: "Очищувач диска").to_string(),
         B::Hardware => t!("Безопасное извлечение устройств", "Safely remove hardware", ja: "ハードウェアの安全な取り外し", pt: "Remover hardware com segurança", zh: "安全删除硬件", es: "Quitar hardware de forma segura", de: "Hardware sicher entfernen", fr: "Retirer le périphérique en toute sécurité", tr: "Donanımı güvenle kaldır", tw: "安全地移除硬體", uk: "Безпечне виймання пристроїв").to_string(),
-        B::Opacity => tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", tw: "工作列不透明度：{} %（切換）", uk: "Прозорість панелі: {} % (змінити)", op),
-        B::Oxid => t!("Настройки Oxid", "Oxid settings", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置", tw: "Oxid 設定", uk: "Налаштування Oxid").to_string(),
+        B::Opacity => tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", es: "Opacidad de la barra: {} % (siguiente)", tw: "工作列不透明度：{} %（切換）", uk: "Прозорість панелі: {} % (змінити)", op),
+        B::Oxid => t!("Настройки Oxid", "Oxid settings", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置", es: "Configuración de Oxid", tw: "Oxid 設定", uk: "Налаштування Oxid").to_string(),
         B::Purge => t!("Удалить мусор Windows (необратимо)", "Remove Windows junk (irreversible)", ja: "Windows の不要なものを削除 (元に戻せません)", pt: "Remover lixo do Windows (irreversível)", zh: "删除 Windows 垃圾文件（不可恢复）", es: "Quitar la basura de Windows (irreversible)", de: "Windows-Ballast entfernen (nicht umkehrbar)", fr: "Supprimer les éléments superflus de Windows (irréversible)", tr: "Windows kalıntılarını sil (geri alınamaz)", tw: "移除 Windows 內建應用程式（無法復原）", uk: "Видалити непотріб Windows (незворотно)").to_string(),
         B::CloseBar => t!("Закрыть панель", "Close the bar", ja: "バーを閉じる", pt: "Fechar a barra", zh: "关闭任务栏", es: "Cerrar la barra", de: "Leiste schließen", fr: "Fermer la barre", tr: "Çubuğu kapat", tw: "關閉工作列", uk: "Закрити панель").to_string(),
     }
@@ -280,7 +281,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
 pub(in crate::fly) use actions::{output_items};

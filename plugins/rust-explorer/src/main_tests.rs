@@ -126,7 +126,8 @@ mod tests {
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top_hidden, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom_hidden, 1080), (0, 34));
-        assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Top, Style::Tiling, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, bottom, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, true, top, 1080), (0, 0));
 
         // Side bar strips (visible, mid-slide, fullscreen-slid-off, autohide, and secondary monitors).
@@ -241,6 +242,24 @@ mod tests {
         let _ = fs::remove_dir(&d);
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ds);
         assert!(!console_dir(Path::new(r"Portable devices\Phone")) && !console_dir(&d.join(super::BIN)));
+    }
+
+    /// rs-shell starts us with NUL as standard input: a console opened from here must not get it, or it closes at once (#1890).
+    #[test]
+    fn consoles_stay_open_when_our_own_input_is_nul() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::{Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle}, Threading::{TerminateProcess, WaitForSingleObject}};
+        let sys = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+        let nul = fs::File::open("NUL").unwrap();
+        let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
+        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
+        let p = started.unwrap();
+        let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
+        unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
+        assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
+        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
     }
 
     #[test]
@@ -416,6 +435,44 @@ mod tests {
         assert_eq!(date_text(0), "");
         let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
         assert!(t.len() == 16 && t.starts_with("20"), "{t}");
+    }
+
+    #[test]
+    fn show_hidden_persists_across_restarts_and_stays_in_sync_with_marker() {
+        let dir = env::temp_dir().join(format!("rx-show-hidden-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let marker = dir.join("nested").join("show-hidden");
+
+        // Fresh start without a marker defaults to hidden files off.
+        let flag = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&flag, &marker));
+        assert!(!flag.load(Relaxed));
+
+        // Toggling on writes the marker (creating missing parent folders) and survives a restart.
+        assert!(toggle_show_hidden_at(&flag, &marker));
+        assert!(flag.load(Relaxed));
+        assert!(marker.exists());
+
+        let restarted = AtomicBool::new(false);
+        assert!(load_show_hidden_from(&restarted, &marker));
+        assert!(restarted.load(Relaxed));
+
+        // Another window that still had false locally keeps the marker present when toggled on.
+        let stale = AtomicBool::new(false);
+        assert!(toggle_show_hidden_at(&stale, &marker));
+        assert!(stale.load(Relaxed));
+        assert!(marker.exists());
+
+        // Toggling off removes the marker and stays off after a restart.
+        assert!(!toggle_show_hidden_at(&restarted, &marker));
+        assert!(!restarted.load(Relaxed));
+        assert!(!marker.exists());
+
+        let restarted_off = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&restarted_off, &marker));
+        assert!(!restarted_off.load(Relaxed));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

@@ -2,7 +2,7 @@
 
 use super::rows::{changed_at, maybe_auto_calc_folder_sizes, rows_of};
 use super::select::list_view;
-use super::{bucket_name, group_on, insert_headers};
+use super::{bucket_name, folder_path, group_on, insert_headers};
 use crate::*;
 #[cfg(test)]
 use super::rows::{folder_names_for, rows_changed_from, rows_differ};
@@ -111,6 +111,7 @@ unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool
 }
 
 pub(crate) fn load(h: HWND, dir: PathBuf) {
+    let dir = folder_path::normalize(dir);
     let moved = ST.with_borrow(|st| st.dir != dir);
     if moved { wm::NETWORK_NAV.bump(); }
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
@@ -118,12 +119,25 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
     let set_sort = |(col, asc)| { SORT_COL.store(col, Relaxed); SORT_ASC.store(asc, Relaxed); };
     if !desk() {
         set_sort(folders::sort_of(&dir)); // each folder has its own
+        if moved { remember_scroll(); }
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));
     }
     let Some(rows) = rows_of(&dir) else { set_sort(sort); return };
     if moved && !desk() { folders::visited(&dir); }
+    load_rows(h, dir, seen, rows);
+}
+
+/// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
+pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool)) {
+    SORT_COL.store(sort.0, Relaxed);
+    SORT_ASC.store(sort.1, Relaxed);
+    remember_scroll();
+    clear_search_live();
+    ui::set_search(None);
+    ui::place_edit(ST.with_borrow(|st| st.tab));
+    folders::visited(&dir);
     load_rows(h, dir, seen, rows);
 }
 

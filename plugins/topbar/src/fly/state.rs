@@ -40,7 +40,7 @@ thread_local! {
     pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
     pub(super) static MENU_X: Cell<i32> = const { Cell::new(0) };
     pub(super) static CAL_MINI: Cell<bool> = const { Cell::new(false) }; // the calendar shows the month alone (opened from the island's date)
-    pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..4 (the power index) while Start asks "really?", else -1
+    pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
     pub(super) static POWER_MENU: Cell<bool> = const { Cell::new(false) }; // Win7 Start: the shut-down button's arrow opened the power menu
     pub(super) static FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // where the open flyout rests
     pub(super) static FIN_TOP: Cell<bool> = const { Cell::new(false) }; // fixed top rather than fixed bottom on resize
@@ -213,7 +213,7 @@ pub(super) fn night_step_label(k: u32) -> String {
 /// without the focus, so it never lost it and stayed on screen with no way to close it: once its window shows, the bar
 /// brings it to the front, and a click anywhere else then hides it as from its own tray icon.
 pub(super) fn focus_when_shown(title: &'static str) {
-    std::thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         for _ in 0..40 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let w = FindWindowW(wide("Chrome_WidgetWin_1").as_ptr(), wide(title).as_ptr());

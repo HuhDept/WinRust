@@ -107,6 +107,13 @@ pub(super) fn proc_args(pid: u32) -> String {
     rest.trim().to_string()
 }
 
+/// The pin of a shortcut just put in the pin folder, with the app id it carries, as `load_pin_files` reads it at the next start.
+unsafe fn new_pin(lnk: Vec<u16>, exe: &str, args: String, file_manager: bool) -> Pin {
+    let aumid = lnk_aumid(&lnk).to_lowercase();
+    let icon = lnk_icon(&lnk, exe);
+    Pin { lnk, target: exe.to_string(), args, aumid, icon, file_manager }
+}
+
 /// Pins an app: a shortcut to its exe (with `args`) in the folder where Windows keeps taskbar pins.
 /// A dropped .lnk is copied as it is, so its arguments (browser profile) and icon stay. Already pinned (same target and
 /// arguments) = nothing.
@@ -154,8 +161,8 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
         if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
             let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
         }
-        let icon = lnk_icon(&lnk, exe);
-        PINS.with_borrow_mut(|p| p.push(Pin { lnk, target: exe.to_string(), args, aumid: String::new(), icon, file_manager: manager.is_some() }));
+        let pin = new_pin(lnk, exe, args, manager.is_some());
+        PINS.with_borrow_mut(|p| p.push(pin));
     }
 }
 
@@ -210,9 +217,9 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
             fly::toggle(fly::Kind::Start);
         }
         fly::note(&match added.len() {
-            0 => t!("Already in Start", "Already in Start", zh: "已在开始菜单中", tw: "已釘選到「開始」", uk: "Уже в Пуску").to_string(),
-            1 => tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
-            n => tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
+            0 => t!("Already in Start", "Already in Start", zh: "已在开始菜单中", es: "Ya está en Inicio", tw: "已釘選到「開始」", uk: "Уже в Пуску").to_string(),
+            1 => tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
+            n => tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
         });
     } else if let Some((exe, args, manager)) = button_app(h) {
         // the app that starts from here must be allowed to come to the front, the bar never holds the foreground
@@ -234,8 +241,35 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{arrange_pins, order_rank, unique_by_key};
-    use std::path::PathBuf;
+    use super::*;
+
+    #[test]
+    fn a_dropped_shortcut_keeps_its_app_id() {
+        use windows::{core::GUID, Win32::{Foundation::PROPERTYKEY, System::Com::StructuredStorage::PROPVARIANT, UI::Shell::PropertiesSystem::IPropertyStore}};
+        let dir = std::env::temp_dir().join(format!("winrust-pin-id-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            let exe = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
+            for (name, id) in [("profile.lnk", "Browser.Profile1"), ("plain.lnk", "")] {
+                let lnk = wide(&dir.join(name).to_string_lossy());
+                let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                sl.SetPath(PCWSTR(wide(&exe).as_ptr())).unwrap();
+                if !id.is_empty() {
+                    let ps: IPropertyStore = sl.cast().unwrap();
+                    let key = PROPERTYKEY { fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 }; // PKEY_AppUserModel_ID
+                    ps.SetValue(&key, &PROPVARIANT::from(id)).unwrap();
+                    ps.Commit().unwrap();
+                }
+                sl.cast::<IPersistFile>().unwrap().Save(PCWSTR(lnk.as_ptr()), true).unwrap();
+                let pin = new_pin(lnk, &exe, String::new(), false);
+                DestroyIcon(pin.icon);
+                assert_eq!(pin.aumid, id.to_lowercase(), "{name}");
+            }
+            windows::Win32::System::Com::CoUninitialize();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_renamed_shortcut_keeps_its_place() {

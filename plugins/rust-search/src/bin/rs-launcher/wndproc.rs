@@ -3,6 +3,7 @@ use crate::*;
 pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if m == winrust_common::style::msg() {
         winrust_common::style::reload();
+        SetWindowTextW(h, wide(launcher_title()).as_ptr());
         apply_style(h);
         InvalidateRect(h, null(), 0);
         return 0;
@@ -73,6 +74,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             set_purge(h, Some(p));
             0
         }
+        WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
         WM_KEYDOWN => {
             // A held Enter must not open another prompt or retry a cancelled launch.
             if wp == VK_RETURN as usize && lp & (1 << 30) != 0 && st(|s| s.run) { return 0; }
@@ -162,6 +164,16 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                         text_changed(h);
                     }
                 }
+                VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
+                    let count = st(|s| completion(&String::from_utf16_lossy(&s.text)));
+                    if count > 0 {
+                        st(|s| {
+                            s.text.extend(std::iter::repeat_n(b')' as u16, count));
+                            s.reset_edit(false);
+                        });
+                        text_changed(h);
+                    }
+                }
                 _ => return 0,
             }
             start_anim(h);
@@ -173,15 +185,13 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_PROGRAMS => {
             let names = PROGRAMS.lock().unwrap().take();
             if let Some(names) = names {
-                let update = st(|s| {
-                    s.programs = names;
-                    // Never move a selection or change the command under an open menu.
-                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
-                });
-                if update { text_changed(h); }
+                st(|s| s.programs = names);
+                suggest_again(h);
             }
             0
         }
+        WM_FOLDER => { folder_read(h); 0 }
+        WM_GONE => { drop_gone(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
