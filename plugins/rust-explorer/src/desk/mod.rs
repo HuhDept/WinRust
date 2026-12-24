@@ -6,6 +6,11 @@ use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}};
 
 pub const SPAWN_WORKERW: u32 = 0x052C; // what wallpaper apps send to "Progman" to get a window behind the icons
 
+/// The view style of the desktop's icon list. It must not scroll: a list smaller than its icons (it is filled at 0x0, and a
+/// monitor can be unplugged) would scroll to the first of them and stay there when it grows, so every icon would be drawn
+/// that far up and left of its cell.
+pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN;
+
 struct DragItem {
     cell: (i32, i32),
     icon: (i32, i32),
@@ -157,7 +162,8 @@ fn work_area(m: RECT, (vx, vy): (i32, i32)) -> RECT {
 }
 
 /// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
-struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)> }
+/// `edge`: the x of the cells in a monitor's last column that is a little too narrow and is moved left to fit (#1459).
+struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32> }
 
 impl Grid {
     fn of(list: HWND) -> Grid {
@@ -177,20 +183,28 @@ impl Grid {
     }
     /// `areas`: (left, top, right, bottom), the primary one first.
     fn new(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
-        let mut cells = vec![];
+        let (mut cells, mut edge) = (vec![], HashMap::new());
         for &(l, t, r, b) in areas {
-            for c in (l + cx - 1).div_euclid(cx)..r.div_euclid(cx) {
-                cells.extend(((t + cy - 1).div_euclid(cy)..b.div_euclid(cy)).map(|row| (c, row)));
+            let (first, end) = ((l + cx - 1).div_euclid(cx), r.div_euclid(cx));
+            let rows = (t + cy - 1).div_euclid(cy)..b.div_euclid(cy);
+            for c in first..end {
+                cells.extend(rows.clone().map(|row| (c, row)));
+            }
+            // 5/6 of a cell left at the right edge: one more column, flush with it. A full label is about that wide, so what
+            // overlaps is the empty rims of the last two columns
+            if first < end && (r - end * cx) * 6 >= cx * 5 {
+                cells.extend(rows.clone().map(|row| (end, row)));
+                edge.extend(rows.map(|row| ((end, row), r - cx)));
             }
         }
-        Grid { cx, cy, cells }
+        Grid { cx, cy, cells, edge }
     }
     fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
     fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
         Some(self.nearest(p)).filter(|c| self.cells.contains(c))
     }
-    fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (c * self.cx, r * self.cy) }
+    fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (self.edge.get(&(c, r)).copied().unwrap_or(c * self.cx), r * self.cy) }
     /// Free cell nearest to `want`; with no wish the first free one going down the columns, like Windows.
     fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(i32, i32)>) -> (i32, i32) {
         let mut all = self.cells.iter().copied().filter(|c| !taken.contains(c));
@@ -299,6 +313,30 @@ mod tests {
     }
 
     #[test]
+    fn last_column_reaches_the_right_edge() {
+        // #1459: 2560x1600 at 150 %, Medium: 21 cells of 117 px leave 103 px free, and no icon could be put there
+        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500)]);
+        assert_eq!(g.at((20, 0)), (2340, 0));
+        assert_eq!(g.at((21, 3)), (2560 - 117, 432)); // flush with the edge, wholly on the screen
+        assert_eq!(g.cell((2500, 0)), Some((21, 0)));
+        assert_eq!(g.cell((2560 - 117, 0)), Some((21, 0))); // a saved icon comes back to it
+        assert_eq!(g.cell((2340, 0)), Some((20, 0)));
+        // too little left (1920 px at 100 %: 48 of 78 px): the icons would overlap
+        assert_eq!(Grid::new(78, 98, &[(0, 0, 1920, 1000)]).cell((1872, 0)), None);
+        // a second monitor to the right keeps its own first column
+        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500), (2560, 0, 4480, 1000)]);
+        assert_eq!(g.at((22, 0)), (22 * 117, 0));
+        // whatever the width: the cells are on the screen and map back to themselves
+        for (width, cell) in (300..4000).step_by(7).flat_map(|w| [76, 78, 92, 117, 138].map(|c| (w, c))) {
+            let g = Grid::new(cell, 90, &[(0, 0, width, 90)]);
+            for &c in &g.cells {
+                assert_eq!(g.cell(g.at(c)), Some(c), "{cell} px cells on {width} px");
+                assert!(g.at(c).0 + cell <= width, "{cell} px cells on {width} px");
+            }
+        }
+    }
+
+    #[test]
     fn grid_spans_monitors() {
         // primary 200x180, one monitor left of it that does not start on a cell edge
         let g = Grid::new(100, 90, &[(0, 0, 200, 180), (-250, 0, -10, 90)]);
@@ -322,6 +360,57 @@ mod tests {
             let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 20, 6, 5, 6, 10_000, 10_000);
             assert!(tile.left >= left, "{icon}px icon in a {cell}px cell: tile starts at {}, left of {left}", tile.left);
             assert!(tile.right <= left + cell, "{icon}px icon in a {cell}px cell: tile ends past its cell");
+        }
+    }
+
+    /// A real list with the desktop's style, never shown: filled before it has a size, then sized, made smaller than its
+    /// icons and sized again. Every icon must stay in the middle of its cell.
+    #[test]
+    fn icons_stay_on_their_cells_when_the_list_is_resized() {
+        use super::super::*;
+        struct Handles { host: HWND, il: HIMAGELIST }
+        impl Drop for Handles {
+            fn drop(&mut self) {
+                unsafe {
+                    if !self.host.is_null() { DestroyWindow(self.host); } // and the list in it
+                    if self.il != 0 { ImageList_Destroy(self.il); }
+                }
+            }
+        }
+        const ICON: i32 = 48;
+        const CELL: (i32, i32) = (78, 98);
+        // the primary has a monitor on its left and starts lower than it, so the first icon is far from the list's corner
+        let cells = [(1920, 208), (1920, 208 + CELL.1), (1920 + CELL.0, 208)];
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = GetModuleHandleW(ptr::null());
+            let mut own = Handles { host: ptr::null_mut(), il: 0 };
+            own.host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 3840, 1288, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            assert!(!own.host.is_null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | super::LIST_VIEW | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, own.host, ptr::null_mut(), inst, ptr::null());
+            assert!(!list.is_null());
+            own.il = ImageList_Create(ICON, ICON, ILC_COLOR32 | ILC_MASK, 1, 1);
+            assert_ne!(own.il, 0);
+            put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, own.il as isize);
+            put(list, LVM_SETICONSPACING, 0, ((CELL.1 as isize) << 16) | CELL.0 as isize);
+            for i in 0..cells.len() {
+                let text = w("App");
+                let it = LVITEMW { mask: LVIF_TEXT, iItem: i as i32, pszText: text.as_ptr() as *mut u16, ..std::mem::zeroed() };
+                assert_eq!(put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize), i as isize);
+            }
+            for (cw, ch) in [(0, 0), (3840, 1288), (800, 600), (3840, 1288)] {
+                MoveWindow(list, 0, 0, cw, ch, 0);
+                for (i, &(x, y)) in cells.iter().enumerate() {
+                    let p = POINT { x: x + super::cell_inset(CELL.0, ICON), y };
+                    put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
+                }
+                for (i, &(x, y)) in cells.iter().enumerate() {
+                    let mut r = RECT { left: LVIR_ICON as i32, ..Default::default() };
+                    assert_ne!(put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize), 0);
+                    let centre = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    assert_eq!(centre, (x + CELL.0 / 2, y + ICON / 2), "icon {i} in a {cw}x{ch} list");
+                }
+            }
         }
     }
 }

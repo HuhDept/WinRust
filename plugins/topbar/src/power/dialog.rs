@@ -55,7 +55,7 @@ impl Prompt<'_> {
         let height = row + px(64);
         let x = self.work.left + (self.work.right - self.work.left - w) / 2;
         let y = self.work.top + (self.work.bottom - self.work.top - height) / 2;
-        SetWindowTextW(h, wide(&format!("WinRust — {}", self.text)).as_ptr());
+        SetWindowTextW(h, wide(&format!("WinRust — {}", self.text.lines().next().unwrap_or_default())).as_ptr());
         if title_h == 0 || SetWindowPos(h, HWND_TOPMOST, x, y, w, height, SWP_NOACTIVATE) == 0 {
             return false;
         }
@@ -147,14 +147,14 @@ unsafe extern "system" fn dialog_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     1
 }
 
-pub(super) unsafe fn confirm(action: u8) -> bool {
-    let danger = matches!(action, 2 | 3);
+/// Asks `question` with Cancel focused and a `verb` button. True = the button was chosen.
+pub(crate) unsafe fn confirm(icon: &'static str, question: String, verb: &'static str, danger: bool) -> bool {
     let buttons = [
         Button { id: IDCANCEL, label: power_cancel(), color: None },
-        Button { id: ACTION, label: power_verb(action), color: Some(if danger { (rgb(196, 48, 58), rgb(255, 255, 255)) } else { (pal().accent, on_accent()) }) },
+        Button { id: ACTION, label: verb, color: Some(if danger { (rgb(196, 48, 58), rgb(255, 255, 255)) } else { (pal().accent, on_accent()) }) },
     ];
-    let icon = (fly::power_face(action).0, if danger { BAD } else { pal().accent });
-    ask_choice(BAR.load(Relaxed) as HWND, icon, "WinRust", power_question(action), &buttons) == ACTION
+    let icon = (icon, if danger { BAD } else { pal().accent });
+    ask_choice(BAR.load(Relaxed) as HWND, icon, "WinRust", &question, &buttons) == ACTION
 }
 
 /// Asks with this dialog on the screen of the pointer and waits: the id of the button, or IDCANCEL (Esc, or no dialog).
