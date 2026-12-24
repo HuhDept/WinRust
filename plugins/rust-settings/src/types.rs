@@ -63,6 +63,7 @@ pub(crate) enum Op {
     Screen,
     Sleep,
     Lid { battery: bool, actions: power::LidActions },
+    SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
     PowerMode,
     Radio,  // Wi-Fi on/off
@@ -137,6 +138,8 @@ pub(crate) enum Cmd {
     Engine,
     /// Asks for a video of the user's own and plays it.
     AddVideo,
+    /// Removes a video file owned by WinRust after a second click.
+    RemoveVideo(String),
     ResetColors,
     UiFont,
     ResetUiFont,
