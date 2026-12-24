@@ -15,6 +15,7 @@ pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
+mod hover;
 mod ime;
 mod reads;
 mod actions;
@@ -32,6 +33,7 @@ mod wnd_mouse;
 mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
+use hover::*;
 use layout::*;
 use open::*;
 pub(crate) use open::preview_start_settings;
@@ -141,6 +143,9 @@ struct Net {
     connected: bool,
     auth: i32,
     g: windows_sys::core::GUID, // the adapter that sees it
+    adapter: String, // connected and several adapters: the name of the one in use (#1572)
+    ways: Vec<Way>, // the adapters that see it and are not connected to it
+    conn: Option<Conn>,
 }
 
 /// The adapter to disconnect for the Disconnect action on network `i`: only that network's adapter,

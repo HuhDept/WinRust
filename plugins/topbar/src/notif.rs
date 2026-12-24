@@ -137,10 +137,10 @@ fn fresh(seen: &mut Option<Seen>, now: &[Note]) -> Vec<Note> {
     }
 }
 
-/// Whether a pop-up may show now: not over a game, a presentation or in quiet hours.
+/// Whether a pop-up may show now: not over a game, a presentation, in quiet hours or under "Do not disturb".
 pub fn welcome() -> bool {
     let mut quns = 0;
-    unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
+    !crate::quiet::on() && unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
 }
 
 /// How long to wait before reading the toast list again while nothing changes (#2027): four seconds for the first
@@ -163,7 +163,8 @@ pub(crate) const fn idle_gap(unchanged: u32) -> u64 {
 static IDLE: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
+/// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation, in quiet hours
+/// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll() {
     if unsafe { crate::anim::now_ms() } < NEXT.load(Relaxed) {

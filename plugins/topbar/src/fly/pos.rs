@@ -26,7 +26,7 @@ pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the 
 pub(super) const SCAN_MS: u64 = 4000;
 
 /// Quick settings: how many slider rows (volume, plus brightness on a laptop).
-pub(super) const TILES: u8 = 11; // a grid 3 wide
+pub(super) const TILES: u8 = 12; // a grid 3 wide
 
 // the tiles can be dragged into another order (#166)
 thread_local! {
@@ -48,6 +48,7 @@ pub(super) const OUTPUT_H: i32 = 36;
 pub(super) const MEDIA_H: i32 = 68; // the player card (and its gap) under the sliders
 
 pub(super) const CTX_W: i32 = 196; // right-click menu width, logical px
+pub(super) const CTX_WIDE: i32 = 336; // ...of one that names adapters (#1572)
 pub(super) const CTX_ROW: i32 = 34;
 
 /// Start's foot shows the question that follows a power button instead of the buttons (the macOS style arms them instead).
