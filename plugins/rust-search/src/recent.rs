@@ -10,6 +10,8 @@ pub const MAX: usize = 30;
 
 type Entry = (u64, String);
 
+static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn history_file() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("WinRust").join("search-history.tsv"))
 }
@@ -79,6 +81,40 @@ fn rename_in(f: &Path, old: &str, new: &str) {
     }
 }
 
+/// Updates an in-memory cache list when `path` is opened, moving it to the top without disk I/O.
+pub fn remember_cached(list: &mut Vec<String>, path: &str) {
+    if path.is_empty() {
+        return;
+    }
+    list.retain(|p| !p.eq_ignore_ascii_case(path));
+    list.insert(0, path.to_string());
+    list.truncate(MAX);
+}
+
+/// Drops `path` (case-insensitive) from an in-memory cache list without disk I/O.
+pub fn forget_cached(list: &mut Vec<String>, path: &str) {
+    list.retain(|p| !p.eq_ignore_ascii_case(path));
+}
+
+/// Updates `old` to `new` (case-insensitive) in an in-memory cache list, deduplicating matches.
+pub fn rename_cached(list: &mut Vec<String>, old: &str, new: &str) {
+    let mut changed = false;
+    for p in list.iter_mut().filter(|p| p.eq_ignore_ascii_case(old)) {
+        *p = new.to_string();
+        changed = true;
+    }
+    if changed {
+        let mut seen: Vec<String> = Vec::new();
+        list.retain(|p| {
+            let dup = seen.iter().any(|s| s.eq_ignore_ascii_case(p));
+            if !dup {
+                seen.push(p.clone());
+            }
+            !dup
+        });
+    }
+}
+
 /// Paths of recently opened files, newest first; vanished files are left out.
 pub fn paths() -> Vec<String> {
     let Some(f) = history_file() else { return vec![] };
@@ -87,23 +123,23 @@ pub fn paths() -> Vec<String> {
 
 /// Moves `path` to the top of the history (no duplicates, any case), at most MAX kept.
 pub fn remember(path: &str) {
-    if let Some(f) = history_file() {
-        remember_in(&f, path);
-    }
+    let Some(f) = history_file() else { return };
+    let Ok(_g) = FILE_LOCK.lock() else { return };
+    remember_in(&f, path);
 }
 
 /// Drops a path from the history (its file is gone).
 pub fn forget(path: &str) {
-    if let Some(f) = history_file() {
-        forget_in(&f, path);
-    }
+    let Some(f) = history_file() else { return };
+    let Ok(_g) = FILE_LOCK.lock() else { return };
+    forget_in(&f, path);
 }
 
 /// A file renamed inside the card keeps its place in the history under the new name.
 pub fn rename(old: &str, new: &str) {
-    if let Some(f) = history_file() {
-        rename_in(&f, old, new);
-    }
+    let Some(f) = history_file() else { return };
+    let Ok(_g) = FILE_LOCK.lock() else { return };
+    rename_in(&f, old, new);
 }
 
 #[cfg(test)]
@@ -162,6 +198,50 @@ mod tests {
         assert_eq!(read_file(&f), vec![(1, r"C:\new.txt".into()), (2, r"C:\keep.txt".into())]);
         forget_in(&f, r"C:\keep.txt");
         assert_eq!(read_file(&f), vec![(1, r"C:\new.txt".into())]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn cached_helpers_update_without_touching_disk() {
+        let mut list = vec![r"C:\b.txt".into(), r"C:\a.txt".into()];
+        remember_cached(&mut list, r"C:\A.TXT");
+        assert_eq!(list, vec![r"C:\A.TXT".to_string(), r"C:\b.txt".to_string()]);
+        remember_cached(&mut list, "");
+        assert_eq!(list.len(), 2);
+        rename_cached(&mut list, r"c:\a.txt", r"C:\b.txt");
+        assert_eq!(list, vec![r"C:\b.txt".to_string()]);
+        forget_cached(&mut list, r"C:\B.TXT");
+        assert!(list.is_empty());
+        for i in 0..45 {
+            remember_cached(&mut list, &format!(r"C:\f{i}.txt"));
+        }
+        assert_eq!(list.len(), MAX);
+        assert_eq!(list[0], r"C:\f44.txt");
+    }
+
+    #[test]
+    fn concurrent_remember_in_under_lock_preserves_valid_file() {
+        let d = scratch("concurrent");
+        let f = d.join("h.tsv");
+        let paths: Vec<String> = (0..8)
+            .map(|i| {
+                let p = d.join(format!("c{i}.txt"));
+                std::fs::write(&p, "").unwrap();
+                p.display().to_string()
+            })
+            .collect();
+        std::thread::scope(|scope| {
+            for p in &paths {
+                let f = &f;
+                scope.spawn(move || {
+                    if let Ok(_g) = FILE_LOCK.lock() {
+                        remember_in(f, p);
+                    }
+                });
+            }
+        });
+        let entries = read_file(&f);
+        assert_eq!(entries.len(), paths.len());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

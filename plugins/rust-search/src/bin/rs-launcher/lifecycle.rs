@@ -19,6 +19,9 @@ pub(crate) fn refresh_programs(h: HWND) {
 }
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
+    KillTimer(h, T_DEBOUNCE);
     load_mods(h);
     let (x, y) = {
         let mut pt: POINT = zeroed();
@@ -31,19 +34,23 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         (mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 5)
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
+    let run_history = if run { run::history() } else { Vec::new() };
     winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
         s.pins = pins;
         s.run = run;
         s.restore_query();
-        // Run mode opens on the recent history; search opens on the recently opened files
-        (s.results, s.run_src) = if run {
-            run::suggest("", &run::history(), &[]).into_iter().unzip()
+        // Run mode opens on the recent history; search opens on the cached recent files and refreshes off-thread
+        if run {
+            s.run_history = run_history;
+            (s.results, s.run_src) = run::suggest_local("", &s.run_history, &[]).into_iter().unzip();
         } else if s.text.is_empty() {
-            (recent::paths(), vec![])
+            s.results = cached_recent();
+            s.run_src.clear();
         } else {
-            (vec![], vec![])
-        };
+            s.results.clear();
+            s.run_src.clear();
+        }
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
         if matches!(s.purge, Some(Purge::Confirm { .. })) {
@@ -65,10 +72,11 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
-    if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
+    if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); } else { refresh_recent(h, seq); }
 }
 
 pub(crate) unsafe fn hide(h: HWND) {
+    KillTimer(h, T_DEBOUNCE);
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for
     content::release(); // the cache is hundreds of MB: not kept while the card is hidden
     st(|s| {
@@ -133,10 +141,18 @@ pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>)>> = std::sy
 
 pub(crate) unsafe fn refresh(h: HWND) {
     use std::sync::atomic::Ordering::SeqCst;
-    let q = st(|s| String::from_utf16_lossy(&s.text));
     let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
+    let (q, is_run, base) = st(|s| {
+        let q = String::from_utf16_lossy(&s.text);
+        let base = if s.run { run::suggest_local(&q, &s.run_history, &s.programs) } else { Vec::new() };
+        (q, s.run, base)
+    });
+    if is_run {
+        probe_run_folder(h, seq, q, base);
+        return;
+    }
     if q.trim().is_empty() {
-        return apply_recent(h);
+        return apply_recent_with_seq(h, seq);
     }
     let hw = h as isize;
     let mods = st(|s| s.mods.clone());
@@ -209,15 +225,61 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
     start_anim(h);
 }
 
-/// Empty query: the files opened most recently, read again so the list is current.
+/// Empty query: show cached recent files immediately and refresh existence checks off the UI thread.
 pub(crate) unsafe fn apply_recent(h: HWND) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
+    apply_recent_with_seq(h, seq);
+}
+
+pub(crate) unsafe fn apply_recent_with_seq(h: HWND, seq: u64) {
+    let cached = cached_recent();
     st(|s| {
-        s.results = recent::paths();
+        s.results = cached;
         s.recent = !s.results.is_empty();
         s.menu = None;
         (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
         s.th = target_height(s);
     });
     start_anim(h);
+    refresh_recent(h, seq);
+}
+
+pub(crate) unsafe fn apply_recent_results(h: HWND, res: Vec<String>) {
+    let changed = st(|s| {
+        if s.results == res {
+            return false;
+        }
+        s.results = res;
+        s.recent = !s.results.is_empty();
+        s.sel = s.sel.min(s.results.len().saturating_sub(1));
+        s.top = s.top.min(s.sel);
+        s.th = target_height(s);
+        true
+    });
+    if changed {
+        start_anim(h);
+    }
+}
+
+pub(crate) unsafe fn apply_run_folder_results(h: HWND, res: Vec<String>, src: Vec<run::Src>) {
+    let applied = st(|s| {
+        let grown = !s.results.is_empty() && res.starts_with(&s.results);
+        if s.menu.is_some() && !grown {
+            return false;
+        }
+        s.results = res;
+        s.run_src = src;
+        s.recent = false;
+        if !grown {
+            s.menu = None;
+            (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
+        }
+        s.th = target_height(s);
+        true
+    });
+    if applied {
+        start_anim(h);
+    }
 }
 

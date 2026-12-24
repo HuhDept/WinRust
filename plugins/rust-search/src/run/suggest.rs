@@ -97,24 +97,18 @@ pub enum Src {
     Program,      // from `programs()`
 }
 
-/// Rows for the typed text, best first: the text itself (Enter runs the selected row); history lines, known commands
-/// and programs that start with it; history lines and known commands whose text or description contains it; the
-/// entries of a typed folder (`C:\Us` → `C:\Users\`). Empty text: the recent history, topped up with common commands.
-pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(String, Src)> {
+/// Pure in-memory Run suggestions: the typed text itself, history lines, known commands and programs.
+/// Folder entries are probed separately via [`folder_entries`] so callers can keep disk I/O off the UI thread.
+pub fn suggest_local(text: &str, history: &[String], programs: &[String]) -> Vec<(String, Src)> {
     let t = text.trim();
-    let add = |s: &str, src: Src, out: &mut Vec<(String, Src)>| {
-        if out.len() < 30 && !out.iter().any(|o| o.0.eq_ignore_ascii_case(s)) {
-            out.push((s.to_string(), src));
-        }
-    };
     if t.is_empty() {
         let mut out = vec![];
         for h in history.iter().take(20) {
-            add(h, Src::History, &mut out);
+            push_unique_row(&mut out, h, Src::History);
         }
         for (i, k) in KNOWN.iter().enumerate().take(POPULAR) {
             if out.len() < 7 {
-                add(k.0, Src::Known(i), &mut out); // a new user sees what Run can do instead of a blank prompt
+                push_unique_row(&mut out, k.0, Src::Known(i)); // a new user sees what Run can do instead of a blank prompt
             }
         }
         return out;
@@ -122,44 +116,88 @@ pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(Stri
     let low = t.to_lowercase();
     let mut out = vec![(t.to_string(), Src::Typed)];
     for h in history.iter().filter(|h| h.to_lowercase().starts_with(&low)) {
-        add(h, Src::History, &mut out);
+        push_unique_row(&mut out, h, Src::History);
     }
     for (i, k) in KNOWN.iter().enumerate().filter(|(_, k)| k.0.starts_with(&low)) {
-        add(k.0, Src::Known(i), &mut out);
+        push_unique_row(&mut out, k.0, Src::Known(i));
     }
     for p in programs.iter().filter(|p| {
         if p.is_ascii() { p.as_bytes().get(..low.len()).is_some_and(|s| s.eq_ignore_ascii_case(low.as_bytes())) }
         else { p.to_lowercase().starts_with(&low) }
     }).take(8) {
-        add(p, Src::Program, &mut out);
+        push_unique_row(&mut out, p, Src::Program);
     }
     for h in history.iter().filter(|h| h.to_lowercase().contains(&low)) {
-        add(h, Src::History, &mut out);
+        push_unique_row(&mut out, h, Src::History);
     }
     if low.chars().count() >= 3 {
         // by what it does: "реестр" → regedit (short text would match half the list)
         for (i, k) in KNOWN.iter().enumerate().filter(|(_, k)| k.0.contains(&low) || k.1.to_lowercase().contains(&low) || k.2.to_lowercase().contains(&low) || k.3.to_lowercase().contains(&low) || k.4.to_lowercase().contains(&low) || k.5.to_lowercase().contains(&low) || k.6.to_lowercase().contains(&low) || winrust_common::tables::extra(k.2, k.2).to_lowercase().contains(&low)) {
-            add(k.0, Src::Known(i), &mut out);
-        }
-    }
-    if let Some((dir, prefix)) = t.trim_start_matches('"').rsplit_once('\\') {
-        let real = expand(&format!("{dir}\\"));
-        if let Ok(rd) = std::fs::read_dir(&real) {
-            let pl = prefix.to_lowercase();
-            let mut v: Vec<(bool, String)> = rd
-                .flatten()
-                .filter_map(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    let d = e.file_type().is_ok_and(|t| t.is_dir());
-                    n.to_lowercase().starts_with(&pl).then(|| (!d, format!("{dir}\\{n}{}", if d { "\\" } else { "" })))
-                })
-                .collect();
-            v.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))); // folders first
-            for (_, s) in v {
-                add(&s, Src::Folder, &mut out);
-            }
+            push_unique_row(&mut out, k.0, Src::Known(i));
         }
     }
     out
+}
+
+fn push_unique_row(out: &mut Vec<(String, Src)>, s: &str, src: Src) {
+    if out.len() < 30 && !out.iter().any(|o| o.0.eq_ignore_ascii_case(s)) {
+        out.push((s.to_string(), src));
+    }
+}
+
+/// True for incomplete UNC prefixes (`\\`, `\\host`, `\\host\`, `//host\`, and `\\?\UNC\...` / `\\.\UNC\...` equivalents)
+/// that cannot be listed via `read_dir` and would stall waiting on SMB or name resolution.
+fn is_incomplete_unc(real: &str) -> bool {
+    let norm = real.replace('/', "\\");
+    let Some(rest) = norm.strip_prefix(r"\\") else { return false };
+    let rest = if rest.get(..6).is_some_and(|p| p.eq_ignore_ascii_case(r"?\UNC\") || p.eq_ignore_ascii_case(r".\UNC\")) {
+        &rest[6..]
+    } else {
+        rest
+    };
+    rest.split('\\').filter(|part| !part.is_empty()).count() < 2
+}
+
+/// Parses a typed path into `(display_dir, expanded_dir, lowercase_prefix)` if it names a listable folder.
+pub fn folder_target(text: &str) -> Option<(String, String, String)> {
+    let t = text.trim();
+    let (dir, prefix) = t.trim_start_matches('"').rsplit_once('\\')?;
+    let real = expand(&format!("{dir}\\"));
+    if is_incomplete_unc(&real) {
+        return None;
+    }
+    Some((dir.to_string(), real, prefix.to_lowercase()))
+}
+
+/// Reads matching directory entries for a typed folder path, folders first then case-insensitive name.
+pub fn folder_entries(text: &str) -> Vec<String> {
+    let Some((dir, real, pl)) = folder_target(text) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(&real) else { return Vec::new() };
+    let mut v: Vec<(bool, String)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let d = e.file_type().is_ok_and(|t| t.is_dir());
+            n.to_lowercase().starts_with(&pl).then(|| (!d, format!("{dir}\\{n}{}", if d { "\\" } else { "" })))
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))); // folders first
+    v.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Appends folder entries onto `base` without duplicates (case-insensitive), capped at 30 rows.
+pub fn merge_folder_rows(mut base: Vec<(String, Src)>, entries: Vec<String>) -> Vec<(String, Src)> {
+    for s in entries {
+        push_unique_row(&mut base, &s, Src::Folder);
+    }
+    base
+}
+
+/// Rows for the typed text, best first: the text itself (Enter runs the selected row); history lines, known commands
+/// and programs that start with it; history lines and known commands whose text or description contains it; the
+/// entries of a typed folder (`C:\Us` → `C:\Users\`). Empty text: the recent history, topped up with common commands.
+#[cfg(test)]
+pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(String, Src)> {
+    merge_folder_rows(suggest_local(text, history, programs), folder_entries(text))
 }
 

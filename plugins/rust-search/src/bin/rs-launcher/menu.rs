@@ -148,7 +148,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
         1 => {
             hide(h);
             if quick::split(&p).is_none() {
-                recent::remember(&p);
+                note_recent_remember(p.clone());
             }
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
         }
@@ -177,6 +177,7 @@ pub(crate) unsafe fn begin_rename(h: HWND, p: &str) {
         return;
     }
     KillTimer(h, T_DEBOUNCE);
+    QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     st(|s| {
         let name = p.rsplit('\\').next().unwrap_or(p);
         s.saved = std::mem::replace(&mut s.text, name.encode_utf16().collect());
@@ -219,7 +220,8 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
             ask_box(h, &format!("{}:\n{e}", winrust_common::t!("Не удалось переименовать", "Cannot rename", zh: "无法重命名", tw: "無法重新命名", ja: "名前を変更できません", pt: "Não foi possível renomear", cs: "Nelze přejmenovat", es: "No se puede cambiar el nombre", de: "Umbenennen nicht möglich", fr: "Impossible de renommer", tr: "Yeniden adlandırılamadı", ko: "이름을 바꿀 수 없습니다", uk: "Не вдалося перейменувати")), MB_OK | MB_ICONERROR);
             return;
         }
-        recent::rename(&old, &dst);
+        note_recent_rename(old.clone(), dst.clone());
+        QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     end_rename(h, Some(dst));
 }
@@ -250,7 +252,7 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
         return begin_purge(h, p);
     }
     hide(h);
-    recent::forget(p);
+    note_recent_forget(p.to_string());
     let p = p.to_string();
     std::thread::spawn(move || {
         if let Err(e) = recycle(&p) {

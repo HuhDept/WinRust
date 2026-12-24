@@ -192,6 +192,31 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
+        WM_RECENT => {
+            let a = RECENT_ANSWER.lock().ok().and_then(|mut g| g.take());
+            if let Some((seq, rev, res)) = a {
+                let cur = QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst);
+                let ok = rev == recent_gen() && st(|s| {
+                    let blank = String::from_utf16_lossy(&s.text).trim().is_empty();
+                    should_apply_recent(seq, cur, s.ta > 0.0, s.run, s.rename.is_some(), blank, s.menu.is_some())
+                });
+                if ok {
+                    apply_recent_results(h, res);
+                }
+            }
+            0
+        }
+        WM_RUN_FOLDER => {
+            let a = RUN_FOLDER_ANSWER.lock().ok().and_then(|mut g| g.take());
+            if let Some((seq, res, src)) = a {
+                let cur = QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst);
+                let ok = st(|s| should_apply_run_folder(seq, cur, s.ta > 0.0, s.run, s.rename.is_some()));
+                if ok {
+                    apply_run_folder_results(h, res, src);
+                }
+            }
+            0
+        }
         WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
             place_ime(h);
             DefWindowProcW(h, m, wp, lp)

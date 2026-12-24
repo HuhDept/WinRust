@@ -174,7 +174,9 @@ pub fn describe(line: &str) -> Option<usize> {
 
 #[path = "run/suggest.rs"]
 mod suggest;
-pub use suggest::{Src, alias_row, app_row, programs, suggest};
+pub use suggest::{Src, alias_row, app_row, folder_entries, folder_target, merge_folder_rows, programs, suggest_local};
+#[cfg(test)]
+pub use suggest::suggest;
 
 #[cfg(test)]
 mod tests {
@@ -299,6 +301,41 @@ mod tests {
         std::fs::write(base.join("alpha.txt"), "").unwrap();
         let typed = format!("{}\\b", base.display());
         assert_eq!(suggest(&typed, &[]), [typed.clone(), format!("{}\\Beta\\", base.display()), format!("{}\\bravo.txt", base.display())]);
+        let local = suggest_local(&typed, &[], &[]);
+        assert_eq!(local, [(typed.clone(), Src::Typed)]);
+        assert_eq!(merge_folder_rows(local, folder_entries(&typed)), super::suggest(&typed, &[], &[]));
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn folder_target_rejects_incomplete_unc_and_keeps_valid_paths() {
+        assert_eq!(folder_target("cmd"), None);
+        assert_eq!(folder_target(r"\\"), None);
+        assert_eq!(folder_target(r"\\nas"), None);
+        assert_eq!(folder_target(r"\\nas\"), None);
+        assert_eq!(folder_target(r"\\nas\sh"), None);
+        assert_eq!(folder_target(r"\\?\UNC\nas\"), None);
+        assert_eq!(folder_target(r"\\?\UNC\nas\sh"), None);
+        assert_eq!(folder_target(r"\\.\UNC\nas\"), None);
+        assert_eq!(folder_target(r"\\.\UNC\nas\sh"), None);
+        assert_eq!(folder_target(r"//nas\sh"), None);
+        assert_eq!(folder_target(r"\\aあい\x"), None);
+        assert_eq!(folder_target(r"\\?\UNC\nas\share\a"), Some((r"\\?\UNC\nas\share".into(), r"\\?\UNC\nas\share\".into(), "a".into())));
+        assert_eq!(folder_target(r"\\.\UNC\nas\share\a"), Some((r"\\.\UNC\nas\share".into(), r"\\.\UNC\nas\share\".into(), "a".into())));
+        assert_eq!(folder_target(r"C:\Users\b"), Some((r"C:\Users".into(), r"C:\Users\".into(), "b".into())));
+        assert_eq!(folder_target(r#""C:\Users\b"#), Some((r"C:\Users".into(), r"C:\Users\".into(), "b".into())));
+        assert_eq!(folder_target(r"\\nas\share\a"), Some((r"\\nas\share".into(), r"\\nas\share\".into(), "a".into())));
+    }
+
+    #[test]
+    fn merge_folder_rows_preserves_prefix_deduplicates_and_caps() {
+        let base = vec![(r"C:\a\one.txt".into(), Src::History), (r"C:\a\two.txt".into(), Src::Typed)];
+        let mut entries = vec![r"C:\A\ONE.TXT".into(), r"C:\a\three.txt".into()];
+        entries.extend((0..40).map(|i| format!(r"C:\a\f{i}.txt")));
+        let merged = merge_folder_rows(base, entries);
+        assert_eq!(merged.len(), 30);
+        assert_eq!(merged[0], (r"C:\a\one.txt".into(), Src::History));
+        assert_eq!(merged[1], (r"C:\a\two.txt".into(), Src::Typed));
+        assert_eq!(merged[2], (r"C:\a\three.txt".into(), Src::Folder));
     }
 }

@@ -18,7 +18,7 @@ pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     if winrust_common::apps::id_of(&p).is_some() {
         return open_path(p); // no file: nothing to show in a folder, nothing for the recent files
     }
-    recent::remember(&p); // history of opened files, shown while the search box is empty
+    note_recent_remember(p.clone()); // history of opened files, shown while the search box is empty
     if reveal {
         winrust_common::reveal(&p);
     } else {
@@ -63,6 +63,7 @@ pub(crate) unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
     AllowSetForegroundWindow(u32::MAX);
     hide(h);
     if start_cmd(file, args, admin, Some(line)) {
+        st(|s| run::remember_in(&mut s.run_history, line));
         run::remember(line);
     }
 }

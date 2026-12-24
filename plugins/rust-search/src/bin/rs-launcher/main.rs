@@ -74,6 +74,7 @@ mod launch;
 mod lifecycle;
 mod menu;
 mod mods;
+mod probes;
 mod purge;
 mod render;
 mod render_purge;
@@ -87,6 +88,7 @@ use launch::*;
 use lifecycle::*;
 use menu::*;
 use mods::*;
+use probes::*;
 use purge::*;
 use render::*;
 use render_purge::*;
@@ -176,6 +178,7 @@ fn main() {
         SetTimer(main, T_SHORTCUTS, 30_000, None);
         st(|s| s.scale = scale);
         winrust_common::apps::refresh_if_older(std::time::Duration::ZERO); // read once now: the first search must not wait
+        warm_recent();
         apply_style(main);
 
         if sync_hotkeys(main, true) == Some(false) {

@@ -53,10 +53,19 @@ pub(crate) unsafe fn text_changed(h: HWND) {
     if st(|s| s.rename.is_some()) {
         // editing a file name: the results must stay put
     } else if st(|s| s.run) {
-        // Run mode: history and folder entries are local and quick, no service to ask
-        let (res, src): (Vec<_>, Vec<_>) = st(|s| run::suggest(&String::from_utf16_lossy(&s.text), &run::history(), &s.programs)).into_iter().unzip();
+        // Run mode: show in-memory suggestions immediately, then probe any typed folder off the UI thread.
+        let (q, res, src) = st(|s| {
+            let q = String::from_utf16_lossy(&s.text);
+            let (res, src): (Vec<_>, Vec<_>) = run::suggest_local(&q, &s.run_history, &s.programs).into_iter().unzip();
+            (q, res, src)
+        });
         apply_results(h, res);
         st(|s| s.run_src = src);
+        if run::folder_target(&q).is_some() {
+            SetTimer(h, T_DEBOUNCE, 70, None);
+        } else {
+            KillTimer(h, T_DEBOUNCE);
+        }
     } else if st(|s| s.text.is_empty()) {
         KillTimer(h, T_DEBOUNCE);
         apply_recent(h);
