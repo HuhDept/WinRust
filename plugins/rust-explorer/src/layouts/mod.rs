@@ -58,6 +58,10 @@ pub(super) fn rename_positions(h: HWND, names: &[(String, String)]) {
     if let Err(e) = Store::local().and_then(|s| s.rename_positions(names)) { report(h, e); }
 }
 
+pub(super) fn add_positions(list: HWND, entries: &[(String, (i32, i32))]) {
+    if let Err(e) = Store::local().and_then(|s| s.add_positions(entries)) { report(unsafe { GetParent(list) }, e); }
+}
+
 pub fn before_arrange(h: HWND) -> bool {
     if let Err(e) = Store::local().and_then(|s| s.arrange()) { report(h, e); return false; }
     true
@@ -180,6 +184,18 @@ mod tests {
             let names = [("a", "b"), ("b", "a"), ("c", "gone"), ("new", "newer")].map(|(old, new)| (old.to_string(), new.to_string()));
             s.rename_positions(&names).unwrap();
             assert_eq!(s.current().unwrap().as_deref(), Some("#cell\t100\t100\n0\t0\tb\n0\t100\ta\n0\t300\tother\n0\t400\tgone\n"));
+        });
+    }
+
+    #[test]
+    fn adding_new_positions_preserves_offscreen_entries_and_supports_rename() {
+        isolated(|s| {
+            let initial = "-2000\t300\tOffScreen\n0\t0\tKeep\n";
+            s.persist(initial).unwrap();
+            s.add_positions(&[("New folder".into(), (200, 180)), ("Keep".into(), (400, 400)), ("Collide".into(), (0, 0))]).unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some("-2000\t300\tOffScreen\n0\t0\tKeep\n200\t180\tNew folder\n"));
+            s.rename_position("New folder", "Notes").unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some("-2000\t300\tOffScreen\n0\t0\tKeep\n200\t180\tNotes\n"));
         });
     }
 
