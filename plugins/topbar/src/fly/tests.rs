@@ -307,13 +307,13 @@ mod tile_tests {
 
     #[test]
     fn saved_order_survives_junk_and_moves() {
-        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         // an order saved before the VPN tile came keeps its places, the newer tiles last
-        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10]);
+        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11]);
         let o = parse_order("");
-        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10]);
+        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
         assert_eq!(moved(o, 4, 4), o);
     }
 
@@ -360,16 +360,18 @@ mod tile_tests {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
         let vis = visible_order(base, none);
-        assert_eq!(vis, vec![3, 4, 5, 7, 8, 10]);
-        assert_eq!(tile_rows_for(vis.len()), 2);
+        assert_eq!(vis, vec![3, 4, 5, 7, 8, 10, 11]);
+        assert_eq!(tile_rows_for(vis.len()), 3);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
-        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10]);
-        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10]);
+        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10, 11]);
+        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
         // the VPN tile shows only where there is a VPN to switch
-        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..11).collect::<Vec<u8>>());
+        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..12).collect::<Vec<u8>>());
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
+        // the glass panel: four wide ones, the rest round, five a row
+        assert_eq!([3, 9, 10, 11].map(round_rows), [1, 1, 2, 2]);
     }
 }
 
@@ -411,6 +413,16 @@ mod flyout_pos_tests {
     }
 
     #[test]
+    fn start_opens_level_with_its_button_on_a_side_bar() {
+        use super::side_start_y;
+        assert_eq!(side_start_y(50, 640, 0, 1080, 8), 50); // the button at the top
+        assert_eq!(side_start_y(4, 640, 0, 1080, 8), 8);
+        assert_eq!(side_start_y(700, 640, 0, 1080, 8), 432); // whole on the screen: up to its bottom edge
+        assert_eq!(side_start_y(-1030, 640, -1080, 0, 8), -1030); // a monitor above the primary one
+        assert_eq!(side_start_y(50, 900, 0, 768, 8), 8); // taller than the screen: its top stays on it
+    }
+
+    #[test]
     fn map_coord_translates_virtualized_coords_after_scale_change() {
         use super::map_coord;
         // Scale unchanged: identity
@@ -433,7 +445,7 @@ mod disconnect_tests {
     use super::*;
 
     fn net(ssid: &str, connected: bool, g: u128) -> Net {
-        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g) }
+        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g), adapter: String::new(), ways: vec![], conn: None }
     }
 
     #[test]

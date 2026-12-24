@@ -133,7 +133,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             hide_taskbar_if_shown();
             desk_icons::ensure();
-            if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();
@@ -158,6 +158,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             if TICK.get().is_multiple_of(30) {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
+                quiet::reload(); // the same
             }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
