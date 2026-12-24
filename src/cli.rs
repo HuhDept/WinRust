@@ -34,7 +34,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
 
     let document = preview::json(indices.into_iter().map(|i| {
         let plugin = &PLUGINS[i];
-        let warning = if plugin.actions.is_some() { plugin.warn.get() } else { plugin.desc.get() };
+        let warning = if plugin.actions.is_some() { kept_text(plugin.name).unwrap_or(plugin.warn.get()) } else { plugin.desc.get() };
         (plugin.name, warning)
     }));
     let mut stdout = std::io::stdout().lock();
@@ -126,7 +126,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             };
             if !yes {
                 for &i in &idx {
-                    say(&format!("{}: {}", PLUGINS[i].name, PLUGINS[i].warn.get()));
+                    say(&format!("{}: {}", PLUGINS[i].name, kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].warn.get())));
                     if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER).then(rx_guests_note).flatten() {
                         say(&note);
                     }
