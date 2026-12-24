@@ -135,7 +135,7 @@ fn main() {
         let (mut token, mut input): (usize, windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput) = (0, std::mem::zeroed());
         input.GdiplusVersion = 1;
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
-        SetProcessDPIAware();
+        let _ = winrust_common::dpi::per_monitor_aware_v2();
         let dpi = GetDpiForSystem() as i32;
         let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure

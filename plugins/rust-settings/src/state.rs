@@ -22,6 +22,7 @@ pub(crate) struct App {
     pub(crate) focus: Option<usize>, // the tile picked with the arrow keys
     pub(crate) dpi: i32,
     pub(crate) fonts: [isize; 6], // see refresh_fonts
+    pub(crate) fonts_dpi: i32,    // the dpi the fonts were made for (remade after a display scale change)
     pub(crate) mono: bool,        // the fonts are the monospace ones of the terminal/tiling styles
     pub(crate) pending: u32,      // seconds left to confirm a display change; 0 = nothing to confirm
     pub(crate) drag: Option<audio::Src>, // a volume slider is being dragged

@@ -15,6 +15,7 @@ pub mod assoc;
 pub mod bar_displays;
 pub mod crash;
 pub mod desktop;
+pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;

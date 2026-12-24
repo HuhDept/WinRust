@@ -1,7 +1,7 @@
 //! Main Win32 window procedure (`proc`) handling paint, timers, input, gestures, and async notifications.
 
 use crate::*;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
@@ -282,6 +282,21 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_KEYDOWN => on_keydown(hwnd, wp),
+            WM_DPICHANGED => {
+                // the display scale changed (Windows Settings, the Display page or the monitor's own setting): the
+                // process is per-monitor DPI aware, so it has to rescale its own fonts, layout and window by itself
+                let dpi = (wp & 0xFFFF) as i32;
+                if dpi > 0 {
+                    APP.with_borrow_mut(|a| a.dpi = dpi);
+                    refresh_fonts();
+                    let r = *(lp as *const RECT);
+                    SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                    frame(hwnd);
+                    refresh_page(hwnd);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                0
+            }
             WM_DESTROY => {
                 frame::shutdown();
                 KillTimer(hwnd, 4);
