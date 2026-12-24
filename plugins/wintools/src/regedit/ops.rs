@@ -1,4 +1,4 @@
-use super::value::{Key, kind, open, parse, show, split};
+use super::value::{Key, kind, open, parse, same_name, show, split};
 use super::{SHOWN, current, list_h, multi, path_of, show_values, tree_h};
 use crate::gui::*;
 use std::os::windows::process::CommandExt;
@@ -45,8 +45,8 @@ pub(super) fn rename(h: HWND) {
     }
     if unsafe { GetFocus() } == list_h() {
         let Some((old, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())) else { return };
-        let Some(new) = prompt(h, t!("Новое имя значения", "New value name", tw: "新值名稱", uk: "Нова назва значення", es: "Nombre del nuevo valor"), &old).filter(|n| !n.eq_ignore_ascii_case(&old)) else { return };
-        if SHOWN.with_borrow(|v| v.iter().any(|v| v.0.eq_ignore_ascii_case(&new))) {
+        let Some(new) = prompt(h, t!("Новое имя значения", "New value name", tw: "新值名稱", uk: "Нова назва значення", es: "Nombre del nuevo valor"), &old).filter(|n| !same_name(n, &old)) else { return };
+        if SHOWN.with_borrow(|v| v.iter().any(|v| same_name(&v.0, &new))) {
             return info(h, t!("Такое значение уже есть", "That value already exists", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe"));
         }
         if !backup(h, &path) {
@@ -121,7 +121,7 @@ pub(super) fn new_value(h: HWND, ty: u32) {
     }
     let Some(name) = prompt(h, t!("Имя нового значения", "New value name", tw: "新值名稱", uk: "Назва нового значення", es: "Nombre del nuevo valor"), "") else { return };
     // never overwrite by accident
-    if SHOWN.with_borrow(|v| v.iter().any(|v| v.0.eq_ignore_ascii_case(&name))) {
+    if SHOWN.with_borrow(|v| v.iter().any(|v| same_name(&v.0, &name))) {
         return info(h, t!("Такое значение уже есть", "That value already exists", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe"));
     }
     let empty = match ty {

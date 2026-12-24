@@ -274,7 +274,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::value::{parse, preview, show};
+    use super::value::{parse, preview, same_name, show};
 
     #[test]
     fn typed_values_round_trip() {
@@ -286,6 +286,19 @@ mod tests {
         assert_eq!(parse(4, "0x100000000"), None);
         assert_eq!(parse(3, "abc"), None);
         assert_eq!(parse(3, "ёё"), None);
+    }
+
+    #[test]
+    fn names_are_compared_like_the_registry_does() {
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
+        let key = format!(r"Software\winrust-regedit-names-{}", std::process::id());
+        let path = format!(r"HKCU\{key}");
+        for (a, b, one) in [("Name", "nAME", true), ("путь", "Путь", true), ("éditeur", "ÉDITEUR", true), ("путь", "пути", false), ("a", "ab", false), ("", "a", false)] {
+            for name in [a, b] { assert!(winrust_common::reg::set_text(&path, name, "x")); }
+            let kept = winrust_common::reg::values(&path).len();
+            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, crate::gui::w(&key).as_ptr()) };
+            assert_eq!((same_name(a, b), kept), (one, if one { 1 } else { 2 }), "{a} {b}");
+        }
     }
 
     #[test]

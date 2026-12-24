@@ -1,5 +1,6 @@
 use crate::gui::*;
 use std::ptr::null_mut;
+use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use winrust_common::reg;
 use windows_sys::Win32::System::Registry::*;
 
@@ -31,6 +32,11 @@ pub(super) fn open(path: &str, access: u32) -> Result<Key, u32> {
         0 => Ok(Key(k)),
         e => Err(e),
     }
+}
+
+/// The registry takes `a` and `b` for one name: it ignores case in every alphabet, not only in ASCII.
+pub(super) fn same_name(a: &str, b: &str) -> bool {
+    unsafe { CompareStringOrdinal(w(a).as_ptr(), -1, w(b).as_ptr(), -1, 1) == CSTR_EQUAL }
 }
 
 /// common::reg knows four roots; HKEY_CURRENT_CONFIG is listed through its HKLM home.
