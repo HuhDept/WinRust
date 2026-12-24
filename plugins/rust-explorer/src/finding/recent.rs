@@ -57,7 +57,7 @@ pub(crate) fn recent_answered(h: HWND, r: Recent) {
 }
 
 fn show_rows(h: HWND, rows: Vec<Row>, live: bool) {
-    prepare_search_list(h, ui::RECENT, rows, recent_label(), live);
+    prepare_search_list(h, ui::RECENT, rows, recent_label(), "", live);
     ui::place_edit(ST.with_borrow(|st| st.tab));
     ui::nav_dirty(); // the pane highlights where we are
 }
