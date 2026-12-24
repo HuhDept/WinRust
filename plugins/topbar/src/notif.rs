@@ -77,7 +77,8 @@ fn fresh(seen: &mut Option<Vec<u32>>, now: &[Note]) -> Vec<Note> {
     old.map(|o| now.iter().filter(|n| !o.contains(&n.id)).cloned().collect()).unwrap_or_default()
 }
 
-/// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
+/// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation, in quiet hours
+/// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll() {
     crate::shared::spawn_one(&BUSY, || {
@@ -87,7 +88,7 @@ pub fn poll() {
             *LIST.lock().unwrap() = Some(v);
             let mut quns = 0;
             let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
-            if !new.is_empty() && free {
+            if !new.is_empty() && free && !crate::quiet::on() {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
             }
