@@ -6,18 +6,17 @@ use super::title_fit::{TITLE_SIZES, fit_title};
 use super::*;
 
 thread_local! {
-    static CARD_TITLE_FONTS: std::cell::Cell<(i32, &'static str, [isize; TITLE_SIZES.len()])> = const { std::cell::Cell::new((0, "", [0; TITLE_SIZES.len()])) };
+    static CARD_TITLE_FONTS: std::cell::RefCell<(i32, String, [isize; TITLE_SIZES.len()])> = const { std::cell::RefCell::new((0, String::new(), [0; TITLE_SIZES.len()])) };
 }
 
 /// The title fonts, one per `TITLE_SIZES` step, cached per DPI and UI font face.
 fn card_title_fonts(dpi: i32) -> [isize; TITLE_SIZES.len()] {
     let face = winrust_common::style::ui_face();
-    CARD_TITLE_FONTS.with(|cell| {
-        let (d, known, fonts) = cell.get();
-        if fonts[0] != 0 && d == dpi && known == face {
-            return fonts;
+    CARD_TITLE_FONTS.with_borrow_mut(|(d, cached_face, fonts)| {
+        if fonts.iter().all(|&f| f != 0) && *d == dpi && cached_face == face {
+            return *fonts;
         }
-        for f in fonts {
+        for f in *fonts {
             if f != 0 {
                 unsafe { DeleteObject(f as _) };
             }
@@ -26,23 +25,31 @@ fn card_title_fonts(dpi: i32) -> [isize; TITLE_SIZES.len()] {
         for (i, size) in TITLE_SIZES.iter().enumerate() {
             next[i] = unsafe { CreateFontW(-((size * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         }
-        cell.set((dpi, face, next));
+        *d = dpi;
+        cached_face.clear();
+        cached_face.push_str(face);
+        *fonts = next;
         next
     })
 }
 
-/// Lines `s` wraps to at `width` px in `font`, as `DrawTextW` lays it out: the wrapped height over the height of one
-/// line in the same font.
-unsafe fn wrapped_lines(dc: HDC, font: isize, s: &str, width: i32) -> i32 {
+/// Lines `s` wraps to at `width` px in `font`, returning `> MAX_LINES` if it overflows `width` or `max_height`.
+unsafe fn wrapped_lines(dc: HDC, font: isize, s: &str, width: i32, max_height: i32) -> i32 {
+    if width <= 0 || max_height <= 0 || font == 0 {
+        return super::title_fit::MAX_LINES + 1;
+    }
     unsafe {
-        SelectObject(dc, font as _);
-        let measured = |text: &str, flags: u32| {
-            let mut r = RECT { left: 0, top: 0, right: width, bottom: 0 };
-            DrawTextW(dc, wide(text).as_ptr(), -1, &mut r, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_CALCRECT | flags);
-            r.bottom - r.top
-        };
-        let height = measured(s, DT_WORDBREAK);
-        let line = measured("Xg", DT_SINGLELINE).max(1);
+        let prev = SelectObject(dc, font as _);
+        let mut wr = RECT { left: 0, top: 0, right: width, bottom: 0 };
+        DrawTextW(dc, wide(s).as_ptr(), -1, &mut wr, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_CALCRECT | DT_WORDBREAK);
+        let height = wr.bottom - wr.top;
+        let mut lr = RECT { left: 0, top: 0, right: width, bottom: 0 };
+        DrawTextW(dc, wide("Xg").as_ptr(), -1, &mut lr, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_CALCRECT | DT_SINGLELINE);
+        SelectObject(dc, prev);
+        if wr.right > width || height > max_height {
+            return super::title_fit::MAX_LINES + 1;
+        }
+        let line = (lr.bottom - lr.top).max(1);
         (height + line - 1) / line
     }
 }
@@ -80,8 +87,9 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
             // A localized title that needs a third line steps down `TITLE_SIZES` and, failing that, is cut behind
             // an ellipsis, so the third line can never reach the subtitle.
             let mut tr = RECT { left: r.left + p(16), top: r.top + p(70), right: r.right - p(14), bottom: r.top + p(113) };
-            let (step, title) = fit_title(&c.title, |text, step| wrapped_lines(dc, card_titles[step], text, tr.right - tr.left));
-            SelectObject(dc, card_titles[step] as _);
+            let (step, title) = fit_title(&c.title, |text, step| wrapped_lines(dc, card_titles[step], text, tr.right - tr.left, tr.bottom - tr.top));
+            let title_font = if card_titles[step] != 0 { card_titles[step] } else { a.fonts[0] };
+            SelectObject(dc, title_font as _);
             SetBkMode(dc, TRANSPARENT as _);
             SetTextColor(dc, t.fg);
             DrawTextW(dc, wide(&title).as_ptr(), -1, &mut tr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
