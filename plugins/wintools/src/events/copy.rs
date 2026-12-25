@@ -1,9 +1,6 @@
 //! An event on the clipboard: what its row says, one line per column, then the text of the lower box.
 use super::{channel, ctl_h};
 use crate::gui::*;
-use windows_sys::Win32::System::{DataExchange::*, Memory::*};
-
-const CF_UNICODETEXT: u32 = 13;
 
 /// The title of column `col`, or its text in `row`.
 fn cell(row: Option<usize>, col: usize) -> String {
@@ -35,28 +32,7 @@ fn joined(log: &str, cells: &[(String, String)], text: &str) -> String {
 pub(super) fn copy(h: HWND) {
     let Some(row) = selected(ctl_h(1)) else { return };
     let cells: Vec<_> = (0..4).map(|col| (cell(None, col), cell(Some(row), col))).collect();
-    put(h, &joined(&channel(), &cells, &text(ctl_h(2))));
-}
-
-fn put(h: HWND, text: &str) {
-    let text = w(text);
-    unsafe {
-        if OpenClipboard(h) == 0 {
-            return;
-        }
-        EmptyClipboard();
-        let block = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
-        let to = GlobalLock(block);
-        if !to.is_null() {
-            std::ptr::copy_nonoverlapping(text.as_ptr(), to.cast(), text.len());
-            GlobalUnlock(block);
-        }
-        // the clipboard owns the block from here on
-        if to.is_null() || SetClipboardData(CF_UNICODETEXT, block).is_null() {
-            GlobalFree(block);
-        }
-        CloseClipboard();
-    }
+    copy_text(h, &joined(&channel(), &cells, &text(ctl_h(2))));
 }
 
 /// The right-click menu of an event. `lp`: the screen point, or -1 from the keyboard.
