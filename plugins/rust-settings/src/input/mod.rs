@@ -69,6 +69,10 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
+            Row::Walls(line, _) => {
+                let (l, r) = col(cw, a.dpi);
+                look::column(x, l, r, live::PER_LINE).and_then(|c| line.get(c)).map(|v| Act::Cmd(Cmd::Video(v.clone())))
+            }
             Row::Swatches(_) => Some(Act::Swatch(x)),
             Row::Preview(_) | Row::BarPreview(..) => None,
             Row::BarPosition(_) => Some(Act::BarPos(x)),
@@ -183,7 +187,7 @@ mod nav;
 
 pub(super) use commands::{run_cmd, sync_ui_font_row};
 pub(super) use nav::{
-    clamp_scroll, close_subview, go_home, goto, refresh_page, start_drag, view_max,
+    clamp_scroll, close_subview, go_home, fill, goto, net_arrived, refresh_page, start_drag, view_max,
 };
 
 #[cfg(test)]
