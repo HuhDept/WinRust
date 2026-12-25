@@ -3,7 +3,7 @@
 //! CREATE_BREAKAWAY_FROM_JOB (Mod Organizer 2, some game launchers) got "access denied" (#2203). No task setting avoids it,
 //! and CreateProcessWithTokenW stays in the caller's job; a process created as a child of sihost.exe is in none.
 
-use super::{elevated, session_hosts};
+use super::{elevated, session::session_donors};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -34,7 +34,7 @@ pub fn leave_job() -> bool {
         let len = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
     };
-    session_hosts().into_iter().any(|pid| start_outside(pid, &line, false))
+    session_donors().into_iter().any(|pid| start_outside(pid, &line, false))
 }
 
 /// This process is in a job its children cannot leave.
