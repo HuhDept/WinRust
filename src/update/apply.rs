@@ -70,8 +70,9 @@ fn already_running() -> String {
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
 pub(crate) fn autoupdate_apply() -> Result<String, String> {
     // The same lock as `autoupdate`: this swaps plugin exes and writes plugins.txt, so it must not race a check.
+    // Return Err on contention so a parent `run_self_apply()` does not treat a skipped Stage 2 as success.
     let Some(_lock) = UpdateLock::acquire() else {
-        return Ok(already_running());
+        return Err(already_running());
     };
     let work = home().join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
