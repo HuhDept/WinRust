@@ -124,11 +124,11 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 Row::Cycle(t!("Язык интерфейса", "Interface language", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言", es: "Idioma de la interfaz", de: "Sprache der Oberfläche", fr: "Langue de l’interface", tr: "Arayüz dili", tw: "介面語言", ko: "인터페이스 언어", uk: "Мова інтерфейсу").into(), lang_text, Op::UiLang),
                 ]);
                 rows
-            },
+            }),
         },
         Page {
             title: t!("Обои", "Wallpapers", ja: "壁紙", pt: "Papéis de parede", zh: "壁纸", es: "Fondos", de: "Hintergründe", fr: "Fonds d’écran", tr: "Duvar kâğıtları", tw: "桌布", ko: "배경 화면", uk: "Шпалери").into(),
-            rows: {
+            rows: rows(WALL_PAGE, &|| {
                 let mut rows = vec![head(t!("Фон рабочего стола", "Desktop background", ja: "デスクトップの背景", pt: "Plano de fundo", zh: "桌面背景", es: "Fondo de escritorio", de: "Desktophintergrund", fr: "Arrière-plan du bureau", tr: "Masaüstü arka planı", tw: "桌面背景", ko: "바탕 화면 배경", uk: "Тло робочого стола"))];
             rows.extend((0..4).map(Row::Preview));
             rows.extend(backdrop::row());
@@ -148,7 +148,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: t!("Обновления WinRust", "WinRust Updates", ja: "WinRust 更新", pt: "Atualizações do WinRust", zh: "WinRust 更新", es: "Actualizaciones de WinRust", de: "WinRust-Updates", fr: "Mises à jour WinRust", tr: "WinRust Güncellemeleri", tw: "WinRust 更新", ko: "WinRust 업데이트", uk: "Оновлення WinRust").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему").into(),
-            rows: rows(14, &|| {
+            rows: rows(ABOUT_PAGE, &|| {
                 let mut rows = vec![
                     head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій")),
                     Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
