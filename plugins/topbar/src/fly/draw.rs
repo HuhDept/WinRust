@@ -112,7 +112,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
-    let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick) || style().glass();
     let mut canvas = CANVAS.take();
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
         EndPaint(hw, &ps);
@@ -125,7 +125,9 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
+    // clips nothing (the direct fill knows no clip region)
+    let _frame = (style().glass() || k == Kind::Quick).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if style().glass() {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
@@ -209,12 +211,12 @@ pub(super) unsafe fn menu_heads(dc: HDC, f_small: HFONT, line: u32) {
 /// What the nine tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
 /// name and state line.
 unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, String); TILES as usize]) {
-    let q = WIFI.get();
+    let (q, won) = (WIFI.get(), wifi_on());
     let ssid = NETS.with_borrow(|n| n.iter().find(|n| n.connected).map(|n| n.ssid.clone()));
     let wsub = match (q >= 0, ssid) {
         (true, Some(s)) => s,
         (true, None) => t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(),
-        _ if NETS.with_borrow(|n| n.is_empty()) => t!("Выключен", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено").into(),
+        _ if !won => t!("Выключен", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимкнено").into(),
         _ => t!("Не подключено", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено").into(),
     };
     let QuickState { access: acc, saver: eco, night_light: night, night_k, light } = QUICK_CACHE.get();
@@ -229,7 +231,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         let connected: Vec<String> = BT_DEVS.with_borrow(|d| d.iter().filter(|x| x.connected).map(|x| x.name.clone()).collect());
         if bt == Some(true) && !connected.is_empty() { connected.join(", ") } else { onoff(bt) }
     };
-    let states = [q >= 0, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on()];
+    let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on()];
     let vpn_sub = if crate::quick::vpn_connecting() { t!("Подключение…", "Connecting…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt…", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…").to_string() } else { onoff(vpn) };
     let mode = match light {
         [true, true] => t!("Светлый", "Light", zh: "浅色", tw: "淺色", ja: "ライト", pt: "Claro", cs: "Světlý", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", ko: "라이트", uk: "Світлий"),

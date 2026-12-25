@@ -43,6 +43,7 @@ mod glass;
 mod hotspot;
 mod menu;
 mod net;
+mod netdata;
 mod overview;
 mod power;
 mod power_mode;
@@ -152,7 +153,8 @@ fn main() {
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
         let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-        let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
+        // the overview takes some labels from Display and Sound; the other pages are read after the first paint
+        let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         APP.with_borrow_mut(|a| a.home = start.is_none());
         overview::read_display();
@@ -169,6 +171,7 @@ fn main() {
         // SWP_FRAMECHANGED: Windows asks for the client area again, only then it takes the caption's place
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         wifi::watch(hwnd);
+        UpdateWindow(hwnd);
         if let Some(ver) = apply_ver {
             let already = winrust_common::install::installed_version()
                 .and_then(|cur| winrust_common::install::parse_ver(&cur))
@@ -184,6 +187,7 @@ fn main() {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
         }
         SetTimer(hwnd, 2, 4000, None);
+        SetTimer(hwnd, FILL_TIMER, 10, None);
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
@@ -305,11 +309,13 @@ mod tests {
         assert_eq!(page_for_with("topbar", true), TOPBAR_PAGE);
         assert_eq!(page_for_with("ms-settings:taskbar", false), 0);
         assert_eq!(page_for_with("ms-settings:personalization-colors", true), PERSONAL_PAGE);
+        assert_eq!(page_for_with("ms-settings:personalization-background", true), WALL_PAGE);
         assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
         assert_eq!(page_for("winrust-update://apply/v0.8.8"), WINRUST_UPDATE_PAGE);
         assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
+        assert_eq!(page_for("ms-settings:personalization-background"), WALL_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));

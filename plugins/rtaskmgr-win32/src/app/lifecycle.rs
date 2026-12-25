@@ -77,7 +77,9 @@ impl App {
     pub fn refresh_system_theme(&self) {
         // Setting changes can arrive synchronously during another UI operation.
         let (Ok(data), Ok(ui)) = (self.data.try_borrow(), self.ui.try_borrow_mut()) else { return };
-        let changed = follows_changed_theme(data.cfg.theme, ui.th.dark, sys::system_dark);
+        let look_changed = winrust_common::style::refresh_windows_look();
+        let current_style = winrust_common::style::style();
+        let changed = look_changed || needs_theme_refresh(data.cfg.theme, ui.th.dark, ui.last_style, current_style, sys::system_dark);
         drop(ui);
         drop(data);
         if changed {
@@ -94,8 +96,13 @@ impl App {
                 _ => sys::system_dark(),
             }
         };
+        let last_style = winrust_common::style::style();
         let th = crate::ui::current_theme(dark);
-        self.ui.borrow_mut().th = th;
+        {
+            let mut ui = self.ui.borrow_mut();
+            ui.th = th;
+            ui.last_style = last_style;
+        }
         if let Some(h) = self.win.handle.hwnd() {
             sys::set_titlebar(h, th);
         }
@@ -163,7 +170,9 @@ impl App {
         self.win.set_visible(true);
         if let Some(h) = self.win.handle.hwnd() {
             unsafe {
-                ShowWindow(h, SW_RESTORE);
+                if IsIconic(h) != 0 {
+                    ShowWindow(h, SW_RESTORE); // only then: it would also shrink a maximized window
+                }
                 crate::single::ensure_on_screen(h);
                 winrust_common::fg::force(h as _);
             }
@@ -183,7 +192,7 @@ impl App {
         }
     }
 
-    /// The list from the last reading, in its order of now: the one held for the pointer or the selection is over.
+    /// The list from the last reading, in its order of now: the one held for the pointer is over.
     fn fresh_rows(&self) {
         {
             let mut ui = self.ui.borrow_mut();
@@ -191,6 +200,37 @@ impl App {
             ui.rows.clear();
         }
         self.rebuild();
+    }
+
+    /// Reads the startup list on a thread of its own: tasks, services and Store packages take a while, on a slow disk seconds.
+    pub fn load_startup(&self) {
+        let n = self.startup_asked.get().wrapping_add(1);
+        self.startup_asked.set(n);
+        let (tx, hwnd) = (self.startup_read.0.clone(), self.win.handle.hwnd().map_or(0, |h| h as usize));
+        let started = std::thread::Builder::new().spawn(move || {
+            let items = crate::startup::list();
+            if sys::is_admin() {
+                crate::startup::boot_log(); // the rows need it; read once, here rather than in the window
+            }
+            let _ = tx.send((n, items));
+            unsafe { PostMessageW(hwnd as _, STARTUP_READ, 0, 0) };
+        });
+        if started.is_err() {
+            self.startup_got.set(n);
+        }
+    }
+
+    pub fn on_startup_read(&self) {
+        while let Ok((n, items)) = self.startup_read.1.try_recv() {
+            if n == self.startup_asked.get() { // an older one may not know yet what was just switched
+                self.startup_got.set(n);
+                self.data.borrow_mut().startup = Some(items);
+            }
+        }
+        if self.ui.borrow().page == Page::Startup {
+            self.rebuild();
+            self.invalidate();
+        }
     }
 
     /// The first close: keep running in the tray, or quit? `None` = cancelled, the window stays.
@@ -231,6 +271,22 @@ impl App {
 
 pub(super) fn follows_changed_theme(mode: u8, dark: bool, system_dark: impl FnOnce() -> bool) -> bool {
     mode == 2 && dark != system_dark()
+}
+
+pub(super) fn needs_theme_refresh(
+    mode: u8,
+    dark: bool,
+    last_style: winrust_common::style::Style,
+    current_style: winrust_common::style::Style,
+    system_dark: impl FnOnce() -> bool,
+) -> bool {
+    if last_style != current_style {
+        return true;
+    }
+    if current_style == winrust_common::style::Style::Win98 {
+        return false;
+    }
+    follows_changed_theme(mode, dark, system_dark)
 }
 
 // A process tree or user group can contain different executables. Such a
