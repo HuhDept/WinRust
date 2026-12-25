@@ -157,6 +157,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     if draw::inside(&g.vol, pt) {
         return Part::Volume;
     }
+    if draw::inside(&g.vol_icon, pt) {
+        return Part::Speaker;
+    }
     if g.list_shown && draw::inside(&g.playlist, pt) {
         let top = g.playlist.top + px(45);
         if y >= top {
@@ -187,6 +190,9 @@ pub(super) fn make_menus() {
                 let kind = MF_OWNERDRAW | if id == 0 { MF_SEPARATOR } else { 0 };
                 AppendMenuW(m, kind, id, theme::add_menu_label(&label) as *const u16);
             }
+            if GetMenuState(m, 30, MF_BYCOMMAND) != u32::MAX {
+                theme::mark_checkable_menu(m); // the speeds
+            }
             MENUS.with_borrow_mut(|v| v.push(m as isize));
             TITLES.with_borrow_mut(|v| v.push(title));
         }
@@ -204,6 +210,10 @@ pub(super) fn open_menu(h: HWND, i: usize) {
     }
     UI.with_borrow_mut(|u| u.open = Some(i));
     redraw(h);
+    for (i, &rate) in RATES.iter().enumerate() {
+        let mark = if rate == RATE.get() { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { CheckMenuItem(m, 30 + i as u32, MF_BYCOMMAND | mark) }; // the other menus have no such command
+    }
     theme::menu_bg(m);
     let cmd = unsafe { TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, h, std::ptr::null()) };
     UI.with_borrow_mut(|u| u.open = None);
@@ -224,6 +234,10 @@ pub(super) fn activate(h: HWND, part: Part) {
         Part::Prev => step(h, -1),
         Part::Play => toggle(h),
         Part::Next => step(h, 1),
+        Part::Speaker => {
+            mute();
+            redraw(h);
+        }
         Part::Row(i) => {
             if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
                 open(h, p);
