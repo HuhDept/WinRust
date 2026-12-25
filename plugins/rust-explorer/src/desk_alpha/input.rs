@@ -171,13 +171,12 @@ unsafe fn apply_item_sel(list: HWND, mut want_fn: impl FnMut(&ItemLayout) -> boo
         }
     });
     if !changes.is_empty() {
-        SUPPRESS_POST.set(true);
+        let _suppress = SuppressPostGuard::new();
         for (idx, want) in changes {
             let mut lvi: LVITEMW = std::mem::zeroed();
             lvi.stateMask = LVIS_SELECTED; lvi.state = if want { LVIS_SELECTED } else { 0 };
             put(list, LVM_SETITEMSTATE, idx, &lvi as *const _ as isize);
         }
-        SUPPRESS_POST.set(false);
     }
     dirty
 }
@@ -214,11 +213,8 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
                 let base = if keep { current_selection(h) } else { vec![] };
                 let mut dirty = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 if !keep {
-                    SUPPRESS_POST.set(true);
-                    let mut it: LVITEMW = std::mem::zeroed(); it.stateMask = LVIS_SELECTED;
-                    put(h, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
-                    SUPPRESS_POST.set(false);
-                    dirty = apply_item_sel(h, |_| false, false);
+                    { let _suppress = SuppressPostGuard::new(); let mut it: LVITEMW = std::mem::zeroed(); it.stateMask = LVIS_SELECTED; put(h, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize); }
+                    dirty = rect_union(dirty, apply_item_sel(h, |_| false, false));
                 }
                 if let Some(hr) = STATE.with_borrow_mut(|s| { let old = s.hot; s.marquee = Some((pt, pt)); s.marquee_base = base; s.hot = -1; s.items.iter().find(|it| it.idx as isize == old).map(|it| rect_inflate(it.tile, 6)) }) {
                     dirty = rect_union(dirty, hr);

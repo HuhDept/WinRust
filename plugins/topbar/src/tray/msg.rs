@@ -108,6 +108,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                 true
             }
             (0 | 1, _) => {
+                let tip = (flags & 4 != 0).then(|| tip_text(d));
                 let i = match pos {
                     Some(i) => i,
                     None if op == 1 => return false, // modify of an icon we never saw: fail so the app adds it
@@ -124,11 +125,13 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         // existing icon with a new uid (e.g. Intel Graphics Software) or right
                         // after destroying the old tray window before the 1s cleanup tick.
                         let pid = window_pid(h);
-                        let tip = if flags & 4 != 0 { tip_text(d) } else { String::new() };
+                        let tip_str = tip.as_deref().unwrap_or("");
                         if let Some(j) = t.iter().position(|x| {
-                            let same_owner = pid != 0 && x.pid == pid && (window_pid(x.hwnd) == pid || IsWindow(x.hwnd) == 0);
+                            let owner_pid = window_pid(x.hwnd);
+                            let dead = !x.hwnd.is_null() && owner_pid == 0;
+                            let same_owner = pid != 0 && x.pid == pid && x.key == n && (owner_pid == pid || dead);
                             let intel = n == "intelgraphicssoftware.exe" && x.hwnd == h;
-                            let same_tip = !tip.is_empty() && x.tip == tip;
+                            let same_tip = !tip_str.is_empty() && x.tip == tip_str && (x.hwnd == h || dead);
                             same_owner && x.guid == guid && (x.uid == uid || intel || same_tip)
                         }) {
                             j
@@ -172,8 +175,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                 if op == 0 || flags & (4 | 0x80) != 0 {
                     x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
                 }
-                if flags & 4 != 0 {
-                    let tip = tip_text(d);
+                if let Some(tip) = tip {
                     if x.tip != tip {
                         x.tip = tip;
                         changed = true;
