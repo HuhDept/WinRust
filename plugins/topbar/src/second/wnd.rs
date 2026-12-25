@@ -152,7 +152,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) {
+                // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
+                if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) { at_monitor(hwnd, || {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
@@ -169,7 +170,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                         let cell = tray_icon_bounds(cr, &side, slot, sc(tray::tray_px()));
                         tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
                     }
-                }
+                }); }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
