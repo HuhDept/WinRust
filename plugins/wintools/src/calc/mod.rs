@@ -8,10 +8,18 @@ use ui::{Mode, proc, set_mode};
 use winrust_common::t;
 
 pub fn run() {
-    let h = window("wintools-calc", t!("Калькулятор", "Calculator", tw: "小算盤", uk: "Калькулятор", es: "Calculadora"), 560, 500, proc, MAIN, 0);
+    let h = window("wintools-calc", t!("Калькулятор", "Calculator", tw: "小算盤", uk: "Калькулятор", es: "Calculadora", fr: "Calculatrice", de: "Rechner", tr: "Hesap Makinesi"), 560, 500, proc, MAIN, 0);
     set_mode(h, Mode::Standard);
     let ctrl = |k: u8, id| (true, k as u16, id);
     crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13)]);
+}
+
+/// The new sum when `s` is the result `r` with a number, a bracket or a function typed after it; an operator goes on with the result.
+fn after_result(r: &str, s: &str) -> Option<String> {
+    // the programmer mode makes 0x15f of 15 and F
+    let (hex, typed) = s.strip_prefix(r).map(|t| ("", t)).or_else(|| Some(("0x", s.strip_prefix("0x")?.strip_prefix(r)?)))?;
+    let new = typed.starts_with(|c: char| c.is_ascii_digit() || ".,(√π".contains(c)) || typed == "e" || eval::FUNCS.iter().chain(&["exp"]).any(|f| typed.starts_with(f));
+    (new || !hex.is_empty()).then(|| format!("{hex}{typed}"))
 }
 
 #[cfg(test)]
@@ -25,6 +33,16 @@ mod tests {
         assert_eq!(negated("-((1+2)*3)"), "(1+2)*3");
         assert_eq!(negated("-(5)*(3+1)"), "-(-(5)*(3+1))");
         assert_eq!(eval(&negated("-(5)*(3+1)")), Some(20.0));
+    }
+
+    #[test]
+    fn a_number_typed_after_a_result_starts_a_new_sum() {
+        for (r, s, new) in [("56", "567", "7"), ("56", "56.", "."), ("56", "56(", "("), ("56", "56sqrt(", "sqrt("), ("56", "56e", "e"), ("56", "56exp(", "exp("), ("15", "0x15f", "0xf"), ("-3", "-32", "2")] {
+            assert_eq!(super::after_result(r, s).as_deref(), Some(new), "{s}");
+        }
+        for (r, s) in [("56", "56+"), ("56", "56%"), ("56", "56!"), ("56", "56and"), ("56", "56 mod"), ("56", "5"), ("56", "-(56)"), ("56", "576"), ("56", "")] {
+            assert_eq!(super::after_result(r, s), None, "{s}");
+        }
     }
 
     #[test]
