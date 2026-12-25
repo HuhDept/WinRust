@@ -65,6 +65,10 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     v.push(choice(t!("Затемнять после ухода курсора", "Dim after the mouse leaves", ar: "التعتيم بعد ابتعاد المؤشر", ja: "ポインターが離れてから暗くするまで", pt: "Escurecer após o mouse sair", zh: "鼠标离开后延迟变暗", cs: "Ztmavit po opuštění myší", es: "Atenuar al retirar el ratón", de: "Nach Verlassen mit der Maus abdunkeln", fr: "Assombrir après le départ du curseur", tr: "Fare ayrıldıktan sonra karart", tw: "滑鼠離開後延遲變暗", ko: "마우스가 떠난 후 어둡게 하기", uk: "Затемнювати після відходу курсора"), &delays, crate::dim::delay_opt(), |opt_v| {
         crate::set_opt(Opt::DimDelay, opt_v);
     }));
+    if let Some(exe) = crate::winrust_settings() {
+        v.push(head("WinRust"));
+        v.push(Row::new(crate::tip_text(crate::GEAR), Kind::Action, move |_| _ = i18n::launch::program(&exe.to_string_lossy())));
+    }
     v
 }
 
@@ -138,7 +142,6 @@ pub(super) unsafe fn saved_looks_rows() -> Vec<Row> {
         import_looks();
     }));
     // every saved look has its own Share, Rename and Delete chips; Import and Rename open a text box in the row itself
-    let field = FIELD.with(|f| f.borrow().clone());
     let field_hint = |f: &Field| -> String {
         if !f.error.is_empty() {
             f.error.clone()
@@ -148,9 +151,10 @@ pub(super) unsafe fn saved_looks_rows() -> Vec<Row> {
             t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", ar: "أدخل: حفظ، Esc: إلغاء", ja: "Enter: 保存、Esc: キャンセル", pt: "Enter: salvar, Esc: cancelar", zh: "Enter 保存，Esc 取消", es: "Intro: guardar, Esc: cancelar", tw: "Enter：儲存，Esc：取消", uk: "Enter: зберегти, Esc: скасувати").to_string()
         }
     };
+    let field = FIELD.with_borrow(|f| f.as_ref().map(|f| (f.mode, f.line.text.clone(), field_hint(f))));
     match &field {
-        Some(f) if f.mode == FieldMode::Import => {
-            v.push(Row::new(f.text.clone(), Kind::Field, |_| {}).hint(field_hint(f)));
+        Some((FieldMode::Import, text, hint)) => {
+            v.push(Row::new(text.clone(), Kind::Field, |_| {}).hint(hint.clone()));
         }
         _ => {
             v.push(Row::new(t!("Импортировать вид из кода", "Import a look from code", ar: "قم باستيراد نظرة من الكود", ja: "コードから外観をインポート", pt: "Importar aparência de um código", zh: "从代码导入外观", es: "Importar un aspecto desde código", tw: "從代碼匯入外觀", uk: "Імпортувати вигляд із коду"), Kind::Action, |_| open_field(FieldMode::Import, String::new())));
@@ -161,8 +165,8 @@ pub(super) unsafe fn saved_looks_rows() -> Vec<Row> {
         let now = Theme::current("");
         let active = active_look(&list, &now);
         for (k, th) in list.iter().enumerate() {
-            if let Some(f) = field.as_ref().filter(|f| f.mode == FieldMode::Rename(k)) {
-                v.push(Row::new(f.text.clone(), Kind::Field, |_| {}).hint(field_hint(f)));
+            if let Some((_, text, hint)) = field.as_ref().filter(|(m, _, _)| *m == FieldMode::Rename(k)) {
+                v.push(Row::new(text.clone(), Kind::Field, |_| {}).hint(hint.clone()));
                 continue;
             }
             let accent = if th.colors[4] != u32::MAX { th.colors[4] } else { PALS[ALL.iter().position(|&s| s == th.style).unwrap_or(0)].accent };

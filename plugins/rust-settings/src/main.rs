@@ -7,7 +7,8 @@
 // Player, Photo Viewer and the wintools redirects: which file types and programs already open with them, links to Windows'
 // Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, About.
 // Without `page` (or with a bare ms-settings:, Win+I) it opens the overview (overview.rs). `page` is a name or an ms-settings: address;
-// anything unknown opens the first page. Esc goes back to the overview and closes from it, Up/Down change the page, Ctrl+K searches.
+// anything unknown opens the first page. Esc goes back to the overview and closes from it, Up/Down change the page, Ctrl+K searches,
+// Tab goes through what is on the page (keys.rs).
 // A new resolution or refresh rate is temporary until confirmed: Enter keeps it, Esc or 15 s without a key goes back.
 // Safety: only documented Win32/WinRT calls (undocumented are the default-device switch of the sound panel, see audio.rs, and the power mode, see common power_mode.rs);
 // written are the HKCU values in `pages()`, the desktop color and a picture of it in Pictures\Wallpapers, the proxy values, the display mode and layout, the audio volume/mute/default device,
@@ -50,11 +51,13 @@ mod wu;
 mod labels;
 mod live;
 mod look;
+mod topbar_opts;
 mod rows;
 mod security;
 mod sidebar;
 mod draw;
 mod input;
+mod keys;
 mod prompts;
 use labels::*;
 use rows::*;
@@ -285,7 +288,11 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
-        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (13, 0, 0, 0));
+        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (ABOUT_PAGE, 0, 0, 0));
+        assert_eq!(page_for_with("ms-settings:taskbar", true), TOPBAR_PAGE);
+        assert_eq!(page_for_with("topbar", true), TOPBAR_PAGE);
+        assert_eq!(page_for_with("ms-settings:taskbar", false), 0);
+        assert_eq!(page_for_with("ms-settings:personalization-colors", true), PERSONAL_PAGE);
         assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
         assert_eq!(page_for("winrust-update://apply/v0.8.8"), WINRUST_UPDATE_PAGE);
         assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);

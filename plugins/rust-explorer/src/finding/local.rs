@@ -133,7 +133,7 @@ pub(super) fn walk_local_search(
     let mut other = Vec::new();
     let mut hits = 0usize;
     let mut cut = false;
-    let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut queue = std::collections::VecDeque::from(if this_pc(dir) { crate::recycle::drives().into_iter().map(PathBuf::from).collect() } else { vec![dir.to_path_buf()] }); // This PC is no folder on a disk
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     let mut entry = EntryName::default();
     'walk: while let Some(d) = queue.pop_front() {
@@ -175,7 +175,7 @@ pub(super) fn walk_local_search(
                 };
                 // the full path is built for hits only: most entries of a walk match nothing
                 let make_row = || {
-                    let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
+                    let size = if is_dir { SIZE_UNKNOWN } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
                     Row { name: crate::exact::show_name(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)).as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };

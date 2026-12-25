@@ -66,7 +66,7 @@ pub(crate) fn drive_used(free: u64, total: u64) -> String {
 }
 
 pub(crate) fn drive_used_text(used: &str, total: &str) -> String {
-    tf!("{} из {} занято", "{} of {} used", ar: "{} من {} المستخدمة", ja: "{} 中 {} を使用", pt: "{} de {} usado", zh: "已用 {} / 共 {}", es: "{} de {} en uso", de: "{} von {} belegt", fr: "{} sur {} utilisés", tr: "{} dolu / {} toplam", tw: "已用 {} / 共 {}", uk: "{} із {} зайнято", used, total)
+    tf!("{} из {} занято", "{} of {} used", ar: "{} من {} المستخدمة", ja: "{1} 中 {0} を使用", pt: "{} de {} usado", zh: "已用 {} / 共 {}", es: "{} de {} en uso", de: "{} von {} belegt", fr: "{} sur {} utilisés", tr: "{} dolu / {} toplam", tw: "已用 {} / 共 {}", uk: "{} із {} зайнято", used, total)
 }
 
 /// The Storage section of About: one row per fixed drive with how much of it is used.
@@ -105,7 +105,7 @@ pub(crate) fn pages() -> Vec<Page> {
                 rows.push(head(t!("Свои цвета", "Your colors", ar: "ألوانك", ja: "カスタム カラー", pt: "Suas cores", zh: "自定义颜色", es: "Tus colores", de: "Eigene Farben", fr: "Vos couleurs", tr: "Renkleriniz", tw: "自訂色彩", ko: "사용자 색상", uk: "Власні кольори")));
                 rows.extend((0..2).map(Row::Swatches));
                 rows.push(Row::Item(t!("Вернуть цвета темы", "Back to the theme's colors", ar: "العودة إلى ألوان السمة", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色", es: "Volver a los colores del tema", de: "Zurück zu den Farben des Designs", fr: "Rétablir les couleurs du thème", tr: "Temanın renklerine dön", tw: "還原為佈景主題色彩", ko: "테마 색상으로 되돌리기", uk: "Повернути кольори теми").into(), String::new(), Cmd::ResetColors));
-                rows.extend(look::bar_rows());
+                rows.extend(look::personal_rows());
                 rows.extend([
                 head(t!("Фон рабочего стола", "Desktop background", ar: "خلفية سطح المكتب", ja: "デスクトップの背景", pt: "Plano de fundo", zh: "桌面背景", es: "Fondo de escritorio", de: "Desktophintergrund", fr: "Arrière-plan du bureau", tr: "Masaüstü arka planı", tw: "桌面背景", ko: "바탕 화면 배경", uk: "Тло робочого стола")),
             ]);
@@ -127,6 +127,7 @@ pub(crate) fn pages() -> Vec<Page> {
                 rows
             },
         },
+        Page { title: t!("Панель задач", "Topbar", ar: "الشريط العلوي", ja: "トップバー", pt: "Topbar", zh: "任务栏", es: "Barra superior", de: "Topbar", fr: "Barre supérieure", tr: "Üst çubuk", tw: "工作列", ko: "상단 표시줄", uk: "Панель завдань").into(), rows: topbar_opts::rows() },
         Page { title: t!("Меню правой кнопки", "Right-click menu", ar: "انقر بزر الماوس الأيمن على القائمة", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴", uk: "Меню правої кнопки").into(), rows: menu_rows() },
         Page { title: t!("Безопасность", "Security", ar: "الأمن", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안", uk: "Безпека").into(), rows: security::rows() },
         Page { title: t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", tw: "快速鍵", uk: "Гарячі клавіші").into(), rows: shortcuts_rows() },
@@ -156,7 +157,15 @@ pub(crate) fn pages() -> Vec<Page> {
     ]
 }
 
-/// The topbar is installed: only it reads the list of displays without a taskbar.
-pub(super) fn topbar_installed() -> bool {
+/// The topbar is installed: only it reads the list of displays without a taskbar and exposes its page.
+pub(crate) fn topbar_installed() -> bool {
     std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(r"topbar\topbar.exe").is_file()
+}
+
+pub(crate) fn page_visible_with(page: usize, has_topbar: bool) -> bool {
+    page != TOPBAR_PAGE || has_topbar
+}
+
+pub(crate) fn page_visible(page: usize) -> bool {
+    page_visible_with(page, topbar_installed())
 }

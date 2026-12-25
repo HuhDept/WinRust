@@ -67,6 +67,7 @@ pub enum SettingId {
     Autostart,
     Etw,
     GpuTemp,
+    AskEnd,
 }
 
 pub(super) fn tray_desc(sc: winrust_common::shortcuts::Shortcut) -> String {
@@ -84,6 +85,7 @@ pub fn setting_text(id: SettingId) -> (&'static str, String) {
         SettingId::Autostart => (t!("Запускать при входе в Windows", "Start with Windows", ar: "ابدأ بـ Windows", ja: "Windows と同時に起動", pt: "Iniciar com o Windows", zh: "随 Windows 启动", es: "Iniciar con Windows", de: "Mit Windows starten", fr: "Démarrer avec Windows", tr: "Windows ile başlat", tw: "隨 Windows 啟動", uk: "Запускати під час входу в Windows"), t!("Сразу в трей, без окна", "Straight to the tray, no window", ar: "مباشرة إلى الدرج، بدون نافذة", ja: "ウィンドウを表示せず、直接トレイへ", pt: "Direto na bandeja, sem janela", zh: "直接进托盘，不显示窗口", es: "Directo a la bandeja, sin ventana", de: "Direkt in den Infobereich, ohne Fenster", fr: "Directement dans la zone de notification, sans fenêtre", tr: "Doğrudan tepsiye, pencere açma", tw: "直接進入系統匣，不顯示視窗", uk: "Одразу в трей, без вікна").into()),
         SettingId::Etw => (t!("Сеть по процессам", "Per-process network", ar: "شبكة لكل عملية", ja: "プロセスごとのネットワーク", pt: "Rede por processo", zh: "按进程统计网络", es: "Red por proceso", de: "Netzwerk pro Prozess", fr: "Réseau par processus", tr: "İşlem başına ağ", tw: "個別處理程序網路流量", uk: "Мережа за процесами"), t!("Колонка «Сеть» в процессах (ETW). Требуются права администратора", "'Network' column in Processes (ETW). Needs administrator rights", ar: "عمود \"الشبكة\" في العمليات (ETW). يحتاج إلى حقوق المسؤول", ja: "「プロセス」の「ネットワーク」列 (ETW)。管理者権限が必要です", pt: "Coluna 'Rede' em Processos (ETW). Exige direitos de administrador", zh: "进程中的「网络」列（ETW）。需要管理员权限", es: "Columna «Red» en Procesos (ETW). Necesita permisos de administrador", de: "Spalte „Netzwerk“ in den Prozessen (ETW). Erfordert Administratorrechte", fr: "Colonne « Réseau » dans Processus (ETW). Nécessite les droits d’administrateur", tr: "İşlemler'deki 'Ağ' sütunu (ETW). Yönetici izni gerekiyor", tw: "處理程序中的「網路」欄（ETW）。需要系統管理員權限", uk: "Стовпець «Мережа» у процесах (ETW). Потрібні права адміністратора").into()),
         SettingId::GpuTemp => (t!("Всегда читать температуру GPU", "Always read GPU temperature", ar: "اقرأ دائمًا درجة حرارة GPU", ja: "GPU 温度を常に読み取る", pt: "Sempre ler a temperatura da GPU", zh: "始终读取 GPU 温度", es: "Leer siempre la temperatura de la GPU", de: "GPU-Temperatur immer lesen", fr: "Toujours lire la température du GPU", tr: "GPU sıcaklığını sürekli oku", tw: "一律讀取 GPU 溫度", uk: "Завжди читати температуру GPU"), t!("Иначе температура читается только на странице GPU. Постоянный опрос может будить дискретную видеокарту ноутбука", "Otherwise the temperature is read only on the GPU page. Constant polling can wake a laptop's discrete GPU", ar: "وإلا تتم قراءة درجة الحرارة فقط على صفحة GPU. يمكن أن يؤدي الاستقصاء المستمر إلى تنشيط جهاز GPU المنفصل للكمبيوتر المحمول", ja: "オフの場合、温度は GPU ページでのみ読み取られます。常時ポーリングするとノート PC の外部 GPU が起動することがあります", pt: "Caso contrário, a temperatura é lida só na página da GPU. A leitura constante pode acordar a GPU dedicada de um notebook", zh: "否则温度仅在 GPU 页面读取。持续轮询可能唤醒笔记本的独立显卡", es: "Si no, la temperatura solo se lee en la página de la GPU. Consultarla todo el tiempo puede despertar la GPU dedicada de un portátil", de: "Sonst wird die Temperatur nur auf der GPU-Seite gelesen. Ständiges Abfragen kann die dedizierte GPU eines Laptops aufwecken", fr: "Sinon, la température n’est lue que dans la page GPU. Les interrogations constantes peuvent réveiller le GPU dédié d’un ordinateur portable.", tr: "Aksi hâlde sıcaklık yalnızca GPU sayfasında okunur. Sürekli ölçüm dizüstünün harici GPU'sunu uyandırabilir", tw: "否則僅在 GPU 頁面讀取溫度。持續輪詢可能會喚醒筆電的獨立顯示卡", uk: "Інакше температура зчитується лише на сторінці GPU. Постійне опитування може пробуджувати дискретну відеокарту ноутбука").into()),
+        SettingId::AskEnd => (t!("Спрашивать перед завершением процессов", "Ask before ending processes", ar: "طلب التأكيد قبل إنهاء العمليات", ja: "プロセスを終了する前に確認する", pt: "Perguntar antes de finalizar processos", zh: "结束进程前询问", es: "Preguntar antes de finalizar procesos", de: "Vor dem Beenden von Prozessen nachfragen", fr: "Demander avant de terminer des processus", tr: "İşlemleri sonlandırmadan önce sor", tw: "結束處理程序前先詢問", uk: "Запитувати перед завершенням процесів"), t!("Когда завершается несколько процессов сразу или дерево процессов", "When several processes end at once, or a process tree", ar: "عند إنهاء عدة عمليات معًا أو شجرة عمليات", ja: "複数のプロセスまたはプロセス ツリーをまとめて終了するとき", pt: "Quando vários processos são finalizados de uma vez, ou uma árvore de processos", zh: "同时结束多个进程或结束进程树时", es: "Cuando se finalizan varios procesos a la vez o un árbol de procesos", de: "Wenn mehrere Prozesse auf einmal oder eine Prozessstruktur beendet werden", fr: "Quand plusieurs processus ou une arborescence sont terminés d’un coup", tr: "Birden fazla işlem birden veya bir işlem ağacı sonlandırılırken", tw: "同時結束多個處理程序或處理程序樹狀目錄時", uk: "Коли завершується кілька процесів одразу або дерево процесів").into()),
     }
 }
 
@@ -94,6 +96,7 @@ pub fn setting_on(id: SettingId, d: &Data) -> bool {
         SettingId::Autostart => crate::startup::self_autostart(),
         SettingId::Etw => d.etw.is_some(),
         SettingId::GpuTemp => d.cfg.gpu_temp_always,
+        SettingId::AskEnd => d.cfg.ask_end,
     }
 }
 
@@ -415,5 +418,41 @@ mod tests {
         assert!(tray_desc(Shortcut::new(MOD_CONTROL | MOD_ALT, b'M' as u32)).contains("Ctrl+Alt+M"));
         let off = tray_desc(NONE);
         assert!(!off.contains("Ctrl+Alt+T") && !off.contains("none"), "{off}");
+    }
+
+    #[test]
+    fn cpu_perf_views_cover_all_modes_and_kernel_times() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.refresh();
+        let g = gather(&d.sources());
+        d.apply(g);
+        assert!(!d.cpu_brand.is_empty() && d.cpu_count > 0);
+        assert!(!d.series.cores.is_empty() && d.series.cores.len() == d.series.core_kernel.len());
+        let logical = d.cpu_count.to_string();
+        for cpu_graph in [0u8, 1, 2] {
+            for kernel_times in [false, true] {
+                for summary in [false, true] {
+                    d.cfg.cpu_graph = cpu_graph;
+                    d.cfg.kernel_times = kernel_times;
+                    d.cfg.summary = summary;
+                    for items in [perf_items(&d), perf_items_for(&d, Some(PerfKind::Cpu))] {
+                        let cpu = &items[0];
+                        assert_eq!(cpu.kind, PerfKind::Cpu);
+                        if cpu_graph == 1 {
+                            assert_eq!(cpu.layout, GLayout::Tiles);
+                            assert_eq!(cpu.graphs.len(), d.series.cores.len());
+                        } else {
+                            assert_eq!(cpu.layout, GLayout::Single);
+                            assert_eq!(cpu.graphs.len(), 1);
+                        }
+                        assert!(cpu.graphs.iter().all(|gr| gr.shade.is_some() == kernel_times));
+                        assert!(cpu.thumb.is_some());
+                        assert_eq!(cpu.device, d.cpu_brand);
+                        assert!(cpu.facts.iter().any(|(_, v)| v == &logical));
+                        assert_eq!(perf_metrics(&d, PerfKind::Cpu), cpu.metrics());
+                    }
+                }
+            }
+        }
     }
 }

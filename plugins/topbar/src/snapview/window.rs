@@ -18,7 +18,7 @@ impl Drop for Pmv2 {
 }
 
 /// The pointer (as `inner_edge` gives it: after the rest, and before), its monitor and that monitor's work area, in physical
-/// pixels.
+/// pixels. None while the window is resized: a border pulled to the screen's edge must stay there, not snap the window.
 unsafe fn here(w: HWND) -> Option<([POINT; 2], RECT, RECT)> {
     let _pm = Pmv2::enter();
     let mut pt: POINT = zeroed();
@@ -34,9 +34,11 @@ unsafe fn here(w: HWND) -> Option<([POINT; 2], RECT, RECT)> {
     let (mut dpi, mut dy) = (96, 0);
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
     let mut now: RECT = zeroed();
-    let moved = GetWindowRect(w, &mut now) != 0 && !resized(FROM.get(), t(now));
+    if GetWindowRect(w, &mut now) == 0 || resized(FROM.get(), t(now)) {
+        return None;
+    }
     let to = |rested| inner_edge(pt, mi.rcMonitor, INNER_BAND * dpi as i32 / 96, rested, |q| !MonitorFromPoint(q, MONITOR_DEFAULTTONULL).is_null());
-    Some(([to(moved), to(false)], mi.rcMonitor, mi.rcWork))
+    Some(([to(true), to(false)], mi.rcMonitor, mi.rcWork))
 }
 
 /// Where window `w` goes with the pointer where it is now, in physical pixels (None: no snap): once the pointer has rested
@@ -58,7 +60,14 @@ pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
 /// Puts window `w`'s rectangle on `r` (physical pixels), as the drop always has (the full rectangle, not the frame).
 pub(crate) unsafe fn put(w: HWND, r: RECT) {
     let _pm = Pmv2::enter();
-    SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    let place = || SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    let dpi = GetDpiForWindow(w);
+    place();
+    // a window that comes onto a monitor with another scale resizes itself: let it, then place it again
+    SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut());
+    if GetDpiForWindow(w) != dpi {
+        place();
+    }
 }
 
 thread_local! {
@@ -123,6 +132,11 @@ pub(crate) unsafe fn start(w: HWND) {
         FROM.set(t(r));
     }
     SetTimer(p, TIMER, TICK_MS, None);
+}
+
+/// The dragged window's rectangle when its drag started.
+pub(crate) fn from() -> [i32; 4] {
+    FROM.get().into()
 }
 
 /// The drag ended (or must be given up): the preview goes away and the watch stops.

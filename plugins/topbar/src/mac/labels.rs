@@ -28,7 +28,7 @@ pub(crate) unsafe fn app_name(exe: &str) -> String {
                     let (mut v, mut vn) = (null_mut(), 0u32);
                     if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && vn > 1 {
                         let s = String::from_utf16_lossy(std::slice::from_raw_parts(v as *const u16, vn as usize - 1)).trim().to_string();
-                        if !s.is_empty() && s.len() < 48 {
+                        if !s.is_empty() && s.chars().count() < 48 {
                             name = s;
                             break;
                         }
@@ -124,8 +124,7 @@ pub(crate) unsafe fn clock_line() -> String {
         let (a, b) = clock_texts();
         return if b.is_empty() { a } else { format!("{a}  •  {b}") };
     }
-    let mut t: SYSTEMTIME = zeroed();
-    GetLocalTime(&mut t);
+    let t = display_now(); // the clock's own time zone, as the time beside it
     let mut b = [0u16; 40];
     let n = GetDateFormatW(0x0400, 0, &t, wide("ddd d").as_ptr(), b.as_mut_ptr(), 40).max(1) as usize - 1;
     format!("{}  \u{2022}  {}", clock_texts().0, String::from_utf16_lossy(&b[..n]))

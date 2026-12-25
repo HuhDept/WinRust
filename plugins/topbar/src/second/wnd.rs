@@ -14,7 +14,7 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 }
 
 /// The windows button `i` stands for on this bar.
-unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
+pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
     if crate::opt(crate::Opt::OwnMonitor) != 0 {
         wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
@@ -23,7 +23,6 @@ unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 }
 
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
-    let press = TogglePress::begin(hwnd, i);
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
@@ -38,6 +37,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
             match msg {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
+                    clear_toggle();
                     if !crate::click_group(&wins) {
                         if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
                             bring(w);
@@ -53,7 +53,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                         }
                     }
                 }
-                WM_LBUTTONDOWN => click_after_press(i, true, false, Some(press)),
+                WM_LBUTTONDOWN => click(i, true, false),
                 WM_MBUTTONDOWN => click(i, false, true),
                 _ => {}
             }
@@ -138,7 +138,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
-        WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, (wp >> 16) as i16 > 0),
+        WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, wp),
         WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x),
         WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, msg, wp),
         WM_RBUTTONDOWN if crate::mac_dock() => dock_mouse::right_click(hwnd, x),
@@ -152,7 +152,13 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) {
+                // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
+                if crate::mac_dock() && (TAPP..TAPP + 64).contains(&now.1) {
+                    // the dock's own slots: the chevron first, then the main bar's icons
+                    if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
+                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
+                    }
+                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) { at_monitor(hwnd, || {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
@@ -169,7 +175,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                         let cell = tray_icon_bounds(cr, &side, slot, sc(tray::tray_px()));
                         tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
                     }
-                }
+                }); }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
@@ -196,7 +202,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             crate::wheel_window(&wins, steps);
         }
         WM_RBUTTONDOWN => {
-            TogglePress::cancel();
+            clear_toggle();
             right_click(hwnd, x);
             InvalidateRect(hwnd, null(), 0);
         }

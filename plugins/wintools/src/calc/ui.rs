@@ -151,13 +151,25 @@ pub(super) fn layout(h: HWND) {
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
 }
 
+/// `s` with the other sign: "-(…)" around it, or taken off when that bracket closes at the very end.
+pub(super) fn negated(s: &str) -> String {
+    let whole = |r: &&str| {
+        let mut depth = 0;
+        r.chars().all(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth >= 0
+        })
+    };
+    s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).filter(whole).map_or_else(|| format!("-({s})"), str::to_string)
+}
+
 pub(super) fn press(h: HWND, key: &str) {
     let s = text(item(FIELD));
     match key {
         "C" => put(""),
         "=" => equals(h),
         "⌫" => put(&s.chars().take(s.chars().count().saturating_sub(1)).collect::<String>()),
-        "±" => put(&s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).map_or_else(|| format!("-({s})"), str::to_string)),
+        "±" => put(&negated(&s)),
         "MC" => STORED.set(Num::default()),
         "MR" => put(&format!("{s}{}", STORED.get().show())),
         "M+" | "M−" => {
@@ -168,12 +180,17 @@ pub(super) fn press(h: HWND, key: &str) {
         }
         k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
         "A" | "B" | "C " | "D" | "E" | "F" => {
-            // a hex digit starts a 0x literal when none is open
-            let open = s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit()));
-            put(&format!("{s}{}{}", if open { "" } else { "0x" }, key.trim().to_lowercase()));
+            put(&with_hex_digit(&s, &key.trim().to_lowercase()));
         }
         k => put(&format!("{s}{k}")),
     }
+}
+
+/// `s` with a hex digit typed after it: it continues the open 0x literal, or makes one of the digits before it (1, F = 0x1f).
+pub(super) fn with_hex_digit(s: &str, digit: &str) -> String {
+    if s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit())) { return format!("{s}{digit}"); }
+    let head = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    format!("{head}0x{}{digit}", &s[head.len()..])
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

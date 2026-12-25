@@ -139,8 +139,10 @@ fn tidy(v: Vec<Net>) -> Vec<Net> {
     for n in v.into_iter().filter(|n| !n.raw.is_empty()) {
         match out.iter_mut().find(|o| o.raw == n.raw) {
             Some(o) => {
-                if n.connected || (!o.connected && n.quality > o.quality) {
-                    o.iface = n.iface; // the adapter that is connected, else the one with the better signal
+                // the adapter that is connected, else the one that has the profile (each keeps its own), else the better signal
+                if n.connected || (!o.connected && (n.profile.is_some(), n.quality) > (o.profile.is_some(), o.quality)) {
+                    o.iface = n.iface;
+                    o.profile = n.profile.clone().or(o.profile.take());
                 }
                 o.quality = o.quality.max(n.quality);
                 o.connected |= n.connected;
@@ -227,10 +229,12 @@ pub fn radio() -> Option<(bool, bool)> {
 pub fn set_radio(on: bool) {
     std::thread::spawn(move || {
         use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+        let state = if on { RadioState::On } else { RadioState::Off };
         let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
         let Ok(radios) = Radio::GetRadiosAsync().and_then(|a| a.join()) else { return };
-        for r in radios.into_iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)) {
-            let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
+        let wifi: Vec<Radio> = radios.into_iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)).collect();
+        if winrust_common::radios::switch(&wifi, state) == Some(false) {
+            crate::note(crate::bt::denied_note());
         }
     });
 }
@@ -243,8 +247,9 @@ pub fn connect(profile: &str, guid: &GUID) -> bool {
     unsafe { WlanConnect(c.0, guid, &p, null()) == 0 }
 }
 
-pub fn disconnect() -> bool {
-    open_all().is_some_and(|(c, guids)| guids.iter().fold(false, |any, g| unsafe { WlanDisconnect(c.0, g, null()) == 0 } || any))
+/// Drops the network of one adapter; another adapter keeps its own.
+pub fn disconnect(iface: &GUID) -> bool {
+    open_all().is_some_and(|(c, _)| unsafe { WlanDisconnect(c.0, iface, null()) == 0 })
 }
 
 /// Deletes a saved profile (Windows forgets the password; a connected network drops).

@@ -71,7 +71,7 @@ impl Layout {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum DragButton { Pin(Vec<u16>), Window(isize) }
-pub(crate) struct ButtonDrag { pub(crate) button: DragButton, pub(crate) press: TogglePress, pub(crate) new_instance: bool, pub(crate) start_x: i32, pub(crate) start_y: i32, pub(crate) moved: bool, pub(crate) grab: i32, pub(crate) cur_x: i32 } // grab: where on the button it was taken
+pub(crate) struct ButtonDrag { pub(crate) button: DragButton, pub(crate) new_instance: bool, pub(crate) start_x: i32, pub(crate) start_y: i32, pub(crate) moved: bool, pub(crate) grab: i32, pub(crate) cur_x: i32 } // grab: where on the button it was taken
 thread_local! { pub(crate) static BUTTON_DRAG: RefCell<Option<ButtonDrag>> = const { RefCell::new(None) }; }
 thread_local! { pub(crate) static TRAY_DRAG: RefCell<Option<String>> = const { RefCell::new(None) }; } // the tray icon held down
 
@@ -200,8 +200,8 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         LANG => l.sys.0 + sc(lang_slot()) / 2,
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) / 2,
-        VOL_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(SYS_VOL) / 2,
-        BAT_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
+        VOL_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(vol_slot()) / 2,
+        BAT_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(vol_slot()) + sc(SYS_BAT) / 2,
         DEV_I if mac_dock() => {
             let st = mac::status().0;
             l.sys.0 + (st.dev_cut + st.w) / 2

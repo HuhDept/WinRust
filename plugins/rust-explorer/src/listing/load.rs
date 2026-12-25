@@ -121,7 +121,8 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
     if !desk() {
         let (folder_sort, folder_view) = folders::for_dir(&dir); // each folder has its own sort and view
         set_sort(folder_sort);
-        if !ui::searching() && !ui::recent() && !this_pc(&dir) && !in_zip() {
+        // a view picked in a search or an archive is not remembered: it stays until the window goes elsewhere
+        if moved || !ui::searching() && !in_zip() {
             apply_folder_view(folder_view.1, folder_view.0);
         }
         if moved { remember_scroll(); }
@@ -147,7 +148,7 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
     ui::set_search(None);
     ui::place_edit(ST.with_borrow(|st| st.tab));
     let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
-    if !this_pc(&dir) { apply_folder_view(size, thumbs); }
+    apply_folder_view(size, thumbs);
     folders::visited(&dir);
     load_rows(h, dir, seen, rows);
 }
@@ -213,6 +214,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     if !desk() {
         maybe_auto_calc_folder_sizes(h, &dir);
         details::refresh(); // a new folder or a new selection: the details pane follows
+        unsafe { ui::status_dirty(h) }; // and so does the item count
     }
 }
 

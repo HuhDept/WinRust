@@ -44,6 +44,7 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
+    if drive_tiles::on(list) { return drive_tiles::lay_out(list, line_h); }
     ST.with(|c| {
         if let Ok(mut st) = c.try_borrow_mut() {
             // labels are refilled lazily when the list asks for a visible item; empty = not built yet
@@ -146,6 +147,7 @@ thread_local! {
 
 /// UTF-16 code-unit length of the stem to pre-select on rename (keeps file extensions unselected).
 pub(crate) fn stem_utf16_len(name: &str, is_dir: bool) -> usize {
+    let name = name.rsplit('\\').next().unwrap_or(name); // a search hit's row holds the whole path, the box only the name
     if is_dir { return name.encode_utf16().count(); }
     match name.rfind('.') {
         Some(dot) if dot > 0 => name[..dot].encode_utf16().count(),
