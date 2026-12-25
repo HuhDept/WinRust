@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Mutex,
-    atomic::{AtomicUsize, Ordering::Relaxed},
+    atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}},
 };
 use std::time::{Duration, Instant, SystemTime};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
@@ -26,7 +26,7 @@ pub static LIST: Mutex<Option<Vec<Note>>> = Mutex::new(None);
 /// `clear`) always add one, so a tick never runs beside a forced read and the last job to finish clears busy.
 struct Busy(AtomicUsize);
 
-/// Releases one in-flight slot when the job ends, panics, or is dropped because the thread could not start.
+/// Releases one in-flight slot when the job ends or is dropped because the thread could not start.
 struct BusyGuard(&'static AtomicUsize);
 
 impl Busy {
@@ -36,20 +36,20 @@ impl Busy {
 
     /// For a timer tick: `None` while any job is in flight, without changing the count.
     fn try_enter(&'static self) -> Option<BusyGuard> {
-        self.0.compare_exchange(0, 1, Relaxed, Relaxed).ok()?;
+        self.0.compare_exchange(0, 1, Acquire, Relaxed).ok()?;
         Some(BusyGuard(&self.0))
     }
 
     /// For a forced read, even while another job is still running.
     fn enter(&'static self) -> BusyGuard {
-        self.0.fetch_add(1, Relaxed);
+        self.0.fetch_add(1, Acquire);
         BusyGuard(&self.0)
     }
 }
 
 impl Drop for BusyGuard {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Relaxed);
+        self.0.fetch_sub(1, Release);
     }
 }
 
