@@ -128,7 +128,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         },
         Page {
             title: t!("Обои", "Wallpapers", ja: "壁紙", pt: "Papéis de parede", zh: "壁纸", es: "Fondos", de: "Hintergründe", fr: "Fonds d’écran", tr: "Duvar kâğıtları", tw: "桌布", ko: "배경 화면", uk: "Шпалери").into(),
-            rows: {
+            rows: rows(WALL_PAGE, &|| {
                 let mut rows = vec![head(t!("Фон рабочего стола", "Desktop background", ja: "デスクトップの背景", pt: "Plano de fundo", zh: "桌面背景", es: "Fondo de escritorio", de: "Desktophintergrund", fr: "Arrière-plan du bureau", tr: "Masaüstü arka planı", tw: "桌面背景", ko: "바탕 화면 배경", uk: "Тло робочого стола"))];
             rows.extend((0..4).map(Row::Preview));
             rows.extend(backdrop::row());
@@ -139,7 +139,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
             rows.extend(wall::link::rows());
                 rows.extend(live::rows());
                 rows
-            },
+            }),
         },
         Page { title: t!("Панель задач", "Topbar", ja: "トップバー", pt: "Topbar", zh: "任务栏", es: "Barra superior", de: "Topbar", fr: "Barre supérieure", tr: "Üst çubuk", tw: "工作列", ko: "상단 표시줄", uk: "Панель завдань").into(), rows: rows(TOPBAR_PAGE, &topbar_opts::rows) },
         Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴", uk: "Меню правої кнопки").into(), rows: rows(MENU_PAGE, &menu_rows) },
@@ -148,7 +148,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: t!("Обновления WinRust", "WinRust Updates", ja: "WinRust 更新", pt: "Atualizações do WinRust", zh: "WinRust 更新", es: "Actualizaciones de WinRust", de: "WinRust-Updates", fr: "Mises à jour WinRust", tr: "WinRust Güncellemeleri", tw: "WinRust 更新", ko: "WinRust 업데이트", uk: "Оновлення WinRust").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему").into(),
-            rows: rows(14, &|| {
+            rows: rows(ABOUT_PAGE, &|| {
                 let mut rows = vec![
                     head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій")),
                     Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
@@ -182,4 +182,25 @@ pub(crate) fn page_visible_with(page: usize, has_topbar: bool) -> bool {
 
 pub(crate) fn page_visible(page: usize) -> bool {
     page_visible_with(page, topbar_installed())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_for_populates_only_requested_page() {
+        for target in [PERSONAL_PAGE, WALL_PAGE, WINRUST_UPDATE_PAGE, ABOUT_PAGE] {
+            let built = pages_for(|j| j == target);
+            assert_eq!(built.len(), PAGE_KEYS.len());
+            assert!(!built[target].rows.is_empty(), "page {target} should be populated");
+            for (i, page) in built.iter().enumerate() {
+                if i != target {
+                    assert!(page.rows.is_empty(), "page {i} should stay empty when building {target}");
+                }
+            }
+        }
+        let updates = pages_for(|j| j == WINRUST_UPDATE_PAGE);
+        assert!(updates[ABOUT_PAGE].rows.is_empty());
+    }
 }
