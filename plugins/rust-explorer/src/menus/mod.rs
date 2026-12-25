@@ -40,10 +40,7 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
             let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
             unsafe { activate(h, p.clone(), is_dir) };
         },
-        2 => match materialize(&arc, &names) {
-            Ok(v) => { let _ = sh::clip_set(h, &v, false); }
-            Err(e) => warn(h, &e),
-        },
+        2 => copy_paths(h, paths, false),
         3 => {
             // next to the archive, in a new folder named after it
             let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };
@@ -216,11 +213,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Paste) => {
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
             paste(h, &target.to_owned());
-            reload(h);
+            after_job(h);
         }
         Ok(sh::MenuChoice::Shell { mutates }) => {
             if mutates { record_unsupported(); }
-            reload(h);
+            after_job(h);
         }
         Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
         Ok(sh::MenuChoice::Custom(MENU_CALC_SIZE)) => {
@@ -250,13 +247,13 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             }
         },
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
-            let base = if paths.len() == 1 { paths[0].file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
+            let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) if desk() => {} // keep the desktop selection when no command ran
-        _ => reload(h),
+        _ => after_job(h),
     }
 }
 

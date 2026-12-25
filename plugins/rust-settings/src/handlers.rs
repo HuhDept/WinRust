@@ -62,6 +62,9 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_))))
             };
             let changed = std::mem::replace(&mut a.hover, now) != now;
+            if changed {
+                a.keyed = None;
+            }
             let changed = std::mem::replace(&mut a.nav_hover, nav) != nav || changed;
             (changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
         });
@@ -95,9 +98,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
-        // a finished Wi-Fi message goes with the next click; a prompt or a running connection keeps its own
+        // a finished Wi-Fi message goes with the next click; a prompt, a running connection or a pairing keeps its own
         APP.with_borrow_mut(|a| {
-            if a.prompt.is_none() && a.connecting.is_none() && a.msg.take().is_some() {
+            if a.prompt.is_none() && a.connecting.is_none() && !bt::pin_shown() && a.msg.take().is_some() {
                 KillTimer(hwnd, MSG_TIMER);
             }
         });
@@ -254,6 +257,7 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 }
             }
             VK_RETURN if APP.with_borrow(|a| a.pending > 0) => finish_confirm(hwnd, true),
+            k @ (VK_TAB | VK_RETURN | VK_SPACE | VK_LEFT | VK_RIGHT) => _ = keys::press(hwnd, k),
             k @ (VK_UP | VK_DOWN) => {
                 let to = APP.with_borrow(|a| if a.home { a.page } else if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(a.pages.len() - 1) });
                 goto(hwnd, to);
