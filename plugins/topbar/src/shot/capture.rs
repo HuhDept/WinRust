@@ -74,7 +74,15 @@ pub(crate) fn cfg_file() -> PathBuf {
 }
 
 pub(crate) fn cfg() -> shotcfg::Cfg {
-    shotcfg::parse(&std::fs::read_to_string(cfg_file()).unwrap_or_default())
+    shotcfg::parse(&shotcfg::decode(&std::fs::read(cfg_file()).unwrap_or_default(), ansi))
+}
+
+/// Text in the system's ANSI code page.
+fn ansi(data: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{CP_ACP, MultiByteToWideChar};
+    let mut wide = vec![0u16; data.len()]; // one unit per byte at most
+    let n = unsafe { MultiByteToWideChar(CP_ACP, 0, data.as_ptr(), data.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+    String::from_utf16_lossy(&wide[..n.max(0) as usize])
 }
 
 /// The folder screenshots go to.
@@ -86,7 +94,7 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
 /// settings say. Returns the file's path ("": none wanted) when anything worked, None also when a wanted file was not
 /// written: the bar is told that itself. `app`: what %window stands for. `file`: the user asked for one, whatever the settings say.
 pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<String> {
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
     let mut t: SYSTEMTIME = zeroed();
     GetLocalTime(&mut t);
     let c = cfg();
@@ -113,7 +121,7 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<
         }
     }
     let mut clip = false;
-    if (opt(Opt::ShotNoClip) == 0 || !disk) && OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
+    if (opt(Opt::ShotNoClip) == 0 || !disk) && crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
         EmptyClipboard();
         clip = !SetClipboardData(2, bmp as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
         CloseClipboard();
@@ -130,9 +138,9 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<
 
 /// Puts `bmp` directly on the clipboard (`CF_BITMAP`, which takes ownership on success; frees it on failure).
 pub(crate) unsafe fn copy_bitmap(bmp: HBITMAP) -> bool {
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
     let mut ok = false;
-    if OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
+    if crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
         EmptyClipboard();
         ok = !SetClipboardData(2, bmp as _).is_null();
         CloseClipboard();
