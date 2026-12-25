@@ -36,7 +36,8 @@ fn temp_out() -> PathBuf {
 /// `names` are in the temp folder `out` now: one path for each.
 pub(crate) fn taken_out(out: &Path, names: &[String]) -> Vec<PathBuf> {
     let _ = fs::write(out.with_extension("done"), ""); // newer than anything just taken out
-    names.iter().map(|n| out.join(n.rsplit('/').next().unwrap_or(n))).collect()
+    // where the extraction put them: a name Windows cannot store was changed on the way out
+    names.iter().filter_map(|n| zipx::safe_path(out, n.rsplit('/').next().unwrap_or(n)).ok().flatten()).collect()
 }
 
 /// Much to take out of an archive: a job with its progress and Cancel does it, then opens the file or fills the clipboard.

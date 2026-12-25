@@ -180,7 +180,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     if !is_dir && taken_by_job(h, std::slice::from_ref(&p), true) { return; }
     let p = match zip_names(std::slice::from_ref(&p)) {
         Some((arc, names)) if !is_dir => match materialize(&arc, &names) {
-            Ok(mut v) => v.remove(0),
+            Ok(mut v) => match v.pop() { Some(p) => p, None => return },
             Err(e) => return warn(h, &e),
         },
         _ => p,
