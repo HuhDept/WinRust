@@ -189,12 +189,13 @@ mod tests {
         let mut w = zipx::Writer::new(fs::File::create(&z).unwrap());
         w.add_prepared(zipx::prepare("inner/f.txt".into(), &d.join("f.txt")).unwrap()).unwrap();
         w.add_prepared(zipx::prepare("top.txt".into(), &d.join("f.txt")).unwrap()).unwrap();
+        w.add_prepared(zipx::prepare("inner/a?.txt".into(), &d.join("f.txt")).unwrap()).unwrap(); // made on another system
         w.finish().unwrap();
         let names = |dir: &PathBuf| rows_of(dir).unwrap().into_iter().map(|r| format!("{}{}", r.name, if r.dir { "/" } else { "" })).collect::<Vec<_>>();
         assert_eq!(names(&z), ["inner/", "top.txt"]); // folders first
-        assert_eq!(names(&z.join("inner")), ["f.txt"]);
+        assert_eq!(names(&z.join("inner")), ["a?.txt", "f.txt"]);
         assert!(rows_of(&d.join("nothing.zip")).is_none());
-        let paths = [z.join("inner").join("f.txt"), z.join("top.txt")];
+        let paths = [z.join("inner").join("f.txt"), z.join("top.txt"), z.join("inner").join("a?.txt")];
         let real = real_paths(&paths).unwrap();
         assert!(real.iter().all(|p| p.is_file() && fs::read_to_string(p).unwrap() == "hello"), "{real:?}");
         assert_eq!(real_paths(&[d.join("f.txt")]).unwrap(), [d.join("f.txt")], "ordinary files stay as they are");
@@ -253,13 +254,13 @@ mod tests {
         let nul = fs::File::open("NUL").unwrap();
         let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
-        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        let started = spawn_console(&sys.join("cmd.exe"), "", &env::temp_dir(), SW_HIDE);
         unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
         let p = started.unwrap();
         let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
         unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
         assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
-        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
+        assert!(spawn_console(&sys.join("no such console.exe"), "", &env::temp_dir(), SW_HIDE).is_err());
     }
 
     #[test]

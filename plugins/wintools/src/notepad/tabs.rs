@@ -1,10 +1,10 @@
-use super::codec::{Enc, MAX, decode, encode, nul_preview, write_atomic};
+use super::codec::{Enc, MAX, bad_bytes_preview, decode, encode, mostly_lf, nul_preview, write_atomic};
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
 use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
 use crate::{gui::*, richedit::*};
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::{Graphics::Gdi::InvalidateRect, UI::Shell::SetWindowSubclass};
 use winrust_common::{t, tf};
 
 pub(super) fn switch(i: usize) {
@@ -30,6 +30,7 @@ pub(super) fn new_tab() {
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
     send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
     apply_font(e); // sets the colour too, after the font
+    unsafe { SetWindowSubclass(e, Some(super::actions::wheel_proc), 1, 0) };
     pub(super) static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     set_kind(tab, KIND_TAB);
@@ -252,6 +253,11 @@ pub(super) fn open(p: PathBuf) {
             let title = tf!("Только чтение (␀ = NUL) - {file}", "Read-only preview (␀ = NUL) - {file}", tw: "唯讀預覽（␀ = NUL） - {file}", uk: "Лише читання (␀ = NUL) - {file}", es: "Vista previa de solo lectura (␀ = NUL) - {file}");
             return read_only_view(main, &title, &preview);
         }
+        if let Some(preview) = bad_bytes_preview(&bytes) {
+            let file = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+            let title = tf!("Только чтение (\u{FFFD} = неизвестный символ) - {file}", "Read-only preview (\u{FFFD} = unknown character) - {file}", tw: "唯讀預覽（\u{FFFD} = 未知字元） - {file}", uk: "Лише читання (\u{FFFD} = невідомий символ) - {file}", es: "Vista previa de solo lectura (\u{FFFD} = carácter desconocido) - {file}");
+            return read_only_view(main, &title, &preview);
+        }
         return info(main, &tf!("{}: это не текстовый файл", "{}: not a text file", tw: "{}: 這不是文字檔案", uk: "{}: це не текстовий файл", es: "{}: no es un archivo de texto", p.display()));
     };
     let d = doc();
@@ -259,7 +265,7 @@ pub(super) fn open(p: PathBuf) {
         new_tab();
     }
     let e = edit();
-    let lf = s.contains('\n') && !s.contains("\r\n");
+    let lf = mostly_lf(&s);
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);

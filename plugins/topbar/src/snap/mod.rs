@@ -39,7 +39,10 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
     // resizable, pointer on an edge; physical pixels (topbar itself is only system aware)
     match snapview::edge_target(w) {
         Some((snapview::Edge::Max, _)) => _ = ShowWindow(w, SW_MAXIMIZE),
-        Some((_, r)) => snapview::put(w, r),
+        Some((_, r)) => {
+            arrow::remember_drag(w);
+            snapview::put(w, r);
+        }
         None => {}
     }
     snap_group::refresh();
@@ -123,8 +126,7 @@ pub(super) unsafe fn win_num(n: usize) {
     let fg = GetForegroundWindow();
     let Some(w) = buttons::next_in_group(&wins, fg) else { return };
     if wins.len() == 1 && w == fg {
-        note_minimize(w);
-        ShowWindowAsync(w, SW_MINIMIZE);
+        minimize(w);
     } else {
         bring(w);
     }
@@ -153,7 +155,7 @@ pub(super) unsafe fn tile_windows() {
     let saved: Vec<_> = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).filter_map(|&hw| {
         let mut pid = 0;
         let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..zeroed() };
-        (IsIconic(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
+        (IsIconic(hw) == 0 && IsHungAppWindow(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
             .then_some((hw, pid, place))
     }).collect());
     if saved.is_empty() { return; }
