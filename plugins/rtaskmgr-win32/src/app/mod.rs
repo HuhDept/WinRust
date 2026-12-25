@@ -261,6 +261,15 @@ pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_menu_marks_only_what_all_processes_share() {
+        let class = |p: u32| (p < 10).then_some(p / 5);
+        assert_eq!(super::menus::shared(&[1, 2, 3], class), Some(0));
+        assert_eq!(super::menus::shared(&[1, 7], class), None);
+        assert_eq!(super::menus::shared(&[1, 12], class), None, "one that cannot be read");
+        assert_eq!(super::menus::shared(&[], class), None);
+    }
+
+    #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
         for (speed, interval, floor) in [(0, 500, 400), (1, 1000, 900), (2, 4000, 3900)] {
