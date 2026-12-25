@@ -49,7 +49,7 @@ pub(crate) fn parse(text: &str) -> Cfg {
 pub(crate) fn exact(bytes: &[u8]) -> Option<String> {
     let units = |b: &[u8], unit: fn([u8; 2]) -> u16| {
         let text = String::from_utf16(&b.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect::<Vec<_>>()).ok();
-        text.filter(|_| b.len().is_multiple_of(2))
+        text.filter(|_| b.chunks_exact(2).remainder().is_empty())
     };
     match bytes {
         [0xFF, 0xFE, rest @ ..] => units(rest, u16::from_le_bytes),
