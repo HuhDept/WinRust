@@ -2,7 +2,7 @@ use super::*;
 use std::result::Result::Ok;
 use super::font::{label_font_px};
 use super::label::{draw_crisp_marquee, draw_edit_text, ensure_label, request_render, surface_extent};
-use super::rename::{blink_on, blink_start, blink_stop, box_rect};
+use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
 use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
 
@@ -146,37 +146,36 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     let edit_live = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0;
     if edit_live { blink_start(list); } else { blink_stop(list); }
     let edit_snap = edit_live.then(|| {
-        // Draw at the box rect from begin_rename (the same item centre the compositor uses for the icon/tile),
-        // and put the native EDIT back on it: the list view can otherwise shift its child while typing, which
-        // moved the drawn box away from the icon and its hit rect away from the text.
-        let stored = box_rect();
-        if let Some(er) = stored {
-            let mut wr: RECT = std::mem::zeroed();
-            if GetWindowRect(edit_hwnd, &mut wr) != 0 {
-                let (mut tl, mut br) = (POINT { x: wr.left, y: wr.top }, POINT { x: wr.right, y: wr.bottom });
-                ScreenToClient(list, &mut tl); ScreenToClient(list, &mut br);
-                if tl.x != er.left || tl.y != er.top || br.x != er.right || br.y != er.bottom {
-                    SetWindowPos(edit_hwnd, ptr::null_mut(), er.left, er.top, er.right - er.left, er.bottom - er.top, SWP_NOZORDER | SWP_NOACTIVATE);
-                }
-            }
-        }
-        let br = match stored {
-            Some(er) => RECT { left: er.left - 2, top: er.top - 2, right: er.right + 2, bottom: er.bottom + 2 },
-            None => {
-                let mut er: RECT = std::mem::zeroed();
-                if GetWindowRect(edit_hwnd, &mut er) == 0 { return None; }
-                let (mut tl, mut br) = (POINT { x: er.left, y: er.top }, POINT { x: er.right, y: er.bottom });
-                ScreenToClient(list, &mut tl); ScreenToClient(list, &mut br);
-                RECT { left: tl.x - 2, top: tl.y - 2, right: br.x + 2, bottom: br.y + 2 }
-            }
-        };
         let n = GetWindowTextLengthW(edit_hwnd).max(0) as usize;
         let mut tb = vec![0u16; n + 1];
         GetWindowTextW(edit_hwnd, tb.as_mut_ptr(), (n + 1) as i32);
+        let txt = String::from_utf16_lossy(&tb[..n]);
         let (mut s0, mut s1) = (0u32, 0u32);
         SendMessageW(edit_hwnd, EM_GETSEL, &mut s0 as *mut u32 as usize, &mut s1 as *mut u32 as isize);
+        // Recompute the box for the current text with the labels' own wrapping width, then keep the native EDIT on
+        // that rect: the list view could otherwise shift it while typing, moving the box off the icon and clicks.
+        let br = match box_for_text(&txt) {
+            Some(er) => {
+                let mut wr: RECT = std::mem::zeroed();
+                if GetWindowRect(edit_hwnd, &mut wr) != 0 {
+                    let (mut tl, mut rb) = (POINT { x: wr.left, y: wr.top }, POINT { x: wr.right, y: wr.bottom });
+                    ScreenToClient(list, &mut tl); ScreenToClient(list, &mut rb);
+                    if tl.x != er.left || tl.y != er.top || rb.x != er.right || rb.y != er.bottom {
+                        SetWindowPos(edit_hwnd, ptr::null_mut(), er.left, er.top, er.right - er.left, er.bottom - er.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                    }
+                }
+                er
+            }
+            None => {
+                let mut er: RECT = std::mem::zeroed();
+                if GetWindowRect(edit_hwnd, &mut er) == 0 { return None; }
+                let (mut tl, mut rb) = (POINT { x: er.left, y: er.top }, POINT { x: er.right, y: er.bottom });
+                ScreenToClient(list, &mut tl); ScreenToClient(list, &mut rb);
+                RECT { left: tl.x, top: tl.y, right: rb.x, bottom: rb.y }
+            }
+        };
         HideCaret(edit_hwnd);
-        Some((br, String::from_utf16_lossy(&tb[..n]), s0 as usize, s1 as usize))
+        Some((br, txt, s0 as usize, s1 as usize))
     }).flatten();
 
     let (items, cutouts, hot, marquee, drag_ghost, icon_px, font_px) = STATE.with_borrow_mut(|s| {
@@ -275,7 +274,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 }
                 if let Some((br, ref txt, s0, s1)) = edit_snap {
                     draw_rounded_rect(g, br, 3.0, 0xEE1E_1E1E, Some((argb(235, accent), 1.5)));
-                    draw_edit_text(g, txt, br, font_px, s0, s1, accent, blink_on());
+                    draw_edit_text(g, txt, br, s0, s1, accent, blink_on());
                 }
                 GdipResetClip(g); GdipDeleteGraphics(g);
             }
