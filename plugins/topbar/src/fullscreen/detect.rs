@@ -181,7 +181,13 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
             "picpick.exe",
         ].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    if capture || is_capture_overlay(exs) {
+    // QQ's Ctrl+Alt+A screenshot overlay is a fullscreen topmost, owned, borderless Chrome_WidgetWin_1 of QQ.exe
+    // (created by the main process, not a separate capture tool): keep the bar in place like the other capture tools.
+    let qq_shot = file == "qq.exe"
+        && exs & WS_EX_TOPMOST != 0
+        && exs & WS_EX_APPWINDOW == 0
+        && (!GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0); // or WS_EX_NOREDIRECTIONBITMAP
+    if capture || is_capture_overlay(exs) || qq_shot {
         return None;
     }
     if fs {
