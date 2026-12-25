@@ -210,6 +210,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     // the clock: the time and the date on one line
     if second::hides().clock {
+        winrust_common::dwrite::finish_text_frame();
         return;
     }
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
