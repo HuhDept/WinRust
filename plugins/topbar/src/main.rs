@@ -78,6 +78,7 @@ mod options;
 mod popups;
 mod outside_click;
 mod switcher;
+mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod placement;
 mod desk_icons;
@@ -207,5 +208,8 @@ const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 
 fn main() {
     winrust_common::crash::log_panics("topbar");
+    if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
+        return; // the bar of an account without admin rights, from its logon task
+    }
     startup::run();
 }

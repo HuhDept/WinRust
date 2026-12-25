@@ -181,7 +181,12 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
             "picpick.exe",
         ].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    if capture || is_capture_overlay(exs) {
+    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
+    let qq_shot = file == "qq.exe"
+        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
+        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
+            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
+    if capture || is_capture_overlay(exs) || qq_shot {
         return None;
     }
     if fs {

@@ -195,8 +195,8 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
-            // the bin's own "properties" verb answers "not available" when invoked from here; ShellExecuteEx opens it (#1106)
-            if paths_owned.len() == 1 && crate::is_bin(&paths_owned[0]) && command_verb(&cm, id).as_deref() == Some("properties") {
+            // the shell's "properties" verb fails from this host (the bin #1106, the desktop, folder windows #2625): ours opens it
+            if !paths_owned.is_empty() && command_verb(&cm, id).as_deref() == Some("properties") {
                 signal(Ok(MenuChoice::Custom(crate::MENU_PROPERTIES)));
                 return;
             }

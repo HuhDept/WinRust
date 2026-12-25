@@ -48,7 +48,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 security::forget();
             }
             if i == TOPBAR_PAGE {
-                topbar_opts::close_view();
+                topbar_opts::go_cards();
             }
         });
         // Reads below can pump messages: the first paint of the page must already know that it is new.
