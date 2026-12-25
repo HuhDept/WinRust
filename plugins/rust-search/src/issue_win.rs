@@ -45,7 +45,7 @@ pub unsafe fn open(main: HWND) {
     GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
     let wa = mi.rcWork;
     let sc = ss(|s| s.scale);
-    let sc = if sc == 0.0 {
+    let sc = if sc == 0.0 { 
         // compute scale like store_win
         let dc = GetDC(null_mut()); let dpi = GetDeviceCaps(dc, 88 /*LOGPIXELSX*/); ReleaseDC(null_mut(), dc);
         (dpi as f32 / 96.0).max(0.5)

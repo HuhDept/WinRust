@@ -2,7 +2,7 @@
 //! that every WinRust program reads. The bar creates most of them elevated; it lets users write them (topbar/src/shared.rs),
 //! an older bar does not, and then a change is refused with a note.
 use super::*;
-use winrust_common::style::{self as st, ALL, AUTOHIDES, ICON_SIZES, OPACITIES, PALS, SIDES};
+use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPACITIES, PALS, SIDES};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
@@ -13,13 +13,14 @@ fn write_denied_note() {
     note(t!("Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust.", "This setting cannot be written yet: update and restart the WinRust taskbar.", ar: "لا يمكن كتابة هذا الإعداد بعد: قم بتحديث شريط المهام WinRust وإعادة تشغيله.", ja: "この設定はまだ書き込めません。WinRust タスクバーを更新して再起動してください。", pt: "Ainda não é possível gravar: atualize e reinicie a barra WinRust.", zh: "暂时无法写入：请更新并重启 WinRust 任务栏。", es: "Aún no se puede guardar: actualiza y reinicia la barra de WinRust.", de: "Noch nicht beschreibbar: WinRust-Taskleiste aktualisieren und neu starten.", fr: "Écriture impossible : mettez à jour et relancez la barre WinRust.", tr: "Henüz yazılamıyor: WinRust çubuğunu güncelleyip yeniden başlatın.", tw: "暫時無法寫入：請更新並重新啟動 WinRust 工作列。", ko: "아직 쓸 수 없습니다. WinRust 작업 표시줄을 업데이트하고 다시 시작하세요.", uk: "Цей параметр поки закритий для запису: оновіть і перезапустіть панель завдань WinRust.").to_string());
 }
 
-/// The icons' variant and the rows of the bar's settings, `Op::Look(N)`.
+/// The icons' variant, the corners and the rows of the bar's settings, `Op::Look(N)`.
 pub(super) fn bar_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
         Row::Cycle(label.into(), value, Op::Look(id))
     }
     vec![
         row(t!("Значки программ", "App icons", ar: "أيقونات التطبيقات", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", de: "App-Symbole", fr: "Icônes des applications", tr: "Uygulama simgeleri", tw: "應用程式圖示", ko: "앱 아이콘", uk: "Значки програм"), value::<7>, 7),
+        row(t!("Углы", "Corners", ar: "الزوايا", ja: "角の形", pt: "Cantos", zh: "边角", es: "Esquinas", de: "Ecken", fr: "Coins", tr: "Köşeler", tw: "邊角", ko: "모서리", uk: "Кути"), value::<8>, 8),
         Row::Header(t!("Панель задач WinRust", "WinRust taskbar", ar: "شريط المهام  WinRust", ja: "WinRust タスクバー", pt: "Barra de tarefas WinRust", zh: "WinRust 任务栏", es: "Barra de WinRust", de: "WinRust-Taskleiste", fr: "Barre WinRust", tr: "WinRust görev çubuğu", tw: "WinRust 工作列", ko: "WinRust 작업 표시줄", uk: "Панель завдань WinRust").into()),
         row(t!("Положение", "Position", ar: "موقف", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення"), value::<0>, 0),
         row(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ar: "قم بإخفاء الشريط لحين الحاجة إليه", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏", es: "Ocultar la barra hasta que haga falta", de: "Leiste ausblenden, bis sie gebraucht wird", fr: "Masquer la barre jusqu’à ce qu’elle soit nécessaire", tr: "Gerekene kadar çubuğu gizle", tw: "不使用時自動隱藏工作列", ko: "필요할 때까지 작업 표시줄 숨기기", uk: "Ховати панель, доки вона не потрібна"), value::<1>, 1),
@@ -47,12 +48,12 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Сверху", "Top", ar: "أعلى", ja: "上", pt: "Em cima", zh: "顶部", es: "Arriba", de: "Oben", fr: "Haut", tr: "Üst", tw: "頂端", ko: "위", uk: "Зверху").into(),
             t!("Слева", "Left", ar: "اليسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Ліворуч").into(),
             t!("Справа", "Right", ar: "صحيح", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Праворуч").into(),
-        ], SIDES.iter().position(|&s| s == st::side())),
+        ], SIDES.iter().position(|&s| s == if st::tiling_top() { st::Side::Top } else { st::side() })),
         1 => (vec![off(), t!("Под окном", "Under windows", ar: "تحت النوافذ", ja: "重なる時", pt: "Sob janelas", zh: "被遮挡时", es: "Bajo ventanas", de: "Bei Fenstern", fr: "Sous fenêtre", tr: "Pencerede", tw: "被遮擋時", ko: "창에 가릴 때", uk: "Під вікном").into(), always()], AUTOHIDES.iter().position(|&h| h == st::autohide_mode())),
         2 => (vec![
             t!("Очень маленькая", "Very small", ar: "صغير جدًا", ja: "極小", pt: "Muito pequena", zh: "极小", es: "Muy pequeña", de: "Sehr klein", fr: "Très petit", tr: "Çok küçük", tw: "極小", ko: "아주 작게", uk: "Дуже мала").into(),
             t!("Маленькая", "Small", ar: "صغير", ja: "小", pt: "Pequena", zh: "小", es: "Pequeña", de: "Klein", fr: "Petit", tr: "Küçük", tw: "小", ko: "작게", uk: "Мала").into(),
-            t!("Обычная", "Normal", ar: "عادي", ja: "通常", pt: "Normal", zh: "正常", tw: "標準", ko: "보통", uk: "Звичайна").into(),
+            t!("Обычная", "Normal", ar: "عادي", ja: "通常", pt: "Normal", zh: "正常", es: "Normal", tw: "標準", ko: "보통", uk: "Звичайна").into(),
             t!("Большая", "Large", ar: "كبير", ja: "大", pt: "Grande", zh: "大", es: "Grande", de: "Groß", fr: "Grand", tr: "Büyük", tw: "大", ko: "크게", uk: "Велика").into(),
         ], st::BAR_SIZES.iter().position(|&v| v == st::bar_size())),
         3 => (pct(&ICON_SIZES), ICON_SIZES.iter().position(|&v| v == st::icon_size())),
@@ -63,6 +64,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("B: плитки", "B: tiles", ar: "ب: البلاط", ja: "B: タイル", pt: "B: blocos", zh: "B：磁贴", es: "B: mosaicos", de: "B: Kacheln", fr: "B : tuiles", tr: "B: karolar", tw: "B：磚", ko: "B: 타일", uk: "B: плитки").into(),
             t!("C: грани", "C: bevel", ar: "C: مشطوف الحواف", ja: "C: 面取り", pt: "C: chanfro", zh: "C：斜角", es: "C: bisel", de: "C: Fase", fr: "C : biseau", tr: "C: pah", tw: "C：斜角", ko: "C: 베벨", uk: "C: грані").into(),
         ], Some(winrust_common::icons::variant() as usize)),
+        8 => (vec![
+            t!("Как в стиле", "As in the style", ar: "وفق النمط", ja: "スタイルに合わせる", pt: "Conforme o estilo", zh: "跟随风格", es: "Según el estilo", de: "Wie im Stil", fr: "Selon le style", tr: "Stile göre", tw: "依風格", ko: "스타일에 따름", uk: "Як у стилі").into(),
+            t!("Скруглённые", "Rounded", ar: "مستديرة", ja: "丸い", pt: "Arredondados", zh: "圆角", es: "Redondeadas", de: "Abgerundet", fr: "Arrondis", tr: "Yuvarlak", tw: "圓角", ko: "둥글게", uk: "Заокруглені").into(),
+            t!("Прямые", "Square", ar: "مربعة", ja: "四角い", pt: "Retos", zh: "直角", es: "Rectas", de: "Eckig", fr: "Droits", tr: "Köşeli", tw: "直角", ko: "각지게", uk: "Прямі").into(),
+        ], CORNERS.iter().position(|&c| c == st::corners())),
         _ => (vec![t!("Вместе с программами", "With the apps", ar: "مع التطبيقات", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ar: "في الزاوية", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
@@ -77,6 +83,7 @@ pub(super) fn choose(id: u8, i: usize) {
         5 => st::try_set_align_left(i == 1),
         6 => st::try_set_start_left(i == 1),
         7 => winrust_common::icons::try_set_variant(i as u8),
+        8 => CORNERS.get(i).copied().map_or(Ok(()), st::try_set_corners),
         _ => return,
     };
     if res.is_err() {
@@ -103,20 +110,12 @@ pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
 
 /// A click on a colour circle: Windows' colour dialog, starting at the colour shown.
 pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
-    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
     let Some(i) = column(x, left, right, SWATCHES) else { return };
     if !st::is_writable("colors.txt") {
         write_denied_note();
         return;
     }
-    let mut own = [0x00FF_FFFFu32; 16];
-    let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
-    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-    cc.hwndOwner = hwnd;
-    cc.rgbResult = shown()[i];
-    cc.lpCustColors = own.as_mut_ptr();
-    cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-    if unsafe { ChooseColorW(&mut cc) } != 0 && st::try_set_custom_color(i, Some(cc.rgbResult)).is_err() {
+    if sys::pick_color(hwnd, shown()[i]).is_some_and(|c| st::try_set_custom_color(i, Some(c)).is_err()) {
         write_denied_note();
     }
 }
@@ -136,7 +135,7 @@ fn color_name(i: usize) -> &'static str {
     match i {
         0 => t!("Фон", "Background", ar: "الخلفية", ja: "背景", pt: "Fundo", zh: "背景", es: "Fondo", de: "Hintergrund", fr: "Arrière-plan", tr: "Arka plan", tw: "背景", ko: "배경", uk: "Тло"),
         1 => t!("Линии", "Lines", ar: "خطوط", ja: "線", pt: "Linhas", zh: "线条", es: "Líneas", de: "Linien", fr: "Lignes", tr: "Çizgiler", tw: "線條", ko: "선", uk: "Лінії"),
-        2 => t!("Наведение", "Hover", ar: "تحوم", ja: "ホバー", pt: "Passar o mouse", zh: "悬停", es: "Al pasar", fr: "Survol", tr: "Üzerinde", tw: "懸停", ko: "마우스 오버", uk: "Наведення"),
+        2 => t!("Наведение", "Hover", ar: "تحوم", ja: "ホバー", pt: "Passar o mouse", zh: "悬停", es: "Al pasar", fr: "Survol", tr: "Üzerinde", tw: "滑鼠停留時", ko: "마우스 오버", uk: "Наведення"),
         3 => t!("Нажатие", "Pressed", ar: "تم الضغط على", ja: "押下", pt: "Pressionado", zh: "按下", es: "Presionado", de: "Gedrückt", fr: "Enfoncé", tr: "Basılı", tw: "按下", ko: "눌림", uk: "Натискання"),
         4 => t!("Акцент", "Accent", ar: "لهجة", ja: "アクセント", pt: "Destaque", zh: "强调色", es: "Énfasis", de: "Akzent", fr: "Accent", tr: "Vurgu", tw: "強調色", ko: "강조색", uk: "Акцент"),
         5 => t!("Текст", "Text", ar: "نص", ja: "テキスト", pt: "Texto", zh: "文本", es: "Texto", fr: "Texte", tr: "Metin", tw: "文字", ko: "텍스트", uk: "Текст"),
@@ -145,7 +144,7 @@ fn color_name(i: usize) -> &'static str {
 }
 
 /// One card of the gallery in `r`: a little screen in the style's own colours, its name under it, a ring around the current one.
-pub(super) unsafe fn card(dc: HDC, r: RECT, i: usize, font: isize, t: &Theme, dpi: i32) {
+pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, dpi: i32) {
     let Some(&s) = ALL.get(i) else { return };
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let pal = if s == st::Style::Mac && st::mac_light() { &st::MAC_LIGHT } else { &PALS[i] };
@@ -171,12 +170,12 @@ pub(super) unsafe fn card(dc: HDC, r: RECT, i: usize, font: isize, t: &Theme, dp
             draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(7), bottom: bar.bottom - p(2) }, c, corner(3));
         }
         let name = RECT { left: r.left, top: view.bottom + p(4), right: r.right, bottom: r.bottom };
-        draw::text(dc, font, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
+        ink.body(12.0, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
     }
 }
 
 /// The colour circles, a ring around the user's own ones.
-pub(super) unsafe fn swatches(dc: HDC, r: RECT, font: isize, t: &Theme, dpi: i32) {
+pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let mine = st::custom_colors().unwrap_or([u32::MAX; SWATCHES]);
     let step = (r.right - r.left) / SWATCHES as i32;
@@ -187,7 +186,7 @@ pub(super) unsafe fn swatches(dc: HDC, r: RECT, font: isize, t: &Theme, dpi: i32
             draw::shape(dc, dot(21), if mine[i] != u32::MAX { t.accent } else { t.sep }, p(42));
             draw::shape(dc, dot(19), t.card, p(38));
             draw::shape(dc, dot(16), c, p(32));
-            draw::text(dc, font, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
+            ink.body(12.0, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
         }
     }
 }

@@ -28,6 +28,7 @@ pub(crate) const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad charac
 pub(crate) const WM_CLIPCUE: u32 = WM_APP + 12; // posted by WM_CLIPBOARDUPDATE: read the clipboard again
 pub(crate) const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>
 pub(crate) const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
+pub(crate) const WM_GONE: u32 = WM_APP + 16; // search hits a finished file job deleted or moved: wp = Box<HashSet<PathBuf>>
 pub(crate) const WM_IMAGE: u32 = WM_APP + 20; // preview worker -> list: wp = hover seq, lp = HBITMAP
 pub(crate) const WM_DESK_RENDER: u32 = WM_APP + 30; // desktop compositor dirty-rect render trigger
 pub(crate) const WM_APPS: u32 = WM_APP + 31; // appchooser worker -> window: full list is waiting in inbox
@@ -39,6 +40,8 @@ pub(crate) const WM_TAB_DRAG: u32 = WM_APP + 43; // a tab dragged from another e
 pub(crate) const WM_TAB_DRAG_LEAVE: u32 = WM_APP + 44; // that drag left this window
 pub(crate) const WM_TAB_MOVE: u32 = WM_APP + 45; // wp = Box<(slot, folder)>: the tab dropped here becomes a tab of this window
 pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
+pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<listing::Answer>
+pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
@@ -93,9 +96,12 @@ pub(crate) const SELECT: Msg<String> = Msg::new(WM_SELECT);
 pub(crate) const TAB: Msg<String> = Msg::new(WM_TAB);
 pub(crate) const RENAMED: Msg<(usize, String)> = Msg::new(WM_RENAMED);
 pub(crate) const SEARCH: Msg<crate::finding::SearchStep> = Msg::new(WM_SEARCH);
+pub(crate) const GONE: Msg<std::collections::HashSet<PathBuf>> = Msg::new(WM_GONE);
 pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
+pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
+pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);
@@ -120,7 +126,7 @@ impl Epoch {
 
 /// Active folder listing epoch; bumped on every new listing or window destroy so stale workers drop their results.
 pub(crate) static LISTING: Epoch = Epoch::new();
-/// Independent of thumbnail refresh: only a navigation supersedes a pending UNC open.
+/// Independent of thumbnail refresh: only a navigation supersedes a folder still being opened.
 pub(crate) static NETWORK_NAV: Epoch = Epoch::new();
 
 #[cfg(test)]
@@ -146,6 +152,7 @@ mod tests {
             ("WM_CLIPCUE", WM_CLIPCUE),
             ("WM_RENAMED", WM_RENAMED),
             ("WM_SEARCH", WM_SEARCH),
+            ("WM_GONE", WM_GONE),
             ("WM_IMAGE", WM_IMAGE),
             ("WM_DESK_RENDER", WM_DESK_RENDER),
             ("WM_APPS", WM_APPS),
@@ -158,6 +165,7 @@ mod tests {
             ("WM_TAB_MOVE", WM_TAB_MOVE),
             ("WM_LOOK", WM_LOOK),
             ("WM_PREVIEW", WM_PREVIEW),
+            ("WM_ROWS", WM_ROWS),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

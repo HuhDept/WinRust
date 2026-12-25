@@ -3,22 +3,31 @@
 
 use super::*;
 
-/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks).
-pub(super) fn ctx_items(ssid: &str) -> Vec<(&'static str, u8)> {
+/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
+/// `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
+pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
-        let Some(n) = n.iter().find(|n| n.ssid == ssid) else { return vec![] };
-        let mut v = vec![if n.connected { (t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися"), 1) } else { (t!("Подключиться", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися"), 0) }];
-        if n.profile.is_some() {
-            v.push((t!("Забыть сеть", "Forget network", ar: "ننسى الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу"), 2));
+        let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
+        let off = t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися");
+        let on = t!("Подключиться", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися");
+        let mut v = if n.connected { vec![(off.to_string(), 1)] } else if n.ways.len() > 1 { vec![] } else { vec![(on.to_string(), 0)] };
+        if n.connected || n.ways.len() > 1 {
+            v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
-        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة...", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…"), 3));
+        if n.profile.is_some() {
+            v.push((t!("Забыть сеть", "Forget network", ar: "ننسى الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
+        }
+        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة...", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
         v
     })
 }
 
 pub(super) fn ctx_rects() -> Vec<(RECT, Act)> {
     CTX.with_borrow(|c| match c {
-        Some((ssid, x, y, _)) => (0..ctx_items(ssid).len() as i32).map(|j| (RECT { left: x + sc(6), top: y + sc(6 + CTX_ROW * j), right: x + sc(CTX_W - 6), bottom: y + sc(6 + CTX_ROW * (j + 1)) }, Act::Ctx(j as u8))).collect(),
+        Some((ssid, g, x, y, _)) => {
+            let items = ctx_items(ssid, g);
+            (0..items.len() as i32).map(|j| (RECT { left: x + sc(6), top: y + sc(6 + CTX_ROW * j), right: x + sc(ctx_w(&items) - 6), bottom: y + sc(6 + CTX_ROW * (j + 1)) }, Act::Ctx(j as u8))).collect()
+        }
         None => vec![],
     })
 }
@@ -40,21 +49,22 @@ pub(super) fn more(tile: u8) -> Option<Act> {
     }
 }
 
-/// Start's power buttons, left to right: lock, sleep, hibernate (where the PC can), restart, shut down.
+/// Start's power buttons, left to right: lock, sign out, sleep, hibernate (where the PC can), restart, shut down.
 pub(super) fn power_order() -> &'static [u8] {
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 1, 4, 2, 3] } else { &[0, 1, 2, 3] }
+    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 5, 1, 4, 2, 3] } else { &[0, 5, 1, 2, 3] }
 }
 
 /// A power button's icon and what it is called.
 pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
-        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", tw: "鎖定", uk: "Заблокувати")),
-        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", tw: "睡眠", uk: "Сон")),
-        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", tw: "重新啟動", uk: "Перезавантаження")),
-        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "اغلاق", ja: "シャットダウン", pt: "Desligar", zh: "关机", tw: "關機", uk: "Завершити роботу")),
+        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати")),
+        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон")),
+        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження")),
+        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "اغلاق", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу")),
+        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
-        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "السبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", tw: "休眠", uk: "Гібернація")),
+        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "السبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація")),
     }
 }
 
@@ -73,6 +83,12 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MKEYS.set((String::new(), Vec::new()));
     MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
     toggle(Kind::Menu);
+}
+
+/// Moves the mark of the current choice in the open menu to row `on`.
+pub fn mark_menu(on: usize) {
+    MITEMS.with_borrow_mut(|items| items.iter_mut().enumerate().for_each(|(i, it)| it.on = i == on));
+    unsafe { invalidate() };
 }
 
 pub(super) fn pick_menu(i: usize) {
@@ -119,9 +135,10 @@ pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
     let mut y = if MHEAD.with_borrow(|h| h.is_some()) { mhead_h() + 9 } else { 6 };
     // a long menu on a small or scaled screen gets lower rows instead of running off it
     let row = MITEMS.with_borrow(|m| {
-        let (heads, seps) = (m.iter().filter(|i| i.head).count() as i32, m.iter().filter(|i| i.sep).count() as i32);
+        let count = |f: fn(&MItem) -> bool| m.iter().filter(|i| f(i)).count() as i32;
+        let (heads, seps, subs) = (count(|i| i.head), count(|i| i.sep), count(|i| !i.sub.is_empty()));
         let room = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - bar_h() - sc(24)) * 100 / sc(100).max(1);
-        ((room - y - 6 - MCAPTION * heads - 9 * seps) / (m.len() as i32 - heads).max(1)).clamp(22, mrow())
+        ((room - y - 6 - MCAPTION * heads - 9 * seps - MSUB * subs) / (m.len() as i32 - heads).max(1)).clamp(22, mrow())
     });
     let rows = MITEMS.with_borrow(|m| {
         m.iter()
@@ -129,7 +146,7 @@ pub(super) fn menu_rows() -> (Vec<(i32, i32)>, i32) {
                 if it.sep {
                     y += 9;
                 }
-                let h = if it.head { MCAPTION } else { row };
+                let h = if it.head { MCAPTION } else if it.sub.is_empty() { row } else { row + MSUB };
                 y += h;
                 (y - h, y)
             })
@@ -160,8 +177,8 @@ pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
         B::Personalization => t!("Персонализация", "Personalization", ar: "التخصيص", ja: "個人用設定", pt: "Personalização", zh: "个性化", es: "Personalización", de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme", tw: "個人化", ko: "개인 설정", uk: "Персоналізація").to_string(),
         B::DiskCleaner => t!("Чистильщик диска", "Disk Cleaner", ar: "منظف القرص", ja: "ディスク クリーナー", pt: "Limpador de Disco", zh: "磁盘清理", es: "Limpiador de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk Temizleyici", tw: "磁碟清理工具", uk: "Очищувач диска").to_string(),
         B::Hardware => t!("Безопасное извлечение устройств", "Safely remove hardware", ar: "قم بإزالة الأجهزة بأمان", ja: "ハードウェアの安全な取り外し", pt: "Remover hardware com segurança", zh: "安全删除硬件", es: "Quitar hardware de forma segura", de: "Hardware sicher entfernen", fr: "Retirer le périphérique en toute sécurité", tr: "Donanımı güvenle kaldır", tw: "安全地移除硬體", uk: "Безпечне виймання пристроїв").to_string(),
-        B::Opacity => tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ar: "عتامة الشريط: {} % (التالي)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", tw: "工作列不透明度：{} %（切換）", uk: "Прозорість панелі: {} % (змінити)", op),
-        B::Oxid => t!("Настройки Oxid", "Oxid settings", ar: "إعدادات أكسيد", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置", tw: "Oxid 設定", uk: "Налаштування Oxid").to_string(),
+        B::Opacity => tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ar: "عتامة الشريط: {} % (التالي)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", es: "Opacidad de la barra: {} % (siguiente)", tw: "工作列不透明度：{} %（切換）", uk: "Прозорість панелі: {} % (змінити)", op),
+        B::Oxid => t!("Настройки Oxid", "Oxid settings", ar: "إعدادات أكسيد", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置", es: "Configuración de Oxid", tw: "Oxid 設定", uk: "Налаштування Oxid").to_string(),
         B::Purge => t!("Удалить мусор Windows (необратимо)", "Remove Windows junk (irreversible)", ar: "إزالة Windows غير المرغوب فيه (لا رجعة فيه)", ja: "Windows の不要なものを削除 (元に戻せません)", pt: "Remover lixo do Windows (irreversível)", zh: "删除 Windows 垃圾文件（不可恢复）", es: "Quitar la basura de Windows (irreversible)", de: "Windows-Ballast entfernen (nicht umkehrbar)", fr: "Supprimer les éléments superflus de Windows (irréversible)", tr: "Windows kalıntılarını sil (geri alınamaz)", tw: "移除 Windows 內建應用程式（無法復原）", uk: "Видалити непотріб Windows (незворотно)").to_string(),
         B::CloseBar => t!("Закрыть панель", "Close the bar", ar: "أغلق الشريط", ja: "バーを閉じる", pt: "Fechar a barra", zh: "关闭任务栏", es: "Cerrar la barra", de: "Leiste schließen", fr: "Fermer la barre", tr: "Çubuğu kapat", tw: "關閉工作列", uk: "Закрити панель").to_string(),
     }
@@ -181,7 +198,7 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
 }
 
 /// The keyboard hint of an item of the bar's menu, shown at its right end ("" = none).
-pub(crate) fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
+fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
         B::WinSettings => "Win+I",
@@ -271,144 +288,9 @@ pub(crate) fn admin_label() -> &'static str {
     t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора")
 }
 
-/// Right-click menu of a Start app: open, open as administrator, show the shortcut's folder.
-pub(super) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
-    if let Some(&ai) = filtered().get(i) {
-        app_menu_of(hw, ai, x, y);
-    }
-}
 
-/// Validates a user-pinned path before allowing elevated `runas` from topbar: must be in the discovered Start catalog
-/// or canonicalize to an existing local (non-UNC) file so a tampered `%APPDATA%\topbar-start.txt` cannot elevate arbitrary targets.
-fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
-    if lock_apps().iter().any(|a| a.path_str.eq_ignore_ascii_case(path)) {
-        return Some((wide(path), path.to_string()));
-    }
-    if path.starts_with("shell:") || path.starts_with(r"\\") {
-        return None;
-    }
-    let canon = std::fs::canonicalize(path).ok()?;
-    if !canon.is_file() {
-        return None;
-    }
-    let s = canon.to_string_lossy().into_owned();
-    let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    if clean.starts_with(r"UNC\") || clean.starts_with(r"\\") {
-        return None;
-    }
-    Some((wide(clean), clean.to_string()))
-}
-
-/// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).
-pub(super) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
-    let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
-    let path = wstr(&lnk);
-    if path.starts_with(GROUP) {
-        return;
-    }
-    app_menu_path_inner(hw, &path, Some(ai), x, y);
-}
-
-/// Right-click menu for any Start app path (Pinned Start Apps or Pinned Group members).
-pub(super) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
-    if path.starts_with(GROUP) {
-        return;
-    }
-    app_menu_path_inner(hw, path, None, x, y);
-}
-
-unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i32, y: i32) {
-    let m = CreatePopupMenu();
-    if m.is_null() {
-        return;
-    }
-    let file = !path.starts_with("shell:");
-    let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
-    let pin_label = if start_pinned(path) { t!("Убрать из Пуска", "Remove from Start", ar: "إزالة من البداية", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»") } else { t!("Добавить в Пуск", "Add to Start", ar: "أضف إلى البداية", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску") };
-    let menu = [
-        (1, t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")),
-        (2, admin_label()),
-        (3, t!("Расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу")),
-        (4, pin_label),
-    ];
-    for (id, label) in menu {
-        if file || id != 3 {
-            let flags = if id == 2 && admin.is_none() { MF_GRAYED } else { MF_STRING };
-            AppendMenuW(m, flags, id, wide(label).as_ptr());
-        }
-    }
-    let mut pt = POINT { x, y };
-    ClientToScreen(hw, &mut pt);
-    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
-    DestroyMenu(m);
-    match cmd {
-        1 => {
-            // by path: the app list may have been reloaded while the menu was open, so the old index can be another app
-            let at = app_idx.and_then(|_| lock_apps().iter().position(|a| a.path_str.eq_ignore_ascii_case(path)));
-            if let Some(ai) = at {
-                run_act(Act::Fav(ai), zeroed(), 0); // opens it and closes Start
-            } else {
-                launch_path(path);
-                close();
-            }
-            return;
-        }
-        2 => {
-            if let Some(admin) = admin { admin.launch(); }
-            return;
-        }
-        3 => {
-            winrust_common::reveal(path);
-        }
-        4 => {
-            start_toggle(path);
-            return; // stay open, the list just changed
-        }
-        _ => return,
-    }
-    close();
-}
-
-pub(super) fn output_title() -> &'static str {
-    t!("Вывод звука", "Audio output", ar: "إخراج الصوت", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
-}
-
-pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
-    devices.iter().enumerate().map(|(i, dev)| {
-        // Prefix duplicates so the number survives truncation on a narrow menu.
-        let same = |d: &&winrust_common::audio::Dev| d.name == dev.name;
-        let label = if devices.iter().filter(same).nth(1).is_some() {
-            format!("{}. {}", devices[..i].iter().filter(same).count() + 1, dev.name)
-        } else {
-            dev.name.clone()
-        };
-        MItem::new(label).on(dev.default)
-    }).collect()
-}
-
-/// The sound outputs to pick from. `back`: opened from the quick settings, which return once a device is picked.
-pub(crate) unsafe fn output_menu(back: bool) {
-    use winrust_common::audio;
-    let devices = audio::devices(false);
-    if devices.is_empty() {
-        let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ar: "لا توجد مخرجات صوتية متاحة", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення");
-        MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
-        return;
-    }
-    let mut pt: POINT = zeroed();
-    GetCursorPos(&mut pt);
-    MENU_ADD.set((if devices.iter().any(|d| d.name.chars().count() > 26) { 80 } else { 0 }, 0));
-    let head = (null_mut(), "\u{E767}", output_title().into(), String::new());
-    // Keep the original IDs even if a headset disconnects while the menu is open.
-    menu(if vert() { pt.y } else { pt.x }, Some(head), output_items(&devices), move |i| {
-        let Some(dev) = devices.get(i) else { return };
-        let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
-        if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {
-            let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", ar: "تعذر تبديل إخراج الصوت", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення");
-            MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
-        }
-        if back {
-            toggle(Kind::Quick);
-        }
-    });
-}
+mod actions;
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
+pub(crate) use actions::{output_menu, speaker_menu};
+#[cfg(test)]
+pub(in crate::fly) use actions::{output_items};

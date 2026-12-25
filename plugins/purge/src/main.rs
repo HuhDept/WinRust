@@ -7,7 +7,7 @@
 // users do not get them back) and the telemetry scheduled tasks. Never touched: the Store, Settings, the shell hosts,
 // runtimes and everything in PROTECTED. Reinstalling an app means Store or winget; deleted tasks do not come back.
 use std::{env, fs, io::Write, path::PathBuf, process::Command};
-use winrust_common::{t, tf};
+use winrust_common::{t, tf, tweaks::TELEMETRY_TASKS};
 
 /// Apps to remove: a package name starts with one of these (a name of 5+ letters without a dot also matches anywhere).
 const JUNK: &[&str] = &[
@@ -30,19 +30,6 @@ const PROTECTED: &[&str] = &[
     "Microsoft.NET", "Microsoft.VCLibs", "Microsoft.UI.Xaml", "Microsoft.WindowsAppRuntime", "Microsoft.SecHealthUI", "Microsoft.AAD.BrokerPlugin",
     "Microsoft.AccountsControl", "Microsoft.LockApp", "Microsoft.XboxIdentityProvider", "Microsoft.GamingServices", "Microsoft.WindowsTerminal",
     "Microsoft.WindowsCalculator", "Microsoft.Paint", "Microsoft.ScreenSketch", "Microsoft.Windows.Photos", "Microsoft.WindowsNotepad",
-];
-
-/// Telemetry scheduled tasks (Tiny11 deletes the same ones).
-const TASKS: &[&str] = &[
-    r"\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
-    r"\Microsoft\Windows\Application Experience\ProgramDataUpdater",
-    r"\Microsoft\Windows\Application Experience\StartupAppTask",
-    r"\Microsoft\Windows\Customer Experience Improvement Program\Consolidator",
-    r"\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip",
-    r"\Microsoft\Windows\Customer Experience Improvement Program\KernelCeipTask",
-    r"\Microsoft\Windows\Feedback\Siuf\DmClient",
-    r"\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
-    r"\Microsoft\Windows\Windows Error Reporting\QueueReporting",
 ];
 
 fn starts(name: &str, list: &[&str]) -> bool {
@@ -129,14 +116,14 @@ fn plan(od: bool, edge: bool) {
         }
         Err(e) => println!("  {e}"),
     }
-    for t in TASKS.iter().filter(|t| task_exists(t)) {
+    for t in TELEMETRY_TASKS.iter().filter(|t| task_exists(t)) {
         println!("{}", tf!("  задача             {t}", "  task               {t}", ar: "  مهمة  {t}", ja: "  タスク             {t}", pt: "  tarefa             {t}", zh: "  任务               {t}", es: "  tarea              {t}", de: "  Aufgabe               {t}", fr: "  tâche              {t}", tr: "  görev                 {t}", tw: "  排程工作            {t}", uk: "  завдання           {t}"));
     }
     if od {
-        println!("{}", tf!("  OneDrive           {}", "  OneDrive           {}", ar: "  ون درايف {}", ja: "  OneDrive           {}", pt: "  OneDrive           {}", zh: "  OneDrive           {}", de: "  OneDrive              {}", tr: "  OneDrive             {}", tw: "  OneDrive            {}", uk: "  OneDrive           {}", onedrive_setup().map_or(t!("не найден", "not present", ar: "غير موجود", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
+        println!("{}", tf!("  OneDrive           {}", "  OneDrive           {}", ar: "  ون درايف {}", ja: "  OneDrive           {}", pt: "  OneDrive           {}", zh: "  OneDrive           {}", es: "  OneDrive           {}", de: "  OneDrive              {}", tr: "  OneDrive             {}", tw: "  OneDrive            {}", uk: "  OneDrive           {}", onedrive_setup().map_or(t!("не найден", "not present", ar: "غير موجود", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
     }
     if edge {
-        println!("{}", tf!("  Edge               {}", "  Edge               {}", ar: "  حافة {}", ja: "  Edge               {}", pt: "  Edge               {}", zh: "  Edge               {}", de: "  Edge                  {}", tr: "  Edge                 {}", tw: "  Edge                {}", uk: "  Edge               {}", edge_setup().map_or(t!("не найден", "not present", ar: "غير موجود", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
+        println!("{}", tf!("  Edge               {}", "  Edge               {}", ar: "  حافة {}", ja: "  Edge               {}", pt: "  Edge               {}", zh: "  Edge               {}", es: "  Edge               {}", de: "  Edge                  {}", tr: "  Edge                 {}", tw: "  Edge                {}", uk: "  Edge               {}", edge_setup().map_or(t!("не найден", "not present", ar: "غير موجود", ja: "見つかりません", pt: "não encontrado", zh: "未安装", es: "no existe", de: "nicht vorhanden", fr: "absent", tr: "mevcut değil", tw: "未安裝", uk: "не знайдено").to_string(), |p| p.display().to_string())));
     }
 }
 
@@ -155,11 +142,11 @@ fn apply(od: bool, edge: bool) -> Result<(), String> {
     };
     for i in found()? {
         match i {
-            Item::Appx { full, name } => did(tf!("приложение {name}", "app {name}", ar: "تطبيق  {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop")).0),
+            Item::Appx { full, name } => did(tf!("приложение {name}", "app {name}", ar: "تطبيق  {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", es: "aplicación {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop")).0),
             Item::Prov { pkg, name } => did(tf!("подготовлено {name}", "provisioned {name}", ar: "تم توفير {name}", ja: "プロビジョニング {name}", pt: "provisionado {name}", zh: "预置应用 {name}", es: "en imagen {name}", de: "bereitgestellt {name}", fr: "application préinstallée {name}", tr: "ön yüklü {name}", tw: "預載應用程式 {name}", uk: "підготовлено {name}"), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop")).0),
         }
     }
-    for t in TASKS.iter().filter(|t| task_exists(t)) {
+    for t in TELEMETRY_TASKS.iter().filter(|t| task_exists(t)) {
         did(tf!("задача {t}", "task {t}", ar: "مهمة  {t}", ja: "タスク {t}", pt: "tarefa {t}", zh: "任务 {t}", es: "tarea {t}", de: "Aufgabe {t}", fr: "tâche {t}", tr: "görev {t}", tw: "排程工作 {t}", uk: "завдання {t}"), run("schtasks.exe", &["/Delete", "/TN", t, "/F"]).0);
     }
     if od {
@@ -185,7 +172,7 @@ fn apply(od: bool, edge: bool) -> Result<(), String> {
 
 fn main() {
     winrust_common::utf8_console();
-    let a: Vec<String> = env::args().skip(1).collect();
+    let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let has = |f: &str| a.iter().any(|x| x == f);
     let r = if has("--ask") {
         plan(has("--onedrive"), has("--edge"));
@@ -194,7 +181,8 @@ fn main() {
 This REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: ", ar: "\r\n يؤدي هذا إلى إزالة التطبيقات المذكورة أعلاه للأبد، ولا يمكن التراجع عنها. اكتب نعم للمتابعة: ", ja: "
 上記のアプリを完全に削除します。元に戻せません。続けるには YES と入力してください: ", pt: "
 Isto REMOVE os aplicativos acima DEFINITIVAMENTE, não há como desfazer. Digite YES para continuar: ", zh: "
-这将永久删除上面的应用，无法撤销。输入 YES 继续: ", tw: "
+这将永久删除上面的应用，无法撤销。输入 YES 继续: ", es: "
+Esto QUITARÁ las aplicaciones anteriores PARA SIEMPRE; no se puede deshacer. Escribe YES para continuar: ", tw: "
 這將永久移除上述應用程式，且無法復原。請輸入 YES 以繼續: ", uk: "
 Це НАЗАВЖДИ ВИДАЛИТЬ зазначені вище програми, скасувати дію неможливо. Введіть YES, щоб продовжити: "));
         let _ = std::io::stdout().flush();
@@ -206,7 +194,8 @@ Isto REMOVE os aplicativos acima DEFINITIVAMENTE, não há como desfazer. Digite
 Press Enter to close.", ar: "\r\nاضغط على Enter للإغلاق.", ja: "
 Enter キーを押すと閉じます。", pt: "
 Pressione Enter para fechar.", zh: "
-按 Enter 关闭。", tw: "
+按 Enter 关闭。", es: "
+Pulsa Enter para cerrar.", tw: "
 請按 Enter 鍵關閉。", uk: "
 Натисніть Enter, щоб закрити."));
         let _ = std::io::stdin().read_line(&mut line);

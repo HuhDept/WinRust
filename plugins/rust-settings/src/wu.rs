@@ -61,6 +61,23 @@ fn search(s: &IUpdateSession) -> windows::core::Result<IUpdateCollection> {
     unsafe { s.CreateUpdateSearcher()?.Search(&BSTR::from("IsInstalled=0 and IsHidden=0"))?.Updates() }
 }
 
+/// The day (local time) Windows last looked for updates by itself or on request, "2026-12-22".
+pub fn last_check() -> Option<String> {
+    use windows::Win32::System::Variant::{VT_DATE, VariantTimeToSystemTime};
+    unsafe {
+        let au: IAutomaticUpdates2 = CoCreateInstance(&AutomaticUpdates, None, CLSCTX_INPROC_SERVER).ok()?;
+        let v = au.Results().ok()?.LastSearchSuccessDate().ok()?;
+        let v = &v.Anonymous.Anonymous;
+        let mut utc = std::mem::zeroed();
+        if v.vt != VT_DATE || VariantTimeToSystemTime(v.Anonymous.date, &mut utc) == 0 {
+            return None;
+        }
+        let mut t = std::mem::zeroed();
+        windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime(None, &utc, &mut t).ok()?;
+        Some(format!("{}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay))
+    }
+}
+
 /// Optional: Windows would not install it by itself. It is not selected automatically (`AutoSelectOnWebSites`: driver
 /// offers, previews) or is offered only to someone who browses for it (`IUpdate3::BrowseOnly`).
 fn is_optional(u: &IUpdate) -> bool {
@@ -125,7 +142,7 @@ pub fn check(done: impl FnOnce() + Send + 'static) {
             let note = if t.is_empty() {
                 t!("Обновлений нет: установлены все", "You're up to date", ar: "أنت مطلع على آخر المستجدات", ja: "最新の状態です", pt: "Você está atualizado", zh: "已安装所有更新", es: "Estás al día", de: "Sie sind auf dem neuesten Stand", fr: "Votre système est à jour", tr: "Her şey güncel", tw: "您的裝置已是最新狀態", uk: "Оновлень немає: усе встановлено").into()
             } else {
-                tf!("Найдено обновлений: {}", "Updates found: {}", ar: "تم العثور على تحديثات : {}", ja: "見つかった更新プログラム: {}", pt: "Atualizações encontradas: {}", zh: "找到更新：{}", es: "Actualizaciones encontradas: {}", de: "Gefundene Updates: {}", fr: "Mises à jour trouvées : {}", tr: "Bulunan güncellemeler: {}", tw: "找到更新：{}", uk: "Знайдено оновлень: {}", n) + &if n < t.len() { tf!(", необязательных: {}", ", optional: {}", ar: "، اختياري: {}", ja: "、オプション: {}", pt: ", opcionais: {}", zh: "，可选：{}", tw: "，選用：{}", uk: ", необов'язкових: {}", t.len() - n) } else { String::new() }
+                tf!("Найдено обновлений: {}", "Updates found: {}", ar: "تم العثور على تحديثات : {}", ja: "見つかった更新プログラム: {}", pt: "Atualizações encontradas: {}", zh: "找到更新：{}", es: "Actualizaciones encontradas: {}", de: "Gefundene Updates: {}", fr: "Mises à jour trouvées : {}", tr: "Bulunan güncellemeler: {}", tw: "找到更新：{}", uk: "Знайдено оновлень: {}", n) + &if n < t.len() { tf!(", необязательных: {}", ", optional: {}", ar: "، اختياري: {}", ja: "、オプション: {}", pt: ", opcionais: {}", zh: "，可选：{}", es: ", opcionales: {}", tw: "，選用：{}", uk: ", необов'язкових: {}", t.len() - n) } else { String::new() }
             };
             with(|s| {
                 s.picked.retain(|p| t.iter().any(|f| f.optional && &f.id == p)); // a pick survives a new search
@@ -173,7 +190,7 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                     }
                 }
                 if found.Count()? == 0 {
-                    return Ok(t!("Нечего устанавливать", "Nothing to install", ar: "لا يوجد شيء للتثبيت", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати").into());
+                    return Ok(t!("Нечего устанавливать", "Nothing to install", ar: "لا يوجد شيء للتثبيت", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати").into());
                 }
                 let d = s.CreateUpdateDownloader()?;
                 d.SetUpdates(&found)?;
