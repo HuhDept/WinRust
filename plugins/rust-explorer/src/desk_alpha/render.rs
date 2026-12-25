@@ -62,11 +62,12 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, 20, pad_top, gap, pad_bot, cw, ch);
         let max_lbl_w = (tw - pad_x * 2).max(24);
         let (ref raw, ref name, is_dir, hdr, sys_idx) = rows_snap[i];
+        let link = crate::desk_arrow::is_shortcut_name(raw);
         let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
         let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, text_h, pad_top, gap, pad_bot, cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
-        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
+        items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, link, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
     }
     STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
 }
@@ -99,6 +100,15 @@ unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[
             for y in y0..y1 { buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize].fill(bg); }
         }
     }
+}
+
+/// The shell's shortcut arrow drawn in the same square as the icon: the glyph sits at the bottom-left inside its own
+/// (square) canvas, so it needs no offset.
+unsafe fn draw_link_arrow(g: *mut GpGraphics, x: i32, y: i32, px: i32, faded: bool) {
+    let arrow = crate::desk_arrow::get(px);
+    if arrow.is_null() { return; }
+    if faded { draw_faded(g, arrow, x, y, px); }
+    else { GdipDrawImageRectI(g, arrow as *mut GpImage, x, y, px, px); }
 }
 
 /// An icon at half strength (a cut file waiting to be pasted).
@@ -156,6 +166,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         if rects_intersect(rect_inflate(it.tile, 6), dirty) {
             let thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
             if thumb.is_null() { let _ = desk_icons::ensure_cached(it.sys_idx, icon_px); }
+            if it.link { let _ = crate::desk_arrow::ensure(icon_px); }
             if let Some(p) = &it.thumb_path { crate::desk_thumbs::ensure(list, p, icon_px); }
         }
     }
@@ -163,6 +174,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         for icon in &ghost.icons {
             let _ = desk_icons::ensure_cached(icon.sys_idx, icon_px);
         }
+        if ghost.icons.iter().any(|i| i.link) { let _ = crate::desk_arrow::ensure(icon_px); }
     }
 
     let pre_dirty = SURFACE_DIRTY.replace(false);
@@ -193,10 +205,17 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     else if it.sel { draw_rounded_rect(g, it.tile, rad, 0x3DFF_FFFF, Some((0x7AFF_FFFF, 1.0))); }
                     else if is_hot { draw_rounded_rect(g, it.tile, rad, 0x24FF_FFFF, Some((0x3DFF_FFFF, 1.0))); }
 
+                    let (ix, iy) = (it.cx - icon_px / 2, it.iy);
                     let gp_thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
                     let gp_icon = if gp_thumb.is_null() { desk_icons::get_cached(it.sys_idx, icon_px) } else { gp_thumb };
-                    if !gp_icon.is_null() && it.clip == crate::clipcue::CUT { draw_faded(g, gp_icon, it.cx - icon_px / 2, it.iy, icon_px); } // cut: half-faded, like Explorer
-                    else if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - icon_px / 2, it.iy, icon_px, icon_px); }
+                    if !gp_icon.is_null() && it.clip == crate::clipcue::CUT {
+                        draw_faded(g, gp_icon, ix, iy, icon_px); // cut: half-faded, like Explorer
+                        if it.link { draw_link_arrow(g, ix, iy, icon_px, true); }
+                    }
+                    else if !gp_icon.is_null() {
+                        GdipDrawImageRectI(g, gp_icon as *mut GpImage, ix, iy, icon_px, icon_px);
+                        if it.link { draw_link_arrow(g, ix, iy, icon_px, false); }
+                    }
                     if it.clip == crate::clipcue::COPY { draw_rounded_rect(g, it.tile, rad, 0, Some((argb(150, accent), 1.0))); } // copied: a thin accent outline
                     if !(edit_snap.is_some() && it.sel) {
                         if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, label_lines(it.sel)) {
@@ -217,6 +236,12 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                             let gp = desk_icons::get_cached(icon.sys_idx, icon_px);
                             if !gp.is_null() {
                                 GdipDrawImageRectRectI(g, gp as *mut GpImage, icon.x, icon.y, icon_px, icon_px, 0, 0, icon_px, icon_px, UnitPixel, ia, 0, ptr::null_mut());
+                            }
+                            if icon.link {
+                                let arrow = crate::desk_arrow::get(icon_px);
+                                if !arrow.is_null() {
+                                    GdipDrawImageRectRectI(g, arrow as *mut GpImage, icon.x, icon.y, icon_px, icon_px, 0, 0, icon_px, icon_px, UnitPixel, ia, 0, ptr::null_mut());
+                                }
                             }
                         }
                         GdipDisposeImageAttributes(ia);
