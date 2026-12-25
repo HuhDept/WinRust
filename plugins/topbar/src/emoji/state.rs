@@ -166,14 +166,17 @@ pub(super) unsafe fn close_picker() {
 
 pub(super) unsafe fn pick_char(ch: &'static str) {
     let target = TARGET.get();
-    if !SYM_MODE.get() {
+    if target.is_null() || IsWindow(target) == 0 || GetForegroundWindow() != target {
+        return;
+    }
+    let inputs = utf16_inputs(ch);
+    if inputs.is_empty() || SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) == 0 {
+        return;
+    }
+    if !SYM_MODE.get() && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.is_empty())) {
         MRU.with_borrow_mut(|v| push_mru(v, ch));
         let hw = HW.get();
         if !hw.is_null() { InvalidateRect(hw, null(), 0); }
-    }
-    if !target.is_null() && IsWindow(target) != 0 {
-        let inputs = utf16_inputs(ch);
-        if !inputs.is_empty() { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32); }
     }
 }
 
@@ -290,8 +293,8 @@ pub unsafe fn show() {
     let (x, y) = anchor_pos(anchor, w, h);
     SetWindowPos(hw, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     super::keys::OPEN_HW.store(hw as isize, Ordering::SeqCst);
-    super::input::clicked(); // clear stale click state before polling for outside clicks
-    SetTimer(hw, super::input::CLOSE_TIMER, 30, None);
+    super::input::sync_mouse_state();
+    SetTimer(hw, super::input::CLOSE_TIMER, super::input::CLOSE_POLL_MS, None);
     InvalidateRect(hw, null(), 0);
 }
 

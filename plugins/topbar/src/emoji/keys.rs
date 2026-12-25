@@ -3,7 +3,8 @@
 use super::*;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardLayout, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_SHIFT, VK_SPACE,
+    GetKeyState, GetKeyboardLayout, ToUnicodeEx, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_MENU, VK_RMENU, VK_SHIFT,
+    VK_SPACE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
@@ -29,20 +30,24 @@ pub fn wants_key(vk: u16, ctrl: bool) -> bool {
 }
 
 /// Forward a key press from the low-level keyboard hook to the non-activating picker window.
-pub unsafe fn forward_key(vk: u16, scan: u16, ctrl: bool, shift: bool) -> bool {
+pub unsafe fn forward_key(vk: u16, scan: u16, ctrl: bool, shift: bool, altgr: bool) -> bool {
     let hw = OPEN_HW.load(Ordering::SeqCst) as HWND;
     if hw.is_null() {
         return false;
     }
-    let mods = (ctrl as isize) | ((shift as isize) << 1);
-    PostMessageW(hw, KEY, vk as usize, (scan as isize) | (mods << 16));
-    true
+    let mods = (ctrl as isize) | ((shift as isize) << 1) | ((altgr as isize) << 2);
+    PostMessageW(hw, KEY, vk as usize, (scan as isize) | (mods << 16)) != 0
 }
 
-unsafe fn translate_key(vk: u16, scan: u16, shift: bool) -> Option<char> {
+unsafe fn translate_key(vk: u16, scan: u16, shift: bool, altgr: bool) -> Vec<char> {
     let mut ks = [0u8; 256];
     if shift {
         ks[VK_SHIFT as usize] = 0x80;
+    }
+    if altgr {
+        ks[VK_CONTROL as usize] = 0x80;
+        ks[VK_MENU as usize] = 0x80;
+        ks[VK_RMENU as usize] = 0x80;
     }
     if GetKeyState(VK_CAPITAL as i32) & 1 != 0 {
         ks[VK_CAPITAL as usize] = 0x01;
@@ -58,9 +63,9 @@ unsafe fn translate_key(vk: u16, scan: u16, shift: bool) -> Option<char> {
     // Flag 0x4 (Windows 10 1607+): do not modify keyboard state (preserves dead keys).
     let n = ToUnicodeEx(vk as u32, scan as u32, ks.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 0x4, hkl);
     if n > 0 {
-        char::decode_utf16(buf[..n as usize].iter().copied()).next().and_then(Result::ok)
+        char::decode_utf16(buf[..n as usize].iter().copied()).filter_map(Result::ok).collect()
     } else {
-        None
+        Vec::new()
     }
 }
 
@@ -68,13 +73,13 @@ pub(super) unsafe fn on_forwarded_key(hw: HWND, wp: WPARAM, lp: LPARAM) {
     let vk = wp as u16;
     let scan = (lp & 0xFFFF) as u16;
     let mods = ((lp >> 16) & 0xFF) as u8;
-    let (ctrl, shift) = (mods & 1 != 0, mods & 2 != 0);
+    let (ctrl, shift, altgr) = (mods & 1 != 0, mods & 2 != 0, mods & 4 != 0);
     match vk {
         VK_ESCAPE | VK_DELETE | VK_RETURN | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => on_keydown(hw, vk),
         VK_BACK => on_char(hw, if ctrl { 127 } else { 8 }),
         0x41 if ctrl => on_char(hw, 1),
         _ if !ctrl => {
-            if let Some(ch) = translate_key(vk, scan, shift) {
+            for ch in translate_key(vk, scan, shift, altgr) {
                 if ch >= ' ' && ch != '\x7f' {
                     on_char(hw, ch as u32);
                 }

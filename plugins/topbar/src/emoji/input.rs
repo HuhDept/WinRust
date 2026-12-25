@@ -1,5 +1,5 @@
 use super::*;
-use super::keys::{KEY, OPEN_HW, on_char, on_forwarded_key, on_keydown};
+use super::keys::{KEY, OPEN_HW, on_forwarded_key};
 use std::sync::atomic::Ordering;
 use windows_sys::Win32::Graphics::Gdi::PtInRect;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
@@ -8,15 +8,34 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 pub(super) const CLOSE_TIMER: usize = 1;
+pub(super) const CLOSE_POLL_MS: u32 = 30;
 
 thread_local! {
     /// The scale of the monitor the picker opened on; the bar can be on one with another scale.
     pub(super) static PICKER_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
+    static MOUSE_DOWN: Cell<u8> = const { Cell::new(0) };
 }
 
-pub(super) unsafe fn clicked() -> bool {
-    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|b| GetAsyncKeyState(b as i32) != 0).contains(&true)
+unsafe fn mouse_mask() -> u8 {
+    let mut mask = 0u8;
+    for (i, b) in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().enumerate() {
+        if GetAsyncKeyState(b as i32) < 0 {
+            mask |= 1 << i;
+        }
+    }
+    mask
+}
+
+/// Snapshot currently held mouse buttons so a pre-existing hold or inside click does not dismiss.
+pub(super) unsafe fn sync_mouse_state() {
+    MOUSE_DOWN.set(mouse_mask());
+}
+
+unsafe fn fresh_click() -> bool {
+    let now = mouse_mask();
+    let prev = MOUSE_DOWN.replace(now);
+    (now & !prev) != 0
 }
 
 /// Runs `f` with `sc` at the picker's scale.
@@ -43,11 +62,11 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
         WM_TIMER if wp == CLOSE_TIMER => {
             let target = TARGET.get();
             let fg = GetForegroundWindow();
-            if !fg.is_null() && fg != target && !target.is_null() && crate::layout_state::pid_of(target) != std::process::id() {
+            if !fg.is_null() && fg != target && fg != hw && crate::layout_state::pid_of(fg) != std::process::id() {
                 close_picker();
                 return 0;
             }
-            if clicked() && !DRAGGING.get() {
+            if fresh_click() && !DRAGGING.get() {
                 let mut pt: POINT = zeroed();
                 let mut rc: RECT = zeroed();
                 if GetCursorPos(&mut pt) != 0 && GetWindowRect(hw, &mut rc) != 0 && PtInRect(&rc, pt) == 0 {
@@ -70,7 +89,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             0
         }
         WM_LBUTTONDOWN => {
-            clicked(); // consume this click so a quick pointer exit does not trigger outside-click dismiss
+            sync_mouse_state();
             let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             match hit_at(pt) {
                 Some(Hit::Close) => close_picker(),
@@ -79,7 +98,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
                     DRAGGING.set(true);
                     SendMessageW(hw, WM_NCLBUTTONDOWN, HTCAPTION as usize, 0);
                     DRAGGING.set(false);
-                    clicked();
+                    sync_mouse_state();
                 }
                 Some(Hit::Search) => {
                     if SEL_ALL.replace(false) {
@@ -153,14 +172,6 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             } else {
                 DefWindowProcW(hw, msg, wp, lp)
             }
-        }
-        WM_KEYDOWN => {
-            on_keydown(hw, wp as u16);
-            0
-        }
-        WM_CHAR => {
-            on_char(hw, wp as u32);
-            0
         }
         WM_DESTROY => {
             OPEN_HW.store(0, Ordering::SeqCst);
