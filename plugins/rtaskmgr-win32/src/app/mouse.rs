@@ -78,12 +78,7 @@ impl App {
     }
 
     pub fn btn_enabled(&self, ui: &Ui, d: &Data, b: Btn) -> bool {
-        let has_sel = ui.sel.is_some();
-        match b {
-            Btn::RunTask | Btn::More => true,
-            Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
-            Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => has_sel,
-        }
+        enabled(ui, d, b)
     }
 
     // ================= события мыши/клавиатуры =================
@@ -199,6 +194,15 @@ impl App {
         self.invalidate();
     }
 
+}
+
+/// Whether a button above the list can be pressed.
+pub(super) fn enabled(ui: &Ui, d: &Data, b: Btn) -> bool {
+    match b {
+        Btn::RunTask | Btn::More => true,
+        Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
+        Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => ui.sel.is_some(),
+    }
 }
 
 /// Whether there is anything to do for these buttons: a running service cannot be started, an enabled entry not enabled.
