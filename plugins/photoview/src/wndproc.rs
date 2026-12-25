@@ -4,7 +4,8 @@ use crate::{
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{
-    path::Path, ptr::null,
+    path::Path,
+    ptr::null,
     sync::{Arc, atomic::Ordering::Relaxed},
 };
 use windows_sys::Win32::{
