@@ -157,7 +157,7 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
     let many = class == "edit" && unsafe { GetWindowLongW(h, GWL_STYLE) } & ES_MULTILINE != 0;
     let theme = if many && theme == "DarkMode_CFD" { "DarkMode_Explorer" } else { theme };
     unsafe { SetWindowTheme(h, w(theme).as_ptr(), null()) };
-    if many {
+    if many || class == "listbox" {
         unsafe { SetWindowSubclass(h, Some(edge_proc), 2, 0) };
     }
     match class.as_str() {
