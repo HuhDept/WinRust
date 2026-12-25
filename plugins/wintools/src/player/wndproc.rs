@@ -238,7 +238,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 layout(h);
             }
             25 => fullscreen(h, false),
-            26 => mute(h),
+            26 => {
+                mute();
+                redraw(h);
+            }
             id @ 30..=35 => set_rate(RATES[id - 30]),
             40 => seek_by(h, -5),
             41 => seek_by(h, 5),

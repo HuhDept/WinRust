@@ -90,14 +90,13 @@ mod tests {
     fn mute_comes_back_to_the_volume_from_before() {
         use super::state::{mute, set_vol, volume};
 
-        let h = std::ptr::null_mut();
         set_vol(0.35);
-        mute(h);
+        mute();
         assert_eq!(volume(), 0.0);
-        mute(h);
+        mute();
         assert_eq!(volume(), 0.35);
         set_vol(-0.05); // turned down to nothing by hand
-        mute(h);
+        mute();
         assert_eq!(volume(), 0.35);
         set_vol(1.05);
         assert_eq!(volume(), 1.0);

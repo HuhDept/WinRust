@@ -155,13 +155,12 @@ pub(super) fn set_vol(v: f32) {
 }
 
 /// Silence, or the volume from before it.
-pub(super) fn mute(h: HWND) {
+pub(super) fn mute() {
     let v = volume();
     if v > 0.0 {
         BEFORE_MUTE.set(v);
     }
     set_vol(if v > 0.0 { 0.0 } else { BEFORE_MUTE.get() });
-    redraw(h);
 }
 
 pub(super) fn shown() -> Shown {

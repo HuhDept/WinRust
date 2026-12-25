@@ -227,7 +227,10 @@ pub(super) fn activate(h: HWND, part: Part) {
         Part::Prev => step(h, -1),
         Part::Play => toggle(h),
         Part::Next => step(h, 1),
-        Part::Speaker => mute(h),
+        Part::Speaker => {
+            mute();
+            redraw(h);
+        }
         Part::Row(i) => {
             if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
                 open(h, p);
