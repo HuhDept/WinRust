@@ -2,6 +2,7 @@
 
 mod audio;
 mod layout;
+mod writer;
 
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
@@ -64,6 +65,7 @@ pub(in crate::fly) unsafe fn on_open() {
 /// Releases cached app icons and clears drag state when the flyout closes.
 pub(in crate::fly) unsafe fn on_close() {
     MIXER_DRAG_PID.set(None);
+    writer::release_cache();
     clear_icons();
 }
 
@@ -102,8 +104,10 @@ pub(in crate::fly) fn request_read() {
     MIXER_READ.with_borrow_mut(ReadSlot::request);
 }
 
-pub(in crate::fly) fn refresh_read() {
-    MIXER_READ.with_borrow_mut(ReadSlot::refresh);
+pub(in crate::fly) fn cancel_drag() {
+    if MIXER_DRAG_PID.take().is_some() {
+        writer::release_cache();
+    }
 }
 
 /// Delivers any completed background snapshot and starts a new read if requested.
@@ -148,7 +152,8 @@ fn slide_app(id: u32, x: i32, rect: RECT) -> bool {
         Some(a.pids.clone())
     });
     if let Some(pids) = pids {
-        audio::set_app_volume(&pids, v);
+        MIXER_READ.with_borrow_mut(ReadSlot::invalidate);
+        writer::set_volume(id, pids, v, v <= 0);
     }
     true
 }
@@ -171,8 +176,8 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
                 Some((a.pids.clone(), a.muted))
             });
             if let Some((pids, muted)) = next {
-                audio::set_app_mute(&pids, muted);
-                refresh_read();
+                MIXER_READ.with_borrow_mut(ReadSlot::invalidate);
+                writer::set_mute(id, pids, muted);
             }
             true
         }
@@ -196,8 +201,8 @@ pub(in crate::fly) fn drag_move(x: i32) -> bool {
 /// Finishes a per-app slider drag on `WM_LBUTTONUP`.
 pub(in crate::fly) fn drag_end() {
     MIXER_DRAG_PID.set(None);
-    refresh_read();
-    wake_reads(READS_READY);
+    MIXER_READ.with_borrow_mut(ReadSlot::invalidate);
+    writer::release_cache();
 }
 
 pub(in crate::fly) unsafe fn wheel(hw: HWND, wp: WPARAM) {

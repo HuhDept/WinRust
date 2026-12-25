@@ -1,6 +1,5 @@
 //! Core Audio per-app session reading, volume and mute control for the Volume Mixer flyout.
 
-use std::ptr::null;
 use windows::{
     Win32::{
         Media::Audio::{
@@ -237,7 +236,7 @@ pub(super) fn read_apps() -> Vec<MixerApp> {
     merge_sessions(raw, friendly_name)
 }
 
-fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
+pub(super) fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
     let wants_sys = pids.contains(&0);
     let list = if wants_sys && pids.len() == 1 { sessions_of(default_device(false)) } else { all_sessions() };
     list.into_iter()
@@ -247,26 +246,6 @@ fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
         })
         .filter_map(|s| s.cast::<ISimpleAudioVolume>().ok())
         .collect()
-}
-
-pub(super) fn set_app_volume(pids: &[u32], vol: i32) {
-    let vol = vol.clamp(0, 100);
-    let level = vol as f32 / 100.0;
-    let want_mute = vol <= 0;
-    for a in app_volumes(pids) {
-        unsafe {
-            let _ = a.SetMasterVolume(level, null());
-            let _ = a.SetMute(want_mute, null());
-        }
-    }
-}
-
-pub(super) fn set_app_mute(pids: &[u32], muted: bool) {
-    for a in app_volumes(pids) {
-        unsafe {
-            let _ = a.SetMute(muted, null());
-        }
-    }
 }
 
 #[cfg(test)]
