@@ -16,13 +16,13 @@ unsafe fn app_windows() -> Vec<HWND> {
     v
 }
 
-/// The work areas of all monitors and the one `w` is on.
-unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], Vec<[i32; 4]>)> {
+/// The work area and monitor bounds of all monitors and the one `w` is on.
+unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], [i32; 4], Vec<([i32; 4], [i32; 4])>)> {
     unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> i32 {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(m, &mut mi) != 0 {
-            (*(lp as *mut Vec<[i32; 4]>)).push(arr(mi.rcWork));
+            (*(lp as *mut Vec<([i32; 4], [i32; 4])>)).push((arr(mi.rcWork), arr(mi.rcMonitor)));
         }
         1
     }
@@ -31,9 +31,9 @@ unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], Vec<[i32; 4]>)> {
     if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
         return None;
     }
-    let mut all: Vec<[i32; 4]> = Vec::new();
+    let mut all: Vec<([i32; 4], [i32; 4])> = Vec::new();
     EnumDisplayMonitors(null_mut(), null(), Some(each), &mut all as *mut _ as LPARAM);
-    Some((arr(mi.rcWork), all))
+    Some((arr(mi.rcWork), arr(mi.rcMonitor), all))
 }
 
 /// Puts the visible frame of `w` at `target`. Twice: a move onto a monitor with another DPI makes the app resize itself
@@ -49,6 +49,78 @@ unsafe fn place_frame(w: HWND, target: [i32; 4]) {
         SetWindowPos(w, null_mut(), l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
         // let the app finish what the move started (its own resize for the new DPI) before the next pass measures it.
         SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut());
+    }
+}
+
+/// The whole rectangle and the DPI of the monitor a work area belongs to.
+unsafe fn monitor_of_area(area: [i32; 4]) -> Option<([i32; 4], i32)> {
+    let r = RECT { left: area[0], top: area[1], right: area[2], bottom: area[3] };
+    let m = MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(m, &mut mi) == 0 {
+        return None;
+    }
+    let (mut dx, mut dy) = (96u32, 96u32);
+    windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(m, 0, &mut dx, &mut dy); // 0: MDT_EFFECTIVE_DPI
+    Some((arr(mi.rcMonitor), dx.max(96) as i32))
+}
+
+/// Moves `w` from the work area `from` to `to` with as few size changes as possible, each of them is a visible flicker:
+/// - maximized or full screen: straight across, never restored on the way (that showed it small, then big again);
+/// - else moved without a size: on a monitor with another scale the app resizes itself once, and forcing the old size
+///   back made it lay itself out two more times.
+unsafe fn to_monitor(w: HWND, state: crate::winkeys::State, from: [i32; 4], to: [i32; 4], sizable: bool) {
+    use crate::winkeys::{State, move_to, slot_rect, with_border};
+    let (Some((from_mon, from_dpi)), Some((to_mon, to_dpi))) = (monitor_of_area(from), monitor_of_area(to)) else { return };
+    let window = || {
+        let mut r: RECT = zeroed();
+        GetWindowRect(w, &mut r);
+        arr(r)
+    };
+    let put = |r: [i32; 4], flags: u32| {
+        SetWindowPos(w, null_mut(), r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOZORDER | SWP_NOACTIVATE | flags);
+        // let the app finish what the move started (its own resize for the new DPI) before it is measured again
+        SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut());
+    };
+    let scaled = |v: i32| (v as i64 * to_dpi as i64 / from_dpi as i64) as i32; // the size the app will give itself there
+    let unscaled = |v: i32| (v as i64 * from_dpi as i64 / to_dpi as i64) as i32;
+    let r = window();
+    let full = GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION
+        && r[0] <= from_mon[0] && r[1] <= from_mon[1] && r[2] >= from_mon[2] && r[3] >= from_mon[3];
+    if full || state == State::Maximized {
+        // the same overhang past the edges; Windows itself corrects a maximized window's borders for the new scale
+        let (a, b) = if full { (from_mon, to_mon) } else { (from, to) };
+        let target = [b[0] + r[0] - a[0], b[1] + r[1] - a[1], b[2] + r[2] - a[2], b[3] + r[3] - a[3]];
+        put(target, 0);
+        if full && window() != target {
+            put(target, 0);
+        }
+        return;
+    }
+    if let State::Snapped(s) = state {
+        // sent smaller by the scale, so that the app's own resize lands on the slot
+        let t = slot_rect(crate::winkeys::slot_for_monitor(s, crate::winkeys::is_portrait(to)), to);
+        put(with_border([t[0], t[1], t[0] + unscaled(t[2] - t[0]), t[1] + unscaled(t[3] - t[1])], r, arr(frame(w))), 0);
+        if arr(frame(w)) != t {
+            put(with_border(t, window(), arr(frame(w))), 0);
+        }
+        return;
+    }
+    let f = arr(frame(w));
+    let (fw, fh) = (f[2] - f[0], f[3] - f[1]);
+    // the same relative place, held inside the work area with the size it will have there
+    let t = move_to([f[0], f[1], f[0] + scaled(fw), f[1] + scaled(fh)], from, to);
+    let (nw, nh) = (t[2] - t[0], t[3] - t[1]);
+    let fits = nw == scaled(fw) && nh == scaled(fh);
+    let size = if fits { (fw, fh) } else { (unscaled(nw).min(fw), unscaled(nh).min(fh)) };
+    put(with_border([t[0], t[1], t[0] + size.0, t[1] + size.1], r, f), if fits || !sizable { SWP_NOSIZE } else { 0 });
+    // an app that chose another size and now sticks out of the screen: pulled back in
+    let f = arr(frame(w));
+    let (cw, ch) = ((f[2] - f[0]).min(to[2] - to[0]), (f[3] - f[1]).min(to[3] - to[1]));
+    if sizable && (f[2] > to[2] || f[3] > to[3] || f[0] < to[0] || f[1] < to[1]) {
+        let (x, y) = (f[0].clamp(to[0], to[2] - cw), f[1].clamp(to[1], to[3] - ch));
+        put(with_border([x, y, x + cw, y + ch], window(), f), if (cw, ch) == (f[2] - f[0], f[3] - f[1]) { SWP_NOSIZE } else { 0 });
     }
 }
 
@@ -74,32 +146,25 @@ pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
 }
 
 unsafe fn arrow(key: usize, shift: bool) {
-    use crate::winkeys::{Arrow, State, Step, neighbour, slot_rect, state_of};
+    use crate::winkeys::{Arrow, State, Step, is_portrait, neighbour, slot_for_monitor, slot_rect, state_of, step_for};
     let Some(key) = [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down].get(key).copied() else { return };
     let w = GetForegroundWindow();
     if w.is_null() || IsIconic(w) != 0 || !app_windows().contains(&w) {
         return;
     }
-    let Some((work, all)) = work_areas_of(w) else { return };
+    let Some((work, mon, all)) = work_areas_of(w) else { return };
+    let works: Vec<[i32; 4]> = all.iter().map(|&(wk, _)| wk).collect();
     let style = GetWindowLongW(w, GWL_STYLE) as u32;
     let sizable = style & WS_THICKFRAME != 0;
     let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(w).max(96) as i32;
     let state = state_of(IsZoomed(w) != 0, arr(frame(w)), work, 16 * dpi / 96);
     if shift {
         // Win+Shift+Left/Right: the same window on the next monitor, maximized stays maximized, a half stays that half
-        let Some(next) = neighbour(work, &all, key).map(|i| all[i]) else { return };
-        match state {
-            State::Maximized => {
-                ShowWindow(w, SW_RESTORE);
-                place_frame(w, crate::winkeys::move_to(arr(frame(w)), work, next));
-                ShowWindow(w, SW_MAXIMIZE);
-            }
-            State::Snapped(s) => place_frame(w, slot_rect(s, next)),
-            State::Normal => place_frame(w, crate::winkeys::move_to(arr(frame(w)), work, next)),
-        }
+        let Some(next) = crate::winkeys::cycle(work, &works, key).map(|i| works[i]) else { return };
+        to_monitor(w, state, work, next, sizable);
         return;
     }
-    match crate::winkeys::step(state, key) {
+    match step_for(state, key, is_portrait(mon)) {
         Step::Snap(s) if sizable => {
             if state == State::Maximized {
                 ShowWindow(w, SW_RESTORE); // its normal rectangle is the way back, unless an earlier snap left one
@@ -112,8 +177,8 @@ unsafe fn arrow(key: usize, shift: bool) {
             place_frame(w, slot_rect(s, work));
         }
         Step::SnapNext(s) if sizable => {
-            if let Some(next) = neighbour(work, &all, key).map(|i| all[i]) {
-                place_frame(w, slot_rect(s, next));
+            if let Some((next, next_mon)) = neighbour(work, &works, key).map(|i| all[i]) {
+                place_frame(w, slot_rect(slot_for_monitor(s, is_portrait(next_mon)), next));
             }
         }
         Step::Maximize if style & WS_MAXIMIZEBOX != 0 => {
@@ -126,7 +191,7 @@ unsafe fn arrow(key: usize, shift: bool) {
             if state == State::Maximized {
                 ShowWindow(w, SW_RESTORE);
             } else if let Some((_, r)) = BEFORE_SNAP.with_borrow_mut(|v| v.iter().position(|&(x, _)| x == w).map(|i| v.swap_remove(i))) {
-                SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             }
         }
         Step::Minimize if style & WS_MINIMIZEBOX != 0 => {

@@ -3,60 +3,8 @@
 
 use super::*;
 
-/// Starts the disk cleaner (rs-du, installed next to the task manager) elevated: it reads the raw volume.
-/// Right-click menu of an app button, like the Windows taskbar's jump list: pin / unpin, close, end process.
-pub(super) fn wstr_of(w: &[u16]) -> String {
-    String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())])
-}
-
-/// "1 окно", "3 окна", "5 окон"; "1 window", "2 windows"; "3 个窗口" (no plural in Chinese).
-pub(super) fn windows_ru(n: usize) -> String {
-    use i18n::Lang;
-    let w = match lang!() {
-        Lang::En | Lang::Cs => if n == 1 { "window" } else { "windows" },
-        Lang::Pt => if n == 1 { "janela" } else { "janelas" },
-        Lang::Ja => "ウィンドウ",
-        Lang::Zh => "个窗口",
-        Lang::ZhTw => "個視窗",
-        Lang::Tr => "pencere",
-        Lang::Ko => "개 창",
-        Lang::Fr => if n == 1 { "fenêtre" } else { "fenêtres" },
-        Lang::De => "Fenster",
-        Lang::Es => if n == 1 { "ventana" } else { "ventanas" },
-        Lang::Ru => match (n % 10, n % 100) {
-            (1, x) if x != 11 => "окно",
-            (2..=4, x) if !(12..=14).contains(&x) => "окна",
-            _ => "окон",
-        },
-        Lang::Uk => match (n % 10, n % 100) {
-            (1, x) if x != 11 => "вікно",
-            (2..=4, x) if !(12..=14).contains(&x) => "вікна",
-            _ => "вікон",
-        },
-    };
-    format!("{n} {w}")
-}
-
-/// Right-click menu of the clock: the date and time and the notification settings (#126), opening at screen x `cx`.
-pub(super) unsafe fn clock_menu(cx: i32) {
-    let mut items = vec![
-        fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間", zh: "调整日期和时间", uk: "Налаштування дати й часу")),
-        fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定", zh: "通知设置", uk: "Параметри сповіщень")),
-    ];
-    if !mac() {
-        items.push(fly::MItem::new(t!("Показывать секунды", "Show seconds", ja: "秒を表示", pt: "Mostrar segundos", zh: "显示秒数", es: "Mostrar segundos", de: "Sekunden anzeigen", fr: "Afficher les secondes", tr: "Saniyeleri göster", tw: "顯示秒數", ko: "초 표시", uk: "Показувати секунди")).on(settings::clock_format::seconds()));
-    }
-    fly::menu(cx, None, items, |i| {
-        if i == 0 {
-            // the classic applet opens at once with or without Explorer; the Settings page needs Explorer started first
-            let _ = Command::new("control.exe").arg("timedate.cpl").creation_flags(NO_WINDOW).spawn();
-        } else if i == 2 {
-            toggle_seconds();
-        } else {
-            open(&wide("ms-settings:notifications"));
-        }
-    });
-}
+mod clock;
+pub(super) use clock::{clock_menu, windows_ru, wstr_of};
 
 /// Right-click menu of an app button, like the Windows 11 jump list: the app on top, its windows (when there are several),
 /// open / run as administrator / pin / Start, then close and end process in red.
@@ -72,6 +20,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         Win(HWND),
         Open,
         Admin,
+        DiffUser,
         CopyPath,
         Pin,
         Left,
@@ -87,13 +36,16 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     }
     let (wins, pin, bicon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
     let exe = wins.first().map(|&w| exe_of(w)).unwrap_or_default();
+    let store = wins.first().filter(|_| is_app_frame(&exe)).and_then(|&w| store_window_id(w));
     // Snapshot the pin before calling the shell. A pin can move or disappear while the menu is open.
-    let (lnk, picon, manager_pin, has_target, program, package, terminal) = pin.and_then(|p| PINS.with_borrow(|pins| {
+    let (lnk, picon, manager_pin, pin_target, program, package, terminal) = pin.and_then(|p| PINS.with_borrow(|pins| {
         let x = pins.get(p)?;
         let package = x.aumid.contains('!').then(|| x.aumid.clone());
-        Some((wstr_of(&x.lnk), x.icon, x.file_manager, !x.target.is_empty(), winrust_common::launch::is_program(&x.target), package, fly::Launcher::terminal_pin(x)))
+        Some((wstr_of(&x.lnk), x.icon, x.file_manager, x.target.clone(), winrust_common::launch::is_program(&x.target), package, fly::Launcher::terminal_pin(x)))
     })).unwrap_or_default();
+    let has_target = !pin_target.is_empty();
     let manager = file_manager::replacement().filter(|_| manager_pin || (pin.is_none() && wins.first().is_some_and(|&w| file_manager::window(w, &exe))));
+    let relaunch = wins.first().filter(|_| pin.is_none() && manager.is_none()).and_then(|&w| relaunch_of(w));
     let launch = if let Some(rx) = &manager { rx.to_string_lossy().into_owned() } else if lnk.is_empty() { exe.clone() } else { lnk.clone() };
     let stem = std::path::Path::new(&launch).file_stem().unwrap_or_default().to_string_lossy().to_string();
     // a window that names its own app (one exe with several tools, such as wintools) shows that name, not the exe's
@@ -114,6 +66,16 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     let admin = if !lnk.is_empty() {
         terminal.or_else(|| fly::Launcher::for_pin(&launch, manager.is_some() || program, package.as_deref().unwrap_or_default()))
     } else { None };
+    let diff_user = if !lnk.is_empty() {
+        let target = if manager.is_some() { launch.as_str() } else { pin_target.as_str() };
+        if package.is_none() && fly::Launcher::for_exe(target).is_some() {
+            admin.as_ref().and_then(fly::Launcher::for_different_user)
+        } else {
+            None
+        }
+    } else {
+        fly::Launcher::for_exe(&launch)
+    };
     let mut items: Vec<(fly::MItem, A)> = Vec::with_capacity(8 + wins.len().min(6));
     if wins.len() > 1 {
         for &w in wins.iter().take(6) {
@@ -144,13 +106,16 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         if admin.is_some() {
             items.push((fly::MItem::new(fly::admin_label()), A::Admin));
         }
+        if diff_user.is_some() {
+            items.push((fly::MItem::new(fly::diff_user_label()), A::DiffUser));
+        }
     }
     if has_target || (lnk.is_empty() && !launch.is_empty()) {
         items.push((fly::MItem::new(t!("Копировать путь", "Copy path", ja: "パスをコピー", pt: "Copiar caminho", zh: "复制路径", es: "Copiar ruta", de: "Pfad kopieren", fr: "Copier le chemin", tr: "Yolu kopyala", tw: "複製路徑", ko: "경로 복사", uk: "Копіювати шлях")), A::CopyPath));
     }
     if pin.is_some() {
         items.push((fly::MItem::new(t!("Открепить от панели", "Unpin from the bar", ja: "バーから固定を外す", pt: "Desafixar da barra", zh: "从任务栏取消固定", es: "Desanclar de la barra", de: "Von Leiste lösen", fr: "Désépingler de la barre", tr: "Çubuktan kaldır", tw: "從工作列取消釘選", uk: "Відкріпити від панелі")), A::Pin));
-    } else if !exe.is_empty() {
+    } else if !exe.is_empty() && (store.is_some() || !is_app_frame(&exe)) {
         items.push((fly::MItem::new(t!("Закрепить на панели", "Pin to the bar", ja: "バーに固定する", pt: "Fixar na barra", zh: "固定到任务栏", es: "Anclar a la barra", de: "An Leiste anheften", fr: "Épingler à la barre", tr: "Çubuğa sabitle", tw: "釘選到工作列", uk: "Закріпити на панелі")), A::Pin));
     }
     if let Some(p) = pin.filter(|_| !lnk.is_empty()) {
@@ -203,6 +168,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 if let Some(rx) = &manager { open_file_manager(rx, !wins.is_empty()); } else { open(&wide(&launch)); }
             }
             Some(A::Admin) => if let Some(admin) = admin { admin.launch(); },
+            Some(A::DiffUser) => if let Some(user) = diff_user { user.launch_as_user(); },
             Some(A::CopyPath) => {
                 // Load the case-preserving path only on demand. Never substitute a pin's running host.
                 let copy_target = if !lnk.is_empty() { lnk_path(&wide(&lnk)) }
@@ -221,7 +187,9 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 // by path, not by the index seen when the menu opened: PINS may have changed meanwhile
                 match PINS.with_borrow(|p| p.iter().position(|x| !lnk.is_empty() && wstr_of(&x.lnk) == lnk)) {
                     Some(p) => unpin(p),
+                    None if lnk.is_empty() && relaunch.is_some() => relaunch.iter().for_each(|r| pin_relaunch(r)),
                     None if lnk.is_empty() && manager.is_some() => pin_exe(&launch, ""),
+                    None if lnk.is_empty() && store.is_some() => pin_store_app(store.as_deref().unwrap_or_default()),
                     None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid)),
                     None => {}
                 }

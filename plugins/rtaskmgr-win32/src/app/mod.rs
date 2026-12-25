@@ -17,6 +17,7 @@ mod menus;
 mod mouse;
 mod row_actions;
 
+pub use layout::REPAINT_TIMER;
 pub use menus::set_menu_theme;
 #[cfg(test)]
 pub use row_actions::descendants;
@@ -25,6 +26,7 @@ pub use row_actions::descendants;
 pub enum Btn {
     RunTask,
     EndTask,
+    Restart,
     Efficiency,
     More,
     SvcStart,
@@ -130,6 +132,7 @@ impl Ui {
 pub enum Act {
     RunTask,
     EndTask,
+    Restart,
     EndTree,
     Efficiency,
     Suspend(bool),
@@ -202,7 +205,12 @@ pub struct App {
     pub search_rect: Cell<R>,
     pub run_rect: Cell<R>,
     pub last_tick: Cell<Instant>,
+    /// A reading of the system runs in the background; its result comes through `gathered` with a `GATHERED` message.
+    pub gathering: Cell<bool>,
+    pub gathered: (std::sync::mpsc::Sender<Gathered>, std::sync::mpsc::Receiver<Gathered>),
 }
+
+pub const GATHERED: u32 = WM_APP + 0x51;
 
 pub(super) fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     static P: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();

@@ -8,13 +8,14 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | `main.rs`, `events.rs` | entry point, ETW self-check, and Win32/NWG event loop bindings |
 | `app/` (`mod`, `layout`, `mouse`, `clicks`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle |
 | `model/` (`mod`, `rows`, `build`) | pages, columns, table rows, and per-page row construction |
-| `data/` (`mod`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, polling, and diagnostic hints |
+| `data/` (`mod`, `gather`, `slow`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, and diagnostic hints; `gather` is the slow polling (a thread of its own per tick) with `slow` for what is read every few seconds (services, titles, GPU temperature), `refresh` puts its result into `Data` on the UI thread |
 | `draw/` (`mod`, `table`, `overlays`, `perf_view`, `perf_layout`, `perf_items`), `ui/` (`mod`, `canvas`) | painting each page (GDI); theme, fonts, and drawing primitives |
 | `perf/` (`mod`, `sysinfo`), `gpu.rs`, `hw/` (`mod`, `mem`, `disk`, `gpu`), `net.rs` | PDH counters and static system info; GPUs through DXGI/D3DKMT; SMBIOS, disk, NVML; per-process network through an ETW session |
 | `res.rs` | icons, description and publisher of exes (background thread, cached) |
 | `startup/` (`mod`, `sources`, `boot_log`) | Run keys, Startup folders, scheduled tasks, services, StartupApproved toggle, and boot log impact |
 | `boost/` (`mod`, `profiles`, `shell`) | the "Boost" page: Game / Work profiles, memory cache, extra shell processes |
 | `suspect.rs` | hints about suspicious processes: attention hints, not an antivirus |
+| `restart.rs` | "Restart" for the shell's explorer.exe: when it is offered, end and start again in the background |
 | `store.rs` | settings, rules and history as plain text under `%APPDATA%\rtaskmgr` |
 | `sys/` (`mod`, `process`, `launch`, `diag`) | thin Win32 wrappers: services, priority, cores, suspend, elevation/launch, and diagnostics |
 | `single.rs`, `typeahead.rs` | one instance only; letter input on a list |

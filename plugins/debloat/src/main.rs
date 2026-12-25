@@ -1,14 +1,15 @@
 // debloat                      show what would change (nothing is modified)
 // debloat --apply              apply (admin); the old value of every change is written to the undo file BEFORE the change
 // debloat --undo               put every value and service back exactly as it was
-// debloat <cmd> <group>        the same for one optional group, each with its own undo file (rtaskmgr's Speed page uses them):
+// debloat <cmd> <group>...     the same for optional groups, each with its own undo file (rtaskmgr's Speed page uses them):
 //   updaters   third-party updater services and tasks off, one weekly `winget upgrade --all` task instead (browsers keep theirs)
 //   defender   Defender exclusions for build caches and game libraries (opt-in: those folders are no longer scanned)
 //   ntfs       NTFS stops updating last-access times and creating 8.3 short names (after a reboot)
 //   dns        ad and tracker domains blocked in the hosts file
-//   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay
+//   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
+//              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
-// debloat --status <group>     prints on/off; exit code 0 = applied (its undo file exists)
+// debloat --status <group>...  prints on/off; exit code 0 = all applied (their undo files exist)
 //
 // Only reversible things. Not touched on purpose: Windows Update, Print Spooler, Xbox/Game services, SysMain, installed apps,
 // browser updaters (a browser must patch itself quickly), Microsoft domains in hosts (Defender flags that as hijacking).
@@ -21,40 +22,47 @@ mod undo;
 use apply::{apply, plan};
 use catalog::Group;
 use probe::undo_path;
-use std::env;
 use undo::undo;
 use winrust_common::{t, tf};
 
 fn main() {
     winrust_common::utf8_console();
-    let args: Vec<String> = env::args().skip(1).collect();
-    let group = match args.iter().find(|a| !a.starts_with("--")) {
-        None => Group::Base,
-        Some(g) => match Group::parse(g) {
-            Some(g) => g,
-            None => {
-                eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
-                std::process::exit(2);
-            }
-        },
-    };
-    let has = |f: &str| args.iter().any(|a| a == f);
-    let r = if has("--status") {
-        let on = undo_path(group).is_file();
-        println!("{}", if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено") } else { t!("выключено", "off", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено") });
-        std::process::exit(!on as i32);
-    } else if has("--apply") {
-        apply(group)
-    } else if has("--undo") {
-        undo(group)
-    } else {
-        plan(group);
-        Ok(())
-    };
-    if let Err(e) = r {
-        eprintln!("{e}");
-        std::process::exit(1);
+    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let mut groups = vec![];
+    for g in &names {
+        let Some(group) = Group::parse(g) else {
+            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
+            std::process::exit(2); // before anything is changed
+        };
+        groups.push(group);
     }
+    if groups.is_empty() {
+        groups.push(Group::Base);
+    }
+    let has = |f: &str| args.iter().any(|a| a == f);
+    let mut failed = false;
+    for (i, &group) in groups.iter().enumerate() {
+        let r = if has("--status") {
+            let on = undo_path(group).is_file();
+            let state = if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено") } else { t!("выключено", "off", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено") };
+            println!("{}{state}", if groups.len() > 1 { format!("{}: ", names[i]) } else { String::new() });
+            failed |= !on;
+            Ok(())
+        } else if has("--apply") {
+            apply(group)
+        } else if has("--undo") {
+            undo(group)
+        } else {
+            plan(group);
+            Ok(())
+        };
+        if let Err(e) = r {
+            eprintln!("{e}");
+            failed = true;
+        }
+    }
+    std::process::exit(failed as i32);
 }
 
 #[cfg(test)]
@@ -209,11 +217,26 @@ mod tests {
 
     #[test]
     fn undo_refuses_what_debloat_never_changes() {
-        for ours in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
+        for ours in ["svc|DiagTrack|auto", r"reg|HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-338388Value|-", r"task|\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser Exp", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
             assert!(known(&parse_undo_line(ours).unwrap()), "{ours}");
         }
-        for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
+        for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"reg|HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-1Value|-", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
             assert!(!known(&parse_undo_line(planted).unwrap()), "{planted}");
+        }
+    }
+
+    #[test]
+    fn undo_accepts_a_service_that_is_gone() {
+        let gone = upd_services().into_iter().map(|s| s.0).find(|s| !winrust_common::svc::exists(s));
+        if let Some(name) = gone {
+            assert!(restore_entry(UndoEntry::Service { name, mode: "demand" }), "{name}");
+        }
+    }
+
+    #[test]
+    fn suggestions_use_the_name_windows_reads() {
+        for (_, value, _, _) in regs().iter().filter(|r| r.0.ends_with("ContentDeliveryManager")) {
+            assert!(value.ends_with("Enabled"), "{value}");
         }
     }
 
@@ -254,7 +277,7 @@ mod tests {
         let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
         assert_eq!(files.len(), 7);
-        assert_eq!(Group::parse("x"), None);
+        assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
     }
 
     #[test]
