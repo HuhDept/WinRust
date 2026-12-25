@@ -76,7 +76,7 @@ pub(crate) mod checks {
         for l in [main, grouped] { unsafe { InvalidateRect(l, ptr::null(), 0) }; }
     }
 
-    pub(crate) fn label() -> &'static str { t!("Флажки элементов", "Item check boxes", ja: "項目チェック ボックス", pt: "Caixas de seleção de item", zh: "项目复选框", es: "Casillas de elemento", de: "Elementkontrollkästchen", fr: "Cases à cocher des éléments", tr: "Öğe onay kutuları", tw: "項目核取方塊", ko: "항목 확인란", uk: "Прапорці елементів") }
+    pub(crate) fn label() -> &'static str { t!("Флажки элементов", "Item check boxes", ja: "項目チェック ボックス", pt: "Caixas de seleção de item", zh: "项目复选框", es: "Casillas de elemento", de: "Elementkontrollkästchen", fr: "Cases à cocher des éléments", tr: "Öğe onay kutuları", tw: "項目核取方塊", ko: "항목 확인란", uk: "Прапорці елементів", it: "Caselle di controllo elementi") }
 
     const PX: i32 = 16;
 

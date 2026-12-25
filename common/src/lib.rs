@@ -1,7 +1,7 @@
 //! Code shared by the WinRust programs: the language switch (`t!`, `tf!`, `lang!`, `en!`), the NTFS MFT reader, Win+D.
 //! Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 //!
-//! The language of %ProgramData%\WinRust\lang.txt ("en", "ru", "ja", "pt", "zh", ..., "uk", written by the language list in the
+//! The language of %ProgramData%\WinRust\lang.txt ("en", "ru", "ja", "pt", "zh", ..., "uk", "it", written by the language list in the
 //! installer and in rust-settings); until one is picked, the Windows display language (English if untranslated).
 //! Every program follows a switch live: the file is read again at most once a second, and the switch broadcasts the
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
@@ -220,16 +220,17 @@ macro_rules! __lang {
     (de) => { $crate::Lang::De };
     (es) => { $crate::Lang::Es };
     (uk) => { $crate::Lang::Uk };
+    (it) => { $crate::Lang::It };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ja: "はい", pt: "sim", zh: "是", uk: "так"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", 3), "3 шт");
+        assert_eq!(t!("да", "yes", it: "sì"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", it: "{} pz", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ja: "はい", pt: "sim", zh: "是", uk: "так", it: "sì"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", it: "{} pz", 3), "3 шт");
     }
 
     #[test]
@@ -246,7 +247,10 @@ mod tests {
         assert_eq!(Lang::Tr.next(), Lang::ZhTw);
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
         assert_eq!(Lang::Ko.next(), Lang::Uk);
-        assert_eq!(Lang::Uk.next(), Lang::En);
+        assert_eq!(Lang::Uk.next(), Lang::It);
+        assert_eq!(Lang::It.next(), Lang::En);
+        assert_eq!(Lang::parse("it-IT"), Lang::It);
+        assert_eq!(Lang::parse("it"), Lang::It);
         assert_eq!(Lang::parse("uk-UA"), Lang::Uk);
         assert_eq!(Lang::parse("uk"), Lang::Uk);
         assert_eq!(Lang::parse("ko-KR"), Lang::Ko);

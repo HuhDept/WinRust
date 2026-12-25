@@ -21,6 +21,7 @@ pub enum Lang {
     ZhTw,
     Ko,
     Uk,
+    It,
 }
 
 impl Lang {
@@ -40,6 +41,7 @@ impl Lang {
             Lang::Es => "Español",
             Lang::Ko => "한국어",
             Lang::Uk => "Українська",
+            Lang::It => "Italiano",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -57,13 +59,14 @@ impl Lang {
             Lang::Tr => Lang::ZhTw,
             Lang::ZhTw => Lang::Ko,
             Lang::Ko => Lang::Uk,
-            Lang::Uk => Lang::En,
+            Lang::Uk => Lang::It,
+            Lang::It => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "it"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`; `zh-CN` and `zh_CN` work too).
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `it`; `zh-CN` and `zh_CN` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
@@ -81,6 +84,7 @@ impl Lang {
             Some("es") => Lang::Es,
             Some("ko") => Lang::Ko,
             Some("uk") => Lang::Uk,
+            Some("it") => Lang::It,
             _ => Lang::En,
         }
     }
@@ -118,6 +122,7 @@ pub fn lang() -> Lang {
         10 => Lang::ZhTw,
         11 => Lang::Ko,
         12 => Lang::Uk,
+        13 => Lang::It,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -148,6 +153,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x0A => Lang::Es,
         0x12 => Lang::Ko,
         0x22 => Lang::Uk,
+        0x10 => Lang::It,
         _ => Lang::En,
     }
 }
@@ -209,5 +215,7 @@ mod tests {
         assert_eq!(lang_of_langid(0x0C04), Lang::ZhTw); // zh-HK
         assert_eq!(lang_of_langid(0x0412), Lang::Ko); // ko-KR
         assert_eq!(lang_of_langid(0x0422), Lang::Uk); // uk-UA
+        assert_eq!(lang_of_langid(0x0410), Lang::It); // it-IT
+        assert_eq!(lang_of_langid(0x0810), Lang::It); // it-CH
     }
 }
