@@ -151,6 +151,7 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
         menu_back(move || unsafe {
             match back {
                 Some(Kind::Quick) => toggle_on(Kind::Quick, bar),
+                Some(Kind::Volume) => toggle_on(Kind::Volume, bar),
                 Some(Kind::Mixer) => crate::fly::mixer::open(mixer_had_back, bar),
                 _ => {}
             }
@@ -169,16 +170,15 @@ fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
     [
         (SpeakerAction::Mixer, crate::fly::mixer::title()),
         (SpeakerAction::Output, output_title()),
-        (SpeakerAction::Settings, t!("Параметры звука", "Sound settings", ar: "إعدادات الصوت", ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku", es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio", tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку")),
+        (SpeakerAction::Settings, crate::fly::mixer::sound_settings_label()),
     ]
 }
 
 pub(crate) unsafe fn speaker_menu(cx: i32) {
     let entries = speaker_items();
     let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
-    let bar = second_bar();
     menu(cx, None, rows, move |i| match entries[i].0 {
-        SpeakerAction::Mixer => crate::fly::mixer::open(false, bar),
+        SpeakerAction::Mixer => crate::fly::mixer::open(false, None),
         SpeakerAction::Output => output_menu(false),
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
     });

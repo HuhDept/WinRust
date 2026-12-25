@@ -98,8 +98,8 @@ enum Act {
     Mixer, // the button after the volume slider: built-in Volume Mixer flyout
     MixerBack,
     MixerOutputs,
-    AppMute(u32),
-    AppSlide(u32),
+    AppMute(u64),
+    AppSlide(u64),
     BrightSlide,
     Mute,
     WifiSwitch,

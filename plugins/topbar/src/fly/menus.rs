@@ -106,7 +106,7 @@ pub(super) fn pick_menu(i: usize) {
 }
 
 /// What the menu header's back button (and Esc) does.
-pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK.set(Some(Box::new(act))); }
+pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK.set(Some(Box::new(act))); unsafe { invalidate() }; }
 
 pub(super) fn run_menu_back() {
     let back = MBACK.take();

@@ -2,6 +2,7 @@
 
 mod audio;
 mod layout;
+mod meta;
 mod writer;
 
 pub(in crate::fly) use audio::MixerApp;
@@ -14,6 +15,17 @@ use super::*;
 
 pub(in crate::fly) struct MixerSnapshot {
     pub apps: Vec<MixerApp>,
+    pub new_icons: Vec<(String, isize)>,
+}
+
+impl Drop for MixerSnapshot {
+    fn drop(&mut self) {
+        for (_, ic) in self.new_icons.drain(..) {
+            if ic != 0 {
+                unsafe { DestroyIcon(ic as HICON); }
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -22,26 +34,26 @@ thread_local! {
     pub(in crate::fly) static MIXER_BACK: Cell<bool> = const { Cell::new(false) };
     static MIXER_BACK_NEXT: Cell<bool> = const { Cell::new(false) };
     pub(in crate::fly) static MIXER_SCROLL: Cell<i32> = const { Cell::new(0) };
-    pub(in crate::fly) static MIXER_DRAG_PID: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(in crate::fly) static MIXER_DRAG_ID: Cell<Option<u64>> = const { Cell::new(None) };
     static MIXER_READ: RefCell<ReadSlot<MixerSnapshot>> = const { RefCell::new(ReadSlot::new()) };
     static MIXER_ICONS: RefCell<HashMap<String, HICON>> = RefCell::new(HashMap::new());
 }
 
 pub(in crate::fly) fn title() -> &'static str {
     t!(
-        "Микшер громкости",
-        "Volume mixer",
-        ja: "音量ミキサー",
-        pt: "Mixer de volume",
-        zh: "音量合成器",
-        cs: "Směšovač hlasitosti",
-        es: "Mezclador de volumen",
-        de: "Lautstärkemixer",
-        fr: "Mélangeur de volume",
-        tr: "Ses düzeyi karıştırıcısı",
-        tw: "音量混音器",
-        ko: "볼륨 믹서",
-        uk: "Мікшер гучності"
+        "Микшер громкости", "Volume mixer",
+        ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti",
+        es: "Mezclador de volumen", de: "Lautstärkemixer", fr: "Mélangeur de volume",
+        tr: "Ses düzeyi karıştırıcısı", tw: "音量混音器", ko: "볼륨 믹서", uk: "Мікшер гучності"
+    )
+}
+
+pub(in crate::fly) fn sound_settings_label() -> &'static str {
+    t!(
+        "Параметры звука", "Sound settings",
+        ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku",
+        es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio",
+        tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку"
     )
 }
 
@@ -57,14 +69,15 @@ pub(in crate::fly) unsafe fn on_open() {
     MIXER_APPS.set(Vec::new());
     MIXER_READY.set(false);
     MIXER_SCROLL.set(0);
-    MIXER_DRAG_PID.set(None);
+    MIXER_DRAG_ID.set(None);
     clear_icons();
     read_volume();
 }
 
-/// Releases cached app icons and clears drag state when the flyout closes.
+/// Releases cached app icons and clears drag/navigation state when the flyout closes.
 pub(in crate::fly) unsafe fn on_close() {
-    MIXER_DRAG_PID.set(None);
+    MIXER_DRAG_ID.set(None);
+    MIXER_BACK_NEXT.set(false);
     writer::release_cache();
     clear_icons();
 }
@@ -79,21 +92,12 @@ unsafe fn clear_icons() {
     });
 }
 
-/// Cached icon for an app's executable path (or null when unavailable).
-pub(in crate::fly) unsafe fn icon_for(exe: &str) -> HICON {
+/// Cached icon loaded off-thread for an app's executable path (or null when unavailable).
+pub(in crate::fly) fn icon_for(exe: &str) -> HICON {
     if exe.is_empty() {
         return null_mut();
     }
-    if let Some(ic) = MIXER_ICONS.with_borrow(|m| m.get(exe).copied()) {
-        return ic;
-    }
-    use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
-    let mut sfi: SHFILEINFOW = zeroed();
-    let w = wide(exe);
-    let ok = SHGetFileInfoW(w.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) != 0;
-    let ic = if ok { sfi.hIcon } else { null_mut() };
-    MIXER_ICONS.with_borrow_mut(|m| m.insert(exe.to_string(), ic));
-    ic
+    MIXER_ICONS.with_borrow(|m| m.get(exe).copied().unwrap_or(null_mut()))
 }
 
 pub(in crate::fly) fn set_requested(want: bool) {
@@ -105,19 +109,29 @@ pub(in crate::fly) fn request_read() {
 }
 
 pub(in crate::fly) fn cancel_drag() {
-    if MIXER_DRAG_PID.take().is_some() {
+    if MIXER_DRAG_ID.take().is_some() {
         writer::release_cache();
     }
 }
 
-/// Delivers any completed background snapshot and starts a new read if requested.
+/// Delivers any completed background snapshot and absorbs newly loaded icons.
 pub(in crate::fly) fn deliver(generation: u64) -> bool {
-    let Some(snap) = MIXER_READ.with_borrow_mut(|slot| slot.take(generation)) else {
+    let Some(mut snap) = MIXER_READ.with_borrow_mut(|slot| slot.take(generation)) else {
         return false;
     };
-    let dragged = MIXER_DRAG_PID.get();
+    MIXER_ICONS.with_borrow_mut(|m| {
+        for (exe, raw) in snap.new_icons.drain(..) {
+            let ic = raw as HICON;
+            if let Some(old) = m.insert(exe, ic) {
+                if !old.is_null() && old != ic {
+                    unsafe { DestroyIcon(old); }
+                }
+            }
+        }
+    });
+    let dragged = MIXER_DRAG_ID.get();
     MIXER_APPS.with_borrow_mut(|cur| {
-        let mut next = snap.apps;
+        let mut next = std::mem::take(&mut snap.apps);
         if let Some(id) = dragged {
             if let Some(prev) = cur.iter().find(|a| a.id == id) {
                 if let Some(dst) = next.iter_mut().find(|a| a.id == id) {
@@ -135,12 +149,24 @@ pub(in crate::fly) fn deliver(generation: u64) -> bool {
 }
 
 pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + 'static) {
+    // Wait until queued volume/mute writes finish so a timer poll cannot snap the UI back.
+    if writer::busy() {
+        return;
+    }
+    let known: HashSet<String> = MIXER_ICONS.with_borrow(|m| m.keys().cloned().collect());
     MIXER_READ.with_borrow_mut(|slot| {
-        slot.start(generation, || MixerSnapshot { apps: audio::read_apps() }, wake);
+        slot.start(
+            generation,
+            move || {
+                let (apps, new_icons) = audio::read_snapshot(&known);
+                MixerSnapshot { apps, new_icons }
+            },
+            wake,
+        );
     });
 }
 
-fn slide_app(id: u32, x: i32, rect: RECT) -> bool {
+fn slide_app(id: u64, x: i32, rect: RECT) -> bool {
     let (left, len) = (rect.left + sc(8), rect.right - rect.left - sc(16 + SL_PCT_W));
     let cur_vol = MIXER_APPS.with_borrow(|apps| apps.iter().find(|a| a.id == id).map_or(-1, |a| if a.muted { 0 } else { a.vol }));
     let (_, write) = crate::slider::volume_at(cur_vol, x, left, len);
@@ -183,7 +209,7 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
         }
         Act::AppSlide(id) => {
             DRAG.set(3);
-            MIXER_DRAG_PID.set(Some(id));
+            MIXER_DRAG_ID.set(Some(id));
             SetCapture(FH.get());
             slide_app(id, x, rect);
             true
@@ -194,13 +220,13 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
 
 /// Continues a per-app slider drag on `WM_MOUSEMOVE`.
 pub(in crate::fly) fn drag_move(x: i32) -> bool {
-    let Some(pid) = MIXER_DRAG_PID.get() else { return false };
-    mixer_rects().into_iter().find(|(_, a)| *a == Act::AppSlide(pid)).is_some_and(|(rc, _)| slide_app(pid, x, rc))
+    let Some(id) = MIXER_DRAG_ID.get() else { return false };
+    mixer_rects().into_iter().find(|(_, a)| *a == Act::AppSlide(id)).is_some_and(|(rc, _)| slide_app(id, x, rc))
 }
 
 /// Finishes a per-app slider drag on `WM_LBUTTONUP`.
 pub(in crate::fly) fn drag_end() {
-    MIXER_DRAG_PID.set(None);
+    MIXER_DRAG_ID.set(None);
     MIXER_READ.with_borrow_mut(ReadSlot::invalidate);
     writer::release_cache();
 }

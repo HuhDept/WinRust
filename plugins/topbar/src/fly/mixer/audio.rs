@@ -1,22 +1,23 @@
-//! Core Audio per-app session reading, volume and mute control for the Volume Mixer flyout.
+//! Core Audio per-app session enumeration and stable app grouping.
 
+use super::meta::{friendly_name, load_missing_icons, process_image, resolve_display_name};
+use std::collections::HashSet;
 use windows::{
     Win32::{
         Media::Audio::{
             AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
             IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
         },
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree},
-        UI::Shell::SHLoadIndirectString,
+        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize},
     },
-    core::{Interface, PCWSTR},
+    core::Interface,
 };
 use winrust_common::audio::{default_device, dev_id};
 
 /// One app row in the Volume Mixer flyout (`id == 0` is System sounds; multi-process apps share one row via `pids`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::fly) struct MixerApp {
-    pub id: u32,
+    pub id: u64,
     pub pids: Vec<u32>,
     pub name: String,
     pub exe: String,
@@ -27,11 +28,30 @@ pub(in crate::fly) struct MixerApp {
 #[derive(Clone, Debug)]
 struct RawSession {
     pid: u32,
+    system: bool,
+    on_default: bool,
     active: bool,
     display: String,
     exe: String,
     vol: i32,
     muted: bool,
+}
+
+/// Balances `CoInitializeEx` with `CoUninitialize` after all COM locals drop.
+struct ComGuard(bool);
+
+impl ComGuard {
+    fn enter() -> Self {
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
 }
 
 fn sessions_of(dev: Option<IMMDevice>) -> Vec<IAudioSessionControl2> {
@@ -45,98 +65,22 @@ fn sessions_of(dev: Option<IMMDevice>) -> Vec<IAudioSessionControl2> {
     }
 }
 
-/// Active render endpoints' sessions, default playback device first.
-fn all_sessions() -> Vec<IAudioSessionControl2> {
+/// Active render endpoints' sessions, tagged with whether they belong to the default playback device.
+fn all_sessions_tagged() -> Vec<(bool, IAudioSessionControl2)> {
     let default = default_device(false);
     let used = default.as_ref().and_then(dev_id);
-    let mut out = sessions_of(default);
+    let mut out: Vec<(bool, IAudioSessionControl2)> = sessions_of(default).into_iter().map(|s| (true, s)).collect();
     unsafe {
         let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return out };
         let Ok(all) = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else { return out };
         for i in 0..all.GetCount().unwrap_or(0) {
             let Ok(dev) = all.Item(i) else { continue };
             if dev_id(&dev) != used {
-                out.extend(sessions_of(Some(dev)));
+                out.extend(sessions_of(Some(dev)).into_iter().map(|s| (false, s)));
             }
         }
     }
     out
-}
-
-fn process_image(pid: u32) -> Option<String> {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
-    };
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
-        CloseHandle(h);
-        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
-    }
-}
-
-fn resolve_display_name(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if trimmed.starts_with('@') {
-        let src: Vec<u16> = trimmed.encode_utf16().chain([0]).collect();
-        let mut out = [0u16; 256];
-        if unsafe { SHLoadIndirectString(PCWSTR(src.as_ptr()), &mut out, None) }.is_ok() {
-            let end = out.iter().position(|&c| c == 0).unwrap_or(out.len());
-            let loaded = String::from_utf16_lossy(&out[..end]).trim().to_string();
-            if !loaded.is_empty() && !loaded.starts_with('@') {
-                return loaded;
-            }
-        }
-        return String::new();
-    }
-    trimmed.to_string()
-}
-
-fn system_sounds_label() -> &'static str {
-    t!(
-        "Системные звуки",
-        "System sounds",
-        ja: "システム サウンド",
-        pt: "Sons do sistema",
-        zh: "系统声音",
-        cs: "Systémové zvuky",
-        es: "Sonidos del sistema",
-        de: "Systemklänge",
-        fr: "Sons système",
-        tr: "Sistem sesleri",
-        tw: "系統音效",
-        ko: "시스템 소리",
-        uk: "Системні звуки"
-    )
-}
-
-fn friendly_name(pid: u32, display: &str, exe: &str) -> String {
-    if pid == 0 {
-        return system_sounds_label().to_string();
-    }
-    if !display.is_empty() {
-        return display.to_string();
-    }
-    if !exe.is_empty() {
-        if let Some(ver) = unsafe { crate::apps::version_strings(exe) }.into_iter().next() {
-            return ver;
-        }
-        if let Some(stem) = std::path::Path::new(exe).file_stem().and_then(|s| s.to_str()) {
-            if !stem.is_empty() {
-                return stem.to_string();
-            }
-        }
-    }
-    format!("PID {pid}")
 }
 
 fn is_shared_host(exe: &str) -> bool {
@@ -146,23 +90,39 @@ fn is_shared_host(exe: &str) -> bool {
         .any(|h| file.eq_ignore_ascii_case(h))
 }
 
-fn group_key(pid: u32, exe: &str) -> (u8, String) {
+fn fnv1a_64(s: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in s.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (h & !(1u64 << 63)).max(1)
+}
+
+fn group_key_and_id(pid: u32, exe: &str) -> ((u8, String), u64) {
     if pid == 0 {
-        (0, String::new())
+        ((0, String::new()), 0)
     } else if !exe.is_empty() && !is_shared_host(exe) {
-        (1, exe.to_lowercase())
+        let low = exe.to_lowercase();
+        let id = fnv1a_64(&low);
+        ((1, low), id)
     } else {
-        (2, pid.to_string())
+        ((2, pid.to_string()), (1u64 << 63) | u64::from(pid))
     }
 }
 
 fn merge_sessions(raw: Vec<RawSession>, name_of: impl Fn(u32, &str, &str) -> String) -> Vec<MixerApp> {
-    let mut merged: Vec<((u8, String), bool, Vec<u32>, RawSession)> = Vec::new();
+    let mut merged: Vec<((u8, String), u64, bool, Vec<u32>, RawSession)> = Vec::new();
     for s in raw {
-        let key = group_key(s.pid, &s.exe);
-        if let Some((_, active, pids, cur)) = merged.iter_mut().find(|(k, ..)| *k == key) {
-            if !pids.contains(&s.pid) {
-                pids.push(s.pid);
+        // System sounds writes target the default playback device; only read system sounds from it too.
+        if s.system && !s.on_default {
+            continue;
+        }
+        let pid = if s.system { 0 } else { s.pid };
+        let (key, id) = group_key_and_id(pid, &s.exe);
+        if let Some((_, _, active, pids, cur)) = merged.iter_mut().find(|(k, ..)| *k == key) {
+            if !pids.contains(&pid) {
+                pids.push(pid);
             }
             if cur.display.is_empty() && !s.display.is_empty() {
                 cur.display = s.display;
@@ -176,16 +136,15 @@ fn merge_sessions(raw: Vec<RawSession>, name_of: impl Fn(u32, &str, &str) -> Str
                 cur.muted = s.muted;
             }
         } else {
-            merged.push((key, s.active, vec![s.pid], s));
+            merged.push((key, id, s.active, vec![pid], s));
         }
     }
     let mut apps: Vec<MixerApp> = merged
         .into_iter()
-        .map(|(_, _, mut pids, s)| {
+        .map(|(_, id, _, mut pids, s)| {
             pids.sort_unstable();
-            let id = pids[0];
             MixerApp {
-                name: name_of(id, &s.display, &s.exe),
+                name: name_of(pids[0], &s.display, &s.exe),
                 id,
                 pids,
                 exe: s.exe,
@@ -203,13 +162,17 @@ fn merge_sessions(raw: Vec<RawSession>, name_of: impl Fn(u32, &str, &str) -> Str
     apps
 }
 
-/// Reads active and inactive playback sessions across all active render devices. Safe on a worker thread.
-pub(super) fn read_apps() -> Vec<MixerApp> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
+/// Reads active and inactive playback sessions and loads any uncached icons. Safe on a worker thread.
+pub(super) fn read_snapshot(known_icons: &HashSet<String>) -> (Vec<MixerApp>, Vec<(String, isize)>) {
+    let _com = ComGuard::enter();
+    let apps = read_apps_in_com();
+    let icons = load_missing_icons(&apps, known_icons);
+    (apps, icons)
+}
+
+fn read_apps_in_com() -> Vec<MixerApp> {
     let mut raw = Vec::new();
-    for s in all_sessions() {
+    for (on_default, s) in all_sessions_tagged() {
         let state = unsafe { s.GetState() }.ok();
         if state == Some(AudioSessionStateExpired) {
             continue;
@@ -230,21 +193,29 @@ pub(super) fn read_apps() -> Vec<MixerApp> {
             })
         }
         .unwrap_or_default();
-        let exe = if pid == 0 { String::new() } else { process_image(pid).unwrap_or_default() };
-        raw.push(RawSession { pid, active: state == Some(AudioSessionStateActive), display, exe, vol, muted });
+        let exe = if system { String::new() } else { process_image(pid).unwrap_or_default() };
+        raw.push(RawSession { pid, system, on_default, active: state == Some(AudioSessionStateActive), display, exe, vol, muted });
     }
     merge_sessions(raw, friendly_name)
 }
 
+/// Live (non-expired) `ISimpleAudioVolume` handles for `pids` (`0` = System sounds on the default device).
 pub(super) fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
     let wants_sys = pids.contains(&0);
-    let list = if wants_sys && pids.len() == 1 { sessions_of(default_device(false)) } else { all_sessions() };
+    let list: Vec<(bool, IAudioSessionControl2)> = if wants_sys && pids.len() == 1 {
+        sessions_of(default_device(false)).into_iter().map(|s| (true, s)).collect()
+    } else {
+        all_sessions_tagged()
+    };
     list.into_iter()
-        .filter(|s| {
+        .filter(|(on_default, s)| {
+            if unsafe { s.GetState() }.ok() == Some(AudioSessionStateExpired) {
+                return false;
+            }
             let sys = unsafe { s.IsSystemSoundsSession() }.0 == 0;
-            if sys { wants_sys } else { unsafe { s.GetProcessId() }.ok().is_some_and(|p| pids.contains(&p)) }
+            if sys { wants_sys && *on_default } else { unsafe { s.GetProcessId() }.ok().is_some_and(|p| pids.contains(&p)) }
         })
-        .filter_map(|s| s.cast::<ISimpleAudioVolume>().ok())
+        .filter_map(|(_, s)| s.cast::<ISimpleAudioVolume>().ok())
         .collect()
 }
 
@@ -252,30 +223,38 @@ pub(super) fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
 mod tests {
     use super::*;
 
-    fn raw(pid: u32, active: bool, display: &str, exe: &str, vol: i32, muted: bool) -> RawSession {
-        RawSession { pid, active, display: display.into(), exe: exe.into(), vol, muted }
+    fn raw(pid: u32, system: bool, on_default: bool, active: bool, display: &str, exe: &str, vol: i32, muted: bool) -> RawSession {
+        RawSession { pid, system, on_default, active, display: display.into(), exe: exe.into(), vol, muted }
     }
 
     #[test]
-    fn merges_same_exe_processes_preferring_active_and_sorts_system_first() {
-        let items = vec![
-            raw(20, false, "", r"C:\Apps\Spotify.exe", 40, true),
-            raw(10, true, "Discord", r"C:\Apps\Discord.exe", 80, false),
-            raw(11, false, "Discord", r"c:\apps\discord.exe", 50, false),
-            raw(0, true, "", "", 55, false),
-            raw(20, true, "Spotify", r"C:\Apps\Spotify.exe", 75, false),
-        ];
-        let out = merge_sessions(items, |pid, disp, exe| {
+    fn merges_same_exe_processes_and_keeps_stable_group_id() {
+        let name = |pid: u32, disp: &str, exe: &str| {
             if pid == 0 { "System sounds".into() } else if !disp.is_empty() { disp.into() } else { exe.into() }
-        });
-        assert_eq!(out.len(), 3);
-        assert_eq!(out[0].id, 0);
-        assert_eq!(out[1].name, "Discord");
-        assert_eq!(out[1].pids, vec![10, 11]);
-        assert_eq!(out[1].vol, 80);
-        assert_eq!(out[2].name, "Spotify");
-        assert_eq!(out[2].vol, 75);
-        assert!(!out[2].muted);
-        assert_eq!(out[2].exe, r"C:\Apps\Spotify.exe");
+        };
+        let first = merge_sessions(vec![
+            raw(20, false, true, false, "", r"C:\Apps\Spotify.exe", 40, true),
+            raw(10, false, true, true, "Discord", r"C:\Apps\Discord.exe", 80, false),
+            raw(11, false, true, false, "Discord", r"c:\apps\discord.exe", 50, false),
+            raw(0, true, true, true, "", "", 55, false),
+            raw(0, true, false, true, "", "", 10, true), // non-default device system sounds ignored
+            raw(20, false, true, true, "Spotify", r"C:\Apps\Spotify.exe", 75, false),
+        ], name);
+        assert_eq!(first.len(), 3);
+        assert_eq!(first[0].id, 0);
+        assert_eq!(first[0].vol, 55);
+        assert_eq!(first[1].name, "Discord");
+        assert_eq!(first[1].pids, vec![10, 11]);
+        assert_eq!(first[1].vol, 80);
+        assert_eq!(first[2].name, "Spotify");
+        assert_eq!(first[2].vol, 75);
+
+        // If a lower PID spawns for Discord mid-drag, its stable row id stays identical.
+        let second = merge_sessions(vec![
+            raw(3, false, true, true, "Discord", r"C:\Apps\Discord.exe", 80, false),
+            raw(11, false, true, false, "Discord", r"C:\Apps\Discord.exe", 80, false),
+        ], name);
+        assert_eq!(second[0].id, first[1].id);
+        assert_eq!(second[0].pids, vec![3, 11]);
     }
 }

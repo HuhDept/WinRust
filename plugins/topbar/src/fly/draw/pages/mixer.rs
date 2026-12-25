@@ -4,7 +4,7 @@ use super::*;
 use crate::fly::mixer::{
     APPS_CARD_TOP, APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
     MIXER_APPS, MIXER_BACK, MIXER_READY, MIXER_SCROLL, app_row_y, clamp_scroll, current_metrics,
-    icon_for, scrollbar_thumb, title,
+    icon_for, scrollbar_thumb, sound_settings_label, title,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -52,7 +52,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     }
     SelectObject(dc, f_glyph);
     let glyph = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
-    text(dc, glyph, badge, pal().accent, DT_CENTER);
+    crate::status::themes::control(dc, glyph, badge, pal().accent, DT_CENTER);
     let has_back = MIXER_BACK.get();
     SelectObject(dc, f_title);
     text(dc, title(), r(60, 12, if has_back { w - 52 } else { w - 16 }, 46), pal().text, DT_LEFT);
@@ -68,14 +68,14 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     if let Some(&(row, _)) = rs.iter().find(|(_, a)| *a == Act::MixerOutputs) {
         g(Act::MixerOutputs, row, card, mix(card, pal().text, 0.08), sc(12));
         SelectObject(dc, f_gs);
-        text(dc, "\u{E7F5}", RECT { right: row.left + sc(30), ..row }, icon_dim, DT_CENTER);
+        crate::status::themes::control(dc, "\u{E7F5}", RECT { right: row.left + sc(30), ..row }, icon_dim, DT_CENTER);
         SelectObject(dc, f_txt);
         OUTPUT_NAME.with_borrow(|name| {
             let label = if name.is_empty() { output_title() } else { name.as_str() };
             text(dc, label, RECT { left: row.left + sc(32), right: row.right - sc(30), ..row }, pal().text, DT_LEFT | DT_END_ELLIPSIS);
         });
         SelectObject(dc, f_gs);
-        text(dc, "\u{E76C}", RECT { left: row.right - sc(30), ..row }, pal().dim, DT_CENTER);
+        crate::status::themes::control(dc, "\u{E76C}", RECT { left: row.right - sc(30), ..row }, pal().dim, DT_CENTER);
     }
     let sep_y = MASTER_TOP + 4 + MASTER_OUT_H + 1;
     fill(dc, r(26, sep_y, w - 26, sep_y + 1), line_col, 0);
@@ -85,7 +85,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         g(Act::Mute, mute_rc, card, mix(card, pal().text, 0.08), sc(36));
         SelectObject(dc, f_glyph);
         let mg = if muted || vol <= 0 { "\u{E74F}" } else { "\u{E767}" };
-        text(dc, mg, mute_rc, if muted { BAD } else { icon_dim }, DT_CENTER);
+        crate::status::themes::control(dc, mg, mute_rc, if muted { BAD } else { icon_dim }, DT_CENTER);
     }
     if let Some(&(vrc, _)) = rs.iter().find(|(_, a)| *a == Act::VolSlide) {
         let vpct = if muted { 0 } else { vol.max(0) };
@@ -179,9 +179,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
             let icon_rc = r(26, rt + 8, 42, rt + 24);
             let ic = icon_for(&app.exe);
             if !ic.is_null() {
-                if glass {
-                    crate::mac::draw_icon(dc, ic, icon_rc.left as f32, icon_rc.top as f32, sc(16) as f32, 0.0);
-                } else {
+                if !glass || !crate::mac::draw_icon_temp(dc, ic, icon_rc.left as f32, icon_rc.top as f32, sc(16) as f32) {
                     DrawIconEx(dc, icon_rc.left, icon_rc.top, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
                 }
             } else {
@@ -198,8 +196,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
             let mute_act = Act::AppMute(app.id);
             g(mute_act, mute_rc, card, mix(card, pal().text, 0.08), sc(32));
             SelectObject(dc, f_glyph);
-            let mg = if app.muted || app.vol <= 0 { "\u{E74F}" } else { "\u{E767}" };
-            text(dc, mg, mute_rc, if app.muted { BAD } else { icon_dim }, DT_CENTER);
+            crate::status::themes::speaker_level(dc, mute_rc, if app.muted { BAD } else { icon_dim }, app.vol, app.muted);
 
             let slide_rc = r(58, sy, w - pad_r, sy + 36);
             let pct = if app.muted { 0 } else { app.vol.clamp(0, 100) };
@@ -222,23 +219,8 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     if let Some(&(lr, la)) = rs.iter().find(|(_, a)| matches!(a, Act::Settings(_))) {
         g(la, lr, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
         SelectObject(dc, f_txt);
-        let label = t!(
-            "Параметры звука",
-            "Sound settings",
-            ja: "サウンド設定",
-            pt: "Configurações de som",
-            zh: "声音设置",
-            cs: "Nastavení zvuku",
-            es: "Configuración de sonido",
-            de: "Soundeinstellungen",
-            fr: "Paramètres audio",
-            tr: "Ses ayarları",
-            tw: "音效設定",
-            ko: "소리 설정",
-            uk: "Параметри звуку"
-        );
-        text(dc, label, RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
+        text(dc, sound_settings_label(), RECT { left: lr.left + sc(8), ..lr }, pal().accent, DT_LEFT);
         SelectObject(dc, f_gs);
-        text(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER);
+        crate::status::themes::control(dc, "\u{E76C}", RECT { left: lr.right - sc(34), ..lr }, pal().dim, DT_CENTER);
     }
 }

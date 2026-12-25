@@ -1,97 +1,138 @@
 //! Coalesced background Core Audio writer for per-app volume drags and mute toggles.
 //!
-//! Keeps COM endpoint enumeration and `ISimpleAudioVolume` calls off the flyout UI thread and
-//! caches the active app's `ISimpleAudioVolume` handles for the duration of a drag.
+//! Keeps COM endpoint enumeration and `ISimpleAudioVolume` calls off the flyout UI thread,
+//! coalesces pending writes per app id without dropping other apps' updates, and caches
+//! `ISimpleAudioVolume` handles only during active drags.
 
 use std::ptr::null;
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{
+    Arc, Condvar, Mutex,
+    atomic::{AtomicU64, Ordering::{Acquire, Release}},
+};
 use windows::Win32::{
     Media::Audio::ISimpleAudioVolume,
     System::Com::{COINIT_MULTITHREADED, CoInitializeEx},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum PendingOp {
-    Volume { id: u32, pids: Vec<u32>, vol: i32, muted: bool },
-    Mute { id: u32, pids: Vec<u32>, muted: bool },
+struct PendingAppOp {
+    id: u64,
+    pids: Vec<u32>,
+    vol: Option<i32>,
+    muted: Option<bool>,
+    keep_cache: bool,
+    seq: u64,
 }
 
 #[derive(Default)]
 struct WriteQueue {
-    op: Option<PendingOp>,
+    ops: Vec<PendingAppOp>,
     clear_cache: bool,
 }
 
 impl WriteQueue {
-    fn push_volume(&mut self, id: u32, pids: Vec<u32>, vol: i32, muted: bool) {
-        self.op = Some(PendingOp::Volume { id, pids, vol: vol.clamp(0, 100), muted });
+    fn push_volume(&mut self, id: u64, pids: Vec<u32>, vol: i32, muted: bool, seq: u64) {
+        let vol = vol.clamp(0, 100);
+        if let Some(entry) = self.ops.iter_mut().find(|o| o.id == id) {
+            entry.pids = pids;
+            entry.vol = Some(vol);
+            entry.muted = Some(muted);
+            entry.keep_cache = true;
+            entry.seq = seq;
+        } else {
+            self.ops.push(PendingAppOp { id, pids, vol: Some(vol), muted: Some(muted), keep_cache: true, seq });
+        }
         self.clear_cache = false;
     }
 
-    fn push_mute(&mut self, id: u32, pids: Vec<u32>, muted: bool) {
-        self.op = Some(PendingOp::Mute { id, pids, muted });
-        self.clear_cache = false;
+    fn push_mute(&mut self, id: u64, pids: Vec<u32>, muted: bool, seq: u64) {
+        if let Some(entry) = self.ops.iter_mut().find(|o| o.id == id) {
+            entry.pids = pids;
+            entry.muted = Some(muted);
+            entry.keep_cache = false;
+            entry.seq = seq;
+        } else {
+            self.ops.push(PendingAppOp { id, pids, vol: None, muted: Some(muted), keep_cache: false, seq });
+        }
     }
 
     fn request_clear(&mut self) {
         self.clear_cache = true;
     }
 
-    fn take(&mut self) -> Option<(Option<PendingOp>, bool)> {
-        if self.op.is_none() && !self.clear_cache {
-            return None;
+    fn take(&mut self) -> Option<(Option<PendingAppOp>, bool)> {
+        if !self.ops.is_empty() {
+            return Some((Some(self.ops.remove(0)), false));
         }
-        let op = self.op.take();
-        let clear = if op.is_none() {
-            std::mem::take(&mut self.clear_cache)
-        } else {
-            false
-        };
-        Some((op, clear))
+        if self.clear_cache {
+            self.clear_cache = false;
+            return Some((None, true));
+        }
+        None
     }
 }
 
 struct CachedHandles {
-    id: u32,
+    id: u64,
     pids: Vec<u32>,
     vols: Vec<ISimpleAudioVolume>,
     last_mute: Option<bool>,
 }
 
-static WRITER: OnceLock<(Mutex<WriteQueue>, Condvar)> = OnceLock::new();
+type SharedQueue = Arc<(Mutex<WriteQueue>, Condvar)>;
+static WRITER: Mutex<Option<SharedQueue>> = Mutex::new(None);
+static SUBMIT_SEQ: AtomicU64 = AtomicU64::new(0);
+static DONE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-fn worker() -> &'static (Mutex<WriteQueue>, Condvar) {
-    WRITER.get_or_init(|| {
-        let pair = (Mutex::new(WriteQueue::default()), Condvar::new());
-        crate::shared::spawn(|| {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
-            let (lock, cvar) = WRITER.get().unwrap();
-            let mut cache: Option<CachedHandles> = None;
-            loop {
-                let (op, clear) = {
-                    let mut q = lock.lock().unwrap();
-                    loop {
-                        if let Some(work) = q.take() {
-                            break work;
-                        }
-                        q = cvar.wait(q).unwrap();
-                    }
-                };
-                if let Some(op) = op {
-                    apply_op(&mut cache, op);
-                }
-                if clear {
-                    cache = None;
-                }
-            }
-        });
-        pair
-    })
+/// True while a volume or mute write is queued or executing on the background COM worker.
+pub(super) fn busy() -> bool {
+    DONE_SEQ.load(Acquire) != SUBMIT_SEQ.load(Acquire)
 }
 
-fn ensure_cache<'a>(cache: &'a mut Option<CachedHandles>, id: u32, pids: &[u32]) -> &'a mut CachedHandles {
+fn worker() -> Option<SharedQueue> {
+    let mut slot = WRITER.lock().unwrap();
+    if let Some(pair) = slot.as_ref() {
+        return Some(Arc::clone(pair));
+    }
+    let pair = Arc::new((Mutex::new(WriteQueue::default()), Condvar::new()));
+    let bg = Arc::clone(&pair);
+    let started = crate::shared::spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let (lock, cvar) = &*bg;
+        let mut cache: Option<CachedHandles> = None;
+        loop {
+            let (op, clear) = {
+                let mut q = lock.lock().unwrap();
+                loop {
+                    if let Some(work) = q.take() {
+                        break work;
+                    }
+                    q = cvar.wait(q).unwrap();
+                }
+            };
+            if let Some(op) = op {
+                let seq = op.seq;
+                apply_op(&mut cache, op);
+                DONE_SEQ.fetch_max(seq, Release);
+                if !busy() {
+                    crate::fly::wake_reads(crate::fly::READS_READY);
+                }
+            }
+            if clear {
+                cache = None;
+            }
+        }
+    });
+    if !started {
+        return None;
+    }
+    *slot = Some(Arc::clone(&pair));
+    Some(pair)
+}
+
+fn ensure_cache<'a>(cache: &'a mut Option<CachedHandles>, id: u64, pids: &[u32]) -> &'a mut CachedHandles {
     let reuse = cache.as_ref().is_some_and(|c| c.id == id && c.pids == pids && !c.vols.is_empty());
     if !reuse {
         let vols = super::audio::app_volumes(pids);
@@ -100,64 +141,51 @@ fn ensure_cache<'a>(cache: &'a mut Option<CachedHandles>, id: u32, pids: &[u32])
     cache.as_mut().unwrap()
 }
 
-fn apply_op(cache: &mut Option<CachedHandles>, op: PendingOp) {
-    match op {
-        PendingOp::Volume { id, pids, vol, muted } => {
-            let entry = ensure_cache(cache, id, &pids);
-            let level = vol as f32 / 100.0;
-            let update_mute = entry.last_mute != Some(muted);
-            let mut ok = !entry.vols.is_empty();
-            for a in &entry.vols {
-                unsafe {
-                    if a.SetMasterVolume(level, null()).is_err() {
-                        ok = false;
-                    }
-                    if update_mute && a.SetMute(muted, null()).is_err() {
-                        ok = false;
-                    }
+fn apply_op(cache: &mut Option<CachedHandles>, op: PendingAppOp) {
+    let entry = ensure_cache(cache, op.id, &op.pids);
+    let mut ok = !entry.vols.is_empty();
+    let write_mute = op.muted.filter(|&m| !op.keep_cache || entry.last_mute != Some(m));
+    for a in &entry.vols {
+        unsafe {
+            if let Some(vol) = op.vol {
+                if a.SetMasterVolume(vol as f32 / 100.0, null()).is_err() {
+                    ok = false;
                 }
             }
-            if ok {
-                entry.last_mute = Some(muted);
-            } else {
-                *cache = None;
-            }
-        }
-        PendingOp::Mute { id, pids, muted } => {
-            let entry = ensure_cache(cache, id, &pids);
-            let mut ok = !entry.vols.is_empty();
-            for a in &entry.vols {
-                unsafe {
-                    if a.SetMute(muted, null()).is_err() {
-                        ok = false;
-                    }
+            if let Some(m) = write_mute {
+                if a.SetMute(m, null()).is_err() {
+                    ok = false;
                 }
-            }
-            if ok {
-                entry.last_mute = Some(muted);
-            } else {
-                *cache = None;
             }
         }
     }
+    if ok && op.keep_cache {
+        if let Some(m) = op.muted {
+            entry.last_mute = Some(m);
+        }
+    } else {
+        *cache = None;
+    }
 }
 
-pub(super) fn set_volume(id: u32, pids: Vec<u32>, vol: i32, muted: bool) {
-    let (lock, cvar) = worker();
-    lock.lock().unwrap().push_volume(id, pids, vol, muted);
-    cvar.notify_one();
+pub(super) fn set_volume(id: u64, pids: Vec<u32>, vol: i32, muted: bool) {
+    let Some(pair) = worker() else { return };
+    let seq = SUBMIT_SEQ.fetch_add(1, Release) + 1;
+    pair.0.lock().unwrap().push_volume(id, pids, vol, muted, seq);
+    pair.1.notify_one();
 }
 
-pub(super) fn set_mute(id: u32, pids: Vec<u32>, muted: bool) {
-    let (lock, cvar) = worker();
-    lock.lock().unwrap().push_mute(id, pids, muted);
-    cvar.notify_one();
+pub(super) fn set_mute(id: u64, pids: Vec<u32>, muted: bool) {
+    let Some(pair) = worker() else { return };
+    let seq = SUBMIT_SEQ.fetch_add(1, Release) + 1;
+    pair.0.lock().unwrap().push_mute(id, pids, muted, seq);
+    pair.1.notify_one();
 }
 
 pub(super) fn release_cache() {
-    if let Some((lock, cvar)) = WRITER.get() {
-        lock.lock().unwrap().request_clear();
-        cvar.notify_one();
+    if let Some(pair) = WRITER.lock().unwrap().as_ref().cloned() {
+        pair.0.lock().unwrap().request_clear();
+        pair.1.notify_one();
     }
 }
 
@@ -166,21 +194,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rapid_volume_updates_coalesce_to_latest_value() {
+    fn rapid_volume_updates_coalesce_per_app_without_dropping_other_apps() {
         let mut q = WriteQueue::default();
-        q.push_volume(10, vec![10, 11], 25, false);
-        q.push_volume(10, vec![10, 11], 60, false);
-        q.push_volume(10, vec![10, 11], 0, true);
-        assert_eq!(q.take(), Some((Some(PendingOp::Volume { id: 10, pids: vec![10, 11], vol: 0, muted: true }), false)));
+        q.push_volume(10, vec![10, 11], 25, false, 1);
+        q.push_mute(20, vec![20], true, 2);
+        q.push_volume(10, vec![10, 11], 60, false, 3);
+        q.push_mute(10, vec![10, 11], true, 4);
+        assert_eq!(
+            q.take(),
+            Some((Some(PendingAppOp { id: 10, pids: vec![10, 11], vol: Some(60), muted: Some(true), keep_cache: false, seq: 4 }), false))
+        );
+        assert_eq!(
+            q.take(),
+            Some((Some(PendingAppOp { id: 20, pids: vec![20], vol: None, muted: Some(true), keep_cache: false, seq: 2 }), false))
+        );
         assert_eq!(q.take(), None);
     }
 
     #[test]
     fn clear_cache_runs_after_pending_final_write() {
         let mut q = WriteQueue::default();
-        q.push_volume(7, vec![7], 42, false);
+        q.push_volume(7, vec![7], 42, false, 1);
         q.request_clear();
-        assert_eq!(q.take(), Some((Some(PendingOp::Volume { id: 7, pids: vec![7], vol: 42, muted: false }), false)));
+        assert_eq!(
+            q.take(),
+            Some((Some(PendingAppOp { id: 7, pids: vec![7], vol: Some(42), muted: Some(false), keep_cache: true, seq: 1 }), false))
+        );
         assert_eq!(q.take(), Some((None, true)));
         assert_eq!(q.take(), None);
     }

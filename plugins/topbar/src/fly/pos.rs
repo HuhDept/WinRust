@@ -93,8 +93,10 @@ pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
 
 /// The bar of the other monitor the open panel is on, None on the main bar's monitor.
 pub(super) unsafe fn second_bar() -> Option<HWND> {
+    let hw = FH.get();
+    if hw.is_null() { return None; }
     let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
-    let here = monitor(FH.get());
+    let here = monitor(hw);
     crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
 }
 

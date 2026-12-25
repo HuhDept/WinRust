@@ -30,6 +30,13 @@ pub(crate) unsafe fn speaker(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> 
     draw(dc, cx, cy, side, sound(level, muted), ink)
 }
 
+/// Panel speaker icon for an explicit volume level and mute state (used by per-app mixer rows).
+pub(crate) unsafe fn speaker_level(dc: HDC, rc: RECT, ink: u32, level: i32, muted: bool) {
+    if !panel_icon(dc, rc, ink, sound(level, muted), 19) {
+        text(dc, if muted || level <= 0 { "\u{E74F}" } else { "\u{E767}" }, rc, ink, DT_CENTER);
+    }
+}
+
 pub(crate) unsafe fn battery(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
     let (pct, ac) = BAT.get();
     if !ac { return draw(dc, cx, cy, side, power(pct), ink); }

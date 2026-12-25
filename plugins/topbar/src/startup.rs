@@ -93,7 +93,7 @@ pub(super) fn run() {
             return;
         }
         if let Some(p) = winrust_common::launch::args().skip_while(|a| a != "--preview").nth(1) {
-            init_dpi_awareness();
+            init_dpi_awareness(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             barmon::apply();
             let s = main_bar_scale();
             SCALE.set(s);
