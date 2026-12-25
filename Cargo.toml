@@ -53,6 +53,10 @@ name = "install-sid"
 path = "src/install/sid.rs"
 
 [[test]]
+name = "install-journal"
+path = "src/install/journal/ops.rs"
+
+[[test]]
 name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
@@ -80,6 +84,7 @@ members = [
     "plugins/rs-wallpaper",
     "plugins/wiztree",
     "plugins/photoview",
+    "plugins/view-bar-spotify",
     "plugins/debloat",
     "plugins/purge",
     "plugins/rust-settings",
@@ -140,6 +145,9 @@ unnecessary_sort_by = "allow"
 
 [lints]
 workspace = true
+
+[profile.release.package.rust-explorer]
+opt-level = 3 # its own ZIP engine: packing 6 % and unpacking 11 % faster, the exe grows by 0.9 MB
 
 [profile.release.package.topbar]
 opt-level = 3 # the macOS style writes its glass and its fills into pixels itself: speed over size
