@@ -45,7 +45,7 @@ fn literal(q: &str) -> &str { q.split(['*', '?']).max_by_key(|p| p.len()).unwrap
 pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: impl Fn() -> bool, mut on_batch: impl FnMut(Vec<Row>)) -> (HashSet<String>, Option<(Vec<Row>, bool, bool)>) {
     let mut given = HashSet::new();
     let q = q.to_lowercase();
-    let (paths, all) = matches_in(dir, &q).unwrap_or_default();
+    let (paths, all) = matches_in(dir, &q, max_hits).unwrap_or_default();
     for some in paths.chunks(64) {
         if cancelled() { return (given, Some((vec![], false, false))); }
         if given.len() == max_hits { break; }
@@ -63,7 +63,7 @@ pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: imp
 fn other_layout(dir: &Path, q: &str, max_hits: usize) -> Option<(Vec<Row>, bool, bool)> {
     let other = flip_layout(q);
     if has_wildcards(q) || other == q { return Some((vec![], false, false)); }
-    let (paths, true) = matches_in(dir, &other)? else { return None };
+    let (paths, true) = matches_in(dir, &other, max_hits)? else { return None };
     let rows: Vec<Row> = paths.iter().filter_map(|p| hit(p)).take(max_hits).collect();
     let (cut, flipped) = (rows.len() == max_hits, !rows.is_empty());
     Some((rows, cut, flipped))
@@ -71,7 +71,7 @@ fn other_layout(dir: &Path, q: &str, max_hits: usize) -> Option<(Vec<Row>, bool,
 
 /// Paths below `dir` whose name matches `q`, the nearest first, as a walk finds them, and whether these are all.
 /// None: the index cannot tell.
-fn matches_in(dir: &Path, q: &str) -> Option<(Vec<String>, bool)> {
+fn matches_in(dir: &Path, q: &str, max_hits: usize) -> Option<(Vec<String>, bool)> {
     drive_of(dir)?;
     let shown = dir.to_str()?;
     // the index has every file under its real path only: not below a link, a short name or a drive made by subst
@@ -79,6 +79,13 @@ fn matches_in(dir: &Path, q: &str) -> Option<(Vec<String>, bool)> {
     let (mut paths, all) = search::names_in(shown, literal(q))?;
     let mut matches = matcher(q);
     paths.retain(|p| !in_recycle_bin(p) && p.rsplit('\\').next().is_some_and(&mut matches));
+    // Partition by depth first so huge match sets skip lowercasing and sorting deeper paths beyond `max_hits`.
+    let keep = max_hits.saturating_add(128);
+    if paths.len() > keep {
+        let (_, pivot, _) = paths.select_nth_unstable_by_key(keep, |p| p.matches('\\').count());
+        let max_depth = pivot.matches('\\').count();
+        paths.retain(|p| p.matches('\\').count() <= max_depth);
+    }
     paths.sort_by_cached_key(|p| (p.matches('\\').count(), p.to_lowercase()));
     Some((paths, all))
 }
