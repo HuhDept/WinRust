@@ -150,7 +150,13 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     if apps.is_empty() {
         rows.push(Row::Info(t!("Приложения со звуком", "Apps with sound", ja: "音を出しているアプリ", pt: "Apps com som", zh: "正在发声的应用", es: "Aplicaciones con sonido", de: "Apps mit Ton", fr: "Applications avec du son", tr: "Ses kullanan uygulamalar", tw: "正在播放音效的應用程式", uk: "Програми зі звуком").into(), t!("сейчас нет", "none right now", ja: "現在なし", pt: "nenhum no momento", zh: "当前没有", es: "ninguna por ahora", de: "derzeit keine", fr: "aucune pour le moment", tr: "şu anda yok", tw: "目前無項目", uk: "зараз немає").into()));
     }
-    rows.extend(apps.into_iter().map(|(pid, name)| Row::Slider(name, Dial::Sound(audio::Src::App(pid)))));
+    for (pid, name) in apps {
+        let out = tf!("Вывод: {name}", "Output: {name}", ja: "出力: {name}", pt: "Saída: {name}", zh: "输出：{name}", es: "Salida: {name}", de: "Ausgabe: {name}", fr: "Sortie : {name}", tr: "Çıkış: {name}", tw: "輸出：{name}", ko: "출력: {name}", uk: "Вивід: {name}");
+        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid))));
+        if audio::app_out::offered(pid) {
+            rows.push(Row::Cycle(out, String::new, Op::AppOut(pid)));
+        }
+    }
     rows
 }
 

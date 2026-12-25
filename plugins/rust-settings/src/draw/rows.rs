@@ -114,7 +114,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
                     let vr = RECT { right: inner.right - if chev { p(22) } else { 0 }, ..inner };
                     let open = a.pick.as_ref().is_some_and(|pk| pk.row == i);
-                    let value = value_text(i, *value);
+                    let value = value_text(i, || if let Op::AppOut(pid) = op { audio::app_out::text(*pid) } else { value() });
                     let list = listed(*op);
                     if list {
                         // a value picked from a list sits in a field
