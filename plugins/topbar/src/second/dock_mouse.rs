@@ -77,7 +77,7 @@ pub(crate) unsafe fn fly_pos((bar, cx): (HWND, i32), fw: i32, fh: i32) -> Option
         return None;
     }
     let x = (cx - fw / 2).min(mi.rcMonitor.right - fw - sc(8)).max(mi.rcMonitor.left + sc(8));
-    Some((x, (b.top - sc(8) - fh).max(mi.rcMonitor.top + sc(8))))
+    Some((x, if crate::at_top() { b.bottom + sc(8) } else { (b.top - sc(8) - fh).max(mi.rcMonitor.top + sc(8)) }))
 }
 
 /// The wheel, as on the main dock: the app's window over its button, when chosen, else the sound's volume.
