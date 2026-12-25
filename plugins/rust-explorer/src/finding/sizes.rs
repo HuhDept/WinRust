@@ -5,10 +5,10 @@ use super::local::{Listed, scan_dir, scan_entries, walkable, wide_path};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire}}};
 
-// Closing a real Explorer test window cancels all walks in this process.
+// Navigating or closing an Explorer test window cancels all walks in this process.
 // Serialize those tests with the live NTFS tests, which also share a volume journal.
 #[cfg(test)]
-pub(super) static SIZE_TEST: Mutex<()> = Mutex::new(());
+pub(crate) static SIZE_TEST: Mutex<()> = Mutex::new(());
 
 static DIRSIZE_GEN: AtomicU32 = AtomicU32::new(0);
 

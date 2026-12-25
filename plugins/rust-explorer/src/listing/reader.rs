@@ -254,6 +254,8 @@ fn an_answer_reaches_the_waiting_window_or_is_posted_late_never_both_or_none() {
 #[cfg(test)]
 #[test]
 fn an_empty_list_takes_its_own_late_folder_only_and_a_gone_one_leads_up() {
+    // show_loading changes the directory and cancels in-flight size walks.
+    let _exclusive = finding::SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
     let root = env::temp_dir().join(format!("rx-front-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let h = ptr::null_mut();
