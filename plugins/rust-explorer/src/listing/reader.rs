@@ -3,7 +3,7 @@
 // shortcut: tabs, the start folder and reloads (F5, after an action) still read on the UI thread, their callers act on the
 // new rows at once; move them here when a big folder in a tab is felt
 
-use super::folder_path;
+use super::{folder_path, locked};
 use super::load::{load_rows, show_folder};
 use super::rows::{rows_changed_from, rows_sorted};
 use super::select::{selected, selection_indices};
@@ -84,7 +84,7 @@ fn opened(h: HWND, o: Opened) {
         return;
     }
     if !live { return; }
-    let Some(rows) = o.rows else { return }; // unreadable: the view stays as it is
+    let Some(rows) = o.rows else { return locked::ask(h, o.dir, o.request) }; // unreadable: the view stays as it is
     let was = NAV.swap(o.trail, Relaxed);
     show_folder(h, o.dir.clone(), o.seen, rows, o.sort);
     NAV.store(was, Relaxed);
