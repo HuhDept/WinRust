@@ -11,8 +11,10 @@ pub(crate) enum Mode {
 pub(crate) enum Tool {
     Pen,
     Rect,
+    Ellipse,
     Arrow,
     Blur,
+    Redact,
 }
 
 /// Action on the top capture pill bar (Photo | Video, Region | Window | Full, Close).
@@ -36,6 +38,7 @@ pub(crate) enum SelAction {
     Copy,
     Clear,
     Sound, // Video: record what the computer plays too
+    Mic,   // Video: record the microphone too
     Record,
 }
 
@@ -127,8 +130,10 @@ impl Rect {
 pub(crate) enum Stroke {
     Pen(Vec<(i32, i32)>),
     Rect((i32, i32), (i32, i32)),
+    Ellipse((i32, i32), (i32, i32)),
     Arrow((i32, i32), (i32, i32)),
     Blur((i32, i32), (i32, i32)),
+    Redact((i32, i32), (i32, i32), std::hash::RandomState),
 }
 
 impl Stroke {
@@ -136,15 +141,19 @@ impl Stroke {
         match tool {
             Tool::Pen => Self::Pen(vec![p]),
             Tool::Rect => Self::Rect(p, p),
+            Tool::Ellipse => Self::Ellipse(p, p),
             Tool::Arrow => Self::Arrow(p, p),
             Tool::Blur => Self::Blur(p, p),
+            Tool::Redact => Self::Redact(p, p, std::hash::RandomState::new()),
         }
     }
 
     pub(crate) fn extend(&mut self, p: (i32, i32)) {
         match self {
+            Self::Ellipse(_, b) => *b = p,
             Self::Pen(v) => v.push(p),
             Self::Rect(_, b) | Self::Arrow(_, b) | Self::Blur(_, b) => *b = p,
+            Self::Redact(_, b, _) => *b = p,
         }
     }
 }

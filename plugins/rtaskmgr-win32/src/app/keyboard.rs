@@ -45,7 +45,7 @@ impl App {
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
         if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
-            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0) {
+            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.search.set_text(&text);
                     self.on_search_changed();
@@ -200,12 +200,6 @@ impl App {
         {
             let ui = self.ui.borrow();
             self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
-        }
-        let first = self.data.borrow().ticks == 0;
-        if first {
-            let notes = self.data.borrow_mut().refresh(); // the window is not shown yet: it opens with its list filled
-            self.ticked(notes);
-            return;
         }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {

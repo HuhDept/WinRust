@@ -19,6 +19,8 @@ use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
 use std::path::PathBuf;
 
 pub fn run(path: Option<PathBuf>) {
+    // "notepad notes.txt": the kept session is reopened from another folder, where the bare name is another file
+    let path = path.map(|p| std::path::absolute(&p).unwrap_or(p));
     // the file is already open in a running notepad: that window comes forward on its tab, no second copy of it (#685)
     if path.as_deref().is_some_and(hand_over) {
         return;
@@ -56,6 +58,7 @@ pub fn run(path: Option<PathBuf>) {
     crate::gui::run(h, &[
         ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
         ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
+        ctrl(SHIFT | b'S' as u16, 4), ctrl(SHIFT | VK_TAB, 20),
     ]);
 }
 

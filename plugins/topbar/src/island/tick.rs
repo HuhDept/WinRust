@@ -33,7 +33,7 @@ pub(super) unsafe fn watch(t: u64) {
     let vol = Some(VOL.get()).filter(|v| v.0 >= 0);
     let name = OUTPUT_NAME.with_borrow(Clone::clone);
     let (pct, ac) = BAT.get();
-    let bright = ST.with_borrow(|s| !s.no_lcd && t.saturating_sub(s.last_bright) >= 500).then(crate::fly::brightness_fast);
+    let bright = ST.with_borrow(|s| t.saturating_sub(s.last_bright) >= 500).then(crate::fly::brightness_fast);
     ST.with_borrow_mut(|s| {
         let open = s.hover || s.pinned; // an open island shows these in its own buttons
         if let Some(v) = vol {
@@ -69,7 +69,11 @@ pub(super) unsafe fn watch(t: u64) {
                     }
                     s.bright = Some(b);
                 }
-                None => s.no_lcd = true, // no such panel: do not ask again
+                None => {
+                    // no such panel, or its lid is closed: ask again in half a minute
+                    s.bright = None;
+                    s.last_bright = t + 30_000;
+                }
             }
         }
     });
@@ -80,6 +84,9 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let m = media();
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
+    if ST.with_borrow(|s| t < s.out_until) {
+        return true; // a screenshot is being taken
+    }
     let cov = covered();
     let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
@@ -148,7 +155,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
         if ST.with_borrow(|s| s.shown) {
-            ShowWindow(hwnd, SW_HIDE);
+            screens::hide(hwnd);
             ST.with_borrow_mut(|s| s.shown = false);
         }
         return moving;

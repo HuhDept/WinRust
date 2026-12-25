@@ -17,6 +17,14 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_keeps_its_anchor_when_dragged_up_and_left() {
+        let mut stroke = Stroke::begin(Tool::Ellipse, (60, 40));
+        stroke.extend((30, 20));
+        stroke.extend((8, 4));
+        assert!(matches!(stroke, Stroke::Ellipse((60, 40), (8, 4))));
+    }
+
+    #[test]
     fn custom_order_moves_hit_targets_and_leaves_video_alone() {
         use SelAction::{Copy, Edit, Pin};
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
@@ -51,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn video_offers_sound_and_record_only() {
+    fn video_offers_sound_microphone_and_record_only() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);
         let sel = Rect { left: 200, top: 200, right: 600, bottom: 400 };
@@ -59,9 +67,11 @@ mod tests {
         for has_undo in [false, true] {
             let sb = sel_bar_layout(sel, bounds, tb.bar, true, has_undo, 1.0);
             let acts: Vec<_> = sb.items.iter().map(|(a, _)| *a).collect();
-            assert_eq!(acts, [SelAction::Sound, SelAction::Record, SelAction::Clear]);
-            assert_eq!((sb.bar.right, sb.items[2].1.right + 6), (sel.right, sel.right));
-            assert!(sb.seps[0] > sb.items[0].1.right && sb.seps[0] < sb.items[1].1.left);
+            assert_eq!(acts, [SelAction::Sound, SelAction::Mic, SelAction::Record, SelAction::Clear]);
+            assert_eq!((sb.bar.right, sb.items[3].1.right + 6), (sel.right, sel.right));
+            for (sep, i) in sb.seps.into_iter().zip([1, 2]) {
+                assert!(sep > sb.items[i].1.right && sep < sb.items[i + 1].1.left);
+            }
         }
     }
 
@@ -73,13 +83,17 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), 11);
+        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 1);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), 12);
+        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 2);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
+        let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
+        assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Tool(Tool::Ellipse)));
         // Text sits in the actions group, between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
+        assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));
+        assert!(pos(SelAction::Tool(Tool::Redact)) < pos(SelAction::Scroll));
         assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };

@@ -38,8 +38,17 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
     }
     // resizable, pointer on an edge; physical pixels (topbar itself is only system aware)
     match snapview::edge_target(w) {
-        Some((snapview::Edge::Max, _)) => _ = ShowWindow(w, SW_MAXIMIZE),
-        Some((_, r)) => snapview::put(w, r),
+        Some((snapview::Edge::Max, r)) => {
+            // Windows maximizes on the monitor that holds most of the window: the preview showed the pointer's
+            if MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) {
+                SetWindowPos(w, null_mut(), r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            ShowWindow(w, SW_MAXIMIZE);
+        }
+        Some((_, r)) => {
+            arrow::remember_drag(w);
+            snapview::put(w, r);
+        }
         None => {}
     }
     snap_group::refresh();
@@ -152,7 +161,7 @@ pub(super) unsafe fn tile_windows() {
     let saved: Vec<_> = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).filter_map(|&hw| {
         let mut pid = 0;
         let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..zeroed() };
-        (IsIconic(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
+        (IsIconic(hw) == 0 && IsHungAppWindow(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
             .then_some((hw, pid, place))
     }).collect());
     if saved.is_empty() { return; }
