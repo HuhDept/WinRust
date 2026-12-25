@@ -1,6 +1,10 @@
 use super::*;
 
 pub(crate) fn layout(w: i32) -> Layout {
+    layout_with_inset(w, soda_music::width(w))
+}
+
+pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     if mac_dock() {
         // the dock: apps from the left in even cells, the right group at the right end as in the other styles
         let pad = mac::pad();
@@ -24,7 +28,7 @@ pub(crate) fn layout(w: i32) -> Layout {
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
     let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
-    let end = showdesk_x - soda_music::width(w);
+    let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
