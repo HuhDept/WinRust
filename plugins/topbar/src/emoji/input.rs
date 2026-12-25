@@ -1,6 +1,19 @@
 use super::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{HTCAPTION, WM_NCLBUTTONDOWN};
 
+thread_local! {
+    /// The scale of the monitor the picker opened on; the bar can be on one with another scale.
+    pub(super) static PICKER_SCALE: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// Runs `f` with `sc` at the picker's scale.
+pub(super) fn at_scale<R>(f: impl FnOnce() -> R) -> R {
+    let bar = crate::SCALE.replace(PICKER_SCALE.get());
+    let out = f();
+    crate::SCALE.set(bar);
+    out
+}
+
 unsafe fn hit_at(pt: POINT) -> Option<Hit> {
     HITS.with_borrow(|v| {
         v.iter().rev().find(|(r, _)| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom).map(|(_, h)| *h)
@@ -10,7 +23,7 @@ unsafe fn hit_at(pt: POINT) -> Option<Hit> {
 pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
-            paint(hw);
+            at_scale(|| paint(hw));
             0
         }
         WM_ACTIVATE if (wp & 0xFFFF) == 0 => {
@@ -70,11 +83,12 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             0
         }
         WM_MOUSEWHEEL => {
-            let up = (wp >> 16) as i16 > 0;
+            let steps = crate::bar_input::wheel_notches(i32::MIN + 1, wp); // a touchpad sends many small parts of a notch
+            let by = 3 * steps.unsigned_abs() as usize;
             let total_rows = current_items().len().div_ceil(COLS);
             let vis = VISIBLE_ROWS.get();
             let cur = SCROLL.get();
-            let next = if up { cur.saturating_sub(3) } else { (cur + 3).min(total_rows.saturating_sub(vis)) };
+            let next = if steps > 0 { cur.saturating_sub(by) } else { (cur + by).min(total_rows.saturating_sub(vis)) };
             if next != cur {
                 SCROLL.set(next);
                 InvalidateRect(hw, null(), 0);
@@ -86,7 +100,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             DefWindowProcW(hw, msg, wp, lp)
         }
         winrust_common::touch::WM_GESTURE => {
-            if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, crate::sc(28).max(1)) {
+            if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, at_scale(|| crate::sc(28)).max(1)) {
                 if steps != 0 {
                     let total_rows = current_items().len().div_ceil(COLS);
                     let vis = VISIBLE_ROWS.get();

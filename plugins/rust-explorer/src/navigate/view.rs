@@ -1,5 +1,5 @@
 use crate::*;
-use super::{cur_dir, put, this_pc};
+use super::{cur_dir, put};
 #[cfg(test)]
 use super::w;
 
@@ -26,8 +26,16 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
     if thumbs { cancel_dir_sizes(); }
 }
 
+/// The window came to a monitor with another scaling: the pictures are asked for again at their new size. Call before
+/// `ui::restyle`, which spaces them. A search still streaming in keeps its size: new pictures would stop it.
+pub(crate) fn rescale_thumbs() {
+    if !ST.with_borrow(|st| st.thumbs) || ui::sc(view_size()) == thumb() || search_live() { return; }
+    reset_thumbs();
+    apply_folder_view(view_size(), true);
+    ST.with_borrow_mut(|st| st.rows.iter_mut().chain(st.hidden.iter_mut().flatten()).for_each(|r| r.thumb = -2));
+}
+
 pub(crate) fn toggle_view(h: HWND) {
-    if this_pc(&cur_dir()) && !ui::searching() { return; }
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     THUMBS.store(on, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
@@ -131,7 +139,6 @@ pub(crate) fn zoom(h: HWND, delta: i32) {
     REST.store(rest, Relaxed);
     if steps == 0 { return; }
     if !desk() {
-        if this_pc(&cur_dir()) && !ui::searching() { return; } // This PC has no thumbnail view, as with Ctrl+M
         let on = ST.with_borrow(|st| st.thumbs);
         let last = THUMB_SIZES.len() as i32 - 1;
         // -1 = details; otherwise the nearest size step to what is shown now

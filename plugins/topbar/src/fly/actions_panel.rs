@@ -27,10 +27,22 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             let t = display_now();
             CAL.set((t.wYear as i32, t.wMonth as i32));
             SELDAY.set((0, 0, 0));
+            REM_PAST.set(false);
         }
         Act::CalDay(d) => {
             let (y, m) = CAL.get();
             SELDAY.set((y, m, d));
+            REM_PAST.set(false);
+        }
+        Act::RemEvery => {
+            use crate::rem::Every;
+            REM_PAST.set(false);
+            REM_EVERY.set(match REM_EVERY.get() {
+                Every::Once => Every::Day,
+                Every::Day => Every::Week,
+                Every::Week => Every::Month(0), // the picked day's number, once it is added
+                Every::Month(_) => Every::Once,
+            });
         }
         Act::RemTime(choice) => quick_time::activate(choice),
         Act::RemAdd => {

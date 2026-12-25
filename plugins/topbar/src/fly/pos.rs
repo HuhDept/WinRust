@@ -74,7 +74,7 @@ pub(super) fn power_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
 /// Win7 Start's left-column rows: (pinned rows, total rows). Pins show only while nothing is typed.
 pub(super) fn win7_rows() -> (usize, usize) {
     let q_empty = QUERY.with_borrow(|q| q.is_empty());
-    let pin_n = if q_empty { lock_pins().items.len() } else { 0 };
+    let pin_n = visible_pin_count(q_empty);
     (pin_n, pin_n + filtered().len())
 }
 
@@ -89,6 +89,35 @@ pub(super) fn win7_max_scroll() -> i32 {
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
         unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
+    }
+}
+
+/// The bar of the other monitor the open panel is on, None on the main bar's monitor.
+pub(super) unsafe fn second_bar() -> Option<HWND> {
+    let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    let here = monitor(FH.get());
+    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+}
+
+/// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
+pub(super) unsafe fn toggle_on(k: Kind, bar: Option<HWND>) {
+    toggle(k);
+    if let Some(bar) = bar {
+        move_to_bar(k, bar, crate::at_top());
+    }
+}
+
+/// The menu of a tile, at the pointer, on the monitor of the panel the tile is in.
+pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    let bar = second_bar();
+    let mut pt: POINT = zeroed();
+    match bar {
+        Some(bar) => _ = crate::second::at_monitor(bar, || GetCursorPos(&mut pt)),
+        None => _ = GetCursorPos(&mut pt),
+    }
+    menu(if vert() { pt.y } else { pt.x }, head, items, pick);
+    if let Some(bar) = bar {
+        move_menu(pt.x, bar, crate::at_top());
     }
 }
 

@@ -16,6 +16,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         quiet::reload(); // the notification centre turned "Do not disturb"
         return 0;
     }
+    if msg != 0 && msg == i18n::style::bar_settings_msg() {
+        bar_settings();
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
         // Send the usual style notification once, so open plugins also rebuild their text fonts.
@@ -56,7 +60,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
             }
-            4 | 0x8004 | 2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // activated (HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED), destroyed
+            4 | 0x8004 => {
+                // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
+                // of the same process (WeChat flashes a hidden window, so opening the chat window never cleared it, #632).
+                let pid = pid_of(w);
+                FLASH.with_borrow_mut(|f| f.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid)));
+            }
+            2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
         sync_attention(hwnd);
@@ -221,6 +231,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply(); // the chosen monitor may have come, gone or moved
+            island::update();
             if !apply_main_scale(main_bar_scale()) {
                 second::clear_icons();
             }

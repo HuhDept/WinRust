@@ -4,7 +4,7 @@ use super::load::load;
 use crate::*;
 
 pub(crate) fn list_view(list: HWND, drives: bool) {
-    let icons = if viewmode::small() { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
+    let icons = if viewmode::small() && !drives { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
         small_columns(list);
@@ -12,7 +12,8 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
         return;
     }
     ui::drive_columns(list, drives);
-    let thumbs = ST.with_borrow(|st| st.thumbs) && !drives;
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if !(thumbs && drives) { unsafe { ui::drive_tiles::leave(list) }; }
     let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);
@@ -50,6 +51,16 @@ pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
         }
         (st.list, st.dir.clone(), sel)
     })
+}
+
+/// The first selected row a new name can be typed in: with everything selected in a grouped folder, a heading comes first.
+pub(crate) fn rename_row(list: HWND) -> Option<usize> {
+    let mut i = -1isize;
+    loop {
+        i = put(list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
+        let row = usize::try_from(i).ok()?;
+        if !ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| r.hdr)) { return Some(row); }
+    }
 }
 
 /// Preserve display order, including the first selected row that F5 scrolls into view.

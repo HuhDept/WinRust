@@ -20,6 +20,8 @@ pub(super) unsafe fn autoscroll(h: HWND, on: bool, x: i32, y: i32) {
     }
 }
 
+thread_local!(pub(super) static SPACE_USED: Cell<bool> = const { Cell::new(false) }); // the last key was a Space that switched a row: its character is not for the search
+
 /// The next row the keyboard can stand on after `from`, downwards or upwards; stays put at the ends.
 pub(super) fn step(live: &[bool], from: Option<usize>, down: bool) -> Option<usize> {
     let mut i = from;
@@ -94,8 +96,8 @@ pub(super) unsafe fn goto(h: HWND, s: usize) {
         FIELD.with(|f| *f.borrow_mut() = None);
         COPIED.set(None);
     }
-    if Q.with_borrow(|q| !q.is_empty()) {
-        Q.with_borrow_mut(|q| q.clear()); // a section picked while the search is on: its own rows come back
+    if Q.with_borrow(|q| !q.text.is_empty()) {
+        Q.take(); // a section picked while the search is on: its own rows come back
         SEARCH_F.set(false);
         SCROLL.set(0);
     }
@@ -131,9 +133,9 @@ pub(super) unsafe fn key(h: HWND, vk: u16) {
     KEYS.set(true);
     match vk {
         VK_ESCAPE => {
-            if Q.with_borrow(|q| !q.is_empty()) {
+            if Q.with_borrow(|q| !q.text.is_empty()) {
                 // the search goes first: Esc clears it, the next Esc closes the window
-                Q.with_borrow_mut(|q| q.clear());
+                Q.take();
                 SEARCH_F.set(false);
                 SCROLL.set(0);
                 FOCUS.set(None);
@@ -170,7 +172,8 @@ pub(super) unsafe fn key(h: HWND, vk: u16) {
             }
         }
         // Space switches too — unless it belongs to the search: typing there never runs a row
-        VK_SPACE if !IN_SIDE.get() && !SEARCH_F.get() && Q.with_borrow(|q| q.is_empty()) => {
+        VK_SPACE if !IN_SIDE.get() && !SEARCH_F.get() && Q.with_borrow(|q| q.text.is_empty()) => {
+            SPACE_USED.set(true);
             if let Some(i) = FOCUS.get() {
                 activate(h, i, None);
             }

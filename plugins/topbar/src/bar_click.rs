@@ -137,11 +137,13 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
                             // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
-                            // restores its own real window (#1787, #1405, #1607)
+                            // restores its own real window (#1787, #1405, #1607). Exception (#1948): when the hidden window
+                            // is that tray app's real main window it is shown directly, because launching only forwards to
+                            // the hidden instance and shows nothing.
                             let hidden = hidden_window_of(&target);
                             let tray = app_has_tray_icon(&target, 0);
-                            if hidden_pin_action(hidden.is_some(), tray) == PinAction::ShowHidden {
-                                if let Some(w) = hidden {
+                            if hidden_pin_action(hidden.is_some(), tray, hidden.is_some_and(|(_, tray_main)| tray_main)) == PinAction::ShowHidden {
+                                if let Some((w, _)) = hidden {
                                     let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
                                     ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
                                     bring(w);
@@ -166,9 +168,11 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
                     if press.is_some_and(|p| p.repeats(w as usize)) { return; }
                     let fg = GetForegroundWindow();
-                    if wins.contains(&fg) && IsIconic(fg) == 0 {
-                        note_minimize(fg);
-                        ShowWindowAsync(fg, SW_MINIMIZE); // never wait for the app: a busy one held the bar
+                    // the button's cached list can miss a window the app made or swapped while in front (#2211):
+                    // when it does, ask whether the foreground window is still the button's app by identity
+                    let active = wins.contains(&fg) || (!fg.is_null() && same_app_window(fg, w));
+                    if active && IsIconic(fg) == 0 {
+                        minimize(fg); // never wait for the app: a busy one held the bar
                     } else {
                         bring(w);
                     }
@@ -178,4 +182,11 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
         }
         _ => {}
     }
+}
+
+/// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
+/// host process needs it to tell hosted apps apart, the same AppUserModelID — the rule the buttons group by
+/// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
+unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
+    grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
 }
