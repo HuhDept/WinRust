@@ -139,6 +139,7 @@ thread_local! {
     pub(super) static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     pub(super) static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
     pub(super) static MHEAD_ACT: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's header is clicked (#713)
+    pub(super) static MBACK: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's back button is clicked
     pub(super) static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     pub(super) static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     pub(super) static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };

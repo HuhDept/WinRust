@@ -256,6 +256,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::MenuClose(i) => {
             close();
             MHEAD_ACT.take();
+            MBACK.take();
             if let Some(shut) = MCLOSE.take() {
                 shut(i as usize);
             }
@@ -263,10 +264,12 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::MenuHead => {
             close_now(); // drop the menu at once so its fade does not sit over what the header opens (#713)
             MCLOSE.take();
+            MBACK.take();
             if let Some(act) = MHEAD_ACT.take() {
                 act();
             }
         }
+        Act::MenuBack => run_menu_back(),
         Act::Tool(key) => {
             close_now();
             crate::click(key, true, false);

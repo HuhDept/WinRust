@@ -98,7 +98,7 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
     let h = m.panel_h;
     let mut v = Vec::new();
     if super::MIXER_BACK.get() {
-        v.push((r(12, 12, 44, 44), Act::MixerBack));
+        v.push((r(w - 46, 13, w - 14, 45), Act::MixerBack));
     }
     let out_top = MASTER_TOP + 4;
     v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs));
@@ -181,7 +181,8 @@ mod tests {
             MixerApp { id: 42, pids: vec![42], name: "Browser".into(), exe: String::new(), vol: 80, muted: false },
         ]);
         let rs = mixer_rects();
-        assert!(rs.iter().any(|(_, a)| *a == Act::MixerBack));
+        let back = rs.iter().find(|(_, a)| *a == Act::MixerBack).map(|(r, _)| *r).unwrap();
+        assert!(back.left > sc(MIXER_W / 2), "back button sits on the right");
         assert!(rs.iter().any(|(_, a)| *a == Act::MixerOutputs));
         assert!(rs.iter().any(|(_, a)| *a == Act::Mute));
         assert!(rs.iter().any(|(_, a)| *a == Act::VolSlide));

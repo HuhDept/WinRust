@@ -147,7 +147,15 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
         }
     };
     if back.is_some() {
-        return tile_menu(Some(head), rows, pick);
+        tile_menu(Some(head), rows, pick);
+        menu_back(move || unsafe {
+            match back {
+                Some(Kind::Quick) => toggle_on(Kind::Quick, bar),
+                Some(Kind::Mixer) => crate::fly::mixer::open(mixer_had_back, bar),
+                _ => {}
+            }
+        });
+        return;
     }
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);

@@ -82,6 +82,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
+    MBACK.set(None);
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
@@ -100,7 +101,22 @@ pub(super) fn pick_menu(i: usize) {
     close();
     MCLOSE.take();
     MHEAD_ACT.take();
+    MBACK.take();
     if let Some(pick) = pick { pick(i); }
+}
+
+/// What the menu header's back button (and Esc) does.
+pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK.set(Some(Box::new(act))); }
+
+pub(super) fn run_menu_back() {
+    let back = MBACK.take();
+    MPICK.take(); MCLOSE.take(); MHEAD_ACT.take();
+    close();
+    if let Some(back) = back { back(); }
+}
+
+pub(super) fn menu_back_rect(w: i32) -> RECT {
+    if crate::mac() { r(w - 42, 10, w - 12, 40) } else { r(w - 46, 13, w - 14, 45) }
 }
 
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.

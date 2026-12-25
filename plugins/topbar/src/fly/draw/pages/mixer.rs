@@ -42,27 +42,25 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     let line_col = if glass { crate::mac::hair() } else { mix(card, pal().text, 0.08) };
     let icon_dim = mix(pal().dim, pal().text, 0.5);
 
-    // Header: optional Back arrow when opened from Quick Settings, else mixer icon tile, then title.
+    // Header: accent-tinted icon tile on the left, centered title, and optional Back button on the right.
     let rs = rects(k);
-    if MIXER_BACK.get() {
-        let back_rc = r(12, 12, 44, 44);
+    let badge = r(14, 12, 48, 46);
+    if glass {
+        crate::mac::wash(dc, badge, 0.14, sc(8));
+    } else {
+        fill(dc, badge, mix(pal().bg, pal().accent, 0.16), sc(10));
+    }
+    SelectObject(dc, f_glyph);
+    let glyph = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
+    text(dc, glyph, badge, pal().accent, DT_CENTER);
+    let has_back = MIXER_BACK.get();
+    SelectObject(dc, f_title);
+    text(dc, title(), r(60, 12, if has_back { w - 52 } else { w - 16 }, 46), pal().text, DT_LEFT);
+    if has_back {
+        let back_rc = r(w - 46, 13, w - 14, 45);
         g(Act::MixerBack, back_rc, pal().bg, mix(pal().bg, pal().text, 0.08), sc(32));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E72B}", back_rc, if hot(Act::MixerBack) { pal().text } else { icon_dim }, DT_CENTER);
-        SelectObject(dc, f_title);
-        text(dc, title(), r(50, 14, w - 16, 42), pal().text, DT_LEFT);
-    } else {
-        let badge = r(16, 13, 46, 43);
-        if glass {
-            crate::mac::wash(dc, badge, 0.14, sc(8));
-        } else {
-            fill(dc, badge, mix(pal().bg, pal().accent, 0.16), sc(10));
-        }
-        SelectObject(dc, f_glyph);
-        let glyph = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
-        text(dc, glyph, badge, pal().accent, DT_CENTER);
-        SelectObject(dc, f_title);
-        text(dc, title(), r(56, 14, w - 16, 42), pal().text, DT_LEFT);
     }
 
     // Master output card: active output device selector + master volume slider.

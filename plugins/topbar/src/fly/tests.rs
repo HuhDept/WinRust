@@ -220,6 +220,30 @@ mod fly_tests {
     }
 
     #[test]
+    fn menu_back_button_sits_on_the_right_and_runs_once() {
+        use super::{act_at, menu_back, mw, rects, run_menu_back, sc, Act, MItem, MBACK, MHEAD, MITEMS};
+        use std::cell::Cell;
+        use std::ptr::null_mut;
+        use std::rc::Rc;
+        MITEMS.set(vec![MItem::new("Speakers")]);
+        MHEAD.set(Some((null_mut(), "\u{E767}", "Audio output".into(), String::new())));
+        MBACK.set(None);
+        assert!(rects(Kind::Menu).iter().all(|(_, a)| *a != Act::MenuBack));
+        let called = Rc::new(Cell::new(0u32));
+        let flag = called.clone();
+        menu_back(move || flag.set(flag.get() + 1));
+        let rs = rects(Kind::Menu);
+        let back = rs.iter().find(|(_, a)| *a == Act::MenuBack).unwrap().0;
+        assert!(back.left > sc(mw() / 2), "back button sits on the right");
+        assert!(act_at(Kind::Menu, (back.left + back.right) / 2, (back.top + back.bottom) / 2).map(|a| a.1) == Some(Act::MenuBack));
+        run_menu_back();
+        assert_eq!(called.get(), 1);
+        assert!(MBACK.take().is_none());
+        MHEAD.set(None);
+        MITEMS.set(Vec::new());
+    }
+
+    #[test]
     fn layout_flip_both_ways() {
         assert_eq!(flip_layout("сркщьу"), "chrome");
         assert_eq!(flip_layout("ntktuhfv"), "телеграм");

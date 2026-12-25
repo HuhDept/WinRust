@@ -121,6 +121,7 @@ enum Act {
     Menu(u8),
     MenuClose(u8), // the × of a closable menu row
     MenuHead, // the menu's header when the caller gave it an action (#713)
+    MenuBack, // the menu header's back button on the right (e.g. Audio output returning to Quick / Mixer)
     CalPrev,
     CalNext,
     CalToday,

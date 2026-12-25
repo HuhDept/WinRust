@@ -127,6 +127,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if MHEAD.with_borrow(|h| h.is_some()) && MHEAD_ACT.with_borrow(|a| a.is_some()) {
                 v.push((menu_head_rect(w), Act::MenuHead));
             }
+            if MHEAD.with_borrow(|h| h.is_some()) && MBACK.with_borrow(|a| a.is_some()) {
+                v.push((menu_back_rect(w), Act::MenuBack));
+            }
             // a section caption has no rect: it cannot be clicked or lit
             MITEMS.with_borrow(|m| v.extend(rows.iter().enumerate().filter(|(i, _)| !m.get(*i).is_some_and(|it| it.head)).map(|(i, &(t, b))| (r(6, t, w - 6, b), Act::Menu(i as u8)))));
             // after the rows: the × wins over the row it sits on
