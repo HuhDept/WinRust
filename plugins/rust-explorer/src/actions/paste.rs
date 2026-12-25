@@ -13,6 +13,7 @@ thread_local! {
 }
 
 pub(crate) const MOVE_TIMER: usize = 12;
+pub(crate) const CLOSE_TIMER: usize = 16;
 pub(crate) const RESORT_TIMER: usize = 13; // sharing MOVE_TIMER's id made the re-sort unreachable
 
 fn clipboard_sequence() -> u32 {
@@ -77,16 +78,45 @@ pub(crate) fn finish_move(h: HWND) {
     else if cur_dir() == job.dest { after_job(h); }
 }
 
+/// Closing the window while a job runs or pastes wait: it only hides, and closes once they are done. The progress dialog
+/// and the queue live on this thread: without its message loop the dialog hangs and the waiting pastes are lost.
+pub(crate) fn defer_job_close(h: HWND) -> bool {
+    if !at_work() || unsafe { SetTimer(h, CLOSE_TIMER, 500, None) } == 0 { return false; }
+    CLOSING.set(Some(0));
+    unsafe { ShowWindow(h, SW_HIDE) };
+    true
+}
+
+fn at_work() -> bool { jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty()) }
+
+/// CLOSE_TIMER: closes the hidden window after two idle ticks in a row, as WM_JOB comes a moment after the job's end, and
+/// not under a message box about it.
+pub(crate) fn finish_close(h: HWND) {
+    let Some(idle) = CLOSING.get() else { return };
+    if at_work() || unsafe { IsWindowEnabled(h) } == 0 { return CLOSING.set(Some(0)); }
+    if idle == 0 { return CLOSING.set(Some(1)); }
+    CLOSING.set(None);
+    unsafe { KillTimer(h, CLOSE_TIMER); PostMessageW(h, WM_CLOSE, 0, 0); }
+}
+
+/// Another program or start asks this window for a folder: one hidden by `defer_job_close` comes back.
+pub(crate) fn keep_open(h: HWND) {
+    if CLOSING.take().is_some() { unsafe { KillTimer(h, CLOSE_TIMER); ShowWindow(h, SW_SHOW); } }
+}
+
 /// Pastes that arrived while a job was running: one job at a time (see `paste`).
 struct Queued { paths: Vec<PathBuf>, dir: PathBuf, cut: Option<u32> }
 
 thread_local! {
     static QUEUED: RefCell<Vec<Queued>> = const { RefCell::new(Vec::new()) };
+    static CLOSING: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) }; // hidden until the jobs are done: idle ticks seen
     static CUT_PENDING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Our own copier can take `paths` into `dir` directly: no name clash other than the items themselves, and writable.
 fn direct_copy(paths: &[PathBuf], dir: &PathBuf, cut: bool) -> bool {
+    // our copier leaves folder links out (no loops): one copied on its own goes to the shell, which copies what it shows
+    if !cut && paths.iter().any(|p| jobs::is_folder_link(p)) { return false; }
     !(cut && paths.iter().all(|p| jobs::same_volume(p, dir))) && jobs::can_fast_copy(paths, dir) && !jobs::clashes(paths, dir) && jobs::writable(dir)
 }
 
@@ -205,6 +235,22 @@ mod tests {
         assert!(!folder_merge(&[], dest));
         from.push(PathBuf::from(r"\\server\share\other"));
         assert!(!folder_merge(&from, dest));
+    }
+
+    #[test]
+    fn a_folder_link_is_not_left_to_our_copier() {
+        use std::os::windows::process::CommandExt;
+        let d = std::env::temp_dir().join(format!("rx-linkcopy-{}", std::process::id()));
+        let (real, link, to) = (d.join("real"), d.join("link"), d.join("to"));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&real).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(&link).arg(&real).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+        assert!(direct_copy(std::slice::from_ref(&real), &to, false));
+        assert!(!direct_copy(&[real, link.clone()], &to, false));
+        let _ = fs::remove_dir(&link);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

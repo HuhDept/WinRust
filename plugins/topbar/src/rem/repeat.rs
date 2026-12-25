@@ -11,6 +11,29 @@ pub enum Every {
     Month(i32), // the day of the month it was set for: `at` has an earlier one in a shorter month
 }
 
+impl Every {
+    /// The mark after the time in the file; one that is not known: once.
+    pub(super) fn read(mark: Option<&str>) -> Every {
+        match mark {
+            Some("daily") => Every::Day,
+            Some("weekly") => Every::Week,
+            Some(m) => m.strip_prefix("monthly").and_then(|d| d.parse().ok()).filter(|d| (1..=31).contains(d)).map_or(Every::Once, Every::Month),
+            None => Every::Once,
+        }
+    }
+}
+
+/// `r` as its line of the file.
+pub(super) fn to_line(r: &Rem) -> String {
+    let every = match r.every {
+        Every::Once => String::new(),
+        Every::Day => ":daily".into(),
+        Every::Week => ":weekly".into(),
+        Every::Month(d) => format!(":monthly{d}"),
+    };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}{every}|{}\n", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)
+}
+
 pub(super) fn month_days(y: i32, m: i32) -> i32 {
     let first = |y: i32, m: i32| crate::lunar::days_from_civil(y, m as u32, 1);
     if m == 12 { 31 } else { first(y, m + 1) - first(y, m) }
@@ -30,6 +53,10 @@ pub(super) fn occurs(r: &Rem, day: Day) -> bool {
         Every::Week => day >= start && (days(day) - days(start)) % 7 == 0,
         Every::Month(d) => day >= start && day.2 == d.min(month_days(day.0, day.1)), // the 31st: the last day of a shorter month
     }
+}
+
+pub(super) fn day_mask(rows: &[Rem], (year, month): (i32, i32)) -> u32 {
+    (1..=month_days(year, month)).filter(|&d| rows.iter().any(|r| occurs(r, (year, month, d)))).fold(0, |bits, d| bits | (1 << d))
 }
 
 /// The first time of `r` after `n`; the ones in between are skipped. By the clock on the wall, so daylight saving does not

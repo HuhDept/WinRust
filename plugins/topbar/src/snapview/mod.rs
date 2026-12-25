@@ -76,7 +76,7 @@ pub(crate) const INNER_BAND: i32 = 12;
 
 /// The point `edge_rule` gets for a pointer near a side edge that leads to another monitor. The pointer passes over such an
 /// edge on its way to the next monitor, so it counts only where it `rested`: then the whole band is the edge, before that
-/// (and while a window is resized) none of it is. An edge is shared only as far as the other monitor reaches: above and
+/// none of it is. An edge is shared only as far as the other monitor reaches: above and
 /// below that the pointer stops, as at an outer edge. `on_monitor`: is there a monitor at this point? `band`: its width in px.
 pub(crate) fn inner_edge(pt: POINT, m: RECT, band: i32, rested: bool, on_monitor: impl Fn(POINT) -> bool) -> POINT {
     let at = |x| POINT { x, y: pt.y };
@@ -150,7 +150,7 @@ pub(crate) fn alive(age: u64, exists: bool, moving: bool, hung: bool) -> bool {
 
 mod window;
 
-pub(crate) use window::{edge_target, put, start, stop};
+pub(crate) use window::{edge_target, from, put, start, stop};
 #[cfg(test)]
 use window::{Pmv2, PREVIEW, DRAG, show_at};
 

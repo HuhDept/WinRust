@@ -51,6 +51,9 @@ pub(crate) fn warm() {
         if winrust_common::vulkan::crashed() {
             rust_glass::avoid_vulkan();
         }
+        if unsafe { cards() } == 1 {
+            rust_glass::one_card();
+        }
         let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
             return;
         };
@@ -87,8 +90,19 @@ pub(crate) fn warm() {
     });
 }
 
+/// The graphics cards of this machine, without the software one Windows always has.
+unsafe fn cards() -> usize {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return 0 };
+    (0..)
+        .map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok())
+        .filter(|a| unsafe { a.GetDesc1() }.is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0))
+        .count()
+}
+
 /// Lets the GPU go (the style has no glass any more): the worker ends and drops its device. `warm` starts a new one.
 pub(crate) fn stop() {
+    super::capture::CACHE.with_borrow_mut(|c| c.clear()); // the pictures of its surfaces are of no use to another style
     let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
     *slot = None;
     EPOCH.fetch_add(1, Relaxed);
