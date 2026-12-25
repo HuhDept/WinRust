@@ -346,7 +346,7 @@ mod tile_tests {
         if crate::mac() {
             return; // that style arms the button instead of asking
         }
-        if crate::win7() {
+        if crate::start_win7() {
             return; // the Win7 style keeps power actions behind its power menu
         }
         let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
