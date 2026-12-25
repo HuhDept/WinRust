@@ -85,9 +85,10 @@ pub(super) unsafe extern "system" fn wheel_proc(h: HWND, msg: u32, wp: WPARAM, l
     unsafe { DefSubclassProc(h, msg, wp, lp) }
 }
 
-fn sync_restore_menu() {
-    let flag = if session_enabled() { MF_CHECKED } else { MF_UNCHECKED };
-    unsafe { CheckMenuItem(BAR.get() as HMENU, 19, MF_BYCOMMAND | flag) };
+fn sync_view_menu() {
+    for (id, on) in [(19, session_enabled()), (28, super::wrap::on())] {
+        unsafe { CheckMenuItem(BAR.get() as HMENU, id, MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }) };
+    }
 }
 
 pub(super) fn command(id: usize) {
@@ -143,7 +144,11 @@ pub(super) fn command(id: usize) {
         }
         19 => {
             toggle_restore_session();
-            sync_restore_menu();
+            sync_view_menu();
+        }
+        28 => {
+            super::wrap::toggle();
+            sync_view_menu();
         }
         _ => {}
     }
@@ -164,7 +169,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     (24, t!("Удалить\tDel", "Delete\tDel", ja: "削除\tDel", pt: "Excluir\tDel", zh: "删除\tDel", tw: "刪除\tDel", uk: "Видалити\tDel", es: "Eliminar\tSupr", fr: "Supprimer\tSuppr", de: "Löschen\tEntf", tr: "Sil\tDel")),
                     (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", es: "Buscar…\tCtrl+F", fr: "Rechercher…\tCtrl+F", de: "Suchen…\tCtrl+F", tr: "Bul…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", es: "Buscar siguiente\tF3", fr: "Rechercher le suivant\tF3", de: "Weitersuchen\tF3", tr: "Sonrakini bul\tF3")), (25, t!("Найти ранее\tShift+F3", "Find previous\tShift+F3", ja: "前を検索\tShift+F3", pt: "Localizar anterior\tShift+F3", zh: "查找上一个\tShift+F3", tw: "找上一個\tShift+F3", uk: "Знайти раніше\tShift+F3", es: "Buscar anterior\tMayús+F3", fr: "Rechercher le précédent\tShift+F3", de: "Vorheriges suchen\tUmschalt+F3", tr: "Öncekini bul\tShift+F3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", es: "Reemplazar…\tCtrl+H", fr: "Remplacer…\tCtrl+H", de: "Ersetzen…\tCtrl+H", tr: "Değiştir…\tCtrl+H")), (26, t!("Перейти к строке…\tCtrl+G", "Go to line…\tCtrl+G", ja: "行へ移動…\tCtrl+G", pt: "Ir para a linha…\tCtrl+G", zh: "转到行…\tCtrl+G", tw: "移至行…\tCtrl+G", uk: "Перейти до рядка…\tCtrl+G", es: "Ir a la línea…\tCtrl+G", fr: "Atteindre la ligne…\tCtrl+G", de: "Gehe zu Zeile…\tStrg+G", tr: "Satıra git…\tCtrl+G")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", es: "Seleccionar todo\tCtrl+A", fr: "Tout sélectionner\tCtrl+A", de: "Alles auswählen\tCtrl+A", tr: "Tümünü seç\tCtrl+A")),
                     (27, t!("Время и дата\tF5", "Time and date\tF5", ja: "日付と時刻\tF5", pt: "Hora e data\tF5", zh: "时间/日期\tF5", tw: "時間/日期\tF5", uk: "Час і дата\tF5", es: "Hora y fecha\tF5", fr: "Heure et date\tF5", de: "Uhrzeit und Datum\tF5", tr: "Saat ve tarih\tF5"))]),
-                (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", es: "Fuente…", fr: "Police…", de: "Schriftart…", tr: "Yazı tipi…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", es: "Acercar\tCtrl++", fr: "Zoom avant\tCtrl++", de: "Vergrößern\tCtrl++", tr: "Yakınlaştır\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", es: "Alejar\tCtrl+-", fr: "Zoom arrière\tCtrl+-", de: "Verkleinern\tCtrl+-", tr: "Uzaklaştır\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", es: "Restablecer zoom\tCtrl+0", fr: "Zoom par défaut\tCtrl+0", de: "Zoom zurücksetzen\tCtrl+0", tr: "Yakınlaştırmayı sıfırla\tCtrl+0")), (0, ""), (19, t!("Восстанавливать предыдущую сессию", "Restore previous session", tw: "還原上一次的工作階段", uk: "Відновлювати попередню сесію", es: "Restaurar sesión anterior", fr: "Rouvrir la session précédente", de: "Letzte Sitzung wiederherstellen", tr: "Önceki oturumu geri yükle"))]),
+                (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", es: "Fuente…", fr: "Police…", de: "Schriftart…", tr: "Yazı tipi…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", es: "Acercar\tCtrl++", fr: "Zoom avant\tCtrl++", de: "Vergrößern\tCtrl++", tr: "Yakınlaştır\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", es: "Alejar\tCtrl+-", fr: "Zoom arrière\tCtrl+-", de: "Verkleinern\tCtrl+-", tr: "Uzaklaştır\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", es: "Restablecer zoom\tCtrl+0", fr: "Zoom par défaut\tCtrl+0", de: "Zoom zurücksetzen\tCtrl+0", tr: "Yakınlaştırmayı sıfırla\tCtrl+0")), (28, t!("Перенос по словам", "Word wrap", ja: "右端で折り返す", pt: "Quebra automática de linha", zh: "自动换行", tw: "自動換行", uk: "Перенос по словах", es: "Ajuste de línea", fr: "Retour automatique à la ligne", de: "Zeilenumbruch", tr: "Sözcük kaydır")),
+                    (0, ""), (19, t!("Восстанавливать предыдущую сессию", "Restore previous session", tw: "還原上一次的工作階段", uk: "Відновлювати попередню сесію", es: "Restaurar sesión anterior", fr: "Rouvrir la session précédente", de: "Letzte Sitzung wiederherstellen", tr: "Önceki oturumu geri yükle"))]),
             ]);
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
@@ -172,7 +178,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 crate::theme::mark_checkable_menu(GetSubMenu(BAR.get() as HMENU, 2));
                 SetMenu(h, std::ptr::null_mut());
             }
-            sync_restore_menu();
+            sync_view_menu();
             for (i, name) in [t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya"), t!("Правка", "Edit", tw: "編輯", uk: "Редагування", es: "Editar", fr: "Édition", de: "Bearbeiten", tr: "Düzen"), t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm")].into_iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
             }
@@ -194,7 +200,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
                 if id == MENUS + 2 {
-                    sync_restore_menu();
+                    sync_view_menu();
                 }
                 drop_menu(id - MENUS);
             } else if code == BN_CLICKED {
