@@ -37,6 +37,9 @@ mod host;
 mod store;
 #[path = "script/syntax.rs"]
 mod syntax;
+#[path = "script/widget.rs"]
+mod widget;
+pub use widget::widget_line;
 pub use engine::friendly;
 pub use host::{Host, NullHost, Perms, Win, may_open, perms_of};
 pub use syntax::pre;
