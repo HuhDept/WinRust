@@ -3,10 +3,12 @@
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
+pub(crate) mod toolbar;
 mod ui;
 pub(crate) mod pin;
 mod lens;
 mod frame;
+mod modes;
 pub(crate) mod hint;
 mod actions;
 mod capture;
@@ -17,7 +19,23 @@ mod stitch;
 mod paint_view;
 mod wnd;
 
+static OVERLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const PIN_SELECTION: u32 = WM_APP + 31;
+
+/// Claim the global pin binding at key-down, before the bar can paste stale clipboard data.
+pub(crate) unsafe fn route_pin() -> bool {
+    if !running() { return false; }
+    let hw = OVERLAY.load(Relaxed) as HWND;
+    if !hw.is_null() { PostMessageW(hw, PIN_SELECTION, 0, 0); }
+    true
+}
+
+fn can_pin(selected: bool, video: bool, busy: bool) -> bool {
+    selected && !video && !busy
+}
+
 pub(crate) use actions::text_notice;
+pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
 use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
@@ -60,6 +78,7 @@ pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
 
 pub(in crate::clip) struct St {
+    toolbar: Vec<(SelAction, bool)>,
     pub(in crate::clip) orig: HBITMAP,
     pub(in crate::clip) dim: HBITMAP,
     pub(in crate::clip) dim_sel: HBITMAP,
@@ -77,6 +96,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
     pub(in crate::clip) strokes: Vec<Stroke>,
+    undone: Vec<Stroke>,
     pub(in crate::clip) active_stroke: Option<Stroke>,
     pub(in crate::clip) windows: Vec<Rect>,
     pub(in crate::clip) handles: Vec<isize>, // of `windows`, in the same order
@@ -111,8 +131,12 @@ pub fn running() -> bool {
 }
 
 /// `video`: opened to record (Win+Shift+R).
-pub fn start(video: bool) {
-    crate::shared::spawn_one(&BUSY, move || unsafe { run(video) });
+pub fn start(video: bool, key: u32) {
+    if running() {
+        if !video && key != 0 { modes::request(key); }
+        return;
+    }
+    crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, key) });
 }
 
 pub(in crate::clip) fn sound_on() -> bool {
@@ -141,10 +165,10 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
 
 pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
     match act {
-        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо")),
-        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка")),
-        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка")),
-        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити")),
+        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜")),
+        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형")),
+        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка", ja: "矢印", pt: "Seta", cs: "Šipka", de: "Pfeil", fr: "Flèche", tr: "Ok", ko: "화살표")),
+        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити", ja: "ぼかし", pt: "Desfoque", cs: "Rozmazání", de: "Weichzeichnen", fr: "Flou", tr: "Bulanıklaştır", ko: "흐림")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.")),
@@ -191,6 +215,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
     match (ctrl, key) {
         (true, 0x43) | (false, VK_RETURN) => Some(SelAction::Copy),
         (true, 0x53) => Some(SelAction::Save),
+        (true, VK_T) => Some(SelAction::Pin),
         (true, 0x5A) => Some(SelAction::Undo),
         _ => None,
     }
@@ -198,7 +223,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
 
 #[test]
 fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
-    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_RETURN, false)] {
+    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_T, true), (VK_RETURN, false)] {
         assert!(capture_key(vk, ctrl, false, false, false).is_none());
         assert!(capture_key(vk, ctrl, true, false, true).is_none());
         assert!(capture_key(vk, ctrl, false, true, true).is_none());
@@ -215,3 +240,12 @@ pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
     }
 }
 
+
+#[test]
+fn pin_only_accepts_a_finished_photo_selection() {
+    assert_eq!(capture_key(VK_T, true, false, false, true), Some(SelAction::Pin));
+    assert!(!can_pin(false, false, false));
+    assert!(!can_pin(true, true, false));
+    assert!(!can_pin(true, false, true));
+    assert!(can_pin(true, false, false));
+}

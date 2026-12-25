@@ -108,6 +108,7 @@ mod rows_bar;
 mod rows_extra;
 mod rows_look;
 mod screenshots;
+mod snapshot;
 mod wnd;
 #[cfg(test)]
 mod tests;
@@ -135,6 +136,9 @@ fn row_matches(label: &str, hint: &str, q: &str) -> bool {
     let q = q.trim().to_lowercase();
     !q.is_empty() && (label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q))
 }
+
+mod cache;
+use cache::*;
 
 /// The rows the content shows: the chosen section's, or, while there is text in the search, every setting of every
 /// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
@@ -178,7 +182,8 @@ thread_local! {
     static FOCUS: Cell<Option<usize>> = const { Cell::new(None) }; // the keyboard's row in the content
     static IN_SIDE: Cell<bool> = const { Cell::new(true) }; // the keyboard is in the section list
     static KEYS: Cell<bool> = const { Cell::new(false) }; // the last input was a key: the focus ring shows
-    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
+    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) }; // last hit, to skip repaints on mouse moves within it
+    static POINTER: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
@@ -198,6 +203,7 @@ thread_local! {
 pub unsafe fn invalidate() {
     let h = WIN.get();
     if !h.is_null() && IsWindow(h) != 0 {
+        refresh_page();
         InvalidateRect(h, null(), 0);
     }
 }
@@ -276,7 +282,7 @@ fn pct(v: impl std::fmt::Display) -> String {
 /// Height of the Bar menu editor's picture of the menu, in logical px: the menu's own paddings, its rows, and
 /// the room a divider takes above the row it breaks.
 fn menu_preview_h() -> i32 {
-    let preview = crate::barmenu::shown(&crate::barmenu::order(), |_| true);
+    let preview = MENU_ROWS.with_borrow(|entries| crate::barmenu::shown(entries, |_| true));
     12 + preview.iter().map(|(_, sep)| if *sep { 9 } else { 0 } + crate::fly::menu_row_h()).sum::<i32>()
 }
 
