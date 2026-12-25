@@ -1596,7 +1596,7 @@ fn wsl_distros() -> Vec<String> {
     out
 }
 
-struct Drive { root: String, title: String, kind: &'static str, cap: Option<(u64, u64)>, icon: SHSTOCKICONID, sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+struct Drive { root: String, label: String, title: String, kind: &'static str, cap: Option<(u64, u64)>, icon: SHSTOCKICONID, sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! { static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
 
@@ -1635,7 +1635,8 @@ fn drive_inventory() -> Vec<Drive> {
             // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
             let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
             let sys = if sys >= 0 { sys } else { stock_icon(icon) };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
+            let title = format!("{name} ({letter}:)");
+            drives.push(Drive { root, label, title, kind, cap, icon, sys });
         }
     }
     drives
@@ -1694,9 +1695,11 @@ pub fn nav_init(h: HWND) {
     if let Some(p) = env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: "\u{E753}", cap: None });
     }
+    let drives = drive_inventory();
+    let google = cloud::google_rows(drives.iter().map(|d| (d.root.as_str(), d.label.as_str())), &cloud::pane_folders());
+    v.extend(google.into_iter().filter(|(_, p)| p.is_dir()).map(|(title, path)| NavItem { title, path, glyph: "\u{E753}", cap: None }));
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
-    let drives = drive_inventory();
     v.extend(drives.iter().map(|d| NavItem {
         title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" }, cap: d.cap,
     }));
@@ -1835,7 +1838,7 @@ unsafe fn paint_nav(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let (f_txt, f_head, f_glyph, f_small) = (font(13, 400, ui_face()) as HFONT, font(12, 600, ui_face()) as HFONT, font(16, 400, winrust_common::style::icon_face()) as HFONT, font(11, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
-    // where we are = the deepest item that contains the current folder
+    // where we are = the deepest item that contains the current folder (the upper one when two rows are the same place)
     let cur = ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default();
     let dragged = NAVDRAG.get().filter(|d| d.2).map(|d| d.0);
     let hot = dragged.map_or(NAVHOT.get(), |d| d as i32); // the dragged pin stays lit
@@ -1844,7 +1847,7 @@ unsafe fn paint_nav(hwnd: HWND) {
     let gap = NAVGAP.get().filter(|_| dragged.is_some());
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     NAV.with_borrow(|n| {
-        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| it.path.as_os_str().len()).map(|(i, _)| i);
+        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(i, it)| (it.path.as_os_str().len(), std::cmp::Reverse(*i))).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
         for (i, it) in n.iter().enumerate() {
             if it.path.as_os_str().is_empty() {
