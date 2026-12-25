@@ -111,8 +111,14 @@ pub(in crate::fly) fn output_items(devices: &[winrust_common::audio::Dev]) -> Ve
     }).collect()
 }
 
-/// The sound outputs to pick from. `back`: opened from the quick settings, which return once a device is picked.
+/// The sound outputs to pick from. `back`: opened from Quick Settings or Volume, which returns once a device is picked.
 pub(crate) unsafe fn output_menu(back: bool) {
+    let back_kind = back.then(|| FLY.get().filter(|k| matches!(k, Kind::Quick | Kind::Volume)).unwrap_or(Kind::Quick));
+    output_menu_returning(back_kind);
+}
+
+/// The sound outputs to pick from, optionally returning to `back` (`Kind::Quick`, `Kind::Volume`, or `Kind::Mixer`) once chosen.
+pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
     use winrust_common::audio;
     let devices = audio::devices(false);
     if devices.is_empty() {
@@ -120,8 +126,8 @@ pub(crate) unsafe fn output_menu(back: bool) {
         MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
         return;
     }
-    let bar = if back { second_bar() } else { None };
-    let back_kind = FLY.get().filter(|k| matches!(k, Kind::Quick | Kind::Volume)).unwrap_or(Kind::Quick);
+    let bar = if back.is_some() { second_bar() } else { None };
+    let mixer_had_back = crate::fly::mixer::MIXER_BACK.get();
     MENU_ADD.set((if devices.iter().any(|d| d.name.chars().count() > 26) { 80 } else { 0 }, 0));
     let head = (null_mut(), "\u{E767}", output_title().into(), String::new());
     let rows = output_items(&devices);
@@ -133,11 +139,14 @@ pub(crate) unsafe fn output_menu(back: bool) {
             let msg = t!("Не удалось сменить устройство вывода", "Could not switch audio output", ar: "تعذّر تبديل إخراج الصوت", ja: "音声出力を切り替えられませんでした", pt: "Não foi possível trocar a saída de áudio", zh: "切换音频输出失败，请检查设备连接", es: "No se pudo cambiar la salida de audio", tw: "無法切換音訊輸出裝置", uk: "Не вдалося змінити пристрій виведення", fr: "Impossible de changer la sortie audio", de: "Audioausgabe konnte nicht gewechselt werden", tr: "Ses çıkışı değiştirilemedi");
             MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
         }
-        if back {
-            toggle_on(back_kind, bar);
+        match back {
+            Some(Kind::Quick) => toggle_on(Kind::Quick, bar),
+            Some(Kind::Volume) => toggle_on(Kind::Volume, bar),
+            Some(Kind::Mixer) => crate::fly::mixer::open(mixer_had_back, bar),
+            _ => {}
         }
     };
-    if back {
+    if back.is_some() {
         return tile_menu(Some(head), rows, pick);
     }
     let mut pt: POINT = zeroed();
@@ -145,71 +154,12 @@ pub(crate) unsafe fn output_menu(back: bool) {
     menu(if vert() { pt.y } else { pt.x }, Some(head), rows, pick);
 }
 
-/// SndVol can leave an existing mixer minimized when launched again.
-pub(in crate::fly) unsafe fn open_mixer() {
-    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
-    let mixer = windows.join(r"System32\SndVol.exe");
-    let existing = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).copied().find(|&w| {
-        IsWindowVisible(w) != 0 && GetWindow(w, GW_OWNER).is_null() && exe_of(w).eq_ignore_ascii_case(&mixer.to_string_lossy())
-    }));
-    if let Some(w) = existing {
-        bring(w);
-        return;
-    }
-    match Command::new(mixer).creation_flags(NO_WINDOW).spawn() {
-        Ok(child) => _ = crate::shared::spawn(move || unsafe { place_mixer(child) }),
-        Err(_) => open(&wide("ms-settings:apps-volume")),
-    }
-}
-
-/// SndVol opens at the screen's top left corner whatever position its command line names (#2737): its window is moved
-/// to the pointer, which has just clicked the button. Waits for the window, so not on the bar's thread.
-unsafe fn place_mixer(mut child: std::process::Child) {
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
-    use windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext;
-    SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2: real pixels on every monitor
-    let mut pt: POINT = zeroed();
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetCursorPos(&mut pt) == 0 || GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return; }
-    for _ in 0..400 {
-        if !matches!(child.try_wait(), Ok(None)) { return; } // it handed over to a mixer that was already open
-        let mut w = null_mut();
-        loop {
-            w = FindWindowExW(null_mut(), w, null(), null());
-            if w.is_null() { break; }
-            if crate::pid_of(w) != child.id() || IsWindowVisible(w) == 0 { continue; }
-            let mut r: RECT = zeroed();
-            if GetWindowRect(w, &mut r) == 0 { return; }
-            let (x, y) = mixer_origin(pt, r.right - r.left, r.bottom - r.top, mi.rcWork);
-            SetWindowPos(w, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
-/// Over the pointer and centered on it, inside the work area: next to the bar on whichever side it is.
-fn mixer_origin(pt: POINT, w: i32, h: i32, work: RECT) -> (i32, i32) {
-    crate::hist::clamp_to_work(pt.x - w / 2, pt.y - h, w, h, work)
-}
-
-#[test]
-fn the_mixer_opens_by_the_pointer_and_clear_of_the_bar() {
-    let at = |x, y, work| mixer_origin(POINT { x, y }, 500, 350, work);
-    let bottom = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
-    assert_eq!(at(1000, 900, bottom), (750, 550));
-    assert_eq!(at(1850, 1060, bottom), (1412, 682)); // the tray of a bar at the bottom
-    assert_eq!(at(1850, 20, RECT { left: 0, top: 40, right: 1920, bottom: 1080 }), (1412, 48)); // a bar at the top
-    assert_eq!(at(-50, 1060, RECT { left: -1920, top: 0, right: 0, bottom: 1040 }), (-508, 682)); // a monitor on the left
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SpeakerAction { Mixer, Output, Settings }
 
 fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
     [
-        (SpeakerAction::Mixer, t!("Микшер громкости", "Volume mixer", ar: "خالط مستوى الصوت", ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti", es: "Mezclador de volumen", de: "Lautstärkemixer", fr: "Mélangeur de volume", tr: "Ses düzeyi karıştırıcısı", tw: "音量混音器", ko: "볼륨 믹서", uk: "Мікшер гучності")),
+        (SpeakerAction::Mixer, crate::fly::mixer::title()),
         (SpeakerAction::Output, output_title()),
         (SpeakerAction::Settings, t!("Параметры звука", "Sound settings", ar: "إعدادات الصوت", ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku", es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio", tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку")),
     ]
@@ -218,8 +168,9 @@ fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
 pub(crate) unsafe fn speaker_menu(cx: i32) {
     let entries = speaker_items();
     let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
+    let bar = second_bar();
     menu(cx, None, rows, move |i| match entries[i].0 {
-        SpeakerAction::Mixer => open_mixer(),
+        SpeakerAction::Mixer => crate::fly::mixer::open(false, bar),
         SpeakerAction::Output => output_menu(false),
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
     });

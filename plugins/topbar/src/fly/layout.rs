@@ -26,13 +26,14 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if glass {
                 // a slider is a capsule 30 high from QM + 38 to the right margin; its knob's centre runs from 15 inside
                 // one end to 15 inside the other, and slide() reads a row 8 inside its rectangle: so 7 in at each end
-                let row = |y: i32| r(QM + 38 + 7, y, w - QM - 7, y + 40);
+                let row = |y: i32, right: i32| r(QM + 38 + 7, y, right - 7, y + 40);
                 if BRIGHT.get() >= 0 {
-                    v.push((row(y), Act::BrightSlide));
+                    v.push((row(y, w - QM), Act::BrightSlide));
                     y += 44;
                 }
                 v.push((r(QM, y + 4, QM + 32, y + 36), Act::Mute));
-                v.push((row(y), Act::VolSlide));
+                v.push((row(y, w - QM - 38), Act::VolSlide));
+                v.push((r(w - QM - 32, y + 4, w - QM, y + 36), Act::Mixer));
                 v.push((out_row(w, y + 44), Act::Outputs));
                 v.push((r(w - QM - 36, h - QM - 36, w - QM, h - QM), Act::Settings("ms-settings:")));
                 return v;
@@ -119,6 +120,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
+        Kind::Mixer => mixer::mixer_rects(),
         Kind::Menu => {
             let rows = menu_rows().0;
             let mut v = Vec::with_capacity(rows.len() + 1);

@@ -7,6 +7,7 @@ mod radio;
 mod bt;
 mod cal_keys;
 mod cal_wheel;
+mod mixer;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -84,6 +85,7 @@ pub enum Kind {
     Volume,
     Wifi,
     Bt,
+    Mixer,
     Cal,
     Start,
     Menu, // right-click menu of the bar
@@ -93,7 +95,11 @@ pub enum Kind {
 enum Act {
     VolSlide,
     Outputs,
-    Mixer, // the button after the volume slider: Windows' volume mixer, one slider per app
+    Mixer, // the button after the volume slider: built-in Volume Mixer flyout
+    MixerBack,
+    MixerOutputs,
+    AppMute(u32),
+    AppSlide(u32),
     BrightSlide,
     Mute,
     WifiSwitch,

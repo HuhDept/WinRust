@@ -95,14 +95,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
 
     // the sliders: a capsule that fills up to a white knob, the icon in a round button at its left
     let (vol, muted) = VOL.get();
-    let slider = |y: i32, frac: f32, glyph: &str, ink: u32, press: Option<Act>| {
+    let slider = |y: i32, right_edge: i32, frac: f32, glyph: &str, ink: u32, press: Option<Act>| {
         let b = r(QM, y + 4, QM + 32, y + 36);
         if let Some(a) = press {
             wash(dc, b, if hot(a) { 0.18 } else { 0.09 }, sc(16));
         }
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, glyph, b, ink, DT_CENTER);
-        let c = r(QM + 38, y + 5, w - QM, y + 35);
+        let c = r(QM + 38, y + 5, right_edge, y + 35);
         let (cw, kd) = ((c.right - c.left) as f32, (c.bottom - c.top) as f32);
         wash(dc, c, 0.12, (kd / 2.0) as i32);
         let end = kd + (cw - kd) * frac.clamp(0.0, 1.0);
@@ -115,10 +115,16 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let mut y = sl_top();
     let b = BRIGHT.get();
     if b >= 0 {
-        slider(y, b as f32 / 100.0, "\u{E706}", soft, None);
+        slider(y, w - QM, b as f32 / 100.0, "\u{E706}", soft, None);
         y += 44;
     }
-    slider(y, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
+    slider(y, w - QM - 38, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
+    if let Some(mr) = at(Act::Mixer) {
+        wash(dc, mr, if hot(Act::Mixer) { 0.18 } else { 0.09 }, sc(16));
+        SelectObject(dc, f_glyph);
+        let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
+        text(dc, mixer, mr, pal().text, DT_CENTER);
+    }
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {
         wash(dc, row, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (row.bottom - row.top) / 2);

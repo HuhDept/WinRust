@@ -256,7 +256,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if k == Kind::Bt {
                 BT_READ.with_borrow_mut(ReadSlot::request);
             }
-            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) {
+            if k == Kind::Mixer {
+                if DRAG.get() != 1 {
+                    read_volume();
+                }
+                mixer::request_read();
+            }
+            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer) {
                 deliver_reads(hw, k);
             }
             InvalidateRect(hw, null(), 0);
@@ -267,6 +273,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             cancel_pin_drag(false);
             start_bar::forget();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
+            DRAG.set(0);
+            mixer::MIXER_DRAG_PID.set(None);
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL

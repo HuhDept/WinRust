@@ -259,7 +259,7 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
 }
 
 pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
-    if !matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) {
+    if !matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer) {
         return;
     }
     READ_GENERATION.set(READ_GENERATION.get() + 1);
@@ -269,6 +269,7 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
     BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
     BT_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Bt | Kind::Quick)));
+    mixer::set_requested(k == Kind::Mixer);
     deliver_reads(hw, k);
 }
 
@@ -284,7 +285,7 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
         Kind::Start | Kind::Tools if start_left => bar_x,
         Kind::Start | Kind::Tools => bar_x + (bar_w - w) / 2,
         Kind::Menu => menu_x,
-        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
+        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)
 }
