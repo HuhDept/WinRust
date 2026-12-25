@@ -157,6 +157,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     if draw::inside(&g.vol, pt) {
         return Part::Volume;
     }
+    if draw::inside(&g.vol_icon, pt) {
+        return Part::Speaker;
+    }
     if g.list_shown && draw::inside(&g.playlist, pt) {
         let top = g.playlist.top + px(45);
         if y >= top {
@@ -213,6 +216,17 @@ pub(super) fn open_menu(h: HWND, i: usize) {
     }
 }
 
+thread_local!(static BEFORE_MUTE: std::cell::Cell<f32> = const { std::cell::Cell::new(0.8) }); // what a second click on the speaker comes back to
+
+pub(super) fn mute(h: HWND) {
+    let v = volume();
+    if v > 0.0 {
+        BEFORE_MUTE.set(v);
+    }
+    set_vol(if v > 0.0 { 0.0 } else { BEFORE_MUTE.get() });
+    redraw(h);
+}
+
 pub(super) fn activate(h: HWND, part: Part) {
     match part {
         Part::Menu(i) => open_menu(h, i),
@@ -224,6 +238,7 @@ pub(super) fn activate(h: HWND, part: Part) {
         Part::Prev => step(h, -1),
         Part::Play => toggle(h),
         Part::Next => step(h, 1),
+        Part::Speaker => mute(h),
         Part::Row(i) => {
             if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
                 open(h, p);

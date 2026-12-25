@@ -21,6 +21,7 @@ pub(super) enum Part {
     Next,
     Seek,
     Volume,
+    Speaker,
     Row(usize),
 }
 

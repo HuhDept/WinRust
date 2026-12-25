@@ -32,7 +32,7 @@ pub fn run(path: Option<PathBuf>) {
     if let Some(p) = path {
         open_all(h, vec![p]);
     }
-    crate::gui::run(h, &[(false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22)]);
+    crate::gui::run(h, &[(false, VK_LEFT, 40), (false, VK_RIGHT, 41), (false, VK_UP, 42), (false, VK_DOWN, 43), (false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22), (false, b'M' as u16, 26)]);
 }
 
 

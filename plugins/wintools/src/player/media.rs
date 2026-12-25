@@ -239,6 +239,15 @@ pub(super) fn frac(r: &RECT, x: i32) -> f32 {
     ((x - r.left) as f32 / w as f32).clamp(0.0, 1.0)
 }
 
+/// Forward or back by `seconds`, not past the ends.
+pub(super) fn seek_by(h: HWND, seconds: i64) {
+    let len = DUR.get();
+    if len > 0 {
+        seek_to((POS.get() + seconds * TICKS) as f32 / len as f32);
+        redraw(h);
+    }
+}
+
 pub(super) fn seek_to(f: f32) {
     let f = f.clamp(0.0, 1.0);
     PROG.set(f);

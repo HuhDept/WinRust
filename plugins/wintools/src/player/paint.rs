@@ -223,7 +223,7 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     // ---- volume ----
     let vol = volume();
     let hot_vol = hot == Part::Volume || drag == Some(Part::Volume);
-    speaker_icon(dc, g.vol_icon, if hot_vol { c.text } else { c.dim }, vol);
+    speaker_icon(dc, g.vol_icon, if hot_vol || hot == Part::Speaker { c.text } else { c.dim }, vol);
     let vmid = (g.vol.top + g.vol.bottom) / 2;
     let vtrack = r(g.vol.left, vmid - line_h / 2, g.vol.right, vmid + line_h / 2);
     g::round_fill(dc, vtrack, track_col, line_h);
