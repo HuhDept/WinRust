@@ -15,10 +15,12 @@ mod emoji_tw;
 use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
 mod input;
+mod keys;
 mod state;
 mod symbols;
 use state::*;
 use symbols::SYMBOLS;
+pub use keys::{forward_key, is_open, wants_key};
 pub use state::show;
 
 fn labels_tw(sym_mode: bool) -> &'static [(&'static str, &'static str, &'static str)] {
