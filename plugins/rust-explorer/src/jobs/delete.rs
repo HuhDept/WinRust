@@ -7,7 +7,7 @@ use winrust_common::{t, tf};
 use crate::undo::UndoAction;
 
 /// Deletes files and folders on the background thread instead of blocking the UI on a huge tree. Files are removed
-/// on several threads (big ones first), then the empty folders are removed deepest-first. Folder links are removed
+/// on several threads, then the empty folders are removed deepest-first. Folder links are removed
 /// as links, never followed. Used for permanent deletes of large trees.
 pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
     let what = t!("Удаление", "Deleting", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", uk: "Видалення").to_string();
@@ -22,7 +22,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         let files: Vec<(PathBuf, u64)> = entries.iter().filter_map(|e| e.2.map(|size| (e.0.clone(), size))).collect();
         let folders: Vec<PathBuf> = entries.iter().filter(|e| e.2.is_none()).map(|e| e.0.clone()).collect();
         p.total_files.store(files.len() as u64, Relaxed);
-        p.total_bytes.store(files.iter().map(|f| f.1).sum(), Relaxed);
+        p.total_bytes.store(files.iter().map(|f| f.1).fold(0u64, u64::saturating_add), Relaxed);
         let threads = io_threads(&from, None);
         let next = AtomicU64::new(0);
         let errors: Mutex<Vec<String>> = Mutex::new(vec![]);

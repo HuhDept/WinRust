@@ -117,7 +117,7 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
             }
             walk_in(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links)?;
         }
-    } else if md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
+    } else if !links && md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
         // a directory link: skipped on purpose
     } else {
         // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
