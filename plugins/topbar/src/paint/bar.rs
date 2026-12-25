@@ -1,7 +1,7 @@
 //! Main horizontal bar paint routine.
 
 use super::*;
-use super::icons::{battery_level, battery_moves};
+use super::icons::battery_level;
 use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
 
@@ -275,7 +275,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         KillTimer(hwnd, 4);
     }
-    // the charging bars move: a repaint per step, only while charging
+    // the charging icon pulses: a repaint per step, only while charging
     let (pct, ac) = BAT.get();
     if battery_moves(pct, ac) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);

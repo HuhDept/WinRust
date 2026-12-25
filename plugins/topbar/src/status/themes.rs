@@ -21,8 +21,8 @@ fn sound(level: i32, muted: bool) -> usize {
     if muted || level == 0 { 5 } else if level < 34 { 6 } else if level < 67 { 7 } else { 8 }
 }
 
-fn power(pct: i32, ac: bool) -> usize {
-    if ac { 12 } else if pct <= 20 { 9 } else if pct < 75 { 10 } else { 11 }
+fn power(pct: i32) -> usize {
+    if pct <= 20 { 9 } else if pct < 75 { 10 } else { 11 }
 }
 
 pub(crate) unsafe fn speaker(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
@@ -32,7 +32,62 @@ pub(crate) unsafe fn speaker(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> 
 
 pub(crate) unsafe fn battery(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
     let (pct, ac) = BAT.get();
-    draw(dc, cx, cy, side, power(pct, ac), ink)
+    if !ac { return draw(dc, cx, cy, side, power(pct), ink); }
+    let theme = opt(Opt::SystemIcons);
+    let side = if theme == 5 { side * 9 / 10 } else { side }.max(1);
+    let ink = if crate::paint::battery_moves(pct, ac) {
+        mix(ink, pal().text, pulse(now_ms()))
+    } else { ink };
+    if theme == 0 {
+        // Classic uses the native outline, including in Quick Settings.
+        let left = cx - side / 2;
+        let right = left + side - sc(3);
+        let h = side / 4;
+        let b = RECT { left, right, top: cy - h, bottom: cy + h };
+        fill(dc, b, ink, sc(4));
+        let d = sc(1);
+        fill(dc, RECT { left: left+d, right: right-d, top: cy-h+d, bottom: cy+h-d }, pal().bg, sc(3));
+        fill(dc, RECT { left: right+d, right: right+sc(3), top: cy-h/2, bottom: cy+h/2 }, ink, d);
+        crate::paint::battery_level(dc, b, pct, ac, ink);
+        return true;
+    }
+    let Some(alpha) = plugged_mask(theme, pct) else { return false };
+    if !render(dc, cx, cy, side, ink, &alpha) { return false; }
+    // Keep the centre of upright cells clear so the level is readable.
+    let x = if matches!(theme, 3 | 5) { cx + side / 4 } else { cx };
+    let half = side * 3 / 8;
+    crate::paint::bolt(dc, RECT { left: x-half, right: x+half, top: cy-half, bottom: cy+half });
+    true
+}
+
+fn pulse(ms: u64) -> f32 {
+    let phase = (ms % 2400) as f32 / 2400.0;
+    0.48 * (1.0 - (2.0 * phase - 1.0).abs())
+}
+
+// Keep the library's casing and terminal. Replace the fixed bars inside its
+// 48px full-battery mask with continuous coverage, including a fractional edge.
+fn plugged_mask(theme: u32, pct: i32) -> Option<[u8; AREA]> {
+    let (left, top, right, bottom, upright) = match theme {
+        1 => (8, 16, 32, 32, false),
+        2 => (8, 16, 36, 32, false),
+        3 => (18, 12, 30, 40, true),
+        4 => (6, 14, 38, 34, false),
+        5 => (18, 14, 30, 36, true),
+        _ => return None,
+    };
+    let mut alpha = [0; AREA];
+    alpha.copy_from_slice(mask(theme, 11)?);
+    let span = if upright { bottom - top } else { right - left };
+    let level = span * pct.clamp(0, 100);
+    for y in top..bottom {
+        for x in left..right {
+            let pos = if upright { bottom - 1 - y } else { x - left };
+            let coverage = (level - pos * 100).clamp(0, 100);
+            alpha[y as usize * SIDE + x as usize] = ((coverage * 255 + 50) / 100) as u8;
+        }
+    }
+    Some(alpha)
 }
 
 pub(super) unsafe fn network(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
@@ -82,7 +137,14 @@ pub(crate) unsafe fn control(dc: HDC, glyph: &str, rc: RECT, ink: u32, flags: u3
         "\u{E711}" => 32,
         "\u{E7F5}" => 33,
         "\u{E74F}" | "\u{E767}" => { let (v,m) = VOL.get(); sound(v,m) }
-        "\u{E83E}" | "\u{E83F}" => { let (pct,ac) = BAT.get(); power(pct,ac) }
+        "\u{E83E}" | "\u{E83F}" => {
+            let (pct, ac) = BAT.get();
+            if ac {
+                let side = sc(22).min(rc.right - rc.left).min(rc.bottom - rc.top);
+                if battery(dc, (rc.left + rc.right)/2, (rc.top + rc.bottom)/2, side, ink) { return; }
+            }
+            power(pct)
+        }
         _ => COUNT,
     };
     let size = match id { 31 | 32 => 15, 9..=12 => 22, _ => 19 };
@@ -101,14 +163,8 @@ unsafe fn draw(dc: HDC, cx: i32, cy: i32, size: i32, id: usize, ink: u32) -> boo
         (4, 0..=2, false) => 0x914c00,
         (4, 5, true) => 0x8b97ff,
         (4, 5, false) => 0x2525b0,
-        (4, 12, true) => 0xd0ea78,
-        (4, 12, false) => 0x486900,
         _ => ink,
     };
-    let color = if id == 12 && crate::paint::CHARGING.load(Relaxed) && BAT.get().0 < 100 && opt(Opt::NoChargeAnim) == 0 {
-        let phase = (now_ms() % 2400) as f32 / 2400.0;
-        mix(color, pal().text, 0.28 * (1.0 - (2.0 * phase - 1.0).abs()))
-    } else { color };
     render(dc, cx, cy, side, color, alpha)
 }
 
@@ -194,7 +250,23 @@ mod tests {
     fn flags_override_numeric_levels() {
         assert_eq!(sound(95,true),5);
         assert_eq!([0,1,34,67].map(|v| sound(v,false)),[5,6,7,8]);
-        assert_eq!([4,41,95].map(|v| power(v,false)),[9,10,11]);
-        assert_eq!(power(4,true),12);
+        assert_eq!([4,41,95].map(power),[9,10,11]);
+    }
+
+    #[test]
+    fn charging_pulses_without_changing_capacity() {
+        assert_eq!(pulse(0), pulse(2400));
+        assert!(pulse(1200) > pulse(400));
+        for theme in 1..=5 {
+            let area = |pct| plugged_mask(theme, pct).unwrap().into_iter().map(i32::from).sum::<i32>();
+            let empty = area(0);
+            let capacity = area(100) - empty;
+            assert!(empty > 0 && capacity > 0);
+            for pct in 0..=100 {
+                assert!((area(pct) - empty - capacity * pct / 100).abs() < 32);
+            }
+            assert_eq!(area(-1), empty);
+            assert_eq!(area(101), empty + capacity);
+        }
     }
 }
