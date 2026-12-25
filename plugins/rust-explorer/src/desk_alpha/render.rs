@@ -1,7 +1,7 @@
 use super::*;
 use std::result::Result::Ok;
 use super::font::{label_font_px};
-use super::label::{draw_crisp_marquee, draw_plain_text, ensure_label, request_render, surface_extent};
+use super::label::{draw_crisp_marquee, draw_edit_text, ensure_label, request_render, surface_extent};
 use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
 
@@ -150,7 +150,10 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
         let n = GetWindowTextLengthW(edit_hwnd).max(0) as usize;
         let mut tb = vec![0u16; n + 1];
         GetWindowTextW(edit_hwnd, tb.as_mut_ptr(), (n + 1) as i32);
-        Some((RECT { left: tl.x - 2, top: tl.y - 2, right: br.x + 2, bottom: br.y + 2 }, String::from_utf16_lossy(&tb[..n])))
+        let (mut s0, mut s1) = (0u32, 0u32);
+        SendMessageW(edit_hwnd, EM_GETSEL, &mut s0 as *mut u32 as usize, &mut s1 as *mut u32 as isize);
+        HideCaret(edit_hwnd);
+        Some((RECT { left: tl.x - 2, top: tl.y - 2, right: br.x + 2, bottom: br.y + 2 }, String::from_utf16_lossy(&tb[..n]), s0 as usize, s1 as usize))
     }).flatten();
 
     let (items, cutouts, hot, marquee, drag_ghost, icon_px, font_px) = STATE.with_borrow_mut(|s| {
@@ -247,9 +250,9 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                         GdipDisposeImageAttributes(ia);
                     }
                 }
-                if let Some((br, ref txt)) = edit_snap {
+                if let Some((br, ref txt, s0, s1)) = edit_snap {
                     draw_rounded_rect(g, br, 3.0, 0xEE1E_1E1E, Some((argb(235, accent), 1.5)));
-                    draw_plain_text(g, txt, br, font_px, 0xFFFF_FFFF);
+                    draw_edit_text(g, txt, br, font_px, s0, s1, accent);
                 }
                 GdipResetClip(g); GdipDeleteGraphics(g);
             }

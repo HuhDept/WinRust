@@ -93,21 +93,59 @@ pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u3
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
 }
 
-pub(super) unsafe fn draw_plain_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, color: u32) {
+/// The desktop rename box's text: selection tint, left-aligned white text and a crisp solid caret. The native EDIT
+/// child cannot paint on the layered desktop surface, so the compositor draws all three from the control's text and
+/// EM_GETSEL selection.
+pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, sel_start: usize, sel_end: usize, accent: u32) {
     let Some((fam, font)) = open_gp_font(font_px) else { return };
-    let (mut fmt, mut br) = (ptr::null_mut(), ptr::null_mut());
-    if GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &mut fmt) == 0 && !fmt.is_null() {
-        GdipSetStringFormatAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
-        if GdipCreateSolidFill(color, &mut br) == 0 && !br.is_null() {
-            let wide = w(s);
-            let rf = RectF { X: r.left as f32, Y: r.top as f32, Width: (r.right - r.left).max(1) as f32, Height: (r.bottom - r.top).max(1) as f32 };
-            GdipDrawString(g, wide.as_ptr(), wide.len().saturating_sub(1) as i32, font, &rf, fmt, br as *mut GpBrush);
+    let pad_x = crate::ui::sc(8).max(6);
+    let mut fmt: *mut GpStringFormat = ptr::null_mut();
+    if GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &mut fmt) != 0 || fmt.is_null() {
+        GdipDeleteFont(font); GdipDeleteFontFamily(fam);
+        return;
+    }
+    GdipSetStringFormatAlign(fmt, StringAlignmentNear);
+    GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
+    GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
+    let wide = w(s);
+    let n = wide.len().saturating_sub(1);
+    let avail_w = (r.right - r.left - pad_x * 2).max(1) as f32;
+    let layout = RectF { X: r.left as f32 + pad_x as f32, Y: r.top as f32 + 2.0, Width: avail_w, Height: (r.bottom - r.top - 4).max(1) as f32 };
+    let mrect = RectF { X: 0.0, Y: 0.0, Width: 1_000_000.0, Height: 1_000_000.0 };
+    let measure_prefix = |count: usize| -> f32 {
+        let count = count.min(n) as i32;
+        let mut bb: RectF = std::mem::zeroed();
+        let (mut fitted, mut lines) = (0i32, 0i32);
+        if GdipMeasureString(g, wide.as_ptr(), count, font, &mrect, fmt, &mut bb, &mut fitted, &mut lines) == 0 { bb.Width.max(0.0) } else { 0.0 }
+    };
+    let (a, b) = (sel_start.min(n), sel_end.min(n));
+    let (lo, hi) = (a.min(b), a.max(b));
+    if hi > lo {
+        let (x0, x1) = (layout.X + measure_prefix(lo).min(avail_w), layout.X + measure_prefix(hi).min(avail_w));
+        if x1 > x0 + 0.5 {
+            let mut sel_br: *mut GpSolidFill = ptr::null_mut();
+            if GdipCreateSolidFill(crate::desk_icons::argb(130, accent), &mut sel_br) == 0 && !sel_br.is_null() {
+                GdipFillRectangleI(g, sel_br as *mut GpBrush, x0.round() as i32, r.top + 4, (x1 - x0).round().max(1.0) as i32, (r.bottom - r.top - 8).max(1));
+                GdipDeleteBrush(sel_br as *mut GpBrush);
+            }
+        }
+    }
+    if n > 0 {
+        let mut br: *mut GpSolidFill = ptr::null_mut();
+        if GdipCreateSolidFill(0xFFFF_FFFF, &mut br) == 0 && !br.is_null() {
+            GdipDrawString(g, wide.as_ptr(), n as i32, font, &layout, fmt, br as *mut GpBrush);
             GdipDeleteBrush(br as *mut GpBrush);
         }
-        GdipDeleteStringFormat(fmt);
     }
+    // Solid caret at the active end: the layered surface cannot show the native EDIT's own caret.
+    let caret_x = layout.X + measure_prefix(b).min(avail_w);
+    let bar_w = ((font_px * 0.09).round() as i32).max(2);
+    let mut caret_br: *mut GpSolidFill = ptr::null_mut();
+    if GdipCreateSolidFill(0xFFFF_FFFF, &mut caret_br) == 0 && !caret_br.is_null() {
+        GdipFillRectangleI(g, caret_br as *mut GpBrush, caret_x.round() as i32, r.top + 4, bar_w, (r.bottom - r.top - 8).max(1));
+        GdipDeleteBrush(caret_br as *mut GpBrush);
+    }
+    GdipDeleteStringFormat(fmt);
     GdipDeleteFont(font); GdipDeleteFontFamily(fam);
 }
 
