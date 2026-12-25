@@ -36,11 +36,11 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             let root = format!("{letter}:\\");
             let path = w(&root);
             let (kind, icon) = match GetDriveTypeW(path.as_ptr()) {
-                2 => (t!("Съёмный диск", "Removable drive", ja: "リムーバブル ドライブ", pt: "Unidade removível", zh: "可移动驱动器", es: "Unidad extraíble", tw: "卸除式磁碟機", uk: "Знімний диск"), SIID_DRIVEREMOVE),
+                2 => (t!("Съёмный диск", "Removable drive", ja: "リムーバブル ドライブ", pt: "Unidade removível", zh: "可移动驱动器", es: "Unidad extraíble", tw: "卸除式磁碟機", uk: "Знімний диск", fr: "Lecteur amovible", de: "Wechseldatenträger", tr: "Çıkarılabilir sürücü"), SIID_DRIVEREMOVE),
                 3 => (t!("Локальный диск", "Local disk", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘", es: "Disco local", de: "Lokaler Datenträger", fr: "Disque local", tr: "Yerel disk", tw: "本機磁碟", uk: "Локальний диск"), SIID_DRIVEFIXED),
-                4 => (t!("Сетевой диск", "Network drive", ja: "ネットワーク ドライブ", pt: "Unidade de rede", zh: "网络驱动器", es: "Unidad de red", tw: "網路磁碟機", uk: "Мережевий диск"), SIID_DRIVENET),
-                5 => (t!("Оптический диск", "Optical drive", ja: "光学ドライブ", pt: "Unidade ótica", zh: "光驱", es: "Unidad óptica", tw: "光碟機", uk: "Оптичний дисковод"), SIID_DRIVECD),
-                6 => (t!("RAM-диск", "RAM disk", ja: "RAM ディスク", pt: "Disco RAM", zh: "内存盘", es: "Disco RAM", tw: "RAM 磁碟", uk: "RAM-диск"), SIID_DRIVEFIXED),
+                4 => (t!("Сетевой диск", "Network drive", ja: "ネットワーク ドライブ", pt: "Unidade de rede", zh: "网络驱动器", es: "Unidad de red", tw: "網路磁碟機", uk: "Мережевий диск", fr: "Lecteur réseau", de: "Netzlaufwerk", tr: "Ağ sürücüsü"), SIID_DRIVENET),
+                5 => (t!("Оптический диск", "Optical drive", ja: "光学ドライブ", pt: "Unidade ótica", zh: "光驱", es: "Unidad óptica", tw: "光碟機", uk: "Оптичний дисковод", fr: "Lecteur optique", de: "Optisches Laufwerk", tr: "Optik sürücü"), SIID_DRIVECD),
+                6 => (t!("RAM-диск", "RAM disk", ja: "RAM ディスク", pt: "Disco RAM", zh: "内存盘", es: "Disco RAM", tw: "RAM 磁碟", uk: "RAM-диск", fr: "Disque RAM", de: "RAM-Datenträger", tr: "RAM diski"), SIID_DRIVEFIXED),
                 _ => continue,
             };
             // Do not query a network share's metadata: an unavailable share can stall the UI.
@@ -57,7 +57,8 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
                 let mut len = remote.len() as u32;
                 if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
-                    label = share_title(&wstr(remote.as_ptr())).unwrap_or_default();
+                    let remote = wstr(remote.as_ptr());
+                    label = share_label(&remote).or_else(|| share_title(&remote)).unwrap_or_default();
                 }
             }
             let name = if label.is_empty() { kind } else { &label };
@@ -111,6 +112,16 @@ pub(crate) fn share_title(remote: &str) -> Option<String> {
     (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
 }
 
+/// The name the user gave a mapped drive in Explorer (#1932). It is kept per share, not per letter.
+fn share_label(remote: &str) -> Option<String> {
+    winrust_common::reg::get_text(&share_label_key(remote), "_LabelFromReg").filter(|l| !l.trim().is_empty())
+}
+
+/// Explorer names the share's key after its path, with `#` for each `\`: `\\nas\leo` -> `##nas#leo`.
+fn share_label_key(remote: &str) -> String {
+    format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{}", remote.trim_end_matches('\\').replace('\\', "#"))
+}
+
 /// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
 pub(crate) fn own_icon(root: &[u16]) -> i32 {
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
@@ -139,13 +150,18 @@ pub(crate) fn small_icons() -> isize {
 
 pub fn drive_rows() -> Vec<Row> {
     DRIVES.with_borrow(|drives| drives.iter().map(|d| {
-        Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
+        Row { display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     }).collect())
 }
 
 /// Title, kind and (free, total) bytes of the drive with root `root`, from the last drive_inventory.
 pub(crate) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u64, u64)>)> {
     DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
+}
+
+/// Classify from the sidebar's inventory without asking the filesystem again.
+pub(crate) fn known_local_drive(letter: u8) -> bool {
+    DRIVES.with_borrow(|drives| drives.iter().any(|d| d.root.as_bytes()[0].eq_ignore_ascii_case(&letter) && d.icon != SIID_DRIVENET))
 }
 
 pub fn drive_text(root: &str, column: i32) -> String {
@@ -169,6 +185,13 @@ pub fn nav_init(h: HWND) {
     if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
     }
+    if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None }); }
+    let favorites = labels::folders();
+    if !favorites.is_empty() {
+        let folded = labels::folded();
+        v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None });
+        if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None })); }
+    }
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
     let drives = drive_inventory();
@@ -189,6 +212,12 @@ pub fn nav_init(h: HWND) {
 
 /// Not a folder: the left-pane row that opens the "Map network drive" dialog.
 pub const MAPDRIVE: &str = "::mapdrive";
+/// Not a folder either: the row that folds and unfolds the labelled folders below it.
+pub const FAVORITES: &str = "::favorites";
+/// Rows below "Favorites"; no other row has this glyph.
+pub(crate) const FAVORITE_GLYPH: &str = "\u{E735}";
+/// A row of the pane that is no folder: nothing can be dropped on it and it has no menu.
+pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
 
 pub fn nav_path(i: usize) -> Option<PathBuf> {
     NAV.with_borrow(|n| n.get(i).map(|x| x.path.clone()).filter(|p| !p.as_os_str().is_empty()))
@@ -205,6 +234,14 @@ mod share_title_tests {
     fn a_mapped_drive_is_named_like_in_explorer() {
         assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
         assert_eq!(super::share_title(r"\\nas"), None);
+    }
+
+    #[test]
+    fn a_share_s_own_name_is_read_from_its_key() {
+        for remote in [r"\\nas\leo", r"\\nas\leo\"] {
+            assert!(super::share_label_key(remote).ends_with(r"\Explorer\MountPoints2\##nas#leo"));
+        }
+        assert!(super::share_label_key(r"\\nas\leo\photos").ends_with(r"\##nas#leo#photos"));
     }
 }
 

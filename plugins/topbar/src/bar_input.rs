@@ -4,19 +4,52 @@
 use super::*;
 
 thread_local! {
-    static WHEEL_REST: Cell<(bool, i32)> = const { Cell::new((false, 0)) }; // see wheel_steps
+    static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
 }
 
 /// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
 /// than a notch each: `rest` keeps what is left over, until the wheel turns back or starts on the other target
-/// (`desktops`: the Task View button, else the volume).
-fn wheel_steps(rest: &mut (bool, i32), desktops: bool, delta: i32) -> i32 {
-    if rest.0 != desktops || rest.1.signum() * delta < 0 {
-        *rest = (desktops, 0);
+/// (the Task View button, an app's button, or NONE: the volume).
+fn wheel_steps(rest: &mut (i32, i32), target: i32, delta: i32) -> i32 {
+    if rest.0 != target || rest.1.signum() * delta < 0 {
+        *rest = (target, 0);
     }
     let sum = rest.1 + delta;
     rest.1 = sum % WHEEL_DELTA as i32;
     sum / WHEEL_DELTA as i32
+}
+
+/// `wheel_steps` of a WM_MOUSEWHEEL, for the bars on the other monitors too.
+pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
+    let mut rest = WHEEL_REST.get();
+    let steps = wheel_steps(&mut rest, target, (wp >> 16) as i16 as i32);
+    WHEEL_REST.set(rest);
+    steps
+}
+
+/// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
+/// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
+pub(super) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
+    match (delay, dock) {
+        (1, false) => (200, 0),
+        (1, true) => (200, 200),
+        (2, false) => (900, 0),
+        (2, true) => (600, 1400),
+        (_, false) => (450, 0),
+        (_, true) => (380, 900),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hover_delay_is_unchanged_by_default_and_ordered() {
+    assert_eq!(hover_ms(0, false), (450, 0));
+    assert_eq!(hover_ms(0, true), (380, 900));
+    assert_eq!(hover_ms(7, true), hover_ms(0, true)); // an unknown value in the file
+    for dock in [false, true] {
+        let total = |delay| { let (first, then) = hover_ms(delay, dock); first + then };
+        assert!(total(1) < total(0) && total(0) < total(2));
+    }
 }
 
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
@@ -50,7 +83,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     tray::hover::primary(hwnd, h);
                 } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
-                    SetTimer(hwnd, 2, if mac_dock() { 380 } else { 450 }, None);
+                    SetTimer(hwnd, 2, hover_ms(opt(Opt::PreviewDelay), mac_dock()).0, None);
                 }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
@@ -65,16 +98,21 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
         WM_MOUSEWHEEL => {
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
-            let mut rest = WHEEL_REST.get();
-            let steps = wheel_steps(&mut rest, desktops, (wp >> 16) as i16 as i32);
-            WHEEL_REST.set(rest);
+            // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
+            let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
+            let steps = wheel_notches(if desktops || !wins.is_empty() { HOT.get() } else { NONE }, wp);
             if steps == 0 {
                 return;
             }
             if desktops {
                 return step_desktops(-steps as isize);
             }
-            add_volume(2 * steps); // wheel anywhere on the bar = volume
+            if !wins.is_empty() {
+                hide_tip(hwnd);
+                thumbs::hide_preview();
+                return wheel_window(&wins, steps);
+            }
+            add_volume(2 * steps); // wheel anywhere else on the bar = volume
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
             KillTimer(hwnd, 2);
             if !fly::any_open() && show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
@@ -87,11 +125,10 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
-            let toggle = TogglePress::begin(hwnd, h);
             if msg == WM_LBUTTONDOWN {
                 if let Some(button) = button_key(h) {
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
-                    BUTTON_DRAG.set(Some(ButtonDrag { button, press: toggle, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
+                    BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
                     thumbs::hide_preview();
@@ -119,6 +156,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             if h == NONE && msg == WM_RBUTTONDOWN {
                 fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar_x_w().0 }, x, y)); // right click on an empty spot
             } else if h >= 1 && msg == WM_RBUTTONDOWN {
+                clear_toggle();
                 app_menu(hwnd, h);
             } else {
                 click(h, msg == WM_LBUTTONDOWN, msg == WM_MBUTTONDOWN);
@@ -139,12 +177,13 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 ReleaseCapture();
                 let target = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
                 if drag.moved {
+                    clear_toggle();
                     if !arrange::locked() { // "Lock the taskbar" stops the buttons from being dragged into a new order
                         if let Some(to) = drag_target(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32) { reorder_buttons(drag.button, to); }
                         save_button_order();
                     }
                 } else if button_key(target).as_ref() == Some(&drag.button) {
-                    if drag.new_instance { launch_instance(drag.button); } else { click_after_press(target, true, false, Some(drag.press)); }
+                    if drag.new_instance { clear_toggle(); launch_instance(drag.button); } else { click(target, true, false); }
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -156,18 +195,21 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
 
 #[cfg(test)]
 mod wheel_tests {
+    use super::{NONE, TASKVIEW};
+
     #[test]
     fn small_wheel_deltas_add_up_to_whole_notches() {
-        let steps = |deltas: &[(bool, i32)]| {
-            let mut rest = (false, 0);
-            deltas.iter().map(|&(desktops, delta)| super::wheel_steps(&mut rest, desktops, delta)).sum::<i32>()
+        let steps = |deltas: &[(i32, i32)]| {
+            let mut rest = (NONE, 0);
+            deltas.iter().map(|&(target, delta)| super::wheel_steps(&mut rest, target, delta)).sum::<i32>()
         };
-        assert_eq!(steps(&[(false, 10); 12]), 1); // a touchpad's swipe
-        assert_eq!(steps(&[(false, -10); 40]), -3);
-        assert_eq!(steps(&[(false, 120)]), 1); // an ordinary mouse
-        assert_eq!(steps(&[(true, -240)]), -2); // two notches in one message
-        assert_eq!(steps(&[(false, 0)]), 0);
-        assert_eq!(steps(&[(false, 100), (false, -120)]), -1); // turned back
-        assert_eq!(steps(&[(false, 100), (true, 100)]), 0); // over to the Task View button
+        assert_eq!(steps(&[(NONE, 10); 12]), 1); // a touchpad's swipe
+        assert_eq!(steps(&[(NONE, -10); 40]), -3);
+        assert_eq!(steps(&[(NONE, 120)]), 1); // an ordinary mouse
+        assert_eq!(steps(&[(TASKVIEW, -240)]), -2); // two notches in one message
+        assert_eq!(steps(&[(NONE, 0)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (NONE, -120)]), -1); // turned back
+        assert_eq!(steps(&[(NONE, 100), (TASKVIEW, 100)]), 0); // over to the Task View button
+        assert_eq!(steps(&[(1, 100), (2, 100), (2, 20)]), 1); // from one app's button to the next
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use super::adapters::{adapter_name, merge};
 
 unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
@@ -27,8 +28,26 @@ pub(in crate::fly) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl 
     Some(r)
 }
 
-/// The visible networks, current connection and location permission of one adapter (#279).
-unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<Conn>, bool) {
+/// The valid SSID bytes of a `DOT11_SSID`, clamped to its 32-byte buffer so a bogus driver length never panics.
+pub(super) fn ssid_bytes(ssid: &DOT11_SSID) -> &[u8] {
+    let len = (ssid.uSSIDLength as usize).min(ssid.ucSSID.len());
+    &ssid.ucSSID[..len]
+}
+
+/// Whether Wi-Fi is on: a live connection always counts as on; otherwise an explicit radio reading wins
+/// (keeping ON-but-disconnected with an empty list on, and turning off without waiting for stale entries),
+/// falling back to visible networks only when no radio state is known.
+pub(in crate::fly) fn wifi_is_on(has_nets: bool, wifi_signal: i32, radio: Option<bool>) -> bool {
+    if wifi_signal >= 0 { true } else { radio.unwrap_or(has_nets) }
+}
+
+pub(in crate::fly) fn wifi_on() -> bool {
+    let radio = wlan_radio_on().or_else(crate::quick::wifi_radio);
+    wifi_is_on(NETS.with_borrow(|n| !n.is_empty()), WIFI.get(), radio)
+}
+
+/// The visible networks (the current one with its connection) and location permission of one adapter (#279).
+unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
     {
         let mut out: Vec<Net> = Vec::new();
         let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
@@ -37,15 +56,20 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<
             let l = &*list;
             for i in 0..l.dwNumberOfItems as usize {
                 let n = &*l.Network.as_ptr().add(i);
-                let raw = n.dot11Ssid.ucSSID[..n.dot11Ssid.uSSIDLength as usize].to_vec();
+                let raw = ssid_bytes(&n.dot11Ssid).to_vec();
                 let ssid = ssid_label(&raw);
                 if ssid.is_empty() {
                     continue;
                 }
                 let pn = String::from_utf16_lossy(&n.strProfileName[..n.strProfileName.iter().position(|&c| c == 0).unwrap_or(0)]);
-                let net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g };
+                let mut net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
                 match out.iter_mut().find(|o| o.ssid == net.ssid) {
-                    Some(o) if o.q < net.q => *o = net,
+                    // a stronger entry of the same name may come without the saved profile: it still belongs to the network
+                    Some(o) if o.q < net.q => {
+                        net.profile = net.profile.or(o.profile.take());
+                        net.connected |= o.connected;
+                        *o = net;
+                    }
                     Some(_) => {}
                     None => out.push(net),
                 }
@@ -54,63 +78,62 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<
         }
         out.sort_by_key(|n| (!n.connected, -n.q));
         let (mut size, mut data) = (0u32, null_mut());
-        let conn = (WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0).then(|| {
+        let conn = if WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
             let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
-            let a = &at.wlanAssociationAttributes;
-            let raw = a.dot11Ssid.ucSSID[..a.dot11Ssid.uSSIDLength as usize].to_vec();
-            let ssid = ssid_label(&raw);
-            let c = Conn { ssid, raw, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType) };
+            // still authenticating is not connected: a wrong password gets that far
+            let c = (at.isState == wlan_interface_state_connected).then(|| {
+                let a = &at.wlanAssociationAttributes;
+                let raw = ssid_bytes(&a.dot11Ssid).to_vec();
+                let ssid = ssid_label(&raw);
+                Conn { ssid, raw, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType) }
+            });
             WlanFreeMemory(data);
             c
-        });
+        } else {
+            None
+        };
         // the network we are on can be missing from the scan list (hidden / not rescanned yet): show it anyway
-        if let Some(c) = &conn {
+        if let Some(c) = conn {
             match out.iter().position(|n| n.ssid == c.ssid) {
                 Some(i) => {
                     out[i].connected = true;
+                    out[i].conn = Some(c);
                     out.swap(0, i);
                 }
-                None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g }),
+                None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g, adapter: String::new(), ways: vec![], conn: Some(c) }),
             }
         }
-        (out, conn, err == ERROR_ACCESS_DENIED)
+        (out, err == ERROR_ACCESS_DENIED)
     }
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
-    let mut nets: Vec<Net> = vec![];
-    let mut conn: Option<Conn> = None;
+    let mut lists: Vec<(windows_sys::core::GUID, Vec<Net>)> = vec![];
     let mut denied = false;
+    let mut radio: Option<bool> = None;
     for_each_wlan(|h, g| {
+        if let Some(on) = wlan_iface_radio_on(h, g) {
+            radio = Some(radio.unwrap_or(false) || on);
+        }
         if scan { WlanScan(h, g, null(), null(), null()); }
-        let (o, c, blocked) = read_one(h, g);
+        let (o, blocked) = read_one(h, g);
         denied |= blocked;
-        for n in o {
-            // one entry per network: the adapter that is connected to it, else the one with the better signal
-            match nets.iter_mut().find(|x| x.ssid == n.ssid) {
-                Some(x) if (n.connected && !x.connected) || (!x.connected && x.q < n.q) => *x = n,
-                Some(_) => {}
-                None => nets.push(n),
-            }
-        }
-        if conn.is_none() {
-            conn = c;
-        }
+        lists.push((*g, o));
     });
-    nets.sort_by_key(|n| (!n.connected, -n.q));
+    let several = lists.len() > 1;
+    let mut nets = merge(lists.into_iter().map(|(g, o)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
     nets.truncate(7);
-    NetworkSnapshot { nets, conn, denied }
+    NetworkSnapshot { nets, denied, radio }
 }
 
 pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     NETS.set(n.nets);
-    CONN.set(n.conn);
     NO_ACCESS.set(n.denied);
+    set_wlan_radio(n.radio);
     NET_READY.set(true);
     // the joining animation ends when the network shows up as connected, or gives up after 25 s
-    let on = NETS.with_borrow(|n| n.iter().find(|n| n.connected).map(|n| n.ssid.clone()));
-    if let Some((ssid, t0)) = CONNECTING.with_borrow(|c| c.clone()) {
-        if on.as_deref() == Some(ssid.as_str()) {
+    if let Some((ssid, t0, g)) = CONNECTING.with_borrow(|c| c.clone()) {
+        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid && same_adapter(&n.g, &g))) {
             CONNECTING.set(None);
             NOTE.set(String::new());
         } else if now_ms().saturating_sub(t0) > 25_000 {
@@ -120,8 +143,8 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     }
 }
 
-pub(in crate::fly) unsafe fn start_connecting(ssid: &str) {
-    CONNECTING.set(Some((ssid.to_string(), now_ms())));
+pub(in crate::fly) unsafe fn start_connecting(ssid: &str, g: &windows_sys::core::GUID) {
+    CONNECTING.set(Some((ssid.to_string(), now_ms(), *g)));
     NOTE.set(String::new());
     networks_changed();
 }
@@ -161,8 +184,8 @@ pub(super) fn join_auth(auth: i32) -> Option<&'static str> {
     }
 }
 
-/// Saves a profile for a new network and connects. shortcut: only open and WPA/WPA2/WPA3 personal (password) networks; enterprise ones go to Windows settings.
-pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
+/// Saves a profile for a new network on the adapter `g` and connects. shortcut: only open and WPA/WPA2/WPA3 personal (password) networks; enterprise ones go to Windows settings.
+pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::core::GUID) {
     let Some(auth) = join_auth(n.auth) else { return }; // enterprise: only Windows' own settings can join it
     let key = if auth == "open" { String::new() } else { pass.into() };
     let sec = if auth == "open" {
@@ -176,11 +199,11 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
     let xml = format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{name}</name><SSIDConfig><SSID>{ssid_xml}</SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security>{sec}</security></MSM></WLANProfile>");
     let x = wide(&xml);
     let mut reason = 0u32;
-    let ok = with_iface(&n.g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), 1, null_mut(), &mut reason) == 0).unwrap_or(false);
+    let ok = with_iface(g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), 1, null_mut(), &mut reason) == 0).unwrap_or(false);
     if ok {
-        wifi_connect(&n.ssid, &n.g);
-        start_connecting(&n.ssid);
-        drop_if_never_connects(n.ssid.clone(), n.g);
+        wifi_connect(&n.ssid, g);
+        start_connecting(&n.ssid, g);
+        drop_if_never_connects(n.ssid.clone(), *g);
     } else {
         NOTE.set(t!("Не удалось сохранить сеть (неверный формат пароля?)", "Could not save the network (wrong password format?)", ja: "ネットワークを保存できませんでした (パスワードの形式が違いませんか?)", pt: "Não foi possível salvar a rede (formato de senha errado?)", zh: "无法保存网络（密码格式有误？）", es: "No se pudo guardar la red (¿formato de contraseña incorrecto?)", de: "Das Netzwerk konnte nicht gespeichert werden (falsches Kennwortformat?)", fr: "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)", tr: "Ağ kaydedilemedi (parola biçimi yanlış olabilir mi?)", tw: "無法儲存網路（密碼格式錯誤？）", uk: "Не вдалося зберегти мережу (неправильний формат пароля?)").into());
     }
@@ -210,7 +233,7 @@ unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
         }
         let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
         let a = &at.wlanAssociationAttributes;
-        let ok = at.isState == wlan_interface_state_connected && ssid_label(&a.dot11Ssid.ucSSID[..a.dot11Ssid.uSSIDLength as usize]) == ssid;
+        let ok = at.isState == wlan_interface_state_connected && ssid_label(ssid_bytes(&a.dot11Ssid)) == ssid;
         WlanFreeMemory(data as *const _);
         ok
     })
@@ -240,7 +263,11 @@ pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
+    if wlan_radio_on().is_some() {
+        set_wlan_radio(Some(on));
+    }
     crate::quick::set_wifi(on, move || unsafe { wifi_radio_wlan(on) });
+    invalidate();
 }
 
 /// The adapter's own software radio switch (the fallback): it cannot undo what Windows' radio manager switched off.
@@ -253,7 +280,7 @@ unsafe fn wifi_radio_wlan(on: bool) {
 
 #[cfg(test)]
 mod auth_tests {
-    use super::join_auth;
+    use super::{DOT11_SSID, join_auth, ssid_bytes, wifi_is_on};
 
     /// Only the networks a password alone can join return a profile name. Everything else returns None, which
     /// is what keeps an unsaved enterprise network out of the passphrase prompt (#1339): WPA3-Enterprise 192-bit
@@ -275,6 +302,40 @@ mod auth_tests {
         assert_eq!(join_auth(4), Some("WPAPSK"));
         assert_eq!(join_auth(7), Some("WPA2PSK"));
         assert_eq!(join_auth(9), Some("WPA3SAE"));
+    }
+
+    #[test]
+    fn wifi_is_on_tracks_radio_when_disconnected() {
+        // ON-but-disconnected with empty network list must still be ON (#2705)
+        assert!(wifi_is_on(false, -1, Some(true)));
+        assert!(wifi_is_on(true, -1, Some(true)));
+        // Radio explicitly OFF while disconnected is OFF even if stale networks linger
+        assert!(!wifi_is_on(false, -1, Some(false)));
+        assert!(!wifi_is_on(true, -1, Some(false)));
+        // Unknown radio falls back to visible networks
+        assert!(!wifi_is_on(false, -1, None));
+        assert!(wifi_is_on(true, -1, None));
+        // Connected interface always counts as ON
+        assert!(wifi_is_on(false, 0, Some(false)));
+        assert!(wifi_is_on(false, 75, Some(false)));
+        assert!(wifi_is_on(true, 80, Some(true)));
+        assert!(wifi_is_on(false, 80, None));
+    }
+
+    #[test]
+    fn ssid_bytes_clamps_out_of_bounds_lengths() {
+        let make = |len: u32, fill: &[u8]| {
+            let mut s = DOT11_SSID { uSSIDLength: len, ucSSID: [0; 32] };
+            let n = fill.len().min(32);
+            s.ucSSID[..n].copy_from_slice(&fill[..n]);
+            s
+        };
+        assert_eq!(ssid_bytes(&make(0, b"Hello")), b"");
+        assert_eq!(ssid_bytes(&make(5, b"HelloWorld")), b"Hello");
+        let full = [b'x'; 32];
+        assert_eq!(ssid_bytes(&make(32, &full)), &full);
+        assert_eq!(ssid_bytes(&make(99, &full)), &full);
+        assert_eq!(ssid_bytes(&make(u32::MAX, &full)), &full);
     }
 }
 

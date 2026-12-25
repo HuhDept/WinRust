@@ -12,12 +12,16 @@ mod i18n;
 pub mod audio;
 pub mod apps;
 pub mod assoc;
+pub mod backbuf;
 pub mod bar_displays;
+pub mod barmenu;
+pub mod brightness;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;
+pub mod edits;
 pub mod fg;
 pub mod files;
 pub mod icons;
@@ -27,15 +31,19 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
+pub(crate) mod mft_walk;
 pub mod mft_runs;
 pub mod mods;
+pub mod numbers;
 pub mod frames;
 pub mod motion;
 pub mod msg;
 pub mod place;
 pub mod policy;
 pub mod power;
+pub mod power_mode;
 pub mod proc;
+pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
 pub mod reg;
@@ -53,6 +61,7 @@ pub mod tweaks;
 pub mod usage;
 pub mod utf16;
 pub mod svc;
+pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
 
@@ -98,11 +107,13 @@ pub fn replacement_file_manager() -> Option<PathBuf> {
 
 /// "Show in folder": opens `path`'s folder with the file selected in the installed rust-explorer, else in Windows Explorer.
 pub fn reveal(path: &str) {
-    use std::{os::windows::process::CommandExt, process::Command};
-    let _ = match file_manager() {
-        Some(rx) => Command::new(rx).raw_arg(format!("/select,\"{path}\"")).spawn(),
-        None => Command::new(launch::system_program("explorer.exe")).raw_arg(format!("/select,\"{path}\"")).spawn(),
-    };
+    if path.trim().is_empty() {
+        return;
+    }
+    match file_manager() {
+        Some(rx) => { launch::executable_args(&rx, &["--select", path]); }
+        None => { launch::explorer_select(path); }
+    }
 }
 
 pub const THIS_PC: &str = "shell:MyComputerFolder";
@@ -273,12 +284,24 @@ mod tests {
         s
     }
 
+    fn known_folder_windows() -> String {
+        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Windows, SHGetKnownFolderPath}};
+        let mut p: *mut u16 = std::ptr::null_mut();
+        assert_eq!(unsafe { SHGetKnownFolderPath(&FOLDERID_Windows, 0, std::ptr::null_mut(), &mut p) }, 0);
+        assert!(!p.is_null());
+        let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
+        let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+        unsafe { CoTaskMemFree(p as *mut _) };
+        s
+    }
+
     #[test]
     fn system_folders_ignore_bogus_environment() {
         let root = std::env::temp_dir().join(format!("winrust-system-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bogus_pf = root.join("ProgramFiles");
         let bogus_pd = root.join("ProgramData");
+        let bogus_win = root.join("Windows");
         let make = |path: &std::path::Path, text: &str| {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
@@ -286,6 +309,7 @@ mod tests {
         for rel in [
             r"rust-explorer\rust-explorer.exe",
             r"rust-settings\rust-settings.exe",
+            r"rust-settings\rs-wallpaper.exe",
             r"rust-shortcuts\rust-shortcuts.exe",
             r"WinRust\WinRust.exe",
             r"WinRust\version.txt",
@@ -295,6 +319,9 @@ mod tests {
             r"rtaskmgr\rtaskmgr-win32.exe",
             r"photoview\photoview.exe",
             r"winrust-disk\wiztree.exe",
+            r"wintools\wintools.exe",
+            r"debloat\debloat.exe",
+            r"purge\purge.exe",
             r"PowerShell\7\pwsh.exe",
             r"bogus-only\probe.exe",
         ] {
@@ -307,14 +334,17 @@ mod tests {
             r"WinRust\autopurge.txt",
             r"WinRust\style.txt",
             r"WinRust\shortcuts.txt",
+            r"WinRust\update-state.txt",
             r"Microsoft\Windows\Start Menu\Programs\Startup\Probe.lnk",
         ] {
             make(&bogus_pd.join(rel), "game");
         }
+        make(&bogus_win.join("explorer.exe"), "decoy");
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "tests::system_folders_ignore_bogus_environment_child"])
             .env("WINRUST_TEST_BOGUS_PF", &bogus_pf)
             .env("WINRUST_TEST_BOGUS_PD", &bogus_pd)
+            .env("WINRUST_TEST_BOGUS_WIN", &bogus_win)
             .status()
             .unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -327,30 +357,48 @@ mod tests {
         use std::path::PathBuf;
         let real_pf = known_folder_program_files();
         let real_pd = known_folder_program_data();
+        let real_win = known_folder_windows();
         let real_pf_path = PathBuf::from(&real_pf);
         let real_pd_path = PathBuf::from(&real_pd);
+        let real_win_path = PathBuf::from(&real_win);
         let bogus_pf = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_PF").expect("bogus ProgramFiles"));
         let bogus_pd = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_PD").expect("bogus ProgramData"));
+        let bogus_win = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_WIN").expect("bogus Windows"));
         // Windows ignores ProgramFiles changes passed through CreateProcess, so set the variables in this process.
         unsafe {
             std::env::set_var("ProgramFiles", &bogus_pf);
             std::env::set_var("ProgramData", &bogus_pd);
+            std::env::set_var("SystemRoot", &bogus_win);
+            std::env::set_var("windir", &bogus_win);
             std::env::remove_var("WINRUST_TEST_BOGUS_PF");
             std::env::remove_var("WINRUST_TEST_BOGUS_PD");
+            std::env::remove_var("WINRUST_TEST_BOGUS_WIN");
             std::env::remove_var("WINRUST_TEST_ROOT");
             std::env::remove_var("WINRUST_SHORTCUTS");
             std::env::remove_var("APPDATA");
         }
         assert_eq!(std::env::var_os("ProgramFiles").as_deref(), Some(bogus_pf.as_os_str()));
         assert_eq!(std::env::var_os("ProgramData").as_deref(), Some(bogus_pd.as_os_str()));
+        assert_eq!(std::env::var_os("SystemRoot").as_deref(), Some(bogus_win.as_os_str()));
+        assert_eq!(std::env::var_os("windir").as_deref(), Some(bogus_win.as_os_str()));
         assert_ne!(real_pf_path, bogus_pf);
         assert_ne!(real_pd_path, bogus_pd);
+        assert_ne!(real_win_path, bogus_win);
         assert_eq!(super::launch::program_files_dir(), real_pf);
         assert_eq!(super::launch::program_data_dir(), real_pd);
+        assert_eq!(super::launch::windows_dir(), real_win);
+        assert_eq!(super::launch::system_program("explorer.exe"), format!(r"{real_win}\explorer.exe"));
         assert_eq!(super::launch::system_program("pwsh"), format!(r"{real_pf}\PowerShell\7\pwsh.exe"));
         assert_eq!(super::install::home(), real_pf_path.join("WinRust"));
         assert_eq!(super::install::self_exe(), real_pf_path.join(r"WinRust\WinRust.exe"));
         assert_eq!(super::install::version_file(), real_pf_path.join(r"WinRust\version.txt"));
+        assert_eq!(super::install::settings_exe(), real_pf_path.join(r"rust-settings\rust-settings.exe"));
+        assert_eq!(super::install::update_state_file(), real_pd_path.join(r"WinRust\update-state.txt"));
+        assert_eq!(
+            super::install::component_exe_paths("rust-settings"),
+            vec![real_pf_path.join(r"rust-settings\rust-settings.exe"), real_pf_path.join(r"rust-settings\rs-wallpaper.exe")]
+        );
+        assert_eq!(super::install::installed_components(), super::install::installed_components_in(&real_pf_path));
         assert_eq!(super::style::data_dir(), Some(real_pd_path.join("WinRust")));
         assert_eq!(super::style::data_file("style.txt"), Some(real_pd_path.join(r"WinRust\style.txt")));
         assert_eq!(super::mem::auto_file(), Some(real_pd_path.join(r"WinRust\autopurge.txt")));

@@ -14,7 +14,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         && winrust_common::style::refresh_windows_look();
     if style_changed || windows_changed {
         // the topbar switched the WinRust style: new colours and fonts now, like the file manager
-        if style_changed { winrust_common::style::reload(); }
+        if style_changed { crate::ownstyle::load(); winrust_common::style::reload(); }
         let old = FONTS.replace([0; 4]);
         for f in old.into_iter().filter(|&f| f != 0) { DeleteObject(f as _); }
         style_edit(EDIT.get());
@@ -130,14 +130,18 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         }
                     }
                 }
-                NM_RCLICK if !selected().is_empty() => {
-                    let pm = CreatePopupMenu();
-                    menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
-                    menu::item(pm, DELETE, "\u{E74D}", t!("Удалить навсегда", "Delete permanently", ja: "完全に削除", pt: "Excluir permanentemente", zh: "永久删除", es: "Eliminar permanentemente", de: "Endgültig löschen", fr: "Supprimer définitivement", tr: "Kalıcı olarak sil", tw: "永久刪除", uk: "Видалити остаточно"), false);
-                    let id = menu::track(h, pm);
-                    if id > 0 { command(h, id as usize); }
-                }
                 _ => {}
+            }
+            0
+        }
+        // a right click, the menu key or Shift+F10 (lp -1: under the selected row)
+        WM_CONTEXTMENU if wp as HWND == LIST.get() => {
+            if !selected().is_empty() {
+                let pm = CreatePopupMenu();
+                menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
+                menu::item(pm, DELETE, "\u{E74D}", t!("Удалить навсегда", "Delete permanently", ja: "完全に削除", pt: "Excluir permanentemente", zh: "永久删除", es: "Eliminar permanentemente", de: "Endgültig löschen", fr: "Supprimer définitivement", tr: "Kalıcı olarak sil", tw: "永久刪除", uk: "Видалити остаточно"), false);
+                let id = menu::track_at(h, pm, (lp as i32 == -1).then(|| crate::handlers::under_selected(LIST.get()).1));
+                if id > 0 { command(h, id as usize); }
             }
             0
         }
@@ -171,6 +175,14 @@ mod tests {
         assert!(!d.join("item").exists());
         assert!(d.join("target/keep.txt").is_file(), "the junction's target is not the bin's to delete");
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_bin_can_be_emptied_while_a_search_finds_nothing() {
+        use super::{enabled, ALL, EMPTY, ITEMS, RESTORE_ALL};
+        assert!(!enabled(EMPTY), "an empty bin");
+        ALL.with_borrow_mut(|v| v.push(super::Item { info: "i".into(), data: "d".into(), orig: "o".into(), size: 1, deleted: 1, dir: false, icon: -1 }));
+        assert!(ITEMS.with_borrow(|v| v.is_empty()) && enabled(EMPTY) && !enabled(RESTORE_ALL)); // no row shown, one item in the bin
     }
 
     #[test]

@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod background;
+pub(super) use background::*;
+
 mod app_menu;
 mod menu;
 pub(super) use menu::bg_menu;
@@ -88,17 +91,6 @@ pub(super) fn watch_desktop(hw: isize) {
     }
 }
 
-/// A picture Windows can show as the wallpaper.
-pub(super) fn is_wallpaper_image(p: &Path) -> bool {
-    p.is_file() && p.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tif" | "tiff" | "jfif" | "heic" | "webp"))
-}
-
-pub(super) fn set_wallpaper(h: HWND, p: &Path) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w(&p.to_string_lossy()).as_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) } != 0;
-    if ok { winrust_common::live_wallpaper::off(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
-}
-
 /// "Hide desktop icons" is a marker file, so it survives restarts.
 pub(super) fn icons_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\desktop-icons-hidden.txt") }
 
@@ -120,6 +112,23 @@ pub(super) fn desktop_scale() -> u32 {
     fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
         .filter(|v| DESKTOP_SIZES.contains(v))
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+}
+
+/// The label sizes in percent of the system's icon font, smallest first: the "Icon label size" menu (#1112).
+pub(super) const LABEL_SIZES: [u32; 3] = [85, 100, 125];
+
+fn desktop_label_file() -> PathBuf { icons_marker().with_file_name("desktop-label-size.txt") }
+
+pub(super) fn desktop_label_size() -> u32 {
+    fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100)
+}
+
+/// Saves the label size and draws the desktop with it; a reload after it, as for `set_desktop_scale`.
+pub(super) fn set_desktop_label_size(size: u32) {
+    let k = desktop_label_file();
+    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
+    let _ = fs::write(k, size.to_string());
+    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
 /// The next desktop size up or down from `size`, staying at the ends.
@@ -148,7 +157,7 @@ pub(super) fn set_desktop_spacing(list: HWND) -> bool {
     let (_, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
     // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
-    let cy = desktop_row_spacing(height, ui::sc(desired_cy));
+    let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size())));
     let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
@@ -190,7 +199,7 @@ pub(super) unsafe fn apply_icon_size(list: HWND) {
     put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
     if old != 0 { ImageList_Destroy(old as _); }
     set_desktop_spacing(list);
-    let font = windows_sys::Win32::Graphics::Gdi::CreateFontW(-ui::sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, w(ui::ui_face()).as_ptr());
+    let font = windows_sys::Win32::Graphics::Gdi::CreateFontW(-desk_metrics::scaled_label_px(ui::sc(12), desktop_label_size()), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, w(ui::ui_face()).as_ptr());
     put(list, WM_SETFONT, font as usize, 1);
     let old_font = DESK_FONT.replace(font as isize);
     if old_font != 0 { windows_sys::Win32::Graphics::Gdi::DeleteObject(old_font as _); }
@@ -222,10 +231,29 @@ impl Drop for DesktopGuard {
     }
 }
 
+/// Argument of the session-user relaunch of `--desktop`: a copy started with it never hands over again.
+pub(super) const SESSION_USER_ARG: &str = "--desktop-session-user";
+
+/// An elevated desktop hands over to a non-elevated one, once, and only when the session really has a non-elevated
+/// token to borrow: with UAC turned off every token is elevated, so a relaunch would loop for ever.
+fn hand_over_to_session_user(elevated: bool, marked: bool, session_token: impl FnOnce() -> bool) -> bool {
+    elevated && !marked && session_token()
+}
+
 /// Atomic single-instance guard for `rust-explorer --desktop`: `FindWindowW` alone races while
 /// an earlier instance is still initializing or waiting in `wait_for_explorer`, leaving two
 /// `rs-desktop` windows fighting over `HWND_BOTTOM` on every click and drag.
 pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
+    // A desktop started from an elevated parent (topbar or a task) refuses Wallpaper Engine's 0x052C request and
+    // SetParent (UIPI, #840): start a session-user `--desktop` instead, and let this elevated one exit. When there
+    // is no non-elevated token or the relaunch does not start, this process carries on as the desktop.
+    let marked = winrust_common::launch::args().skip(1).any(|a| a == SESSION_USER_ARG);
+    if hand_over_to_session_user(winrust_common::proc::elevated(), marked, winrust_common::launch::has_session_user_token)
+        && let Ok(exe) = std::env::current_exe()
+        && winrust_common::launch::executable_args(&exe, &["--desktop", SESSION_USER_ARG])
+    {
+        return None;
+    }
     claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
         FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
     })
@@ -250,8 +278,22 @@ fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bin_query_needed, claim_named_desktop_mutex};
+    use super::{bin_query_needed, claim_named_desktop_mutex, hand_over_to_session_user};
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn elevated_desktop_hands_over_only_once_and_only_with_a_session_user_token() {
+        let yes = || true;
+        let no = || false;
+        assert!(hand_over_to_session_user(true, false, yes), "elevated desktop with an unelevated token hands over");
+        assert!(!hand_over_to_session_user(false, false, yes), "a normal desktop never hands over");
+        assert!(!hand_over_to_session_user(true, true, yes), "the relaunched copy must stay and run the desktop");
+        assert!(!hand_over_to_session_user(true, false, no), "no unelevated token (UAC off): carry on here");
+        // the token lookup is not even asked when the desktop would not hand over
+        let never = || -> bool { panic!("token lookup must not run") };
+        assert!(!hand_over_to_session_user(false, false, never));
+        assert!(!hand_over_to_session_user(true, true, never));
+    }
 
     #[test]
     fn bin_query_needed_only_when_unknown_or_stamp_changes() {

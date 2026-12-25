@@ -113,7 +113,7 @@ pub(super) fn values(era: u32) -> Vec<(u64, isize)> {
 
 #[test]
 fn estimate_replaces_an_older_exact_size_only_for_the_same_row() {
-    let mut r = Row { name: "x".into(), time: 1, dir: true, hdr: false, grp: 0, icon: -1, thumb: -1, size: 50 };
+    let mut r = Row { name: "x".into(), time: 1, display_date: None, dir: true, hdr: false, grp: 0, icon: -1, thumb: -1, size: 50 };
     let mut rows = Rows::new();
     rows.insert("x".into(), Value { time: 2, bytes: 70, estimate: true });
     assert_eq!(apply(&rows, &mut r), None);

@@ -79,6 +79,14 @@ impl App {
                 self.save_settings();
                 return;
             }
+            Act::ToggleAskEnd => {
+                {
+                    let mut d = self.data.borrow_mut();
+                    d.cfg.ask_end = !d.cfg.ask_end;
+                }
+                self.save_settings();
+                return;
+            }
             Act::Export => return self.export(),
             Act::CpuGraph(v) => {
                 self.data.borrow_mut().cfg.cpu_graph = v;
@@ -116,6 +124,8 @@ impl App {
                 self.save_settings();
                 return;
             }
+            Act::ToggleCol(i) => return self.toggle_col(i),
+            Act::ResetCols => return self.reset_cols(),
             Act::CopyPerf => {
                 let text = self.perf_text();
                 nwg::Clipboard::set_data_text(&self.win, &text);
@@ -125,7 +135,7 @@ impl App {
         }
         let page = self.ui.borrow().page;
         let Some(row) = self.selected_row() else {
-            self.toast(t!("Сначала выберите строку в списке", "Select a row in the list first", ja: "先にリストで行を選択してください", pt: "Selecione primeiro uma linha na lista", zh: "请先在列表中选择一行", es: "Primero selecciona una fila de la lista", de: "Wählen Sie zuerst eine Zeile in der Liste aus", fr: "Sélectionnez d’abord une ligne dans la liste", tr: "Önce listeden bir satır seç", tw: "請先在清單中選取一列", uk: "Спочатку виберіть рядок у списку"));
+            self.toast(t!("Сначала выберите строку в списке", "Select a row in the list first", ja: "先にリストで行を選択してください", pt: "Selecione primeiro uma linha na lista", zh: "请先在列表中选择一行", es: "Primero selecciona una fila de la lista", de: "Wählen Sie zuerst eine Zeile in der Liste aus", fr: "Sélectionnez d’abord une ligne dans la liste", tr: "Önce listeden bir satır seçin", tw: "請先在清單中選取一列", uk: "Спочатку виберіть рядок у списку"));
             return;
         };
         if act == Act::Toggle {
@@ -177,10 +187,13 @@ impl App {
         }
         let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
         let mut out = String::from("\u{feff}");
-        out += &columns(ui.page).iter().map(|c| esc(c.title)).collect::<Vec<_>>().join(";");
+        // the columns as they are on the screen
+        let titles = columns(ui.page);
+        let cols = order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(ui.page as usize)), titles.len()));
+        out += &cols.iter().map(|&i| esc(titles[i].title)).collect::<Vec<_>>().join(";");
         for r in ui.rows.iter().filter(|r| !r.header) {
             out += "\r\n";
-            out += &r.cells.iter().map(|c| esc(c)).collect::<Vec<_>>().join(";");
+            out += &cols.iter().map(|&i| esc(r.cells.get(i).map_or("", String::as_str))).collect::<Vec<_>>().join(";");
         }
         let (y, mo, d, h, mi, s) = sys::local_time();
         let dir = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default().join("Desktop");

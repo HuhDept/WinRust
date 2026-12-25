@@ -38,7 +38,7 @@ pub(super) fn mfplay_create() -> Option<MFPCreateMediaPlayerFn> {
 }
 
 pub(super) fn no_mfplay() -> &'static str {
-    t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", es: "El reproductor no está disponible: este sistema no tiene Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)")
+    t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", es: "El reproductor no está disponible: este sistema no tiene Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)", fr: "Le lecteur n’est pas disponible : ce système n’a pas Media Foundation (mfplay.dll)", de: "Der Player ist nicht verfügbar: Media Foundation (mfplay.dll) fehlt auf diesem System", tr: "Oynatıcı kullanılamıyor: bu sistemde Media Foundation (mfplay.dll) yok")
 }
 
 pub(super) fn open(h: HWND, p: PathBuf) {
@@ -90,7 +90,7 @@ pub(super) fn open(h: HWND, p: PathBuf) {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
     load_subs(h, &p.with_extension("srt"));
-    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor")));
+    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı")));
     WAIT.set(1);
 }
 
@@ -116,12 +116,20 @@ pub(super) fn load_subs(h: HWND, p: &Path) {
 
 /// Several files make a playlist of their own; one .m3u is read as a list; one file brings its folder.
 pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
+    // subtitles dropped on a film belong to it
+    if files.len() == 1 && files[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")) && PLAYER.with_borrow(Option::is_some) {
+        return load_subs(h, &files[0]);
+    }
+    if files.len() > 1 {
+        files.retain(|f| is_media(f)); // a whole album comes with its cover and texts
+        if files.is_empty() { return; }
+    }
     if files.len() == 1 && files[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8")) {
         let dir = files[0].parent().map(Path::to_path_buf).unwrap_or_default();
         files = read_text(&files[0]).map(|t| m3u(&t, &dir)).unwrap_or_default();
         files.retain(|f| is_media(f));
         if files.is_empty() {
-            return info(h, t!("В списке нет файлов", "The list has no files", tw: "播放清單中沒有檔案", uk: "У списку немає файлів", es: "La lista no tiene archivos"));
+            return info(h, t!("В списке нет файлов", "The list has no files", tw: "播放清單中沒有檔案", uk: "У списку немає файлів", es: "La lista no tiene archivos", fr: "La liste ne contient aucun fichier", de: "Die Liste enthält keine Dateien", tr: "Listede dosya yok"));
         }
     } else if files.len() < 2 {
         set_list(vec![]);
@@ -183,8 +191,16 @@ pub(super) fn position_and_duration(p: &IMFPMediaPlayer) -> (i64, i64) {
 }
 
 
+/// While a film plays, Windows neither turns the screen off nor goes to sleep. It holds for this thread until it is taken back.
+fn keep_awake(on: bool) {
+    use windows_sys::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+    if AWAKE.replace(on) != on {
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | if on { ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { 0 }) };
+    }
+}
+
 pub(super) fn tick(h: HWND) {
-    let Some(p) = player() else { return };
+    let Some(p) = player() else { return keep_awake(false) };
     let (pos, len) = position_and_duration(&p);
     let seek_drag = UI.with_borrow(|u| u.drag == Some(Part::Seek));
     let line = SUBS.with_borrow(|s| s.iter().find(|c| c.0 <= pos && pos < c.1).map(|c| c.2.clone()).unwrap_or_default());
@@ -207,6 +223,7 @@ pub(super) fn tick(h: HWND) {
     } else {
         PLAYING.set(st == MFP_MEDIAPLAYER_STATE_PLAYING);
     }
+    keep_awake(PLAYING.get() && SCREEN.with_borrow(|s| *s == ScreenKind::Video));
     // MFPlay reports a bad file only through a callback; nothing loaded after 5 s means the same
     if WAIT.get() > 0 {
         if state(&p) != MFP_MEDIAPLAYER_STATE_EMPTY || len > 0 {
@@ -215,7 +232,7 @@ pub(super) fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)"));
+                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)"));
             }
         }
     } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {
@@ -229,6 +246,18 @@ pub(super) fn tick(h: HWND) {
 pub(super) fn frac(r: &RECT, x: i32) -> f32 {
     let w = (r.right - r.left).max(1);
     ((x - r.left) as f32 / w as f32).clamp(0.0, 1.0)
+}
+
+/// The part of the track, 0..1, that is `seconds` after `pos`, not past the ends; None = nothing to seek in.
+pub(super) fn moved(pos: i64, len: i64, seconds: i64) -> Option<f32> {
+    (len > 0).then(|| ((pos + seconds * TICKS) as f32 / len as f32).clamp(0.0, 1.0))
+}
+
+pub(super) fn seek_by(h: HWND, seconds: i64) {
+    if let Some(f) = moved(POS.get(), DUR.get(), seconds) {
+        seek_to(f);
+        redraw(h);
+    }
 }
 
 pub(super) fn seek_to(f: f32) {

@@ -1,21 +1,45 @@
 use crate::*;
-use super::{cur_dir, put, this_pc};
+use super::{cur_dir, put};
 #[cfg(test)]
 use super::w;
 
+/// Applies a folder's saved view `(thumbs, logical size)` to this window's list controls before rows are loaded.
+/// Never writes to disk; navigation only reads what the folder remembers.
+pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
+    VIEW_SIZE.store(size, Relaxed);
+    let (px, old_px, himl, ghiml, main_list, glist) = ST.with_borrow(|st| {
+        (ui::sc(size), THUMB_PX.load(Relaxed), st.himl, st.ghiml, st.main_list, st.glist)
+    });
+    THUMBS.store(thumbs, Relaxed);
+    ST.with_borrow_mut(|st| st.thumbs = thumbs);
+    if px != old_px {
+        THUMB_PX.store(px, Relaxed);
+        unsafe {
+            // Fresh handles force SysListView32 to drop its cached icon size (#1111), and resizing empties both lists.
+            let new_himl = replace_normal_imagelist(main_list, himl, px, px);
+            let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
+            ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
+        }
+        viewmode::size_set(size);
+        listing::pictures::forget(); // the pictures went with the old lists
+    }
+    if thumbs { cancel_dir_sizes(); }
+}
+
+/// The window came to a monitor with another scaling: the pictures are asked for again at their new size. Call before
+/// `ui::restyle`, which spaces them. A search still streaming in keeps its size: new pictures would stop it.
+pub(crate) fn rescale_thumbs() {
+    if !ST.with_borrow(|st| st.thumbs) || ui::sc(view_size()) == thumb() || search_live() { return; }
+    reset_thumbs();
+    apply_folder_view(view_size(), true);
+}
+
 pub(crate) fn toggle_view(h: HWND) {
-    if this_pc(&cur_dir()) && !ui::searching() { return; }
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     THUMBS.store(on, Relaxed);
-    let f = thumbs_marker();
-    if on {
-        if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(&f, "");
-    } else {
-        let _ = fs::remove_file(&f);
-    }
+    if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
     if on { cancel_dir_sizes(); }
-    reload(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
+    relist(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
 }
 
 /// Thumbnails (true) or details, whichever is not showing yet.
@@ -74,11 +98,10 @@ pub(crate) unsafe fn replace_normal_imagelist(list: HWND, old: isize, w: i32, h:
     }
 }
 
-/// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for the next windows.
+/// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for this folder.
 pub(crate) fn set_thumb_size(h: HWND, size: i32) {
-    let f = thumb_size_file();
-    if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-    let _ = fs::write(&f, size.to_string());
+    VIEW_SIZE.store(size, Relaxed);
+    if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (true, size)); }
     let (px, on, himl, ghiml, main_list, glist) = ST.with_borrow(|st| (ui::sc(size), st.thumbs, st.himl, st.ghiml, st.main_list, st.glist));
     if px != thumb() {
         THUMB_PX.store(px, Relaxed);
@@ -89,10 +112,15 @@ pub(crate) fn set_thumb_size(h: HWND, size: i32) {
             ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
         }
         viewmode::size_set(size);
-        THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
-        if on { reload(h); } // the pictures again, at the new size, spaced anew
+        listing::pictures::forget(); // the pictures went with the old lists
+        if on { relist(h); } // the pictures again, at the new size, spaced anew
     }
-    if !on { toggle_view(h); }
+    if !on {
+        ST.with_borrow_mut(|st| st.thumbs = true);
+        THUMBS.store(true, Relaxed);
+        cancel_dir_sizes();
+        relist(h);
+    }
 }
 
 /// Wheel `delta` on top of the `rest` of earlier ones -> (whole notches of 120, new rest). Fine wheels and touchpads send
@@ -110,7 +138,6 @@ pub(crate) fn zoom(h: HWND, delta: i32) {
     REST.store(rest, Relaxed);
     if steps == 0 { return; }
     if !desk() {
-        if this_pc(&cur_dir()) && !ui::searching() { return; } // This PC has no thumbnail view, as with Ctrl+M
         let on = ST.with_borrow(|st| st.thumbs);
         let last = THUMB_SIZES.len() as i32 - 1;
         // -1 = details; otherwise the nearest size step to what is shown now

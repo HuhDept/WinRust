@@ -12,7 +12,7 @@ impl App {
         if matches!(act, Act::EndTask | Act::EndTree | Act::Suspend(true)) {
             let d = self.data.borrow();
             let total = pids.len();
-            pids.retain(|&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_none_or(|x| !CRITICAL.contains(&x.name().to_string_lossy().to_lowercase().as_str())));
+            filter_non_critical(&d.procs, &mut pids);
             if pids.len() < total {
                 drop(d);
                 self.toast(t!("Критичные системные процессы (csrss, lsass, smss и т.п.) защищены и пропущены", "Critical system processes (csrss, lsass, smss, etc.) are protected and skipped", ja: "重要なシステム プロセス (csrss、lsass、smss など) は保護されているためスキップされます", pt: "Processos críticos do sistema (csrss, lsass, smss etc.) são protegidos e ignorados", zh: "关键系统进程（csrss、lsass、smss 等）受保护，将被跳过", es: "Los procesos críticos del sistema (csrss, lsass, smss, etc.) están protegidos y se omiten", de: "Kritische Systemprozesse (csrss, lsass, smss usw.) sind geschützt und werden übersprungen", fr: "Les processus système critiques (csrss, lsass, smss, etc.) sont protégés et ignorés", tr: "Kritik sistem işlemleri (csrss, lsass, smss vb.) korunur ve atlanır", tw: "關鍵系統處理程序（csrss、lsass、smss 等）受到保護，已予略過", uk: "Критичні системні процеси (csrss, lsass, smss тощо) захищено та пропущено"));
@@ -21,7 +21,8 @@ impl App {
                 }
             }
         }
-        if (act == Act::EndTask && pids.len() > 1 || act == Act::EndTree) && !self.confirm(&tf!("Завершить процессов: {} (для дерева — вместе с потомками)?", "End {} processes (for a tree, together with their children)?", ja: "{} 個のプロセスを終了しますか (ツリーの場合は子プロセスも含む)?", pt: "Finalizar {} processos (no caso de árvore, junto com os filhos)?", zh: "结束 {} 个进程（若是进程树，将连同子进程一起结束）？", es: "¿Finalizar {} procesos (en un árbol, junto con sus procesos hijos)?", de: "{} Prozesse beenden (bei einer Struktur zusammen mit ihren untergeordneten Prozessen)?", fr: "Terminer {} processus (avec leurs enfants pour une arborescence) ?", tr: "{} işlem sonlandırılsın mı (ağaçsa alt işlemleriyle birlikte)?", tw: "確定要結束 {} 個處理程序（若為樹狀目錄，將連同子處理程序一併結束）？", uk: "Завершити процесів: {} (для дерева — разом із дочірніми)?", pids.len())) {
+        let ask = self.data.borrow().cfg.ask_end;
+        if ask && (act == Act::EndTask && pids.len() > 1 || act == Act::EndTree) && !self.confirm(&tf!("Завершить процессов: {} (для дерева — вместе с потомками)?", "End {} processes (for a tree, together with their children)?", ja: "{} 個のプロセスを終了しますか (ツリーの場合は子プロセスも含む)?", pt: "Finalizar {} processos (no caso de árvore, junto com os filhos)?", zh: "结束 {} 个进程（若是进程树，将连同子进程一起结束）？", es: "¿Finalizar {} procesos (en un árbol, junto con sus procesos hijos)?", de: "{} Prozesse beenden (bei einer Struktur zusammen mit ihren untergeordneten Prozessen)?", fr: "Terminer {} processus (avec leurs enfants pour une arborescence) ?", tr: "{} işlem sonlandırılsın mı (ağaçsa alt işlemleriyle birlikte)?", tw: "確定要結束 {} 個處理程序（若為樹狀目錄，將連同子處理程序一併結束）？", uk: "Завершити процесів: {} (для дерева — разом із дочірніми)?", pids.len())) {
             return;
         }
         let report = |what: &str, ok: usize| {
@@ -29,9 +30,7 @@ impl App {
         };
         match act {
             Act::EndTask => {
-                let d = self.data.borrow();
-                let ok = pids.iter().filter(|&&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
-                drop(d);
+                let ok = pids.iter().filter(|&&p| sys::end(p)).count();
                 report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok);
             }
             Act::Restart => {
@@ -40,17 +39,15 @@ impl App {
                 }
             }
             Act::EndTree => {
-                let d = self.data.borrow();
-                let start = |p: u32| d.sys.process(sysinfo::Pid::from_u32(p)).map_or(0, |x| x.start_time());
-                let parents = tree_parents(d.procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), start);
-                let all = descendants(&parents, &pids);
-                let ok = all.iter().filter(|&&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
-                drop(d);
+                let all = tree_pids(&self.data.borrow().procs, &pids);
+                let ok = all.iter().filter(|&&p| sys::end(p)).count();
                 self.toast(&tf!("Завершено {ok} из {} (с потомками)", "Ended {ok} of {} (with children)", ja: "{} 件中 {ok} 件を終了しました (子プロセス含む)", pt: "Finalizados {ok} de {} (com os filhos)", zh: "已结束 {ok} 个，共 {} 个（含子进程）", es: "Finalizados {ok} de {} (con sus hijos)", de: "{ok} von {} beendet (mit untergeordneten Prozessen)", fr: "{ok} sur {} terminés (avec les enfants)", tr: "{ok} / {} işlem sonlandırıldı (alt işlemleriyle)", tw: "已結束 {ok}/{} 個（含子處理程序）", uk: "Завершено {ok} із {} (із дочірніми)", all.len()));
             }
             Act::Prio(c) => report(t!("Приоритет", "Priority", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), pids.iter().filter(|&&p| sys::set_priority(p, c)).count()),
             Act::Suspend(on) => {
-                let ok: Vec<u32> = pids.iter().copied().filter(|&p| sys::suspend(p, on)).collect();
+                // Windows counts: a program suspended twice needs two resumes, so an already suspended one is left as it is
+                let had = self.data.borrow().suspended.clone();
+                let ok: Vec<u32> = pids.iter().copied().filter(|p| (on && had.contains(p)) || sys::suspend(*p, on)).collect();
                 {
                     let mut d = self.data.borrow_mut();
                     for p in &ok {
@@ -149,7 +146,7 @@ impl App {
         };
         let msg = {
             let d = self.data.borrow();
-            match d.startup.iter().find(|s| s.key() == row.key) {
+            match d.startup.iter().flatten().find(|s| s.key() == row.key) {
                 Some(it) => match startup::set_enabled(it, on) {
                     Ok(()) => format!("«{}»: {}", it.name, if on { t!("включено", "enabled", ja: "有効", pt: "ativado", zh: "已启用", es: "habilitado", de: "aktiviert", fr: "activé", tr: "etkin", tw: "已啟用", uk: "увімкнено") } else { t!("отключено — не будет запускаться при входе в Windows", "disabled - will not start with Windows", ja: "無効 - Windows と同時に起動しません", pt: "desativado - não vai iniciar com o Windows", zh: "已禁用——不会随 Windows 启动", es: "deshabilitado: no se iniciará con Windows", de: "deaktiviert - startet nicht mit Windows", fr: "désactivé — ne démarrera pas avec Windows", tr: "devre dışı; Windows ile başlamayacak", tw: "已停用——不會隨 Windows 啟動", uk: "вимкнено — не запускатиметься під час входу до Windows") }),
                     Err(5) => tf!("«{}»: нужны права администратора", "'{}': administrator rights needed", ja: "'{}': 管理者権限が必要です", pt: "'{}': direitos de administrador necessários", zh: "「{}」：需要管理员权限", es: "«{}»: se necesitan permisos de administrador", de: "„{}“: Administratorrechte erforderlich", fr: "« {} » : droits d’administrateur requis", tr: "'{}': yönetici izni gerekiyor", tw: "「{}」：需要系統管理員權限", uk: "«{}»: потрібні права адміністратора", it.name),
@@ -158,8 +155,7 @@ impl App {
                 None => return,
             }
         };
-        self.data.borrow_mut().load_startup();
-        self.rebuild();
+        self.load_startup();
         self.toast(&msg);
     }
 
@@ -185,6 +181,16 @@ impl App {
         self.rebuild();
     }
 
+}
+
+pub(super) fn filter_non_critical(procs: &[Proc], pids: &mut Vec<u32>) {
+    pids.retain(|&p| procs.iter().find(|x| x.pid == p).is_none_or(|x| !CRITICAL.contains(&x.name.to_lowercase().as_str())));
+}
+
+pub(super) fn tree_pids(procs: &[Proc], roots: &[u32]) -> Vec<u32> {
+    let starts: HashMap<u32, u64> = procs.iter().map(|p| (p.pid, p.start_time)).collect();
+    let parents = tree_parents(procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), |p| starts.get(&p).copied().unwrap_or(0));
+    descendants(&parents, roots)
 }
 
 /// pid -> родитель только для настоящих и не критичных потомков: Windows переиспользует PID, поэтому «родитель»,

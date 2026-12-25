@@ -5,7 +5,7 @@ use super::timer_precise;
 use super::WM_MOUSELEAVE;
 use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
-use winrust_common::{tf};
+use winrust_common::backbuf::BackBuffer;
 use crate::wm::WM_UI;
 
 pub(crate) unsafe fn paint_nav(hwnd: HWND) {
@@ -14,18 +14,19 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
+    thread_local!(static FRAME: BackBuffer = const { BackBuffer::new() });
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right.max(1), cr.bottom.max(1)));
-    let old = SelectObject(dc, bmp);
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
-    let (f_txt, f_head, f_glyph, f_small) = (font(13, 400, ui_face()) as HFONT, font(12, 600, ui_face()) as HFONT, font(16, 400, winrust_common::style::icon_face()) as HFONT, font(11, 400, ui_face()) as HFONT);
+    let (f_txt, f_head, f_glyph, f_small) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(12, 600, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(11, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder
-    let cur = ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default();
+    let cur = if recent() { RECENT.into() } else { ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default() };
     let dragged = NAVDRAG.get().filter(|d| d.2).map(|d| d.0);
     let hot = dragged.map_or(NAVHOT.get(), |d| d as i32); // the dragged pin stays lit
     let pin_hot = NAVPINHOT.get();
@@ -34,7 +35,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     let spacing = compact::cur();
     NAV.with_borrow(|n| {
-        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| it.path.as_os_str().len()).map(|(i, _)| i);
+        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
         for (i, it) in n.iter().enumerate() {
             if it.path.as_os_str().is_empty() {
@@ -51,30 +52,30 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let p = press_t(5000 + i as i32);
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
-            let line = rc(r.left, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
+            let label = labels::color(&it.path);
+            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
+            let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
             // a drive shows its own coloured icon, as in Explorer; other rows keep their glyph
             let icon = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map_or(-1, drive_icon));
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
                 ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-                ImageList_Draw(himl as _, icon, dc, r.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
+                ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
             } else {
                 SelectObject(dc, f_glyph);
-                text(dc, it.glyph, rc(r.left + sc(10), line.top, r.left + sc(40), line.bottom), mix(pal().dim, pal().accent, ta), DT_CENTER);
+                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
+                text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
-            text(dc, &it.title, rc(r.left + sc(48), line.top, r.right - sc(8), line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
-            if let Some((free, total)) = it.cap {
-                // usage bar like Windows' "This PC": accent, red once the drive is more than 90 % full
-                let used = 1.0 - free as f32 / total as f32;
+            let dot = label.filter(|_| inset == 0);
+            if let Some(c) = dot { spot(dc, r.right - sc(16), (line.top + line.bottom) / 2, c); }
+            text(dc, &it.title, rc(line.left + sc(48), line.top, r.right - sc(if dot.is_some() { 26 } else { 8 }), line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+            if let Some(drive) = it.cap {
                 let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
-                fill(dc, bar, mix(pal().bg, pal().text, 0.12), sc(4));
-                let fw = ((bar.right - bar.left) as f32 * used) as i32;
-                fill(dc, rc(bar.left, bar.top, bar.left + fw.max(sc(4)), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, sc(4));
+                usage_bar(dc, bar, pal().bg, drive);
                 SelectObject(dc, f_small);
-                let gb = |b: u64| b as f64 / 1_073_741_824.0;
-                text(dc, &tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", uk: "Вільно {} ГБ із {} ГБ", format!("{:.0}", gb(free)), format!("{:.0}", gb(total))), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
+                text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
             if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
             if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
@@ -84,12 +85,8 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());
     let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
     fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
-    BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
-    for f in [f_txt, f_head, f_glyph, f_small] { DeleteObject(f); }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
 }
@@ -202,7 +199,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_RBUTTONUP => {
             if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) {
-                if let Some((i, path)) = nav_at(y).filter(|(_, p)| p.as_os_str() != MAPDRIVE) {
+                if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
                     crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
@@ -263,4 +260,9 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     0
+}
+
+/// `dir` is `root` or a folder below it (both in lower case): `c:\work2` is not inside `c:\work`.
+pub(crate) fn is_inside(dir: &str, root: &str) -> bool {
+    dir.strip_prefix(root).is_some_and(|rest| rest.is_empty() || root.ends_with('\\') || rest.starts_with('\\'))
 }

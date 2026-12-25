@@ -9,16 +9,27 @@ fn mpath(drive: char) -> PathBuf {
     env::current_exe().expect("exe path").with_file_name(format!("quarantine-{}.tsv", drive.to_ascii_uppercase()))
 }
 
+/// The drives with a non-empty list of quarantined items.
+pub fn quarantined() -> Vec<char> {
+    ('A'..='Z').filter(|&d| non_empty_list(&mpath(d))).collect()
+}
+
+pub(crate) fn non_empty_list(p: &Path) -> bool {
+    fs::metadata(p).is_ok_and(|m| m.len() > 0)
+}
+
 /// Closes the quarantine folder to everyone but administrators and SYSTEM (inherited from a drive root, users could edit it).
 /// The owner goes too: whoever created the folder first could otherwise grant themselves access again.
 fn lock(root: &Path) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+    static DONE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]); // one folder on every drive
+    let mut done = DONE.lock().unwrap();
+    if !done.iter().any(|d| d == root) {
+        done.push(root.into());
         let icacls = winrust_common::launch::system_program("icacls");
         let run = |args: &[&str]| { let _ = std::process::Command::new(&icacls).arg(root).args(args).output(); };
         run(&["/setowner", "*S-1-5-32-544", "/Q"]);
         run(&["/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/Q"]);
-    });
+    }
 }
 
 pub(super) fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
@@ -51,7 +62,14 @@ pub(super) fn parse(text: &str, drive: char) -> Vec<Row> {
 fn manifest(drive: char) -> Option<(PathBuf, Vec<Row>)> {
     let m = mpath(drive);
     match read_list(&m) {
-        Ok(text) => { let rows = parse(&text, drive); Some((m, rows)) }
+        Ok(text) => {
+            let rows = parse(&text, drive);
+            // an unplugged or locked volume looks like "nothing left": saving then would forget what it holds (#2652)
+            if !rows.is_empty() {
+                if let Err(e) = fs::metadata(qroot(drive)) { eprintln!("{}: {e}", qroot(drive).display()); return None; }
+            }
+            Some((m, rows))
+        }
         Err(e) => { eprintln!("{}: {e}", m.display()); None }
     }
 }
@@ -100,3 +118,19 @@ pub fn restore(drive: char) {
     save(&m, &keep);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unavailable_drive_keeps_its_list() {
+        let Some(drive) = ('A'..='Z').find(|d| fs::metadata(format!(r"{d}:\")).is_err()) else { return };
+        let row = format!("1\tC:\\gone.txt\t{}\n", qroot(drive).join(r"1\0_gone.txt").display());
+        fs::write(mpath(drive), &row).unwrap();
+        restore(drive);
+        purge(drive, true);
+        assert_eq!(fs::read_to_string(mpath(drive)).unwrap(), row);
+        fs::remove_file(mpath(drive)).unwrap();
+    }
+}

@@ -4,6 +4,7 @@ use crate::sys::{self, wide};
 use std::{
     path::Path,
     ptr::{null, null_mut},
+    sync::Mutex,
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -17,6 +18,8 @@ pub struct App {
     pub uninstall: String,
     pub date: String, // "YYYYMMDD", empty when the program did not say
     pub kb: u32,
+    /// InstallLocation as registered (may hold %VARS% or quotes); measured in a thread when EstimatedSize is missing.
+    pub location: String,
     /// (file, index) of the program's icon, as Windows' own list finds it; None: the generic program icon.
     pub icon: Option<(String, i32)>,
 }
@@ -111,7 +114,7 @@ fn app_icon(root: HKEY, key: &str, sub: &str, cmd: &str) -> Option<(String, i32)
 }
 
 /// The programs of the classic list (HKLM 64/32-bit and HKCU), by name; components and updates are left out.
-pub fn programs() -> Vec<App> {
+pub(super) fn programs() -> Vec<App> {
     use windows_sys::Win32::System::Registry::{KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW};
     // Read all fields through one handle per program, including early exits for hidden entries.
     struct Key(HKEY);
@@ -134,12 +137,45 @@ pub fn programs() -> Vec<App> {
             }
             if !out.iter().any(|a| a.name == name) {
                 let icon = app_icon(key.0, "", &sub, &cmd);
-                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: cmd, icon });
+                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: removal_cmd(cmd, &sub), icon });
             }
         }
     }
     out.sort_by(|a, b| a.search_name.cmp(&b.search_name));
     out
+}
+
+/// The number of the last read and its list, until the page takes it.
+pub(super) type Read = (u32, Option<Vec<App>>);
+static READ: Mutex<Read> = Mutex::new((0, None));
+
+pub(super) fn begin_read(read: &Mutex<Read>) -> u32 {
+    let mut r = read.lock().unwrap();
+    *r = (r.0.wrapping_add(1), None);
+    r.0
+}
+
+/// Keeps `list` unless the page was opened again since read `n` began.
+pub(super) fn finish_read(read: &Mutex<Read>, n: u32, list: Vec<App>) -> bool {
+    let mut r = read.lock().unwrap();
+    let last = r.0 == n;
+    if last { r.1 = Some(list); }
+    last
+}
+
+/// Reads the programs in a thread: hundreds of registry keys and a look at every icon's file would hold up the window (#2183).
+pub fn read_programs(done: impl FnOnce() + Send + 'static) {
+    let n = begin_read(&READ);
+    std::thread::spawn(move || {
+        if finish_read(&READ, n, programs()) {
+            done();
+        }
+    });
+}
+
+/// The list `read_programs` has read, once.
+pub fn take_programs() -> Option<Vec<App>> {
+    READ.lock().unwrap().1.take()
 }
 
 pub(super) fn split_uninstall_cmd(cmd: &str) -> (String, String) {
@@ -164,7 +200,14 @@ pub(super) fn split_uninstall_cmd(cmd: &str) -> (String, String) {
     }
 }
 
-/// Starts a program's own uninstaller (the command line it registered, as Windows' own list does).
+/// Windows Installer registers `MsiExec.exe /I{code}` (install or change) as the uninstall command of a package that can be
+/// changed: /X removes it. Only its own entry (the key is the product code) and nothing but that command; the rest stays as registered.
+pub(super) fn removal_cmd(cmd: String, key: &str) -> String {
+    let bare: String = cmd.chars().filter(|c| !c.is_whitespace() && *c != '"').collect();
+    if packed_guid(key).is_some() && bare.eq_ignore_ascii_case(&format!("MsiExec.exe/I{key}")) { format!("MsiExec.exe /X{key}") } else { cmd }
+}
+
+/// Starts a program's own uninstaller (the command line it registered, see `removal_cmd` for Windows Installer's).
 pub fn uninstall(cmd: &str) -> bool {
     use windows_sys::Win32::{
         Foundation::{ERROR_ELEVATION_REQUIRED, GetLastError},
@@ -203,4 +246,3 @@ pub fn uninstall(cmd: &str) -> bool {
         true
     }
 }
-

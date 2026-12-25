@@ -3,19 +3,19 @@ use super::*;
 use std::cell::{Cell};
 
 /// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. A new list
-/// replaces the old one: the rows are marked to be asked for again.
+/// replaces the old one: `reset_thumbs` has the rows ask again.
 pub(crate) unsafe fn resize_group_images() {
     let (himl, glist) = ST.with_borrow(|s| (s.ghiml, s.glist));
     let (mut cx, mut cy) = (0, 0);
     let (w, h) = (thumb(), thumb() + sc(GROUP_HEAD_PAD));
     if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (w, h) { return; }
     let new = crate::replace_normal_imagelist(glist, himl, w, h);
-    ST.with_borrow_mut(|s| {
-        s.ghiml = new;
-        s.rows.iter_mut().for_each(|r| r.thumb = -2);
-    });
+    ST.with_borrow_mut(|s| s.ghiml = new);
     reset_thumbs();
 }
+
+/// How many group numbers the grouped icon list can hold: the eight dates, or one for each type of the folder.
+fn group_count() -> usize { ST.with(|c| c.try_borrow().map_or(8, |s| s.groups.len().max(8))) }
 
 /// Sizes the native group boxes so a heading row is one ROW_H tall in every state, folded or not, like the details
 /// view's rows. The control's heading band is shorter than ROW_H; the difference is added as a blank bottom border
@@ -23,7 +23,7 @@ pub(crate) unsafe fn resize_group_images() {
 /// unfolded group simply gets that much blank space under its last row; the border draws no line.
 pub(crate) unsafe fn fit_group_metrics(list: HWND) {
     let mut band = 0;
-    for b in 0..8usize {
+    for b in 0..group_count() {
         let mut g: LVGROUP = std::mem::zeroed();
         g.cbSize = size_of::<LVGROUP>() as u32;
         g.mask = LVGF_ITEMS;
@@ -49,8 +49,8 @@ pub(crate) unsafe fn fit_group_metrics(list: HWND) {
     SendMessageW(list, LVM_SETGROUPMETRICS, 0, &gm as *const _ as isize);
 }
 
-/// The grouped icon view is the system list view with real groups; its date headings sit in a band at the top of each
-/// group. Returns each present heading as (bucket, heading row rect, folded), reading the real layout from the list.
+/// The grouped icon view is the system list view with real groups; its headings sit in a band at the top of each
+/// group. Returns each present heading as (group number, heading row rect, folded), reading the real layout from the list.
 /// After `fit_group_metrics` every group, folded or not, is at least one ROW_H tall, so every heading row is ROW_H
 /// tall too (never past the next heading or the bottom of the view).
 pub(crate) unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> {
@@ -59,7 +59,7 @@ pub(crate) unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> 
     let mut header_h = HDR_H.get();
     let fallback = if header_h > 0 { header_h } else { sc(26) };
     let mut found: Vec<(usize, i32, bool, i32)> = Vec::new(); // bucket, top, folded, band bottom
-    for b in 0..8usize {
+    for b in 0..group_count() {
         let mut g: LVGROUP = std::mem::zeroed();
         g.cbSize = size_of::<LVGROUP>() as u32;
         g.mask = LVGF_STATE | LVGF_ITEMS;
@@ -101,12 +101,12 @@ pub(crate) fn heading_rows(mut found: Vec<(usize, i32, bool, i32)>, right: i32, 
     out
 }
 
-/// Bucket of the date heading at client point (x, y) of the grouped icon list, if any.
+/// Number of the group whose heading is at client point (x, y) of the grouped icon list, if any.
 pub(crate) unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
     icon_heading_bands(list).into_iter().find(|(_, band, _)| y >= band.top && y < band.bottom && x < band.right).map(|(b, _, _)| b)
 }
 
-/// Paints a date heading in one style for both views: a chevron (folded / unfolded), the title in the accent colour,
+/// Paints a group heading in one style for both views: a chevron (folded / unfolded), the title in the accent colour,
 /// a hairline underneath and the soft hover tint; the chevron and title sit exactly like the details view's rows.
 pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool) {
     let bg = listbg();
@@ -127,7 +127,7 @@ pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded
     fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
 }
 
-/// Custom draw of the grouped icon list: the list paints groups and items; its date headings are painted over in the
+/// Custom draw of the grouped icon list: the list paints groups and items; its headings are painted over in the
 /// same style as the details view's heading rows once the list is done.
 pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
     let cd = &*(lp as *const NMLVCUSTOMDRAW);
@@ -137,8 +137,13 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             let (list, dc) = (cd.nmcd.hdr.hwndFrom, cd.nmcd.hdc);
             let hot = HDRHOT.get();
             for (b, band, folded) in icon_heading_bands(list) {
-                draw_group_heading(dc, band, bucket_name(b), folded, hot == b as isize);
+                let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
+                draw_group_heading(dc, band, &title, folded, hot == b as isize);
             }
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(list, &mut cr);
+            draw_link_arrows(list, dc, cr, false);
+            checks::draw_all(list, dc);
             CDRF_DODEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,

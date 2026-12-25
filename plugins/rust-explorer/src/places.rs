@@ -4,7 +4,8 @@
 use super::*;
 
 thread_local! {
-    pub(super) static WALL_STAMP: std::cell::RefCell<Option<(Option<PathBuf>, Option<std::time::SystemTime>)>> = const { std::cell::RefCell::new(None) };
+    pub(super) static WALL_STAMP: std::cell::RefCell<Option<winrust_common::wallpaper::Stamps>> = const { std::cell::RefCell::new(None) };
+    static WALL_FIT: std::cell::Cell<Option<wall::Fit>> = const { std::cell::Cell::new(None) }; // how WALL was laid out
 }
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
@@ -15,17 +16,36 @@ pub(super) fn place_desk_list(list: HWND) {
 
 /// Renders the wallpaper for the current monitor layout (at start and when monitors change), freeing the old one.
 pub(super) fn reload_wall() {
-    let (vx, vy, cw, ch) = virt();
-    let old = WALL.replace((wall::load(vx, vy, cw, ch), cw, ch)).0;
+    let ((vx, vy, cw, ch), fit) = (virt(), wall::fit());
+    WALL_FIT.set(Some(fit));
+    let old = WALL.replace((wall::load(vx, vy, cw, ch, fit), cw, ch)).0;
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
 
 /// Repaints the desktop when the wallpaper was changed (#188). Without explorer a change is not always announced, so the
-/// desktop's 2 s timer asks too. The first call only remembers what is there.
+/// desktop's 2 s timer asks too. The first call only remembers what is there. The picture is converted in the background:
+/// a slideshow changes it all day long, and a big one takes a second.
 pub(super) fn follow_wallpaper(h: HWND) {
-    let now = winrust_common::wallpaper::stamp();
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // each conversion reads the choice anew, so the last one is right
+    static READY: AtomicBool = AtomicBool::new(false);
+    static CONVERTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let now = winrust_common::wallpaper::stamps();
     if WALL_STAMP.replace(Some(now.clone())).is_some_and(|old| old != now) {
-        winrust_common::wallpaper::bmp(true);
+        let hw = h as isize;
+        CONVERTING.fetch_add(1, Relaxed);
+        std::thread::spawn(move || {
+            let _one = ONE.lock();
+            winrust_common::wallpaper::bmp(true);
+            CONVERTING.fetch_sub(1, Relaxed);
+            READY.store(true, Relaxed);
+            unsafe { PostMessageW(hw as HWND, WM_TIMER, 7, 0) }; // the desktop's timer: back here at once
+        });
+    }
+    // The same picture laid out another way (fill, span, tile) changes no file: asked here too (#2707). Not while a picture
+    // is being converted: reading the BMP then keeps the conversion from replacing it, and the old picture stays. The
+    // conversion's own reload below takes the new layout.
+    let refit = CONVERTING.load(Relaxed) == 0 && WALL_FIT.get().is_some_and(|old| old != wall::fit());
+    if READY.swap(false, Relaxed) || refit {
         reload_wall();
         unsafe { InvalidateRect(h, ptr::null(), 1) };
         let list = ST.with_borrow(|st| st.list);
@@ -124,7 +144,7 @@ pub(super) fn work_strips() -> (i32, i32) {
     use winrust_common::style::{self, Side, Style};
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::style());
+    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::bar_style());
     let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
     let autohide = style::autohide() || floats;
     let bar_s = bar_strips(side, theme, autohide, b, sh);
@@ -176,5 +196,5 @@ pub(super) fn desk_bottom() -> i32 {
     if reserved > 0 { return reserved + ui::sc(4); }
     if top > 0 { return 0; } // a top bar leaves the bottom edge available for desktop icons
     let bar_up = unsafe { !FindWindowW(w("topbar").as_ptr(), ptr::null()).is_null() };
-    if bar_up && matches!(winrust_common::style::style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
+    if bar_up && matches!(winrust_common::style::bar_style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
 }

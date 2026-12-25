@@ -56,12 +56,18 @@ mod start_pins; // Start menu Pinned Start Apps and Pinned Groups: pure, testabl
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
+mod lowbat; // the low battery notice without Explorer: once a level, the rule is pure
+mod quiet; // "Do not disturb"
 mod rem; // reminders of the calendar
+mod days; // days off, moved working days and day names of the calendar, from the user's file
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
+mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
+mod soda_music; // the floating taskbar player beside Search
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
 mod arrange; // the Windows 10 arrangements of the menu: cascade, stacked, side by side, and their undo
+mod agent; // Claude Code's hooks, shown in the island
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
 mod fit;
@@ -72,7 +78,9 @@ mod discord; // Discord's unread count from its window title
 mod geometry;
 mod options;
 mod popups;
+mod outside_click;
 mod switcher;
+mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod placement;
 mod desk_icons;
@@ -81,22 +89,28 @@ mod pins;
 mod buttons;
 mod power;
 mod anim;
+mod edge;
 mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
 mod paint;
+mod progress; // an app's progress on its button
 mod events;
 mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod tiler; // automatic tiling while it is switched on
 mod snap_group;
+mod unsnap; // a snapped window gets its size back when pulled away
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
-mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
+mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
+mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
+mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar_state;
 mod layout_state;
 mod bar_click;
@@ -104,6 +118,7 @@ mod bar_proc;
 mod bar_timer;
 mod bar_input;
 mod startup;
+mod start_program; // the program Start opens instead of ours
 #[cfg(test)]
 mod main_tests;
 use geometry::*;
@@ -117,6 +132,7 @@ use pins::*;
 pub(crate) use buttons::*;
 pub(crate) use power::*;
 use anim::*;
+use edge::*;
 pub(crate) use fullscreen::*;
 pub(crate) use activate::*;
 pub(crate) use paint::*;
@@ -197,5 +213,8 @@ const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 
 fn main() {
     winrust_common::crash::log_panics("topbar");
+    if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
+        return; // the bar of an account without admin rights, from its logon task
+    }
     startup::run();
 }

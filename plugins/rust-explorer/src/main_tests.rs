@@ -31,6 +31,15 @@ mod tests {
             parse(&["--select=C:\\Program", "Files\\App\\app.exe"]),
             (PathBuf::from("C:\\Program Files\\App"), Some("app.exe".into()))
         );
+        assert_eq!(
+            parse(&["--select", "C:\\Program Files\\My App\\app.exe"]),
+            (PathBuf::from("C:\\Program Files\\My App"), Some("app.exe".into()))
+        );
+        assert_eq!(
+            parse(&["--select", "D:\\Projects\\WinRust\\"]),
+            (PathBuf::from("D:\\Projects"), Some("WinRust".into()))
+        );
+        assert_eq!(parse(&["--select", "C:\\"]), (PathBuf::from("C:\\"), None));
         assert_eq!(parse(&["D:\\Folder\\"]), (PathBuf::from("D:\\Folder"), None));
         assert_eq!(parse(&["C:\\"]), (PathBuf::from("C:\\"), None));
     }
@@ -189,12 +198,13 @@ mod tests {
         let mut w = zipx::Writer::new(fs::File::create(&z).unwrap());
         w.add_prepared(zipx::prepare("inner/f.txt".into(), &d.join("f.txt")).unwrap()).unwrap();
         w.add_prepared(zipx::prepare("top.txt".into(), &d.join("f.txt")).unwrap()).unwrap();
+        w.add_prepared(zipx::prepare("inner/a?.txt".into(), &d.join("f.txt")).unwrap()).unwrap(); // made on another system
         w.finish().unwrap();
         let names = |dir: &PathBuf| rows_of(dir).unwrap().into_iter().map(|r| format!("{}{}", r.name, if r.dir { "/" } else { "" })).collect::<Vec<_>>();
         assert_eq!(names(&z), ["inner/", "top.txt"]); // folders first
-        assert_eq!(names(&z.join("inner")), ["f.txt"]);
+        assert_eq!(names(&z.join("inner")), ["a?.txt", "f.txt"]);
         assert!(rows_of(&d.join("nothing.zip")).is_none());
-        let paths = [z.join("inner").join("f.txt"), z.join("top.txt")];
+        let paths = [z.join("inner").join("f.txt"), z.join("top.txt"), z.join("inner").join("a?.txt")];
         let real = real_paths(&paths).unwrap();
         assert!(real.iter().all(|p| p.is_file() && fs::read_to_string(p).unwrap() == "hello"), "{real:?}");
         assert_eq!(real_paths(&[d.join("f.txt")]).unwrap(), [d.join("f.txt")], "ordinary files stay as they are");
@@ -220,7 +230,18 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    #[test]
+    fn port_display_date_sort_reverts_to_disk_order() {
+        let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];
+        rows[0].display_date = Some(30);
+        sort_rows(&mut rows, 1, true, None);
+        assert_eq!(names(&rows), ["two", "one"]);
+        assert_eq!(rows[1].time, 10);
+        rows[1].display_date = None;
+        sort_rows(&mut rows, 1, true, None);
+        assert_eq!(names(&rows), ["one", "two"]);
+    }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 
     /// A folder name full of what cmd and PowerShell treat as code: both consoles must land in it and run nothing else.
@@ -253,13 +274,13 @@ mod tests {
         let nul = fs::File::open("NUL").unwrap();
         let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
-        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        let started = spawn_console(&sys.join("cmd.exe"), "", &env::temp_dir(), SW_HIDE);
         unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
         let p = started.unwrap();
         let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
         unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
         assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
-        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
+        assert!(spawn_console(&sys.join("no such console.exe"), "", &env::temp_dir(), SW_HIDE).is_err());
     }
 
     #[test]
@@ -300,11 +321,11 @@ mod tests {
     #[test]
     fn folders_first_then_by_the_chosen_column() {
         let mut v = vec![r("b.txt", false, 5, 1), r("A", true, 0, 2), r("a.txt", false, 9, 3)];
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, None);
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 3, false, false); // biggest first, the folder still on top
+        sort_rows(&mut v, 3, false, None); // biggest first, the folder still on top
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 1, true, false); // oldest first
+        sort_rows(&mut v, 1, true, None); // oldest first
         assert_eq!(names(&v), ["A", "b.txt", "a.txt"]);
     }
 
@@ -327,10 +348,10 @@ mod tests {
             r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("b.png", false, 0, 0),
             r("Makefile", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
         ];
-        sort_rows(&mut v, 2, true, false);
+        sort_rows(&mut v, 2, true, None);
         // folders first; plain files ("Файл") before typed ones; then by extension, same type by name
         assert_eq!(names(&v), ["Docs", "Makefile", "b.png", "a.TXT", "c.txt", "z.txt"]);
-        sort_rows(&mut v, 2, false, false);
+        sort_rows(&mut v, 2, false, None);
         assert_eq!(names(&v), ["Docs", "z.txt", "c.txt", "a.TXT", "b.png", "Makefile"]);
     }
 
@@ -347,16 +368,16 @@ mod tests {
     #[test]
     fn search_hit_paths_sort_by_file_name() {
         let mut v = vec![r("C:\\z\\b.txt", false, 1, 1), r("D:\\a\\a.txt", false, 1, 1)];
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, None);
         assert_eq!(names(&v), ["D:\\a\\a.txt", "C:\\z\\b.txt"]);
     }
 
     #[test]
     fn numbers_in_names_sort_by_value_like_explorer() {
         let mut v: Vec<Row> = ["10", "2", "1", "100", "11", "01", "1-10", "1-2", "a10", "a2", "a1", "b", "A", "img10", "img2", "file 10", "file 2", "x.txt", "x (1).txt"].iter().map(|n| r(n, false, 0, 0)).collect();
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, None);
         assert_eq!(names(&v), ["01", "1", "1-2", "1-10", "2", "10", "11", "100", "A", "a1", "a2", "a10", "b", "file 2", "file 10", "img2", "img10", "x (1).txt", "x.txt"]);
-        sort_rows(&mut v, 0, false, false); // newest first: the same order reversed
+        sort_rows(&mut v, 0, false, None); // newest first: the same order reversed
         assert_eq!(names(&v), ["x.txt", "x (1).txt", "img10", "img2", "file 10", "file 2", "b", "a10", "a2", "a1", "A", "100", "11", "10", "2", "1-10", "1-2", "1", "01"]);
     }
 
@@ -366,14 +387,14 @@ mod tests {
         let all: Vec<String> = (0..40).flat_map(|i| [format!("{i}.txt"), format!("{i} m².txt"), format!("²{i}.txt"), format!("{i}²{}.txt", 40 - i)]).collect();
         let sorted = |by: usize| {
             let mut v: Vec<Row> = (0..all.len()).map(|i| r(&all[(i * by + by) % all.len()], false, 0, 0)).collect();
-            sort_rows(&mut v, 0, true, false);
+            sort_rows(&mut v, 0, true, None);
             v.into_iter().map(|r| r.name).collect::<Vec<_>>()
         };
         let one = sorted(1);
         assert_eq!(one.len(), 160);
         for by in [3, 7, 11, 13, 17, 19, 23, 159] { assert_eq!(sorted(by), one); } // none shares a factor with 160: every name once
         let mut v: Vec<Row> = ["zoo", "\u{e9}t\u{e9} 10", "eta", "\u{e9}t\u{e9} 2", ""].iter().map(|n| r(n, false, 0, 0)).collect();
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, None);
         assert_eq!(names(&v), ["", "eta", "\u{e9}t\u{e9} 2", "\u{e9}t\u{e9} 10", "zoo"]);
         let (a, b) = ("a".repeat(5000) + "2", "a".repeat(5000) + "10"); // longer than the first buffer
         assert!(name_key(&a) < name_key(&b) && !name_key(&a).is_empty());
@@ -397,13 +418,41 @@ mod tests {
         let c = BCTX.get();
         let at = |day: i64| (day * DAY - c.off) as u64; // local midnight of that day, as FILETIME ticks
         let mut v = vec![r("today", false, 0, at(c.today)), r("yesterday", false, 0, at(c.today - 1)), r("old", false, 0, at(c.today - 400))];
-        let hidden = insert_headers(&mut v, 0);
+        let titles = group_titles(&v, Some(Group::Date));
+        let hidden = insert_headers(&mut v, &titles, &Default::default());
         assert_eq!(names(&v), ["?Сегодня", "today", "?Вчера", "yesterday", "?Давно", "old"]);
         assert!(hidden.iter().all(|h| h.is_empty()));
         let mut v = vec![r("a", false, 0, at(c.today)), r("b", false, 0, at(c.today)), r("c", false, 0, at(c.today - 1))];
-        let hidden = insert_headers(&mut v, 1); // the Today group starts folded
+        let hidden = insert_headers(&mut v, &titles, &[titles[0].clone()].into()); // the Today group starts folded
         assert_eq!(names(&v), ["?Сегодня", "?Вчера", "c"]);
         assert_eq!(names(&hidden[0]), ["a", "b"]);
+    }
+
+    #[test]
+    fn type_headings_gather_rows_as_the_type_column_names_them() {
+        let mut v = vec![r("b.txt", false, 5, 0), r("a.PNG", false, 1, 0), r("z", true, 0, 0), r("a.TXT", false, 9, 0), r("Makefile", false, 0, 0)];
+        sort_rows(&mut v, 0, true, Some(Group::Type));
+        assert_eq!(v.iter().map(|r| r.grp).collect::<Vec<_>>(), [0, 1, 2, 3, 3]);
+        let titles = group_titles(&v, Some(Group::Type));
+        assert_eq!(titles, ["Папка с файлами", "Файл", "Файл PNG", "Файл TXT"]);
+        let hidden = insert_headers(&mut v, &titles, &["Файл PNG".to_string()].into());
+        assert_eq!(names(&v), ["?Папка с файлами", "z", "?Файл", "Makefile", "?Файл PNG", "?Файл TXT", "a.TXT", "b.txt"]);
+        assert_eq!(names(&hidden[2]), ["a.PNG"]);
+        assert!(group_titles(&[], Some(Group::Type)).is_empty() && group_titles(&v, None).is_empty());
+    }
+
+    #[test]
+    fn a_folder_is_grouped_by_one_thing_and_older_markers_still_count() {
+        assert_eq!(group_of_markers(false, false, false), None);
+        assert_eq!(group_of_markers(false, true, false), Some(Group::Date));
+        assert_eq!(group_of_markers(true, false, false), Some(Group::Date)); // Downloads, untouched
+        assert_eq!(group_of_markers(true, true, false), None); // "off" there
+        for downloads in [false, true] {
+            for by in [None, Some(Group::Date), Some(Group::Type)] {
+                let (date, by_type) = markers_of_group(downloads, by);
+                assert_eq!(group_of_markers(downloads, date, by_type), by);
+            }
+        }
     }
 
     #[test]
@@ -419,6 +468,25 @@ mod tests {
         assert_eq!(h.back(), Some("b".into()));
         h.visit("x".into()); h.visit("x".into()); // same folder twice is one step
         assert_eq!(h.v.len(), 3);
+    }
+
+    #[test]
+    fn history_goes_past_a_folder_that_is_gone() {
+        let mut h = Hist::default();
+        for p in ["a", "gone", "b", "gone", "c"] { h.visit(p.into()); }
+        assert_eq!(h.back(), Some("gone".into())); // c stays on screen
+        h.skip(Path::new("gone"), Path::new("c"));
+        assert_eq!(h.back(), Some("b".into()));
+        assert_eq!(h.forward(), Some("c".into()));
+        h.back();
+        h.back();
+        h.skip(Path::new("gone"), Path::new("b"));
+        h.visit("x".into());
+        assert_eq!(h.v, ["a", "b", "x"].map(PathBuf::from));
+        h.back();
+        assert_eq!(h.forward(), Some("x".into()));
+        h.skip(Path::new("x"), Path::new("b")); // the same the other way
+        assert_eq!((h.back(), h.forward()), (Some("a".into()), Some("b".into())));
     }
 
     #[test]
@@ -440,6 +508,16 @@ mod tests {
         assert_eq!(date_text(0), "");
         let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
         assert!(t.len() == 16 && t.starts_with("20"), "{t}");
+    }
+
+    #[test]
+    fn protected_files_have_a_switch_of_their_own() {
+        let (plain, hidden, system, protected) = (0x20, 0x2, 0x4, 0x6);
+        let left_out = |show_hidden, show_system| [plain, hidden, system, protected].map(|a| concealed(a, show_hidden, show_system));
+        assert_eq!(left_out(false, false), [false, true, false, true]);
+        assert_eq!(left_out(true, false), [false, false, false, true]);
+        assert_eq!(left_out(true, true), [false; 4]);
+        assert_eq!(left_out(false, true), [false, true, false, true]); // only together with the hidden ones
     }
 
     #[test]

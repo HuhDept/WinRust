@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod load; // the cards' icons and previews, one at a time
+
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -19,7 +21,7 @@ thread_local! {
 }
 
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
-/// only for an unlisted foreground. An unknown monitor leaves the list empty.
+/// only for an unlisted foreground (or none: the option for the pointer's monitor). An unknown monitor leaves the list empty.
 fn per_monitor<W: Copy + PartialEq, M: Copy + PartialEq>(
     wins: &mut Vec<W>, foreground: Option<W>, monitor_of: impl Fn(W) -> Option<M>, pointer: impl FnOnce() -> Option<M>, on: bool,
 ) -> Option<M> {
@@ -53,7 +55,9 @@ pub(super) unsafe fn alt_tab(back: bool) {
             if GetCursorPos(&mut p) != 0 { known(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)) } else { known(crate::barmon::hmon()) }
         };
         let of = |w: HWND| known(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
-        let target = per_monitor(&mut v, Some(front), of, pointer, i18n::style::alttab_per_monitor());
+        // the user can pick the pointer's monitor instead, wherever the active window is
+        let active = (opt(Opt::AltTabPointer) == 0).then_some(front);
+        let target = per_monitor(&mut v, active, of, pointer, i18n::style::alttab_per_monitor());
         if let Some(m) = target {
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -89,10 +93,12 @@ pub(super) unsafe fn alt_tab(back: bool) {
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
         sw_layout(sw);
+        outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
         force_fg(sw);
     } else {
         SW.with_borrow_mut(|(v, i)| *i = if back { (*i + v.len() - 1) % v.len() } else { (*i + 1) % v.len() });
+        switcher_hover::cancel(sw);
     }
     InvalidateRect(sw, null(), 0);
 }
@@ -100,7 +106,8 @@ pub(super) unsafe fn alt_tab(back: bool) {
 /// Sizes the switcher for its windows (centered on its monitor) and puts the live previews on the cards.
 pub(super) unsafe fn sw_layout(sw: HWND) {
     SW_HOVER.set(None);
-    SW_PT.set(Some(cursor()));
+    let pt = cursor();
+    SW_PT.set(Some(pt));
     let mon = SW_MON.get();
     let (scr, sch) = (mon.right - mon.left, mon.bottom - mon.top);
     let pad = sc(thumbs::GAP) + sc(4);
@@ -112,8 +119,10 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    let ids = thumbs::register(sw, &wins, &rects);
-    SW_CARDS.set((rects, ids));
+    SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
+    let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
+    switcher_hover::reset(sw, under);
+    load::start(sw);
 }
 
 /// Request a normal close without activating the target. The app may cancel, so wait for its window to go away.
@@ -181,15 +190,14 @@ pub(super) unsafe fn toggle_task_grid() {
     } else {
         SWITCHING.store(true, Relaxed);
         alt_tab(false);
-        // no Alt to release here, so an outside click has to close it (#863)
-        SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
     }
 }
 
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
-    KillTimer(sw, SW_OUTSIDE_TIMER);
+    switcher_hover::reset(sw, None);
+    outside_click::unwatch();
     let previous = ORIGIN.take();
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
     let target = if cancel || selected.is_none() {
@@ -202,6 +210,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     }, || { ShowWindow(sw, SW_HIDE); });
     SW_HOVER.set(None);
     SW_CLOSE_PRESS.set(None);
+    load::stop();
     SW_CARDS.with_borrow_mut(|(r, ids)| {
         thumbs::unregister(sw, ids);
         r.clear();
@@ -232,6 +241,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     match msg {
         WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
+        load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_MOUSEMOVE => {
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
@@ -242,17 +252,17 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             TrackMouseEvent(&mut tme);
             let hit = at();
             let hover_changed = SW_HOVER.replace(hit) != hit;
-            // Even when hovering does not pick a window, show which card can be closed.
-            let selection_changed = opt(Opt::NoAltHover) == 0 && hit.is_some_and(|k|
-                SW.with_borrow_mut(|(_, i)| std::mem::replace(i, k)) != k);
+            // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
+            switcher_hover::moved(hwnd, hit, opt(Opt::NoAltHover) == 0);
             // the close box turns red under the pointer: repaint when it enters or leaves it, not only on a new card (#862)
             thread_local!(static ON_X: Cell<bool> = const { Cell::new(false) });
             let on_x = hit.is_some_and(close_at);
-            if ON_X.replace(on_x) != on_x || hover_changed || selection_changed {
+            if ON_X.replace(on_x) != on_x || hover_changed {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
         WM_MOUSELEAVE => {
+            switcher_hover::left(hwnd);
             if SW_HOVER.take().is_some() { InvalidateRect(hwnd, null(), 0); }
         }
         WM_LBUTTONDOWN => {
@@ -278,17 +288,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
-        // shortcut: polled, so a touchpad tap under 30 ms can be missed; use a mouse hook if that shows up
-        WM_TIMER if wp == SW_OUTSIDE_TIMER => {
-            let (p, mut r) = (cursor(), zeroed::<RECT>());
-            GetWindowRect(hwnd, &mut r);
-            let outside = p.0 < r.left || p.0 >= r.right || p.1 < r.top || p.1 >= r.bottom;
-            // the Task View button closes it itself: closing here too would let its release open the grid again
-            if outside && HOT.get() != TASKVIEW && thumbs::mouse_down() {
-                SWITCHING.store(false, Relaxed);
-                alt_done(true);
-            }
-        }
+        WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

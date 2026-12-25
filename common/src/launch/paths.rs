@@ -53,43 +53,68 @@ pub(super) fn exe_target(target: &str) -> String {
 
 /// The Windows folder as Windows itself reports it: the environment of an elevated process comes from whoever
 /// started it, so %SystemRoot% / %ProgramFiles% cannot be trusted to name the system folders.
-pub(super) fn windows_dir() -> String {
-    let mut buf = [0u16; 260];
-    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 || n >= buf.len() { return r"C:\Windows".into(); }
-    String::from_utf16_lossy(&buf[..n])
+pub fn windows_dir() -> String {
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let mut buf = [0u16; 260];
+        let n = unsafe { windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() { return r"C:\Windows".into(); }
+        String::from_utf16_lossy(&buf[..n])
+    }).clone()
 }
 
-pub(super) fn system32_dir() -> String {
-    let mut buf = [0u16; 260];
-    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 || n >= buf.len() { return format!(r"{}\System32", windows_dir()); }
-    String::from_utf16_lossy(&buf[..n])
+pub fn system32_dir() -> String {
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let mut buf = [0u16; 260];
+        let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() { return format!(r"{}\System32", windows_dir()); }
+        String::from_utf16_lossy(&buf[..n])
+    }).clone()
 }
 
-pub fn program_files_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath}};
+pub fn syswow64_dir() -> Option<String> {
+    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let mut buf = [0u16; 260];
+        let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemWow64DirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
+    }).clone()
+}
+
+fn known_folder_opt(id: &windows_sys::core::GUID) -> Option<String> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
     let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\Program Files".into();
+    if unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return None;
     }
     let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
     let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
     unsafe { CoTaskMemFree(p as *mut _) };
-    s
+    Some(s)
+}
+
+fn known_folder(id: &windows_sys::core::GUID, fallback: &str) -> String {
+    known_folder_opt(id).unwrap_or_else(|| fallback.into())
+}
+
+pub fn program_files_dir() -> String {
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramFiles;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramFiles, r"C:\Program Files")).clone()
+}
+
+pub fn program_files_x86_dir() -> Option<String> {
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramFilesX86;
+    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder_opt(&FOLDERID_ProgramFilesX86)).clone()
 }
 
 /// `%ProgramData%` as Windows reports it, not as the launcher environment says.
 pub fn program_data_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath}};
-    let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\ProgramData".into();
-    }
-    let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
-    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-    unsafe { CoTaskMemFree(p as *mut _) };
-    s
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramData;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")).clone()
 }
 
 /// The full path of a Windows tool for a caller that may run elevated: CreateProcess searches the caller's own
@@ -108,6 +133,9 @@ pub(super) fn system_program_with(prog: &str, windows: impl FnOnce() -> String, 
     if name.eq_ignore_ascii_case("explorer.exe") {
         // the shell itself sits in the Windows folder, not in System32
         format!(r"{}\explorer.exe", windows())
+    } else if name.eq_ignore_ascii_case("regedit.exe") {
+        // Registry Editor sits in the Windows folder, not in System32
+        format!(r"{}\regedit.exe", windows())
     } else if name.eq_ignore_ascii_case("powershell.exe") {
         format!(r"{}\WindowsPowerShell\v1.0\powershell.exe", system32())
     } else if name.eq_ignore_ascii_case("pwsh.exe") {
@@ -167,6 +195,36 @@ pub fn file_command_lines(exe: &str, args: &str, files: &[String]) -> Vec<String
 pub(super) fn line_params(line: &str) -> String {
     // the head is `"exe"` plus the shortcut's arguments; the parameters for ShellExecute are everything after the exe
     line.strip_prefix('"').and_then(|r| r.find('"').map(|i| r[i + 1..].trim().to_string())).unwrap_or_default()
+}
+
+/// Command line for `exe` followed by Windows-quoted `args`.
+pub(super) fn args_cmdline(exe: &Path, args: &[&str]) -> String {
+    let mut cmdline = quoted_arg(&exe.to_string_lossy());
+    for arg in args {
+        cmdline.push(' ');
+        cmdline.push_str(&quoted_arg(arg));
+    }
+    cmdline
+}
+
+/// Formats the `/select,...` argument for Windows `explorer.exe`.
+/// Strips quotes (invalid in Windows paths) and trims trailing backslashes so nothing escapes the closing quote;
+/// a bare drive root (`C:\`) stays unquoted since it ends in `\` and has no spaces or commas.
+pub(super) fn explorer_select_arg(path: &str) -> Option<String> {
+    let clean: String = path.chars().filter(|&c| c != '"').collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let trimmed = clean.trim_end_matches('\\');
+    let bare = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).as_bytes();
+    if bare.len() == 2 && bare[0].is_ascii_alphabetic() && bare[1] == b':' && clean.ends_with('\\') {
+        Some(format!("/select,{trimmed}\\"))
+    } else if trimmed.is_empty() {
+        Some("/select,\\".into())
+    } else {
+        Some(format!("/select,\"{trimmed}\""))
+    }
 }
 
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.

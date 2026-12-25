@@ -3,15 +3,21 @@
 use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
 use std::{
     collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
     time::Instant,
 };
 use store::Rule;
-use sysinfo::{Networks, Pid, System};
+use sysinfo::{CpuRefreshKind, Networks, System};
 
 mod assess;
+mod cpu;
+mod gather;
 mod hints;
 mod refresh;
+mod slow;
 mod warm;
+
+pub use gather::{Gathered, gather};
 
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
@@ -26,9 +32,11 @@ pub struct Proc {
     pub ppid: u32,
     pub name: String,
     pub exe: Option<String>,
+    pub cmd: String,
+    pub start_time: u64,
     pub cpu: f32, // % от всех ядер
     pub avg: f32, // среднее за ~30 с
-    pub mem: u64,
+    pub mem: u64, // private working set, as in Windows' Task Manager
     pub commit: u64, // private bytes: what the process holds of the commit charge (Windows' "Commit size", #404)
     pub disk: f64, // байт/с (чтение+запись)
     pub net: f64,  // байт/с, только при включённом ETW
@@ -118,13 +126,18 @@ pub(super) struct HistAcc {
 }
 
 pub struct Data {
-    pub sys: System,
-    nets: Networks,
+    src: Arc<Mutex<gather::Sources>>,
+    /// Из последнего опроса, чтобы отрисовка не ждала идущий: память (байт), процессор.
+    pub mem_used: u64,
+    pub mem_total: u64,
+    pub cpu_brand: String,
+    pub cpu_count: usize,
     pub procs: Vec<Proc>,
     ema: HashMap<u32, f32>,
     pub svcs: Vec<sys::Svc>,
     pub svc_pids: HashMap<u32, Vec<String>>,
-    pub startup: Vec<startup::Item>,
+    /// None: not read yet (`App::load_startup` reads it in the background).
+    pub startup: Option<Vec<startup::Item>>,
     pub hist: Vec<Vec<String>>,
     pub series: Series,
     pub rules: Vec<Rule>,
@@ -132,11 +145,9 @@ pub struct Data {
     acc: HistAcc,
     pub cfg: store::Settings,
     sig: suspect::SigCache,
-    susp_info: HashMap<u32, (u8, u32)>,
     assessed: assess::Assessed,
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
-    pub perf: Option<perf::Perf>,
     /// Готовится в фоновом потоке при запуске (#1790): адаптеры и счётчики PDH.
     warm: Option<std::sync::mpsc::Receiver<warm::WarmInit>>,
     pub sample: perf::Sample,
@@ -155,7 +166,6 @@ pub struct Data {
     sec_carry: f64,
     /// Период такта, мс (из частоты обновления): по нему подписан отрезок времени на графиках.
     pub tick_ms: u32,
-    prev: Instant,
     pub is_admin: bool,
     pub efficiency: std::collections::HashSet<u32>, // процессы, которым мы включили режим эффективности
     pub suspended: std::collections::HashSet<u32>,  // процессы, которые мы приостановили
@@ -164,19 +174,12 @@ pub struct Data {
     pub gpus: Vec<GpuState>,
     pub disks: Vec<DiskState>,
     pub nics: Vec<NicState>,
-    nvml: Option<hw::Nvml>,
-    nvml_tried: bool,
     user_cache: HashMap<u32, String>,
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
     pub want_gpu_temp: bool,
-    /// Счётчики процессоров прошлого и текущего такта: два буфера, которые меняются местами, без выделения памяти на такт.
-    cpu_prev: Vec<sys::Spi>,
-    cpu_now: Vec<sys::Spi>,
-    /// Счётчики прошлого такта, сложенные по всем процессорам (None — прошлого замера нет).
-    cpu_prev_fold: Option<sys::Spi>,
-    /// Загрузка каждого логического процессора за такт: (всего %, из них в режиме ядра %).
-    pub core_load: Vec<(f32, f32)>,
+    /// Есть ли замер счётчиков процессоров с прошлого такта.
+    pub(super) cpu_has_prev: bool,
     /// Доля времени ЦП в DPC и прерываниях (работа драйверов), % за последний такт
     pub dpc_pct: f32,
     pub intr_pct: f32,
@@ -209,14 +212,28 @@ impl Data {
     }
 
     fn new_inner(cfg: store::Settings, is_admin: bool) -> Data {
+        let mut sys = System::new().expect("sysinfo");
+        sys.refresh_cpu_list(CpuRefreshKind::nothing());
+        let cpu_count = sys.cpus().len();
+        let cpu_brand = sys.cpus().first().map_or(String::new(), |c| c.brand().trim().to_string());
         Data {
-            sys: System::new().expect("sysinfo"),
-            nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+            src: Arc::new(Mutex::new(gather::Sources {
+                sys,
+                nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+                perf: None,
+                prev: Instant::now(),
+                cpu: Default::default(),
+                slow: Default::default(),
+            })),
+            mem_used: 0,
+            mem_total: 0,
+            cpu_brand,
+            cpu_count,
             procs: vec![],
             ema: HashMap::new(),
             svcs: vec![],
             svc_pids: HashMap::new(),
-            startup: vec![],
+            startup: None,
             hist: vec![],
             series: Series::default(),
             rules: cfg.rules.clone(),
@@ -225,10 +242,8 @@ impl Data {
             etw: if is_admin && cfg.etw { net::start() } else { None },
             cfg,
             sig: suspect::SigCache::new(),
-            susp_info: HashMap::new(),
             assessed: Default::default(),
             net: HashMap::new(),
-            perf: None,
             warm: None,
             sample: perf::Sample::default(),
             sysinfo: perf::static_info(),
@@ -242,7 +257,6 @@ impl Data {
             prev_secs: 0,
             sec_carry: 0.0,
             tick_ms: 1000,
-            prev: Instant::now(),
             is_admin,
             efficiency: Default::default(),
             suspended: Default::default(),
@@ -251,22 +265,13 @@ impl Data {
             gpus: vec![],
             disks: vec![],
             nics: vec![],
-            nvml: None,
-            nvml_tried: false,
             user_cache: HashMap::new(),
             want_gpu_temp: false,
-            cpu_prev: vec![],
-            cpu_now: vec![],
-            cpu_prev_fold: None,
-            core_load: vec![],
+            cpu_has_prev: false,
             dpc_pct: 0.0,
             intr_pct: 0.0,
             hung: vec![],
         }
-    }
-
-    pub fn load_startup(&mut self) {
-        self.startup = startup::list();
     }
 
     pub fn load_history(&mut self) {
@@ -280,16 +285,8 @@ impl Data {
 
 }
 
-/// Размер системного диска, байт.
-pub(super) fn disk_capacity() -> u64 {
-    use sysinfo::Disks;
-    Disks::new_with_refreshed_list()
-        .map(|d| (&d).into_iter().find(|x| x.mount_point().to_string_lossy().to_uppercase().starts_with("C:")).map_or(0, |x| x.total_space()))
-        .unwrap_or(0)
-}
-
 pub fn process_cmd(d: &Data, pid: u32) -> String {
-    d.sys.process(Pid::from_u32(pid)).map(|p| p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    d.procs.iter().find(|p| p.pid == pid).map(|p| p.cmd.clone()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -328,7 +325,7 @@ mod tests {
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         let image = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_string();
         let snapshot = |pid| Proc {
-            pid, ppid: 0, name: image.to_uppercase(), exe: None,
+            pid, ppid: 0, name: image.to_uppercase(), exe: None, cmd: String::new(), start_time: 0,
             cpu: 0.0, avg: 0.0, mem: 0, commit: 0, disk: 0.0, net: 0.0,
             gpu: 0.0, reasons: vec![], title: None, user: String::new(),
         };
@@ -402,13 +399,27 @@ mod tests {
     #[test]
     fn refresh_fills_processes_and_series() {
         let mut d = Data::new(store::Settings::default());
+        assert!(d.cpu_count > 0);
+        assert!(!d.cpu_brand.is_empty());
         d.refresh();
+        assert!(d.series.cpu.is_empty());
+        assert!(d.series.cores.is_empty());
+        assert!(d.cpu_has_prev);
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        d.refresh();
+        let src = d.sources(); // as the window does it: read on another thread, taken in on this one
+        let g = std::thread::spawn(move || gather(&src)).join().unwrap();
+        d.apply(g);
+        assert!(d.cpu_count > 0 && !d.cpu_brand.is_empty() && d.cpu_has_prev);
+        assert!((0.0..=100.0).contains(&d.cpu_total) && (0.0..=100.0).contains(&d.cpu_kernel));
         assert!(d.procs.len() > 20);
         assert!(d.procs.iter().any(|p| p.pid == std::process::id()));
+        assert!(d.procs.iter().all(|p| (0.0..=100.0).contains(&p.cpu)));
+        assert!(d.ema.contains_key(&std::process::id()));
         assert_eq!(d.series.cpu.len(), 1); // первый замер отбрасывается
+        assert_eq!(d.series.kernel.len(), 1);
+        assert!(!d.series.cores.is_empty() && d.series.cores.len() == d.series.core_kernel.len());
+        assert!(d.series.cores.iter().all(|q| q.len() == 1) && d.series.core_kernel.iter().all(|q| q.len() == 1));
         assert!(d.meminfo.processes > 0);
-        assert!(!d.hints().is_empty());
+        assert!(d.hints().iter().any(|h| h.contains("DPC")));
     }
 }

@@ -14,8 +14,8 @@ mod shell;
 
 #[cfg(test)]
 pub use profiles::parse_profile;
-use profiles::{active_profile, profile_off, profile_on};
-use shell::{SHELL_EXES, debugger, ours, shell_blocked, shell_set};
+use profiles::{active_profile, donor_pids, profile_off, profile_on};
+use shell::{shell_any_blocked, shell_blocked, shell_set};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Id {
@@ -127,8 +127,21 @@ fn debloat_applied(group: &str) -> bool {
     program_data().join("winrust-debloat").join(format!("undo-{group}.txt")).is_file()
 }
 
+fn is_profile(id: Id) -> bool {
+    matches!(id, Id::Game | Id::Work)
+}
+
+/// Профили «Игра» и «Работа» делят один файл отмены и взаимно исключают друг друга.
+fn is_busy_for(busy: &[Id], id: Id) -> bool {
+    busy.iter().any(|&x| x == id || (is_profile(x) && is_profile(id)))
+}
+
+fn busy_err() -> String {
+    t!("уже выполняется", "already running", ja: "すでに実行中", pt: "já em execução", zh: "已在运行", es: "ya está en marcha", de: "läuft bereits", fr: "déjà en cours d’exécution", tr: "zaten çalışıyor", tw: "已在執行中", uk: "уже виконується").into()
+}
+
 pub fn state(id: Id, is_admin: bool) -> State {
-    if BUSY.lock().unwrap().contains(&id) {
+    if is_busy_for(&BUSY.lock().unwrap_or_else(|e| e.into_inner()), id) {
         return State::Busy;
     }
     if !is_admin {
@@ -143,8 +156,9 @@ pub fn state(id: Id, is_admin: bool) -> State {
         },
         Id::MemAuto if !topbar_installed() => State::Unavailable(t!("нужна панель topbar", "needs the topbar", ja: "topbar が必要です", pt: "requer a topbar", zh: "需要 topbar", es: "necesita la topbar", de: "erfordert topbar", fr: "nécessite la topbar", tr: "topbar gerekiyor", tw: "需要 topbar", uk: "потрібна панель topbar").into()),
         Id::MemAuto => on(winrust_common::mem::auto_on()),
-        Id::Shell if !topbar_installed() => State::Unavailable(t!("нужна панель topbar (без неё не будет меню «Пуск»)", "needs the topbar (no Start menu without it)", ja: "topbar が必要です (なければスタート メニューがありません)", pt: "requer a topbar (sem ela não há menu Iniciar)", zh: "需要 topbar（没有它就没有开始菜单）", es: "necesita la topbar (sin ella no hay menú Inicio)", de: "erfordert topbar (ohne sie gibt es kein Startmenü)", fr: "nécessite la topbar (sans elle, le menu Démarrer est indisponible)", tr: "topbar gerekiyor (onsuz Başlat menüsü yok)", tw: "需要 topbar（否則將沒有開始功能表）", uk: "потрібна панель topbar (без неї не буде меню «Пуск»)").into()),
-        Id::Shell => on(shell_blocked()),
+        // blocked while the bar was there: it must be possible to switch that off
+        Id::Shell if !topbar_installed() && !shell_any_blocked() => State::Unavailable(t!("нужна панель topbar (без неё не будет меню «Пуск»)", "needs the topbar (no Start menu without it)", ja: "topbar が必要です (なければスタート メニューがありません)", pt: "requer a topbar (sem ela não há menu Iniciar)", zh: "需要 topbar（没有它就没有开始菜单）", es: "necesita la topbar (sin ella no hay menú Inicio)", de: "erfordert topbar (ohne sie gibt es kein Startmenü)", fr: "nécessite la topbar (sans elle, le menu Démarrer est indisponible)", tr: "topbar gerekiyor (onsuz Başlat menüsü yok)", tw: "需要 topbar（否則將沒有開始功能表）", uk: "потрібна панель topbar (без неї не буде меню «Пуск»)").into()),
+        Id::Shell => on(shell_blocked() || (!topbar_installed() && shell_any_blocked())),
         // still "on" while an undo file exists, so that it can be turned off
         Id::Defender if !debloat_applied("defender") && !winrust_common::svc::exists("WinDefend") => State::Unavailable(t!("Microsoft Defender не установлен", "Microsoft Defender is not installed", ja: "Microsoft Defender がインストールされていません", pt: "o Microsoft Defender não está instalado", zh: "未安装 Microsoft Defender", es: "Microsoft Defender no está instalado", de: "Microsoft Defender ist nicht installiert", fr: "Microsoft Defender n’est pas installé", tr: "Microsoft Defender yüklü değil", tw: "未安裝 Microsoft Defender", uk: "Microsoft Defender не встановлено").into()),
         _ => match (id.debloat_group(), debloat_exe()) {
@@ -158,7 +172,7 @@ pub fn state(id: Id, is_admin: bool) -> State {
 /// Запускает включение/выключение в фоне. Err — сразу понятно, что нельзя (текст для подсказки).
 pub fn start(id: Id, on: bool, donors: Vec<u32>) -> Result<(), String> {
     match state(id, true) {
-        State::Busy => return Err(t!("уже выполняется", "already running", ja: "すでに実行中", pt: "já em execução", zh: "已在运行", es: "ya está en marcha", de: "läuft bereits", fr: "déjà en cours d’exécution", tr: "zaten çalışıyor", tw: "已在執行中", uk: "уже виконується").into()),
+        State::Busy => return Err(busy_err()),
         State::Unavailable(why) => return Err(why),
         State::AlreadySet => return Err(t!("уже настроено не здесь: менять и отменять нечего", "already set, but not from here: nothing to change or undo", ja: "ここ以外ですでに設定済みです: 変更や取り消しは不要です", pt: "já definido, mas não por aqui: nada a alterar ou desfazer", zh: "已在别处设置：没有可更改或撤销的内容", es: "ya establecido, pero no desde aquí: nada que cambiar ni deshacer", de: "bereits gesetzt, aber nicht von hier: nichts zu ändern oder rückgängig zu machen", fr: "déjà configuré, mais pas depuis ici : rien à modifier ni à annuler", tr: "zaten ayarlı, ancak buradan değil: değiştirilecek veya geri alınacak bir şey yok", tw: "已在別處設定：沒有可變更或還原的內容", uk: "уже налаштовано не тут: змінювати й скасовувати нічого").into()),
         _ => {}
@@ -166,12 +180,18 @@ pub fn start(id: Id, on: bool, donors: Vec<u32>) -> Result<(), String> {
     if id == Id::MemNow && !on {
         return Err(t!("это разовое действие: выключать нечего", "a one-time action: nothing to disable", ja: "一度きりの操作です: 無効にするものはありません", pt: "uma ação única: nada a desativar", zh: "一次性操作：没有可禁用的项目", es: "es una acción única: no hay nada que deshabilitar", de: "eine einmalige Aktion: nichts zu deaktivieren", fr: "action ponctuelle : rien à désactiver", tr: "tek seferlik işlem: devre dışı bırakılacak bir şey yok", tw: "一次性動作：無可停用的項目", uk: "це одноразова дія: вимикати нічого").into());
     }
-    BUSY.lock().unwrap().push(id);
+    {
+        let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+        if is_busy_for(&busy, id) {
+            return Err(busy_err());
+        }
+        busy.push(id);
+    }
     std::thread::spawn(move || {
         let r = run(id, on, &donors);
-        BUSY.lock().unwrap().retain(|&x| x != id);
+        BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|&x| x != id);
         let head = id.title();
-        DONE.lock().unwrap().push(match r {
+        DONE.lock().unwrap_or_else(|e| e.into_inner()).push(match r {
             Ok(msg) => format!("{head}: {msg}"),
             Err(e) => tf!("{head}: ошибка — {e}", "{head}: error - {e}", ja: "{head}: エラー - {e}", pt: "{head}: erro - {e}", zh: "{head}：错误——{e}", es: "{head}: error: {e}", de: "{head}: Fehler - {e}", fr: "{head} : erreur — {e}", tr: "{head}: hata - {e}", tw: "{head}：錯誤——{e}", uk: "{head}: помилка — {e}"),
         });
@@ -222,14 +242,16 @@ pub fn undo_all() -> Vec<String> {
     let mut errs = vec![];
     for id in ALL {
         let applied = match id {
-            Id::Game => active_profile().is_some(),
-            Id::Work | Id::MemNow => false, // один файл профиля на оба; очистка — разовое действие
+            Id::Game => active_profile() == Some(Id::Game),
+            Id::Work => active_profile() == Some(Id::Work),
+            Id::MemNow => false, // очистка — разовое действие
             Id::MemAuto => winrust_common::mem::auto_on(),
-            Id::Shell => SHELL_EXES.iter().any(|e| debugger(e).is_some_and(|d| ours(&d))),
+            Id::Shell => shell_any_blocked(),
             _ => id.debloat_group().is_some_and(debloat_applied),
         };
         if applied {
-            if let Err(e) = run(id, false, &[]) {
+            let donors = if is_profile(id) { donor_pids() } else { vec![] };
+            if let Err(e) = run(id, false, &donors) {
                 errs.push(format!("{}: {e}", id.title()));
             }
         }
@@ -267,11 +289,30 @@ mod tests {
         for (p, _) in GAME_PROCS.iter().chain(WORK_PROCS) {
             assert_eq!(*p, p.to_lowercase(), "имена процессов сравниваются в нижнем регистре");
         }
-        assert!(ours(r"C:\WINDOWS\System32\systray.exe") && !ours("cmd.exe /c exit"));
+        assert!(shell::ours(r"C:\WINDOWS\System32\systray.exe") && !shell::ours("cmd.exe /c exit"));
     }
 
     #[test]
     fn needs_admin_without_it() {
         assert!(matches!(state(Id::Game, false), State::Unavailable(_)));
+    }
+
+    #[test]
+    fn profile_busy_is_mutually_exclusive() {
+        for id in ALL {
+            assert!(!is_busy_for(&[], id));
+        }
+        assert!(is_busy_for(&[Id::Game], Id::Game));
+        assert!(is_busy_for(&[Id::Game], Id::Work));
+        assert!(!is_busy_for(&[Id::Game], Id::MemNow));
+        assert!(!is_busy_for(&[Id::Game], Id::Shell));
+
+        assert!(is_busy_for(&[Id::Work], Id::Work));
+        assert!(is_busy_for(&[Id::Work], Id::Game));
+        assert!(!is_busy_for(&[Id::Work], Id::Dns));
+
+        assert!(is_busy_for(&[Id::Shell], Id::Shell));
+        assert!(!is_busy_for(&[Id::Shell], Id::Game));
+        assert!(!is_busy_for(&[Id::Shell], Id::Work));
     }
 }

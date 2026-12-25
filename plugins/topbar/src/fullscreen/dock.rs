@@ -14,21 +14,76 @@ pub(crate) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]
     zoomed || (class != "RustExplorer" && win[0] < bar[2] && win[2] > bar[0] && win[1] < bar[3] && win[3] > bar[1])
 }
 
-/// Smart auto-hide: the foreground window on the bar's monitor is maximized or reaches under the bar (#458).
+/// What smart auto-hide asks of a window.
+struct Front { monitor: isize, class: String, zoomed: bool, rect: [i32; 4] }
+
+/// The window in front on `monitor` is in the way of its bar: the one with the focus, or while another monitor has that,
+/// the first of `windows` (front to back). Working on one screen does not bring the bar over a window that fills another.
+fn covered(monitor: isize, bar: [i32; 4], focused: Option<Front>, mut windows: impl Iterator<Item = Front>) -> bool {
+    let front = focused.filter(|w| w.monitor == monitor).or_else(|| windows.find(|w| w.monitor == monitor));
+    front.is_some_and(|w| in_the_way(&w.class, w.zoomed, w.rect, bar))
+}
+
+#[cfg(test)]
+#[test]
+fn a_covered_bar_stays_hidden_while_another_monitor_has_the_focus() {
+    let bar = [1920, 1032, 3840, 1080]; // on monitor 2, right of monitor 1
+    let win = |monitor, zoomed, rect| Front { monitor, class: "Notepad".into(), zoomed, rect };
+    let left = || win(1, true, [-8, -8, 1928, 1040]);
+    let full = || win(2, true, [1912, -8, 3848, 1088]);
+    let small = || win(2, false, [2000, 100, 2600, 700]);
+    let desktop = || Front { class: "Progman".into(), ..win(1, false, [0, 0, 3840, 1080]) };
+    let hides = |focused, windows: Vec<Front>| covered(2, bar, focused, windows.into_iter());
+    assert!(hides(Some(left()), vec![left(), full()]), "the focus is on monitor 1");
+    assert!(hides(Some(desktop()), vec![full()]), "the desktop has the focus");
+    assert!(hides(None, vec![full()]), "nothing has it");
+    assert!(!hides(Some(left()), vec![left(), small(), full()]), "a small window is in front on monitor 2");
+    assert!(!hides(Some(left()), vec![left()]), "monitor 2 is empty");
+    // with the focus on monitor 2 its window decides, as on a single monitor
+    assert!(hides(Some(full()), vec![small()]));
+    assert!(!hides(Some(small()), vec![full()]));
+}
+
+/// The app windows from front to back: no minimized, hidden or other desktop's ones, and none that is always on top (it
+/// floats over the window in front).
+unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
+    let first = GetTopWindow(null_mut());
+    std::iter::successors((!first.is_null()).then_some(first), |&w| Some(GetWindow(w, GW_HWNDNEXT)).filter(|w| !w.is_null()))
+        .take(400) // the order can change on the way: never an endless walk
+        .filter(|&w| {
+            let mut app: Vec<HWND> = Vec::new();
+            if IsWindowVisible(w) != 0 && IsIconic(w) == 0 && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+                collect(w, &mut app as *mut _ as LPARAM);
+            }
+            !app.is_empty()
+        })
+}
+
+/// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
     // The main bar slides off screen and can cross onto an adjacent display. Secondary
     // bars hide in place, so their HWND still identifies the monitor they belong to.
     let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST) };
-    if fg.is_null() || fg == bar_wnd || IsIconic(fg) != 0 || IsWindowVisible(fg) == 0
-        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != monitor {
+    let read = |w: HWND| {
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(w, cls.as_mut_ptr(), 64).max(0) as usize;
+        let mut r: RECT = zeroed();
+        GetWindowRect(w, &mut r);
+        Front {
+            monitor: MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) as isize,
+            class: String::from_utf16_lossy(&cls[..n]),
+            zoomed: IsZoomed(w) != 0,
+            rect: [r.left, r.top, r.right, r.bottom],
+        }
+    };
+    let focused = (!fg.is_null()).then(|| read(fg));
+    let here = focused.as_ref().is_some_and(|w| w.monitor == monitor as isize);
+    // a hidden window has the focus while a tray icon's menu is open: the bar it came from stays
+    if fg == bar_wnd || (!fg.is_null() && IsWindowVisible(fg) == 0) || (here && IsIconic(fg) != 0) {
         return false;
     }
-    let mut cls = [0u16; 64];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
-    let mut r: RECT = zeroed();
-    GetWindowRect(fg, &mut r);
-    in_the_way(&String::from_utf16_lossy(&cls[..n]), IsZoomed(fg) != 0, [r.left, r.top, r.right, r.bottom], bar)
+    covered(monitor as isize, bar, focused, windows_in_front().map(read))
 }
 
 /// Where the shown main bar is.
@@ -63,6 +118,11 @@ fn a_pointer_rounded_to_the_far_edge_is_still_on_the_screen() {
     assert!(!on_primary(-1, 300, 1365, 768));
 }
 
+/// How long auto-hide leaves a bar on screen once nothing keeps it there, ms (#321).
+pub(crate) fn hide_delay() -> u64 {
+    match opt(Opt::HideDelay) { 0 if mac_dock() => 500, 0 => 2000, ms => ms as u64 }
+}
+
 pub(crate) unsafe fn fs_update(hwnd: HWND) {
     update_remote_fg(GetForegroundWindow());
     second::update(hwnd);
@@ -71,7 +131,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     // edges all the time); Win opens Start, which brings the bar with it
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
-    // auto-hide: the bar leaves 2 s after the pointer does and comes back at the bottom edge (an open flyout keeps it)
+    // auto-hide: the bar leaves 2 s after the pointer does and comes back at the bottom edge (a flyout open on its monitor keeps it)
     let now = now_ms();
     let [ml, mt, mr, mb] = crate::barmon::rect();
     let (sw, sh) = (mr - ml, mb - mt);
@@ -84,20 +144,26 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }
     let mac_cov = mac_dock() && mac::covered(hwnd);
+    let fly_here = fly::open_on(crate::barmon::hmon());
     let hides = mac_cov || match i18n::style::autohide_mode() {
         i18n::style::AutoHide::Always => true,
-        i18n::style::AutoHide::Smart => !fly::any_open() && front_covers(hwnd, bar_area()),
+        i18n::style::AutoHide::Smart => !fly_here && front_covers(hwnd, bar_area()),
         i18n::style::AutoHide::Off => dock_covered(),
     };
-    if fs || !hides || fly::any_open() || over || tray_in_use() {
+    if fs || !hides || fly_here || over || tray_in_use() {
         DESK_T.set(now);
     }
     // out of a full-screen app's way at once; auto-hide waits for the pointer to be gone a while
-    let delay = if mac_cov { 250 } else { match opt(Opt::HideDelay) { 0 if mac_dock() => 500, 0 => 2000, ms => ms as u64 } }; // #321
-    if mac_dock() && !vert() && !at_top() {
+    // (1 ms is the settings' "immediately": 0 still means unset, the 2 s default; see the edge watch below)
+    // Keep delay >= 1 so DESK_T resets (pointer over the bar, an open flyout) still hold the bar visible.
+    let imm = opt(Opt::HideDelay) == 1;
+    let delay = if imm { 1 } else if mac_cov { 250 } else { hide_delay() };
+    // the 50 Hz look: the macOS dock always, and the bottom bar when set to hide immediately (top and side bars keep the slow tick)
+    if !vert() && !at_top() && (mac_dock() || imm) {
         let watch = !fs && hides;
         if watch && !EDGE.get().0 {
-            SetTimer(hwnd, 44, 20, None);
+            EDGE_MS.set(EDGE_NEAR_MS);
+            SetTimer(hwnd, 44, EDGE_NEAR_MS, None);
         } else if !watch && EDGE.get().0 {
             KillTimer(hwnd, 44);
         }

@@ -8,15 +8,33 @@ mod ui;
 pub(crate) mod pin;
 mod lens;
 mod frame;
+mod modes;
 pub(crate) mod hint;
 mod actions;
 mod capture;
 mod draw;
 mod input;
+mod redact;
 mod scroll;
 mod stitch;
+mod ink;
 mod paint_view;
 mod wnd;
+
+static OVERLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const PIN_SELECTION: u32 = WM_APP + 31;
+
+/// Claim the global pin binding at key-down, before the bar can paste stale clipboard data.
+pub(crate) unsafe fn route_pin() -> bool {
+    if !running() { return false; }
+    let hw = OVERLAY.load(Relaxed) as HWND;
+    if !hw.is_null() { PostMessageW(hw, PIN_SELECTION, 0, 0); }
+    true
+}
+
+fn can_pin(selected: bool, video: bool, busy: bool) -> bool {
+    selected && !video && !busy
+}
 
 pub(crate) use actions::text_notice;
 pub(crate) use lens::color_notice;
@@ -79,9 +97,10 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) sel: Option<Rect>,
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
-    pub(in crate::clip) strokes: Vec<Stroke>,
-    undone: Vec<Stroke>,
-    pub(in crate::clip) active_stroke: Option<Stroke>,
+    ink: ink::Ink,
+    strokes: Vec<ink::Mark>,
+    undone: Vec<ink::Mark>,
+    active_stroke: Option<ink::Mark>,
     pub(in crate::clip) windows: Vec<Rect>,
     pub(in crate::clip) handles: Vec<isize>, // of `windows`, in the same order
     pub(in crate::clip) hover_win: Option<Rect>,
@@ -115,12 +134,20 @@ pub fn running() -> bool {
 }
 
 /// `video`: opened to record (Win+Shift+R).
-pub fn start(video: bool) {
-    crate::shared::spawn_one(&BUSY, move || unsafe { run(video) });
+pub fn start(video: bool, key: u32) {
+    if running() {
+        if !video && key != 0 { modes::request(key); }
+        return;
+    }
+    crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, key) });
 }
 
 pub(in crate::clip) fn sound_on() -> bool {
     super::opt(super::Opt::RecNoSound) == 0
+}
+
+pub(in crate::clip) fn mic_on() -> bool {
+    super::opt(super::Opt::RecMic) != 0
 }
 
 pub(in crate::clip) fn to_win_rect(r: Rect) -> RECT {
@@ -136,9 +163,9 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
         TopAction::Video(false) => ("\u{E722}", t!("Снимок", "Photo", ja: "静止画", pt: "Foto", zh: "截图", cs: "Snímek", es: "Foto", de: "Foto", fr: "Photo", tr: "Fotoğraf", tw: "截圖", ko: "캡처", uk: "Знімок")),
         TopAction::Video(true) if crate::rec::running() => ("\u{E71A}", crate::rec::stop_text()),
         TopAction::Video(true) => ("\u{E714}", t!("Видео", "Video", ja: "動画", pt: "Vídeo", zh: "视频", cs: "Video", es: "Vídeo", de: "Video", fr: "Vidéo", tr: "Video", tw: "影片", ko: "동영상", uk: "Відео")),
-        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", tw: "區域", zh: "区域", es: "Región", uk: "Регіон")),
-        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно")),
-        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний")),
+        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", tw: "區域", zh: "区域", es: "Región", uk: "Регіон", fr: "Zone", de: "Bereich", tr: "Bölge")),
+        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно", fr: "Fenêtre", de: "Fenster", tr: "Pencere")),
+        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний", fr: "Tout l’écran", de: "Vollbild", tr: "Tam ekran")),
         TopAction::Close => ("\u{E8BB}", ""),
     }
 }
@@ -147,18 +174,22 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
     match act {
         SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜")),
         SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형")),
+        SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", t!("Овал", "Ellipse", zh: "椭圆", tw: "橢圓", ja: "楕円", pt: "Elipse", cs: "Elipsa", es: "Elipse", de: "Ellipse", fr: "Ellipse", tr: "Elips", ko: "타원", uk: "Овал")),
         SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка", ja: "矢印", pt: "Seta", cs: "Šipka", de: "Pfeil", fr: "Flèche", tr: "Ok", ko: "화살표")),
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити", ja: "ぼかし", pt: "Desfoque", cs: "Rozmazání", de: "Weichzeichnen", fr: "Flou", tr: "Bulanıklaştır", ko: "흐림")),
+        SelAction::Tool(Tool::Redact) => ("\u{E72E}", t!("Скрыть", "Redact", zh: "防破解马赛克", tw: "隨機遮蔽", ja: "墨消し", pt: "Ocultar", cs: "Začernit", es: "Censurar", de: "Schwärzen", fr: "Masquer", tr: "Maskele", ko: "가리기", uk: "Приховати")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
-        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.")),
-        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.")),
-        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.")),
+        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.", fr: "Épingler", de: "Anheften", tr: "Sabitle")),
+        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.", fr: "Modifier", de: "Bearbeiten", tr: "Düzenle")),
+        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet")),
         SelAction::Text => ("\u{E8D2}", t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字", uk: "Текст")),
-        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.")),
+        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala")),
         SelAction::Clear => ("\u{E8BB}", ""),
         SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком")),
         SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено")),
+        SelAction::Mic if mic_on() => ("\u{E720}", t!("С микрофоном", "Mic on", ja: "マイクあり", pt: "Com microfone", zh: "麦克风开", cs: "S mikrofonem", es: "Con micrófono", de: "Mit Mikrofon", fr: "Avec micro", tr: "Mikrofonlu", tw: "麥克風開", ko: "마이크 켬", uk: "З мікрофоном")),
+        SelAction::Mic => ("\u{EC54}", t!("Без микрофона", "Mic off", ja: "マイクなし", pt: "Sem microfone", zh: "麦克风关", cs: "Bez mikrofonu", es: "Sin micrófono", de: "Ohne Mikrofon", fr: "Sans micro", tr: "Mikrofonsuz", tw: "麥克風關", ko: "마이크 끔", uk: "Без мікрофона")),
         SelAction::Record => ("\u{E7C8}", t!("Записать", "Record", ja: "録画", pt: "Gravar", zh: "录制", cs: "Nahrát", es: "Grabar", de: "Aufnehmen", fr: "Enregistrer", tr: "Kaydet", tw: "錄製", ko: "녹화", uk: "Записати")),
     }
 }
@@ -195,6 +226,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
     match (ctrl, key) {
         (true, 0x43) | (false, VK_RETURN) => Some(SelAction::Copy),
         (true, 0x53) => Some(SelAction::Save),
+        (true, VK_T) => Some(SelAction::Pin),
         (true, 0x5A) => Some(SelAction::Undo),
         _ => None,
     }
@@ -202,7 +234,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
 
 #[test]
 fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
-    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_RETURN, false)] {
+    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_T, true), (VK_RETURN, false)] {
         assert!(capture_key(vk, ctrl, false, false, false).is_none());
         assert!(capture_key(vk, ctrl, true, false, true).is_none());
         assert!(capture_key(vk, ctrl, false, true, true).is_none());
@@ -219,3 +251,12 @@ pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
     }
 }
 
+
+#[test]
+fn pin_only_accepts_a_finished_photo_selection() {
+    assert_eq!(capture_key(VK_T, true, false, false, true), Some(SelAction::Pin));
+    assert!(!can_pin(false, false, false));
+    assert!(!can_pin(true, true, false));
+    assert!(!can_pin(true, false, true));
+    assert!(can_pin(true, false, false));
+}

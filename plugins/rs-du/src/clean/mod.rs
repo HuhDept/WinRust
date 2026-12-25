@@ -17,30 +17,7 @@ enum How { Wipe, Remove, Quarantine, Components, Hibernation }
 
 struct Item { risk: Risk, how: How, label: String, note: &'static str, paths: Vec<PathBuf>, bytes: u64, min_age: Duration }
 
-pub(super) fn size_of(p: &Path) -> u64 { if p.is_dir() { dir_size(p) } else { p.metadata().map_or(0, |m| m.len()) } }
-
-/// True when `p` or a folder above it is a symlink or junction. A user can put one in place of %TEMP%, a cache or the
-/// quarantine, and this elevated process would then delete or move what it points at.
-// shortcut: checked right before use, not held open: a swap during the operation itself still wins; open by handle if that matters.
-pub(super) fn linked(p: &Path) -> bool { p.ancestors().any(|a| a.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())) }
-
 pub(super) fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
-
-/// True when nothing touched the file (written, read, created) for `days`.
-fn quiet_for(m: &fs::Metadata, days: u64) -> bool {
-    [m.modified(), m.accessed(), m.created()].into_iter().flatten().max()
-        .is_some_and(|t| t.elapsed().is_ok_and(|e| e > Duration::from_secs(days * 86400)))
-}
-
-/// A dir is idle when it and its direct children (release/, debug/, .package-lock.json...) are quiet for `days`.
-fn idle(p: &Path, days: u64) -> bool {
-    p.metadata().is_ok_and(|m| quiet_for(&m, days)) && fs::read_dir(p).into_iter().flatten().flatten().all(|e| e.metadata().is_ok_and(|m| quiet_for(&m, days)))
-}
-
-pub(super) fn subdirs(base: &Path, pred: impl Fn(&str) -> bool) -> Vec<PathBuf> {
-    fs::read_dir(base).into_iter().flatten().flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && pred(&e.file_name().to_string_lossy())).map(|e| e.path()).collect()
-}
 
 /// The known places. Paths that do not exist are dropped later, so rules for software you do not have cost nothing.
 fn rules() -> Vec<Item> {
@@ -112,9 +89,9 @@ fn projects(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char) -> V
 }
 
 /// Old installers and archives lying in Downloads (top level only).
-fn old_downloads() -> Option<Item> {
+fn old_downloads(drive: char) -> Option<Item> {
     const EXT: [&str; 7] = ["exe", "msi", "msix", "iso", "zip", "rar", "7z"];
-    let dl = env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads"))?;
+    let dl = env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")).filter(|p| on_drive(p, drive))?;
     let paths: Vec<PathBuf> = fs::read_dir(&dl).ok()?.flatten().filter(|e| {
         let p = e.path();
         e.metadata().is_ok_and(|m| m.is_file() && quiet_for(&m, 90)) && p.extension().is_some_and(|x| EXT.contains(&x.to_string_lossy().to_lowercase().as_str()))
@@ -123,15 +100,10 @@ fn old_downloads() -> Option<Item> {
         note: t!("Скорее всего, программы уже установлены.", "Most likely the programs are already installed.", ja: "おそらくそのプログラムはすでにインストール済みです。", pt: "Provavelmente os programas já estão instalados.", zh: "程序很可能已经安装。", es: "Lo más probable es que esos programas ya estén instalados.", de: "Die Programme sind höchstwahrscheinlich bereits installiert.", fr: "Les programmes sont probablement déjà installés.", tr: "Programlar büyük olasılıkla zaten yüklü.", tw: "這些程式多半已經安裝完成。", uk: "Найімовірніше, програми вже встановлено."), paths, bytes: 0, min_age: Duration::ZERO })
 }
 
-/// Is this file inside the user's profile? Both in lower case, `profile` with its closing backslash; the drive letter does not count.
-fn in_profile(path: &str, profile: &str) -> bool {
-    path.get(3..).zip(profile.get(3..)).is_some_and(|(p, me)| p.starts_with(me))
-}
-
 /// Biggest forgotten videos/archives/installers in the user's own folders (not cloud folders, not AppData).
 fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip: &[PathBuf]) -> Vec<Item> {
     const EXT: [&str; 10] = ["mp4", "mkv", "avi", "mov", "iso", "zip", "rar", "7z", "exe", "msi"];
-    let Some(me) = env::var("USERPROFILE").ok().map(|h| h.to_lowercase() + "\\") else { return vec![] };
+    let Some(me) = env::var("USERPROFILE").ok().filter(|h| on_drive(Path::new(h), drive)).map(|h| h.to_lowercase() + "\\") else { return vec![] };
     const NO: [&str; 6] = ["\\appdata\\", "\\programdata\\", "onedrive", "google drive", "dropbox", "yandex"];
     let mut c: Vec<(u64, u32)> = recs.iter()
         .filter(|(id, r)| !r.dir && tot.get(*id).is_some_and(|&s| s >= 1 << 30) && r.name.rsplit_once('.').is_some_and(|(_, e)| EXT.contains(&e.to_lowercase().as_str())))
@@ -174,14 +146,29 @@ fn select(s: &str, sel: &mut [bool]) {
 }
 
 
+mod own_bin;
+mod paths;
 mod quarantine;
 mod system;
+use own_bin::own_bin;
+use paths::{idle, in_profile, linked, on_drive, quiet_for, size_of, subdirs};
 use system::{free_space, measure, records_access, system_items, system_tool};
 
-pub use quarantine::{purge, restore};
+pub use quarantine::{purge, quarantined, restore};
+#[cfg(test)]
+pub(crate) use quarantine::non_empty_list;
 use quarantine::{quarantine, remove};
 #[cfg(test)]
 use quarantine::{parse, save};
+
+fn filter_items(items: &mut Vec<Item>, drive: char) {
+    items.retain_mut(|i| {
+        i.paths.retain(|p| on_drive(p, drive) && p.exists() && !linked(p));
+        if i.paths.is_empty() { return false; }
+        if i.bytes == 0 { i.bytes = i.paths.iter().map(|p| measure(i.how, p)).sum(); }
+        i.how == How::Components || i.bytes >= 1 << 20 // crumbs (an "empty" recycle bin is 987 bytes) are noise
+    });
+}
 
 pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, apply: bool, ask: bool, all: bool, safe_only: bool) {
     let mut items = rules();
@@ -193,17 +180,13 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     ] {
         items.push(Item { risk, how: How::Remove, label: label.into(), note, min_age: Duration::ZERO, bytes: list.iter().map(|x| x.1).sum(), paths: list.into_iter().map(|x| x.0).collect() });
     }
-    items.push(Item { risk: Risk::Ask, how: How::Wipe, label: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), note: t!("Файлы, которые вы уже удалили.", "Files you have already deleted.", ja: "すでに削除したファイルです。", pt: "Arquivos que você já excluiu.", zh: "你已经删除的文件。", es: "Archivos que ya eliminaste.", de: "Dateien, die Sie bereits gelöscht haben.", fr: "Fichiers que vous avez déjà supprimés.", tr: "Zaten silmiş olduğun dosyalar.", tw: "您已經刪除的檔案。", uk: "Файли, які ви вже видалили."), paths: vec![PathBuf::from(format!("{drive}:\\$Recycle.Bin"))], bytes: 0, min_age: Duration::ZERO }); // per-user subfolders need admin
-    let dl = old_downloads();
+    items.push(Item { risk: Risk::Ask, how: How::Wipe, label: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), note: t!("Файлы, которые вы уже удалили.", "Files you have already deleted.", ja: "すでに削除したファイルです。", pt: "Arquivos que você já excluiu.", zh: "你已经删除的文件。", es: "Archivos que ya eliminaste.", de: "Dateien, die Sie bereits gelöscht haben.", fr: "Fichiers que vous avez déjà supprimés.", tr: "Zaten silmiş olduğun dosyalar.", tw: "您已經刪除的檔案。", uk: "Файли, які ви вже видалили."), paths: own_bin(drive).into_iter().collect(), bytes: 0, min_age: Duration::ZERO });
+    let dl = old_downloads(drive);
     let skip = dl.as_ref().map(|d| d.paths.clone()).unwrap_or_default();
     items.extend(dl);
     items.extend(big_old(recs, tot, drive, &skip));
     items.extend(system_items(drive));
-    items.retain_mut(|i| {
-        i.paths.retain(|p| p.exists() && !linked(p));
-        if i.bytes == 0 { i.bytes = i.paths.iter().map(|p| measure(i.how, p)).sum(); }
-        i.how == How::Components || i.bytes >= 1 << 20 // crumbs (an "empty" recycle bin is 987 bytes) are noise
-    });
+    filter_items(&mut items, drive);
     items.sort_by_key(|i| (i.risk as u8, Reverse(i.bytes)));
 
     let c = vt();
@@ -229,7 +212,7 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     if !apply {
         select(&line(t!("Enter = очистить безопасное (зелёное и жёлтое), a = всё, 12,13 = безопасное + эти номера, n = отмена: ", "Enter = clean the safe items (green and yellow), a = everything, 12,13 = safe + these numbers, n = cancel:", ja: "Enter = 安全な項目 (緑と黄) を削除、a = すべて、12,13 = 安全な項目 + 指定番号、n = キャンセル:", pt: "Enter = limpar os itens seguros (verdes e amarelos), a = tudo, 12,13 = seguros + esses números, n = cancelar:", zh: "Enter = 清理安全项（绿色和黄色），a = 全部，12,13 = 安全项 + 这些编号，n = 取消：", es: "Enter = limpiar lo seguro (verde y amarillo), a = todo, 12,13 = lo seguro + esos números, n = cancelar:", de: "Enter = sichere Elemente bereinigen (grün und gelb), a = alles, 12,13 = sichere + diese Nummern, n = abbrechen: ", fr: "Entrée = nettoyer les éléments sans risque (verts et jaunes), a = tout, 12,13 = sans risque + ces numéros, n = annuler :", tr: "Enter = güvenli öğeleri temizle (yeşil ve sarı), a = hepsi, 12,13 = güvenliler + bu numaralar, n = iptal:", tw: "Enter = 清理安全項目（綠色與黃色）、a = 全部、12,13 = 安全項目 + 指定編號、n = 取消：", uk: "Enter = очистити безпечне (зелене й жовте), a = усе, 12,13 = безпечне + ці номери, n = скасувати: ")), &mut sel);
     }
-    if !sel.contains(&true) { if ask { line(t!("Ничего не удалено. Нажмите Enter, чтобы закрыть.", "Nothing was deleted. Press Enter to close.", ja: "何も削除されませんでした。Enter キーを押すと閉じます。", pt: "Nada foi excluído. Pressione Enter para fechar.", zh: "未删除任何内容。按 Enter 关闭。", es: "No se eliminó nada. Pulsa Enter para cerrar.", de: "Es wurde nichts gelöscht. Drücken Sie Enter zum Schließen.", fr: "Aucun élément n’a été supprimé. Appuyez sur Entrée pour fermer.", tr: "Hiçbir şey silinmedi. Kapatmak için Enter'a bas.", tw: "未刪除任何項目。按 Enter 鍵關閉。", uk: "Нічого не видалено. Натисніть Enter, щоб закрити.")); } return; }
+    if !sel.contains(&true) { if ask { line(t!("Ничего не удалено. Нажмите Enter, чтобы закрыть.", "Nothing was deleted. Press Enter to close.", ja: "何も削除されませんでした。Enter キーを押すと閉じます。", pt: "Nada foi excluído. Pressione Enter para fechar.", zh: "未删除任何内容。按 Enter 关闭。", es: "No se eliminó nada. Pulsa Enter para cerrar.", de: "Es wurde nichts gelöscht. Drücken Sie Enter zum Schließen.", fr: "Aucun élément n’a été supprimé. Appuyez sur Entrée pour fermer.", tr: "Hiçbir şey silinmedi. Kapatmak için Enter'a basın.", tw: "未刪除任何項目。按 Enter 鍵關閉。", uk: "Нічого не видалено. Натисніть Enter, щоб закрити.")); } return; }
 
     purge(drive, false);
     let log = env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("rs-du")).unwrap_or_default();
@@ -266,7 +249,7 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     }
     println!("{}", tf!("\nОсвобождено: {}. В карантине: {} (место вернётся через {QUAR_DAYS} дней или после rs-du --purge).", "\nFreed: {}. In quarantine: {} (the space returns in {QUAR_DAYS} days or after rs-du --purge).", ja: "\n解放: {}。隔離中: {} ({QUAR_DAYS} 日後、または rs-du --purge の後に容量が戻ります)。", pt: "\nLiberado: {}. Em quarentena: {} (o espaço volta em {QUAR_DAYS} dias ou após rs-du --purge).", zh: "已释放：{}。隔离区中：{}（这部分空间将在 {QUAR_DAYS} 天后或执行 rs-du --purge 后收回）。", es: "\nLiberado: {}. En cuarentena: {} (el espacio vuelve en {QUAR_DAYS} días o tras rs-du --purge).", de: "\nFreigegeben: {}. In Quarantäne: {} (der Platz wird in {QUAR_DAYS} Tagen oder nach rs-du --purge frei).", fr: "\nEspace libéré : {}. En quarantaine : {} (l’espace sera récupéré dans {QUAR_DAYS} jours ou après rs-du --purge).", tr: "\nAçılan alan: {}. Karantinada: {} (alan {QUAR_DAYS} gün sonra veya rs-du --purge ile geri alınır).", tw: "\n已釋放：{}。隔離區中：{}（空間將於 {QUAR_DAYS} 天後或執行 rs-du --purge 後釋出）。", uk: "\nЗвільнено: {}. У карантині: {} (місце повернеться через {QUAR_DAYS} днів або після rs-du --purge).", human(freed), human(held)));
     println!("{}", tf!("Список: {}", "List: {}", ja: "一覧: {}", pt: "Lista: {}", zh: "列表：{}", es: "Lista: {}", de: "Liste: {}", fr: "Liste : {}", tr: "Liste: {}", tw: "清單：{}", uk: "Список: {}", log.join("clean-log.txt").display()));
-    if ask { line(t!("Нажмите Enter, чтобы закрыть.", "Press Enter to close.", ja: "Enter キーを押すと閉じます。", pt: "Pressione Enter para fechar.", zh: "按 Enter 关闭。", es: "Pulsa Enter para cerrar.", de: "Drücken Sie Enter zum Schließen.", fr: "Appuyez sur Entrée pour fermer.", tr: "Kapatmak için Enter'a bas.", tw: "按 Enter 鍵關閉。", uk: "Натисніть Enter, щоб закрити.")); }
+    if ask { line(t!("Нажмите Enter, чтобы закрыть.", "Press Enter to close.", ja: "Enter キーを押すと閉じます。", pt: "Pressione Enter para fechar.", zh: "按 Enter 关闭。", es: "Pulsa Enter para cerrar.", de: "Drücken Sie Enter zum Schließen.", fr: "Appuyez sur Entrée pour fermer.", tr: "Kapatmak için Enter'a basın.", tw: "按 Enter 鍵關閉。", uk: "Натисніть Enter, щоб закрити.")); }
 }
 
 #[cfg(test)]
@@ -285,10 +268,37 @@ mod tests {
     }
 
     #[test]
-    fn big_files_are_looked_for_inside_the_profile_only() {
-        let me = r"c:\users\me\";
-        assert!(in_profile(r"c:\users\me\videos\a.mkv", me));
-        for other in [r"c:\users\other\a.mkv", r"c:\users\me2\a.mkv", r"c:\a.mkv", r"c:\"] { assert!(!in_profile(other, me), "{other}"); }
+    fn filter_items_scopes_clean_items_to_target_drive() {
+        let d = env::temp_dir().join(format!("rs-du-test-drive-filter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let cache = d.join("cache");
+        let winsxs = d.join("WinSxS");
+        fs::create_dir_all(&cache).unwrap();
+        fs::create_dir_all(&winsxs).unwrap();
+        fs::write(cache.join("big.bin"), vec![0u8; 1 << 20]).unwrap();
+        let drive = d.to_string_lossy().chars().next().unwrap().to_ascii_uppercase();
+        let other = if drive == 'Z' { 'Y' } else { 'Z' };
+        let make = || vec![
+            Item { risk: Risk::Safe, how: How::Wipe, label: "temp".into(), note: "", paths: vec![cache.clone(), PathBuf::from(format!("{other}:\\Temp"))], bytes: 0, min_age: Duration::ZERO },
+            Item { risk: Risk::Ask, how: How::Components, label: "winsxs".into(), note: "", paths: vec![winsxs.clone()], bytes: 0, min_age: Duration::ZERO },
+            Item { risk: Risk::Rebuild, how: How::Remove, label: "target".into(), note: "", paths: vec![cache.clone()], bytes: 2 << 20, min_age: Duration::ZERO },
+        ];
+        let mut on_other = make();
+        filter_items(&mut on_other, other);
+        assert!(on_other.is_empty(), "items from {drive}: must not survive when cleaning {other}:");
+        let mut on_same = make();
+        filter_items(&mut on_same, drive);
+        assert_eq!(on_same.len(), 3);
+        assert_eq!(on_same[0].paths, vec![cache.clone()]);
+        assert_eq!(on_same[0].bytes, 1 << 20);
+        assert!(on_same[1].how == How::Components);
+        assert_eq!(on_same[1].paths, vec![winsxs.clone()]);
+        if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+            let home_drive = home.to_string_lossy().chars().next().unwrap().to_ascii_uppercase();
+            let diff = if home_drive == 'Z' { 'Y' } else { 'Z' };
+            assert!(old_downloads(diff).is_none());
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -309,20 +319,6 @@ mod tests {
     fn rule_paths_are_absolute() {
         // a missing env var must never turn into a relative path that wipes something in the current dir
         for i in rules() { for p in &i.paths { assert!(p.is_absolute(), "{}", p.display()); } }
-    }
-
-    #[test]
-    fn junctions_and_everything_under_them_are_linked() {
-        let d = env::temp_dir().join(format!("rs-du-test-linked-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("real/sub")).unwrap();
-        let link = d.join("link");
-        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(d.join("real")).output().unwrap().status.success());
-        assert!(!linked(&d.join("real/sub")) && !linked(&d.join("missing")));
-        assert!(linked(&link) && linked(&link.join("sub")));
-        fs::remove_dir(&link).unwrap(); // the junction itself, never its target
-        assert!(d.join("real/sub").is_dir());
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

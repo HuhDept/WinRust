@@ -7,14 +7,14 @@ mod toast;
 
 use centre::centre_proc;
 use crate::gui::*;
-use history::{history, line, now, quiet, split_open};
+use history::{history, line, now, split_open};
 use std::io::Write;
 use toast::toast;
-use winrust_common::t;
+use winrust_common::{quiet, t};
 
 pub fn run(args: &[String]) {
     let Some(title) = args.first() else {
-        let h = window("wintools-notify", t!("Уведомления", "Notifications", tw: "通知", uk: "Сповіщення", es: "Notificaciones"), 520, 660, centre_proc, MAIN, 0);
+        let h = window("wintools-notify", t!("Уведомления", "Notifications", tw: "通知", uk: "Сповіщення", es: "Notificaciones", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler"), 520, 660, centre_proc, MAIN, 0);
         return crate::gui::run(h, &[]);
     };
     let (body, open) = split_open(&args[1..]);
@@ -24,7 +24,7 @@ pub fn run(args: &[String]) {
             let _ = f.write_all(line(&now(), title, &body, open.as_deref()).as_bytes());
         }
     }
-    if !quiet() {
+    if !quiet::on() {
         toast(title, &body, open);
     }
 }

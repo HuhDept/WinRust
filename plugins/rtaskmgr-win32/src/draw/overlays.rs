@@ -23,7 +23,9 @@ impl App {
         g.clip(lay.body);
         for (r, id) in &lay.setting_cards {
             g.round(*r, g.px(6.0), Some(th.panel), Some(th.border));
-            let (title, desc) = setting_text(*id);
+            let (title, mut desc) = setting_text(*id);
+            let fixed = *id == SettingId::Theme && crate::ui::theme_fixed();
+            if fixed { desc = crate::ui::theme_fixed_note().into(); }
             g.text(R::new(r.l + g.px(16.0), r.t + g.px(8.0), r.r - g.px(220.0), r.t + g.px(30.0)), title, Font::Semibold, th.text);
             g.text(R::new(r.l + g.px(16.0), r.t + g.px(30.0), r.r - g.px(220.0), r.b - g.px(6.0)), &desc, Font::Small, th.dim);
             let ctl = R::new(r.r - g.px(200.0), r.t, r.r - g.px(16.0), r.b);
@@ -33,9 +35,9 @@ impl App {
                     let sw = ctl.w() / 3;
                     for (i, s) in seg.iter().enumerate() {
                         let sr = R::new(ctl.l + i as i32 * sw, r.t + g.px(14.0), ctl.l + (i as i32 + 1) * sw, r.b - g.px(14.0));
-                        let on = d.cfg.theme as usize == i;
-                        g.round(sr, g.px(4.0), Some(if on { th.accent } else { th.bg }), Some(th.border));
-                        g.text_center(sr, s, Font::Small, if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else { th.text });
+                        let on = !fixed && d.cfg.theme as usize == i;
+                        g.round(sr, g.px(4.0), Some(if on { th.accent } else if fixed { th.panel } else { th.bg }), Some(th.border));
+                        g.text_center(sr, s, Font::Small, if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else if fixed { th.dim } else { th.text });
                     }
                 }
                 _ => {
@@ -68,15 +70,15 @@ impl App {
         g.fill(lay.body, th.bg.lerp(Rgb(0, 0, 0), if th.dark { 0.45 } else { 0.10 }));
         g.round(p, g.px(8.0), Some(th.panel), Some(th.dim.lerp(th.bg, 0.25)));
         g.text(R::new(p.l + g.px(24.0), p.t + g.px(16.0), p.r - g.px(24.0), p.t + g.px(42.0)), t!("Запустить новую задачу", "Run new task", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання"), Font::Semibold, th.text);
-        g.text_right(lay.run_label, t!("Открыть:", "Open:", ja: "開く:", pt: "Abrir:", zh: "打开:", es: "Abrir:", tw: "開啟：", uk: "Відкрити:"), Font::Ui, th.text);
+        g.text_right(lay.run_label, t!("Открыть:", "Open:", ja: "開く:", pt: "Abrir:", zh: "打开:", es: "Abrir:", tw: "開啟：", uk: "Відкрити:", fr: "Ouvrir :", de: "Öffnen:", tr: "Aç:"), Font::Ui, th.text);
         // рамка поля ввода: сам контрол лежит поверх неё (place_run_input)
         g.round(lay.run_input, g.px(5.0), Some(th.bg), Some(th.border));
         let hint = R::new(lay.run_input.l, lay.run_input.b + g.px(6.0), p.r - g.px(24.0), lay.run_input.b + g.px(28.0));
-        g.text(hint, t!("Имя программы, папки, документа или веб-адреса", "A program, folder, document or web address", ja: "プログラム、フォルダー、ドキュメント、または Web アドレス", pt: "Um programa, pasta, documento ou endereço web", zh: "程序、文件夹、文档或网址", es: "Un programa, carpeta, documento o dirección web", tw: "程式、資料夾、檔案或網址", uk: "Ім'я програми, теки, документа або вебадреси"), Font::Small, th.dim);
+        g.text(hint, t!("Имя программы, папки, документа или веб-адреса", "A program, folder, document or web address", ja: "プログラム、フォルダー、ドキュメント、または Web アドレス", pt: "Um programa, pasta, documento ou endereço web", zh: "程序、文件夹、文档或网址", es: "Un programa, carpeta, documento o dirección web", tw: "程式、資料夾、檔案或網址", uk: "Ім'я програми, теки, документа або вебадреси", fr: "Un programme, un dossier, un document ou une adresse web", de: "Ein Programm, Ordner, Dokument oder eine Webadresse", tr: "Program, klasör, belge veya web adresi"), Font::Small, th.dim);
         let buttons = [
             (lay.run_ok, t!("ОК", "OK", ja: "OK", pt: "OK", zh: "确定", es: "Aceptar", tw: "確定", uk: "ОК"), Hit::RunOk, true),
             (lay.run_cancel, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати"), Hit::RunCancel, false),
-            (lay.run_browse, t!("Обзор…", "Browse…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", tw: "瀏覽…", uk: "Огляд…"), Hit::RunBrowse, false),
+            (lay.run_browse, t!("Обзор…", "Browse…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", tw: "瀏覽…", uk: "Огляд…", fr: "Parcourir…", de: "Durchsuchen…", tr: "Gözat…"), Hit::RunBrowse, false),
         ];
         for (r, label, hit, primary) in buttons {
             let hov = ui.hit == hit;

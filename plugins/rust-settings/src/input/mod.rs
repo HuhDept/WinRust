@@ -5,43 +5,36 @@ use super::*;
 
 pub(super) static MAIN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-/// The row under client y (device px), None above the rows or past the last one.
-/// Whether `x` is over the column the rows are drawn in: the side margins and the scrollbar are not rows.
+/// Whether `x` is over the column the rows are drawn in: the sidebar and the margins are not rows.
 fn over_rows(cw: i32, dpi: i32, x: i32) -> bool {
     let (l, r) = col(cw, dpi);
     x >= l && x < r
 }
 
+/// The row under client y (device px), None above the rows or past the last one.
 pub(super) fn row_at_scrolled(a: &App, cw: i32, x: i32, y: i32) -> Option<usize> {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    if y < p(ROWS_TOP - 8) || !over_rows(cw, a.dpi, x) {
+    if y < p(HEAD) || !over_rows(cw, a.dpi, x) {
         return None;
     }
     let rows = &a.pages.get(a.page)?.rows;
     row_at(y + p(a.scroll), p(ROWS_TOP), p(ROW_H), rows.len())
 }
 
-pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
+pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
     APP.with_borrow(|a| {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-        let list = is_list_layout();
-        if list || a.home {
-            let tgl = layout_toggle_rect(cw, a.dpi, list, if list { 0 } else { p(a.scroll) });
-            if x >= tgl.left && x < tgl.right && y >= tgl.top && y < tgl.bottom {
-                return Some(Act::ToggleLayout);
-            }
+        if x < p(SIDE) {
+            return sidebar::at(a, x, y, ch).map(Act::Nav);
         }
-        if list {
-            if x < p(SIDE) {
-                return nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())
-                    .filter(|&i| i != a.page || (i == SECURITY_PAGE && !security::is_home()))
-                    .map(Act::Page);
-            }
-        } else if a.home {
-            return None; // tiles open on button release, see `release_tile`
+        if chrome::on_track(a, cw, x, y) && view_max(a, cw, ch) > 0 {
+            return Some(Act::Track(y));
         }
-        if show_back(a, list) {
-            let b = home::back_rect(cw, a.dpi);
+        if a.home {
+            return overview::at(a, cw, x, y).map(|(i, part, r)| Act::Part(i, part, r));
+        }
+        if show_back(a) {
+            let b = back_rect(cw, a.dpi);
             if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
                 return Some(Act::Home);
             }
@@ -49,19 +42,42 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
         if a.page == SECURITY_PAGE && security::is_home() {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
         }
+        if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+            return topbar_opts::card_at(cw, a.dpi, a.scroll, x, y).map(Act::TopbarCard);
+        }
         let rows = &a.pages.get(a.page)?.rows;
-        match rows.get(row_at_scrolled(a, cw, x, y)?)? {
-            Row::Cycle(_, _, op) if listed(*op) => Some(Act::Pick(*op, row_at_scrolled(a, cw, x, y)?)),
+        let idx = row_at_scrolled(a, cw, x, y)?;
+        let row = match rows.get(idx)? {
+            Row::Hint(inner, _) => inner.as_ref(),
+            r => r,
+        };
+        if let Row::Item(_, _, Cmd::Video(v)) = row {
+            if live::in_own(&v.path) && live::remove_hit(a, cw, idx, x, y) {
+                return Some(Act::Cmd(Cmd::RemoveVideo(v.path.clone())));
+            }
+        }
+        match row {
+            Row::Cycle(_, _, op) if listed(*op) => {
+                let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));
+                Some(Act::Pick(*op, idx, RECT { left, top, right: right - p(12), bottom: top + p(ROW_H) - p(8) }))
+            }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src) => {
                 let (l, r) = track(cw, a.dpi);
-                (x >= l - p(12) && x <= r + p(12)).then(|| Act::Volume(slider_value(x, l, r), *src))
+                (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
+            Row::Walls(line, _) => {
+                let (l, r) = col(cw, a.dpi);
+                look::column(x, l, r, live::PER_LINE).and_then(|c| line.get(c)).map(|v| Act::Cmd(Cmd::Video(v.clone())))
+            }
             Row::Swatches(_) => Some(Act::Swatch(x)),
-            Row::Preview(_) => None,
+            Row::Preview(_) | Row::BarPreview(..) => None,
+            Row::BarPosition(_) => Some(Act::BarPos(x)),
+            Row::PowerOrder => Some(Act::PowerPill(x)),
+            Row::BarMenuItem(ci, _, first) => Some(Act::BarMenuChip(*ci, *first, x)),
             Row::Toggle { key, name, on_when, default, .. } => {
                 let on = is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default);
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
@@ -71,7 +87,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
-            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) => None,
+            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) | Row::Hint(..) => None,
         }
     })
 }
@@ -127,8 +143,10 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 hotspot::set(!on, ping);
             }
         }
+        Op::PictureScreen => backdrop::next(),
         Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
         Op::DeskColor => wall::pick_color(_hwnd),
+        Op::WallpaperLink => wall::link::start(_hwnd),
         Op::FwDomain | Op::FwPrivate | Op::FwPublic | Op::SmartScreen | Op::Pua | Op::EdgeSmartScreen | Op::EdgePua | Op::Cfa | Op::MemoryIntegrity => security::toggle(op),
         Op::HotName => unsafe { open_prompt(_hwnd, Prompt::HotName) },
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
@@ -145,7 +163,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
-        Op::SettingsLayout => unsafe { toggle_layout(_hwnd, false) },
+        Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         _ => {}
     }
 }
@@ -169,8 +187,7 @@ mod nav;
 
 pub(super) use commands::{run_cmd, sync_ui_font_row};
 pub(super) use nav::{
-    clamp_scroll, go_home, goto, open_tile, refresh_page, release_tile, tile_under, toggle_layout,
-    view_max,
+    clamp_scroll, close_subview, go_home, fill, goto, net_arrived, refresh_page, start_drag, view_max,
 };
 
 #[cfg(test)]
@@ -183,7 +200,7 @@ mod tests {
         let (l, r) = col(cw, dpi);
         assert!(over_rows(cw, dpi, l) && over_rows(cw, dpi, r - 1), "the row column");
         assert!(!over_rows(cw, dpi, l - 1) && !over_rows(cw, dpi, r), "just outside it");
-        assert!(!over_rows(cw, dpi, 0) && !over_rows(cw, dpi, cw - 1), "the margins and the scrollbar");
+        assert!(!over_rows(cw, dpi, 0) && !over_rows(cw, dpi, cw - 1), "the sidebar and the scroll thumb");
         // a scaled display keeps the same rule
         let (l, r) = col(1400, 144);
         assert!(over_rows(1400, 144, l) && over_rows(1400, 144, r - 1) && !over_rows(1400, 144, r));

@@ -44,7 +44,8 @@ pub(super) unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> 
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
-    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
+    let flat = crate::opt(Opt::FlatBar) != 0;
+    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits(), flat));
     let (mut dc, mut bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
@@ -73,28 +74,7 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         aero_layer(dc, cr);
         return dc;
     }
-    // frosted-glass look: a hairline on top, a faint light catch under it, then the panel colour fading in
-    let lit = mix(pal().bg, pal().text, 0.045);
-    if vert() {
-        fill(dc, cr, pal().bg, 0);
-    } else {
-        for y in 0..h {
-            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, mix(lit, pal().bg, (y as f32 / sc(18) as f32).min(1.0)), 0);
-        }
-    }
-    winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
-    if vert() {
-        // the hairline faces the windows
-        let x = if i18n::style::side() == i18n::style::Side::Left { cr.right - 1 } else { 0 };
-        fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, pal().line, 0);
-    }
-    let edge = if at_top() { h - 1 } else { 0 }; // the hairline faces the windows
-    if !vert() {
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
-    }
-    if !at_top() && !vert() {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(pal().bg, pal().text, 0.08), 0);
-    }
+    super::frosted::frosted_layer(dc, cr, flat);
     dc
 }
 
@@ -117,6 +97,17 @@ pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
         fill(dc, RECT { left: edge, top: 0, right: edge + 1, bottom: h }, mix(p.line, p.text, 0.12), 0);
         let catch = if left_side { 0 } else { 1 };
         fill(dc, RECT { left: catch, top: 0, right: catch + 1, bottom: h }, mix(p.bg, p.text, 0.07), 0);
+        return;
+    }
+    // Sakura and Lagoon: the colour runs along the bar from the first glow to the second, with a bright edge to the windows
+    if let Some([a, b, _]) = i18n::style::style().glows() {
+        let step = sc(3).max(1);
+        for x in (0..cr.right).step_by(step as usize) {
+            let t = x as f32 / cr.right.max(1) as f32;
+            fill(dc, RECT { left: x, top: 0, right: x + step, bottom: h }, mix(p.bg, mix(a, b, t), 0.22), 0);
+        }
+        let edge = if at_top() { h - 2 } else { 0 };
+        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 2 }, mix(p.bg, p.accent, 0.75), 0);
         return;
     }
     let half = (h / 2).max(1);

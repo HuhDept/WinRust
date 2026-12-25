@@ -13,6 +13,12 @@ pub enum Enc {
     Ansi,
 }
 
+/// The line end a file is saved with: the one most of its lines have, so one pasted CRLF does not rewrite a whole LF file.
+pub(super) fn mostly_lf(s: &str) -> bool {
+    let crlf = s.matches("\r\n").count();
+    s.matches('\n').count() > 2 * crlf
+}
+
 pub(super) fn ansi_to_string(b: &[u8]) -> String {
     if b.is_empty() {
         return String::new();
@@ -49,7 +55,8 @@ pub fn decode(b: &[u8]) -> Option<(String, Enc)> {
         [0xFE, 0xFF, rest @ ..] => (utf16(rest, u16::from_be_bytes)?, Enc::Utf16Be),
         _ => match std::str::from_utf8(b) {
             Ok(s) => (s.to_string(), Enc::Utf8),
-            Err(_) => (ansi_to_string(b), Enc::Ansi),
+            // the system code page cannot read some bytes (always so when it is UTF-8): saving would write \u{FFFD} over them
+            Err(_) => (Some(ansi_to_string(b)).filter(|s| !s.contains('\u{FFFD}'))?, Enc::Ansi),
         },
     };
     (!r.0.contains('\0')).then_some(r)
@@ -67,6 +74,13 @@ pub(super) fn nul_preview(bytes: &[u8]) -> Option<String> {
         || s.chars().any(|c| c.is_control() && !matches!(c, '\0' | '\r' | '\n' | '\t'))
     { return None; }
     Some(s.replace('\0', "\u{2400}"))
+}
+
+/// Text the system code page cannot read whole: some of its bytes come out as \u{FFFD}.
+pub(super) fn bad_bytes_preview(b: &[u8]) -> Option<String> {
+    let s = ansi_to_string(b);
+    let bad = s.matches('\u{FFFD}').count();
+    (bad > 0 && bad <= s.len() / 8 && !s.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))).then_some(s)
 }
 
 pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
@@ -121,6 +135,24 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     (out, count)
 }
 
+/// Where the UTF-16 position `at` of `text` lands after `replace_all`: the matches before it moved it.
+pub fn place_after(text: &str, at: usize, needle: &str, with: &str) -> usize {
+    let mut units = 0;
+    let before = text.char_indices().find(|&(_, c)| {
+        units += c.len_utf16();
+        units > at
+    });
+    replace_all(&text[..before.map_or(text.len(), |b| b.0)], needle, with).0.encode_utf16().count()
+}
+
+/// Read the existing disk snapshot before the save conflict check.
+pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(p) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // a genuinely new or deleted file
+        Err(e) => Err(e), // unreadable is not missing: never overwrite without comparing
+    }
+}
 /// Writes beside the target and swaps it in: a failed write leaves the old file whole. An existing file keeps its
 /// permissions, encryption and streams (ReplaceFileW), a symlink stays a link.
 pub fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {

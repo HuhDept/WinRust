@@ -25,6 +25,7 @@ enum Kind {
     Head,
     Note, // a paragraph under the rows: wraps, and its row grows to fit it
     MenuList, // the Bar menu editor's picture of the menu: it grows to fit the menu it draws
+    PosPicker, // four clickable monitor previews for taskbar edge (Bottom, Top, Left, Right)
     Radio(bool),
     Toggle(bool),
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
@@ -39,12 +40,17 @@ struct Row {
     kind: Kind,
     swatch: Option<u32>,
     confirm: bool, // a second click does it ("click again")
+    preference: Option<&'static str>,
     act: Rc<dyn Fn(usize)>, // the chip's index for a Choice, 0 otherwise
 }
 
 impl Row {
     fn new(label: impl Into<String>, kind: Kind, act: impl Fn(usize) + 'static) -> Row {
-        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, act: Rc::new(act) }
+        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
+    }
+    fn preference(mut self, key: &'static str) -> Row {
+        self.preference = Some(key);
+        self
     }
     fn hint(mut self, h: impl Into<String>) -> Row {
         self.hint = h.into();
@@ -91,17 +97,20 @@ fn slide_offset(span: i32, ms: u32) -> i32 {
     (if t <= path { t } else { 2 * path - t }) as i32
 }
 
-/// The timers of the settings window: the middle button's autoscroll and the section names' slide.
+/// The timers of the settings window: the middle button's autoscroll, the section names' slide and the wheel's glide.
 const MID_TIMER: usize = 1;
 const SLIDE_TIMER: usize = 2;
-
+const GLIDE_TIMER: usize = 3;
 
 pub(crate) mod clock_format;
+mod about;
 mod dialogs;
 mod draw;
 mod draw_rows;
 mod field;
+mod line;
 mod nav;
+mod preferences;
 mod reset;
 mod rows;
 mod rows_bar;
@@ -116,6 +125,7 @@ mod tests;
 use dialogs::*;
 use draw::paint; // ours, not the bar's of the same name
 use field::*;
+use line::Line;
 use nav::*;
 use nav::{activate, frame, hit}; // ours, not the bar's of the same name
 use reset::*;
@@ -144,7 +154,7 @@ use cache::*;
 /// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
 /// with the focus ring on.
 unsafe fn current_rows() -> Vec<Row> {
-    let q = Q.with_borrow(|q| q.clone());
+    let q = Q.with_borrow(|q| q.text.clone());
     if q.trim().is_empty() {
         return rows(SEC.get());
     }
@@ -156,7 +166,7 @@ unsafe fn current_rows() -> Vec<Row> {
                 let name = secs[s].1;
                 v.push(Row::new(r.label, Kind::Action, move |_| {
                     let h = WIN.get();
-                    Q.with_borrow_mut(|q| q.clear()); // the list is the row's own section's rows again
+                    Q.take(); // the list is the row's own section's rows again
                     SEARCH_F.set(false);
                     goto(h, s); // a change of section clears the focus and the scroll
                     IN_SIDE.set(false);
@@ -175,25 +185,27 @@ unsafe fn current_rows() -> Vec<Row> {
     v
 }
 
-
 thread_local! {
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static SEC: Cell<usize> = const { Cell::new(0) };
     static FOCUS: Cell<Option<usize>> = const { Cell::new(None) }; // the keyboard's row in the content
     static IN_SIDE: Cell<bool> = const { Cell::new(true) }; // the keyboard is in the section list
     static KEYS: Cell<bool> = const { Cell::new(false) }; // the last input was a key: the focus ring shows
-    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
+    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) }; // last hit, to skip repaints on mouse moves within it
+    static POINTER: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
-    static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
+    static Q: RefCell<Line> = RefCell::default(); // what is typed to find a setting
     static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
     static SLIDE: Cell<u32> = const { Cell::new(0) }; // the section names' slide: ms since it began
     static ANIM: Cell<bool> = const { Cell::new(false) }; // the last paint drew a sliding name
+    static SLIDE_AT: Cell<u64> = const { Cell::new(0) }; // when the slide moved last
+    static MID_AT: Cell<(u64, f32)> = const { Cell::new((0, 0.0)) }; // when autoscroll moved last, and the part of a px left over
     static SLIDE_T: Cell<bool> = const { Cell::new(false) }; // the slide timer is armed
     static MID_ON: Cell<bool> = const { Cell::new(false) }; // the middle button's autoscroll is on
     static MIDS: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // its anchor (device px)
-    static MID_V: Cell<i32> = const { Cell::new(0) }; // the last step it took (logical px a tick)
+    static MID_V: Cell<i32> = const { Cell::new(0) }; // its speed (logical px in 25 ms)
     static SEEK: Cell<Option<usize>> = const { Cell::new(None) }; // a search result to bring into view on the next paint (its real tops)
     static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) }; // what the last paint drew where
     static TOPS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the last paint's row tops (logical px from the first row), and the end
@@ -212,20 +224,21 @@ fn title() -> &'static str {
 }
 
 /// (glyph, name, what it holds) of each section, in order.
-fn sections() -> [(&'static str, &'static str, &'static str); 11] {
-    [
+fn sections() -> [(&'static str, &'static str, &'static str); 12] {
+    rows_look::named([
         ("\u{E790}", t!("Тема и цвета", "Theme and colors", ja: "テーマと色", pt: "Tema e cores", zh: "主题与颜色", es: "Tema y colores", de: "Design und Farben", fr: "Thème et couleurs", tr: "Tema ve renkler", tw: "佈景主題與色彩", ko: "테마 및 색상", uk: "Тема й кольори"), t!("Готовый вид панели и окон и ваши цвета поверх него", "A ready-made look for the bar and windows, and your colors on top", ja: "バーとウィンドウのできあいの外観と、その上に適用する色", pt: "Uma aparência pronta para a barra e as janelas, e suas cores por cima", zh: "任务栏和窗口的现成外观，以及在其上的自定义颜色", es: "Un aspecto listo para la barra y las ventanas, y tus colores encima", de: "Ein fertiges Aussehen für Leiste und Fenster, darüber Ihre Farben", fr: "Une apparence prête à l’emploi pour la barre et les fenêtres, personnalisée avec vos couleurs", tr: "Çubuk ve pencereler için hazır görünüm; üstüne kendi renklerini ekle", tw: "工作列與視窗的現成外觀，以及套用在其上的自訂色彩", ko: "작업 표시줄과 창의 기본 모양 및 사용자 지정 색상", uk: "Готовий вигляд панелі й вікон та ваші кольори поверх нього")),
         ("\u{E8F1}", t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观", es: "Aspectos guardados", de: "Gespeicherte Designs", fr: "Apparences enregistrées", tr: "Kayıtlı görünümler", tw: "已儲存的外觀", ko: "저장된 모양", uk: "Збережені вигляди"), t!("Свои наборы на любое настроение", "Your own looks for any mood", ja: "気分に合わせたオリジナルの外観", pt: "Suas próprias aparências para qualquer humor", zh: "随心保存自己的外观", es: "Tus propias apariencias para cada momento", de: "Eigene Designs für jede Stimmung", fr: "Vos apparences, selon vos envies", tr: "Her ruh hâline bir görünüm", tw: "依心情儲存自己的外觀", ko: "원하는 모양을 저장하고 다시 사용", uk: "Власні набори під будь-який настрій")),
         ("\u{E740}", t!("Положение и размер", "Position and size", ja: "位置とサイズ", pt: "Posição e tamanho", zh: "位置与大小", es: "Posición y tamaño", de: "Position und Größe", fr: "Position et taille", tr: "Konum ve boyut", tw: "位置與大小", ko: "위치 및 크기", uk: "Положення та розмір"), t!("У какого края экрана и насколько крупно", "Which edge of the screen, and how big", ja: "画面のどの端に置くか、どのくらいの大きさか", pt: "Em qual borda da tela e de que tamanho", zh: "位于屏幕哪一边，以及大小", es: "En qué borde de la pantalla y de qué tamaño", de: "An welchem Bildschirmrand und wie groß", fr: "Bord de l’écran et dimensions", tr: "Ekranın hangi kenarında, ne kadar büyük?", tw: "螢幕的哪一側，以及大小", ko: "작업 표시줄을 둘 화면 가장자리와 크기", uk: "Біля якого краю екрана та якого розміру")),
         ("\u{E8A9}", t!("Кнопки на панели", "Buttons on the bar", ja: "バーのボタン", pt: "Botões na barra", zh: "任务栏按钮", es: "Botones de la barra", de: "Schaltflächen in der Leiste", fr: "Boutons de la barre", tr: "Çubuktaki düğmeler", tw: "工作列按鈕", ko: "작업 표시줄 버튼", uk: "Кнопки на панелі"), t!("Где они стоят и какие видны", "Where they sit and which are shown", ja: "ボタンの位置と表示するもの", pt: "Onde ficam e quais aparecem", zh: "按钮的位置以及显示哪些", es: "Dónde van y cuáles se muestran", de: "Wo sie stehen und welche angezeigt werden", fr: "Leur position et ceux qui sont affichés", tr: "Nerede duracaklar ve hangileri görünecek?", tw: "按鈕的位置與顯示項目", ko: "버튼 위치와 표시할 항목", uk: "Де розташовані та які показано")),
         ("\u{E7F4}", t!("Окна и уведомления", "Windows and notifications", ja: "ウィンドウと通知", pt: "Janelas e notificações", zh: "窗口与通知", es: "Ventanas y notificaciones", de: "Fenster und Benachrichtigungen", fr: "Fenêtres et notifications", tr: "Pencereler ve bildirimler", tw: "視窗與通知", ko: "창 및 알림", uk: "Вікна та сповіщення"), t!("Как ведут себя окна, мониторы и уведомления", "How windows, monitors and notifications behave", ja: "ウィンドウ、モニター、通知の動作", pt: "Como janelas, monitores e notificações se comportam", zh: "窗口、显示器和通知的行为", es: "Cómo se comportan las ventanas, los monitores y las notificaciones", de: "Wie sich Fenster, Monitore und Benachrichtigungen verhalten", fr: "Comportement des fenêtres, des écrans et des notifications", tr: "Pencereler, ekranlar ve bildirimler nasıl davransın?", tw: "視窗、顯示器與通知的運作方式", ko: "창, 모니터 및 알림 동작 설정", uk: "Як поводяться вікна, монітори та сповіщення")),
-        ("\u{E7F8}", t!("Динамический остров", "Dynamic Island", ja: "ダイナミック アイランド", pt: "Ilha dinâmica", zh: "灵动岛", es: "Isla dinámica", tw: "動態島", uk: "Динамічний острів"), t!("Капсула вверху экрана: часы, музыка, батарея", "A pill at the top of the screen: clock, music, battery", ja: "画面上部のピル: 時計、音楽、バッテリー", pt: "Uma cápsula no topo da tela: relógio, música, bateria", zh: "屏幕顶部的胶囊：时钟、音乐、电池", es: "Una cápsula en la parte superior de la pantalla: reloj, música, batería", tw: "螢幕頂端的膠囊列：時鐘、音樂、電池", uk: "Капсула вгорі екрана: годинник, музика, батарея")),
-        ("\u{E722}", t!("Снимки экрана", "Screenshots", tw: "螢幕擷取畫面", zh: "截图", es: "Capturas de pantalla", uk: "Знімки екрана"), t!("Клавиша, куда сохранять, формат и загрузка", "Hotkey, where to save, format and upload", tw: "快速鍵、儲存位置、格式與上傳", zh: "快捷键、保存位置、格式和上传", es: "Atajo, dónde guardar, formato y subida", uk: "Клавіша, куди зберігати, формат і завантаження")),
+        ("\u{E7F8}", t!("Динамический остров", "Dynamic Island", ja: "ダイナミック アイランド", pt: "Ilha dinâmica", zh: "灵动岛", es: "Isla dinámica", tw: "動態島", uk: "Динамічний острів"), t!("Капсула вверху экрана: часы, музыка, батарея", "A pill at the top of the screen: clock, music, battery", ja: "画面上部のピル: 時計、音楽、バッテリー", pt: "Uma cápsula no topo da tela: relógio, música, bateria", zh: "屏幕顶部的胶囊：时钟、音乐、电池", es: "Una cápsula en la parte superior de la pantalla: reloj, música, batería", tw: "螢幕頂端的膠囊列：時鐘、音樂、電池", uk: "Капсула вгорі екрана: годинник, музика, батарея", fr: "Une pastille en haut de l’écran : horloge, musique, batterie", de: "Eine Pille oben auf dem Bildschirm: Uhr, Musik, Akku", tr: "Ekranın üstünde bir hap: saat, müzik, pil")),
+        ("\u{E722}", t!("Снимки экрана", "Screenshots", tw: "螢幕擷取畫面", zh: "截图", es: "Capturas de pantalla", uk: "Знімки екрана", fr: "Captures d’écran", de: "Bildschirmfotos", tr: "Ekran görüntüleri"), t!("Клавиша, куда сохранять, формат и загрузка", "Hotkey, where to save, format and upload", tw: "快速鍵、儲存位置、格式與上傳", zh: "快捷键、保存位置、格式和上传", es: "Atajo, dónde guardar, formato y subida", uk: "Клавіша, куди зберігати, формат і завантаження", fr: "Raccourci, destination, format et envoi", de: "Tastenkürzel, Speicherort, Format und Hochladen", tr: "Kısayol, kayıt yeri, biçim ve karşıya yükleme")),
         ("\u{E774}", t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", es: "Idioma", de: "Sprache", fr: "Langue", tr: "Dil", tw: "語言", ko: "언어", uk: "Мова"), t!("Язык всех программ WinRust", "The language of every WinRust program", ja: "すべての WinRust プログラムの言語", pt: "O idioma de todos os programas da WinRust", zh: "所有 WinRust 程序的语言", es: "El idioma de todos los programas de WinRust", de: "Die Sprache aller WinRust-Programme", fr: "Langue de tous les programmes WinRust", tr: "Tüm WinRust programlarının dili", tw: "所有 WinRust 程式的語言", ko: "모든 WinRust 프로그램의 언어", uk: "Мова всіх програм WinRust")),
         ("\u{E777}", t!("Сброс", "Reset", ja: "リセット", pt: "Restaurar", zh: "重置", es: "Restablecer", de: "Zurücksetzen", fr: "Réinitialiser", tr: "Sıfırla", tw: "重設", ko: "초기화", uk: "Скидання"), t!("Тема, цвета, панель. Сохранённые виды останутся", "Theme, colors, bar. Saved looks stay", ja: "テーマ、色、バー。保存した外観は残ります", pt: "Tema, cores, barra. As aparências salvas permanecem", zh: "主题、颜色、任务栏。已保存的外观保留", es: "Tema, colores, barra. Los aspectos guardados se conservan", de: "Design, Farben, Leiste. Gespeicherte Designs bleiben erhalten", fr: "Thème, couleurs et barre. Les apparences enregistrées sont conservées", tr: "Tema, renkler ve çubuk sıfırlanır. Kayıtlı görünümler kalır", tw: "佈景主題、色彩、工作列。已儲存的外觀會保留", ko: "테마, 색상, 작업 표시줄을 초기화합니다. 저장한 모양은 유지됩니다.", uk: "Тема, кольори, панель. Збережені вигляди залишаться")),
         ("\u{E700}", t!("Меню панели", "Bar menu", ja: "バーのメニュー", pt: "Menu da barra", zh: "任务栏菜单", es: "Menú de la barra", de: "Leistenmenü", fr: "Menu de la barre", tr: "Çubuk menüsü", tw: "工作列選單", ko: "작업 표시줄 메뉴", uk: "Меню панелі"), t!("Что открывает правый клик по панели, и в каком порядке", "What a right click on the bar opens, and in what order", ja: "バーを右クリックしたときの項目とその順序", pt: "O que um clique direito na barra abre, e em que ordem", zh: "右键点击任务栏打开的内容及其顺序", es: "Lo que abre un clic derecho en la barra, y en qué orden", de: "Was ein Rechtsklick auf die Leiste öffnet, und in welcher Reihenfolge", fr: "Ce qu'ouvre un clic droit sur la barre, et dans quel ordre", tr: "Çubuğa sağ tıklamanın açtığı şey ve sırası", tw: "在工作列上按一下滑鼠右鍵時會開啟的項目及其順序", ko: "작업 표시줄을 오른쪽 클릭했을 때 열리는 항목과 순서", uk: "Що відкриває правий клік по панелі та в якому порядку")),
         ("\u{E823}", clock_format::label(), t!("Дата и время", "Date and time", tw: "日期與時間格式", zh: "日期和时间格式", ja: "日付と時刻", ko: "날짜 및 시간", de: "Datum und Uhrzeit", fr: "Date et heure", es: "Fecha y hora", pt: "Data e hora", cs: "Datum a čas", tr: "Tarih ve saat", uk: "Дата й час")),
-    ]
+        ("\u{E946}", t!("О программе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про програму"), t!("Версия и обновления WinRust", "The version of WinRust and its updates", ja: "WinRust のバージョンと更新", pt: "A versão do WinRust e suas atualizações", zh: "WinRust 的版本与更新", es: "La versión de WinRust y sus actualizaciones", de: "Die Version von WinRust und Updates", fr: "La version de WinRust et ses mises à jour", tr: "WinRust sürümü ve güncellemeleri", tw: "WinRust 的版本與更新", ko: "WinRust 버전 및 업데이트", uk: "Версія WinRust та оновлення")),
+    ])
 }
 
 pub(crate) fn style_name(s: i18n::style::Style) -> &'static str {

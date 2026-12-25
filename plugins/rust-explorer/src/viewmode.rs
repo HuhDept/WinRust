@@ -9,6 +9,8 @@ pub(super) const FIRST: usize = 50;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 /// Menu id of "Decrease space between items (compact view)" (#1786).
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
+/// Menu id of "Item check boxes" (#2759).
+pub(super) const CHECKS: usize = COMPACT_VIEW + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -30,7 +32,7 @@ pub(super) fn small_label() -> &'static str { t!("Мелкие значки", "S
 
 /// Adds the views to menu `m`, the one shown now ticked.
 pub(super) unsafe fn append(m: HMENU) {
-    let size = saved_thumb_size();
+    let size = view_size();
     let now = if ST.with_borrow(|st| st.thumbs) { FIRST + named(size) } else { DETAILS };
     let rows = [
         (0, "\u{E91B}", t!("Огромные значки", "Extra large icons", ja: "特大アイコン", pt: "Ícones extra grandes", zh: "超大图标", es: "Íconos muy grandes", de: "Extra große Symbole", fr: "Très grandes icônes", tr: "Çok büyük simgeler", tw: "超大圖示", ko: "아주 큰 아이콘", uk: "Величезні значки")),
@@ -40,7 +42,7 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
-    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); }
+    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); ownstyle::append(m); }
 }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
@@ -49,6 +51,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
+    if id == CHECKS { return ui::checks::toggle(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -57,13 +60,12 @@ pub(super) fn pick(h: HWND, id: usize) {
 
 /// The toolbar's View button: its menu under it.
 pub(super) fn drop_down(h: HWND) {
-    if showing_drives() { return; } // This PC has the one view
     let id = unsafe {
         let m = CreatePopupMenu();
         append(m);
         menu::track_at(h, m, ui::view_menu_anchor())
     };
-    if id > 0 { pick(h, id as usize); }
+    if id as usize >= ownstyle::FIRST { ownstyle::pick(h, id as usize) } else if id > 0 { pick(h, id as usize); }
 }
 
 #[cfg(test)]

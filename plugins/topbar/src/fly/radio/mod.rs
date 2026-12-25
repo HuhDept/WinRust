@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) fn auth_name(a: i32) -> &'static str {
     match a {
-        1 => t!("Открытая", "Open", ja: "オープン", pt: "Aberta", zh: "开放", es: "Abrir", de: "Offen", tr: "Aç", tw: "開放", uk: "Відкрита"),
+        1 => t!("Открытая", "Open", ja: "オープン", pt: "Aberta", zh: "开放", es: "Abierta", de: "Offen", fr: "Ouvert", tr: "Açık", tw: "開放", uk: "Відкрита"),
         2 => "WEP",
         3 => "WPA",
         4 => "WPA‑Personal",
@@ -44,12 +44,16 @@ fn ssid_label(b: &[u8]) -> String {
 }
 
 
+mod adapters;
 mod brightness;
 mod wlan;
 
 pub(crate) use brightness::brightness_fast;
+pub(in crate::fly) use adapters::{CTX_WAY, Way, ctx_w, join_with, open_ctx, row_of, same_adapter};
 pub(in crate::fly) use brightness::{read_brightness, set_brightness};
-pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_rows, wifi_radio};
+pub(in crate::fly) use wlan::{with_iface, read_nets, apply_networks, start_connecting, forget, wifi_connect, wifi_join, wifi_rows, wifi_radio, wifi_on};
+#[cfg(test)]
+pub(in crate::fly) use wlan::wifi_is_on;
 #[cfg(test)]
 use wlan::join_auth;
 

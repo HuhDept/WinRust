@@ -307,13 +307,13 @@ mod tile_tests {
 
     #[test]
     fn saved_order_survives_junk_and_moves() {
-        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
         // an order saved before the VPN tile came keeps its places, the newer tiles last
-        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10]);
+        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11]);
         let o = parse_order("");
-        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10]);
-        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10]);
+        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
         assert_eq!(moved(o, 4, 4), o);
     }
 
@@ -356,26 +356,48 @@ mod tile_tests {
     }
 
     #[test]
+    fn switch_user_is_offered_only_with_other_accounts() {
+        assert_eq!(crate::start_power(true, true), [0, 6, 5, 1, 4, 2, 3]);
+        assert_eq!(crate::start_power(false, false), [0, 5, 1, 2, 3]);
+        for p in 0..=5u8 {
+            assert_ne!(super::power_face(p), super::power_face(6));
+            assert_ne!(crate::power_question(p), crate::power_question(6));
+            assert_ne!(crate::power_verb(p), crate::power_verb(6));
+        }
+    }
+
+    #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
         let vis = visible_order(base, none);
-        assert_eq!(vis, vec![3, 4, 5, 7, 8, 10]);
-        assert_eq!(tile_rows_for(vis.len()), 2);
+        assert_eq!(vis, vec![3, 4, 5, 7, 8, 10, 11]);
+        assert_eq!(tile_rows_for(vis.len()), 3);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
-        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10]);
-        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10]);
+        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10, 11]);
+        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
         // the VPN tile shows only where there is a VPN to switch
-        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..11).collect::<Vec<u8>>());
+        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..12).collect::<Vec<u8>>());
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
+        // the glass panel: four wide ones, the rest round, five a row
+        assert_eq!([3, 9, 10, 11].map(round_rows), [1, 1, 2, 2]);
     }
 }
 
 #[cfg(test)]
 mod flyout_pos_tests {
-    use super::{Kind, flyout_x};
+    use super::{Kind, flyout_x, over_bar_x};
+
+    #[test]
+    fn start_opens_over_its_button_on_another_monitors_dock() {
+        assert_eq!(over_bar_x(Kind::Start, (-1410, -510), 640, true, 8), -1410);
+        assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, false, 8), -1280); // the plain bar: its buttons are in the middle
+        assert_eq!(over_bar_x(Kind::Cal, (-1410, -510), 330, true, 8), -848);
+        // the plain bar with its buttons at the left (#2481): from its edge, `place_at_bar` adds the margin
+        assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, true, 8), -1920);
+    }
 
     #[test]
     fn flyouts_align_with_full_width_dock_and_fitted_bars() {
@@ -411,6 +433,16 @@ mod flyout_pos_tests {
     }
 
     #[test]
+    fn start_opens_level_with_its_button_on_a_side_bar() {
+        use super::side_start_y;
+        assert_eq!(side_start_y(50, 640, 0, 1080, 8), 50); // the button at the top
+        assert_eq!(side_start_y(4, 640, 0, 1080, 8), 8);
+        assert_eq!(side_start_y(700, 640, 0, 1080, 8), 432); // whole on the screen: up to its bottom edge
+        assert_eq!(side_start_y(-1030, 640, -1080, 0, 8), -1030); // a monitor above the primary one
+        assert_eq!(side_start_y(50, 900, 0, 768, 8), 8); // taller than the screen: its top stays on it
+    }
+
+    #[test]
     fn map_coord_translates_virtualized_coords_after_scale_change() {
         use super::map_coord;
         // Scale unchanged: identity
@@ -433,7 +465,7 @@ mod disconnect_tests {
     use super::*;
 
     fn net(ssid: &str, connected: bool, g: u128) -> Net {
-        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g) }
+        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g), adapter: String::new(), ways: vec![], conn: None }
     }
 
     #[test]
@@ -445,5 +477,22 @@ mod disconnect_tests {
         assert_eq!(disconnect_target(&nets, 0).map(|g| g.data1), Some(0x1111_1111));
         assert_eq!(disconnect_target(&nets, 1).map(|g| g.data1), Some(0x2222_2222));
         assert_eq!(disconnect_target(&nets, 2).map(|g| g.data1), None);
+    }
+
+    #[test]
+    fn wifi_scan_rect_follows_radio_state_when_disconnected() {
+        let prev_wifi = WIFI.replace(-1);
+        let prev_nets = NETS.replace(Vec::new());
+        let prev_radio = wlan_radio_on();
+        let has_scan = || rects(Kind::Wifi).iter().any(|(_, a)| *a == Act::WifiScan);
+        set_wlan_radio(Some(true));
+        assert!(wifi_on(), "Wi-Fi ON-but-disconnected with empty NETS must report on");
+        assert!(has_scan(), "manual scan button must be clickable when Wi-Fi radio is on");
+        set_wlan_radio(Some(false));
+        assert!(!wifi_on(), "Wi-Fi OFF with empty NETS must report off");
+        assert!(!has_scan(), "manual scan button must be hidden when Wi-Fi radio is off");
+        set_wlan_radio(prev_radio);
+        NETS.set(prev_nets);
+        WIFI.set(prev_wifi);
     }
 }

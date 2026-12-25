@@ -3,11 +3,12 @@
 use winrust_common::files::{TEMP_AGE, clean_dir, dir_bytes};
 use std::{
     ptr::null,
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::{Mutex, atomic::{AtomicU64, Ordering::Relaxed}},
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::Foundation::*;
 
-pub static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);
+static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);
 
 pub(super) const BIN_UNSET: u64 = u64::MAX;
 pub(super) const BIN_BUSY: u64 = u64::MAX - 1;
@@ -18,8 +19,23 @@ fn temp_dir() -> std::path::PathBuf {
     std::env::temp_dir()
 }
 
-/// Measures the temp folder in a thread (it can be large); `done` runs afterwards.
+const TEMP_EVERY: Duration = Duration::from_secs(600);
+static TEMP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn temp_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= TEMP_EVERY)
+}
+
+/// Measures the temp folder in a thread; `done` runs afterwards. Not again for 10 minutes: tens of thousands of files take
+/// seconds of a core.
 pub fn measure_temp(done: impl FnOnce() + Send + 'static) {
+    {
+        let Ok(mut at) = TEMP_AT.lock() else { return };
+        if !temp_due(*at, Instant::now()) {
+            return;
+        }
+        *at = Some(Instant::now());
+    }
     std::thread::spawn(move || {
         TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
         done();
@@ -55,7 +71,7 @@ pub fn bin_bytes() -> u64 {
 }
 
 pub(super) fn begin_bin(slot: &AtomicU64) -> bool {
-    slot.compare_exchange(BIN_UNSET, BIN_BUSY, Relaxed, Relaxed).is_ok()
+    slot.swap(BIN_BUSY, Relaxed) != BIN_BUSY
 }
 
 pub(super) fn finish_bin(slot: &AtomicU64, bytes: u64) -> bool {
@@ -63,7 +79,7 @@ pub(super) fn finish_bin(slot: &AtomicU64, bytes: u64) -> bool {
 }
 
 /// Measures the recycle bin in a thread: SHQueryRecycleBinW walks every drive and can stall on an empty card reader (#720).
-/// Starts at most one query; a stale result is dropped if `empty_bin` cleared the bin meanwhile.
+/// Every visit of the page counts again, one query at a time; a stale result is dropped if `empty_bin` cleared the bin meanwhile.
 pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
     if !begin_bin(&BIN_BYTES) {
         return;
@@ -101,3 +117,16 @@ pub fn empty_bin(hwnd: HWND) -> bool {
 // Windows' own night light is an undocumented per-build registry blob, so this is a colour-temperature filter of its own:
 // a gamma ramp on every display, kept by a small background process of this exe (`--nightlight`) that follows the setting.
 
+
+#[cfg(test)]
+mod temp_tests {
+    use super::*;
+
+    #[test]
+    fn temp_is_measured_again_only_after_ten_minutes() {
+        let t = Instant::now();
+        assert!(temp_due(None, t));
+        assert!(!temp_due(Some(t), t + TEMP_EVERY - Duration::from_secs(1)));
+        assert!(temp_due(Some(t), t + TEMP_EVERY));
+    }
+}

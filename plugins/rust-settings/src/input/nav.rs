@@ -1,10 +1,39 @@
-//! Page navigation, home tile clicks, layout toggling, and scroll clamping.
+//! Page navigation, slider grabs, and scroll clamping.
 
 use super::*;
 
 /// Reads the rows of the page on screen again (not while a list is open or something is being dragged). The rows are read
 /// outside the borrow of the state: the Win32/COM calls that read them can run the window procedure (STA message pumping).
 pub(crate) unsafe fn refresh_page(hwnd: HWND) {
+    if APP.with_borrow(|a| a.page == NET_PAGE) {
+        netdata::read(); // `net_arrived` shows what it found
+    }
+    unsafe { show_page(hwnd) }
+}
+
+/// Builds the rows of a page that does not have them yet (the start skips what is not on screen).
+pub(crate) fn fill(i: usize) {
+    if APP.with_borrow(|a| a.pages.get(i).is_none_or(|p| !p.rows.is_empty())) {
+        return;
+    }
+    if i == NET_PAGE {
+        netdata::read();
+    }
+    let rows = pages_for(|j| j == i).swap_remove(i).rows; // outside the borrow, as in show_page
+    APP.with_borrow_mut(|a| a.pages[i].rows = rows);
+}
+
+/// The network was read in its thread.
+pub(crate) unsafe fn net_arrived(hwnd: HWND) {
+    if APP.with_borrow(|a| a.page == NET_PAGE) {
+        unsafe { show_page(hwnd) }
+    } else {
+        let rows = network_rows();
+        APP.with_borrow_mut(|a| if let Some(p) = a.pages.get_mut(NET_PAGE) { p.rows = rows });
+    }
+}
+
+unsafe fn show_page(hwnd: HWND) {
     unsafe {
         let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
         let (rows, layout) = if busy { (None, None) } else { (dynamic(page, &mut apps), (page == 0).then(display::layout)) };
@@ -15,12 +44,11 @@ pub(crate) unsafe fn refresh_page(hwnd: HWND) {
             }
             if let Some(rows) = rows {
                 if let Some(p) = a.pages.get_mut(page) {
-                    if page == SECURITY_PAGE {
-                        p.title = security::page_title();
-                    }
                     p.rows = rows;
                 }
-                a.hover = a.hover.filter(|&i| a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
+                // the overview and the pages of cards light up a card, not a row
+                let cards = a.home || a.page == SECURITY_PAGE && security::is_home() || a.page == TOPBAR_PAGE && topbar_opts::is_home();
+                a.hover = a.hover.filter(|&i| cards || a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
             }
         });
         clamp_scroll(hwnd, 0);
@@ -30,15 +58,6 @@ pub(crate) unsafe fn refresh_page(hwnd: HWND) {
 
 /// Opens page `i` (the pages that change by themselves are read fresh).
 pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
-    unsafe { show_page(hwnd, i, false) }
-}
-
-/// Grows tile `i` into its page.
-pub(crate) unsafe fn open_tile(hwnd: HWND, i: usize) {
-    unsafe { show_page(hwnd, i, true) }
-}
-
-unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
     unsafe {
         close_prompt(hwnd);
         let search = GetDlgItem(hwnd, APP_SEARCH);
@@ -47,7 +66,7 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
             DestroyWindow(search);
         }
         APP.with_borrow_mut(|a| {
-            (a.pick, a.armed, a.focus) = (None, None, None);
+            (a.pick, a.armed, a.found) = (None, None, None);
             (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
             a.app_query.clear();
             if i == APPS_PAGE {
@@ -57,11 +76,19 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
                 security::close_view();
                 security::forget();
             }
+            if i == TOPBAR_PAGE {
+                topbar_opts::go_cards();
+            }
         });
-        // Reads below can pump messages: the first paint of the page must already know its transition.
-        home::FX.with_borrow_mut(|f| f.enter(from_tile.then_some((i, true))));
+        fill(i);
+        // Reads below can pump messages: the first paint of the page must already know that it is new.
+        fx::FX.with_borrow_mut(|f| f.enter());
         match i {
-            APPS_PAGE => open_app_search(hwnd),
+            APPS_PAGE => {
+                open_app_search(hwnd);
+                ext::read_programs(ping);
+            }
+            0 => bright::refresh(ping),
             NET_PAGE => {
                 wifi::scan();
                 hotspot::refresh(ping);
@@ -69,9 +96,7 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
             BT_PAGE => bt::refresh(ping),
             WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
             2 => {
-                if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
-                    ext::measure_temp(ping);
-                }
+                ext::measure_temp(ping);
                 ext::measure_bin(ping);
             }
             _ => {}
@@ -80,81 +105,46 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
     }
 }
 
-/// The button came up: the tile it went down on opens, unless the pointer left it.
-pub(crate) unsafe fn release_tile(hwnd: HWND, lp: LPARAM) {
-    unsafe {
-        let Some(i) = home::FX.with_borrow_mut(|f| {
-            let i = f.pressed;
-            f.release();
-            i
-        }) else { return };
-        let mut rc: RECT = std::mem::zeroed();
-        GetClientRect(hwnd, &mut rc);
-        if tile_under(rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32) == Some(i) {
-            open_tile(hwnd, i);
+/// Grabs the slider `dial` whose bar runs from `l` to `r`, setting it to where it was pressed.
+pub(crate) unsafe fn start_drag(hwnd: HWND, dial: Dial, l: i32, r: i32, x: i32) {
+    if dial.level().is_none() {
+        return; // no such device: the bar is only a track
+    }
+    dial.set(slider_value(x, l, r));
+    APP.with_borrow_mut(|a| a.drag = Some(Drag { dial, l, r }));
+    unsafe { SetCapture(hwnd) };
+}
+
+/// Closes a Security or Topbar sub-page back to its card grid.
+pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
+    let closed = APP.with_borrow(|a| {
+        if a.home {
+            return false;
         }
-        InvalidateRect(hwnd, null(), 0);
-    }
-}
-
-pub(crate) fn tile_under(cw: i32, x: i32, y: i32) -> Option<usize> {
-    if is_list_layout() {
-        return None;
-    }
-    APP.with_borrow(|a| if a.home { home::tile_at(a.pages.len(), cw, a.dpi, a.scroll, x, y) } else { None })
-}
-
-/// Switches between the home-grid layout and the left-sidebar list layout, persisting the choice.
-pub(crate) unsafe fn toggle_layout(hwnd: HWND, go_home_on_grid: bool) {
-    let next = !is_list_layout();
-    set_list_layout(next);
-    unsafe {
-        close_prompt(hwnd);
-        let page = APP.with_borrow_mut(|a| {
-            (a.pick, a.armed, a.hover, a.nav_hover, a.layout_hover, a.focus) = (None, None, None, None, false, None);
-            a.page
-        });
-        if next {
-            goto(hwnd, page);
-        } else if go_home_on_grid {
-            let search = GetDlgItem(hwnd, APP_SEARCH);
-            if !search.is_null() {
-                SetFocus(hwnd);
-                DestroyWindow(search);
-            }
-            APP.with_borrow_mut(|a| {
-                a.scroll = 0;
-                a.home = true;
-                a.app_query.clear();
-            });
-            clamp_scroll(hwnd, 0);
-            home::FX.with_borrow_mut(|f| f.enter(None));
-        } else {
-            let search = GetDlgItem(hwnd, APP_SEARCH);
-            if !search.is_null() {
-                let mut rc: RECT = std::mem::zeroed();
-                GetClientRect(hwnd, &mut rc);
-                let dpi = APP.with_borrow(|a| a.dpi);
-                let (_, e) = search_rect(rc.right, dpi);
-                MoveWindow(search, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
-            }
-            clamp_scroll(hwnd, 0);
-        }
-        InvalidateRect(hwnd, null(), 0);
-    }
-}
-
-/// The page shrinks back into its tile (or returns from a Security sub-page to the card grid).
-pub(crate) unsafe fn go_home(hwnd: HWND) {
-    unsafe {
-        if APP.with_borrow(|a| !a.home && a.page == SECURITY_PAGE) && !security::is_home() {
+        if a.page == SECURITY_PAGE && !security::is_home() {
             security::close_view();
-            APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+            return true;
+        }
+        if a.page == TOPBAR_PAGE && !topbar_opts::is_home() {
+            topbar_opts::close_view();
+            return true;
+        }
+        false
+    });
+    if closed {
+        APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+        unsafe {
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);
-            return;
         }
-        if is_list_layout() {
+    }
+    closed
+}
+
+/// Back to the overview (or from a Security / Topbar sub-page to its cards).
+pub(crate) unsafe fn go_home(hwnd: HWND) {
+    unsafe {
+        if close_subview(hwnd) {
             return;
         }
         close_prompt(hwnd);
@@ -163,25 +153,29 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
             SetFocus(hwnd);
             DestroyWindow(search);
         }
-        let from = APP.with_borrow_mut(|a| {
+        APP.with_borrow_mut(|a| {
             (a.pick, a.armed) = (None, None);
             (a.scroll, a.hover, a.home) = (0, None, true);
             a.app_query.clear();
-            a.page
         });
-        home::FX.with_borrow_mut(|f| f.enter(Some((from, false))));
+        overview::read_display();
+        overview::refresh();
+        bright::refresh(ping);
+        fx::FX.with_borrow_mut(|f| f.enter());
         InvalidateRect(hwnd, null(), 0);
     }
 }
 
 
-/// The most the view on screen (the home grid, the Security cards or the rows of a page) can be scrolled (logical px) in a
+/// The most the view on screen (the overview, the Security cards or the rows of a page) can be scrolled (logical px) in a
 /// client area `cw` x `ch` (device px).
 pub(crate) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
     if a.home {
-        home::home_max_scroll(a.pages.len(), cw, ch, a.dpi.max(1))
+        overview::max_scroll(cw, ch, a.dpi)
     } else if a.page == SECURITY_PAGE && security::is_home() {
         security::home_max_scroll(cw, ch, a.dpi.max(1))
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        topbar_opts::home_max_scroll(cw, ch, a.dpi.max(1))
     } else {
         max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), ch * 96 / a.dpi.max(1))
     }
@@ -193,8 +187,7 @@ pub(crate) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
         GetClientRect(hwnd, &mut rc);
         APP.with_borrow_mut(|a| {
             a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
-            a.nav_scroll = a.nav_scroll.clamp(0, nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1)));
+            a.nav_scroll = a.nav_scroll.clamp(0, sidebar::max_scroll(sidebar::entries(&a.pages, &a.nav_query).len(), rc.bottom * 96 / a.dpi.max(1)));
         });
     }
 }
-

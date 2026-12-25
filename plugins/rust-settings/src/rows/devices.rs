@@ -35,8 +35,11 @@ pub(crate) fn wifi_note(n: &wifi::Net) -> String {
 
 /// Adapters with their addresses, Wi-Fi on/off, the visible networks, then the system pages for VPN and proxy.
 pub(crate) fn network_rows() -> Vec<Row> {
+    let Some(data) = netdata::get() else {
+        return vec![Row::Header(t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…").into())];
+    };
     let mut rows = vec![];
-    let adapters = net::adapters();
+    let adapters = data.adapters;
     if !adapters.is_empty() {
         rows.push(Row::Header(t!("Подключения", "Connections", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення").into()));
     }
@@ -46,13 +49,13 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Adapter(a, open));
         rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
     }
-    let radio = wifi::radio();
+    let radio = data.radio;
     RADIO.set(radio);
     if let Some((_, hw)) = radio {
         rows.push(Row::Header("Wi-Fi".into()));
         let label = if hw { "Wi-Fi".into() } else { t!("Wi-Fi выключен кнопкой на устройстве", "Wi-Fi is off by the hardware switch", ja: "Wi-Fi がハードウェア スイッチでオフになっています", pt: "O Wi-Fi está desligado pela chave de hardware", zh: "Wi-Fi 已被硬件开关关闭", es: "El Wi-Fi está apagado con el interruptor físico", de: "Wi-Fi ist über den Hardwareschalter ausgeschaltet", fr: "Le Wi-Fi est désactivé par le commutateur matériel", tr: "Wi-Fi donanım anahtarıyla kapalı", tw: "Wi-Fi 已被硬體開關關閉", uk: "Wi-Fi вимкнено апаратним перемикачем на пристрої").into() };
         rows.push(Row::Switch(label, radio_on, Op::Radio));
-        for n in wifi::list().into_iter().take(12) {
+        for n in data.networks.into_iter().take(12) {
             let note = wifi_note(&n);
             rows.push(Row::Wifi(n, note));
         }
@@ -75,7 +78,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Info(t!("Последняя ошибка", "Last error", ja: "最後のエラー", pt: "Último erro", zh: "上次错误", es: "Último error", de: "Letzter Fehler", fr: "Dernière erreur", tr: "Son hata", tw: "上次錯誤", uk: "Остання помилка").into(), hs.note));
     }
     rows.push(Row::Header("VPN".into()));
-    let vpns = ext::vpns();
+    let vpns = data.vpns;
     if vpns.is_empty() {
         rows.push(Row::Info(t!("VPN-подключения", "VPN connections", ja: "VPN 接続", pt: "Conexões VPN", zh: "VPN 连接", es: "Conexiones VPN", de: "VPN-Verbindungen", fr: "Connexions VPN", tr: "VPN bağlantıları", tw: "VPN 連線", uk: "VPN-підключення").into(), t!("не настроены", "none set up", ja: "未設定", pt: "nenhuma configurada", zh: "尚未设置", es: "ninguna configurada", de: "keine eingerichtet", fr: "aucune configuration", tr: "henüz ayarlanmamış", tw: "尚未設定", uk: "не налаштовано").into()));
     }
@@ -83,7 +86,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         let state = if v.on { t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") } else { t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено") };
         rows.push(Row::Item(v.name.clone(), state.into(), Cmd::Vpn(v)));
     }
-    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理", es: "Proxy", tw: "Proxy", uk: "Проксі-сервер").into()));
+    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理", es: "Proxy", tw: "Proxy", uk: "Проксі-сервер", fr: "Proxy", de: "Proxy", tr: "Proxy").into()));
     rows.push(toggle_row(t!("Использовать прокси-сервер", "Use a proxy server", ja: "プロキシ サーバーを使う", pt: "Usar um servidor proxy", zh: "使用代理服务器", es: "Usar un servidor proxy", de: "Proxyserver verwenden", fr: "Utiliser un serveur proxy", tr: "Proxy sunucusu kullan", tw: "使用 Proxy 伺服器", uk: "Використовувати проксі-сервер"), ext::INET, "ProxyEnable", 1, 0));
     rows.push(Row::Cycle(t!("Адрес прокси-сервера", "Proxy address", ja: "プロキシ アドレス", pt: "Endereço do proxy", zh: "代理地址", es: "Dirección del proxy", de: "Proxyadresse", fr: "Adresse du proxy", tr: "Proxy adresi", tw: "Proxy 位址", uk: "Адреса проксі-сервера").into(), ext::proxy_text, Op::Proxy));
     rows.push(Row::Cycle(t!("Скрипт настройки (PAC)", "Setup script (PAC)", ja: "セットアップ スクリプト (PAC)", pt: "Script de configuração (PAC)", zh: "设置脚本 (PAC)", es: "Script de configuración (PAC)", de: "Konfigurationsskript (PAC)", fr: "Script de configuration (PAC)", tr: "Kurulum betiği (PAC)", tw: "設定指令碼 (PAC)", uk: "Скрипт налаштування (PAC)").into(), ext::pac_text, Op::Pac));
@@ -115,9 +118,12 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
         Row::Cycle(t!("Разрешение", "Resolution", ja: "解像度", pt: "Resolução", zh: "分辨率", es: "Resolución", de: "Auflösung", fr: "Résolution", tr: "Çözünürlük", tw: "解析度", ko: "해상도", uk: "Роздільна здатність").into(), res_text, Op::Res),
         Row::Cycle(t!("Частота обновления", "Refresh rate", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", es: "Frecuencia de actualización", de: "Bildwiederholrate", fr: "Fréquence de rafraîchissement", tr: "Yenileme hızı", tw: "重新整理率", ko: "새로 고침 빈도", uk: "Частота оновлення").into(), hz_text, Op::Hz),
         Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放", es: "Escala", de: "Skalierung", fr: "Échelle", tr: "Ölçek", tw: "縮放比例", ko: "배율", uk: "Масштаб").into(), scale_text, Op::Scale),
-        Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향", uk: "Орієнтація").into(), orient_text, Op::Orient),
-        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR").into(), hdr_on, Op::Hdr),
+        Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향", uk: "Орієнтація", fr: "Orientation", de: "Ausrichtung", tr: "Yönlendirme").into(), orient_text, Op::Orient),
+        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR").into(), hdr_on, Op::Hdr),
     ]);
+    if bright::level().is_some() {
+        rows.push(Row::Slider(brightness_text().into(), Dial::Bright));
+    }
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {
         rows.push(Row::Switch(t!("Панель задач на этом дисплее", "Taskbar on this display", ja: "このディスプレイにタスクバーを表示", pt: "Barra de tarefas nesta tela", zh: "在此显示器上显示任务栏", es: "Barra de tareas en esta pantalla", de: "Taskleiste auf diesem Bildschirm", fr: "Barre des tâches sur cet écran", tr: "Bu ekranda görev çubuğu", tw: "在此顯示器上顯示工作列", ko: "이 디스플레이에 작업 표시줄 표시", uk: "Панель завдань на цьому дисплеї").into(), bar_here_on, Op::BarHere));
@@ -135,19 +141,25 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     let mut rows = vec![
         head(t!("Вывод", "Output", ja: "出力", pt: "Saída", zh: "输出", es: "Salida", de: "Ausgabe", fr: "Sortie", tr: "Çıkış", tw: "輸出", ko: "출력", uk: "Вивід")),
         Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), out_dev_text, Op::OutDev),
-        Row::Slider(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність").into(), audio::Src::Out),
+        Row::Slider(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), Dial::Sound(audio::Src::Out)),
         Row::Switch(t!("Без звука", "Mute", ja: "ミュート", pt: "Silenciar", zh: "静音", es: "Silenciar", de: "Stumm", fr: "Muet", tr: "Sessize al", tw: "靜音", ko: "음소거", uk: "Вимкнути звук").into(), sound_muted, Op::Mute),
         head(t!("Ввод", "Input", ja: "入力", pt: "Entrada", zh: "输入", es: "Entrada", de: "Eingabe", fr: "Entrée", tr: "Giriş", tw: "輸入", ko: "입력", uk: "Введення")),
         Row::Cycle(t!("Устройство ввода", "Input device", ja: "入力デバイス", pt: "Dispositivo de entrada", zh: "输入设备", es: "Dispositivo de entrada", de: "Eingabegerät", fr: "Périphérique d’entrée", tr: "Giriş aygıtı", tw: "輸入裝置", ko: "입력 장치", uk: "Пристрій вводу").into(), in_dev_text, Op::InDev),
-        Row::Slider(t!("Микрофон", "Microphone", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон").into(), audio::Src::Mic),
+        Row::Slider(t!("Микрофон", "Microphone", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон", fr: "Microphone", de: "Mikrofon", tr: "Mikrofon").into(), Dial::Sound(audio::Src::Mic)),
         Row::Switch(t!("Микрофон выключен", "Microphone muted", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音", es: "Micrófono silenciado", de: "Mikrofon stummgeschaltet", fr: "Microphone coupé", tr: "Mikrofon sessizde", tw: "麥克風已靜音", ko: "마이크 음소거", uk: "Мікрофон вимкнено").into(), mic_muted, Op::MicMute),
         head(t!("Громкость приложений", "Volume per app", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量", es: "Volumen por aplicación", de: "Lautstärke pro App", fr: "Volume par application", tr: "Uygulama başına ses düzeyi", tw: "應用程式音量", ko: "앱별 볼륨", uk: "Гучність програм")),
     ];
+    audio::forget(); // read again: the timer asks before anything marked the values stale
     let apps = audio::apps();
     if apps.is_empty() {
         rows.push(Row::Info(t!("Приложения со звуком", "Apps with sound", ja: "音を出しているアプリ", pt: "Apps com som", zh: "正在发声的应用", es: "Aplicaciones con sonido", de: "Apps mit Ton", fr: "Applications avec du son", tr: "Ses kullanan uygulamalar", tw: "正在播放音效的應用程式", uk: "Програми зі звуком").into(), t!("сейчас нет", "none right now", ja: "現在なし", pt: "nenhum no momento", zh: "当前没有", es: "ninguna por ahora", de: "derzeit keine", fr: "aucune pour le moment", tr: "şu anda yok", tw: "目前無項目", uk: "зараз немає").into()));
     }
-    rows.extend(apps.into_iter().map(|(pid, name)| Row::Slider(name, audio::Src::App(pid))));
+    for (pid, name) in apps {
+        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid))));
+        if audio::app_out::offered(pid) {
+            rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), String::new, Op::AppOut(pid)));
+        }
+    }
     rows
 }
 
@@ -158,9 +170,13 @@ pub(crate) fn power_rows() -> Vec<Row> {
             head(t!("Питание", "Power", ja: "電源", pt: "Energia", zh: "电源", es: "Energía", de: "Energie", fr: "Alimentation", tr: "Güç", tw: "電源", ko: "전원", uk: "Живлення")),
             Row::Cycle(t!("Батарея", "Battery", ja: "バッテリー", pt: "Bateria", zh: "电池", es: "Batería", de: "Akku", fr: "Batterie", tr: "Pil", tw: "電池", ko: "배터리", uk: "Батарея").into(), power::battery_text, Op::Nop),
             Row::Cycle(t!("Схема питания", "Power plan", ja: "電源プラン", pt: "Plano de energia", zh: "电源计划", es: "Plan de energía", de: "Energiesparplan", fr: "Mode de gestion de l’alimentation", tr: "Güç planı", tw: "電源計畫", ko: "전원 관리 옵션", uk: "Схема живлення").into(), power::plan_text, Op::Plan),
+            Row::Cycle(t!("Режим питания", "Power mode", ja: "電源モード", pt: "Modo de energia", zh: "电源模式", cs: "Režim napájení", es: "Modo de energía", de: "Energiemodus", fr: "Mode d’alimentation", tr: "Güç modu", tw: "電源模式", ko: "전원 모드", uk: "Режим живлення").into(), power_mode::text, if power_mode::choosable() { Op::PowerMode } else { Op::Nop }),
             Row::Cycle(t!("Отключать экран через", "Turn screen off after", ja: "ディスプレイの電源を切るまでの時間", pt: "Desligar a tela após", zh: "在此时间后关闭屏幕", es: "Apagar la pantalla después de", de: "Bildschirm ausschalten nach", fr: "Éteindre l’écran après", tr: "Ekranı şu süre sonra kapat", tw: "關閉螢幕時間", ko: "화면 끄기", uk: "Вимикати екран через").into(), screen_text, Op::Screen),
             Row::Cycle(t!("Переходить в сон через", "Sleep after", ja: "スリープするまでの時間", pt: "Suspender após", zh: "在此时间后进入睡眠", es: "Suspender después de", de: "Energiesparmodus nach", fr: "Mise en veille après", tr: "Şu süre sonra uykuya geç", tw: "進入睡眠時間", ko: "절전 모드 전환", uk: "Переходити в сон через").into(), sleep_text, Op::Sleep),
         ],
+        power::saver_at().map_or_else(Vec::new, |_| vec![
+            Row::Cycle(t!("Включать экономию энергии при заряде", "Turn energy saver on at battery level", ja: "省エネを自動的にオンにするバッテリー残量", pt: "Ativar a economia de energia com a bateria em", cs: "Zapnout spořič energie při úrovni baterie", es: "Activar el modo ahorro con la batería al", de: "Energiesparmodus einschalten bei Akkustand", tr: "Enerji tasarrufunu şu pil düzeyinde aç", tw: "電量低於此值時開啟省電模式", ko: "에너지 절약 모드를 켤 배터리 수준", zh: "电量低于此值时开启节能模式", fr: "Activer l’économiseur d’énergie à partir de", uk: "Вмикати енергозбереження за рівня заряду").into(), power::saver_text, Op::SaverAt),
+        ]),
         power::lid_actions().map_or_else(Vec::new, |actions| vec![
             Row::Cycle(t!("Действие при закрытии крышки (от батареи)", "Lid close action (on battery)", ja: "カバーを閉じたときの動作（バッテリー使用時）", pt: "Ação ao fechar a tampa (na bateria)", cs: "Akce při zavření víka (na baterii)", es: "Acción al cerrar la tapa (con batería)", de: "Aktion beim Zuklappen (Akkubetrieb)", tr: "Kapak kapatma eylemi (pilde)", tw: "闔上蓋子時的動作（使用電池）", ko: "덮개를 닫을 때 수행할 작업(배터리 사용)", zh: "合上盖子时的操作（使用电池）", fr: "Action à la fermeture du capot (sur batterie)", uk: "Дія під час закриття кришки (від батареї)").into(), || power::lid_text(true), Op::Lid { battery: true, actions }),
             Row::Cycle(t!("Действие при закрытии крышки (от сети)", "Lid close action (plugged in)", ja: "カバーを閉じたときの動作（電源接続時）", pt: "Ação ao fechar a tampa (na tomada)", cs: "Akce při zavření víka (při napájení ze sítě)", es: "Acción al cerrar la tapa (con corriente)", de: "Aktion beim Zuklappen (Netzbetrieb)", tr: "Kapak kapatma eylemi (prize takılı)", tw: "闔上蓋子時的動作（接通電源）", ko: "덮개를 닫을 때 수행할 작업(전원 연결)", zh: "合上盖子时的操作（接通电源）", fr: "Action à la fermeture du capot (sur secteur)", uk: "Дія під час закриття кришки (від мережі)").into(), || power::lid_text(false), Op::Lid { battery: false, actions }),
@@ -182,7 +198,7 @@ pub(crate) fn power_rows() -> Vec<Row> {
             })
             .collect(),
         vec![
-            head(t!("Очистка диска", "Disk cleanup", ja: "ディスク クリーンアップ", pt: "Limpeza de disco", zh: "磁盘清理", es: "Limpeza de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk temizleme", tw: "磁碟清理", uk: "Очищення диска")),
+            head(t!("Очистка диска", "Disk cleanup", ja: "ディスク クリーンアップ", pt: "Limpeza de disco", zh: "磁盘清理", es: "Limpieza de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk temizleme", tw: "磁碟清理", uk: "Очищення диска")),
             Row::Item(t!("Временные файлы (старше суток)", "Temporary files (older than a day)", ja: "一時ファイル (1 日以上前)", pt: "Arquivos temporários (com mais de um dia)", zh: "临时文件（超过一天）", es: "Archivos temporales (de más de un día)", de: "Temporäre Dateien (älter als ein Tag)", fr: "Fichiers temporaires (de plus d’un jour)", tr: "Geçici dosyalar (bir günden eski)", tw: "暫存檔案（超過一天）", uk: "Тимчасові файли (старші за добу)").into(), ext::temp_text(), Cmd::CleanTemp),
             Row::Item(t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), ext::bin_text(), Cmd::EmptyBin),
         ],
@@ -218,4 +234,3 @@ pub(crate) fn bt_rows() -> Vec<Row> {
     }
     rows
 }
-

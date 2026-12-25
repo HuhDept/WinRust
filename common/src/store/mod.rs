@@ -242,6 +242,19 @@ permissions = ["network"]
     }
 
     #[test]
+    fn manifest_line_endings_match_ci() {
+        let text = SAMPLE.trim();
+        assert!(Manifest::parse(text).unwrap().validate().is_ok());
+        assert!(Manifest::parse(&text.replace('\n', "\r\n")).unwrap().validate().is_ok());
+        for invalid in [text.replace('\n', "\r"), text.replacen('\n', "\r", 1)] {
+            assert!(Manifest::parse(&invalid).and_then(|m| m.validate()).is_err());
+        }
+        let value = Manifest::parse(&text.replace("small cat", "small\rcat")).unwrap();
+        assert!(value.validate().is_ok());
+        assert!(value.description.contains("small\rcat"));
+    }
+
+    #[test]
     fn validate_manifest() {
         let m = Manifest::parse(SAMPLE).unwrap();
         assert!(m.validate().is_ok());
@@ -310,7 +323,7 @@ permissions = ["network"]
 
     #[test]
     fn project_names_cannot_escape_the_store_folder() {
-        for bad in ["", "   ", ".", "..", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
+        for bad in ["", "   ", ".", "..", "...", ". .", ".. .", "App.", "NUL", "com1.x", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
             assert!(!safe_project_name(bad), "accepted {bad:?}");
             assert!(install_dir(bad).is_none(), "install_dir accepted {bad:?}");
             assert!(remove_project(bad).is_err(), "remove_project accepted {bad:?}");

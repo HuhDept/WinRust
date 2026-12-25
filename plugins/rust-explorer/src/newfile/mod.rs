@@ -61,7 +61,7 @@ pub(super) fn kinds() -> Vec<Kind> {
     let mut files: Vec<Kind> = raw.iter().map(|r| Kind {
         ext: r.ext.clone(),
         label: r.label.clone(),
-        base: format!("{new_word} {}{}", r.label, r.ext),
+        base: file_name(&format!("{new_word} {}{}", r.label, r.ext)),
         action: r.action.clone(),
     }).collect();
     if !has_txt {
@@ -76,6 +76,11 @@ pub(super) fn kinds() -> Vec<Kind> {
     files.sort_by_cached_key(|k| listing::name_key(&k.label));
     out.extend(files);
     out
+}
+
+/// A type may be called "C/C++ source": characters no file name can have become spaces.
+fn file_name(name: &str) -> String {
+    name.replace(|c: char| ui::has_invalid_name_chars(c.encode_utf8(&mut [0; 4])), " ")
 }
 
 /// The 32-bit icon bitmap for a "New" row (the type's shell icon, or the folder icon); null when none. The caller deletes it.
@@ -93,6 +98,7 @@ pub(super) unsafe fn icon_bitmap(kind: &Kind) -> HBITMAP {
 
 // IDs high above the other menu items (layouts use 1000+) so the two ranges never overlap.
 const NEW_ID: i32 = 5000; // New folder, the registry's ShellNew types and the text file fallback
+const NEW_SHORTCUT_ID: i32 = 4998; // "Shortcut…", after New folder as in Explorer
 const NEW_TYPE_ID: i32 = 4999; // "New file type…" at the bottom of the New submenu
 
 fn menu_label_for(kind: &Kind, key: winrust_common::shortcuts::Shortcut) -> String {
@@ -119,6 +125,7 @@ pub(super) unsafe fn populate(new: HMENU) -> Choices {
             menu::item_icon(new, id, &label, bmp);
             new_icons.push(bmp);
         }
+        if i == 0 { menu::item(new, NEW_SHORTCUT_ID as usize, "\u{E71B}", t!("Ярлык…", "Shortcut…", ja: "ショートカット…", pt: "Atalho…", zh: "快捷方式…", es: "Acceso directo…", de: "Verknüpfung…", fr: "Raccourci…", tr: "Kısayol…", tw: "捷徑…", ko: "바로 가기…", uk: "Ярлик…"), false); }
     }
     menu::sep(new);
     menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", t!("Добавить тип файла…", "Add new file type…", ja: "ファイルの種類を追加…", pt: "Adicionar tipo de arquivo…", zh: "新建文件类型…", es: "Agregar tipo de archivo…", de: "Dateityp hinzufügen…", fr: "Ajouter un type de fichier…", tr: "Dosya türü ekle…", tw: "新增檔案類型…", uk: "Додати новий тип файлу…"), false);
@@ -133,16 +140,31 @@ impl Drop for Choices {
 
 impl Choices {
     /// Called after track_at destroys the menu. Leave unrelated background commands to the caller.
-    pub(super) fn run(self, h: HWND, id: i32) -> bool {
+    pub(super) fn run(self, h: HWND, id: i32) -> bool { self.run_at(h, id, None) }
+
+    /// Like `run`, placing a newly created desktop item nearest the right-click screen point `at`.
+    pub(super) fn run_at(self, h: HWND, id: i32, at: Option<POINT>) -> bool {
         if id == NEW_TYPE_ID {
             unsafe { add_type_dialog(h); }
             return true;
         }
-        let Some(k) = self.kinds.get((id - NEW_ID) as usize) else { return false };
         let dir = cur_dir();
+        if id == NEW_SHORTCUT_ID {
+            if !can_create(&dir) { return true; }
+            if let Some(lnk) = unsafe { shortcut::ask(h, &dir) } {
+                reload_then(h, move || if !desk() { unsafe { select_paths(&[lnk]) } });
+            }
+            return true;
+        }
+        let Some(k) = self.kinds.get((id - NEW_ID) as usize) else { return false };
         if !can_create(&dir) { return true; }
         let made = create_kind(&dir, k);
-        if made.is_some() { reload(h); rename_new(made); }
+        if let Some(ref name) = made {
+            if desk() {
+                if let Some(pt) = at { desk::expect_new_at(name, pt); }
+            }
+            reload_then(h, || rename_new(made));
+        }
         true
     }
 }
@@ -176,6 +198,7 @@ fn try_create_kind(dir: &PathBuf, kind: &Kind) -> Result<String, String> {
 
 mod dialog;
 mod registry;
+mod shortcut; // "Shortcut…": the dialog for a new .lnk (#1888)
 pub(super) use dialog::add_type_dialog;
 pub(super) use registry::{add_type, normalize_ext};
 use registry::{scan_registry, template_path};
@@ -226,6 +249,10 @@ mod tests {
         assert_eq!(parse_action(&v), Some(Action::Data(vec![1, 2, 3])));
 
         let mut v = vec![];
+        sz(&mut v, "Data", r"{\rtf1}");
+        assert_eq!(parse_action(&v), Some(Action::Data(br"{\rtf1}".to_vec())));
+
+        let mut v = vec![];
         sz(&mut v, "NullFile", "");
         sz(&mut v, "Handler", "{ceefea1b-3e29-4ef1-b34c-fec79c4f70af}");
         assert_eq!(parse_action(&v), None, "shell extension handlers cannot be made by us");
@@ -245,6 +272,12 @@ mod tests {
         assert_eq!(menu_label_for(&k, NONE), "Folder");
         k.action = Action::Empty;
         assert_eq!(menu_label_for(&k, key), "Folder");
+    }
+
+    #[test]
+    fn a_type_label_makes_a_valid_file_name() {
+        assert_eq!(file_name("New C/C++ source.cpp"), "New C C++ source.cpp");
+        assert_eq!(file_name("新建 文本文档.txt"), "新建 文本文档.txt");
     }
 
     #[test]

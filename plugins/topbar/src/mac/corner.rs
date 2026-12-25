@@ -111,7 +111,7 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
     let bottom = crate::barmon::top() + want;
     if (r.bottom - bottom).abs() > 1 {
-        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); // a busy app must not hold up the bar
     }
 }
 
@@ -150,7 +150,7 @@ unsafe fn app_under(bar: HWND) -> bool {
                 // a maximized app that fills the screen, or a window snapped to a side (it runs the screen's whole height)
                 return match zoomed_here(w) {
                     Some(_) => fills(w),
-                    None => IsZoomed(w) == 0 && r.top >= -sc(16) && r.top <= sc(2) && r.bottom >= sh && r.bottom <= sh + sc(16),
+                    None => IsZoomed(w) == 0 && r.top >= mt - sc(16) && r.top <= mt + sc(2) && r.bottom >= sh && r.bottom <= sh + sc(16),
                 };
             }
         }

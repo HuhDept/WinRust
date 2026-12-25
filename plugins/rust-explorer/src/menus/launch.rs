@@ -4,15 +4,20 @@ use crate::*;
 /// Opens a command prompt in `dir`.
 pub(crate) fn open_cmd(dir: &Path) {
     let comspec = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    let _ = spawn_console(Path::new(&comspec), dir, SW_SHOWNORMAL);
+    let d = dir.to_string_lossy();
+    // cmd refuses a network folder as its current folder and opens in C:\Windows: `pushd` gives the folder a drive letter
+    let _ = match system32().filter(|_| d.starts_with(r"\\") && !d.starts_with(r"\\?\")) {
+        Some(sys) => spawn_console(Path::new(&comspec), &cmd_args(&d), &sys, SW_SHOWNORMAL),
+        None => spawn_console(Path::new(&comspec), "", dir, SW_SHOWNORMAL),
+    };
 }
 
-/// Starts the console program `exe` in `dir`, in a console of its own and with that console's input and output.
+/// Starts the console program `exe` with `args` in `dir`, in a console of its own and with that console's input and output.
 /// `Command` would hand it ours, and rs-shell starts us with NUL: cmd and PowerShell read its end and close at once (#1890).
-pub(crate) fn spawn_console(exe: &Path, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+pub(crate) fn spawn_console(exe: &Path, args: &str, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
-    let (mut cmd, cwd) = (w(&format!("\"{}\"", exe.display())), w(&dir.to_string_lossy()));
+    let (mut cmd, cwd) = (w(&format!("\"{}\" {args}", exe.display())), w(&dir.to_string_lossy()));
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
@@ -42,7 +47,7 @@ pub(crate) fn ps_cd(dir: &str) -> String {
 
 const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
 
-fn system32() -> Option<PathBuf> {
+pub(crate) fn system32() -> Option<PathBuf> {
     let mut sys = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(sys.as_mut_ptr(), 260) } as usize;
     (n > 0 && n < sys.len()).then(|| PathBuf::from(String::from_utf16_lossy(&sys[..n])))
@@ -51,7 +56,7 @@ fn system32() -> Option<PathBuf> {
 /// Windows PowerShell in `dir`.
 pub(crate) fn open_ps(h: HWND, dir: &Path) {
     let Some(sys) = system32() else { return };
-    if let Err(e) = spawn_console(&sys.join(POWERSHELL), dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
+    if let Err(e) = spawn_console(&sys.join(POWERSHELL), "", dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
 }
 
 /// cmd or Windows PowerShell as administrator in `dir` (UAC asks), by full path from System32. An elevated System32
@@ -115,7 +120,10 @@ pub(crate) fn open_code(h: HWND, paths: &[PathBuf]) {
 }
 
 /// Where a shortcut points, when that still exists ("Open file location" on a .lnk).
-pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> {
+pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> { link_path(lnk).filter(|t| t.exists()) }
+
+/// The file or folder a shortcut names, there or not.
+pub(crate) fn link_path(lnk: &Path) -> Option<PathBuf> {
     use windows::{core::{Interface, PCWSTR}, Win32::{System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ}, UI::Shell::{IShellLinkW, ShellLink}}};
     if !lnk.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { return None; }
     unsafe {
@@ -124,8 +132,7 @@ pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> {
         let mut b = [0u16; 1024];
         l.GetPath(&mut b, ptr::null_mut(), 0).ok()?; // no resolve: a dead link must not make the menu wait
         let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-        let t = PathBuf::from(String::from_utf16_lossy(&b[..n]));
-        (n > 0 && t.exists()).then_some(t)
+        (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n])))
     }
 }
 

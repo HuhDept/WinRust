@@ -100,6 +100,7 @@ fn measure_fly(count: usize) -> (usize, i32, i32) {
 
 /// Screen position of the tray overflow for its current size.
 unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
+    if let Some(at) = second::fly_pos(FLY_OVER.get(), fw, fh) { return at; }
     let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     let (bx, bw) = bar_x_w();
     let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
@@ -144,6 +145,7 @@ pub(crate) unsafe fn fly_toggle() {
     }
     TRAY_MENU_OWNER.set(0);
     FHOT.set(-1);
+    FLY_OVER.set((null_mut(), 0));
     let (x, y, fw, fh) = fly_layout(w, now_ms());
     let animate = winrust_common::motion::enabled();
     SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
@@ -151,9 +153,23 @@ pub(crate) unsafe fn fly_toggle() {
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     if animate {
-        SetTimer(w, 1, 15, None);
+        winrust_common::frames::next(w, 1);
     }
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
+}
+
+/// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
+pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
+    let w = TRAYFLY.get();
+    if IsWindowVisible(w) == 0 { return; }
+    FLY_OVER.set((bar, cx)); // it stays there when `fly_refresh` lays it out again
+    let (_, fw, fh) = fly_size();
+    let (start, _, was) = TF_ANIM.get();
+    let mut now: RECT = zeroed();
+    GetWindowRect(w, &mut now);
+    let Some((x, y)) = second::fly_pos((bar, cx), fw, fh) else { return };
+    TF_ANIM.set((start, x, y));
+    SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
 }
 
 pub(super) unsafe fn hide_tray_flyout(window: HWND) {
@@ -167,6 +183,7 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() {
         InvalidateRect(bar, null(), 0); // the bar's chevron turns with it
+        second::invalidate();
     }
 }
 
@@ -214,7 +231,7 @@ pub(crate) unsafe fn choose_shown() {
         null_mut(),
         "\u{E7F4}",
         t!("Значки на панели", "Icons on the bar", ja: "バー上のアイコン", pt: "Ícones na barra", zh: "任务栏上的图标", es: "Iconos en la barra", fr: "Icônes de la barre", tw: "工作列上的圖示", uk: "Значки на панелі").to_string(),
-        t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıkla", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати").to_string(),
+        t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıklayın", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати").to_string(),
     );
     let bar = BAR.load(Relaxed) as HWND;
     fly::menu(tip_cx(&bar_layout(bar), TAPP), Some(head), items, move |i| {

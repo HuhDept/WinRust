@@ -25,6 +25,7 @@ pub(super) unsafe fn app_window() -> HWND {
 pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
     if tick && mac_dock() {
         mac::tick(hwnd);
+        second::tick();
     } else if tick {
         mac::corner_hide();
     }
@@ -86,7 +87,6 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             if w == GetForegroundWindow() {
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
-                touchpad::foreground(w); // Explorer's own switcher during a three-finger swipe that opened ours
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }

@@ -1,7 +1,6 @@
 //! Release version parsing, friendly update error formatting, and unelevated GitHub check.
 use super::write_update_state;
 use crate::t;
-use std::path::PathBuf;
 
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
@@ -15,12 +14,14 @@ pub fn no_release_for_cpu() -> String {
     t!("Для ARM64 нет готовых выпусков: соберите новую версию из исходников.", "No ARM64 releases: build the newer version from source.", ja: "ARM64 版のリリースはありません。新しいバージョンはソースからビルドしてください。", pt: "Não há versões para ARM64: compile a versão mais nova a partir do código-fonte.", zh: "没有 ARM64 版本：请从源代码构建新版本。", cs: "Pro ARM64 nejsou vydání: sestavte novější verzi ze zdrojového kódu.", es: "No hay versiones para ARM64: compila la versión nueva desde el código fuente.", de: "Keine ARM64-Releases: Die neuere Version aus dem Quellcode erstellen.", fr: "Pas de version ARM64 : compilez la nouvelle version à partir du code source.", tr: "ARM64 sürümü yok: yeni sürümü kaynak koddan derleyin.", tw: "沒有 ARM64 版本：請從原始碼建置新版本。", ko: "ARM64 릴리스가 없습니다. 새 버전은 소스에서 빌드하세요.", uk: "Для ARM64 немає готових випусків: зберіть нову версію з вихідного коду.").into()
 }
 
-/// Parses a version string like `v0.8.7` or `0.8.7` into numeric components.
+/// Parses a strict numeric version token like `v0.8.7` or `0.8.7` into numeric components.
+/// Rejects whitespace, signs, quotes, control characters, and trailing arguments.
 pub fn parse_ver(s: &str) -> Option<Vec<u64>> {
-    let s = s.trim();
-    let s = s.strip_prefix(['v', 'V']).unwrap_or(s);
-    let parts: Option<Vec<u64>> = s.split('.').map(|p| p.parse::<u64>().ok()).collect();
-    parts.filter(|v| !v.is_empty())
+    let rest = s.strip_prefix(['v', 'V']).unwrap_or(s);
+    if rest.is_empty() {
+        return None;
+    }
+    rest.split('.').map(|p| (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then(|| p.parse::<u64>().ok()).flatten()).collect()
 }
 
 /// Strictly parses `winrust-update://apply/v0.8.8` and returns `Some("v0.8.8")` only for valid version strings.
@@ -211,8 +212,7 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
         return Err(no_release_for_cpu());
     }
     let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
-    let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\curl.exe");
-    let out = std::process::Command::new(curl)
+    let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
         .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
         .creation_flags(0x0800_0000)
         .output()
@@ -239,7 +239,7 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
     let Some(latest) = parse_manifest_version(body) else {
         return Err(friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }));
     };
-    let Some(cur) = parse_ver(installed_ver) else {
+    let Some(cur) = parse_ver(installed_ver.trim()) else {
         return Err(t!(
             "Версия установленного WinRust не найдена.",
             "Installed WinRust version not found.",

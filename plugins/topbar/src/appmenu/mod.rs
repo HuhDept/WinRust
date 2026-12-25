@@ -45,6 +45,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     })).unwrap_or_default();
     let has_target = !pin_target.is_empty();
     let manager = file_manager::replacement().filter(|_| manager_pin || (pin.is_none() && wins.first().is_some_and(|&w| file_manager::window(w, &exe))));
+    let relaunch = wins.first().filter(|_| pin.is_none() && manager.is_none()).and_then(|&w| relaunch_of(w));
     let launch = if let Some(rx) = &manager { rx.to_string_lossy().into_owned() } else if lnk.is_empty() { exe.clone() } else { lnk.clone() };
     let stem = std::path::Path::new(&launch).file_stem().unwrap_or_default().to_string_lossy().to_string();
     // a window that names its own app (one exe with several tools, such as wintools) shows that name, not the exe's
@@ -132,9 +133,9 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         items.push((fly::MItem::new(if s { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除", uk: "Прибрати з «Пуску»") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску") }), A::Start));
     }
     if !exe.is_empty() && opt(Opt::IndicatorStyle) < 3 {
-        items.push((fly::MItem::new(t!("Цвет метки…", "Mark colour…", ja: "印の色…", pt: "Cor da marca…", zh: "标记颜色…", es: "Color de la marca…", tw: "標記色彩…", uk: "Колір позначки…")), A::Color));
+        items.push((fly::MItem::new(t!("Цвет метки…", "Mark colour…", ja: "印の色…", pt: "Cor da marca…", zh: "标记颜色…", es: "Color de la marca…", tw: "標記色彩…", uk: "Колір позначки…", fr: "Couleur du repère…", de: "Farbe der Markierung…", tr: "İşaret rengi…")), A::Color));
         if mark_colors(|m| m.contains_key(&exe)) {
-            items.push((fly::MItem::new(t!("Обычный цвет метки", "Default mark colour", ja: "印の色を既定に戻す", pt: "Cor padrão da marca", zh: "默认标记颜色", es: "Color de marca predeterminado", tw: "預設標記色彩", uk: "Типовий колір мітки")), A::NoColor));
+            items.push((fly::MItem::new(t!("Обычный цвет метки", "Default mark colour", ja: "印の色を既定に戻す", pt: "Cor padrão da marca", zh: "默认标记颜色", es: "Color de marca predeterminado", tw: "預設標記色彩", uk: "Типовий колір мітки", fr: "Couleur de repère par défaut", de: "Standardfarbe der Markierung", tr: "Varsayılan işaret rengi")), A::NoColor));
         }
     }
     if !wins.is_empty() {
@@ -186,9 +187,10 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 // by path, not by the index seen when the menu opened: PINS may have changed meanwhile
                 match PINS.with_borrow(|p| p.iter().position(|x| !lnk.is_empty() && wstr_of(&x.lnk) == lnk)) {
                     Some(p) => unpin(p),
+                    None if lnk.is_empty() && relaunch.is_some() => relaunch.iter().for_each(|r| pin_relaunch(r)),
                     None if lnk.is_empty() && manager.is_some() => pin_exe(&launch, ""),
                     None if lnk.is_empty() && store.is_some() => pin_store_app(store.as_deref().unwrap_or_default()),
-                    None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid)),
+                    None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid, &exe)),
                     None => {}
                 }
                 refresh_buttons(); // the buttons hold indices into PINS: a stale one would index past the end on the next paint

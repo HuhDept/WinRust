@@ -1,16 +1,22 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::{auto_sizes_marker, group_on, sort_and_regroup, sort_rows};
+use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
 use crate::*;
 
-/// The list is sorted by Size and folder sizes keep arriving: sort again, with the selection and the focus kept on
-/// the same items (by name), so the chosen rows stay chosen when they move. The rows of folded date groups take
-/// part too (they are in `hidden`). Nothing to do in the thumbnail views, where sizes are not listed.
-/// False = a name box is open; its row must not move, so the caller tries again later.
+/// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
+/// sizes are not listed. False = a name box is open; its row must not move, so the caller tries again later.
 pub(crate) fn resort_by_size(list: HWND) -> bool {
     if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
-    let (sel, focus, asc) = ST.with_borrow(|st| {
+    let n = resort(list, 3, SORT_ASC.load(Relaxed));
+    if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
+    true
+}
+
+/// Sorts the rows with the selection and the focus kept on the same items (by name), so the chosen rows stay chosen when
+/// they move. The rows of folded groups take part too (they are in `hidden`). Returns the number of rows.
+fn resort(list: HWND, col: usize, asc: bool) -> usize {
+    let (sel, focus) = ST.with_borrow(|st| {
         let mut sel = std::collections::HashSet::new();
         let mut i = -1isize;
         loop {
@@ -20,13 +26,12 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
         }
         let fi = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         let focus = usize::try_from(fi).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
-        (sel, focus, SORT_ASC.load(Relaxed))
+        (sel, focus)
     });
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
-    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, 3, asc));
-    if n == 0 { return true; }
+    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
@@ -37,8 +42,21 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
+    n
+}
+
+/// Sorts what the list shows by a column, as a click on its header asks; search results stay too.
+pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
+    SORT_COL.store(c, Relaxed);
+    SORT_ASC.store(asc, Relaxed);
+    if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
+    let n = resort(list, c, asc);
+    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // a new era would also stop a search still streaming in
+    if !search_live() { pictures::renumber(); }
+    if ST.with_borrow(|st| st.thumbs) { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-    true
+    if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
@@ -66,64 +84,90 @@ pub(crate) fn date_text(ft: u64) -> String {
 }
 
 /// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
-/// None = `dir` itself is unreadable. The rows carry their date group; headings are added by the caller.
+/// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
 /// The same in the order `(col, asc)`; for a plain folder also away from the UI thread.
-pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Vec<Row>> {
-    if this_pc(dir) { return Some(ui::drive_rows()); }
+pub(super) fn rows_sorted(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row>> {
+    rows_sorted_res(dir, order).ok()
+}
+
+/// Like `rows_sorted`, keeping the OS error code when reading the target folder itself fails.
+pub(super) fn rows_sorted_res(dir: &PathBuf, order: (usize, bool)) -> Result<Vec<Row>, Option<i32>> {
+    read_sorted(dir, order, false)
+}
+
+/// Refresh a real directory only. A failed network enumeration may stop partway through the listing.
+pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row>> {
+    read_sorted(dir, order, true).ok()
+}
+
+fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Result<Vec<Row>, Option<i32>> {
+    if this_pc(dir) { return Ok(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, col, asc, false);
-        return Some(rows);
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        sort_rows(&mut rows, col, asc, None);
+        return Ok(rows);
     }
-    let grouped = group_on(dir);
+    let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, col, asc, false);
-        return Some(rows);
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { display_date: None, name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        sort_rows(&mut rows, col, asc, None);
+        return Ok(rows);
     }
-    if !desk() {
+    if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).ok()?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: i.size, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-            sort_rows(&mut rows, col, asc, grouped);
-            return Some(rows);
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            sort_rows(&mut rows, col, asc, by);
+            return Ok(rows);
         }
     }
     let mut dirs = vec![dir.clone()];
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
     // the desktop shows the Recycle Bin like Explorer's (#219): a row named by its shell address, opened by Explorer;
     // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
-    let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
+    let mut rows = if desk() && !bin_hidden() { vec![Row { display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
     for (n, d) in dirs.iter().enumerate() {
-        let Ok(rd) = fs::read_dir(d) else { if n == 0 { return None } else { continue } };
-        for e in rd.flatten() {
+        let rd = match exact::read_dir(d) {
+            Ok(rd) => rd,
+            Err(e) if n == 0 => return Err(e.raw_os_error()),
+            Err(_) => continue,
+        };
+        for entry in rd {
+            let e = match entry {
+                Ok(e) => e,
+                Err(e) if complete => return Err(e.raw_os_error()),
+                Err(_) => continue,
+            };
             let m = e.metadata().ok();
+            // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
+            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)
             } else {
                 m
             };
-            if (desk() || !SHOW_HIDDEN.load(Relaxed)) && m.as_ref().is_some_and(|m| m.file_attributes() & 2 != 0) { continue; } // FILE_ATTRIBUTE_HIDDEN
-            let name = if n == 0 { e.file_name().to_string_lossy().into_owned() } else { e.path().to_string_lossy().into_owned() };
+            let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(e.path().as_os_str()) };
             rows.push(row(name, m.as_ref()));
         }
     }
+    if !desk() { folder_dates::apply(dir, &mut rows); }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
-    sort_rows(&mut rows, col, asc, grouped);
-    Some(rows)
+    sort_rows(&mut rows, col, asc, by);
+    Ok(rows)
 }
 
 /// Loads `dir` into the file list and the active tab. Unreadable dir (access denied, gone) leaves the view unchanged.
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
 pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
     if unc_server(dir).is_some() { return None; } // bare \\server: not a file-system folder, do not wait on the network
-    fs::metadata(dir).and_then(|m| m.modified()).ok()
+    exact::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
     shown.len() != fresh.len()
-        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.grp != b.grp)
+        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.display_date != b.display_date || a.grp != b.grp)
 }
 
 pub(super) fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
@@ -148,7 +192,7 @@ pub(crate) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> V
     if paths.is_empty() { return Vec::new(); }
     let wanted: std::collections::HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
     rows.iter()
-        .filter(|r| r.dir && !r.hdr && wanted.contains(dir.join(&r.name).as_path()))
+        .filter(|r| r.dir && !r.hdr && wanted.contains(crate::exact::row_path(dir, &r.name).as_path()))
         .map(|r| (r.name.clone(), r.time))
         .collect()
 }

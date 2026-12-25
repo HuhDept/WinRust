@@ -12,7 +12,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
     let q = QUERY.with_borrow(|q| q.clone());
 
-    if show_start_search() {
+    if show_start_search() && RectVisible(dc, &r(0, 0, w, start_top())) != 0 {
         // Search bar
         surface(dc, r(20, 20, w - 20, 56), card, sc(36));
         SelectObject(dc, f_glyph);
@@ -20,7 +20,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         SelectObject(dc, f_txt);
         let field = r(64, 20, w - 64, 56);
         if !ime::paint(dc, &q, field) {
-            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм"), field, pal().dim, DT_LEFT);
+            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм"), field, pal().dim, DT_LEFT);
         }
         let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
         g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
@@ -29,7 +29,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         SelectObject(dc, f_txt);
     }
     // Optional mod store banner
-    if store_on() {
+    if store_on() && RectVisible(dc, &r(20, start_top(), w - 20, start_top() + 52)) != 0 {
         let (sr, sa) = (r(20, start_top(), w - 20, start_top() + 52), Act::Store);
         let tint = mix(card, pal().accent, 0.16);
         g(sa, sr, tint, mix(tint, pal().accent, 0.12), sc(12));
@@ -62,7 +62,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     if layout.pin_count == 0 && layout.app_count == 0 {
         if q.is_empty() {
             text(dc, t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien pour le moment", tr: "Şimdilik burada bir şey yok", tw: "這裡還沒有任何項目", uk: "Тут поки порожньо"), r(24, vp_top + START_HEADER_H, w - 24, vp_top + START_HEADER_H + 30), pal().text, DT_LEFT);
-            text(dc, t!("Перетащите приложение или файл на кнопку «Пуск», чтобы добавить", "Drag an app or file onto the Start button to add it", ja: "スタート ボタンにアプリやファイルをドラッグして追加します", pt: "Arraste um app ou arquivo para o botão Iniciar para adicionar", zh: "把应用或文件拖到“开始”按钮即可添加", es: "Arrastra una aplicación o un archivo al botón Inicio para agregarlo", de: "Ziehen Sie eine App oder Datei auf die Start-Schaltfläche, um sie hinzuzufügen", fr: "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter", tr: "Eklemek için bir uygulamayı veya dosyayı Başlat düğmesine sürükle", tw: "將應用程式或檔案拖曳到「開始」按鈕即可新增", uk: "Перетягніть програму або файл на кнопку «Пуск», щоб додати"), r(24, vp_top + START_HEADER_H + 30, w - 24, vp_top + START_HEADER_H + 58), pal().dim, DT_LEFT);
+            text(dc, t!("Перетащите приложение или файл на кнопку «Пуск», чтобы добавить", "Drag an app or file onto the Start button to add it", ja: "スタート ボタンにアプリやファイルをドラッグして追加します", pt: "Arraste um app ou arquivo para o botão Iniciar para adicionar", zh: "把应用或文件拖到“开始”按钮即可添加", es: "Arrastra una aplicación o un archivo al botón Inicio para agregarlo", de: "Ziehen Sie eine App oder Datei auf die Start-Schaltfläche, um sie hinzuzufügen", fr: "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter", tr: "Eklemek için bir uygulamayı veya dosyayı Başlat düğmesine sürükleyin", tw: "將應用程式或檔案拖曳到「開始」按鈕即可新增", uk: "Перетягніть програму або файл на кнопку «Пуск», щоб додати"), r(24, vp_top + START_HEADER_H + 30, w - 24, vp_top + START_HEADER_H + 58), pal().dim, DT_LEFT);
             text(dc, t!("Или найдите приложение и добавьте его из меню по правой кнопке", "Or search an app and right-click it → Add to Start", ja: "またはアプリを検索し、右クリックして「スタートに追加」を選びます", pt: "Ou pesquise um app e use o menu do botão direito → Adicionar ao Iniciar", zh: "或者搜索应用，右键点击 → 添加到开始菜单", es: "O busca una aplicación y haz clic derecho → Agregar a Inicio", de: "Oder suchen Sie eine App und klicken Sie mit der rechten Maustaste darauf → Zu Start hinzufügen", fr: "Ou recherchez une application et faites un clic droit dessus → Ajouter à Démarrer", tr: "Ya da uygulamayı ara ve sağ tıkla → Başlat'a ekle", tw: "或搜尋應用程式並按一下右鍵 → 新增至「開始」", uk: "Або знайдіть програму та клацніть її правою кнопкою → Додати до Пуску"), r(24, vp_top + START_HEADER_H + 58, w - 24, vp_top + START_HEADER_H + 86), pal().dim, DT_LEFT);
         } else {
             text(dc, t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", uk: "Програми не знайдено"), r(24, vp_top, w - 24, vp_top + 40), pal().dim, DT_LEFT);
@@ -74,7 +74,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         match node {
             StartNode::SectionHeader { text: heading, top, bottom } => {
                 let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
-                if rc.bottom > sc(vp_top) && rc.top < sc(vp_bot) {
+                if RectVisible(dc, &rc) != 0 {
                     SelectObject(dc, f_semi);
                     text(dc, heading, rc, pal().text, DT_LEFT);
                     SelectObject(dc, f_txt);
@@ -82,7 +82,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
             }
             StartNode::LetterHeader { label, top, bottom } => {
                 let rc = start_node_rect(24, *top, w - 24, *bottom, sy);
-                if rc.bottom > sc(vp_top) && rc.top < sc(vp_bot) {
+                if RectVisible(dc, &rc) != 0 {
                     SelectObject(dc, f_label);
                     text(dc, label, rc, pal().text, DT_LEFT);
                     SelectObject(dc, f_txt);
@@ -96,8 +96,8 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                 let (gx, gy) = tile_glide_offset(&pin_item_glide_key(item), now);
                 let rc = start_node_rect(*left, *top, *right, *bottom, sy);
                 let rc = RECT { left: rc.left + gx, top: rc.top + gy, right: rc.right + gx, bottom: rc.bottom + gy };
-                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
-                    continue;
+                if RectVisible(dc, &rc) == 0 {
+                    continue; // scrolled away, or not part of this frame
                 }
                 let box_rc = tile_inset(rc);
                 let pulse = match item {
@@ -114,13 +114,13 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                     fill(dc, box_rc, mix(base, pal().accent, 0.45 * pulse), sc(8));
                 }
                 let is_hot = !drag_on && over == Some(Act::PinItem(*idx));
-                glow(dc, 2_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
+                row_glow(dc, 2_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
                 draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, px);
             }
             StartNode::AppRow { idx, left, top, right, bottom, tile } => {
                 let rc = start_node_rect(*left, *top, *right, *bottom, sy);
-                if rc.bottom <= sc(vp_top) || rc.top >= sc(vp_bot) {
-                    continue;
+                if RectVisible(dc, &rc) == 0 {
+                    continue; // scrolled away, or not part of this frame
                 }
                 let Some(app) = f.get(*idx).and_then(|&ai| apps.get(ai)) else { continue };
                 let box_rc = if *tile { tile_inset(rc) } else { rc };
@@ -135,7 +135,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                     fill(dc, box_rc, mix(base, pal().accent, 0.45 * pulse), sc(8));
                 }
                 let is_hot = !drag_on && over == Some(Act::App(*idx));
-                glow(dc, 3_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
+                row_glow(dc, 3_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
                 if sel && !*tile {
                     fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
                 }
@@ -178,7 +178,9 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     }
 
     RestoreDC(dc, saved);
-    draw_start_footer(dc, w, h, f_glyph, f_small, over);
+    if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 {
+        draw_start_footer(dc, w, h, f_glyph, f_small, over);
+    }
 
     if q.is_empty() {
         paint_open_group(dc, w, h, &apps, card, f_small, f_txt, f_title, px, active_drag);
@@ -199,6 +201,7 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
     if raw_t < 1.0 {
         BUSY.set(true);
     }
+    winrust_common::dwrite::flush_text_frame(); // the card covers the labels under it
     let dim_a = (p * if style().light() { 70.0 } else { 145.0 }) as u32;
     fill_alpha(dc, r(1, 1, w - 1, h - 1), dim_a << 24, sc(16));
     let target = group_card_rect(w, h, members.len());

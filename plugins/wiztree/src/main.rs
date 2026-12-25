@@ -1,9 +1,13 @@
 #![windows_subsystem = "windows"]
-// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from winrust-common).
+// wiztree [X:]  Disk usage treemap: NTFS MFT, or a directory walk on ReFS and other file systems (the same reader as rs-du, from winrust-common).
 // Click a folder: go in. Right click / Backspace: up. Click a file: show it in Explorer. Tab: next drive. F5: rescan. Esc: quit.
-// Needs admin (raw volume); starts itself elevated (UAC) when it is not.
+// Needs admin for the NTFS MFT (raw volume); starts itself elevated (UAC) when it is not.
 // shortcuts: one level of the tree at a time, expand Other to see smaller entries; a folder's own index size is not counted (see common/src/mft.rs).
+// limitations: on the directory-walk path hard links count per entry, ReFS block clones can push allocated totals above physical usage,
+// inaccessible folders are skipped and reported in the status line, and on NTFS attribute lists are not followed
+// (extension records found in the MFT are merged; data outside the read MFT range can be missed).
 mod layout;
+mod scan;
 mod ui;
 
 use std::ptr::{null, null_mut};
@@ -68,7 +72,7 @@ fn take_note() -> Option<Vec<String>> {
 
 fn main() {
     unsafe {
-        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        let mut args: Vec<String> = winrust_common::launch::args().skip(1).collect();
         if args.is_empty() {
             args = take_note().unwrap_or_default();
         }
@@ -80,7 +84,7 @@ fn main() {
             let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
             let mode = format!("{drive}:");
             if has("--elevated") {
-                let msg = t!("WinRust Disk нужны права администратора, чтобы читать диски, а Windows их не дала. Откройте его из меню «Пуск».", "WinRust Disk needs administrator rights to read the drives, and Windows did not give them. Open it from the Start menu.", ja: "WinRust Disk はドライブを読み取るために管理者権限が必要ですが、Windows から付与されませんでした。スタート メニューから開いてください。", pt: "O WinRust Disk precisa de direitos de administrador para ler as unidades, e o Windows não os concedeu. Abra-o pelo menu Iniciar.", zh: "WinRust Disk 需要管理员权限才能读取磁盘，但 Windows 没有授予。请从开始菜单打开它。", es: "WinRust Disk necesita permisos de administrador para leer las unidades y Windows no los concedió. Ábrelo desde el menú Inicio.", de: "WinRust Disk benötigt Administratorrechte, um die Laufwerke zu lesen, und Windows hat sie nicht erteilt. Öffnen Sie es über das Startmenü.", fr: "WinRust Disk a besoin des droits d’administrateur pour lire les lecteurs, mais Windows ne les lui a pas accordés. Ouvrez-le depuis le menu Démarrer.", tr: "WinRust Disk sürücüleri okumak için yönetici izni istiyor, Windows vermedi. Başlat menüsünden aç.", tw: "WinRust Disk 需要系統管理員權限才能讀取磁碟機，但 Windows 未授予該權限。請從「開始」功能表開啟它。", uk: "WinRust Disk потрібні права адміністратора для читання дисків, але Windows їх не надала. Відкрийте програму з меню «Пуск».");
+                let msg = t!("WinRust Disk нужны права администратора, чтобы читать диски, а Windows их не дала. Откройте его из меню «Пуск».", "WinRust Disk needs administrator rights to read the drives, and Windows did not give them. Open it from the Start menu.", ja: "WinRust Disk はドライブを読み取るために管理者権限が必要ですが、Windows から付与されませんでした。スタート メニューから開いてください。", pt: "O WinRust Disk precisa de direitos de administrador para ler as unidades, e o Windows não os concedeu. Abra-o pelo menu Iniciar.", zh: "WinRust Disk 需要管理员权限才能读取磁盘，但 Windows 没有授予。请从开始菜单打开它。", es: "WinRust Disk necesita permisos de administrador para leer las unidades y Windows no los concedió. Ábrelo desde el menú Inicio.", de: "WinRust Disk benötigt Administratorrechte, um die Laufwerke zu lesen, und Windows hat sie nicht erteilt. Öffnen Sie es über das Startmenü.", fr: "WinRust Disk a besoin des droits d’administrateur pour lire les lecteurs, mais Windows ne les lui a pas accordés. Ouvrez-le depuis le menu Démarrer.", tr: "WinRust Disk sürücüleri okumak için yönetici izni istiyor, Windows vermedi. Başlat menüsünden açın.", tw: "WinRust Disk 需要系統管理員權限才能讀取磁碟機，但 Windows 未授予該權限。請從「開始」功能表開啟它。", uk: "WinRust Disk потрібні права адміністратора для читання дисків, але Windows їх не надала. Відкрийте програму з меню «Пуск».");
                 MessageBoxW(null_mut(), wide(msg).as_ptr(), wide("WinRust Disk").as_ptr(), MB_ICONWARNING);
                 return;
             }
@@ -116,7 +120,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::{layout::*, ui::footer_hint};
+    use crate::{layout::*, ui, ui::footer_hint};
     use windows_sys::Win32::Foundation::RECT;
     use winrust_common::mft::*;
 
@@ -178,6 +182,22 @@ mod tests {
         let total: f64 = (1..=5).map(a).sum();
         assert!((total - 120_000.0).abs() < 1.0, "area {total}");
         assert!((a(1) / a(2) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scan_issues_are_shown_in_status() {
+        assert_eq!(ui::issue_status(&[]), "");
+        let one = ScanIssue { path: r"X:\locked".into(), kind: IssueKind::Open, code: 5 };
+        assert!(ui::issue_status(std::slice::from_ref(&one)).contains(r"X:\locked"));
+        let two = ui::issue_status(&[one, ScanIssue { path: r"X:\x".into(), kind: IssueKind::List, code: 2 }]);
+        assert!(two.contains(r"X:\locked") && two.ends_with("(+1)"), "{two}");
+    }
+
+    #[test]
+    fn footer_keeps_scan_warnings_visible() {
+        assert_eq!(ui::footer_text("", None, || "hint".into()), "hint");
+        assert_eq!(ui::footer_text("Could not open X:\\locked", None, || "hint".into()), "Could not open X:\\locked");
+        assert_eq!(ui::footer_text("warn", Some("hover".into()), || "hint".into()), "hover");
     }
 
     #[test]

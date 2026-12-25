@@ -1,7 +1,8 @@
 //! Clipboard history GDI card and DIB preview painting.
 
 use super::*;
-use super::store::dib_pixel_offset;
+use super::pack::stretch;
+use super::store::dib_dims;
 use super::layout::*;
 use super::panel::mk_font;
 
@@ -21,8 +22,9 @@ unsafe fn draw_card_border(dc: HDC, r: RECT, fill_c: u32, border_c: u32, border_
     }
 }
 
-unsafe fn draw_dib_preview(dc: HDC, dib: &[u8], w: i32, h: i32, dst: RECT) {
-    let Some(px_off) = dib_pixel_offset(dib) else { return };
+/// `thumb`: the small picture of an image of `w` x `h`.
+unsafe fn draw_dib_preview(dc: HDC, thumb: &[u8], w: i32, h: i32, dst: RECT) {
+    let Some((tw, th)) = dib_dims(thumb) else { return };
     let (dw, dh) = fit_image(w, h, dst.right - dst.left, dst.bottom - dst.top);
     let left = dst.left;
     let top = dst.top + ((dst.bottom - dst.top) - dh) / 2;
@@ -36,23 +38,7 @@ unsafe fn draw_dib_preview(dc: HDC, dib: &[u8], w: i32, h: i32, dst: RECT) {
             DeleteObject(rgn);
         }
     }
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, null_mut());
-    StretchDIBits(
-        dc,
-        img_rc.left,
-        img_rc.top,
-        dw,
-        dh,
-        0,
-        0,
-        w,
-        h,
-        dib.as_ptr().add(px_off) as *const _,
-        dib.as_ptr() as *const BITMAPINFO,
-        DIB_RGB_COLORS,
-        SRCCOPY,
-    );
+    stretch(dc, thumb, tw, th, img_rc);
     RestoreDC(dc, saved);
 }
 
@@ -67,6 +53,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     let bmp = CreateCompatibleBitmap(wdc, w, h);
     let old_bmp = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
+    winrust_common::dwrite::begin_text_frame(dc, w, h);
 
     let p = crate::pal();
     let light = crate::style().light();
@@ -165,9 +152,9 @@ pub(super) unsafe fn paint(hw: HWND) {
                     SelectObject(dc, f_body);
                     winrust_common::dwrite::draw_text(dc, &preview_text(s), content_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                 }
-                Content::Image { dib, w: iw, h: ih } => {
+                Content::Image { thumb, w: iw, h: ih, .. } => {
                     let img_area = RECT { bottom: content_r.bottom - crate::sc(16), ..content_r };
-                    draw_dib_preview(dc, dib, *iw, *ih, img_area);
+                    draw_dib_preview(dc, thumb, *iw, *ih, img_area);
                     SelectObject(dc, f_small);
                     let dim_rc = RECT { top: content_r.bottom - crate::sc(15), ..content_r };
                     let tag = winrust_common::t!("Изображение", "Image", ja: "画像", pt: "Imagem", zh: "图片", es: "Imagen", de: "Bild", fr: "Image", tr: "Görsel", tw: "圖片", uk: "Зображення");
@@ -204,6 +191,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                 winrust_common::t!("Закрепить вверху", "Pin to top", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі")
             };
             let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
+            winrust_common::dwrite::flush_text_frame();
             crate::fill(dc, hint, p.text, crate::sc(6));
             SelectObject(dc, f_small);
             crate::text(dc, label, hint, bg_c, DT_CENTER);
@@ -225,6 +213,7 @@ pub(super) unsafe fn paint(hw: HWND) {
         RestoreDC(dc, saved);
     });
 
+    winrust_common::dwrite::finish_text_frame();
     BitBlt(wdc, 0, 0, w, h, dc, 0, 0, SRCCOPY);
     for f in [f_title, f_body, f_small, f_btn, f_glyph, f_glyph_lg] {
         DeleteObject(f as _);

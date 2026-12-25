@@ -1,7 +1,7 @@
 //! Elevated WinRust update apply, restart, and runner helpers.
 
 use super::*;
-use super::winrust_updates::{WR_CHECK, WrCheck};
+use super::winrust_updates::{WR_CHECK, WrCheck, current_wr_state};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ElevatedErr {
@@ -49,8 +49,15 @@ fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, Ele
     }
 }
 
+fn approved_apply_args(version: &str) -> Option<String> {
+    winrust_common::install::parse_ver(version).map(|_| format!("autoupdate approved {version}"))
+}
+
 /// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
 pub(crate) fn run_winrust_apply(version: String) {
+    let Some(args) = approved_apply_args(&version) else {
+        return;
+    };
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -94,7 +101,6 @@ pub(crate) fn run_winrust_apply(version: String) {
         let self_exe = winrust_common::install::self_exe();
         let upd_exe = winrust_common::install::updater_exe();
         let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
-        let args = format!("autoupdate approved {version}");
         let mut code = run_elevated_hidden(&primary, &args);
         let mut used_legacy = false;
         // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
@@ -192,6 +198,7 @@ pub(crate) fn run_winrust_apply(version: String) {
 
 /// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
 pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
+    let latest = current_wr_state().latest; // an update found before stays on offer
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -203,7 +210,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             is_error: false,
             prog_label: Some(msg.clone()),
             prog_pct: 40,
-            latest: None,
+            latest: latest.clone(),
             note: msg,
         });
     }
@@ -235,7 +242,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: true,
                 prog_label: None,
                 prog_pct: 0,
-                latest: None,
+                latest,
                 note: t!("Перезапуск отменён.", "Restart canceled.", ja: "再起動がキャンセルされました。", pt: "Reinício cancelado.", zh: "已取消重启。", es: "Reinicio cancelado.", de: "Neustart abgebrochen.", fr: "Redémarrage annulé.", tr: "Yeniden başlatma iptal edildi.", tw: "已取消重新啟動。", ko: "다시 시작이 취소되었습니다.", uk: "Перезапуск скасовано.").into(),
             },
             Ok(0) if !target_still_stale => WrCheck {
@@ -243,7 +250,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: false,
                 prog_label: None,
                 prog_pct: 100,
-                latest: None,
+                latest,
                 note: t!("Готово — обновлённые приложения перезапущены.", "Done — updated apps restarted.", ja: "完了 — 更新されたアプリを再起動しました。", pt: "Concluído — apps atualizados reiniciados.", zh: "完成 — 已重启更新后的应用。", es: "Listo — aplicaciones actualizadas reiniciadas.", de: "Fertig — aktualisierte Apps wurden neu gestartet.", fr: "Terminé — applications mises à jour redémarrées.", tr: "Tamamlandı — güncellenen uygulamalar yeniden başlatıldı.", tw: "完成 — 已重新啟動更新後的應用程式。", ko: "완료 — 업데이트된 앱을 다시 시작했습니다.", uk: "Готово — оновлені програми перезапущено.").into(),
             },
             _ => WrCheck {
@@ -251,7 +258,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: true,
                 prog_label: None,
                 prog_pct: 0,
-                latest: None,
+                latest,
                 note: t!("Не удалось перезапустить все приложения.", "Could not restart all apps.", ja: "一部のアプリを再起動できませんでした。", pt: "Não foi possível reiniciar todos os apps.", zh: "无法重启所有应用。", es: "No se pudieron reiniciar todas las aplicaciones.", de: "Nicht alle Apps konnten neu gestartet werden.", fr: "Impossible de redémarrer toutes les applications.", tr: "Tüm uygulamalar yeniden başlatılamadı.", tw: "無法重新啟動所有應用程式。", ko: "일부 앱을 다시 시작하지 못했습니다.", uk: "Не вдалося перезапустити всі програми.").into(),
             },
         };
@@ -270,9 +277,9 @@ pub(crate) fn run_winrust(args: &'static str) {
     std::thread::spawn(move || {
         let code = run_elevated_hidden(&exe, args);
         let notice = match code {
-            Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。", uk: "Команду не запущено або скасовано.", es: "El comando se canceló o no pudo iniciarse.")),
+            Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。", uk: "Команду не запущено або скасовано.", es: "El comando se canceló o no pudo iniciarse.", fr: "La commande a été annulée ou n’a pas pu démarrer.", de: "Der Befehl wurde abgebrochen oder konnte nicht gestartet werden.", tr: "Komut iptal edildi veya başlatılamadı.")),
             Ok(0) => None,
-            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.", es: "No se pudo cambiar la preferencia de actualización ni la tarea programada. Comprueba WinRust-update.")),
+            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.", es: "No se pudo cambiar la preferencia de actualización ni la tarea programada. Comprueba WinRust-update.", fr: "Le réglage des mises à jour ou la tâche planifiée n’a pas pu être modifié. Vérifiez WinRust-update.", de: "Die Update-Einstellung oder die geplante Aufgabe konnte nicht geändert werden. Prüfen Sie WinRust-update.", tr: "Güncelleme tercihi veya zamanlanmış görev değiştirilemedi. WinRust-update görevini denetle.")),
             Ok(_) => None,
         };
         if let Some(msg) = notice {
@@ -280,5 +287,43 @@ pub(crate) fn run_winrust(args: &'static str) {
         }
         ping();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approved_apply_args_accepts_only_strict_versions() {
+        assert_eq!(approved_apply_args("v0.8.9").as_deref(), Some("autoupdate approved v0.8.9"));
+        assert_eq!(approved_apply_args("0.9.0").as_deref(), Some("autoupdate approved 0.9.0"));
+        assert_eq!(approved_apply_args("V1.2.3").as_deref(), Some("autoupdate approved V1.2.3"));
+
+        for bad in [
+            "",
+            "v9.9.9 --lang=en",
+            "--lang=en",
+            " v0.8.9",
+            "v0.8.9 ",
+            "\"v0.8.9\"",
+            "v0.8.9\n",
+            "v0.8.9\r",
+            "v0.8.9\0",
+            "v0.8.9\t--yes",
+            "+0.8.9",
+            "v+0.8.9",
+            "arbitrary text",
+        ] {
+            assert_eq!(approved_apply_args(bad), None, "expected None for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn run_winrust_apply_bails_early_on_invalid_version() {
+        for bad in ["", "v9.9.9 --lang=en", " v0.9.0 ", "\"v0.9.0\"", "v0.9.0\0"] {
+            run_winrust_apply(bad.into());
+        }
+        assert!(WR_CHECK.lock().unwrap().is_none());
+    }
 }
 

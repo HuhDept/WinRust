@@ -2,12 +2,15 @@
 
 use super::*;
 
+/// Arms `key` for a second click (or confirms it); another key replaces the armed one.
+fn arm(armed: &mut Option<String>, key: &str) -> bool {
+    let again = armed.as_deref() == Some(key);
+    *armed = if again { None } else { Some(key.to_string()) };
+    again
+}
+
 pub(crate) fn once_more(label: &str) -> bool {
-    APP.with_borrow_mut(|a| {
-        let again = a.armed.as_deref() == Some(label);
-        a.armed = if again { None } else { Some(label.to_string()) };
-        again
-    })
+    APP.with_borrow_mut(|a| arm(&mut a.armed, label))
 }
 
 /// What a click on an `Item` row does.
@@ -34,6 +37,18 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     security::remove_exclusion(path);
                 }
             }
+            Cmd::RemoveVideo(path) => {
+                if once_more(&path) {
+                    match live::remove(std::path::Path::new(&path)) {
+                        Ok(()) => {
+                            let p = pages(); // outside the borrow, as in refresh_page
+                            APP.with_borrow_mut(|a| a.pages = p);
+                            say(t!("Видео удалено", "Video removed", ja: "動画を削除しました", pt: "Vídeo removido", zh: "视频已删除", cs: "Video odstraněno", es: "Vídeo eliminado", de: "Video entfernt", fr: "Vidéo supprimée", tr: "Video kaldırıldı", tw: "影片已移除", ko: "동영상이 제거되었습니다", uk: "Відео видалено").into());
+                        }
+                        Err(e) => say(e),
+                    }
+                }
+            }
             // never removes: a second click used to unpair the headset someone was trying to connect (#768)
             Cmd::BtDevice(id) => {
                 if bt::state().paired.iter().any(|d| d.id == id && d.connected) {
@@ -43,7 +58,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
             }
             c => {
-                APP.with_borrow_mut(|a| a.armed = None);
+                if !matches!(c, Cmd::BarAction(6)) { // the reset asks twice as well
+                    APP.with_borrow_mut(|a| a.armed = None);
+                }
                 match c {
                     Cmd::Vpn(v) => {
                         let name = v.name.clone();
@@ -65,13 +82,28 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
         }
+        Cmd::OpenPage(p) => {
+            goto(hwnd, p);
+            return;
+        }
+        Cmd::BarAction(id) => {
+            if id == 6 && !once_more(label) { return; }
+            if id == 1 {
+                topbar_opts::cards::open_bar_menu();
+                APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+                refresh_page(hwnd);
+                return;
+            }
+            if let Some(m) = topbar_opts::editors::run_action(hwnd, id) { say(m); }
+            if matches!(id, 0 | 5 | 6 | 10..=25 | 30..=45) { refresh_page(hwnd); }
+        }
         Cmd::UiFont => {
             let cur = winrust_common::style::ui_face();
             if let Some(name) = pick_ui_font(hwnd, cur) {
                 match winrust_common::style::set_custom_ui_font(&name) {
                     Ok(()) => {
                         sync_ui_font_row(hwnd);
-                        say(tf!("Шрифт изменён: {}", "UI font changed: {}", zh: "界面字体已改为 {}", es: "Fuente de la interfaz cambiada: {}", tw: "介面字型已變更：{}", uk: "Шрифт змінено: {}", name));
+                        say(tf!("Шрифт изменён: {}", "UI font changed: {}", zh: "界面字体已改为 {}", es: "Fuente de la interfaz cambiada: {}", tw: "介面字型已變更：{}", uk: "Шрифт змінено: {}", fr: "Police de l’interface modifiée : {}", de: "Schriftart der Oberfläche geändert: {}", tr: "Arayüz yazı tipi değişti: {}", name));
                     }
                     Err(e) => say(e),
                 }
@@ -81,17 +113,19 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             match winrust_common::style::set_custom_ui_font("") {
                 Ok(()) => {
                     sync_ui_font_row(hwnd);
-                    say(t!("Шрифт интерфейса сброшен", "UI font reset to default", zh: "界面字体已恢复默认", es: "Fuente de la interfaz restablecida a la predeterminada", tw: "介面字型已重設為預設值", uk: "Шрифт інтерфейсу скинуто").into());
+                    say(t!("Шрифт интерфейса сброшен", "UI font reset to default", zh: "界面字体已恢复默认", es: "Fuente de la interfaz restablecida a la predeterminada", tw: "介面字型已重設為預設值", uk: "Шрифт інтерфейсу скинуто", fr: "Police de l’interface par défaut rétablie", de: "Schriftart der Oberfläche zurückgesetzt", tr: "Arayüz yazı tipi varsayılana döndürüldü").into());
                 }
                 Err(e) => say(e),
             }
         }
         Cmd::Wallpaper => {
-                        if sys::pick_wallpaper(hwnd).is_ok() {
-                            winrust_common::live_wallpaper::off();
-                            say(t!("Обои изменены", "Wallpaper changed", zh: "壁纸已更换", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into());
+                        match backdrop::choose(hwnd) {
+                            Ok(true) => say(t!("Обои изменены", "Wallpaper changed", zh: "壁纸已更换", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into()),
+                            Ok(false) => {}
+                            Err(e) => say(e),
                         }
                     }
+                    Cmd::WallpaperSite(url) => wall::link::open_site(url),
                     Cmd::Video(v) => {
                         if let Err(e) = live::play(Some(&v.path)) {
                             say(e);
@@ -101,7 +135,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         if let Some(file) = sys::pick_file(hwnd, &live::filter()) {
                             match live::add(std::path::Path::new(&file)) {
                                 Ok(()) => {
-                                    APP.with_borrow_mut(|a| a.pages = pages()); // the list has a new row
+                                    let p = pages(); // the list has a new row
+                                    APP.with_borrow_mut(|a| a.pages = p);
                                     refresh_page(hwnd);
                                 }
                                 Err(e) => say(e),
@@ -109,6 +144,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::Engine => live::open_engine(),
+                    Cmd::MoreWalls => {
+                        live::toggle_all();
+                        APP.with_borrow_mut(|a| a.pages = pages());
+                        refresh_page(hwnd);
+                    }
                     Cmd::LiveOff => {
                         if let Err(e) = live::play(None) {
                             say(e);
@@ -131,9 +171,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::OpenShortcuts(tool) => {
                         if !winrust_common::shortcuts::open_tool(tool) {
                             if winrust_common::shortcuts::open_file_in_notepad() {
-                                say(t!("rust-shortcuts не установлен — файл shortcuts.txt открыт в Блокноте.", "rust-shortcuts is not installed — opened shortcuts.txt in Notepad.", ja: "rust-shortcuts が未導入のため、shortcuts.txt をメモ帳で開きました。", pt: "rust-shortcuts não está instalado — shortcuts.txt aberto no Bloco de Notas.", zh: "未安装 rust-shortcuts，已用记事本打开 shortcuts.txt。", es: "rust-shortcuts no está instalado; se abrió shortcuts.txt en el Bloc de notas.", tw: "尚未安裝 rust-shortcuts，已用記事本開啟 shortcuts.txt。", uk: "rust-shortcuts не встановлено — файл shortcuts.txt відкрито в Блокноті.").into());
+                                say(t!("rust-shortcuts не установлен — файл shortcuts.txt открыт в Блокноте.", "rust-shortcuts is not installed — opened shortcuts.txt in Notepad.", ja: "rust-shortcuts が未導入のため、shortcuts.txt をメモ帳で開きました。", pt: "rust-shortcuts não está instalado — shortcuts.txt aberto no Bloco de Notas.", zh: "未安装 rust-shortcuts，已用记事本打开 shortcuts.txt。", es: "rust-shortcuts no está instalado; se abrió shortcuts.txt en el Bloc de notas.", tw: "尚未安裝 rust-shortcuts，已用記事本開啟 shortcuts.txt。", uk: "rust-shortcuts не встановлено — файл shortcuts.txt відкрито в Блокноті.", fr: "rust-shortcuts n’est pas installé — shortcuts.txt a été ouvert dans le Bloc-notes.", de: "rust-shortcuts ist nicht installiert — shortcuts.txt wurde im Editor geöffnet.", tr: "rust-shortcuts yüklü değil — shortcuts.txt Not Defteri'nde açıldı.").into());
                             } else {
-                                say(t!("Установите rust-shortcuts через установщик WinRust.", "Install rust-shortcuts from the WinRust setup.", ja: "WinRust セットアップから rust-shortcuts をインストールしてください。", pt: "Instale o rust-shortcuts pelo instalador da WinRust.", zh: "请先通过 WinRust 安装程序安装 rust-shortcuts。", es: "Instala rust-shortcuts desde el instalador de WinRust.", tw: "請透過 WinRust 安裝程式安裝 rust-shortcuts。", uk: "Установіть rust-shortcuts через інсталятор WinRust.").into());
+                                say(t!("Установите rust-shortcuts через установщик WinRust.", "Install rust-shortcuts from the WinRust setup.", ja: "WinRust セットアップから rust-shortcuts をインストールしてください。", pt: "Instale o rust-shortcuts pelo instalador da WinRust.", zh: "请先通过 WinRust 安装程序安装 rust-shortcuts。", es: "Instala rust-shortcuts desde el instalador de WinRust.", tw: "請透過 WinRust 安裝程式安裝 rust-shortcuts。", uk: "Установіть rust-shortcuts через інсталятор WinRust.", fr: "Installez rust-shortcuts depuis le programme d’installation de WinRust.", de: "Installieren Sie rust-shortcuts über das WinRust-Setup.", tr: "rust-shortcuts'ı WinRust kurulumundan yükle.").into());
                             }
                         }
                     }
@@ -164,7 +204,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::AppsSort => {
-                        BY_DATE.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                        if let Ok(mut order) = APP_ORDER.lock() { *order = order.next(); }
                         ping();
                     }
                     Cmd::Install | Cmd::InstallPicked => {
@@ -172,7 +212,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
-                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) => {}
+                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }
         }
@@ -220,6 +260,23 @@ unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
         let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
         let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
         (!name.is_empty()).then_some(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::arm;
+
+    #[test]
+    fn a_second_click_confirms_only_the_same_key() {
+        let mut armed = None;
+        assert!(!arm(&mut armed, "a.mp4"));
+        assert_eq!(armed.as_deref(), Some("a.mp4"));
+        assert!(!arm(&mut armed, "b.mp4"), "another row disarms the first and arms itself");
+        assert_eq!(armed.as_deref(), Some("b.mp4"));
+        assert!(arm(&mut armed, "b.mp4"), "the same row confirms");
+        assert_eq!(armed, None);
+        assert!(!arm(&mut armed, "b.mp4"), "it starts over");
     }
 }
 

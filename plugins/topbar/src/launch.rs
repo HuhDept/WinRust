@@ -60,6 +60,18 @@ pub(crate) unsafe fn open_terminal() {
     open(&wide(&target));
 }
 
+/// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.
+pub(crate) const LAUNCHER_SEARCH: usize = 1;
+pub(crate) const LAUNCHER_RUN: usize = 2;
+pub(crate) const LAUNCHER_STORE: usize = 3;
+
+/// Opens rs-launcher's card (`launcher_hwnd`) in a mode. The card must take the keyboard, or the typing goes to the window
+/// below: its process may come to the front.
+pub(crate) unsafe fn show_launcher(h: HWND, mode: usize) {
+    crate::run::allow_fg(h);
+    PostMessageW(h, WM_HOTKEY, mode, 0);
+}
+
 /// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
 pub(super) unsafe fn start_menu(cx: i32) {
     let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());
@@ -70,8 +82,8 @@ pub(super) unsafe fn start_menu(cx: i32) {
             continue; // switched off in Windows: the item would do nothing (#458)
         }
         let it = match *to {
-            "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動", zh: "更新并重启", es: "Actualizar y reiniciar", uk: "Оновити та перезавантажити")),
-            "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", tw: "更新並關機", zh: "更新并关机", es: "Actualizar y apagar", uk: "Оновити та завершити роботу")),
+            "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動", zh: "更新并重启", es: "Actualizar y reiniciar", uk: "Оновити та перезавантажити", fr: "Mettre à jour et redémarrer", de: "Aktualisieren und neu starten", tr: "Güncelle ve yeniden başlat")),
+            "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", tw: "更新並關機", zh: "更新并关机", es: "Actualizar y apagar", uk: "Оновити та завершити роботу", fr: "Mettre à jour et arrêter", de: "Aktualisieren und herunterfahren", tr: "Güncelle ve kapat")),
             _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });

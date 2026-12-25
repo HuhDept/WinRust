@@ -86,19 +86,19 @@ fn bring_running_forward(hidden: bool) -> bool {
         if h.is_null() {
             return false; // окна не нашли (у первой копии другой язык): лучше второе окно, чем никакого
         }
-        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
+        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOWNA }); // SW_SHOW: see single::activate_existing
         winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
         true
     }
 }
 
 fn main() {
-    if let Some(i) = std::env::args().position(|a| a == "--net-selftest") {
-        if let Some(out) = std::env::args().nth(i + 1) {
+    if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
+        if let Some(out) = winrust_common::launch::args().nth(i + 1) {
             return net_selftest(&out);
         }
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     // установщик при удалении: вернуть всё, что включили на странице «Ускорение» (код выхода 1 = что-то не вернулось)
     if args.first().is_some_and(|a| a == "--undo-speed") {
         let errs = boost::undo_all();
@@ -176,7 +176,7 @@ fn main() {
 
     let mut win = nwg::Window::default();
     nwg::Window::builder()
-        .flags(if hidden { nwg::WindowFlags::MAIN_WINDOW } else { nwg::WindowFlags::MAIN_WINDOW | nwg::WindowFlags::VISIBLE })
+        .flags(nwg::WindowFlags::MAIN_WINDOW)
         .icon(Some(&icon_big))
         .size((cfg.size.0 as i32, cfg.size.1 as i32))
         .position(single::usable_position(cfg.pos, cfg.size.0 as i32, scale))
@@ -186,22 +186,14 @@ fn main() {
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)
     if let Some(h) = win.handle.hwnd() {
         single::mark_window(h);
-        single::ensure_on_screen(h);
     }
-    let mut search = nwg::TextInput::default();
-    nwg::TextInput::builder()
-        .parent(&win)
-        .placeholder_text(Some(t!("Введите имя, издателя или PID для поиска", "Type a name, publisher or PID to search", ja: "名前、発行元、または PID を入力して検索", pt: "Digite um nome, editor ou PID para pesquisar", zh: "输入名称、发布者或 PID 进行搜索", es: "Escribe un nombre, editor o PID para buscar", de: "Namen, Herausgeber oder PID zum Suchen eingeben", fr: "Saisissez un nom, un éditeur ou un PID pour rechercher", tr: "Aramak için ad, yayıncı veya PID yaz", tw: "輸入名稱、發行者或 PID 以搜尋", uk: "Введіть назву, видавця або PID для пошуку")))
-        .flags(nwg::TextInputFlags::VISIBLE | nwg::TextInputFlags::TAB_STOP)
-        .position((0, 0))
-        .size((300, 20))
-        .build(&mut search)
-        .unwrap();
+    let search = new_search_edit(win.handle.hwnd().unwrap(),
+        t!("Введите имя, издателя или PID для поиска", "Type a name, publisher or PID to search", ja: "名前、発行元、または PID を入力して検索", pt: "Digite um nome, editor ou PID para pesquisar", zh: "输入名称、发布者或 PID 进行搜索", es: "Escribe un nombre, editor o PID para buscar", de: "Namen, Herausgeber oder PID zum Suchen eingeben", fr: "Saisissez un nom, un éditeur ou un PID pour rechercher", tr: "Aramak için ad, yayıncı veya PID yazın", tw: "輸入名稱、發行者或 PID 以搜尋", uk: "Введіть назву, видавця або PID для пошуку"));
     // поле ввода окна «Запустить новую задачу»: контрол создаётся сразу, показывается по требованию
     let mut run_input = nwg::TextInput::default();
     nwg::TextInput::builder()
         .parent(&win)
-        .placeholder_text(Some(t!("например, notepad.exe", "e.g. notepad.exe", ja: "例: notepad.exe", pt: "por exemplo, notepad.exe", zh: "例如 notepad.exe", es: "p. ej., notepad.exe", tw: "例如 notepad.exe", uk: "наприклад, notepad.exe")))
+        .placeholder_text(Some(t!("например, notepad.exe", "e.g. notepad.exe", ja: "例: notepad.exe", pt: "por exemplo, notepad.exe", zh: "例如 notepad.exe", es: "p. ej., notepad.exe", tw: "例如 notepad.exe", uk: "наприклад, notepad.exe", fr: "p. ex. notepad.exe", de: "z. B. notepad.exe", tr: "ör. notepad.exe")))
         .flags(nwg::TextInputFlags::TAB_STOP)
         .position((0, 0))
         .size((200, 22))
@@ -218,6 +210,7 @@ fn main() {
         page,
         nav_open: false,
         th: ui::current_theme(true),
+        last_style: winrust_common::style::style(),
         rows: vec![],
         sel: None,
         hold: None,
@@ -235,6 +228,7 @@ fn main() {
         lay: None,
         last_click: None,
         col_drag: None,
+        head_drag: None,
         run: false,
     };
     let app = Rc::new(App {
@@ -253,19 +247,18 @@ fn main() {
         search_rect: Cell::new(R::new(0, 0, 0, 0)),
         run_rect: Cell::new(R::new(0, 0, 0, 0)),
         last_tick: Cell::new(Instant::now()),
+        gathering: Cell::new(false),
+        gathered: std::sync::mpsc::channel(),
+        startup_asked: Cell::new(0),
+        startup_got: Cell::new(0),
+        startup_read: std::sync::mpsc::channel(),
     });
     app.apply_theme();
-    {
-        let mut d = app.data.borrow_mut();
-        match page {
-            Page::Startup => d.load_startup(),
-            Page::History => d.load_history(),
-            _ => {}
-        }
+    match page {
+        Page::Startup => app.load_startup(),
+        Page::History => app.data.borrow_mut().load_history(),
+        _ => {}
     }
-    app.tick();
-    app.apply_speed(); // сохранённая частота обновления (в том числе «Приостановлено»)
-
-
-    events::run_loop(app);
+    app.rebuild();
+    events::run_loop(app, !hidden);
 }

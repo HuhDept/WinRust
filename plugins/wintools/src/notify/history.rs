@@ -12,15 +12,6 @@ pub(super) fn history() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\notifications.tsv"))
 }
 
-/// The file whose presence means "do not disturb".
-pub(super) fn quiet_flag() -> Option<PathBuf> {
-    Some(history()?.with_file_name("notifications.quiet"))
-}
-
-pub(super) fn quiet() -> bool {
-    quiet_flag().is_some_and(|p| p.exists())
-}
-
 /// (body, what the Open button opens).
 pub fn split_open(args: &[String]) -> (String, Option<String>) {
     match args.iter().position(|a| a == "--open") {
@@ -76,10 +67,10 @@ pub enum Entry {
 /// "2026-12-14" -> Today / Yesterday / 14.12.2026.
 pub fn date_label(date: &str, today: &str, yesterday: &str) -> String {
     if date == today {
-        return t!("Сегодня", "Today", tw: "今天", uk: "Сьогодні", es: "Hoy").into();
+        return t!("Сегодня", "Today", tw: "今天", uk: "Сьогодні", es: "Hoy", fr: "Aujourd’hui", de: "Heute", tr: "Bugün").into();
     }
     if date == yesterday {
-        return t!("Вчера", "Yesterday", tw: "昨天", uk: "Учора", es: "Ayer").into();
+        return t!("Вчера", "Yesterday", tw: "昨天", uk: "Учора", es: "Ayer", fr: "Hier", de: "Gestern", tr: "Dün").into();
     }
     let mut f = date.split('-');
     match (f.next(), f.next(), f.next()) {

@@ -10,9 +10,10 @@ pub struct GpuReg {
     pub vram: u64, // выделенная память, байт
 }
 
-pub fn gpu_registry(name: &str) -> GpuReg {
+/// `npu`: the device is of the class ComputeAccelerator, not Display.
+pub fn gpu_registry(name: &str, npu: bool) -> GpuReg {
     use winapi::um::winreg::{RegGetValueW, HKEY_LOCAL_MACHINE};
-    let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let class = if npu { r"SYSTEM\CurrentControlSet\Control\Class\{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}" } else { r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" };
     let get_str = |sub: &str, val: &str| -> Option<String> {
         let (s, v) = (wide(sub), wide(val));
         let mut buf = vec![0u16; 256];
@@ -20,7 +21,8 @@ pub fn gpu_registry(name: &str) -> GpuReg {
         let rc = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, s.as_ptr(), v.as_ptr(), 0x2, null_mut(), buf.as_mut_ptr() as *mut _, &mut size) };
         (rc == 0).then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
     };
-    for i in 0..8 {
+    // every adapter the PC has had keeps its number: the one in use can be far from 0000
+    for i in 0..64 {
         let sub = format!(r"{class}\{i:04}");
         if get_str(&sub, "DriverDesc").as_deref() == Some(name) {
             let (s, v) = (wide(&sub), wide("HardwareInformation.qwMemorySize"));

@@ -4,6 +4,9 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
 
+mod npu;
+pub use npu::npus;
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -17,6 +20,7 @@ pub struct Adapter {
     pub shared: u64,
     pub dx: String,       // «DirectX 12 (FL 12.1)»
     pub location: String, // «PCI-шина 1, устройство 0, функция 0»
+    pub npu: bool,        // a compute-only adapter from `npus`, not a video card
 }
 
 #[repr(C)]
@@ -116,10 +120,15 @@ pub fn temperature(luid: (u32, i32)) -> Option<f32> {
 }
 
 /// Расположение устройства по описанию: «PCI-шина N, устройство D, функция F» (имя, адрес, текст).
-fn locations() -> Vec<(String, (u32, u32, u32), String)> {
-    use winapi::shared::guiddef::GUID;
+type Device = (String, (u32, u32, u32), String);
+
+fn locations() -> Vec<Device> {
+    devices(winapi::shared::guiddef::GUID { Data1: 0x4d36e968, Data2: 0xe325, Data3: 0x11ce, Data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18] })
+}
+
+/// The present devices of a setup class that have a bus address.
+fn devices(class: winapi::shared::guiddef::GUID) -> Vec<Device> {
     use winapi::um::setupapi::*;
-    let class = GUID { Data1: 0x4d36e968, Data2: 0xe325, Data3: 0x11ce, Data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18] };
     let mut out = vec![];
     unsafe {
         let set = SetupDiGetClassDevsW(&class, null(), null_mut(), DIGCF_PRESENT);
@@ -140,7 +149,7 @@ fn locations() -> Vec<(String, (u32, u32, u32), String)> {
             };
             let mut desc = [0u8; 512];
             let (mut bus, mut addr) = ([0u8; 4], [0u8; 4]);
-            if prop(0 /*SPDRP_DEVICEDESC*/, &mut desc) && prop(0x10 /*SPDRP_BUSNUMBER*/, &mut bus) && prop(0x1C /*SPDRP_ADDRESS*/, &mut addr) {
+            if prop(SPDRP_DEVICEDESC, &mut desc) && prop(SPDRP_BUSNUMBER, &mut bus) && prop(SPDRP_ADDRESS, &mut addr) {
                 let w: Vec<u16> = desc.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 let (b, a) = (u32::from_le_bytes(bus), u32::from_le_bytes(addr));
                 out.push((String::from_utf16_lossy(&w), (b, (a >> 16) & 0xFFFF, a & 0xFFFF), tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", (a >> 16) & 0xFFFF, a & 0xFFFF)));
@@ -227,6 +236,7 @@ pub fn adapters() -> Vec<Adapter> {
                         dedicated: u64_at(272),
                         shared: u64_at(288),
                         name,
+                        npu: false,
                     });
                 }
             }

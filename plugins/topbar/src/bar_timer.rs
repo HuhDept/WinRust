@@ -30,7 +30,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 let cx = tip_cx(&bar_layout(hwnd), h);
                 show_tip(if h >= 0 { mac::label(h) } else { tip_text(h) }, cx, false);
                 if h >= 1 {
-                    SetTimer(hwnd, 42, 900, None);
+                    SetTimer(hwnd, 42, bar_input::hover_ms(opt(Opt::PreviewDelay), true).1, None);
                 }
             }
         }
@@ -63,11 +63,18 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
             }
         }
-        _ if wp == 3 => fs_update(hwnd),
+        _ if wp == 3 => {
+            tiler::watch();
+            fs_update(hwnd);
+        }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         _ if wp == 44 => edge_watch(hwnd),
         _ if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward
         _ if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
+        _ if wp == EJECT_TIMER => {
+            KillTimer(hwnd, EJECT_TIMER);
+            buttons::prune_eject_icons(); // USB removal follow-up: drop leftover Safely Remove icons
+        }
         _ if wp == HOST_TIMER => host_back(hwnd),
         _ if wp == UNLOCK_TIMER => unlock_look(hwnd),
         _ if wp == 7 => {
@@ -95,6 +102,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             refresh_lang();
         }
+        _ if wp == tiler::SETTLE_TIMER => {
+            KillTimer(hwnd, tiler::SETTLE_TIMER);
+            tiler::settle();
+        }
         _ if wp == FLASH_TIMER => {
             if blink_pending() {
                 FLASH_ON.set(!FLASH_ON.get());
@@ -106,6 +117,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == LANG_TIMER => {
             refresh_lang();
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
+            popups::poll_brightness_osd();
         }
         _ if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
         _ if wp == 4 => {
@@ -128,12 +140,13 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         }
         _ => {
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
+            outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             if bar_sliding() {
                 return;
             }
             hide_taskbar_if_shown();
             desk_icons::ensure();
-            if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();
@@ -142,22 +155,15 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
                 }
-                // a mod's widget text changed (a file date check, once a second); this tick may run on another window.
-                // Only that strip is repainted: a pill keeps its width, so nothing else on the bar has to move (#466)
-                let bar = BAR.load(Relaxed) as HWND;
-                let l = bar_layout(bar);
-                let mut cr: RECT = zeroed();
-                GetClientRect(bar, &mut cr);
-                let strip = RECT { left: (l.wid.0 - sc(4)).max(0), top: 0, right: (l.wid.1 + sc(4)).min(cr.right), bottom: cr.bottom };
-                if strip.right > strip.left {
-                    InvalidateRect(bar, &strip, 0);
-                }
+                invalidate_widgets(BAR.load(Relaxed) as HWND); // this tick may run on another window
+                second::invalidate_widgets();
             }
             if TICK.get().is_multiple_of(5) {
                 refresh_windows(); // safety net for a window event the hook did not report
             }
             if TICK.get().is_multiple_of(30) {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
+                quiet::reload(); // the same
             }
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);

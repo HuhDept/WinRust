@@ -1,6 +1,6 @@
 //! rust-explorer: keyboard shortcuts and list key handling.
 
-use super::keyboard_menu;
+use super::{TYPED, keyboard_menu};
 #[cfg(test)]
 use super::utf16_prefix_len;
 use crate::*;
@@ -65,6 +65,25 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
     None
 }
 
+/// Alt+P (the preview pane of Windows' Explorer) and Alt+Shift+P (its details pane): here one pane is both. A shortcut the
+/// user has put on the key goes first.
+fn details_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> bool {
+    use winrust_common::shortcuts::{ALL, MOD_ALT, MOD_SHIFT, Tool};
+    vk == 0x50 && (mods == MOD_ALT || mods == MOD_ALT | MOD_SHIFT)
+        && !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(mods, vk))
+}
+
+/// The tab a key opens, as in Explorer and the browsers: Shift with the "Next tab" key goes back, Ctrl+1 to Ctrl+8 go to that
+/// tab and Ctrl+9 to the last one.
+fn tab_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, active: usize, len: usize) -> Option<usize> {
+    use winrust_common::shortcuts::{Action, MOD_CONTROL, MOD_SHIFT};
+    if mods == MOD_CONTROL && (0x31..=0x39).contains(&vk) {
+        return Some(if vk == 0x39 { len.checked_sub(1)? } else { vk as usize - 0x31 }).filter(|&i| i < len);
+    }
+    let back = mods & MOD_SHIFT != 0 && table[Action::ExplorerNextTab as usize].matches(mods & !MOD_SHIFT, vk);
+    (back && len > 0).then(|| (active + len - 1) % len)
+}
+
 /// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
 pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     use winrust_common::shortcuts::{self as sc, Action};
@@ -87,6 +106,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
             Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }
+            // a space within a name being typed belongs to the name
+            Action::ExplorerQuickLook if vk == 0x20 && mods == 0 && TYPED.get().is_some_and(|t| t.elapsed().as_millis() < 1000) => return false,
             Action::ExplorerQuickLook => if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),
@@ -100,10 +121,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
-                let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
-            }
+            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
                 delete_in_background(h, &paths);
             }
@@ -112,8 +130,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerPasteShortcut => if !this_pc(&dir) && !in_zip() {
                 let made = paste_shortcuts(h, &dir);
-                reload(h);
-                if !desk() && !made.is_empty() { select_paths(&made); }
+                reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
             }
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
@@ -122,14 +139,20 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 toggle_show_hidden();
                 reload(h);
             }
+            Action::ExplorerRefresh if ui::recent() => show_recent(h),
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
+                forget_sizes();
                 let keep = if desk() { Vec::new() } else { paths.clone() };
-                reload(h);
-                if !desk() && !keep.is_empty() { select_paths(&keep); }
+                reload_then(h, move || if !desk() && !keep.is_empty() { unsafe { select_paths(&keep) } });
             }
             _ => return false,
         }
+        return true;
+    }
+    let (active, tabs) = ST.with_borrow(|st| (st.active, st.tabs.len()));
+    if let Some(i) = tab_key(&sc::snapshot(), vk, mods, active, tabs).filter(|_| !desk()) {
+        if i != active { tab_select(h, i); }
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
@@ -142,7 +165,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             tf!("Вы действительно хотите безвозвратно удалить эти элементы ({})?", "Are you sure you want to permanently delete these {} items?", ja: "これらの {} 個の項目を完全に削除してもよろしいですか?", pt: "Tem certeza de que deseja excluir estes {} itens permanentemente?", zh: "确定要永久删除这 {} 个项目吗？", es: "¿Seguro que quieres eliminar estos {} elementos de forma permanente?", de: "Möchten Sie diese {} Elemente wirklich endgültig löschen?", fr: "Voulez-vous vraiment supprimer définitivement ces {} éléments ?", tr: "Bu {} öğeyi kalıcı olarak silmek istediğinizden emin misiniz?", tw: "確定要永久刪除這 {} 個項目嗎？", ko: "이 {}개 항목을 영구적으로 삭제하시겠습니까?", uk: "Ви дійсно хочете назавжди видалити ці елементи ({})?", paths.len())
         };
         if MessageBoxW(h, w(&prompt).as_ptr(), w(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
-            if paths.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok()) {
+            if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
                 if !jobs::delete(h as isize, paths.clone()) { crate::undo::warn_busy(h); }
             } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
                 record_unsupported();
@@ -153,6 +176,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if mods == 0 && vk == 0x5D && !desk() {
         unsafe { keyboard_menu(h, list) };
+        return true;
+    }
+    if !desk() && details_key(&sc::snapshot(), vk, mods) {
+        details::toggle(h);
         return true;
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
@@ -174,11 +201,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if mods == sc::MOD_CONTROL {
         match vk {
             0x2D if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, false);
                 return true;
             }
             0x43 | 0x58 if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, vk == 0x58);
                 return true;
             }
             0x41 => {
@@ -201,6 +228,17 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alt_p_is_the_details_pane_unless_the_user_took_it() {
+        use super::details_key;
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+        let mut t = defaults();
+        assert!(details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+        assert!(!details_key(&t, 0x50, 0) && !details_key(&t, 0x50, MOD_CONTROL) && !details_key(&t, 0x4F, MOD_ALT));
+        t[Action::ExplorerProperties as usize] = Shortcut::new(MOD_ALT, 0x50);
+        assert!(!details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+    }
+
     #[test]
     fn ctrl_n_opens_tab_and_ctrl_shift_n_creates_folder_by_default() {
         use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
@@ -228,6 +266,23 @@ mod tests {
         // F3 -> Search, Alt+D -> Address bar
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x72, 0, false, false), Some(Action::ExplorerSearch));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, winrust_common::shortcuts::MOD_ALT, false, false), Some(Action::ExplorerAddress));
+    }
+
+    #[test]
+    fn shift_goes_to_the_previous_tab_and_digits_to_a_tab() {
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT, NONE};
+        let mut t = defaults();
+        let back = MOD_CONTROL | MOD_SHIFT;
+        assert_eq!(super::tab_key(&t, 0x09, back, 2, 3), Some(1));
+        assert_eq!(super::tab_key(&t, 0x09, back, 0, 3), Some(2)); // around the end
+        assert_eq!(super::tab_key(&t, 0x09, MOD_CONTROL, 0, 3), None); // "Next tab" has its own action
+        let digit = |vk| super::tab_key(&t, vk, MOD_CONTROL, 0, 3);
+        assert_eq!([0x31, 0x33, 0x34, 0x39].map(digit), [Some(0), Some(2), None, Some(2)]);
+        // the way back follows a "Next tab" key the user has changed
+        t[Action::ExplorerNextTab as usize] = Shortcut::new(MOD_CONTROL, 0x22);
+        assert_eq!((super::tab_key(&t, 0x22, back, 1, 3), super::tab_key(&t, 0x09, back, 1, 3)), (Some(0), None));
+        t[Action::ExplorerNextTab as usize] = NONE;
+        assert_eq!(super::tab_key(&t, 0x09, back, 1, 3), None);
     }
 
     #[test]

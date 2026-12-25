@@ -2,6 +2,7 @@
 //! administrator). Format is Windows' own dialog, the rest its Storage cmdlets, so their refusals apply too.
 //! On top of that: only lettered volumes can be destroyed (never EFI, recovery or the like), never the system
 //! drive or the one this program runs from, and only after the letter is typed.
+//! `map.rs` draws the same disks as a picture below the list.
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
@@ -12,6 +13,7 @@ use windows_sys::Win32::{
 };
 use winrust_common::{t, tf};
 
+mod map;
 mod ops;
 
 use ops::{create, delete, format_volume, letter, open, rename, resize};
@@ -98,6 +100,10 @@ pub(super) fn volumes() -> Vec<Volume> {
     all
 }
 
+pub(super) fn device_offline(h: HANDLE) -> bool {
+    ioctl(h, IOCTL_DISK_GET_DISK_ATTRIBUTES, &[]).is_some_and(|b| unsafe { (*(b.as_ptr() as *const GET_DISK_ATTRIBUTES)).Attributes } & DISK_ATTRIBUTE_OFFLINE != 0)
+}
+
 pub(super) fn model(h: HANDLE) -> String {
     let mut q: STORAGE_PROPERTY_QUERY = unsafe { std::mem::zeroed() };
     q.PropertyId = StorageDeviceProperty;
@@ -121,16 +127,20 @@ pub(super) fn load() {
         rows.push(v);
     };
     let mut heads = vec![];
+    let mut disks = vec![];
     let mut at = 0;
     let volume_cells = |v: &Volume| (v.mount.clone(), v.label.clone(), v.fs.clone(), if v.fs.is_empty() { String::new() } else { size_text(v.free) });
     for n in 0..64u32 {
         let Some(h) = device(&format!(r"\\.\PhysicalDrive{n}")) else { continue };
         let size = ioctl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, &[]).map_or(0, |b| unsafe { (*(b.as_ptr() as *const DISK_GEOMETRY_EX)).DiskSize } as u64);
+        let head = at;
         heads.push((at, n));
-        add([&tf!("Диск {n}: {}", "Disk {n}: {}", tw: "磁碟 {n}: {}", uk: "Диск {n}: {}", es: "Disco {n}: {}", model(h)), "", "", "", &size_text(size), ""], None);
+        add([&tf!("Диск {n}: {}", "Disk {n}: {}", tw: "磁碟 {n}: {}", uk: "Диск {n}: {}", es: "Disco {n}: {}", fr: "Disque {n} : {}", de: "Datenträger {n}: {}", tr: "Disk {n}: {}", model(h)), "", "", "", &size_text(size), ""], None);
         at += 1;
+        let (mut parts, mut style) = (vec![], None);
         if let Some(b) = ioctl(h, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, &[]) {
             let layout = b.as_ptr() as *const DRIVE_LAYOUT_INFORMATION_EX;
+            style = Some(unsafe { (*layout).PartitionStyle } as i32);
             let count = unsafe { (*layout).PartitionCount as usize }.min(128);
             let first = unsafe { std::ptr::addr_of!((*layout).PartitionEntry) as *const PARTITION_INFORMATION_EX };
             for i in 0..count {
@@ -139,26 +149,33 @@ pub(super) fn load() {
                     continue;
                 }
                 let v = volumes.iter().position(|v| v.disk == Some((n, p.StartingOffset))).map(|i| volumes.remove(i));
+                parts.push(map::part(p, v.as_ref(), at));
                 let (mount, label, fs, free) = v.as_ref().map(volume_cells).unwrap_or_default();
-                add([&format!("    {} {}", t!("Раздел", "Partition", tw: "磁碟分割", uk: "Розділ", es: "Partición"), p.PartitionNumber), &mount, &label, &fs, &size_text(p.PartitionLength as u64), &free], v);
+                add([&format!("    {} {}", t!("Раздел", "Partition", tw: "磁碟分割", uk: "Розділ", es: "Partición", fr: "Partition", de: "Partition", tr: "Bölüm"), p.PartitionNumber), &mount, &label, &fs, &size_text(p.PartitionLength as u64), &free], v);
                 at += 1;
             }
         }
+        // a volume straight on the disk, with no partition: the picture must not call that space free
+        if parts.is_empty() && volumes.iter().any(|v| v.disk.is_some_and(|d| d.0 == n)) {
+            style = None;
+        }
+        disks.push(map::disk(h, n, size, style, head, parts));
         unsafe { CloseHandle(h) };
     }
     // optical drives, RAM disks: volumes on no listed disk
     for v in volumes {
         let (mount, label, fs, free) = volume_cells(&v);
-        add([t!("Другой том", "Other volume", tw: "其他磁碟區", uk: "Інший том", es: "Otro volumen"), &mount, &label, &fs, "", &free], Some(v));
+        add([t!("Другой том", "Other volume", tw: "其他磁碟區", uk: "Інший том", es: "Otro volumen", fr: "Autre volume", de: "Anderes Volume", tr: "Diğer birim"), &mount, &label, &fs, "", &free], Some(v));
     }
     ROWS.set(rows);
     HEADS.set(heads);
+    map::set(disks);
 }
 
 pub(super) fn current(h: HWND) -> Option<Volume> {
     let v = selected(list_h()).and_then(|i| ROWS.with_borrow(|r| r.get(i).cloned().flatten()));
     if v.is_none() {
-        info(h, t!("Выберите том", "Select a volume", tw: "請選擇磁碟區", uk: "Виберіть том", es: "Seleccione un volumen"));
+        info(h, t!("Выберите том", "Select a volume", tw: "請選擇磁碟區", uk: "Виберіть том", es: "Seleccione un volumen", fr: "Sélectionnez un volume", de: "Wählen Sie ein Volume aus", tr: "Bir birim seç"));
     }
     v
 }
@@ -167,29 +184,34 @@ pub(super) fn current(h: HWND) -> Option<Volume> {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición"), 260), (t!("Буква", "Letter", tw: "代號", uk: "Літера", es: "Letra"), 60), (t!("Метка", "Label", tw: "標籤", uk: "Мітка", es: "Etiqueta"), 150), (t!("Файловая система", "File system", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos"), 110), (t!("Размер", "Size", tw: "大小", uk: "Розмір", es: "Tamaño"), 90), (t!("Свободно", "Free", tw: "可用空間", uk: "Вільно", es: "Libre"), 90)]) as isize);
-            menu(h, &[(t!("Действие", "Action", tw: "動作", uk: "Дія", es: "Acción"), &[
-                (1, t!("Открыть", "Open", tw: "開啟", uk: "Відкрити", es: "Abrir")),
-                (2, t!("Изменить метку…", "Change label…", tw: "變更標籤…", uk: "Змінити мітку…", es: "Cambiar etiqueta…")),
-                (3, t!("Изменить букву…", "Change letter…", tw: "變更磁碟機代號…", uk: "Змінити літеру…", es: "Cambiar letra…")),
+            LIST.set(list(h, 1, &[(t!("Диск / раздел", "Disk / partition", tw: "磁碟 / 磁碟分割", uk: "Диск / розділ", es: "Disco / partición", fr: "Disque / partition", de: "Datenträger / Partition", tr: "Disk / bölüm"), 260), (t!("Буква", "Letter", tw: "代號", uk: "Літера", es: "Letra", fr: "Lettre", de: "Buchst.", tr: "Harf"), 60), (t!("Метка", "Label", tw: "標籤", uk: "Мітка", es: "Etiqueta", fr: "Nom", de: "Bezeichnung", tr: "Etiket"), 150), (t!("Файловая система", "File system", tw: "檔案系統", uk: "Файлова система", es: "Sistema de archivos", fr: "Système de fichiers", de: "Dateisystem", tr: "Dosya sistemi"), 110), (t!("Размер", "Size", tw: "大小", uk: "Розмір", es: "Tamaño", fr: "Taille", de: "Größe", tr: "Boyut"), 90), (t!("Свободно", "Free", tw: "可用空間", uk: "Вільно", es: "Libre", fr: "Libre", de: "Frei", tr: "Boş"), 90)]) as isize);
+            map::create(h);
+            menu(h, &[(t!("Действие", "Action", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem"), &[
+                (1, t!("Открыть", "Open", tw: "開啟", uk: "Відкрити", es: "Abrir", fr: "Ouvrir", de: "Öffnen", tr: "Aç")),
+                (2, t!("Изменить метку…", "Change label…", tw: "變更標籤…", uk: "Змінити мітку…", es: "Cambiar etiqueta…", fr: "Modifier le nom…", de: "Bezeichnung ändern…", tr: "Etiketi değiştir…")),
+                (3, t!("Изменить букву…", "Change letter…", tw: "變更磁碟機代號…", uk: "Змінити літеру…", es: "Cambiar letra…", fr: "Modifier la lettre…", de: "Buchstaben ändern…", tr: "Harfi değiştir…")),
                 (0, ""),
-                (6, t!("Форматировать…", "Format…", tw: "格式化…", uk: "Форматувати…", es: "Formatear…")),
-                (7, t!("Изменить размер…", "Resize…", tw: "調整大小…", uk: "Змінити розмір…", es: "Cambiar tamaño…")),
-                (8, t!("Создать том на диске…", "New volume on disk…", tw: "在磁碟上建立新磁碟區…", uk: "Створити том на диску…", es: "Nuevo volumen en el disco…")),
-                (9, t!("Удалить раздел…", "Delete partition…", tw: "刪除磁碟分割…", uk: "Видалити розділ…", es: "Eliminar partición…")),
+                (6, t!("Форматировать…", "Format…", tw: "格式化…", uk: "Форматувати…", es: "Formatear…", fr: "Formater…", de: "Formatieren…", tr: "Biçimlendir…")),
+                (7, t!("Изменить размер…", "Resize…", tw: "調整大小…", uk: "Змінити розмір…", es: "Cambiar tamaño…", fr: "Redimensionner…", de: "Größe ändern…", tr: "Yeniden boyutlandır…")),
+                (8, t!("Создать том на диске…", "New volume on disk…", tw: "在磁碟上建立新磁碟區…", uk: "Створити том на диску…", es: "Nuevo volumen en el disco…", fr: "Nouveau volume sur le disque…", de: "Neues Volume auf dem Datenträger…", tr: "Diskte yeni birim…")),
+                (9, t!("Удалить раздел…", "Delete partition…", tw: "刪除磁碟分割…", uk: "Видалити розділ…", es: "Eliminar partición…", fr: "Supprimer la partition…", de: "Partition löschen…", tr: "Bölümü sil…")),
                 (0, ""),
-                (4, t!("Обновить\tF5", "Refresh\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5")),
-                (5, t!("Перезапустить от администратора", "Restart as administrator", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador")),
+                (4, t!("Обновить\tF5", "Refresh\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5")),
+                (5, t!("Перезапустить от администратора", "Restart as administrator", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat")),
             ])]);
             load();
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
-            place(list_h(), 0, 0, cx, cy);
+            let list = cy * 11 / 20;
+            place(list_h(), 0, 0, cx, list);
+            place(map::map_h(), 0, list, cx, cy - list);
         }
         WM_NOTIFY => {
-            if notification(lp) == (1, NM_DBLCLK) {
-                open(h);
+            match notification(lp) {
+                (1, NM_DBLCLK) => open(h),
+                (1, LVN_ITEMCHANGED) => map::follow(),
+                _ => {}
             }
         }
         WM_COMMAND => match wp & 0xffff {
@@ -211,7 +233,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-disks", t!("Управление дисками", "Disk Management", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos"), 840, 480, proc, MAIN, 0);
+    let h = window("wintools-disks", t!("Управление дисками", "Disk Management", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos", fr: "Gestion des disques", de: "Datenträgerverwaltung", tr: "Disk Yönetimi"), 840, 640, proc, MAIN, 0);
+    keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }
 

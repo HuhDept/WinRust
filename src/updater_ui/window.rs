@@ -79,6 +79,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
+        WM_CLOSE if ST.with_borrow(|c| c.as_ref().is_some_and(|st| { let s = st.lock().unwrap(); s.busy && s.prog_active })) => 0, // the work runs in this process: closing would stop it halfway
         WM_DESTROY => { PostQuitMessage(0); 0 }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
@@ -101,7 +102,8 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
     let cur_ver = i18n::install::parse_ver(&update::tracked_version());
     let latest = raw_latest.filter(|l| match (i18n::install::parse_ver(l), &cur_ver) {
         (Some(lv), Some(cv)) => lv > *cv,
-        _ => true,
+        (Some(_), None) => true,
+        (None, _) => false,
     });
     let note = if latest.is_none() && raw_note.starts_with("Update available:") {
         localize_saved_note("Up to date")

@@ -1,14 +1,6 @@
 use super::*;
+use super::rules::{back_to_own_window, left_for_real};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
-
-const FRONT_STABLE_MS: u64 = 200;
-
-/// A full screen window that is minimized or hidden while another program's window holds the front has been left (Win key,
-/// Win+D, the game stepped aside): no game mode switch looks like that, so the bar need not wait out the settling time.
-/// `stable_ms` is how long that other window has held the front.
-pub(crate) fn left_for_real(minimized: bool, other_program_in_front: bool, stable_ms: u64) -> bool {
-    minimized && other_program_in_front && stable_ms >= FRONT_STABLE_MS
-}
 
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
 unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
@@ -133,6 +125,18 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
     found
 }
 
+/// A borderless overlay without `WS_EX_APPWINDOW` is a screen-capture overlay rather than a fullscreen
+/// game or video: either a topmost tool/layered/DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`) window
+/// (including Chromium/Electron overlays like QQ's), or a non-activatable tool backdrop (`WS_EX_TOOLWINDOW
+/// | WS_EX_NOACTIVATE`, which some capture tools show before promoting it to topmost).
+fn is_capture_overlay(ex: u32) -> bool {
+    if ex & WS_EX_APPWINDOW != 0 {
+        return false;
+    }
+    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP) != 0)
+        || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
+}
+
 /// The monitor the foreground window covers whole, if it covers one.
 pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     let fg = GetForegroundWindow();
@@ -167,7 +171,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
     // Known exes first (portable builds rename the exe, so Sniplite is matched by its file-name prefix), then any
-    // borderless topmost tool/layered window: a fullscreen game or video is neither while covering the screen.
+    // borderless topmost tool/layered/DirectComposition window: a fullscreen game or video is none of these while covering the screen.
     let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
     let file = exe.rsplit('\\').next().unwrap_or("");
     let capture = file.starts_with("sniplite")
@@ -177,10 +181,12 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
             "picpick.exe",
         ].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    let overlay = exs & WS_EX_TOPMOST != 0
-        && exs & WS_EX_APPWINDOW == 0
-        && exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0;
-    if capture || overlay {
+    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
+    let qq_shot = file == "qq.exe"
+        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
+        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
+            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
+    if capture || is_capture_overlay(exs) || qq_shot {
         return None;
     }
     if fs {
@@ -206,16 +212,32 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     }
     // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
     let w = FS_WND.get() as HWND;
-    if !w.is_null() && (IsWindow(w) == 0 || (GetForegroundWindow() == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
+    let fg = GetForegroundWindow();
+    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
         FS_OFF.set(0);
         return false;
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
     // game that only switches modes keeps its window shown)
-    let front = front_of_another_program(w, GetForegroundWindow());
-    if !w.is_null() && left_for_real(IsIconic(w) != 0 || IsWindowVisible(w) == 0, front.is_some(), front.unwrap_or(0)) {
+    let w_hidden = !w.is_null() && IsWindowVisible(w) == 0;
+    let front = front_of_another_program(w, fg);
+    if !w.is_null() && left_for_real(IsIconic(w) != 0 || w_hidden, front.is_some(), front.unwrap_or(0)) {
         FS_OFF.set(0);
         return false;
+    }
+    // Telegram's viewer hides and its chat window takes the front back inside the same process (#2003): no waiting
+    if w_hidden && !fg.is_null() && fg != w {
+        let (mut mine, mut theirs) = (0u32, 0u32);
+        GetWindowThreadProcessId(w, &mut mine);
+        GetWindowThreadProcessId(fg, &mut theirs);
+        if mine != 0 && mine == theirs {
+            let fg_ex = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+            let tool = fg_ex & WS_EX_TOOLWINDOW != 0 && fg_ex & WS_EX_APPWINDOW == 0;
+            if !tool && back_to_own_window(w_hidden, true, IsWindowVisible(fg) != 0, IsIconic(fg) != 0, covers_own_monitor(fg)) {
+                FS_OFF.set(0);
+                return false;
+            }
+        }
     }
     let now = now_ms();
     if FS_OFF.get() == 0 {
@@ -233,6 +255,15 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
 /// and they take off both. An app that is frameless by design keeps the sizing border while it is merely maximized.
 pub(crate) fn bare(style: u32) -> bool {
     style & WS_CAPTION != WS_CAPTION && style & WS_THICKFRAME == 0
+}
+
+/// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
+/// Fails closed (returns true) if monitor info cannot be queried during a display mode switch.
+unsafe fn covers_own_monitor(w: HWND) -> bool {
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return true; }
+    window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
 }
 
 unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
@@ -302,6 +333,22 @@ mod cover_tests {
         assert!(counts_as_cover(true, true, true, WS_EX_TOOLWINDOW | WS_EX_TOPMOST, false, 1, 1));
         assert!(!counts_as_cover(true, false, false, 0, false, 0, 600));
         assert!(!counts_as_cover(true, false, false, 0, false, 800, 0));
+    }
+
+    #[test]
+    fn capture_overlay_matches_tool_layered_and_directcomp_topmost_windows() {
+        assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_TOOLWINDOW));
+        assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_LAYERED));
+        assert!(is_capture_overlay(WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP));
+        assert!(is_capture_overlay(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE));
+        // Normal Chromium/Electron/UWP windows are not topmost while fullscreen.
+        assert!(!is_capture_overlay(WS_EX_NOREDIRECTIONBITMAP));
+        assert!(!is_capture_overlay(WS_EX_NOREDIRECTIONBITMAP | WS_EX_WINDOWEDGE));
+        // Explicit app windows and plain topmost games still count as fullscreen.
+        assert!(!is_capture_overlay(WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP));
+        assert!(!is_capture_overlay(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_APPWINDOW));
+        assert!(!is_capture_overlay(WS_EX_TOPMOST));
+        assert!(!is_capture_overlay(WS_EX_TOOLWINDOW));
     }
 }
 

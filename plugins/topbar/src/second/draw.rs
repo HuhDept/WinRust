@@ -5,6 +5,9 @@ use super::HOT;
 use super::layout::*;
 
 pub(super) unsafe fn paint(hwnd: HWND) {
+    if crate::mac_dock() {
+        return dock::paint(hwnd);
+    }
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
@@ -24,6 +27,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
+    let _pm = winrust_common::dwrite::premultiplied_scope(per_pixel); // as the main bar: `present` reads the alpha
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -32,9 +36,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
     } else {
         fill(dc, cr, p.bg, 0);
-        let edge = if at_top() { cr.bottom - 1 } else { 0 };
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
+        if crate::opt(crate::Opt::FlatBar) == 0 {
+            let edge = if at_top() { cr.bottom - 1 } else { 0 };
+            fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
+        }
     }
+    winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
@@ -89,7 +96,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };
-                    app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att, false);
+                    app_pill(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att);
                 }
             }
         }
@@ -130,6 +137,11 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
 
+    if side.widgets_w > 0 {
+        crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot);
+    }
+
+    winrust_common::dwrite::finish_text_frame();
     present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);

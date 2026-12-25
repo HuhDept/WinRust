@@ -1,4 +1,5 @@
 use super::*;
+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 
 pub(super) struct Pmv2(DPI_AWARENESS_CONTEXT);
 
@@ -16,8 +17,9 @@ impl Drop for Pmv2 {
     }
 }
 
-/// The pointer, its monitor and that monitor's work area, in physical pixels.
-unsafe fn here() -> Option<(POINT, RECT, RECT)> {
+/// The pointer (as `inner_edge` gives it: after the rest, and before), its monitor and that monitor's work area, in physical
+/// pixels. None while the window is resized: a border pulled to the screen's edge must stay there, not snap the window.
+unsafe fn here(w: HWND) -> Option<([POINT; 2], RECT, RECT)> {
     let _pm = Pmv2::enter();
     let mut pt: POINT = zeroed();
     if GetCursorPos(&mut pt) == 0 {
@@ -25,29 +27,46 @@ unsafe fn here() -> Option<(POINT, RECT, RECT)> {
     }
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) != 0).then_some((pt, mi.rcMonitor, mi.rcWork))
-}
-
-/// Where a drop of window `w` with the pointer where it is now would put it, in physical pixels (None: no snap).
-pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
-    if crate::opt(crate::Opt::NoDragSnap) != 0 {
+    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    if GetMonitorInfoW(mon, &mut mi) == 0 {
         return None;
     }
-    let (pt, m, a) = here()?;
-    decide(pt, m, a, GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME != 0, IsZoomed(w) != 0)
+    let (mut dpi, mut dy) = (96, 0);
+    GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
+    let mut now: RECT = zeroed();
+    if GetWindowRect(w, &mut now) == 0 || resized(FROM.get(), t(now)) {
+        return None;
+    }
+    // near an outer edge is on it: snapping does not ask for the very last pixel
+    let pt = stretch(pt, mi.rcMonitor, 14 * dpi as i32 / 96, |q| MonitorFromPoint(q, MONITOR_DEFAULTTONULL).is_null());
+    let to = |rested| inner_edge(pt, mi.rcMonitor, INNER_BAND * dpi as i32 / 96, rested, |q| !MonitorFromPoint(q, MONITOR_DEFAULTTONULL).is_null());
+    Some(([to(true), to(false)], mi.rcMonitor, mi.rcWork))
 }
 
-/// Puts window `w`'s rectangle on `r` (physical pixels), as the drop always has (the full rectangle, not the frame).
-pub(crate) unsafe fn put(w: HWND, r: RECT) {
-    let _pm = Pmv2::enter();
-    SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+/// Where window `w` goes with the pointer where it is now, in physical pixels (None: no snap): once the pointer has rested
+/// there, and before.
+unsafe fn targets(w: HWND) -> [Option<(Edge, RECT)>; 2] {
+    if crate::opt(crate::Opt::NoDragSnap) != 0 {
+        return [None; 2];
+    }
+    let Some((pts, m, a)) = here(w) else { return [None; 2] };
+    pts.map(|pt| decide(pt, m, a, GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME != 0, IsZoomed(w) != 0))
+}
+
+/// Where a drop of window `w` now would put it, in physical pixels (None: no snap).
+pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
+    let [rested, plain] = targets(w);
+    drop_target(&DWELL.get(), rested, plain, GetTickCount64())
 }
 
 thread_local! {
     pub(super) static PREVIEW: Cell<HWND> = const { Cell::new(null_mut()) };
     /// the dragged window and when its drag started (GetTickCount64)
     pub(super) static DRAG: Cell<Option<(isize, u64)>> = const { Cell::new(None) };
+    /// `start` resets it, not `stop`: the drop still asks it after the watch has ended
     static DWELL: Cell<Dwell> = const { Cell::new(Dwell { on: None }) };
+    /// the dragged window's rectangle when its drag started (physical pixels)
+    static FROM: Cell<Rt> = const { Cell::new((0, 0, 0, 0)) };
     /// what the preview shows now: the window it sits under and the rectangle
     static SHOWN: Cell<Option<(isize, Rt)>> = const { Cell::new(None) };
 }
@@ -60,7 +79,7 @@ unsafe fn window() -> HWND {
     }
     let _pm = Pmv2::enter();
     let cls = wide("winrust_snap_preview");
-    let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: GetModuleHandleW(null()), lpszClassName: cls.as_ptr(), ..zeroed() };
+    let wc = WNDCLASSW { style: CS_HREDRAW | CS_VREDRAW, lpfnWndProc: Some(proc_), hInstance: GetModuleHandleW(null()), lpszClassName: cls.as_ptr(), ..zeroed() };
     RegisterClassW(&wc); // fails harmlessly when already registered
     let p = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -95,13 +114,22 @@ pub(crate) unsafe fn start(w: HWND) {
     hide(p);
     DRAG.set(Some((w as isize, GetTickCount64())));
     DWELL.set(Dwell::default());
+    {
+        let _pm = Pmv2::enter();
+        let mut r: RECT = zeroed();
+        GetWindowRect(w, &mut r);
+        FROM.set(t(r));
+    }
     SetTimer(p, TIMER, TICK_MS, None);
 }
 
-/// The drag ended (or must be given up): the preview goes away and the watch stops.
-pub(crate) unsafe fn stop() {
+/// The dragged window's rectangle when its drag started.
+pub(crate) fn from() -> [i32; 4] {
+    FROM.get().into()
+}
+
+unsafe fn clear_preview() {
     DRAG.set(None);
-    DWELL.set(Dwell::default());
     let p = PREVIEW.get();
     if !p.is_null() {
         KillTimer(p, TIMER);
@@ -109,15 +137,29 @@ pub(crate) unsafe fn stop() {
     }
 }
 
+/// Reads the snap groups again when a window sent gliding has arrived.
+pub(crate) unsafe fn refresh_later() {
+    let p = window();
+    if !p.is_null() {
+        SetTimer(p, ARRIVED, 450, None);
+    }
+}
+
+/// The drag ended (or must be given up): the preview goes away and the watch stops.
+pub(crate) unsafe fn stop() {
+    end_drag(|| clear_preview(), || crate::drag_watch(false));
+}
+
 pub(super) unsafe fn hide(p: HWND) {
     SHOWN.set(None);
+    crate::tiler::cancel(p);
     if IsWindowVisible(p) != 0 {
         ShowWindow(p, SW_HIDE);
     }
 }
 
 /// Is `w`'s thread still in its move/size loop?
-pub(super) unsafe fn moving(w: HWND) -> bool {
+pub(crate) unsafe fn moving(w: HWND) -> bool {
     let tid = GetWindowThreadProcessId(w, null_mut());
     let mut gi: GUITHREADINFO = zeroed();
     gi.cbSize = size_of::<GUITHREADINFO>() as u32;
@@ -129,10 +171,25 @@ unsafe fn on_tick() {
     let w = w as HWND;
     let now = GetTickCount64();
     let exists = IsWindow(w) != 0;
-    if !alive(now.saturating_sub(t0), exists, exists && moving(w), exists && IsHungAppWindow(w) != 0) {
-        return stop();
+    if !check_drag(
+        Some(t0),
+        now,
+        exists,
+        exists && moving(w),
+        exists && IsHungAppWindow(w) != 0,
+        || clear_preview(),
+        || crate::drag_watch(false),
+    ) {
+        return;
     }
-    let target = if IsWindowVisible(w) != 0 { edge_target(w) } else { None };
+    // a tile resized by its border takes its neighbours along; it is not on its way to another place
+    let target = if IsWindowVisible(w) == 0 || crate::tiler::follow(w) {
+        None
+    } else {
+        // the screen's edges first for a free window; then the tile it would trade places with
+        let edge = if crate::tiler::owns(w) { None } else { targets(w)[0] };
+        edge.or_else(|| crate::tiler::under_pointer(w).map(|r| (Edge::Max, r)))
+    };
     let mut d = DWELL.get();
     let r = tick(&mut d, target, now);
     DWELL.set(d);
@@ -156,14 +213,18 @@ pub(super) unsafe fn show_at(w: HWND, r: RECT) {
         if top != topmost(p) {
             SetWindowPos(p, if top { HWND_TOPMOST } else { HWND_NOTOPMOST }, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
-        SetWindowPos(p, w, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+        SetWindowPos(p, w, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         if top == topmost(p) {
             break;
         }
     }
     if IsWindowVisible(p) == 0 {
+        // it grows out of the dragged window into the place
+        let f = crate::frame(w);
+        SetWindowPos(p, null_mut(), f.left, f.top, f.right - f.left, f.bottom - f.top, SWP_NOZORDER | SWP_NOACTIVATE);
         ShowWindow(p, SW_SHOWNOACTIVATE);
     }
+    crate::tiler::glide(p, [r.left, r.top, r.right, r.bottom]);
     InvalidateRect(p, null(), 0);
     SHOWN.set(Some((w as isize, t(r))));
 }
@@ -200,6 +261,11 @@ unsafe fn paint(h: HWND) {
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
+        WM_TIMER if wp == ARRIVED => {
+            KillTimer(h, ARRIVED);
+            crate::snap_group::refresh();
+            0
+        }
         WM_TIMER if wp == TIMER => {
             on_tick();
             0

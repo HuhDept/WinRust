@@ -21,6 +21,7 @@ pub(super) enum Part {
     Next,
     Seek,
     Volume,
+    Speaker,
     Row(usize),
 }
 
@@ -99,7 +100,9 @@ thread_local! {
     pub(super) static PLAYING: Cell<bool> = const { Cell::new(false) };
     pub(super) static SHOWN: Cell<Option<Shown>> = const { Cell::new(None) }; // what the last full repaint of the main window showed
     pub(super) static PENDING: Cell<u32> = const { Cell::new(0) }; // timer ticks left in which the play button keeps the state its click asked for
-    pub(super) static VOL: Cell<f32> = const { Cell::new(0.8) };
+    pub(super) static AWAKE: Cell<bool> = const { Cell::new(false) }; // the screen is kept on for a film
+    pub(super) static VOL: Cell<f32> = const { Cell::new(START_VOLUME) };
+    static BEFORE_MUTE: Cell<f32> = const { Cell::new(START_VOLUME) }; // what a second mute comes back to
     pub(super) static WAIT: Cell<u32> = const { Cell::new(0) }; // timer ticks since open with nothing loaded
     pub(super) static LIST: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     pub(super) static SUBS: RefCell<Vec<Cue>> = const { RefCell::new(Vec::new()) };
@@ -129,6 +132,7 @@ pub(super) fn set_list(files: Vec<PathBuf>) {
     UI.with_borrow_mut(|u| u.scroll = 0);
 }
 
+const START_VOLUME: f32 = 0.8;
 pub(super) const RATES: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
 
@@ -149,6 +153,42 @@ pub(super) fn set_vol(v: f32) {
             let _ = p.SetVolume(v);
         }
     }
+}
+
+fn volume_file() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\player-volume.txt"))
+}
+
+/// The volume of the last time, in percent; a missing or damaged file leaves the usual one.
+pub(super) fn load_vol() {
+    let kept = volume_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| kept_volume(&s));
+    if let Some(v) = kept {
+        VOL.set(v);
+    }
+}
+
+pub(super) fn kept_volume(s: &str) -> Option<f32> {
+    s.trim().parse::<u8>().ok().filter(|v| (1..=100).contains(v)).map(|v| f32::from(v) / 100.0)
+}
+
+/// A silent player is not kept: the next start would look broken.
+pub(super) fn save_vol() {
+    let v = (volume() * 100.0).round() as u8;
+    if let Some(p) = volume_file().filter(|_| v > 0) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = crate::notepad::write_atomic(&p, v.to_string().as_bytes());
+    }
+}
+
+/// Silence, or the volume from before it.
+pub(super) fn mute() {
+    let v = volume();
+    if v > 0.0 {
+        BEFORE_MUTE.set(v);
+    }
+    set_vol(if v > 0.0 { 0.0 } else { BEFORE_MUTE.get() });
 }
 
 pub(super) fn shown() -> Shown {

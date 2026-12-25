@@ -8,18 +8,20 @@ static VOL_OSD_PENDING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     pub(super) static TIPWND: Cell<HWND> = const { Cell::new(null_mut()) };
     static TIP: RefCell<String> = const { RefCell::new(String::new()) };
-    static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
+    static TIP_OSD: Cell<Option<OsdKind>> = const { Cell::new(None) };
     static TIP_BTNS: RefCell<Vec<(RECT, shot::NoticeBtn)>> = const { RefCell::new(Vec::new()) }; // the notice's buttons and their rects
     static TIP_THUMB: RefCell<Option<(String, HBITMAP)>> = const { RefCell::new(None) }; // the notice's picture, loaded once per file
     static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
     static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static FLY_OVER: Cell<(HWND, i32)> = const { Cell::new((null_mut(), 0)) }; // another monitor's bar the tray flyout was opened from, and its chevron's x
     static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
     static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static FHOT: Cell<i32> = const { Cell::new(-1) };
 }
 
 
+mod bright_osd;
 mod fly_wnd;
 mod notice;
 mod notice_draw;
@@ -30,29 +32,30 @@ mod vol_osd;
 use notice::thumb_drop;
 use notice_draw::notice_geo;
 use overflow::FlyPress;
+pub(crate) use bright_osd::{brightness_osd_read, poll_brightness_osd};
 pub(crate) use fly_wnd::fly_proc;
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
-pub(crate) use overflow::{choose_shown, fly_px, fly_refresh, fly_toggle, tray_foreground_changed};
+pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggle, tray_foreground_changed};
 #[cfg(test)]
 pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
 pub(crate) use tip_wnd::tip_proc;
 pub(crate) use vol_osd::request_vol_osd;
-use vol_osd::{tip_font, vol_osd_pos};
+use vol_osd::{OsdKind, show_brightness_osd, show_osd_pill, tip_font};
 #[cfg(test)]
-use vol_osd::{vol_osd_fill_width, vol_osd_glyph};
+use vol_osd::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
 
 /// Tooltip text of a bar element ("" = none).
 pub(super) unsafe fn tip_text(h: i32) -> String {
     match h {
-        TOOLS => t!("Инструменты", "Tools", tw: "工具", uk: "Інструменти", es: "Herramientas").into(),
-        SEARCH => t!("Search", "Search", tw: "搜尋", zh: "搜索", es: "Buscar", uk: "Пошук").into(),
+        TOOLS => t!("Инструменты", "Tools", tw: "工具", uk: "Інструменти", es: "Herramientas", fr: "Outils", de: "Tools", tr: "Araçlar").into(),
+        SEARCH => t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", de: "Suchen", fr: "Rechercher", tr: "Ara", ko: "검색", tw: "搜尋", zh: "搜索", es: "Buscar", uk: "Пошук").into(),
         TRASH => t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(),
         TASKVIEW => t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", zh: "任务视图", uk: "Подання завдань").into(),
-        BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", tw: "通知", uk: "Сповіщення").into(),
+        BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", tw: "通知", uk: "Сповіщення", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler").into(),
         POW_R | POW_S | POW_H => crate::power_name(h).into(),
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура").into(),
-        0 => t!("Start", "Start", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск").into(),
-        TAPP => t!("Hidden icons", "Hidden icons", tw: "隱藏的圖示", zh: "隐藏的图标", es: "Iconos ocultos", uk: "Приховані значки").into(),
+        0 => t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", de: "Start", fr: "Démarrer", tr: "Başlat", ko: "시작", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск").into(),
+        TAPP => t!("Скрытые значки", "Hidden icons", ja: "隠れているアイコン", pt: "Ícones ocultos", de: "Ausgeblendete Symbole", fr: "Icônes cachées", tr: "Gizli simgeler", ko: "숨겨진 아이콘", tw: "隱藏的圖示", zh: "隐藏的图标", es: "Iconos ocultos", uk: "Приховані значки").into(),
         GEAR if crate::winrust_settings().is_some() => t!("Настройки WinRust", "WinRust Settings", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust").into(),
         GEAR => t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置", es: "Configuración de la barra", de: "Leisteneinstellungen", fr: "Paramètres de la barre", tr: "Çubuk ayarları", tw: "工作列設定", ko: "작업 표시줄 설정", uk: "Налаштування панелі").into(),
         SHOWDESK => t!("Показать рабочий стол", "Show desktop", ja: "デスクトップを表示", pt: "Mostrar a área de trabalho", zh: "显示桌面", es: "Mostrar escritorio", de: "Desktop anzeigen", fr: "Afficher le bureau", tr: "Masaüstünü göster", tw: "顯示桌面", uk: "Показати робочий стіл").into(),
@@ -74,7 +77,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         VOL_I => vol_tip(),
         DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
         BAT_I => match BAT.get() {
-            (p, ac) if p >= 0 => tf!("Battery {p}%{}", "Battery {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", if ac { t!(" · plugged in", " · plugged in", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente") } else { "" }),
+            (p, ac) if p >= 0 => tf!("Батарея {p}%{}", "Battery {p}%{}", ja: "バッテリー {p}%{}", pt: "Bateria {p}%{}", zh: "电量 {p}%{}", de: "Akku {p} %{}", fr: "Batterie {p}\u{00A0}%{}", tr: "Pil %{p}{}", ko: "배터리 {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", if ac { t!(" · от сети", " · plugged in", ja: " · 電源接続", pt: " · na tomada", zh: " · 已接通电源", de: " · Netzbetrieb", fr: " · sur secteur", tr: " · fişe takılı", ko: " · 전원 연결됨", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente") } else { "" }),
             _ => String::new(),
         },
         t if t > TAPP && t < TAPP + 100 => bar_idx().get((t - TAPP - 1) as usize).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|i| i.tip.clone()))).unwrap_or_default(),
@@ -96,9 +99,9 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
 
 pub(super) fn vol_tip() -> String {
     match VOL.get() {
-        (v, false) if v >= 0 => tf!("Volume {v}%", "Volume {v}%", tw: "音量 {v}%", zh: "音量 {v}%", es: "Volumen {v}%", uk: "Гучність {v}%"),
-        (_, true) => t!("Muted", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").into(),
-        _ => t!("Volume", "Volume", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність").into(),
+        (v, false) if v >= 0 => tf!("Громкость {v}%", "Volume {v}%", ja: "音量 {v}%", pt: "Volume {v}%", de: "Lautstärke {v} %", fr: "Volume {v}\u{00A0}%", tr: "Ses %{v}", ko: "볼륨 {v}%", tw: "音量 {v}%", zh: "音量 {v}%", es: "Volumen {v}%", uk: "Гучність {v}%"),
+        (_, true) => t!("Без звука", "Muted", ja: "ミュート", pt: "Sem som", de: "Stumm", fr: "Muet", tr: "Sessiz", ko: "음소거", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").into(),
+        _ => t!("Громкость", "Volume", ja: "音量", pt: "Volume", de: "Lautstärke", fr: "Volume", tr: "Ses", ko: "볼륨", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність").into(),
     }
 }
 
@@ -109,7 +112,7 @@ pub(crate) fn tip_resting_y(dock_up: bool, notch_top: Option<i32>, screen_h: i32
 }
 
 /// Fullscreen / presentation states where raising a desktop-band TOPMOST tooltip would knock an exclusive-fullscreen game out (#723).
-unsafe fn tip_suppressed() -> bool {
+pub(super) unsafe fn tip_suppressed() -> bool {
     if FULLSCREEN.load(Relaxed) {
         return true;
     }
@@ -140,42 +143,14 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         return false;
     }
     if osd {
-        if crate::island::hud_on() {
+        if crate::island::alerting() {
             return false; // Dynamic Island HUD already shows volume changes
         }
-        shot::forget_notice();
-        liquid::forget(tw);
-        TIP_VOL_OSD.set(true);
-        let (w, h) = (sc(204), sc(52));
-        if mac() {
-            SetWindowRgn(tw, null_mut(), 1);
-        } else {
-            SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
-        }
-        mac_glass(tw);
-        let bar = BAR.load(Relaxed) as HWND;
-        let at_bottom_bar = !vert() && !at_top();
-        let bar_visible = !bar.is_null()
-            && IsWindowVisible(bar) != 0
-            && (!mac_dock() || BAR_P.get() > 0.0)
-            && bar_off() < bar_h();
-        let (x, y) = vol_osd_pos(
-            GetSystemMetrics(SM_CXSCREEN),
-            GetSystemMetrics(SM_CYSCREEN),
-            w,
-            h,
-            at_bottom_bar,
-            bar_visible,
-            bar_top() + bar_off(),
-            sc(12),
-            sc(48),
-        );
-        SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        InvalidateRect(tw, null(), 0);
+        show_osd_pill(tw, OsdKind::Volume);
         return true;
     }
     liquid::forget(tw);
-    TIP_VOL_OSD.set(false);
+    TIP_OSD.set(None);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     thumb_drop();
     let (dc, f) = (GetDC(tw), tip_font());
@@ -204,6 +179,9 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
 unsafe fn show_notice_bar(tw: HWND, cx: i32) -> bool {
     if !shot::notice_on() {
         return false;
+    }
+    if TIP_OSD.replace(None).is_some() {
+        liquid::forget(tw); // an OSD pill was up: the notice would be drawn as one, and clicks would go through it
     }
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
@@ -270,7 +248,7 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
         return; // a screenshot's notice stays its time: the pointer may cross the dock on its way to it
     }
     KillTimer(bar, 6);
-    TIP_VOL_OSD.set(false);
+    TIP_OSD.set(None);
     TIP_BTNS.set(Vec::new());
     thumb_drop();
     let tw = TIPWND.get();
@@ -304,6 +282,7 @@ mod vol_osd_tests {
         assert_eq!(vol_osd_fill_width(130, 4, 50, false), 65);
         assert_eq!(vol_osd_fill_width(130, 4, 100, false), 130);
         assert_eq!(vol_osd_fill_width(130, 4, 140, false), 130);
+        assert_eq!(vol_osd_fill_width(130, 4, -5, false), 0);
         assert_eq!(vol_osd_fill_width(0, 4, 50, false), 0);
     }
 

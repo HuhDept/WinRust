@@ -16,19 +16,22 @@ pub(super) unsafe fn place(hwnd: HWND) {
     apply_opacity(hwnd);
     let [mx, my, mr, mb] = barmon::rect();
     let (cx, cy) = (mr - mx, mb - my);
-    // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved
+    // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved (one that
+    // is unplugged or has another size now does not: its old size would go to the windows of the nearest monitor)
     let old = BAR_SCREEN.get();
-    if old[2] > old[0] && old != [mx, my, mr, mb] {
+    if old[2] > old[0] && old != [mx, my, mr, mb] && barmon::all().iter().any(|m| m.1 == old) {
         set_work_area(RECT { left: old[0], top: old[1], right: old[2], bottom: old[3] });
     }
     let mut ab: APPBARDATA = zeroed();
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = hwnd;
     // the reserved strip: the bar itself plus the dock's gap under it
-    // the dock reserves nothing: maximized windows take the whole screen and the dock slides away over them
+    // the dock reserves nothing: maximized windows take the whole screen and the dock floats over them, unless "Windows stop
+    // above the floating dock" is on (#1604)
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
-    let strip = if i18n::style::autohide() || (mac_dock() && mac::floats()) { 0 } else if mac_dock() { bar_h() + dock_gap() } else if dock() { 0 } else { bar_h() };
+    let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
+    let strip = workarea::strip(bar_h(), dock_gap(), i18n::style::autohide() || over);
     if vert() {
         let left = i18n::style::side() == i18n::style::Side::Left;
         ab.uEdge = if left { ABE_LEFT } else { ABE_RIGHT };
@@ -179,6 +182,15 @@ pub(super) unsafe fn may_fix_drift() -> bool {
 
 pub(super) fn reset_drift_gate() {
     DRIFT_GATE.set((0, 0));
+}
+
+/// Clears stale drift-correction counts once the work area has stayed intact for 10 s
+/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
+pub(super) unsafe fn note_work_area_healthy() {
+    let (start, n) = DRIFT_GATE.get();
+    if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
+        DRIFT_GATE.set((0, 0));
+    }
 }
 
 

@@ -1,10 +1,9 @@
 use super::*;
 use std::result::Result::Ok;
-use super::font::{desktop_logfont, open_gp_font, wrap_label};
+use super::font::{desktop_logfont, wrap_label};
 use super::input::{desk_list_sub};
 use super::render::{render_core};
 use std::{mem::size_of, ptr};
-use crate::{w};
 use crate::wm::WM_DESK_RENDER;
 
 /// Draws the wrapped, centred label with GDI (hinted glyphs, grayscale AA) into a white-on-black DIB
@@ -93,26 +92,6 @@ pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u3
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
 }
 
-pub(super) unsafe fn draw_plain_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, color: u32) {
-    let Some((fam, font)) = open_gp_font(font_px) else { return };
-    let (mut fmt, mut br) = (ptr::null_mut(), ptr::null_mut());
-    if GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &mut fmt) == 0 && !fmt.is_null() {
-        GdipSetStringFormatAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
-        if GdipCreateSolidFill(color, &mut br) == 0 && !br.is_null() {
-            let wide = w(s);
-            let rf = RectF { X: r.left as f32, Y: r.top as f32, Width: (r.right - r.left).max(1) as f32, Height: (r.bottom - r.top).max(1) as f32 };
-            GdipDrawString(g, wide.as_ptr(), wide.len().saturating_sub(1) as i32, font, &rf, fmt, br as *mut GpBrush);
-            GdipDeleteBrush(br as *mut GpBrush);
-        }
-        GdipDeleteStringFormat(fmt);
-    }
-    GdipDeleteFont(font); GdipDeleteFontFamily(fam);
-}
-
-// ---------- Public Control API ----------
-
 pub unsafe fn clear_label_cache() {
     LABELS.with_borrow_mut(|m| m.clear());
     SYS_FONT.with_borrow_mut(|f| *f = None);
@@ -127,6 +106,7 @@ pub(super) fn mark_surface_dirty() {
     SURFACE.with(|s| if let Ok(mut s) = s.try_borrow_mut() { s.ready = false; });
 }
 
+#[allow(dead_code)]
 pub(super) fn surface_is_ready() -> bool {
     !SURFACE_DIRTY.get() && SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready))
 }
@@ -156,7 +136,12 @@ pub unsafe fn invalidate_wallpaper(list: HWND) { mark_surface_dirty(); request_r
 pub unsafe fn request_render(list: HWND) {
     if list.is_null() || !ATTACHED.get() || SUPPRESS_POST.get() { return; }
     let post = STATE.with_borrow_mut(|s| if s.pending { false } else { s.pending = true; true });
-    if post { PostMessageW(list, WM_DESK_RENDER, 0, 0); }
+    if post && PostMessageW(list, WM_DESK_RENDER, 0, 0) == 0 {
+        // Message queue full or window gone: never leave `pending` stuck true (that swallowed every later render until a
+        // hover happened to paint the tile directly). Clear the flag and render synchronously if we can.
+        STATE.with_borrow_mut(|s| s.pending = false);
+        render_core(list, None, None);
+    }
 }
 
 pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {

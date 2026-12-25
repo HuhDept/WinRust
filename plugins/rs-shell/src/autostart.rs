@@ -149,6 +149,11 @@ fn session_value(name: &str) -> bool {
     winrust_common::reg::exists(&format!(r"HKCU\{}\{name}", session_info()), None)
 }
 
+/// True once Explorer has begun this session's Startup-folder pass (`StartupHasBeenRun`).
+pub(crate) fn startup_folder_ran() -> bool {
+    session_value("StartupHasBeenRun")
+}
+
 /// Tells ShellAppRuntime this session's Run keys are done. Without the marker it runs them itself, including the entries
 /// turned off in Task Manager. Volatile like Explorer's own: it must be gone at the next sign-in.
 pub(crate) fn mark_autostart_done() {
@@ -163,6 +168,22 @@ pub(crate) fn autostart_handled() -> bool {
 
 pub(crate) fn launch(c: &str) {
     if let Some((exe, args)) = split_exe_command(c) {
+        let is_we = std::path::Path::new(&exe).file_name().map(|n| {
+            let n = n.to_string_lossy().to_lowercase();
+            n == "wallpaper32.exe" || n == "wallpaper64.exe"
+        }).unwrap_or(false);
+        if is_we {
+            // WE must run 64-bit with its own install dir as working directory (bare wallpaper32 from System32 cwd stalled
+            // at "Detected monitors (Init)"); executable_args sets current_dir = exe dir and drops elevation to session user.
+            if let Some(dir) = std::path::Path::new(&exe).parent() {
+                let we64 = dir.join("wallpaper64.exe");
+                if we64.exists() {
+                    let ok = winrust_common::launch::executable_args(&we64, &["-silent"]);
+                    log(&format!("start WE wallpaper64 -silent (cwd {}) -> {ok}", dir.display()));
+                    return;
+                }
+            }
+        }
         // Uses CreateProcessW -> ShellExecuteW (or as_session_user when elevated), avoiding `cmd /c start` space/metacharacter parsing
         let ok = winrust_common::launch::new_instance(&exe, &args, "");
         log(&format!("start {c} -> {ok}"));
@@ -179,30 +200,41 @@ pub(crate) fn expected_autostart(list: &[String]) -> (Vec<String>, usize) {
     // Script hosts and command shells run their script and quit at once: waiting for them to stay up would hold Explorer
     // until the grace time when Explorer writes no session markers.
     let transient = |name: &str| matches!(name, "wscript.exe" | "cscript.exe" | "mshta.exe" | "cmd.exe" | "powershell.exe" | "pwsh.exe");
-    let exes: Vec<String> = list
-        .iter()
-        .filter_map(|c| {
-            // Squirrel apps (Discord, Slack...) autostart as `Update.exe --processStart "App.exe"`: Update.exe quits at once,
-            // the app is what keeps running
-            let lc = c.to_lowercase();
-            let name = if let Some(i) = lc.find("--processstart") {
-                let app = c[i + "--processstart".len()..].trim_start().trim_start_matches('"');
-                app.split(['"', ' ']).next().filter(|a| a.to_lowercase().ends_with(".exe")).map(str::to_lowercase)
+    let item_exe = |c: &str| -> Option<String> {
+        // Squirrel apps (Discord, Slack...) autostart as `Update.exe --processStart "App.exe"`: Update.exe quits at once,
+        // the app is what keeps running
+        let lc = c.to_lowercase();
+        let name = if let Some(i) = lc.find("--processstart") {
+            let after = lc[i + "--processstart".len()..].trim_start();
+            let app = if let Some(quoted) = after.strip_prefix('"') {
+                quoted.split('"').next()
             } else {
-                exe_path(c)
-                    .and_then(|p| std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_lowercase()))
-                    .or_else(|| lnk_target_name(c))
-            }?;
-            (!transient(&name)).then_some(name)
-        })
-        .collect();
-    let untracked = list.len() - exes.len();
+                after.split_whitespace().next()
+            };
+            app.filter(|a| a.ends_with(".exe")).map(str::to_owned)
+        } else {
+            exe_path(c)
+                .and_then(|p| std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_lowercase()))
+                .or_else(|| lnk_target_name(c))
+        }?;
+        if transient(&name) { return None; }
+        // wallpaper32.exe (Run key) and wallpaper64.exe (Steam/manual) are the same app: track one canonical name
+        Some(if name == "wallpaper32.exe" { "wallpaper64.exe".to_string() } else { name })
+    };
+    let mut exes: Vec<String> = list.iter().filter_map(|c| item_exe(c)).collect();
+    exes.sort();
+    exes.dedup();
+    let untracked = list.iter().filter(|c| item_exe(c).is_none()).count();
     (exes, untracked)
 }
 
 /// Records every currently running process name (lowercase) so one-shot helpers and user-closed apps stay marked as started.
 pub(crate) fn record_running(seen: &mut std::collections::HashSet<String>, running: &[(u32, String)]) {
-    seen.extend(running.iter().map(|(_, n)| n.to_lowercase()));
+    for (_, n) in running {
+        let low = n.to_lowercase();
+        if low == "wallpaper32.exe" { seen.insert("wallpaper64.exe".to_string()); }
+        seen.insert(low);
+    }
 }
 
 /// The expected exes that have not been seen running yet.
@@ -226,12 +258,17 @@ pub(crate) fn fallback_allowed(handled: bool, markers_at_start: bool, explorer_s
 }
 
 /// Run commands Explorer never started that we must start ourselves after ending Explorer.
-pub(crate) fn fallback_commands(list: &[String], seen: &std::collections::HashSet<String>, relaunch: bool) -> Vec<String> {
+pub(crate) fn fallback_commands(list: &[String], seen: &std::collections::HashSet<String>, relaunch: bool, include_untracked_startup: bool) -> Vec<String> {
     if !relaunch { return Vec::new(); }
     list.iter()
         .filter(|c| {
             let (exe, _) = expected_autostart(std::slice::from_ref(*c));
-            !exe.is_empty() && !missing_autostart(&exe, seen).is_empty()
+            if !exe.is_empty() {
+                return !missing_autostart(&exe, seen).is_empty();
+            }
+            // Untracked entries (e.g. Startup-folder .lnk whose LinkInfo could not be read): if Explorer was killed
+            // before it ever began its Startup-folder pass, launch local Startup-folder shortcuts so they are never lost.
+            include_untracked_startup && c.to_lowercase().contains("\\startup\\")
         })
         .cloned()
         .collect()
@@ -243,5 +280,37 @@ pub(crate) fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now
     let new = kids.iter().any(|k| !seen.contains(k));
     *seen = kids;
     if new { now } else { last }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squirrel_process_start_handles_unicode_case_expansion() {
+        // U+0130 ('İ') is 2 UTF-8 bytes but lowercases to 3 bytes ("i\u{0307}"), shifting byte offsets in `to_lowercase()`.
+        let cases = [
+            // Multiple 'İ's before --processStart: shifted offset would skip characters in the original string.
+            r"C:\Users\İİ\AppData\Local\Discord\Update.exe --processStart Discord.exe".to_string(),
+            // Quoted entry with 'İ' in path and trailing arguments.
+            r#""C:\Users\İsmail\AppData\Local\Slack\Update.exe" --processStart "Slack.exe" --process-start-args "--startup""#.to_string(),
+            // Quoted app name with spaces and enough 'İ's that a shifted offset would pass the end of the original string.
+            r#""C:\Users\İİİİİİİİİİİİİİİİ\Update.exe" --processStart "My App.exe""#.to_string(),
+            // Shifted offset lands mid-char inside a multi-byte UTF-8 character ('İ') in the original string.
+            r"C:\Users\İİ\Update.exe --processStart İletişim.exe".to_string(),
+            // Unquoted entry with enough 'İ's that the shifted offset would exceed `c.len()`.
+            r"C:\İİİİİİİİİİİİİİİ\Update.exe --processStart a.exe".to_string(),
+        ];
+        let (exes, untracked) = expected_autostart(&cases);
+        let mut expected = vec![
+            "a.exe".to_string(),
+            "discord.exe".to_string(),
+            "İletişim.exe".to_lowercase(),
+            "my app.exe".to_string(),
+            "slack.exe".to_string(),
+        ];
+        expected.sort();
+        assert_eq!((exes, untracked), (expected, 0));
+    }
 }
 

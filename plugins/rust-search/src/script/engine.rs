@@ -1,6 +1,9 @@
 use super::*;
 
 /// `5.min` and friends: seconds.
+/// A century: a longer interval does not fit the clock, and adding it would panic.
+const LONGEST: f64 = 100.0 * 365.0 * 86400.0;
+
 fn secs(x: &Dynamic) -> Option<f64> {
     x.as_int().map(|i| i as f64).or_else(|_| x.as_float()).ok()
 }
@@ -14,6 +17,11 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.set_max_array_size(100_000);
     e.set_max_map_size(100_000);
     e.disable_symbol("eval");
+    // Override Rhai's built-in parse_json, which evaluates input as Rhai code when `metadata` is off.
+    e.register_fn("parse_json", |s: &str| -> Res<Dynamic> { json::parse(s).map_err(|err| format!("parse_json: {err}").into()) });
+    // Override Rhai's built-in sleep(i64)/sleep(f64): it is a CorePackage function (not a keyword), blocks threads, and panics on huge floats.
+    e.register_fn("sleep", |_: i64| -> Res<()> { Err("sleep is disabled".into()) });
+    e.register_fn("sleep", |_: f64| -> Res<()> { Err("sleep is disabled".into()) });
     {
         let c = ctx.clone();
         e.on_print(move |s| c.log(s));
@@ -28,12 +36,12 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         e.register_get(n, move |x: &mut f64| *x * m as f64);
     }
 
-    // always allowed
-    let h = host.clone();
+    // always allowed (web URLs also require net:<host> when the mod holds sensitive permissions)
+    let (h, pp) = (host.clone(), p.clone());
     e.register_fn("open", move |t: &str| -> bool {
-        let ok = may_open(t);
+        let ok = may_open_for(t, &pp);
         if ok {
-            h.open(t);
+            h.open(t.trim());
         }
         ok
     });
@@ -50,16 +58,16 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     // settings the user edits (the store's gear opens the file) and the mod's own memory
     {
         let c = ctx.clone();
-        e.register_fn("setting", move |key: &str, default: Dynamic| -> Dynamic {
+        e.register_fn("setting", move |key: &str, default: Dynamic| -> Res<Dynamic> {
             let f = c.settings_file();
             let mut kv = kv_read(&f);
             match kv.iter().find(|(k, _)| k == key) {
-                Some((_, v)) => value_of(v.clone(), default),
+                Some((_, v)) => Ok(value_of(v.clone(), default)),
                 None => {
-                    let d = text_of(&default);
+                    let d = text_of(&default).ok_or("setting: value is nested too deep")?;
                     kv.push((key.to_string(), d.clone()));
                     kv_write(&f, &kv, &format!("# {}: change the values, the mod reads them the next time it uses them\n", c.name));
-                    value_of(d, default)
+                    Ok(value_of(d, default))
                 }
             }
         });
@@ -68,12 +76,14 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         e.register_fn("parse_float", |n: f64| n);
         e.register_fn("parse_float", |n: i64| n as f64);
         let c = ctx.clone();
-        e.register_fn("save", move |key: &str, value: Dynamic| {
+        e.register_fn("save", move |key: &str, value: Dynamic| -> Res<()> {
+            let text = text_of(&value).ok_or("save: value is nested too deep")?;
             let f = c.file("data", "txt");
             let mut kv = kv_read(&f);
             kv.retain(|(k, _)| k != key);
-            kv.push((key.to_string(), escape(&text_of(&value))));
+            kv.push((key.to_string(), escape(&text)));
             kv_write(&f, &kv, "");
+            Ok(())
         });
         let c = ctx.clone();
         e.register_fn("load", move |key: &str, default: Dynamic| -> Dynamic {
@@ -198,7 +208,7 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.register_fn("command", move |name: &str, f: FnPtr| a(&|r| r.commands.push((name.to_string(), f.clone()))));
     let a = add.clone();
     e.register_fn("every", move |s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
+        let s = secs(&s).filter(|s| *s >= 1.0).map(|s| s.min(LONGEST)).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
         a(&|r| r.every.push((s, f.clone())));
         Ok(())
     });
@@ -217,13 +227,13 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
             let names: Vec<&str> = EVENTS.iter().map(|e| e.0).collect();
             return Err(tf!("on: неизвестное событие «{ev}» (есть: {})", "on: unknown event \"{ev}\" (there are: {})", ja: "on: 不明なイベント「{ev}」(使えるもの: {})", pt: "on: evento desconhecido \"{ev}\" (existem: {})", zh: "on：未知事件“{ev}”（可用：{}）", es: "on: evento desconocido \"{ev}\" (existen: {})", de: "on: unbekanntes Ereignis „{ev}“ (verfügbar: {})", fr: "on : événement « {ev} » inconnu (événements disponibles : {})", tr: "on: \"{ev}\" olayı bilinmiyor (mevcutlar: {})", tw: "on：未知事件「{ev}」（可用事件：{}）", uk: "on: невідома подія «{ev}» (доступні: {})", names.join(", ")).into());
         };
-        need(match *perm { "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
+        need(match *perm { "" => true, "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
         a(&|r| r.on.push((ev.to_string(), f.clone())));
         Ok(())
     });
     let a = add.clone();
     e.register_fn("widget", move |name: &str, s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).unwrap_or(5.0);
+        let s = secs(&s).filter(|s| *s >= 1.0).map_or(5.0, |s| s.min(LONGEST));
         a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
         Ok(())
     });

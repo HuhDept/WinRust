@@ -17,6 +17,41 @@ pub(crate) unsafe fn redraw_row(list: HWND, i: isize) {
     }
 }
 
+/// The wheel during a margin drag: the box stays anchored to the row it started at and takes the rows scrolled past.
+unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let first = || {
+        let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+        (SendMessageW(h, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize) != 0).then_some(r.top)
+    };
+    let before = first();
+    let result = DefSubclassProc(h, WM_MOUSEWHEEL, wp, lp);
+    if let (Some(from), Some(to)) = (before, first()) {
+        let cur = MARQUEE.with_borrow_mut(|m| m.as_mut().map(|m| { m.start.y += to - from; m.cur }));
+        if let Some(pt) = cur { move_margin_drag(h, pt); }
+        InvalidateRect(h, ptr::null(), 0); // the scroll moved the box's old picture along
+    }
+    result
+}
+
+/// A press on empty space ended at `pt` without a drag: a double click there (one click in single-click mode) goes up one
+/// folder, like QTTabBar (#139). The strip around a card still belongs to its item and does not count, nor does a finger,
+/// whose double taps land there by accident (#1292).
+unsafe fn empty_click(h: HWND, pt: POINT) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+    thread_local!(static LAST: Cell<(u32, i32, i32)> = const { Cell::new((0, 0, 0)) });
+    let near = |x: i32, y: i32| (x - pt.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 && (y - pt.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+    let mut ht: LVHITTESTINFO = std::mem::zeroed();
+    ht.pt = pt;
+    let touch = GetMessageExtraInfo() as u32 & 0xFFFF_FF00 == 0xFF51_5700; // MI_WP_SIGNATURE: a pen or a finger
+    if touch || !MARQUEE.with_borrow(|m| m.as_ref().is_some_and(|m| near(m.start.x, m.start.y))) || SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize) >= 0 { return; }
+    let now = GetMessageTime() as u32;
+    let (at, x, y) = LAST.replace((now, pt.x, pt.y));
+    if crate::actions::single_click() || (at != 0 && now.wrapping_sub(at) <= GetDoubleClickTime() && near(x, y)) {
+        LAST.set((0, 0, 0));
+        PostMessageW(GetParent(h), WM_NAV, 4, 0);
+    }
+}
+
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
@@ -42,11 +77,12 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return result;
     }
+    if m == WM_MOUSEWHEEL && marquee_active(h) { return wheel_in_drag(h, wp, lp); }
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) && marquee_active(h) {
         let pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
         match m {
             WM_MOUSEMOVE => { move_margin_drag(h, pt); }
-            WM_LBUTTONUP => { finish_margin_drag(h, true, Some(pt)); }
+            WM_LBUTTONUP => { empty_click(h, pt); finish_margin_drag(h, true, Some(pt)); }
             _ => { finish_margin_drag(h, false, None); }
         }
         return 0;
@@ -64,6 +100,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if BRUSH.get() == 0 { BRUSH.set(CreateSolidBrush(pill()) as isize); }
         return BRUSH.get();
     }
+    if matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) && checks::press(h, POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 }) { return 0; }
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
         // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);

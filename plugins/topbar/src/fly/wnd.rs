@@ -31,13 +31,16 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return 0;
         }
         READS_READY => deliver_reads(hw, k),
-        WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
+        WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => {
+            crate::read_wifi();
+            networks_changed();
+        }
         BT_CHANGED if k == Kind::Bt => bt_devices_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
             BRIGHT_READ.with_borrow_mut(ReadSlot::refresh);
             deliver_reads(hw, k);
         }
-        RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt) => {
+        RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt | Kind::Wifi) => {
             if crate::quick::take_radio_denied() {
                 // the radio refused the switch, it was not lost: say so and show the page that holds the setting
                 NOTE.set(t!("Windows не разрешает приложениям управлять радио, открываю параметры", "Windows does not let apps control radios, opening Settings", ja: "Windows がアプリによる無線の操作を許可していません。設定を開きます", pt: "O Windows não permite que aplicativos controlem os rádios, abrindo as Configurações", zh: "Windows 不允许应用控制无线电，正在打开设置", es: "Windows no permite que las aplicaciones controlen las radios; abriendo Configuración", de: "Windows lässt Apps die Funkgeräte nicht steuern, Einstellungen werden geöffnet", fr: "Windows n’autorise pas les applications à contrôler les radios, ouverture des Paramètres", tr: "Windows uygulamaların telsizleri denetlemesine izin vermiyor, Ayarlar açılıyor", tw: "Windows 不允許應用程式控制無線電，正在開啟設定", uk: "Windows не дозволяє програмам керувати радіомодулями, відкриваю параметри").into());
@@ -71,6 +74,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_APP_APPS => {
+            if wp == 1 && k == Kind::Start {
+                // an uninstalled app's pins are gone: an open group or a drag may point at another tile now
+                PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+                sync_start_after_pin_change(true);
+            }
             InvalidateRect(hw, null(), 0);
         }
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
@@ -117,9 +125,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_DROPFILES => on_files(hw, wp as HDROP),
-        WM_TIMER if wp == 2 => {
-            InvalidateRect(hw, null(), 0);
-        }
+        WM_TIMER if wp == 2 => next_frame(hw),
         WM_TIMER if wp == CARET_TIMER_ID => {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);

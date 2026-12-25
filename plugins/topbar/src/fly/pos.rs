@@ -26,7 +26,7 @@ pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the 
 pub(super) const SCAN_MS: u64 = 4000;
 
 /// Quick settings: how many slider rows (volume, plus brightness on a laptop).
-pub(super) const TILES: u8 = 11; // a grid 3 wide
+pub(super) const TILES: u8 = 12; // a grid 3 wide
 
 // the tiles can be dragged into another order (#166)
 thread_local! {
@@ -48,6 +48,7 @@ pub(super) const OUTPUT_H: i32 = 36;
 pub(super) const MEDIA_H: i32 = 68; // the player card (and its gap) under the sliders
 
 pub(super) const CTX_W: i32 = 196; // right-click menu width, logical px
+pub(super) const CTX_WIDE: i32 = 336; // ...of one that names adapters (#1572)
 pub(super) const CTX_ROW: i32 = 34;
 
 /// Start's foot shows the question that follows a power button instead of the buttons (the macOS style arms them instead).
@@ -73,7 +74,7 @@ pub(super) fn power_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
 /// Win7 Start's left-column rows: (pinned rows, total rows). Pins show only while nothing is typed.
 pub(super) fn win7_rows() -> (usize, usize) {
     let q_empty = QUERY.with_borrow(|q| q.is_empty());
-    let pin_n = if q_empty { lock_pins().items.len() } else { 0 };
+    let pin_n = visible_pin_count(q_empty);
     (pin_n, pin_n + filtered().len())
 }
 
@@ -88,6 +89,35 @@ pub(super) fn win7_max_scroll() -> i32 {
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
         unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
+    }
+}
+
+/// The bar of the other monitor the open panel is on, None on the main bar's monitor.
+pub(super) unsafe fn second_bar() -> Option<HWND> {
+    let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    let here = monitor(FH.get());
+    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+}
+
+/// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
+pub(super) unsafe fn toggle_on(k: Kind, bar: Option<HWND>) {
+    toggle(k);
+    if let Some(bar) = bar {
+        move_to_bar(k, bar, crate::at_top());
+    }
+}
+
+/// The menu of a tile, at the pointer, on the monitor of the panel the tile is in.
+pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    let bar = second_bar();
+    let mut pt: POINT = zeroed();
+    match bar {
+        Some(bar) => _ = crate::second::at_monitor(bar, || GetCursorPos(&mut pt)),
+        None => _ = GetCursorPos(&mut pt),
+    }
+    menu(if vert() { pt.y } else { pt.x }, head, items, pick);
+    if let Some(bar) = bar {
+        move_menu(pt.x, bar, crate::at_top());
     }
 }
 
@@ -148,6 +178,16 @@ unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
     SetThreadDpiAwarenessContext(ctx);
 }
 
+/// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock and a bar with
+/// its buttons at the left begin with Start (`start_left`): its panel opens over the button, not in the middle.
+pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left: bool, margin: i32) -> i32 {
+    match k {
+        Kind::Start if start_left => left,
+        Kind::Start => (left + right - w) / 2,
+        _ => right - w - margin,
+    }
+}
+
 unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -155,7 +195,11 @@ unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
-    let x = if k == Kind::Start { (bar.left + bar.right - w) / 2 } else { bar.right - w - sc(8) };
+    // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
+    let start_left = crate::mac_dock() || i18n::style::align_left();
+    let x = over_bar_x(k, (bar.left, bar.right), w, start_left, sc(8));
+    // a dock can be narrower than the panel
+    let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
     let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
     // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
     let y = if known { y.max(mi.rcMonitor.top + sc(8)) } else { y };
@@ -226,10 +270,15 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     NET_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Wifi)));
     QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
     BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
-    BT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Bt));
+    BT_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Bt | Kind::Quick)));
     deliver_reads(hw, k);
 }
 
+
+/// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
+pub(super) fn opens_at_left(k: Kind) -> bool {
+    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock())
+}
 
 pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_left: bool, menu_x: i32, margin: i32) -> i32 {
     let hi = sw - w - margin;
@@ -240,4 +289,9 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
         Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)
+}
+
+/// Top of Start beside a side bar: level with the Start button at `button`, but whole on the monitor (`top`..`bottom`).
+pub(super) fn side_start_y(button: i32, h: i32, top: i32, bottom: i32, margin: i32) -> i32 {
+    button.min(bottom - h - margin).max(top + margin)
 }

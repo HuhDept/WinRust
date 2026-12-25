@@ -157,6 +157,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     if draw::inside(&g.vol, pt) {
         return Part::Volume;
     }
+    if draw::inside(&g.vol_icon, pt) {
+        return Part::Speaker;
+    }
     if g.list_shown && draw::inside(&g.playlist, pt) {
         let top = g.playlist.top + px(45);
         if y >= top {
@@ -175,10 +178,10 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
 /// The drop-downs of the top bar; drawn by theme.rs like the old native menu items.
 pub(super) fn make_menus() {
     let defs: Vec<(String, Vec<(usize, String)>)> = vec![
-        (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…", tw: "儲存播放清單…", uk: "Зберегти список відтворення…", es: "Guardar lista de reproducción…").to_string())]),
-        (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11", tw: "全螢幕\tF11", uk: "На весь екран\tF11", es: "Pantalla completa\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL", tw: "播放清單\tL", uk: "Список відтворення\tL", es: "Lista de reproducción\tL").to_string())]),
-        (t!("Скорость", "Speed", tw: "速度", uk: "Швидкість", es: "Velocidad").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
-        (t!("Субтитры", "Subtitles", tw: "字幕", uk: "Субтитри", es: "Subtítulos").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…", tw: "載入 .srt…", uk: "Завантажити .srt…", es: "Cargar .srt…").to_string()), (24, t!("Выключить", "Off", tw: "關閉", uk: "Вимкнути", es: "Desactivado").to_string())]),
+        (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O", fr: "Ouvrir…\tCtrl+O", de: "Öffnen…\tStrg+O", tr: "Aç…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…", tw: "儲存播放清單…", uk: "Зберегти список відтворення…", es: "Guardar lista de reproducción…", fr: "Enregistrer la liste…", de: "Wiedergabeliste speichern…", tr: "Oynatma listesini kaydet…").to_string())]),
+        (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11", tw: "全螢幕\tF11", uk: "На весь екран\tF11", es: "Pantalla completa\tF11", fr: "Plein écran\tF11", de: "Vollbild\tF11", tr: "Tam ekran\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL", tw: "播放清單\tL", uk: "Список відтворення\tL", es: "Lista de reproducción\tL", fr: "Liste de lecture\tL", de: "Wiedergabeliste\tL", tr: "Oynatma listesi\tL").to_string())]),
+        (t!("Скорость", "Speed", tw: "速度", uk: "Швидкість", es: "Velocidad", fr: "Vitesse", de: "Geschwindigkeit", tr: "Hız").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
+        (t!("Субтитры", "Subtitles", tw: "字幕", uk: "Субтитри", es: "Subtítulos", fr: "Sous-titres", de: "Untertitel", tr: "Altyazılar").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…", tw: "載入 .srt…", uk: "Завантажити .srt…", es: "Cargar .srt…", fr: "Charger un .srt…", de: ".srt laden…", tr: ".srt yükle…").to_string()), (24, t!("Выключить", "Off", tw: "關閉", uk: "Вимкнути", es: "Desactivado", fr: "Désactivés", de: "Aus", tr: "Kapalı").to_string())]),
     ];
     unsafe {
         for (title, sub) in defs {
@@ -186,6 +189,9 @@ pub(super) fn make_menus() {
             for (id, label) in sub {
                 let kind = MF_OWNERDRAW | if id == 0 { MF_SEPARATOR } else { 0 };
                 AppendMenuW(m, kind, id, theme::add_menu_label(&label) as *const u16);
+            }
+            if GetMenuState(m, 30, MF_BYCOMMAND) != u32::MAX {
+                theme::mark_checkable_menu(m); // the speeds
             }
             MENUS.with_borrow_mut(|v| v.push(m as isize));
             TITLES.with_borrow_mut(|v| v.push(title));
@@ -204,6 +210,10 @@ pub(super) fn open_menu(h: HWND, i: usize) {
     }
     UI.with_borrow_mut(|u| u.open = Some(i));
     redraw(h);
+    for (i, &rate) in RATES.iter().enumerate() {
+        let mark = if rate == RATE.get() { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { CheckMenuItem(m, 30 + i as u32, MF_BYCOMMAND | mark) }; // the other menus have no such command
+    }
     theme::menu_bg(m);
     let cmd = unsafe { TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, h, std::ptr::null()) };
     UI.with_borrow_mut(|u| u.open = None);
@@ -224,6 +234,10 @@ pub(super) fn activate(h: HWND, part: Part) {
         Part::Prev => step(h, -1),
         Part::Play => toggle(h),
         Part::Next => step(h, 1),
+        Part::Speaker => {
+            mute();
+            redraw(h);
+        }
         Part::Row(i) => {
             if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
                 open(h, p);

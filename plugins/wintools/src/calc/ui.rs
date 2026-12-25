@@ -1,4 +1,4 @@
-use super::eval::{FUNCS, bases, categories, clean, convert, eval, show};
+use super::{eval::{categories, clean, convert, show, calc}, keys::press, num::Num};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
@@ -28,7 +28,8 @@ pub(super) const EXTRA0: usize = 200; // SCI or PROG
 
 thread_local! {
     pub(super) static MODE: Cell<Mode> = const { Cell::new(Mode::Standard) };
-    pub(super) static STORED: Cell<f64> = const { Cell::new(0.0) };
+    pub(super) static STORED: Cell<Num> = Cell::default();
+    static RESULT_SHOWN: RefCell<Option<String>> = const { RefCell::new(None) }; // what "=" left in the field, until it changes
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // results, as the history list shows them
 }
@@ -44,34 +45,46 @@ pub(super) fn put(s: &str) {
     send(f, EM_SETSEL, n, n as isize);
 }
 
+/// Keeps `v` in the memory; MC and MR are grey while there is nothing in it.
+pub(super) fn store(v: Num) {
+    STORED.set(v);
+    for i in 0..2 {
+        unsafe { EnableWindow(item(KEY0 + BASE.len() + i), (v.v != 0.0) as i32) };
+    }
+}
+
 pub(super) fn equals(h: HWND) {
     let s = text(item(FIELD));
     if s.is_empty() {
         return;
     }
-    match eval(&s) {
+    match calc(&s) {
         Some(v) => {
-            let r = show(v);
+            let r = v.show();
             if r != s {
                 let line = format!("{s} = {r}");
                 send(item(HISTORY), LB_INSERTSTRING, 0, w(&line).as_ptr() as isize);
                 LINES.with_borrow_mut(|l| l.insert(0, r.clone()));
             }
             put(&r);
+            RESULT_SHOWN.set(Some(r));
         }
-        None => info(h, t!("Не получается посчитать", "Cannot calculate that", tw: "無法計算此算式", uk: "Не вдається обчислити", es: "No se puede calcular eso")),
+        None => info(h, t!("Не получается посчитать", "Cannot calculate that", tw: "無法計算此算式", uk: "Не вдається обчислити", es: "No se puede calcular eso", fr: "Calcul impossible", de: "Das lässt sich nicht berechnen", tr: "Bu hesaplanamıyor")),
     }
 }
 
+pub(super) fn show_converted(category: usize, v: Option<Num>, from: usize, to: usize) -> String {
+    v.map(|v| convert(category, v.v, from, to)).filter(|r| r.is_finite()).map_or(String::new(), show)
+}
+
 pub(super) fn update() {
-    let v = eval(&text(item(FIELD)));
+    let v = calc(&text(item(FIELD)));
     if MODE.get() == Mode::Programmer {
-        set_text(item(BASES), &v.map_or(String::new(), bases));
+        set_text(item(BASES), &v.map_or(String::new(), Num::bases));
     }
     if MODE.get() == Mode::Converter {
         let sel = |id| send(item(id), CB_GETCURSEL, 0, 0).max(0) as usize;
-        let out = v.map_or(String::new(), |v| show(convert(sel(CAT), v, sel(FROM), sel(TO))));
-        set_text(item(RESULT), &out);
+        set_text(item(RESULT), &show_converted(sel(CAT), v, sel(FROM), sel(TO)));
     }
 }
 
@@ -87,6 +100,11 @@ pub(super) fn fill_units() {
 }
 
 pub(super) fn set_mode(h: HWND, mode: Mode) {
+    let left = text(item(FIELD));
+    if MODE.get() == Mode::Programmer && clean(&left, mode == Mode::Programmer) != left {
+        // the other modes have no hex digits: 0xff would turn into 0 at the next key
+        put(&calc(&left).map_or(String::new(), Num::show));
+    }
     MODE.set(mode);
     let visible = |id: usize, on: bool| unsafe { ShowWindow(item(id), if on { SW_SHOW } else { SW_HIDE }) };
     let keys = mode != Mode::Converter;
@@ -151,30 +169,6 @@ pub(super) fn layout(h: HWND) {
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
 }
 
-pub(super) fn press(h: HWND, key: &str) {
-    let s = text(item(FIELD));
-    match key {
-        "C" => put(""),
-        "=" => equals(h),
-        "⌫" => put(&s.chars().take(s.chars().count().saturating_sub(1)).collect::<String>()),
-        "±" => put(&s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).map_or_else(|| format!("-({s})"), str::to_string)),
-        "MC" => STORED.set(0.0),
-        "MR" => put(&format!("{s}{}", show(STORED.get()))),
-        "M+" | "M−" => {
-            if let Some(v) = eval(&s) {
-                STORED.set(STORED.get() + if key == "M+" { v } else { -v });
-            }
-        }
-        k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
-        "A" | "B" | "C " | "D" | "E" | "F" => {
-            // a hex digit starts a 0x literal when none is open
-            let open = s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit()));
-            put(&format!("{s}{}{}", if open { "" } else { "0x" }, key.trim().to_lowercase()));
-        }
-        k => put(&format!("{s}{k}")),
-    }
-}
-
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -189,9 +183,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 let b = ctl(h, "BUTTON", k, WS_TABSTOP, 0, KEY0 + i);
                 set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT } else { 0 });
             }
-            for i in 0..12 {
-                ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i);
-            }
+            store(Num::default());
+            for i in 0..12 { ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i); }
             let cat = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, CAT);
             for (name, _) in categories() {
                 send(cat, CB_ADDSTRING, 0, w(name).as_ptr() as isize);
@@ -203,18 +196,20 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let r = ctl(h, "EDIT", "", (ES_RIGHT | ES_READONLY) as u32, WS_EX_CLIENTEDGE, RESULT);
             send(r, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
             fill_units();
-            menu(h, &[(t!("Режим", "Mode", tw: "模式", uk: "Режим", es: "Modo"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", es: "Estándar\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", es: "Científica\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", es: "Programador\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", es: "Conversor\tCtrl+4"))])]);
+            menu(h, &[(t!("Режим", "Mode", tw: "模式", uk: "Режим", es: "Modo", fr: "Mode", de: "Modus", tr: "Mod"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", es: "Estándar\tCtrl+1", fr: "Standard\tCtrl+1", de: "Standard\tStrg+1", tr: "Standart\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", es: "Científica\tCtrl+2", fr: "Scientifique\tCtrl+2", de: "Wissenschaftlich\tStrg+2", tr: "Bilimsel\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", es: "Programador\tCtrl+3", fr: "Programmeur\tCtrl+3", de: "Programmierer\tStrg+3", tr: "Programcı\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", es: "Conversor\tCtrl+4", fr: "Convertisseur\tCtrl+4", de: "Umrechner\tStrg+4", tr: "Dönüştürücü\tCtrl+4"))])]);
         }
         WM_SIZE => layout(h),
-        WM_SETFOCUS => {
-            unsafe { SetFocus(item(FIELD)) };
-        }
+        WM_SETFOCUS => unsafe { SetFocus(item(FIELD)); },
         WM_COMMAND => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             match id {
                 FIELD if code == EN_CHANGE => {
                     // typed or pasted letters vanish, the caret stays where it was
                     let s = text(item(FIELD));
+                    if let Some(new) = RESULT_SHOWN.take().and_then(|r| super::after_result(&r, &s)) {
+                        put(&new);
+                        return 0;
+                    }
                     let good = clean(&s, MODE.get() == Mode::Programmer);
                     if good != s {
                         let mut end = 0u32;
@@ -250,8 +245,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     };
                     press(h, key);
                     unsafe { SetFocus(item(FIELD)) };
-                    let n = text(item(FIELD)).encode_utf16().count();
-                    send(item(FIELD), EM_SETSEL, n, n as isize);
                 }
                 _ => {}
             }

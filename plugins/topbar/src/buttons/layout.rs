@@ -1,6 +1,10 @@
 use super::*;
 
 pub(crate) fn layout(w: i32) -> Layout {
+    layout_with_inset(w, soda_music::width(w))
+}
+
+pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     if mac_dock() {
         // the dock: apps from the left in even cells, the right group at the right end as in the other styles
         let pad = mac::pad();
@@ -11,19 +15,21 @@ pub(crate) fn layout(w: i32) -> Layout {
         let sys = (power.0 - sys_w(), power.0);
         let wid = (sys.0 - g - widgets::width() - argus::width(), sys.0 - g);
         let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
-        let start_w = mac::cell();
+        let start_w = mac::start_w();
         let n = primary_n() as i32;
         let a0 = mac::apps_x0();
         let room = (apps.0 - mac::divider_room() - a0).max(0);
-        let bw = fit::dock_cell(n - 1, room, start_w, sc(16));
+        let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
         let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
-        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, btn_x, btn_w, edge: false };
+        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false };
     }
     let gap = bar_gap();
-    // Win7 keeps the show-desktop strip's room to the right of the clock, so the strip does not eat the clock's cell
+    // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
     let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
-    let clock = (w - pad - sliver - clock_w(), w - pad - sliver);
+    let showdesk_x = w - pad - sliver;
+    let end = showdesk_x - inset;
+    let clock = (end - clock_w(), end);
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
     } else {
@@ -72,7 +78,7 @@ pub(crate) fn layout(w: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x, btn_w, edge };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -84,7 +90,9 @@ pub(crate) fn layout(w: i32) -> Layout {
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
-    let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
+    // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
+    // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
+    let bw = fit::compact_slot(group_n, room, gap, pitch, sc(16));
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (apps.0 - sc(8) - group_w).max(left_min);
@@ -92,7 +100,7 @@ pub(crate) fn layout(w: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
 pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
@@ -106,7 +114,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let n = primary_n() as i32;
         let (sx, sw, _) = mac::search();
         let (tx, tw) = mac::taskview();
-        if x < l.start_x + l.btn_width(0) {
+        if mac::start_w() > 0 && x < l.start_x + l.btn_width(0) {
             return 0; // Start reaches to the bar's left end
         }
         if sw > 0 && x >= sx && x < sx + sw {
@@ -145,10 +153,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
     if x >= l.clock.1 {
-        // in Win7 the clock's right padding is the show-desktop strip itself (layout() left room for it)
-        return if mac_dock() { NONE } else { SHOWDESK };
+        // The transparent parts of the player must not trigger Show Desktop.
+        return if mac_dock() || x < l.showdesk_x { NONE } else { SHOWDESK };
     }
-    if x >= l.clock.0 {
+    if x >= l.clock.0 && l.clock.1 > l.clock.0 {
         return CLOCK;
     }
     if x >= l.power.0 {
@@ -160,21 +168,23 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             let st = mac::status().0;
             return if d < st.lang {
                 LANG
-            } else if d < st.cuts.0 {
+            } else if net_slot() > 0 && d < st.cuts.0 {
                 WIFI_I
             } else if d >= st.dev_cut {
                 DEV_I
-            } else if d < st.cuts.1 || BAT.get().0 < 0 {
+            } else if vol_slot() > 0 && (d < st.cuts.1 || BAT.get().0 < 0) {
                 VOL_I
-            } else {
+            } else if BAT.get().0 >= 0 {
                 BAT_I
+            } else {
+                NONE
             };
         }
-        let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
-        let vol_end = lw + ww + sc(SYS_VOL);
+        let (lw, ww, vw) = (sc(lang_slot()), sc(net_slot()), sc(vol_slot()));
+        let vol_end = lw + ww + vw;
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
-        return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < vol_end { VOL_I } else if d < bat_end || (!devs && BAT.get().0 >= 0) { BAT_I } else if devs { DEV_I } else { NONE };
+        return if d < lw { LANG } else if ww > 0 && d < lw + ww { WIFI_I } else if vw > 0 && d < vol_end { VOL_I } else if BAT.get().0 >= 0 && (d < bat_end || !devs) { BAT_I } else if devs { DEV_I } else { NONE };
     }
     if x >= l.wid.0 {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };

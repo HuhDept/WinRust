@@ -1,15 +1,15 @@
-use super::*; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
 use std::borrow::Cow;
 
-struct Entry {
+pub(super) struct Entry {
     time: (u16, u16),
     method: u16,
     flags: u16,
     crc: u32,
     csize: u64,
-    usize: u64,
+    pub(super) usize: u64,
     offset: u64,
 }
 
@@ -32,9 +32,9 @@ fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>>
 
 // Browsing can borrow UTF-8 names directly from the directory buffer. Only extraction
 // needs to keep every entry after the directory has been validated.
-fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
+pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
     #[cfg(windows)]
-    let code_page = unsafe { windows_sys::Win32::Globalization::GetACP() };
+    let code_page = unsafe { windows_sys::Win32::Globalization::GetOEMCP() };
     #[cfg(not(windows))]
     let code_page = 0;
     let end = f.seek(SeekFrom::End(0))?;
@@ -101,8 +101,8 @@ fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, st
 
 pub(super) const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
-/// Preserve UTF-8 first. Chinese Windows tools can write unflagged CP936 names;
-/// try it strictly only on a CP936 system, then retain the ZIP CP437 fallback.
+/// Preserve UTF-8 first. Windows tools write unflagged names in the system's OEM code page (936 in China, 866 in
+/// Russia, 850 in Western Europe): try it strictly, then retain the ZIP CP437 fallback.
 pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> {
     #[cfg(not(windows))]
     let _ = code_page;
@@ -111,9 +111,9 @@ pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> 
         Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b),
         Err(_) => {
             #[cfg(windows)]
-            if code_page == 936 {
+            if !matches!(code_page, 0 | 437 | 65001) {
                 use windows_sys::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
-                // Each input byte contributes at most one UTF-16 unit in CP936.
+                // Each input byte contributes at most one UTF-16 unit in these code pages.
                 let mut wide = vec![0u16; b.len()];
                 if let Ok(len) = i32::try_from(b.len()) {
                     let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
@@ -140,7 +140,7 @@ pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
             ".." => return Err(format!("{name}: {}", winrust_common::t!("Имя ведёт за пределы папки", "the name leads out of the folder", zh: "路径超出目标文件夹", tw: "路徑超出目的資料夾", ja: "パスが展開先の外を指しています", pt: "Caminho fora da pasta de destino", cs: "Cesta vede mimo cílovou složku", es: "La ruta sale de la carpeta de destino", de: "Pfad außerhalb des Zielordners", fr: "Chemin hors du dossier cible", tr: "Yol hedef klasörün dışında", ko: "대상 폴더를 벗어난 경로", uk: "Шлях виходить за межі теки"))),
             _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: {}", winrust_common::t!("Неверное имя", "bad name", zh: "文件名无效", tw: "檔名無效", ja: "ファイル名が無効です", pt: "Nome inválido", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", ko: "잘못된 이름", uk: "Хибне ім’я"))),
             _ => {
-                p.push(c);
+                p.push(plain_name(c));
                 any = true;
             }
         }
@@ -214,22 +214,21 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
-    let pick = |n: &str| -> Option<String> {
-        let n = n.replace('\\', "/");
-        let n = n.trim_start_matches('/');
-        let entry = n.trim_end_matches('/');
-        // the entry itself or a folder above it was chosen: look up each of its prefixes
-        let end = entry.match_indices('/').map(|(i, _)| i).chain([entry.len()]).find(|&end| chosen.contains(&entry[..end]))?;
-        Some(n[entry[..end].rfind('/').map_or(0, |i| i + 1)..].to_string())
-    };
-    extract_where(archive, out, pick, total, step)
+    extract_where(archive, out, chosen(names), total, step)
 }
 
-fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
+fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    let mut made = Made::default();
+    let r = unpack(archive, out, pick, total, step, &mut made);
+    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
+    r
+}
+
+fn unpack(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
     central_directory(&mut f, |name, e| entries.push((name.into_owned(), e))).map_err(|e| e.to_string())?;
+    made.add(out);
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     total(entries.iter().filter(|(name, _)| pick(name).is_some()).map(|(_, e)| e.usize).sum());
     let mut dirs = vec![];
@@ -237,6 +236,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         let Some(rel) = pick(&name) else { continue };
         let Some(path) = safe_path(out, &rel)? else { continue };
         if name.ends_with('/') || name.ends_with('\\') {
+            made.add(&path);
             fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;
             dirs.push((path, from_dos(e.time)));
             continue;
@@ -251,14 +251,11 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
+        let path = unused(path);
+        made.add(&path);
         if let Some(d) = path.parent() {
             fs::create_dir_all(d).map_err(ctx)?;
         }
-        // entries that differ only in case (or repeat) must not overwrite each other
-        let path = match (path.parent(), path.file_name()) {
-            (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
-            _ => path,
-        };
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {

@@ -6,7 +6,7 @@ mod mem;
 
 #[cfg(test)]
 pub use disk::disk_info;
-pub use disk::{DiskInfo, disk_info_for, volumes_total};
+pub use disk::{DiskInfo, disk_info_for, has_page_file, volumes_total};
 pub use gpu::{GpuReg, Nvml, gpu_registry};
 #[cfg(test)]
 pub use mem::{Dimm, parse_smbios};
@@ -88,7 +88,7 @@ mod tests {
         assert!(d.kind == "SSD" || d.kind == "HDD", "{d:?}");
         eprintln!("RAM: {:?}\nDISK: {:?}", m, d);
         let name = crate::perf::static_info().gpu_name;
-        let g = gpu_registry(&name);
+        let g = gpu_registry(&name, false);
         eprintln!("GPU reg: {:?}", g);
         if !name.is_empty() {
             assert!(!g.driver_version.is_empty(), "{g:?}");

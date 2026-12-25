@@ -14,6 +14,7 @@
 mod autostart;
 mod lnk;
 mod overlay;
+mod overlay_boot;
 mod restarts;
 mod schedule;
 mod shell;
@@ -42,10 +43,10 @@ fn reg(args: &[&str]) -> Option<String> {
 
 
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
+    let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() { run_shell(); } 0 }
-        ["--overlay"] => { overlay(); 0 }
+        ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }
         ["--dry-run"] => {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
             println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", es: "fondo de pantalla: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));
@@ -153,8 +154,11 @@ mod tests {
         let list = [r"C:\a\x.exe".to_string(), r"C:\b\y.exe /bg".to_string(), r#""C:\Startup\missing.lnk""#.to_string(), "script.bat".to_string()];
         let mut seen = std::collections::HashSet::new();
         seen.insert("x.exe".to_string());
-        assert_eq!(fallback_commands(&list, &seen, true), [r"C:\b\y.exe /bg".to_string()]);
-        assert!(fallback_commands(&list, &seen, false).is_empty());
+        assert_eq!(fallback_commands(&list, &seen, true, false), [r"C:\b\y.exe /bg".to_string()]);
+        assert!(fallback_commands(&list, &seen, false, true).is_empty());
+        let with_sc = [r#""C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Proxy.lnk""#.to_string()];
+        assert_eq!(fallback_commands(&with_sc, &seen, true, true), with_sc);
+        assert!(fallback_commands(&with_sc, &seen, true, false).is_empty());
         assert!(fallback_allowed(false, false, false)); // sign-in, before Explorer's pass
         assert!(fallback_allowed(false, true, true)); // Explorer was in the middle of its pass
         assert!(!fallback_allowed(true, false, true)); // already handled this session

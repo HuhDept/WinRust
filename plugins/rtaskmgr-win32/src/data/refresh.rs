@@ -1,15 +1,12 @@
-use crate::{gpu, hw, net, perf, store, suspect, sys};
+use crate::{hw, net, perf, store, suspect, sys};
 use std::collections::{HashMap, VecDeque};
-use std::time::Instant;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-use super::{Data, DiskState, EMA_SECS, HistAcc, NicState, Proc, disk_capacity, push, timestamp, warm};
+use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, gather, push, timestamp};
 
 impl Data {
-    /// Один такт обновления. Возвращает сообщения от правил (их показывает интерфейс).
-    pub fn refresh(&mut self) -> Vec<String> {
-        self.take_warm();
-        let dt = self.prev.elapsed().as_secs_f64().clamp(0.3, 5.0);
-        self.prev = Instant::now();
+    /// Вносит готовый опрос. Возвращает сообщения от правил (их показывает интерфейс).
+    pub fn apply(&mut self, Gathered { dt, real, cpu, sample, slow }: Gathered) -> Vec<String> {
+        let src = self.src.clone();
+        let src = gather::lock(&src);
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
         // 0.5 s ticks count one second every other tick rather than one per tick
         self.sec_carry += dt;
@@ -19,21 +16,10 @@ impl Data {
         self.secs += step;
         self.ticks += 1;
         let first = self.ticks == 1; // первый замер у sysinfo неточный — не рисуем его
-        self.sys.refresh_cpu_usage();
-        self.sys.refresh_memory();
-        let kind = ProcessRefreshKind::nothing()
-            .with_cpu()
-            .with_memory()
-            .with_disk_usage()
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_cmd(UpdateKind::OnlyIfNotSet);
-        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-        self.nets.refresh(true);
-
-        let (used, total) = (self.sys.used_memory(), self.sys.total_memory().max(1));
+        let (used, total) = (src.sys.used_memory(), src.sys.total_memory().max(1));
+        (self.mem_used, self.mem_total) = (used, src.sys.total_memory());
         self.mem_pct = (100.0 * used as f64 / total as f64) as f32;
-        let cores = self.sys.cpus().len().max(1) as f32;
-        let cur: HashMap<u32, f32> = self.sys.processes().values().map(|p| (p.pid().as_u32(), p.cpu_usage() / cores)).collect();
+        let cur = cpu.proc_cpu;
         self.ema.retain(|k, _| cur.contains_key(k));
         let ema = (1.0 - (-dt / EMA_SECS).exp()) as f32;
         for (k, v) in &cur {
@@ -41,75 +27,50 @@ impl Data {
             *e += ema * (*v - *e);
         }
         if self.etw.is_some() {
-            self.net = net::drain().into_iter().map(|(pid, (rx, tx))| (pid, (rx + tx) as f64 / dt)).collect();
+            self.net = net::drain().into_iter().map(|(pid, (rx, tx))| (pid, (rx + tx) as f64 / real)).collect();
         }
-        self.sample = self.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
+        self.sample = sample;
         self.meminfo = perf::mem_info();
-        // один запрос к ядру на такт: из него и доля драйверов, и загрузка каждого процессора с временем ядра
-        // общая загрузка берётся из тех же счётчиков, что и по процессорам и время ядра: иначе общий график и плитки
-        // расходились бы; sysinfo остаётся запасным путём, если ядро не ответило
-        let now = sys::cpu_times_each(&mut self.cpu_now).then(|| sys::fold_cpu_times(&self.cpu_now));
-        self.cpu_total = if first { 0.0 } else { self.sys.global_cpu_usage() };
-        self.core_load.clear();
-        if let (Some(fa), Some(fb)) = (self.cpu_prev_fold, now) {
-            (self.dpc_pct, self.intr_pct) = sys::dpc_share(sys::totals(&fa), sys::totals(&fb));
-            (self.cpu_total, self.cpu_kernel) = sys::core_load(&fa, &fb);
-            self.core_load.extend(self.cpu_prev.iter().zip(&self.cpu_now).map(|(x, y)| sys::core_load(x, y)));
+        (self.dpc_pct, self.intr_pct) = (cpu.dpc_pct, cpu.intr_pct);
+        (self.cpu_total, self.cpu_kernel) = (cpu.total, cpu.kernel);
+        self.cpu_has_prev = cpu.has_prev;
+        self.hung = slow.hung;
+        for g in self.gpus.iter_mut() {
+            g.temp = slow.temps.get(&g.adapter.luid).copied();
         }
-        self.cpu_prev_fold = now;
-        std::mem::swap(&mut self.cpu_prev, &mut self.cpu_now);
-        self.hung = sys::hung_windows();
-        if self.want_gpu_temp || self.cfg.gpu_temp_always {
-            for g in self.gpus.iter_mut() {
-                g.temp = gpu::temperature(g.adapter.luid).or_else(|| {
-                    // запасной путь для NVIDIA, если драйвер не отдаёт температуру через D3DKMT
-                    if g.adapter.vendor == 0x10DE {
-                        if !self.nvml_tried {
-                            self.nvml_tried = true;
-                            self.nvml = hw::Nvml::new();
-                        }
-                        self.nvml.as_ref().and_then(|n| n.temp()).map(|t| t as f32)
-                    } else {
-                        None
-                    }
-                });
-            }
-        } else {
-            for g in self.gpus.iter_mut() {
-                g.temp = None;
-            }
+        if let Some(total) = slow.disk_total {
+            self.disk_total = total;
         }
-        if self.every(30) {
-            self.disk_total = disk_capacity();
-        }
-        if self.every(5) {
-            self.svcs = sys::services();
+        if let Some(svcs) = slow.svcs {
+            self.svcs = svcs;
             self.svc_pids.clear();
             for s in self.svcs.iter().filter(|s| s.pid != 0) {
                 self.svc_pids.entry(s.pid).or_default().push(s.name.clone());
             }
         }
         // A fresh snapshot replaces all old titles, including those of windows that closed.
-        let fresh = self.every(2).then(sys::window_titles);
-        let mut titles = process_titles(fresh, self.procs.drain(..).map(|p| (p.pid, p.title)));
+        let mut prev_cmds: HashMap<(u32, u64), String> = HashMap::with_capacity(self.procs.len());
+        let mut old_titles = Vec::new();
+        for p in self.procs.drain(..) {
+            if !p.cmd.is_empty() {
+                prev_cmds.insert((p.pid, p.start_time), p.cmd);
+            }
+            if slow.titles.is_none() {
+                old_titles.push((p.pid, p.title));
+            }
+        }
+        let mut titles = process_titles(slow.titles, old_titles.into_iter());
         self.procs.reserve(cur.len());
 
         // ---- processes and suspicious activity ----
         static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
         let lang = lang!();
-        for p in self.sys.processes().values() {
+        for p in src.sys.processes().values() {
             let pid = p.pid().as_u32();
             let exe = p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty());
-            let parent = p.parent().and_then(|pp| self.sys.process(pp)).map(|x| x.name().to_string_lossy());
-            let entry = self.susp_info.entry(pid).or_insert((0, 0));
-            if self.secs >= entry.1 {
-                // «файла нет» подтверждаем двумя проверками подряд (через 3 с), иначе проверяем раз в минуту
-                let missing = exe.as_deref().is_some_and(suspect::file_missing);
-                entry.0 = if missing { entry.0.saturating_add(1) } else { 0 };
-                entry.1 = self.secs + if entry.0 == 1 { 3 } else { 60 };
-            }
-            let exists = entry.0 < 2;
+            let parent = p.parent().and_then(|pp| src.sys.process(pp)).map(|x| x.name().to_string_lossy());
+            let exists = !slow.gone.contains(&pid);
             let sig = match exe.as_deref() {
                 Some(e) if !(e.len() >= windir.len() && e.as_bytes()[..windir.len()].eq_ignore_ascii_case(windir.as_bytes())) => self.sig.get(e),
                 _ => suspect::Sig::Unknown,
@@ -118,16 +79,20 @@ impl Data {
             let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir };
             let reasons = self.assessed.reasons(pid, &facts, lang, suspect::assess);
             let d = p.disk_usage();
+            let start_time = p.start_time();
+            let cmd = reuse_cmd(&mut prev_cmds, pid, start_time, p.cmd());
             self.procs.push(Proc {
                 pid,
                 ppid: p.parent().map_or(0, |x| x.as_u32()),
                 name,
                 exe,
+                cmd,
+                start_time,
                 cpu: cur.get(&pid).copied().unwrap_or(0.0),
                 avg: self.ema.get(&pid).copied().unwrap_or(0.0),
-                mem: p.memory(),
+                mem: slow.private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()),
                 commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
-                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / dt },
+                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / real },
                 net: self.net.get(&pid).copied().unwrap_or(0.0),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
@@ -135,7 +100,6 @@ impl Data {
                 title: titles.remove(&pid),
             });
         }
-        self.susp_info.retain(|k, _| cur.contains_key(k));
         self.assessed.retain(|pid| cur.contains_key(&pid));
         self.user_cache.retain(|k, _| cur.contains_key(k));
         self.efficiency.retain(|p| cur.contains_key(p));
@@ -144,14 +108,11 @@ impl Data {
         // ---- ряды для графиков ----
         let (rx, tx) = self.sample.net.as_ref().map_or_else(
             || {
-                let r = self.nets.iter().fold((0u64, 0u64), |a, (_, n)| (a.0 + n.received(), a.1 + n.transmitted()));
-                (r.0 as f64 / dt, r.1 as f64 / dt)
+                let r = src.nets.iter().fold((0u64, 0u64), |a, (_, n)| (a.0 + n.received(), a.1 + n.transmitted()));
+                (r.0 as f64 / real, r.1 as f64 / real)
             },
             |n| (n.rx, n.tx),
         );
-        // счётчики ядра точнее и дают время в режиме ядра; без них остаётся sysinfo, но тогда и слоя ядра нет
-        let per_core: Vec<f32> = if self.core_load.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.core_load.iter().map(|c| c.0).collect() };
-        let per_core_kernel: Vec<f32> = self.core_load.iter().map(|c| c.1).collect();
         if !first {
             let s = &mut self.series;
             push(&mut s.cpu, self.cpu_total);
@@ -163,14 +124,15 @@ impl Data {
             push(&mut s.rx, (rx * 8.0 / 1000.0) as f32);
             push(&mut s.tx, (tx * 8.0 / 1000.0) as f32);
             push(&mut s.gpu, self.sample.gpu_total);
-            let _ = &s;
-            s.cores.resize_with(per_core.len(), VecDeque::new);
-            for (q, v) in s.cores.iter_mut().zip(per_core) {
-                push(q, v);
+            // счётчики ядра дают и общую загрузку, и время в режиме ядра; без них остаются нули
+            let n = if cpu.cores.is_empty() { self.cpu_count } else { cpu.cores.len() };
+            s.cores.resize_with(n, VecDeque::new);
+            for (i, q) in s.cores.iter_mut().enumerate() {
+                push(q, cpu.cores.get(i).map_or(0.0, |c| c.0));
             }
-            s.core_kernel.resize_with(per_core_kernel.len(), VecDeque::new);
-            for (q, v) in s.core_kernel.iter_mut().zip(per_core_kernel) {
-                push(q, v);
+            s.core_kernel.resize_with(cpu.cores.len(), VecDeque::new);
+            for (q, c) in s.core_kernel.iter_mut().zip(&cpu.cores) {
+                push(q, c.1);
             }
         }
 
@@ -217,6 +179,10 @@ impl Data {
                 push(&mut d.s_rd, (ds.rd / 1_048_576.0) as f32);
                 push(&mut d.s_wr, (ds.wr / 1_048_576.0) as f32);
             }
+            // an unplugged disk goes, as adapters do below: the next one can get its number, and would show its name and size
+            if !self.sample.disks.is_empty() {
+                self.disks.retain(|d| self.sample.disks.iter().any(|s| s.number == d.number));
+            }
             self.disks.sort_by_key(|d| d.number);
             for n in &self.sample.nics {
                 let i = match self.nics.iter().position(|x| x.name == n.name) {
@@ -255,24 +221,19 @@ impl Data {
         }
         notes
     }
-
-    /// Забирает готовое из фоновой подготовки запуска (#1790): адаптеры и счётчики PDH. Не блокирует:
-    /// пока поток не кончил, `gpus` пуст и `perf` нет — первый такт это переживает.
-    fn take_warm(&mut self) {
-        let Some(rx) = self.warm.take() else { return };
-        match warm::poll(&rx) {
-            warm::Ready::Pending => self.warm = Some(rx),
-            warm::Ready::Done((g, p)) => {
-                self.gpus = g;
-                self.perf = p;
-            }
-            warm::Ready::Failed => {}
-        }
-    }
 }
 
+/// Размер системного диска, байт.
 fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {
     fresh.unwrap_or_else(|| old.filter_map(|(pid, title)| title.map(|t| (pid, t))).collect())
+}
+
+fn join_cmd(raw: &[std::ffi::OsString]) -> String {
+    raw.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+}
+
+fn reuse_cmd(prev: &mut HashMap<(u32, u64), String>, pid: u32, start_time: u64, raw: &[std::ffi::OsString]) -> String {
+    prev.remove(&(pid, start_time)).unwrap_or_else(|| join_cmd(raw))
 }
 
 #[cfg(test)]
@@ -284,5 +245,86 @@ mod tests {
         let old = || [(2, None), (7, Some(String::from("editor")))].into_iter();
         assert_eq!(process_titles(None, old()), HashMap::from([(7, String::from("editor"))]));
         assert!(process_titles(Some(HashMap::new()), old()).is_empty());
+    }
+
+    #[test]
+    fn apply_updates_cpu_series_ema_and_empty_core_fallback() {
+        use super::super::cpu::CpuSample;
+        let mut d = Data::new(store::Settings::default());
+        d.ema.insert(999, 50.0);
+        let mk = |cpu| Gathered { dt: 1.0, real: 1.0, cpu, sample: Default::default(), slow: Default::default() };
+
+        // Tick 1 is discarded from series, but seeds ema and cpu_has_prev.
+        d.apply(mk(CpuSample { proc_cpu: HashMap::from([(10, 0.0)]), has_prev: true, ..Default::default() }));
+        assert!(d.cpu_has_prev && d.series.cpu.is_empty() && d.series.cores.is_empty());
+        assert!(d.ema.contains_key(&10) && !d.ema.contains_key(&999));
+
+        // Tick 2 writes populated CPU and per-core series.
+        d.apply(mk(CpuSample {
+            proc_cpu: HashMap::from([(10, 12.5), (20, 0.0)]),
+            total: 42.0,
+            kernel: 15.0,
+            cores: vec![(30.0, 10.0), (54.0, 20.0)],
+            dpc_pct: 1.2,
+            intr_pct: 0.4,
+            has_prev: true,
+        }));
+        assert_eq!((d.cpu_total, d.cpu_kernel, d.dpc_pct, d.intr_pct, d.cpu_has_prev), (42.0, 15.0, 1.2, 0.4, true));
+        assert_eq!(d.series.cpu.back().copied(), Some(42.0));
+        assert_eq!(d.series.kernel.back().copied(), Some(15.0));
+        assert_eq!(d.series.cores.len(), 2);
+        assert_eq!(d.series.cores[0].back().copied(), Some(30.0));
+        assert_eq!(d.series.cores[1].back().copied(), Some(54.0));
+        assert_eq!(d.series.core_kernel.len(), 2);
+        assert_eq!(d.series.core_kernel[0].back().copied(), Some(10.0));
+        assert_eq!(d.series.core_kernel[1].back().copied(), Some(20.0));
+        assert!(d.ema.contains_key(&10) && d.ema.contains_key(&20));
+
+        // Tick 3 with empty cores falls back to 0.0 per logical CPU and clears core_kernel.
+        d.apply(mk(CpuSample::default()));
+        assert!(!d.cpu_has_prev);
+        assert_eq!(d.series.cores.len(), d.cpu_count);
+        assert!(d.series.cores.iter().all(|q| q.back().copied() == Some(0.0)));
+        assert!(d.series.core_kernel.is_empty());
+    }
+
+    #[test]
+    fn reuse_cmd_caches_by_pid_and_start_time_and_refreshes_on_reuse() {
+        use std::ffi::OsString;
+        let args = |xs: &[&str]| xs.iter().map(OsString::from).collect::<Vec<_>>();
+        let mut prev = HashMap::new();
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &args(&["app.exe", "--flag"])), "app.exe --flag");
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &[]), "");
+        prev.insert((42, 100), String::from("cached --arg"));
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &args(&["ignored"])), "cached --arg");
+        prev.insert((42, 100), String::from("stale"));
+        assert_eq!(reuse_cmd(&mut prev, 42, 200, &args(&["new.exe", "/q"])), "new.exe /q");
+    }
+
+    #[test]
+    fn apply_preserves_cmd_and_start_time_across_ticks() {
+        let mut d = Data::new(store::Settings::default());
+        let me = std::process::id();
+        d.refresh();
+        let cmd1 = super::super::process_cmd(&d, me);
+        let st1 = d.procs.iter().find(|p| p.pid == me).unwrap().start_time;
+        assert!(!cmd1.is_empty() && st1 > 0);
+
+        // Tick 2: non-empty cmd is reused when (pid, start_time) matches.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd = String::from("cached-cmd");
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), "cached-cmd");
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 3: a different start_time (PID reuse) refreshes cmd from sysinfo.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().start_time = st1.wrapping_sub(1);
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 4: an empty cmd is not cached, so sysinfo's cmd is read again.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd.clear();
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
     }
 }

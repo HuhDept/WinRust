@@ -1,4 +1,10 @@
 use super::*;
+use windows_sys::Win32::{Foundation::HANDLE, Storage::FileSystem::FindClose};
+
+struct Search(HANDLE);
+impl Drop for Search {
+    fn drop(&mut self) { unsafe { FindClose(self.0) }; }
+}
 
 pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
     let mut more = if flipped {
@@ -41,6 +47,12 @@ impl Wildcard {
         self.name.extend(name.chars().flat_map(char::to_lowercase));
         matches_chars(&self.name, &self.pattern)
     }
+}
+
+/// Whether a file name matches the lowercase search text, as `walk_local_search` decides it.
+pub(super) fn matcher(q: &str) -> impl FnMut(&str) -> bool {
+    let mut wildcard = has_wildcards(q).then(|| Wildcard::new(q));
+    move |name| match &mut wildcard { Some(w) => w.matches(name), None => name.to_lowercase().contains(q) }
 }
 
 #[cfg(test)]
@@ -118,11 +130,7 @@ pub(super) fn walk_local_search(
     cancelled: impl Fn() -> bool,
     mut on_batch: impl FnMut(Vec<Row>),
 ) -> (Vec<Row>, bool, bool) {
-    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
-    struct Search(HANDLE);
-    impl Drop for Search {
-        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
-    }
+    use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, Storage::FileSystem::*};
     const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
     let q_low = q.to_lowercase();
     let mut wildcard = has_wildcards(&q_low).then(|| Wildcard::new(&q_low));
@@ -133,7 +141,7 @@ pub(super) fn walk_local_search(
     let mut other = Vec::new();
     let mut hits = 0usize;
     let mut cut = false;
-    let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut queue = std::collections::VecDeque::from(if this_pc(dir) { crate::recycle::drives().into_iter().map(PathBuf::from).collect() } else { vec![dir.to_path_buf()] }); // This PC is no folder on a disk
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     let mut entry = EntryName::default();
     'walk: while let Some(d) = queue.pop_front() {
@@ -159,7 +167,7 @@ pub(super) fn walk_local_search(
                 let is_dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 let recycle = is_dir && entry.name.eq_ignore_ascii_case("$Recycle.Bin");
                 if is_dir && !recycle && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
-                    queue.push_back(d.join(&entry.name));
+                    queue.push_back(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)));
                 }
                 if recycle {
                     if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
@@ -175,9 +183,9 @@ pub(super) fn walk_local_search(
                 };
                 // the full path is built for hits only: most entries of a walk match nothing
                 let make_row = || {
-                    let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
+                    let size = if is_dir { SIZE_UNKNOWN } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
-                    Row { name: d.join(&entry.name).to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { display_date: None, name: crate::exact::show_name(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)).as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());
@@ -245,11 +253,7 @@ pub(super) fn scan_entries(
     dir: &[u16], budget: &mut usize, mut stale: impl FnMut() -> bool,
     mut file_size: impl FnMut(&windows_sys::Win32::Storage::FileSystem::WIN32_FIND_DATAW) -> Option<u64>,
 ) -> Listed {
-    use windows_sys::Win32::{Foundation::{ERROR_NO_MORE_FILES, GetLastError, HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
-    struct Search(HANDLE);
-    impl Drop for Search {
-        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
-    }
+    use windows_sys::Win32::{Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
     const SEP: u16 = b'\\' as u16;
     const DOT: u16 = b'.' as u16;
     if *budget == 0 {

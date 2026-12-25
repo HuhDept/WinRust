@@ -28,25 +28,44 @@ pub fn run(path: Option<PathBuf>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     g::start();
-    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor"), 900, 580, proc, MAIN, 0);
+    state::load_vol();
+    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
     }
-    crate::gui::run(h, &[(false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22)]);
+    crate::gui::run(h, &[(false, VK_LEFT, 40), (false, VK_RIGHT, 41), (false, VK_UP, 42), (false, VK_DOWN, 43), (false, VK_SPACE, 5), (true, b'O' as u16, 3), (false, VK_PRIOR, 4), (false, VK_NEXT, 6), (false, VK_F11, 21), (false, b'F' as u16, 21), (false, VK_ESCAPE, 25), (false, b'L' as u16, 22), (false, b'M' as u16, 26)]);
 }
 
 
 #[cfg(test)]
 mod tests {
-    use super::playlist::{Shown, clock, m3u, neighbour, srt, tick_repaints};
-    use super::state::TICKS;
+    use super::playlist::{Shown, clock, folder_of, m3u, neighbour, srt, tick_repaints};
+    use super::state::{TICKS, kept_volume};
     use std::path::PathBuf;
+
+    #[test]
+    fn only_an_audible_volume_is_kept() {
+        assert_eq!(kept_volume("35\r\n"), Some(0.35));
+        assert_eq!(kept_volume("100"), Some(1.0));
+        assert!(["", "0", "101", "-5", "loud"].iter().all(|s| kept_volume(s).is_none()));
+    }
+
+    #[test]
+    fn a_folder_plays_in_the_order_explorer_shows() {
+        let d = std::env::temp_dir().join(format!("wr-player-order-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for n in ["Episode 10.mkv", "Episode 2.mkv", "episode 1.mkv", "cover.jpg"] { std::fs::write(d.join(n), "").unwrap(); }
+        let names: Vec<_> = folder_of(&d.join("Episode 2.mkv")).iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(names, ["episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"]);
+    }
 
     #[test]
     fn reads_subrip() {
         let cues = srt("1\r\n00:00:01,500 --> 00:00:02,000\r\n<i>Привет</i>\r\n{\\an8}мир\r\n\r\nbroken\r\n\r\n2\r\n01:00:00.000 --> 01:00:01.000 X1:10\r\nb");
         assert_eq!(cues, [(15 * TICKS / 10, 2 * TICKS, "Привет\r\nмир".to_string()), (3600 * TICKS, 3601 * TICKS, "b".to_string())]);
         assert!(srt("9999999999999999999:00:00,000 --> 1,0").is_empty());
+        assert_eq!(srt("00:00:01,000 --> 00:00:02,000\nI <3 you\na <b>b</b>")[0].2, "I <3 you\r\na b");
     }
 
     #[test]
@@ -62,6 +81,44 @@ mod tests {
         assert_eq!(CURRENT.get(), Some(0));
         set_current("a".into());
         assert_eq!(CURRENT.get(), Some(1));
+    }
+
+    #[test]
+    fn the_speaker_is_a_button_of_its_own() {
+        use super::{layout::hit, state::{EMPTY_GEOM, Geom, Part, r}};
+
+        let g = Geom { vol_icon: r(100, 40, 130, 70), vol: r(136, 40, 220, 70), ..EMPTY_GEOM };
+        assert!(hit(&g, 115, 55) == Part::Speaker);
+        assert!(hit(&g, 180, 55) == Part::Volume);
+        assert!(hit(&g, 90, 55) == Part::None);
+        assert!(hit(&Geom { full: true, ..g }, 115, 55) == Part::None);
+    }
+
+    #[test]
+    fn mute_comes_back_to_the_volume_from_before() {
+        use super::state::{mute, set_vol, volume};
+
+        set_vol(0.35);
+        mute();
+        assert_eq!(volume(), 0.0);
+        mute();
+        assert_eq!(volume(), 0.35);
+        set_vol(-0.05); // turned down to nothing by hand
+        mute();
+        assert_eq!(volume(), 0.35);
+        set_vol(1.05);
+        assert_eq!(volume(), 1.0);
+    }
+
+    #[test]
+    fn seeking_stops_at_the_ends() {
+        use super::media::moved;
+
+        let len = 100 * TICKS;
+        assert_eq!(moved(50 * TICKS, len, 5), Some(0.55));
+        assert_eq!(moved(2 * TICKS, len, -5), Some(0.0));
+        assert_eq!(moved(98 * TICKS, len, 5), Some(1.0));
+        assert_eq!(moved(0, 0, 5), None);
     }
 
     #[test]

@@ -9,8 +9,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, 
 mod backdrop;
 mod bar;
 mod cache;
+mod corners;
 mod fonts;
 mod glass;
+mod menus;
+mod own;
 mod palette;
 mod storage;
 mod themes;
@@ -27,6 +30,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font,
     system_font_substitute, ui_face,
@@ -37,6 +41,8 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
+pub use menus::{high_contrast, menus};
+pub use own::{OwnStyle, set_own_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
@@ -49,10 +55,12 @@ pub use windows_looks::{
 
 use bar::{clear_tray_all, invalidate_all as invalidate_bar, invalidate_opacity};
 use cache::{Cached, CachedU8, Flag, now_ms, stale};
+use corners::{invalidate_corners, square_with};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
 use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
-pub(crate) use storage::{read_file, read_or_missing, write_atomic, write_file};
+pub use storage::read_or_missing;
+pub(crate) use storage::{read_file, write_atomic, write_file};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Style {
@@ -67,9 +75,11 @@ pub enum Style {
     Win11Light,
     Win11Dark,
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
+    Sakura,     // blush pink, light, with soft glows
+    Lagoon,     // deep turquoise, dark, with soft glows
 }
 
-pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
+pub const ALL: [Style; 13] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -80,6 +90,8 @@ impl Style {
             Style::Tiling => "tiling",
             Style::Road => "road",
             Style::Ruby => "ruby",
+            Style::Sakura => "sakura",
+            Style::Lagoon => "lagoon",
             Style::Win98 => "win98",
             Style::Win7 => "win7",
             Style::Win11Light => "win11-light",
@@ -101,6 +113,8 @@ impl Style {
             Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", es: "Windows 11 claro", tw: "Windows 11 淺色", uk: "Windows 11 (світла)"),
             Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", es: "Windows 11 oscuro", tw: "Windows 11 深色", uk: "Windows 11 (темна)"),
             Style::Mac => "Oxid",
+            Style::Sakura => crate::t!("Сакура", "Sakura", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃"),
+            Style::Lagoon => crate::t!("Лагуна", "Lagoon", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -110,10 +124,10 @@ impl Style {
         }
         ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
     }
-    /// Square corners everywhere.
+    /// Square corners everywhere: the user's choice, else the style's own.
     // only the terminal keeps the monospace, square look; tiling uses the same sans and rounded shapes as the rest
     pub fn square(self) -> bool {
-        matches!(self, Style::Terminal | Style::Win98)
+        square_with(self, corners())
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
@@ -126,9 +140,17 @@ impl Style {
     pub fn mono(self) -> bool {
         self == Style::Terminal
     }
+    /// The colours of the soft glows of the two tinted styles; None for the others.
+    pub fn glows(self) -> Option<[u32; 3]> {
+        match self {
+            Style::Sakura => Some([rgb(255, 143, 189), rgb(196, 156, 255), rgb(255, 184, 150)]),
+            Style::Lagoon => Some([rgb(20, 214, 190), rgb(36, 132, 224), rgb(110, 232, 170)]),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light) || (self == Style::Mac && mac_light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light())
     }
 }
 
@@ -146,6 +168,7 @@ pub fn reload() {
     invalidate_glass();
     invalidate_colors();
     invalidate_fonts();
+    invalidate_corners();
     reload_manual_style();
     if windows_looks::reload() {
         invalidate_colors();
@@ -160,8 +183,13 @@ fn reload_manual_style() {
     store(Style::parse(&name.unwrap_or_default()));
 }
 
-/// The current style. The file is read again within a second of a change, so a program that missed the broadcast still follows.
+/// The style this program shows: the shared one, unless it has its own (`set_own_style`).
 pub fn style() -> Style {
+    own::active().unwrap_or_else(bar_style)
+}
+
+/// The shared style, which the bar shows. The file is read again within a second of a change, so a program that missed the broadcast still follows.
+pub fn bar_style() -> Style {
     if let Some(look) = windows_looks::active() { return look.style; }
     if CUR.load(Relaxed) == u8::MAX || stale(READ_AT.load(Relaxed)) {
         reload_manual_style();
@@ -201,6 +229,11 @@ pub fn msg() -> u32 {
     }
 }
 
+/// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
+pub fn bar_settings_msg() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
+}
 
 #[cfg(test)]
 mod tests {
@@ -260,7 +293,7 @@ mod tests {
         assert_eq!(Style::parse("win11-dark"), Style::Win11Dark);
         assert!(Style::Win11Light.light());
         assert!(!Style::Win11Dark.light());
-        assert!(!Style::Win11Light.square() && !Style::Win11Dark.square());
+        assert!(!square_with(Style::Win11Light, Corners::Style) && !square_with(Style::Win11Dark, Corners::Style));
         assert!(!Style::Win11Light.beta() && !Style::Win11Dark.beta());
         assert_eq!(PALS[8].bg, rgb(243, 243, 243));
         assert_eq!(PALS[9].bg, rgb(32, 32, 32));

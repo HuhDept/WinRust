@@ -1,12 +1,16 @@
 use crate::typeahead;
 use std::time::{Duration, Instant};
 use winapi::shared::windef::HWND;
-use super::*;
+use super::{*, navigate::{Side, side_key}};
 
 impl App {
-    pub fn on_key(&self, hwnd: HWND, vk: u32) {
+    /// `held`: the key repeats because it is held down.
+    pub fn on_key(&self, hwnd: HWND, vk: u32, held: bool) {
         use winrust_common::shortcuts::{current_mods, get, Action, MOD_ALT, MOD_CONTROL, MOD_WIN};
         let mods = current_mods();
+        if self.window_key(vk, mods) {
+            return;
+        }
         let (page, n) = {
             let ui = self.ui.borrow();
             (ui.page, ui.rows.len())
@@ -21,8 +25,10 @@ impl App {
         }
         if self.ui.borrow().has_table() && n > 0 {
             if get(Action::TaskmgrEndTask).matches(mods, vk) {
-                self.do_act(Act::EndTask);
-                self.invalidate();
+                if !held {
+                    self.do_act(Act::EndTask);
+                    self.invalidate();
+                }
                 return;
             }
             if get(Action::TaskmgrRefresh).matches(mods, vk) {
@@ -32,13 +38,14 @@ impl App {
                     ui.rows.clear();
                 }
                 self.tick();
+                self.rebuild(); // the list as it is known now, in its new order, until the fresh numbers arrive
                 self.invalidate();
                 return;
             }
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
         if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
-            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0) {
+            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.search.set_text(&text);
                     self.on_search_changed();
@@ -83,32 +90,22 @@ impl App {
             VK_HOME => Some(0),
             VK_END => Some(n - 1),
             VK_RIGHT | VK_LEFT => {
-                let key = self.ui.borrow().sel.clone();
-                if let Some(k) = key {
-                    let want_open = vk as i32 == VK_RIGHT;
-                    let open = self.ui.borrow().expanded.contains(&k);
-                    if want_open != open && matches!(page, Page::Processes | Page::Users) {
-                        self.toggle_expand(&k);
+                let side = cur.map_or(Side::Stay, |c| side_key(&self.ui.borrow().rows, c, vk as i32 == VK_RIGHT));
+                match side {
+                    Side::Toggle => {
+                        let key = self.ui.borrow().sel.clone();
+                        key.iter().for_each(|k| self.toggle_expand(k));
+                        None
                     }
+                    Side::Go(t) => Some(t),
+                    Side::Stay => None,
                 }
-                None
             }
             _ => None,
         };
         if let Some(t) = target {
-            let mut ui = self.ui.borrow_mut();
-            let t = skip_header(&ui.rows, t, !matches!(vk as i32, VK_UP | VK_PRIOR)); // the section headings are no rows to land on
-            ui.sel = Some(ui.rows[t].key.clone());
-            // держим выбранную строку в видимой области
-            if let Some(lay) = ui.lay.clone() {
-                let rh = (ROW_H * self.scale).round();
-                let (top, bot) = (t as f64 * rh, (t as f64 + 1.0) * rh);
-                if top < ui.scroll {
-                    ui.scroll = top;
-                } else if bot > ui.scroll + lay.rows_area.h() as f64 {
-                    ui.scroll = bot - lay.rows_area.h() as f64;
-                }
-            }
+            let t = skip_header(&self.ui.borrow().rows, t, !matches!(vk as i32, VK_UP | VK_PRIOR)); // the section headings are no rows to land on
+            self.select_row(t);
         }
         self.invalidate();
     }
@@ -125,15 +122,15 @@ impl App {
             ui.sel = None;
             ui.search.clear();
             ui.rows.clear();
+            ui.lay = None; // the old page's columns: the mouse may cross the header before the new page is painted
             ui.hold = None;
             ui.tip = None;
         }
         self.search.set_text("");
         {
-            let mut d = self.data.borrow_mut();
             match p {
-                Page::Startup => d.load_startup(),
-                Page::History => d.load_history(),
+                Page::Startup => self.load_startup(),
+                Page::History => self.data.borrow_mut().load_history(),
                 _ => {}
             }
         }
@@ -151,9 +148,9 @@ impl App {
             let ctx = BuildCtx { page: ui.page, search: &ui.search, expanded: &ui.expanded, sort: ui.sort_of(ui.page) };
             build_rows(&d, &ctx)
         };
-        // While the pointer is over the list or a row is selected the order stays put; the numbers keep
-        // refreshing in place, so a process cannot move away right as it is clicked.
-        if ui.hover_list || ui.sel.is_some() {
+        // While the pointer is over the list the order stays put; the numbers keep refreshing in place, so a
+        // process cannot move away right as it is clicked. A selection alone must not stop the sorting.
+        if ui.hover_list {
             let prev = ui.hold.take().unwrap_or_else(|| ui.rows.iter().map(|r| r.key.clone()).collect());
             rows = keep_order(rows, &prev);
             ui.hold = Some(rows.iter().map(|r| r.key.clone()).collect());
@@ -203,7 +200,37 @@ impl App {
             let ui = self.ui.borrow();
             self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
         }
-        let mut notes = self.data.borrow_mut().refresh();
+        self.on_gathered(); // a result whose message got lost must not stop the ticks
+        if !self.gathering.replace(true) {
+            let (src, hwnd) = (self.data.borrow_mut().sources(), self.win.handle.hwnd().map_or(0, |h| h as usize));
+            let tx = self.gathered.0.clone();
+            let started = std::thread::Builder::new().spawn(move || {
+                let _ = tx.send(gather(&src));
+                unsafe { PostMessageW(hwnd as _, GATHERED, 0, 0) };
+            });
+            if started.is_err() {
+                self.gathering.set(false);
+            }
+        }
+    }
+
+    /// The background reading is there.
+    pub fn on_gathered(&self) {
+        let Ok(g) = self.gathered.1.try_recv() else { return };
+        self.gathering.set(false);
+        let nic = match self.ui.borrow().perf_sel {
+            PerfKind::Nic(i) => self.data.borrow().nics.get(i).map(|n| n.name.clone()),
+            _ => None,
+        };
+        let notes = self.data.borrow_mut().apply(g);
+        if let Some(name) = nic { // an adapter that went moves the others up
+            let i = self.data.borrow().nics.iter().position(|n| n.name == name);
+            self.ui.borrow_mut().perf_sel = i.map_or(PerfKind::Cpu, PerfKind::Nic);
+        }
+        self.ticked(notes);
+    }
+
+    fn ticked(&self, mut notes: Vec<String>) {
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
         notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {
@@ -217,25 +244,22 @@ impl App {
         {
             let page = self.ui.borrow().page;
             let mut d = self.data.borrow_mut();
-            if page == Page::Startup && d.every(10) {
-                d.load_startup();
+            if page == Page::Startup && d.every(10) && self.startup_got.get() == self.startup_asked.get() {
+                self.load_startup();
             }
             if page == Page::History && d.every(30) {
                 d.load_history();
             }
         }
         self.rebuild();
-        {
-            let mut ui = self.ui.borrow_mut();
-            if ui.toast.as_ref().is_some_and(|t| t.1.elapsed() > Duration::from_secs(4)) {
-                ui.toast = None;
-            }
-        }
         self.invalidate();
     }
 
     pub fn toast(&self, msg: &str) {
         self.ui.borrow_mut().toast = Some((msg.to_string(), Instant::now()));
+        if let Some(h) = self.win.handle.hwnd() {
+            unsafe { SetTimer(h, TOAST_TIMER, 4000, None) }; // also while updates are paused; a newer message starts it again
+        }
         self.invalidate();
     }
 
