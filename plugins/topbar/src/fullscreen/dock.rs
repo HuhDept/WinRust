@@ -148,8 +148,12 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         DESK_T.set(now);
     }
     // out of a full-screen app's way at once; auto-hide waits for the pointer to be gone a while
-    let delay = if mac_cov { 250 } else { match opt(Opt::HideDelay) { 0 if mac_dock() => 500, 0 => 2000, ms => ms as u64 } }; // #321
-    if mac_dock() && !vert() && !at_top() {
+    // (1 ms is the settings' "immediately": 0 still means unset, the 2 s default; see the edge watch below)
+    // Keep delay >= 1 so DESK_T resets (pointer over the bar, an open flyout) still hold the bar visible.
+    let imm = opt(Opt::HideDelay) == 1;
+    let delay = if imm { 1 } else if mac_cov { 250 } else { match opt(Opt::HideDelay) { 0 if mac_dock() => 500, 0 => 2000, ms => ms as u64 } }; // #321
+    // the 50 Hz look: the macOS dock always, and the bottom bar when set to hide immediately (top and side bars keep the slow tick)
+    if !vert() && !at_top() && (mac_dock() || imm) {
         let watch = !fs && hides;
         if watch && !EDGE.get().0 {
             EDGE_MS.set(EDGE_NEAR_MS);
