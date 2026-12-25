@@ -205,11 +205,13 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 0
             }
-            // the button, or the mouse going to another window in the middle of a drag (Alt+Tab, a message)
-            WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                if msg == WM_LBUTTONUP {
-                    ReleaseCapture();
-                }
+            WM_LBUTTONUP => {
+                ReleaseCapture();
+                APP.with_borrow_mut(|a| a.drag = None);
+                0
+            }
+            // the mouse went to another window in the middle of a drag (Alt+Tab, a message)
+            WM_CAPTURECHANGED => {
                 APP.with_borrow_mut(|a| a.drag = None);
                 0
             }
