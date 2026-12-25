@@ -152,7 +152,7 @@ pub(super) fn save(ask: bool) -> bool {
     let bytes = match encode(&s, d.enc) {
         Some(b) => b,
         None => {
-            if !confirm(main, t!("Часть символов не помещается в кодировку ANSI. Сохранить в UTF-8?", "Some characters do not fit the ANSI code page. Save as UTF-8?", tw: "部分字元無法以 ANSI 編碼儲存。要改存為 UTF-8 嗎？", uk: "Частина символів не вміщується в кодування ANSI. Зберегти в UTF-8?", es: "Algunos caracteres no caben en la página de códigos ANSI. ¿Guardar como UTF-8?", fr: "Certains caractères n’existent pas dans la page de codes ANSI. Enregistrer en UTF-8 ?", de: "Einige Zeichen gibt es in der ANSI-Codepage nicht. Als UTF-8 speichern?", tr: "Bazı karakterler ANSI kod sayfasında yok. UTF-8 olarak kaydedilsin mi?")) {
+            if !confirm(main, t!("Часть символов не помещается в кодировку ANSI. Сохранить в UTF-8?", "Some characters do not fit the ANSI code page. Save as UTF-8?", tw: "部分字元無法以 ANSI 編碼儲存。要改存為 UTF-8 嗎？", uk: "Частина символів не вміщується в кодування ANSI. Зберегти в UTF-8?", es: "Algunos caracteres no caben en la página de códigos ANSI. ¿Guardar como UTF-8?", fr: "Certains caractères n’existent pas dans la page de codes ANSI. Enregistrer en UTF-8 ?", de: "Einige Zeichen gibt es in der ANSI-Codepage nicht. Als UTF-8 speichern?", tr: "Bazı karakterler ANSI kod sayfasında yok. UTF-8 olarak kaydedilsin mi?", pl: "Niektóre znaki nie mieszczą się w stronie kodowej ANSI. Zapisać jako UTF-8?")) {
                 return false;
             }
             d.enc = Enc::Utf8;

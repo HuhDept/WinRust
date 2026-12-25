@@ -80,7 +80,7 @@ pub(super) fn gone(id: &str) -> bool {
 }
 
 pub(super) fn label() -> &'static str {
-    t!("Удалить", "Uninstall", ja: "アンインストール", pt: "Desinstalar", zh: "卸载", cs: "Odinstalovat", es: "Desinstalar", de: "Deinstallieren", fr: "Désinstaller", tr: "Kaldır", tw: "解除安裝", ko: "제거", uk: "Видалити")
+    t!("Удалить", "Uninstall", ja: "アンインストール", pt: "Desinstalar", zh: "卸载", cs: "Odinstalovat", es: "Desinstalar", de: "Deinstallieren", fr: "Désinstaller", tr: "Kaldır", tw: "解除安裝", ko: "제거", uk: "Видалити", pl: "Odinstaluj")
 }
 
 /// Asks first (Cancel has the focus), then removes the package of `path` for this user in the background.

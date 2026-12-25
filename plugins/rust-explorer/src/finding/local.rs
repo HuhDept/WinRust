@@ -7,7 +7,7 @@ pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
         String::new()
     };
     if cut {
-        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит");
+        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит", pl: ", przerwano wcześniej: zawęź wyszukiwanie");
     }
     more
 }

@@ -18,7 +18,7 @@ pub(super) fn plain_name(p: &Proc) -> &str {
 
 /// The name of the svchost.exe group.
 pub(super) fn service_host() -> &'static str {
-    t!("Узел службы", "Service host", ja: "サービス ホスト", pt: "Host de serviço", zh: "服务主机", es: "Host de servicio", de: "Dienst-Host", fr: "Hôte de service", tr: "Hizmet ana bilgisayarı", tw: "服務主機", uk: "Вузол служби")
+    t!("Узел службы", "Service host", ja: "サービス ホスト", pt: "Host de serviço", zh: "服务主机", es: "Host de servicio", de: "Dienst-Host", fr: "Hôte de service", tr: "Hizmet ana bilgisayarı", tw: "服務主機", uk: "Вузол служби", pl: "Host usługi")
 }
 
 pub(super) fn svc_display(d: &Data, pid: u32) -> Option<String> {
@@ -53,7 +53,7 @@ pub(super) fn tip_for(procs: &[&Proc], group: bool) -> String {
     }
     by_text.sort_by_key(|e| std::cmp::Reverse(e.0));
     let total = by_text.len();
-    let mut s = String::from(t!("Почему помечено:", "Why flagged:", ja: "フラグが付いた理由:", pt: "Por que foi sinalizado:", zh: "标记原因：", es: "Por qué se marcó:", de: "Grund der Markierung:", fr: "Pourquoi signalé :", tr: "İşaretlenme nedeni:", tw: "標記原因：", uk: "Чому позначено:"));
+    let mut s = String::from(t!("Почему помечено:", "Why flagged:", ja: "フラグが付いた理由:", pt: "Por que foi sinalizado:", zh: "标记原因：", es: "Por qué se marcó:", de: "Grund der Markierung:", fr: "Pourquoi signalé :", tr: "İşaretlenme nedeni:", tw: "標記原因：", uk: "Чому позначено:", pl: "Powód oznaczenia:"));
     for (sev, t, pids) in by_text.into_iter().take(6) {
         let who = if pids.len() > 1 { tf!(" (процессов: {})", " (processes: {})", ja: " (プロセス: {})", pt: " (processos: {})", zh: " （进程数：{}）", es: " (procesos: {})", de: " (Prozesse: {})", fr: " (processus : {})", tr: " (işlemler: {})", tw: " （處理程序數：{}）", uk: " (процесів: {})", pids.len()) } else if group && procs.len() > 1 { format!(" [PID {}]", pids[0]) } else { String::new() };
         s += &format!("\n{} — {t}{who}", suspect::sev_word(sev));
@@ -72,9 +72,9 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
     let gpu: f32 = members.iter().map(|p| p.gpu).fold(0.0, f32::max);
     let sev = members.iter().flat_map(|p| p.reasons.iter()).map(|r| r.sev).max().unwrap_or(0);
     let status = if members.iter().all(|p| d.suspended.contains(&p.pid)) {
-        t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено")
+        t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено", pl: "Wstrzymany")
     } else if members.iter().all(|p| d.efficiency.contains(&p.pid)) {
-        t!("Эффективность", "Efficiency", ja: "効率", pt: "Eficiência", zh: "能效", es: "Eficiencia", de: "Effizienz", fr: "Efficacité", tr: "Verimlilik", tw: "效率", uk: "Ефективність")
+        t!("Эффективность", "Efficiency", ja: "効率", pt: "Eficiência", zh: "能效", es: "Eficiencia", de: "Effizienz", fr: "Efficacité", tr: "Verimlilik", tw: "效率", uk: "Ефективність", pl: "Efektywność")
     } else {
         ""
     };

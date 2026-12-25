@@ -227,7 +227,7 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
             fly::toggle(fly::Kind::Start);
         }
         fly::note(&match added.len() {
-            0 => t!("Уже в «Пуске»", "Already in Start", zh: "已在开始菜单中", es: "Ya está en Inicio", tw: "已釘選到「開始」", uk: "Уже в Пуску").to_string(),
+            0 => t!("Уже в «Пуске»", "Already in Start", zh: "已在开始菜单中", es: "Ya está en Inicio", tw: "已釘選到「開始」", uk: "Уже в Пуску", pl: "Już w menu Start").to_string(),
             1 => tf!("Добавлено в «Пуск»: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
             n => tf!("Добавлено в «Пуск» элементов: {n}", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
         });

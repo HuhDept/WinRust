@@ -45,7 +45,7 @@ fn main() {
     for (i, &group) in groups.iter().enumerate() {
         let r = if has("--status") {
             let on = undo_path(group).is_file();
-            let state = if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено") } else { t!("выключено", "off", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено") };
+            let state = if on { t!("включено", "on", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено", pl: "wł.") } else { t!("выключено", "off", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено", pl: "wył.") };
             println!("{}{state}", if groups.len() > 1 { format!("{}: ", names[i]) } else { String::new() });
             failed |= !on;
             Ok(())

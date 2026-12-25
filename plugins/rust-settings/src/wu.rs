@@ -109,7 +109,7 @@ pub fn available(found: &[Found]) -> usize {
 
 fn err_text(e: &windows::core::Error) -> String {
     if e.code().0 as u32 == 0x8007_0005 {
-        t!("Нужны права администратора", "Administrator rights are needed", ja: "管理者権限が必要です", pt: "São necessários direitos de administrador", zh: "需要管理员权限", es: "Se necesitan permisos de administrador", de: "Administratorrechte sind erforderlich", fr: "Droits d’administrateur requis", tr: "Yönetici izni gerekiyor", tw: "需要系統管理員權限", uk: "Потрібні права адміністратора").into()
+        t!("Нужны права администратора", "Administrator rights are needed", ja: "管理者権限が必要です", pt: "São necessários direitos de administrador", zh: "需要管理员权限", es: "Se necesitan permisos de administrador", de: "Administratorrechte sind erforderlich", fr: "Droits d’administrateur requis", tr: "Yönetici izni gerekiyor", tw: "需要系統管理員權限", uk: "Потрібні права адміністратора", pl: "Wymagane są uprawnienia administratora").into()
     } else {
         e.message()
     }
@@ -135,12 +135,12 @@ fn start(what: &str, done: impl FnOnce() + Send + 'static, job: impl FnOnce() ->
 
 /// Looks for updates.
 pub fn check(done: impl FnOnce() + Send + 'static) {
-    start(t!("Поиск обновлений…", "Checking for updates…", ja: "更新プログラムを確認しています…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Suche nach Updates …", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", uk: "Пошук оновлень…"), done, || match session().and_then(|s| search(&s)) {
+    start(t!("Поиск обновлений…", "Checking for updates…", ja: "更新プログラムを確認しています…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Suche nach Updates …", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", uk: "Пошук оновлень…", pl: "Sprawdzanie aktualizacji…"), done, || match session().and_then(|s| search(&s)) {
         Ok(c) => {
             let t = list(&c);
             let n = available(&t);
             let note = if t.is_empty() {
-                t!("Обновлений нет: установлены все", "You're up to date", ja: "最新の状態です", pt: "Você está atualizado", zh: "已安装所有更新", es: "Estás al día", de: "Sie sind auf dem neuesten Stand", fr: "Votre système est à jour", tr: "Her şey güncel", tw: "您的裝置已是最新狀態", uk: "Оновлень немає: усе встановлено").into()
+                t!("Обновлений нет: установлены все", "You're up to date", ja: "最新の状態です", pt: "Você está atualizado", zh: "已安装所有更新", es: "Estás al día", de: "Sie sind auf dem neuesten Stand", fr: "Votre système est à jour", tr: "Her şey güncel", tw: "您的裝置已是最新狀態", uk: "Оновлень немає: усе встановлено", pl: "Wszystko jest aktualne").into()
             } else {
                 tf!("Найдено обновлений: {}", "Updates found: {}", ja: "見つかった更新プログラム: {}", pt: "Atualizações encontradas: {}", zh: "找到更新：{}", es: "Actualizaciones encontradas: {}", de: "Gefundene Updates: {}", fr: "Mises à jour trouvées : {}", tr: "Bulunan güncellemeler: {}", tw: "找到更新：{}", uk: "Знайдено оновлень: {}", n) + &if n < t.len() { tf!(", необязательных: {}", ", optional: {}", ja: "、オプション: {}", pt: ", opcionais: {}", zh: "，可选：{}", es: ", opcionales: {}", tw: "，選用：{}", uk: ", необов'язкових: {}", fr: ", facultatives : {}", de: ", optional: {}", tr: ", isteğe bağlı: {}", t.len() - n) } else { String::new() }
             };
@@ -168,7 +168,7 @@ fn agrees(title: &str, terms: &str) -> bool {
 /// Downloads and installs the updates Windows would install by itself (`picked` false), or the optional ones picked.
 pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
     let ids = state().picked;
-    start(t!("Загрузка и установка обновлений…", "Downloading and installing updates…", ja: "更新プログラムをダウンロードしてインストールしています…", pt: "Baixando e instalando atualizações…", zh: "正在下载并安装更新…", es: "Descargando e instalando actualizaciones…", de: "Updates werden heruntergeladen und installiert …", fr: "Téléchargement et installation des mises à jour…", tr: "Güncellemeler indiriliyor ve yükleniyor…", tw: "正在下載並安裝更新…", uk: "Завантаження та встановлення оновлень…"), done, move || {
+    start(t!("Загрузка и установка обновлений…", "Downloading and installing updates…", ja: "更新プログラムをダウンロードしてインストールしています…", pt: "Baixando e instalando atualizações…", zh: "正在下载并安装更新…", es: "Descargando e instalando actualizaciones…", de: "Updates werden heruntergeladen und installiert …", fr: "Téléchargement et installation des mises à jour…", tr: "Güncellemeler indiriliyor ve yükleniyor…", tw: "正在下載並安裝更新…", uk: "Завантаження та встановлення оновлень…", pl: "Pobieranie i instalowanie aktualizacji…"), done, move || {
         let wanted = |f: &Found| if picked { f.optional && ids.contains(&f.id) } else { !f.optional };
         let mut done_ids = Vec::new();
         let mut run = || -> windows::core::Result<String> {
@@ -190,7 +190,7 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                     }
                 }
                 if found.Count()? == 0 {
-                    return Ok(t!("Нечего устанавливать", "Nothing to install", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok").into());
+                    return Ok(t!("Нечего устанавливать", "Nothing to install", ja: "インストールするものはありません", pt: "Nada para instalar", zh: "没有要安装的内容", es: "Nada que instalar", tw: "沒有可安裝的項目", uk: "Немає чого встановлювати", fr: "Rien à installer", de: "Nichts zu installieren", tr: "Yüklenecek bir şey yok", pl: "Brak aktualizacji do zainstalowania").into());
                 }
                 let d = s.CreateUpdateDownloader()?;
                 d.SetUpdates(&found)?;
@@ -209,7 +209,7 @@ pub fn install(picked: bool, done: impl FnOnce() + Send + 'static) {
                 if done_ids.len() < asked {
                     return Ok(tf!("Не установлено обновлений: {} из {}", "{} of {} updates were not installed", ja: "{} / {} 件の更新プログラムをインストールできませんでした", pt: "{} de {} atualizações não foram instaladas", zh: "有 {} 个更新未安装（共 {} 个）", es: "No se instalaron {} de {} actualizaciones", de: "{} von {} Updates wurden nicht installiert", fr: "{} mises à jour sur {} n’ont pas été installées", tr: "{}/{} güncelleme yüklenemedi", tw: "有 {} 個更新未安裝（共 {} 個）", uk: "Не встановлено оновлень: {} із {}", asked - done_ids.len(), asked));
                 }
-                Ok(if r.RebootRequired()?.as_bool() { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження").into() } else { t!("Обновления установлены", "Updates installed", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено").into() })
+                Ok(if r.RebootRequired()?.as_bool() { t!("Установлено. Нужна перезагрузка", "Installed. Restart to finish", ja: "インストールしました。完了するには再起動してください", pt: "Instalado. Reinicie para concluir", zh: "安装完成，需要重启", es: "Instaladas. Reinicia para terminar", de: "Installiert. Neustart zum Abschließen", fr: "Installation terminée. Redémarrez pour terminer", tr: "Yüklendi. Tamamlamak için yeniden başlat", tw: "已安裝。請重新啟動以完成更新", uk: "Установлено. Потрібне перезавантаження", pl: "Zainstalowano. Uruchom ponownie, aby zakończyć").into() } else { t!("Обновления установлены", "Updates installed", ja: "更新プログラムをインストールしました", pt: "Atualizações instaladas", zh: "更新已安装", es: "Actualizaciones instaladas", de: "Updates installiert", fr: "Mises à jour installées", tr: "Güncellemeler yüklendi", tw: "更新已安裝", uk: "Оновлення встановлено", pl: "Aktualizacje zainstalowane").into() })
             }
         };
         let r = run();

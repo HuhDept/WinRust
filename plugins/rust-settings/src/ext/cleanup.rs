@@ -36,7 +36,7 @@ pub fn clean_temp(done: impl FnOnce(String) + Send + 'static) {
 }
 
 fn measuring_text() -> String {
-    t!("считаю…", "measuring…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…").into()
+    t!("считаю…", "measuring…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…", pl: "mierzenie…").into()
 }
 
 pub fn temp_text() -> String {
@@ -78,7 +78,7 @@ pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
 pub(super) fn format_bin(raw: u64) -> String {
     match raw {
         BIN_UNSET | BIN_BUSY => measuring_text(),
-        0 => t!("пуста", "empty", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня").into(),
+        0 => t!("пуста", "empty", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня", pl: "puste").into(),
         b => crate::power::size(b),
     }
 }

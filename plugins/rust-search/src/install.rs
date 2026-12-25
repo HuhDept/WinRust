@@ -52,7 +52,7 @@ pub(crate) fn install() -> Result<(), String> {
     }
     let drives = fixed_ntfs_drives();
     if drives.is_empty() {
-        return Err(winrust_common::t!("не найдены локальные диски NTFS", "no fixed NTFS drives found", zh: "未找到使用 NTFS 的固定磁盘", ja: "NTFS の固定ドライブが見つかりません", pt: "Nenhuma unidade fixa NTFS encontrada", cs: "Nenalezen žádný pevný disk NTFS", de: "Keine lokalen NTFS-Laufwerke gefunden", fr: "Aucun lecteur fixe NTFS trouvé", tr: "Sabit NTFS sürücüsü bulunamadı", ko: "NTFS 고정 드라이브를 찾을 수 없습니다", tw: "找不到使用 NTFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS", es: "no se encontraron unidades NTFS fijas").into());
+        return Err(winrust_common::t!("не найдены локальные диски NTFS", "no fixed NTFS drives found", zh: "未找到使用 NTFS 的固定磁盘", ja: "NTFS の固定ドライブが見つかりません", pt: "Nenhuma unidade fixa NTFS encontrada", cs: "Nenalezen žádný pevný disk NTFS", de: "Keine lokalen NTFS-Laufwerke gefunden", fr: "Aucun lecteur fixe NTFS trouvé", tr: "Sabit NTFS sürücüsü bulunamadı", ko: "NTFS 고정 드라이브를 찾을 수 없습니다", tw: "找不到使用 NTFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS", es: "no se encontraron unidades NTFS fijas", pl: "nie znaleziono stałych dysków NTFS").into());
     }
     let _ = ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Start-Sleep 1"));
     let dir = install_dir();
@@ -76,7 +76,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     let _ = std::fs::remove_dir_all(install_dir());
     // the service's saved indexes live in SYSTEM's profile
     let _ = std::fs::remove_dir_all(PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\config\systemprofile\AppData\Local\rs-search"));
-    println!("{}", winrust_common::t!("удалено", "uninstalled", zh: "已卸载", ja: "アンインストールしました", pt: "Desinstalado", cs: "Odinstalováno", de: "Deinstalliert", fr: "Désinstallation terminée", tr: "Kaldırıldı", ko: "제거됨", tw: "已解除安裝", uk: "видалено", es: "desinstalado"));
+    println!("{}", winrust_common::t!("удалено", "uninstalled", zh: "已卸载", ja: "アンインストールしました", pt: "Desinstalado", cs: "Odinstalováno", de: "Deinstalliert", fr: "Désinstallation terminée", tr: "Kaldırıldı", ko: "제거됨", tw: "已解除安裝", uk: "видалено", es: "desinstalado", pl: "odinstalowano"));
     Ok(())
 }
 

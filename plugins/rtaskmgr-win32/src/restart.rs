@@ -14,7 +14,7 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static FAILED: Mutex<Vec<String>> = Mutex::new(vec![]);
 
 pub fn label() -> &'static str {
-    t!("Перезапустить", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重新启动", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", ko: "다시 시작", uk: "Перезапустити")
+    t!("Перезапустить", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重新启动", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", ko: "다시 시작", uk: "Перезапустити", pl: "Uruchom ponownie")
 }
 
 /// What went wrong since the last call; the window's tick shows it.
@@ -71,7 +71,7 @@ fn restart(pid: u32) -> Result<(), String> {
     if wait(150, settings::explorer_shell) {
         return Ok(());
     }
-    Err(t!("Проводник не запустился снова: введите explorer в «Запустить новую задачу»", "Explorer did not come back: enter explorer in 'Run new task'", ja: "エクスプローラーが再起動しませんでした。「新しいタスクの実行」に explorer と入力してください", pt: "O Explorer não voltou: digite explorer em 'Executar nova tarefa'", zh: "资源管理器未重新启动：请在「运行新任务」中输入 explorer", es: "El Explorador no volvió a iniciarse: escriba explorer en «Ejecutar nueva tarea»", de: "Explorer wurde nicht wieder gestartet: explorer unter „Neuen Task ausführen“ eingeben", fr: "L’Explorateur n’a pas redémarré : saisissez explorer dans « Exécuter une nouvelle tâche »", tr: "Gezgin yeniden başlamadı: 'Yeni görev çalıştır' alanına explorer yazın", tw: "檔案總管未重新啟動：請在「執行新工作」中輸入 explorer", ko: "탐색기가 다시 시작되지 않았습니다. '새 작업 실행'에 explorer를 입력하세요", uk: "Провідник не запустився знову: введіть explorer у «Запустити нове завдання»").into())
+    Err(t!("Проводник не запустился снова: введите explorer в «Запустить новую задачу»", "Explorer did not come back: enter explorer in 'Run new task'", ja: "エクスプローラーが再起動しませんでした。「新しいタスクの実行」に explorer と入力してください", pt: "O Explorer não voltou: digite explorer em 'Executar nova tarefa'", zh: "资源管理器未重新启动：请在「运行新任务」中输入 explorer", es: "El Explorador no volvió a iniciarse: escriba explorer en «Ejecutar nueva tarea»", de: "Explorer wurde nicht wieder gestartet: explorer unter „Neuen Task ausführen“ eingeben", fr: "L’Explorateur n’a pas redémarré : saisissez explorer dans « Exécuter une nouvelle tâche »", tr: "Gezgin yeniden başlamadı: 'Yeni görev çalıştır' alanına explorer yazın", tw: "檔案總管未重新啟動：請在「執行新工作」中輸入 explorer", ko: "탐색기가 다시 시작되지 않았습니다. '새 작업 실행'에 explorer를 입력하세요", uk: "Провідник не запустився знову: введіть explorer у «Запустити нове завдання»", pl: "Eksplorator nie wrócił: wpisz explorer w „Uruchom nowe zadanie”").into())
 }
 
 /// The shell Explorers of this session (an elevated task manager sees those of other users too).

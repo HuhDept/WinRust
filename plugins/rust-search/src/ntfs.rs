@@ -189,7 +189,7 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
             }) {
                 Ok((idx, j)) => {
                     *lock(&sh) = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
-                    eprintln!("{}", winrust_common::t!("индекс создан заново", "index rebuilt", zh: "索引已重建", ja: "索引を再構築しました", pt: "Índice recriado", cs: "Index byl znovu vytvořen", de: "Index neu erstellt", fr: "Index reconstruit", tr: "Dizin yeniden oluşturuldu", ko: "색인 다시 만들기 완료", tw: "已重建索引", uk: "індекс перебудовано", es: "índice reconstruido"));
+                    eprintln!("{}", winrust_common::t!("индекс создан заново", "index rebuilt", zh: "索引已重建", ja: "索引を再構築しました", pt: "Índice recriado", cs: "Index byl znovu vytvořen", de: "Index neu erstellt", fr: "Index reconstruit", tr: "Dizin yeniden oluşturuldu", ko: "색인 다시 만들기 완료", tw: "已重建索引", uk: "індекс перебудовано", es: "índice reconstruido", pl: "indeks przebudowany"));
                     break;
                 }
                 Err(e) => {

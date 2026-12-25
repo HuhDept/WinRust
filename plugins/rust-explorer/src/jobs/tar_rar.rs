@@ -121,7 +121,7 @@ pub(super) fn extract(archive: &Path, out: &Path, p: &Progress) -> Result<(), St
     let mut shown = 0;
     if unpack(archive, out, p, true, &mut shown)? { return Ok(()); }
     let _ = fs::remove_dir_all(out); // made just now; its names were not UTF-8: once more, in the system's code page
-    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(t!("Неверное имя", "bad name", ja: "ファイル名が無効です", pt: "Nome inválido", zh: "文件名无效", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", tw: "檔名無效", ko: "잘못된 이름", uk: "Хибне ім’я").into()) }
+    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(t!("Неверное имя", "bad name", ja: "ファイル名が無効です", pt: "Nome inválido", zh: "文件名无效", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", tw: "檔名無效", ko: "잘못된 이름", uk: "Хибне ім’я", pl: "błędna nazwa").into()) }
 }
 
 /// Ok(false): a name could not be read. `shown`: how much of the archive the progress has counted already.

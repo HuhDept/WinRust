@@ -69,7 +69,7 @@ pub(super) fn modified(e: HWND) -> bool {
 }
 
 pub(super) fn name(d: &Doc) -> String {
-    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título", fr: "Sans titre", de: "Unbenannt", tr: "Adsız").into(), |n| n.to_string_lossy().into_owned())
+    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título", fr: "Sans titre", de: "Unbenannt", tr: "Adsız", pl: "Bez tytułu").into(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(super) fn titles() {
@@ -81,7 +81,7 @@ pub(super) fn titles() {
         }
     }
     let d = doc();
-    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas", fr: "Bloc-notes", de: "Editor", tr: "Not Defteri"));
+    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas", fr: "Bloc-notes", de: "Editor", tr: "Not Defteri", pl: "Notatnik"));
     set_text(main_h(), &title);
     status_redraw();
 }

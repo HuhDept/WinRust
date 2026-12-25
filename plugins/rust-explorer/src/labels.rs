@@ -16,22 +16,22 @@ thread_local! { static LABELS: RefCell<Vec<Label>> = const { RefCell::new(Vec::n
 
 fn color_name(i: usize) -> &'static str {
     match i {
-        0 => t!("Красная", "Red", ja: "赤", pt: "Vermelha", zh: "红色", es: "Roja", de: "Rot", fr: "Rouge", tr: "Kırmızı", tw: "紅色", ko: "빨강", uk: "Червона"),
-        1 => t!("Оранжевая", "Orange", ja: "オレンジ", pt: "Laranja", zh: "橙色", es: "Naranja", de: "Orange", fr: "Orange", tr: "Turuncu", tw: "橙色", ko: "주황", uk: "Помаранчева"),
-        2 => t!("Жёлтая", "Yellow", ja: "黄", pt: "Amarela", zh: "黄色", es: "Amarilla", de: "Gelb", fr: "Jaune", tr: "Sarı", tw: "黃色", ko: "노랑", uk: "Жовта"),
-        3 => t!("Зелёная", "Green", ja: "緑", pt: "Verde", zh: "绿色", es: "Verde", de: "Grün", fr: "Verte", tr: "Yeşil", tw: "綠色", ko: "초록", uk: "Зелена"),
-        4 => t!("Синяя", "Blue", ja: "青", pt: "Azul", zh: "蓝色", es: "Azul", de: "Blau", fr: "Bleue", tr: "Mavi", tw: "藍色", ko: "파랑", uk: "Синя"),
-        5 => t!("Фиолетовая", "Purple", ja: "紫", pt: "Roxa", zh: "紫色", es: "Morada", de: "Violett", fr: "Violette", tr: "Mor", tw: "紫色", ko: "보라", uk: "Фіолетова"),
-        _ => t!("Серая", "Gray", ja: "グレー", pt: "Cinza", zh: "灰色", es: "Gris", de: "Grau", fr: "Grise", tr: "Gri", tw: "灰色", ko: "회색", uk: "Сіра"),
+        0 => t!("Красная", "Red", ja: "赤", pt: "Vermelha", zh: "红色", es: "Roja", de: "Rot", fr: "Rouge", tr: "Kırmızı", tw: "紅色", ko: "빨강", uk: "Червона", pl: "Czerwony"),
+        1 => t!("Оранжевая", "Orange", ja: "オレンジ", pt: "Laranja", zh: "橙色", es: "Naranja", de: "Orange", fr: "Orange", tr: "Turuncu", tw: "橙色", ko: "주황", uk: "Помаранчева", pl: "Pomarańczowy"),
+        2 => t!("Жёлтая", "Yellow", ja: "黄", pt: "Amarela", zh: "黄色", es: "Amarilla", de: "Gelb", fr: "Jaune", tr: "Sarı", tw: "黃色", ko: "노랑", uk: "Жовта", pl: "Żółty"),
+        3 => t!("Зелёная", "Green", ja: "緑", pt: "Verde", zh: "绿色", es: "Verde", de: "Grün", fr: "Verte", tr: "Yeşil", tw: "綠色", ko: "초록", uk: "Зелена", pl: "Zielony"),
+        4 => t!("Синяя", "Blue", ja: "青", pt: "Azul", zh: "蓝色", es: "Azul", de: "Blau", fr: "Bleue", tr: "Mavi", tw: "藍色", ko: "파랑", uk: "Синя", pl: "Niebieski"),
+        5 => t!("Фиолетовая", "Purple", ja: "紫", pt: "Roxa", zh: "紫色", es: "Morada", de: "Violett", fr: "Violette", tr: "Mor", tw: "紫色", ko: "보라", uk: "Фіолетова", pl: "Fioletowy"),
+        _ => t!("Серая", "Gray", ja: "グレー", pt: "Cinza", zh: "灰色", es: "Gris", de: "Grau", fr: "Grise", tr: "Gri", tw: "灰色", ko: "회색", uk: "Сіра", pl: "Szary"),
     }
 }
 
 pub(crate) fn menu_label() -> &'static str {
-    t!("Цветная метка", "Color label", ja: "色ラベル", pt: "Etiqueta de cor", zh: "颜色标签", es: "Etiqueta de color", de: "Farbmarkierung", fr: "Étiquette de couleur", tr: "Renk etiketi", tw: "顏色標籤", ko: "색 라벨", uk: "Кольорова мітка")
+    t!("Цветная метка", "Color label", ja: "色ラベル", pt: "Etiqueta de cor", zh: "颜色标签", es: "Etiqueta de color", de: "Farbmarkierung", fr: "Étiquette de couleur", tr: "Renk etiketi", tw: "顏色標籤", ko: "색 라벨", uk: "Кольорова мітка", pl: "Kolorowa etykieta")
 }
 
 pub(crate) fn favorites_label() -> &'static str {
-    t!("Избранное", "Favorites", ja: "お気に入り", pt: "Favoritos", zh: "收藏", es: "Favoritos", de: "Favoriten", fr: "Favoris", tr: "Sık kullanılanlar", tw: "我的最愛", ko: "즐겨찾기", uk: "Вибране")
+    t!("Избранное", "Favorites", ja: "お気に入り", pt: "Favoritos", zh: "收藏", es: "Favoritos", de: "Favoriten", fr: "Favoris", tr: "Sık kullanılanlar", tw: "我的最愛", ko: "즐겨찾기", uk: "Вибране", pl: "Ulubione")
 }
 
 fn file() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\folder-labels.txt") }
@@ -139,7 +139,7 @@ unsafe fn fill_menu(m: HMENU, folder: &Path) -> Spots {
     if now.is_some() {
         unsafe {
             menu::sep(m);
-            menu::item(m, (MENU_COLOR + COLORS.len() as u32) as usize, "\u{E711}", t!("Убрать метку", "Remove label", ja: "ラベルを外す", pt: "Remover etiqueta", zh: "移除标签", es: "Quitar etiqueta", de: "Markierung entfernen", fr: "Retirer l’étiquette", tr: "Etiketi kaldır", tw: "移除標籤", ko: "라벨 제거", uk: "Прибрати мітку"), false);
+            menu::item(m, (MENU_COLOR + COLORS.len() as u32) as usize, "\u{E711}", t!("Убрать метку", "Remove label", ja: "ラベルを外す", pt: "Remover etiqueta", zh: "移除标签", es: "Quitar etiqueta", de: "Markierung entfernen", fr: "Retirer l’étiquette", tr: "Etiketi kaldır", tw: "移除標籤", ko: "라벨 제거", uk: "Прибрати мітку", pl: "Usuń etykietę"), false);
         }
     }
     spots

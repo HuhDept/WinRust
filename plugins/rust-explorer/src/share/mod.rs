@@ -49,7 +49,7 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
 
     push(
         "\u{E72D}",
-        t!("Системный обмен", "Windows Share", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін").into(),
+        t!("Системный обмен", "Windows Share", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін", pl: "Udostępnianie Windows").into(),
         ShareKind::SystemShare,
         false,
     );
@@ -67,7 +67,7 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
     }
     push(
         "\u{E713}",
-        t!("Изменить…", "Edit…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…").into(),
+        t!("Изменить…", "Edit…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…", pl: "Edytuj…").into(),
         ShareKind::OpenConfig,
         true,
     );
@@ -82,7 +82,7 @@ pub unsafe fn append_submenu(parent_menu: HMENU, paths: &[PathBuf]) -> Vec<Share
         if e.sep_before { unsafe { menu::sep(sub) }; }
         unsafe { menu::item(sub, e.id as usize, e.glyph, &e.label, false) };
     }
-    let lbl = t!("Поделиться", "Share", ja: "共有", pt: "Compartilhar", zh: "分享", es: "Compartir", de: "Teilen", fr: "Partager", tr: "Paylaş", tw: "分享", ko: "공유", uk: "Поділитися");
+    let lbl = t!("Поделиться", "Share", ja: "共有", pt: "Compartilhar", zh: "分享", es: "Compartir", de: "Teilen", fr: "Partager", tr: "Paylaş", tw: "分享", ko: "공유", uk: "Поділитися", pl: "Udostępnij");
     unsafe { menu::submenu(parent_menu, "\u{E72D}", lbl, sub) };
     entries
 }

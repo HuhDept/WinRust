@@ -25,7 +25,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
     s.has_error = false;
     s.prog_active = false;
     s.row_state.clear();
-    s.status = t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Nach Updates wird gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…").into();
+    s.status = t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Nach Updates wird gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…", pl: "Sprawdzanie aktualizacji…").into();
     drop(s);
     let h = hwnd as isize;
     unsafe { InvalidateRect(hwnd, null(), 0) };
@@ -53,7 +53,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
             Ok(None) => {
                 s.has_error = false;
                 s.latest = None;
-                s.status = t!("Установлена последняя версия", "Everything is up to date", ja: "最新バージョンです", pt: "Tudo atualizado", zh: "已是最新版本", es: "Todo está actualizado", de: "Alles auf dem neuesten Stand", fr: "Tout est à jour", tr: "Her şey güncel", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Усе оновлено до останньої версії").into();
+                s.status = t!("Установлена последняя версия", "Everything is up to date", ja: "最新バージョンです", pt: "Tudo atualizado", zh: "已是最新版本", es: "Todo está actualizado", de: "Alles auf dem neuesten Stand", fr: "Tout est à jour", tr: "Her şey güncel", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Усе оновлено до останньої версії", pl: "Wszystko jest aktualne").into();
             }
             Err(e) => {
                 s.has_error = true;
@@ -202,7 +202,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
                     for &(id, _) in &s.components.clone() {
                         s.row_state.insert(id, RowBadge::Updated);
                     }
-                    s.status = if m.is_empty() { t!("Обновление завершено", "Update complete", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成", es: "Actualización completada", de: "Update abgeschlossen", fr: "Mise à jour terminée", tr: "Güncelleme tamamlandı", tw: "更新完成", ko: "업데이트 완료", uk: "Оновлення завершено").into() } else { m };
+                    s.status = if m.is_empty() { t!("Обновление завершено", "Update complete", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成", es: "Actualización completada", de: "Update abgeschlossen", fr: "Mise à jour terminée", tr: "Güncelleme tamamlandı", tw: "更新完成", ko: "업데이트 완료", uk: "Оновлення завершено", pl: "Aktualizacja zakończona").into() } else { m };
                 }
             }
             Err(e) => {

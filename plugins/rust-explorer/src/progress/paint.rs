@@ -64,9 +64,9 @@ fn speed_text(bps: u64) -> String {
 
 fn pause_label(paused: bool) -> &'static str {
     if paused {
-        t!("Продолжить", "Resume", ja: "再開", pt: "Retomar", zh: "继续", es: "Reanudar", de: "Fortsetzen", fr: "Reprendre", tr: "Sürdür", tw: "繼續", uk: "Продовжити")
+        t!("Продолжить", "Resume", ja: "再開", pt: "Retomar", zh: "继续", es: "Reanudar", de: "Fortsetzen", fr: "Reprendre", tr: "Sürdür", tw: "繼續", uk: "Продовжити", pl: "Wznów")
     } else {
-        t!("Пауза", "Pause", ja: "一時停止", pt: "Pausar", zh: "暂停", es: "Pausar", de: "Anhalten", fr: "Suspendre", tr: "Duraklat", tw: "暫停", uk: "Пауза")
+        t!("Пауза", "Pause", ja: "一時停止", pt: "Pausar", zh: "暂停", es: "Pausar", de: "Anhalten", fr: "Suspendre", tr: "Duraklat", tw: "暫停", uk: "Пауза", pl: "Wstrzymaj")
     }
 }
 
@@ -101,7 +101,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     ui::fill(dc, rc, p.bg, 0);
     let (f_head, f_body, f_small) = (ui::font(17, 600, ui::ui_face()) as HFONT, ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(12, 400, ui::ui_face()) as HFONT);
     let snap = SNAP.with_borrow(|s| s.clone()).unwrap_or(Snap {
-        what: t!("Выполнение операции", "Working…", ja: "処理中…", pt: "Trabalhando…", zh: "正在执行操作…", es: "Trabajando…", de: "Arbeiten…", fr: "Opération en cours…", tr: "Çalışılıyor…", tw: "正在執行操作…", uk: "Виконується…").to_string(),
+        what: t!("Выполнение операции", "Working…", ja: "処理中…", pt: "Trabalhando…", zh: "正在执行操作…", es: "Trabajando…", de: "Arbeiten…", fr: "Opération en cours…", tr: "Çalışılıyor…", tw: "正在執行操作…", uk: "Виконується…", pl: "Przetwarzanie…").to_string(),
         current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None, panel: None,
     });
     let pad = ui::sc(24);
@@ -109,11 +109,11 @@ pub(super) unsafe fn paint(hw: HWND) {
     // Heading (operation name) and the big percentage at the right, like Windows 11's file dialog.
     let ofh = SelectObject(dc, f_head);
     let title = if snap.done && snap.cancelled {
-        t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()
+        t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано", pl: "Anulowano").to_string()
     } else if snap.done && snap.failed {
-        t!("Не удалось", "Failed", ja: "失敗", pt: "Falhou", zh: "失败", es: "Falló", de: "Fehlgeschlagen", fr: "Échec", tr: "Başarısız", tw: "失敗", uk: "Не вдалося").to_string()
+        t!("Не удалось", "Failed", ja: "失敗", pt: "Falhou", zh: "失败", es: "Falló", de: "Fehlgeschlagen", fr: "Échec", tr: "Başarısız", tw: "失敗", uk: "Не вдалося", pl: "Błąd").to_string()
     } else if snap.done {
-        t!("Готово", "Completed", ja: "完了", pt: "Concluído", zh: "已完成", es: "Completado", de: "Abgeschlossen", fr: "Terminé", tr: "Tamamlandı", tw: "已完成", uk: "Завершено").to_string()
+        t!("Готово", "Completed", ja: "完了", pt: "Concluído", zh: "已完成", es: "Completado", de: "Abgeschlossen", fr: "Terminé", tr: "Tamamlandı", tw: "已完成", uk: "Завершено", pl: "Ukończono").to_string()
     } else {
         snap.what.clone()
     };
@@ -138,15 +138,15 @@ pub(super) unsafe fn paint(hw: HWND) {
     let status_top = bar_top + ui::sc(16);
     SelectObject(dc, f_body);
     let eta_lbl = if snap.panel.is_some() {
-        t!("Файл занят", "File in use", ja: "ファイルは使用中です", pt: "Arquivo em uso", zh: "文件正在使用", cs: "Soubor se používá", es: "Archivo en uso", de: "Datei wird verwendet", fr: "Fichier utilisé", tr: "Dosya kullanımda", tw: "檔案正在使用中", ko: "사용 중인 파일", uk: "Файл зайнятий").to_owned()
+        t!("Файл занят", "File in use", ja: "ファイルは使用中です", pt: "Arquivo em uso", zh: "文件正在使用", cs: "Soubor se používá", es: "Archivo en uso", de: "Datei wird verwendet", fr: "Fichier utilisé", tr: "Dosya kullanımda", tw: "檔案正在使用中", ko: "사용 중인 파일", uk: "Файл зайнятий", pl: "Plik w użyciu").to_owned()
     } else if snap.done {
         String::new()
     } else if snap.paused {
-        t!("Приостановлено", "Paused", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "Призупинено").to_string()
+        t!("Приостановлено", "Paused", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "Призупинено", pl: "Wstrzymano").to_string()
     } else if let Some(secs) = snap.eta {
         tf!("Осталось примерно: {}", "About {} remaining", ja: "残り約 {}", pt: "Cerca de {} restante", zh: "剩余时间：约 {}", es: "Quedan aprox. {}", de: "Noch etwa {}", fr: "Environ {} restant", tr: "Yaklaşık {} kaldı", tw: "剩餘時間：約 {}", uk: "Залишилося приблизно: {}", fmt_duration(secs))
     } else {
-        t!("Расчёт оставшегося времени…", "Calculating remaining time…", ja: "残り時間を計算しています…", pt: "Calculando tempo restante…", zh: "正在计算剩余时间…", es: "Calculando el tiempo restante…", de: "Verbleibende Zeit wird berechnet…", fr: "Calcul du temps restant…", tr: "Kalan süre hesaplanıyor…", tw: "正在計算剩餘時間…", uk: "Обчислення часу, що залишився…").to_string()
+        t!("Расчёт оставшегося времени…", "Calculating remaining time…", ja: "残り時間を計算しています…", pt: "Calculando tempo restante…", zh: "正在计算剩余时间…", es: "Calculando el tiempo restante…", de: "Verbleibende Zeit wird berechnet…", fr: "Calcul du temps restant…", tr: "Kalan süre hesaplanıyor…", tw: "正在計算剩餘時間…", uk: "Обчислення часу, що залишився…", pl: "Obliczanie pozostałego czasu…").to_string()
     };
     let eta_color = if snap.paused || snap.panel.is_some() { p.accent } else { p.dim };
     ui::text(dc, &eta_lbl, RECT { left: pad, top: status_top, right: rc.right - pad - ui::sc(160), bottom: status_top + ui::sc(22) }, eta_color, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -180,9 +180,9 @@ pub(super) unsafe fn paint(hw: HWND) {
         draw_button(dc, l.pause, pause_label(snap.paused), false, hot == Action::Pause);
     }
     let close_label = if snap.done {
-        t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", uk: "Закрити")
+        t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", uk: "Закрити", pl: "Zamknij")
     } else {
-        t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати")
+        t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати", pl: "Anuluj")
     };
     if let Some(panel) = snap.panel {
         SelectObject(dc, f_body);

@@ -25,8 +25,8 @@ fn check() -> std::sync::MutexGuard<'static, Check> {
 fn said(c: &Check) -> String {
     match c {
         Check::No => String::new(),
-        Check::Busy => t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Nach Updates wird gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…").into(),
-        Check::Done(None) => t!("Установлена последняя версия", "This is the latest version", ja: "最新バージョンです", pt: "Esta é a versão mais recente", zh: "已是最新版本", es: "Es la versión más reciente", de: "Dies ist die neueste Version", fr: "C’est la dernière version", tr: "Bu en son sürüm", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Встановлено найновішу версію").into(),
+        Check::Busy => t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Nach Updates wird gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…", pl: "Sprawdzanie aktualizacji…").into(),
+        Check::Done(None) => t!("Установлена последняя версия", "This is the latest version", ja: "最新バージョンです", pt: "Esta é a versão mais recente", zh: "已是最新版本", es: "Es la versión más reciente", de: "Dies ist die neueste Version", fr: "C’est la dernière version", tr: "Bu en son sürüm", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Встановлено найновішу версію", pl: "To jest najnowsza wersja").into(),
         Check::Done(Some(v)) => tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme var: {v}", tw: "有可用更新：{v}", ko: "업데이트 있음: {v}", uk: "Доступне оновлення: {v}"),
         Check::Failed(e) => e.clone(),
     }
@@ -49,15 +49,15 @@ pub(super) fn rows() -> Vec<Row> {
     let (installed, state) = (install::installed_version(), check().clone());
     let project = install::RELEASE_BASE.trim_end_matches("/releases");
     let version = installed.clone().unwrap_or_else(|| "-".into());
-    let copied = if COPIED.get().is_some() { t!("Скопировано", "Copied", ja: "コピーしました", pt: "Copiado", zh: "已复制", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", tw: "已複製", ko: "복사됨", uk: "Скопійовано") } else { &version };
+    let copied = if COPIED.get().is_some() { t!("Скопировано", "Copied", ja: "コピーしました", pt: "Copiado", zh: "已复制", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", tw: "已複製", ko: "복사됨", uk: "Скопійовано", pl: "Skopiowano") } else { &version };
     let mut v = vec![
         head("WinRust"),
-        Row::new(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія"), Kind::Action, {
+        Row::new(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія", pl: "Zainstalowana wersja"), Kind::Action, {
             let version = version.clone();
             move |_| if unsafe { super::hist::set_text(WIN.get(), &version) } { COPIED.set(Some(0)) }
         }).hint(copied),
-        Row::new(t!("Проект на GitHub", "The project on GitHub", ja: "GitHub のプロジェクト", pt: "O projeto no GitHub", zh: "GitHub 上的项目", es: "El proyecto en GitHub", de: "Das Projekt auf GitHub", fr: "Le projet sur GitHub", tr: "GitHub'daki proje", tw: "GitHub 上的專案", ko: "GitHub 프로젝트", uk: "Проєкт на GitHub"), Kind::Action, move |_| unsafe { crate::open(&wide(project)) }).hint(project.trim_start_matches("https://")),
-        Row::new(t!("Проверить наличие обновлений", "Check for updates", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень"), Kind::Action, move |_| start(installed.clone())).hint(said(&state)),
+        Row::new(t!("Проект на GitHub", "The project on GitHub", ja: "GitHub のプロジェクト", pt: "O projeto no GitHub", zh: "GitHub 上的项目", es: "El proyecto en GitHub", de: "Das Projekt auf GitHub", fr: "Le projet sur GitHub", tr: "GitHub'daki proje", tw: "GitHub 上的專案", ko: "GitHub 프로젝트", uk: "Проєкт на GitHub", pl: "Projekt na GitHubie"), Kind::Action, move |_| unsafe { crate::open(&wide(project)) }).hint(project.trim_start_matches("https://")),
+        Row::new(t!("Проверить наличие обновлений", "Check for updates", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень", pl: "Sprawdź aktualizacje"), Kind::Action, move |_| start(installed.clone())).hint(said(&state)),
     ];
     if let Check::Done(Some(new)) = state {
         v.push(Row::new(tf!("Обновить до {new}…", "Update to {new}…", ja: "{new} に更新…", pt: "Atualizar para {new}…", zh: "更新到 {new}…", es: "Actualizar a {new}…", de: "Auf {new} aktualisieren…", fr: "Mettre à jour vers {new}…", tr: "{new} sürümüne güncelle…", tw: "更新至 {new}…", ko: "{new}(으)로 업데이트…", uk: "Оновити до {new}…"), Kind::Action, |_| {

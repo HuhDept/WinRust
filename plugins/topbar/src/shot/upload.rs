@@ -77,7 +77,7 @@ pub(crate) unsafe fn clip_notice(bar: HWND) {
 fn saved_text(path: &str) -> String {
     let n = std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy();
     if n.is_empty() {
-        t!("Скриншот сделан", "Screenshot taken", tw: "已擷取螢幕畫面", zh: "已截图", es: "Captura realizada", uk: "Знімок екрана зроблено").to_string()
+        t!("Скриншот сделан", "Screenshot taken", tw: "已擷取螢幕畫面", zh: "已截图", es: "Captura realizada", uk: "Знімок екрана зроблено", pl: "Zrobiono zrzut ekranu").to_string()
     } else {
         tf!("Скриншот сохранён: {n}", "Screenshot saved: {n}", ja: "スクリーンショットを保存しました: {n}", pt: "Captura de tela salva: {n}", zh: "截图已保存：{n}", es: "Captura guardada: {n}", de: "Screenshot gespeichert: {n}", fr: "Capture d’écran enregistrée : {n}", tr: "Ekran görüntüsü kaydedildi: {n}", tw: "截圖已儲存：{n}", uk: "Знімок екрана збережено: {n}")
     }
@@ -85,9 +85,9 @@ fn saved_text(path: &str) -> String {
 
 /// The screenshot folder got no file. Said whatever the confirmation setting is: the picture may be gone with the next copy.
 pub(crate) unsafe fn unsaved_notice(bar: HWND, on_clipboard: bool) {
-    let mut msg = t!("Не удалось сохранить снимок в файл", "Could not save the screenshot to a file", ja: "スクリーンショットをファイルに保存できませんでした", pt: "Não foi possível salvar a captura de tela em um arquivo", zh: "无法将截图保存为文件", cs: "Snímek obrazovky se nepodařilo uložit do souboru", es: "No se pudo guardar la captura en un archivo", de: "Der Screenshot konnte nicht als Datei gespeichert werden", fr: "Impossible d’enregistrer la capture d’écran dans un fichier", tr: "Ekran görüntüsü dosyaya kaydedilemedi", tw: "無法將截圖儲存為檔案", ko: "스크린샷을 파일로 저장할 수 없습니다", uk: "Не вдалося зберегти знімок екрана у файл").to_string();
+    let mut msg = t!("Не удалось сохранить снимок в файл", "Could not save the screenshot to a file", ja: "スクリーンショットをファイルに保存できませんでした", pt: "Não foi possível salvar a captura de tela em um arquivo", zh: "无法将截图保存为文件", cs: "Snímek obrazovky se nepodařilo uložit do souboru", es: "No se pudo guardar la captura en un archivo", de: "Der Screenshot konnte nicht als Datei gespeichert werden", fr: "Impossible d’enregistrer la capture d’écran dans un fichier", tr: "Ekran görüntüsü dosyaya kaydedilemedi", tw: "無法將截圖儲存為檔案", ko: "스크린샷을 파일로 저장할 수 없습니다", uk: "Не вдалося зберегти знімок екрана у файл", pl: "Nie udało się zapisać zrzutu ekranu do pliku").to_string();
     if on_clipboard {
-        msg = msg + "\n" + t!("Снимок на буфере обмена", "Copied to the clipboard", ja: "クリップボードにコピーしました", pt: "Copiado para a área de transferência", zh: "已复制到剪贴板", cs: "Zkopírováno do schránky", es: "Copiado al portapapeles", de: "In die Zwischenablage kopiert", fr: "Copié dans le presse-papiers", tr: "Panoya kopyalandı", tw: "已複製到剪貼簿", ko: "클립보드에 복사됨", uk: "Скопійовано до буфера обміну");
+        msg = msg + "\n" + t!("Снимок на буфере обмена", "Copied to the clipboard", ja: "クリップボードにコピーしました", pt: "Copiado para a área de transferência", zh: "已复制到剪贴板", cs: "Zkopírováno do schránky", es: "Copiado al portapapeles", de: "In die Zwischenablage kopiert", fr: "Copié dans le presse-papiers", tr: "Panoya kopyalandı", tw: "已複製到剪貼簿", ko: "클립보드에 복사됨", uk: "Скопійовано до буфера обміну", pl: "Skopiowano do schowka");
     }
     say(bar, msg);
 }
@@ -123,7 +123,7 @@ pub(super) fn is_video(file: &std::path::Path) -> bool {
 pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
     match if window { window_shot() } else { screenshot() } {
         Some(path) => notice(bar, &path, saved_text(&path)),
-        None => say(bar, t!("Не удалось сделать скриншот", "Could not take a screenshot", ja: "スクリーンショットを撮影できませんでした", pt: "Não foi possível capturar a tela", zh: "无法截图", es: "No se pudo hacer la captura de pantalla", de: "Screenshot konnte nicht erstellt werden", fr: "Impossible de prendre une capture d’écran", tr: "Ekran görüntüsü alınamadı", tw: "無法擷取螢幕畫面", uk: "Не вдалося зробити знімок екрана").to_string()),
+        None => say(bar, t!("Не удалось сделать скриншот", "Could not take a screenshot", ja: "スクリーンショットを撮影できませんでした", pt: "Não foi possível capturar a tela", zh: "无法截图", es: "No se pudo hacer la captura de pantalla", de: "Screenshot konnte nicht erstellt werden", fr: "Impossible de prendre une capture d’écran", tr: "Ekran görüntüsü alınamadı", tw: "無法擷取螢幕畫面", uk: "Не вдалося зробити знімок екрана", pl: "Nie udało się zrobić zrzutu ekranu").to_string()),
     }
 }
 

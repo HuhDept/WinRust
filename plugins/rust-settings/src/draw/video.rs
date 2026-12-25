@@ -27,7 +27,7 @@ pub(super) unsafe fn video_row(
         let chosen = live::chosen(cur, &v.path);
         let own = live::in_own(&v.path);
         let armed = own && a.armed.as_deref() == Some(v.path.as_str());
-        let again = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", cs: "Klikněte znovu", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", ko: "다시 클릭", uk: "Натисніть ще раз") } else { "" };
+        let again = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", cs: "Klikněte znovu", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", ko: "다시 클릭", uk: "Натисніть ще раз", pl: "Kliknij ponownie") } else { "" };
         let reserve = if own { p(32) } else { 0 };
         let check = if chosen && !armed { p(30) } else { 0 };
         let ask = if armed { text_width(mem, a.fonts[3], again) + p(10) } else { 0 };

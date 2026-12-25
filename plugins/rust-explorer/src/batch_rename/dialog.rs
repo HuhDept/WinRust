@@ -93,8 +93,8 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     let l = lay(rc.right, rc.bottom, d.replace);
     let old = SelectObject(dc, d.fonts[1] as _);
     let modes = [
-        t!("Имя и номер", "Name and number", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер"),
-        t!("Найти и заменить", "Find and replace", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити"),
+        t!("Имя и номер", "Name and number", ja: "名前と番号", pt: "Nome e número", zh: "名称和编号", es: "Nombre y número", de: "Name und Nummer", fr: "Nom et numéro", tr: "Ad ve numara", tw: "名稱和編號", ko: "이름과 번호", uk: "Ім'я та номер", pl: "Nazwa i numer"),
+        t!("Найти и заменить", "Find and replace", ja: "検索と置換", pt: "Localizar e substituir", zh: "查找和替换", es: "Buscar y reemplazar", de: "Suchen und ersetzen", fr: "Rechercher et remplacer", tr: "Bul ve değiştir", tw: "尋找和取代", ko: "찾기 및 바꾸기", uk: "Знайти й замінити", pl: "Znajdź i zamień"),
     ];
     for (i, (r, label)) in l.modes.iter().zip(modes).enumerate() {
         let on = d.replace == (i == 1);
@@ -105,10 +105,10 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
         ui::text(dc, label, *r, if on { p.text } else { p.dim }, DT_CENTER);
     }
     let labels = if d.replace {
-        [t!("Найти", "Find", ja: "検索する文字列", pt: "Localizar", zh: "查找内容", es: "Buscar", de: "Suchen nach", fr: "Rechercher", tr: "Bul", tw: "尋找", ko: "찾을 내용", uk: "Знайти"),
-            t!("Заменить на", "Replace with", ja: "置換後の文字列", pt: "Substituir por", zh: "替换为", es: "Reemplazar por", de: "Ersetzen durch", fr: "Remplacer par", tr: "Şununla değiştir", tw: "取代為", ko: "바꿀 내용", uk: "Замінити на")]
+        [t!("Найти", "Find", ja: "検索する文字列", pt: "Localizar", zh: "查找内容", es: "Buscar", de: "Suchen nach", fr: "Rechercher", tr: "Bul", tw: "尋找", ko: "찾을 내용", uk: "Знайти", pl: "Znajdź"),
+            t!("Заменить на", "Replace with", ja: "置換後の文字列", pt: "Substituir por", zh: "替换为", es: "Reemplazar por", de: "Ersetzen durch", fr: "Remplacer par", tr: "Şununla değiştir", tw: "取代為", ko: "바꿀 내용", uk: "Замінити на", pl: "Zamień na")]
     } else {
-        [t!("Новое имя", "New name", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я"), ""]
+        [t!("Новое имя", "New name", ja: "新しい名前", pt: "Novo nome", zh: "新名称", es: "Nuevo nombre", de: "Neuer Name", fr: "Nouveau nom", tr: "Yeni ad", tw: "新名稱", ko: "새 이름", uk: "Нове ім'я", pl: "Nowa nazwa"), ""]
     };
     SelectObject(dc, d.fonts[0] as _);
     for (r, label) in l.pills.iter().zip(labels).filter(|(_, label)| !label.is_empty()) {
@@ -135,7 +135,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     if let Some(e) = &d.plan.problem { ui::text(dc, &problem_text(e), l.problem, mix(rgb(224, 48, 48), p.text, 0.25), DT_LEFT); }
     SelectObject(dc, d.fonts[1] as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
-    ui::text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати"), l.cancel, p.text, DT_CENTER);
+    ui::text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати", pl: "Anuluj"), l.cancel, p.text, DT_CENTER);
     let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), rgb(255, 255, 255)) };
     ui::fill(dc, l.rename, bg, ui::sc(16));
     ui::text(dc, rename_label(), l.rename, fg, DT_CENTER);

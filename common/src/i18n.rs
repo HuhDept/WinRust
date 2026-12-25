@@ -21,6 +21,7 @@ pub enum Lang {
     ZhTw,
     Ko,
     Uk,
+    Pl,
 }
 
 impl Lang {
@@ -40,6 +41,7 @@ impl Lang {
             Lang::Es => "Español",
             Lang::Ko => "한국어",
             Lang::Uk => "Українська",
+            Lang::Pl => "Polski",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -57,11 +59,12 @@ impl Lang {
             Lang::Tr => Lang::ZhTw,
             Lang::ZhTw => Lang::Ko,
             Lang::Ko => Lang::Uk,
-            Lang::Uk => Lang::En,
+            Lang::Uk => Lang::Pl,
+            Lang::Pl => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "pl"][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`; `zh-CN` and `zh_CN` work too).
     pub fn parse(s: &str) -> Lang {
@@ -81,6 +84,7 @@ impl Lang {
             Some("es") => Lang::Es,
             Some("ko") => Lang::Ko,
             Some("uk") => Lang::Uk,
+            Some("pl") => Lang::Pl,
             _ => Lang::En,
         }
     }
@@ -118,6 +122,7 @@ pub fn lang() -> Lang {
         10 => Lang::ZhTw,
         11 => Lang::Ko,
         12 => Lang::Uk,
+        13 => Lang::Pl,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -148,6 +153,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x0A => Lang::Es,
         0x12 => Lang::Ko,
         0x22 => Lang::Uk,
+        0x15 => Lang::Pl,
         _ => Lang::En,
     }
 }

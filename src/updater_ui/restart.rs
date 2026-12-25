@@ -24,7 +24,7 @@ pub(super) fn spawn_restart(hwnd: HWND, st: Arc<Mutex<State>>, all: bool) {
         s.has_error = false;
         s.prog_active = true;
         s.prog_pct = 10;
-        s.prog_label = t!("Перезапуск приложений…", "Restarting apps…", ja: "アプリを再起動中…", pt: "Reiniciando apps…", zh: "正在重启应用…", es: "Reiniciando aplicaciones…", de: "Apps werden neu gestartet…", fr: "Redémarrage des applications…", tr: "Uygulamalar yeniden başlatılıyor…", tw: "正在重新啟動應用程式…", ko: "앱 다시 시작 중…", uk: "Перезапуск програм…").into();
+        s.prog_label = t!("Перезапуск приложений…", "Restarting apps…", ja: "アプリを再起動中…", pt: "Reiniciando apps…", zh: "正在重启应用…", es: "Reiniciando aplicaciones…", de: "Apps werden neu gestartet…", fr: "Redémarrage des applications…", tr: "Uygulamalar yeniden başlatılıyor…", tw: "正在重新啟動應用程式…", ko: "앱 다시 시작 중…", uk: "Перезапуск програм…", pl: "Ponowne uruchamianie aplikacji…").into();
         s.status = s.prog_label.clone();
         for &(id, _) in &targets {
             s.row_state.insert(id, RowBadge::Waiting);
@@ -59,7 +59,7 @@ pub(super) fn spawn_restart(hwnd: HWND, st: Arc<Mutex<State>>, all: bool) {
             s.busy = false;
             s.prog_active = false;
             s.status = if s.restart_needed.is_empty() {
-                t!("Демо: все обновлённые приложения перезапущены.", "Demo: all updated apps restarted.", tw: "示範：所有已更新的應用程式均已重新啟動。", uk: "Демо: усі оновлені програми перезапущено.", es: "Demostración: todas las aplicaciones actualizadas se reiniciaron.").into()
+                t!("Демо: все обновлённые приложения перезапущены.", "Demo: all updated apps restarted.", tw: "示範：所有已更新的應用程式均已重新啟動。", uk: "Демо: усі оновлені програми перезапущено.", es: "Demostración: todas las aplicaciones actualizadas se reiniciaron.", pl: "Demo: wszystkie zaktualizowane aplikacje zostały uruchomione ponownie.").into()
             } else {
                 restart_banner(s.restart_needed.len())
             };

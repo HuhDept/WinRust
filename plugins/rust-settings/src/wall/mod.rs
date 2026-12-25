@@ -15,7 +15,7 @@ fn not_saved(e: impl std::fmt::Display) -> String {
 }
 
 fn refused() -> String {
-    t!("Windows не приняла фон", "Windows refused the background", ja: "Windows が背景を受け付けませんでした", pt: "O Windows recusou o plano de fundo", zh: "Windows 拒绝了该背景", es: "Windows rechazó el fondo", de: "Windows hat den Hintergrund abgelehnt", fr: "Windows a refusé l’arrière-plan", tr: "Windows arka planı kabul etmedi", tw: "Windows 拒絕了此背景", ko: "Windows에서 배경을 받아들이지 않았습니다", uk: "Windows не прийняла тло").into()
+    t!("Windows не приняла фон", "Windows refused the background", ja: "Windows が背景を受け付けませんでした", pt: "O Windows recusou o plano de fundo", zh: "Windows 拒绝了该背景", es: "Windows rechazó el fondo", de: "Windows hat den Hintergrund abgelehnt", fr: "Windows a refusé l’arrière-plan", tr: "Windows arka planı kabul etmedi", tw: "Windows 拒絕了此背景", ko: "Windows에서 배경을 받아들이지 않았습니다", uk: "Windows не прийняла тло", pl: "System Windows odrzucił tło").into()
 }
 
 /// Pictures\Wallpapers, made when missing.

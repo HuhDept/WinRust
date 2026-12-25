@@ -15,7 +15,7 @@ impl Preset {
     fn label(self) -> String {
         match self {
             After(30) => t!("+30 мин", "+30 min", ja: "30分後", pt: "+30 min", zh: "半小时后", tw: "半小時後",
-                cs: "+30 min", es: "+30 min", de: "+30 Min.", fr: "+30 min", tr: "+30 dk.", ko: "30분 후", uk: "+30 хв").into(),
+                cs: "+30 min", es: "+30 min", de: "+30 Min.", fr: "+30 min", tr: "+30 dk.", ko: "30분 후", uk: "+30 хв", pl: "+30 min").into(),
             After(minutes) => {
                 let h = minutes / 60;
                 tf!("+{h} ч", "+{h} h", ja: "{h}時間後", pt: "+{h} h", zh: "{h} 小时后", tw: "{h} 小時後",
