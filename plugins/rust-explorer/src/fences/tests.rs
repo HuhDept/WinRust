@@ -480,18 +480,18 @@
 
     #[test]
     fn a_mapped_sheet_defaults_its_title_to_the_folder_name() {
-        assert_eq!(folder_sheet_title(Path::new(r"D:\OneDrive\项目资料")).as_deref(), Some("项目资料"));
-        assert_eq!(folder_sheet_title(Path::new(r"D:\OneDrive\项目资料\")).as_deref(), Some("项目资料"));
+        assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料")).as_deref(), Some("示例资料"));
+        assert_eq!(folder_sheet_title(Path::new(r"D:\Example\示例资料\")).as_deref(), Some("示例资料"));
         assert_eq!(folder_sheet_title(Path::new(r"C:\")), None); // drive roots have no final component
         assert!(looks_auto_sheet_title("Fence 6"));
         assert!(looks_auto_sheet_title("收纳格 12"));
         assert!(!looks_auto_sheet_title("Fence Project"));
-        assert!(!looks_auto_sheet_title("我的项目资料"));
+        assert!(!looks_auto_sheet_title("我的示例资料"));
         // Mirrors saved before default naming migrate from an auto title; deliberate custom titles survive reload.
-        let old = "fence\t10\t20\t400\t300\nsheet\tFence 6\tfolder\tD:\\OneDrive\\项目资料\ticons\t75\n";
-        assert_eq!(load_text(old)[0].sheets[0].title, "项目资料");
-        let custom = "fence\t10\t20\t400\t300\nsheet\t我的资料\tfolder\tD:\\OneDrive\\项目资料\ticons\t75\n";
-        assert_eq!(load_text(custom)[0].sheets[0].title, "我的资料");
+        let old = "fence\t10\t20\t400\t300\nsheet\tFence 6\tfolder\tD:\\Example\\示例资料\ticons\t75\n";
+        assert_eq!(load_text(old)[0].sheets[0].title, "示例资料");
+        let custom = "fence\t10\t20\t400\t300\nsheet\t我的示例\tfolder\tD:\\Example\\示例资料\ticons\t75\n";
+        assert_eq!(load_text(custom)[0].sheets[0].title, "我的示例");
     }
 
     #[test]

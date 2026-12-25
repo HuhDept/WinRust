@@ -4,7 +4,7 @@ use super::*;
 /// conversion of a folder mirror back to an ordinary storage sheet.
 pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("收纳格", "Fence", tw: "收納格"), n) }
 
-/// Default tab title for a newly mapped folder: its own final path component (e.g. `项目资料`), so the mirror is
+/// Default tab title for a newly mapped folder: its own final path component (e.g. `示例资料`), so the mirror is
 /// recognizable without the user renaming the blank sheet first. Drive roots have no file name and keep the title.
 pub(crate) fn folder_sheet_title(folder: &Path) -> Option<String> {
     folder.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
