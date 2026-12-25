@@ -101,8 +101,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
             Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
-                let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
+                if let Some(i) = rename_row(list) { put(list, LVM_EDITLABELW, i, 0); }
             }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
                 delete_in_background(h, &paths);
@@ -125,6 +124,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerRefresh if ui::recent() => show_recent(h),
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
+                forget_sizes();
                 let keep = if desk() { Vec::new() } else { paths.clone() };
                 reload(h);
                 if !desk() && !keep.is_empty() { select_paths(&keep); }
@@ -175,11 +175,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if mods == sc::MOD_CONTROL {
         match vk {
             0x2D if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, false);
                 return true;
             }
             0x43 | 0x58 if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, vk == 0x58);
                 return true;
             }
             0x41 => {

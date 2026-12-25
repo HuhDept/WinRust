@@ -46,7 +46,8 @@ pub(super) fn cards() -> Vec<CardInfo> {
         read_threats();
     }
     let def = def_snapshot().unwrap_or_default();
-    let av_ok = health_code(4).is_none_or(|c| c == 0) && def.realtime.unwrap_or(true);
+    // Windows' own verdict counts another antivirus too: Defender's real-time protection is off next to it
+    let av_ok = health_code(4).map_or(def.realtime.unwrap_or(true), |c| c == 0);
     let fw_all = [fw_domain(), fw_private(), fw_public()];
     let fw_ok = health_code(1).is_none_or(|c| c == 0) && fw_all.iter().all(|x| *x != Some(false));
     let ss_on = smartscreen_on() != Some(false);
@@ -141,8 +142,12 @@ pub(super) fn grid_cols(area_logical: i32) -> usize {
     }
 }
 
+pub(crate) fn card_count() -> usize {
+    shown_cards().len()
+}
+
 /// Card `idx` for a view scrolled by `scroll` (device px).
-pub(super) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
+pub(crate) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
     let (start_x, end) = col(cw, dpi);
     let area_w = end - start_x;
