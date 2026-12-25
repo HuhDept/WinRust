@@ -39,7 +39,6 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
         "topbar"
             | "QTrayIconMessageWindow"
             | "Chrome_MessageWindow"
-            | "Chrome_WidgetWin_0"
             | "Default IME"
             | "MSCTFIME UI"
             | "CicMarshalWndClass"
@@ -53,6 +52,9 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
             | "Shell_TrayWnd"
             | "Shell_SecondaryTrayWnd"
     ) || class.contains("TrayIconMessageWindow")
+        // Chromium's message window is Chrome_WidgetWin_0, but WeChat 4's WeChatAppEx browser (公众号/小程序) also uses
+        // this class for its real, titled windows. Only the untitled message sinks and the minimized "微信" stub are helpers.
+        || (class == "Chrome_WidgetWin_0" && (title.is_empty() || title == "微信"))
         || class.contains("QEventDispatcherWin32")
         || class.contains("QWindowTool")
         || class.starts_with(".NET-BroadcastEventWindow") // .NET's message window, seen on the bar for WhatsApp (#1913)
@@ -184,6 +186,8 @@ mod tests {
         assert!(is_helper_window("WxTrayIconMessageWindow", "WeChat"), "WeChat/Qt tray sink (#1405)");
         assert!(is_helper_window("Chrome_MessageWindow", ""));
         assert!(is_helper_window("Chrome_WidgetWin_0", ""));
+        assert!(is_helper_window("Chrome_WidgetWin_0", "微信"), "WeChatAppEx's minimized stub");
+        assert!(!is_helper_window("Chrome_WidgetWin_0", "人民日报 - 微信"), "a WeChat 4 公众号 article window");
         assert!(is_helper_window("Default IME", ""));
         assert!(is_helper_window("MSCTFIME UI", ""));
         assert!(is_helper_window("Qt51514QWindowTool", ""));
