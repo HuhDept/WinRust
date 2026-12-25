@@ -28,18 +28,23 @@ pub(super) fn reload_wall() {
 pub(super) fn follow_wallpaper(h: HWND) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // each conversion reads the choice anew, so the last one is right
     static READY: AtomicBool = AtomicBool::new(false);
+    static CONVERTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let now = winrust_common::wallpaper::stamp();
     if WALL_STAMP.replace(Some(now.clone())).is_some_and(|old| old != now) {
         let hw = h as isize;
+        CONVERTING.fetch_add(1, Relaxed);
         std::thread::spawn(move || {
             let _one = ONE.lock();
             winrust_common::wallpaper::bmp(true);
+            CONVERTING.fetch_sub(1, Relaxed);
             READY.store(true, Relaxed);
             unsafe { PostMessageW(hw as HWND, WM_TIMER, 7, 0) }; // the desktop's timer: back here at once
         });
     }
-    // the same picture laid out another way (fill, span, tile) changes no file: asked here too (#2707)
-    let refit = WALL_FIT.get().is_some_and(|old| old != wall::fit());
+    // The same picture laid out another way (fill, span, tile) changes no file: asked here too (#2707). Not while a picture
+    // is being converted: reading the BMP then keeps the conversion from replacing it, and the old picture stays. The
+    // conversion's own reload below takes the new layout.
+    let refit = CONVERTING.load(Relaxed) == 0 && WALL_FIT.get().is_some_and(|old| old != wall::fit());
     if READY.swap(false, Relaxed) || refit {
         reload_wall();
         unsafe { InvalidateRect(h, ptr::null(), 1) };
