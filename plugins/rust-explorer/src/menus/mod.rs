@@ -76,7 +76,6 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
                 add(MENU_EDIT, "\u{E70F}", t!("Изменить", "Edit", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집", uk: "Змінити"));
             }
         }
-        reuse(MENU_OPEN_TAB, "\u{E8A7}");
         if single && paths[0].is_file() {
             add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…", uk: "Відкрити за допомогою…"));
         }
@@ -153,7 +152,6 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         (MENU_CMD, cmd_label()),
         (MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP", uk: "Стиснути в ZIP")),
     ];
-    if !desk() && matches!(paths, [p] if p.is_dir()) { extra.insert(0, (MENU_OPEN_TAB, open_tab_label())); }
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
     }

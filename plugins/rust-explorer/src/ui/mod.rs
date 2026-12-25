@@ -1,6 +1,6 @@
-//! The look of the file manager window, in the same palette as topbar: the top part (tabs, back / forward / up / reload,
-//! address pill) and the status line are painted by hand (double buffered, eased hover, click flash); the file list is the
-//! native list themed dark with taller rows. Its metrics follow the window DPI.
+//! The look of the file manager window, in the same palette as topbar: the top part (folder path, back / forward / up /
+//! reload, toolbar) and the status line are painted by hand (double buffered, eased hover, click flash); the file list is
+//! the native list themed dark with taller rows. Its metrics follow the window DPI.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path};
@@ -76,7 +76,7 @@ pub(crate) const UP: i32 = 3;
 pub(crate) const RELOAD: i32 = 4;
 pub(crate) const SEARCH: i32 = 5;
 pub(crate) const VIEW: i32 = 6;
-pub(crate) const PLUS: i32 = 7;
+pub(crate) const SPLIT: i32 = 7; // two panes on / off
 pub(crate) const MORE: i32 = 8; // the folder menu
 pub(crate) const NEW: i32 = 9; // the New button with its drop-down
 pub(crate) const SCOPE: i32 = 20; // search scope chip inside the address pill

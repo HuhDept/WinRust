@@ -296,7 +296,7 @@ mod tip_tests {
         assert_eq!(tip_text(VIEW), "Просмотр");
         assert_eq!(tip_text(SIDE), "Панель сведений");
         assert_eq!(tip_text(MORE), "Меню папки");
-        assert_eq!(tip_text(PLUS), "Новая вкладка");
+        assert_eq!(tip_text(SPLIT), "Две панели");
         assert_eq!(tip_text(CMD), "Вырезать");
         assert_eq!(tip_text(CMD + 1), "Копировать");
         assert_eq!(tip_text(CMD + 2), "Вставить");
@@ -329,9 +329,11 @@ mod tip_tests {
         assert_eq!(box_of(key_rect(&l, BACK)), box_of(Some(l.back)));
         assert_eq!(box_of(key_rect(&l, NEW)), box_of(Some(l.new)));
         assert_eq!(box_of(key_rect(&l, MORE)), box_of(Some(l.more)));
+        assert_eq!(box_of(key_rect(&l, SPLIT)), box_of(Some(l.split)));
         assert_eq!(box_of(key_rect(&l, CMD + 2)), box_of(l.cmds.get(2).copied()));
         assert_eq!(box_of(key_rect(&l, TAB)), None);
         assert_eq!(box_of(key_rect(&l, CMD_END)), None);
+        assert_eq!(hit(&l, (l.split.left + l.split.right) / 2, (l.split.top + l.split.bottom) / 2), SPLIT);
     }
 
     /// WCAG 2.x relative luminance of a COLORREF (0x00BBGGRR).
@@ -370,17 +372,21 @@ mod new_button_tests {
         let l = layout(sc(900), 1);
         assert!(l.new.right > l.new.left, "the New button is shown in a folder");
         assert!(l.new.left >= l.reload.right);
-        assert_eq!(l.cmds.len(), 5);
+        assert_eq!(l.cmds.len(), 7, "the freed address-bar space fits all command buttons");
         assert!(l.new.right <= l.cmds[0].left);
         assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
-        assert!(l.cmds[4].right <= l.pill.left);
-        assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
+        assert!(l.cmds[6].right <= l.search.left);
+        assert!(l.tabs.is_empty() && l.close.is_empty(), "the top row is the path, not a tab strip");
+        assert_eq!((l.pill.left, l.pill.right), (sc(12), sc(900) - sc(12)));
+        assert!(l.pill.bottom <= l.back.top, "the path sits above the toolbar");
+        assert!(l.view.right <= l.split.left && l.split.right <= l.side.left);
         let wide = layout(sc(980), 1);
-        assert_eq!(wide.cmds.len(), 7, "the PowerShell buttons need a wider window");
-        assert!(wide.cmds[6].right <= wide.pill.left && wide.pill.right - wide.pill.left >= l.pill.right - l.pill.left);
+        assert_eq!(wide.cmds.len(), 7);
         let narrow = layout(sc(700), 1);
-        assert!(narrow.cmds.is_empty() && narrow.new.right > narrow.new.left);
-        assert!(narrow.pill.left >= narrow.new.right);
+        assert_eq!(narrow.cmds.len(), 5, "the toolbar keeps as many command buttons as fit");
+        assert!(narrow.new.right > narrow.new.left && narrow.cmds[4].right <= narrow.search.left);
+        let tiny = layout(sc(500), 1);
+        assert!(tiny.cmds.is_empty());
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
         let pc = layout(sc(1000), 1);
         assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");

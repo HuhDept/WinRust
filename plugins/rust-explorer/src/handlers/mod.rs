@@ -202,6 +202,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             pane::UI_SWITCH_PANE => pane::focus_left(), // F6 in the embedded pane
+            pane::UI_TOGGLE_SPLIT => pane::toggle_split(h), // the toolbar's split-view button
             pane::UI_PANE_CLOSED => pane::host_closed(h, lp as HWND), // fall back to one pane
             _ => {}
         }

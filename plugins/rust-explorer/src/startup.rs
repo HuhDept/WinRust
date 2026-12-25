@@ -75,11 +75,11 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
         }
     }
     if rest.is_empty() {
-        return (PathBuf::from("C:\\"), None);
+        return (PathBuf::from(THIS_PC), None);
     }
     let p = normalize_launch_path(&rest.join(" "));
     if p.as_os_str().is_empty() {
-        return (PathBuf::from("C:\\"), None);
+        return (PathBuf::from(THIS_PC), None);
     }
     if explicit_select {
         if let (Some(d), Some(name)) = (p.parent(), p.file_name()) {

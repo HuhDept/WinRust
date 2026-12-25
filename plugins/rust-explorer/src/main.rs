@@ -1,19 +1,20 @@
 // rust-explorer [path] [--new-window] [--no-split] — file manager window (Explorer replacement).
-// Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
+// Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, two panes,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
 // Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste,
-// Ctrl+N new folder, Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
+// Ctrl+Shift+N new folder, Ctrl+W close window/pane, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
 // Ctrl+F or "? terms" in the bar = instant search through the rs service, right click / Menu key = shell context menu.
-// Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
+// Look: topbar's palette, painted path bar / toolbar / status line (src/ui.rs), dark title bar and list.
 // Clipboard is the system one (Ctrl+C/X/V interoperate with Explorer). Also: Alt+Left/Right back/forward, Alt+Up up,
-// Alt+Enter properties, F5 refresh, Ctrl+H hidden files, click a column header to sort, right click on empty space = folder menu,
-// middle click on a folder = open it in a new tab. Like Explorer: Ctrl+wheel steps the thumbnail size (below the smallest:
+// Alt+Enter properties, F5 refresh, Ctrl+H hidden files, click a column header to sort, right click on empty space = folder menu.
+// Like Explorer: Ctrl+wheel steps the thumbnail size (below the smallest:
 // details), Ctrl+Shift+1..4 / 6 pick a thumbnail size / details (on the desktop: Ctrl+wheel and Ctrl+Shift+2..4 set the icon size).
-// F3 search, Alt+D address bar, Shift+drag moves. Drag a tab along the bar to reorder tabs, drag it out of the bar to open that folder in a new window.
+// F3 search, Alt+D address bar, Shift+drag moves. F6 switches keyboard focus between the two panes; the toolbar's
+// two-pane button opens or closes the second pane.
 // shortcuts: std::fs listing (not FindFirstFileEx large fetch), icons are extension-based (exe/lnk/ico/url/scr
 // per file) and synchronous (thumbnails: four background threads, 96px, no disk cache), internal copy/cut clipboard, silent rename errors,
 // search blocks the UI while it waits for the service (no async), the service pipe is admin-only so run as admin,
-// drops always land in the current folder (not on a folder row), tabs remember only the folder (no selection/scroll).
+// drops always land in the current folder (not on a folder row), history remembers only the folder (no selection/scroll).
 // upgrade: each of those one at a time; then register as the folder-open handler.
 // rust-explorer --desktop  - the desktop for rs-shell: borderless bottom-most color-keyed window with the Desktop folders
 //   (user + public) as big icons over the wallpaper it paints itself (without explorer nothing else does): reads the BMP
@@ -198,7 +199,7 @@ fn main() {
         while winrust_common::msg::next(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
-            // edit and navigation all share the close-tab and reopen-tab shortcuts, but owned dialogs have their own root
+            // edit and navigation all share the close-window shortcut, but owned dialogs have their own root
             // and bare/Shift-only bindings must not steal typing in text boxes.
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && pane::root_of(msg.hwnd) == browser && IsWindowEnabled(browser) != 0
@@ -210,12 +211,7 @@ fn main() {
                     if msg.lParam & (1 << 30) == 0 { tab_close(browser); }
                     continue;
                 }
-                if handlers::allow_close_tab_globally(msg.hwnd == list, mods)
-                    && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerReopenTab).matches(mods, msg.wParam as u32)
-                {
-                    if msg.lParam & (1 << 30) == 0 { tab_reopen(browser); }
-                    continue;
-                }
+
             }
             // F11 (configurable): the whole screen and back, as in Explorer (#779)
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)

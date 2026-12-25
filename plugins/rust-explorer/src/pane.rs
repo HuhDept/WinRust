@@ -1,5 +1,5 @@
 //! Split view: a folder window (the *host*) embeds a second rust-explorer window as a
-//! child window created by another process. The two sides keep their own tabs, history,
+//! child window created by another process. The two sides keep their own history, path,
 //! view mode and file operations, while Windows shows one top-level window on the bar and
 //! in Alt+Tab. A child process gives the second pane an independent thread-local `ST`
 //! (and independent listing epochs) without changing the single-pane file manager.
@@ -8,21 +8,23 @@
 //!   --no-split          start this window with one pane (the fork defaults to two)
 //!   --split-pane=0x...  internal: create this window as the embedded child of that host
 //!
-//! F6 moves keyboard focus between the two panes.
+//! The toolbar's two-pane button opens/closes the pane; F6 moves keyboard focus between them.
 #![allow(unsafe_op_in_unsafe_fn)] // the Win32 calls are all in one small module
 
 use super::*;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, PostMessageW};
+
+mod focus; pub(crate) use focus::*;
 
 const SPLIT_FLAG: &str = "--split-pane=";
 const NO_SPLIT: &str = "--no-split";
 const GAP_DIP: i32 = 4;
-// Action codes of `wm::WM_UI` that the embedded pane sends to its host.
+// Action codes of `wm::WM_UI` used by the split view.
 pub(crate) const UI_SWITCH_PANE: usize = 30;
 pub(crate) const UI_PANE_CLOSED: usize = 31;
+pub(crate) const UI_TOGGLE_SPLIT: usize = 32;
 
 static CHILD_PARENT: AtomicUsize = AtomicUsize::new(0);
 static SELF: AtomicUsize = AtomicUsize::new(0);
@@ -88,7 +90,8 @@ unsafe fn relayout(h: HWND) {
 /// pane instead of the host window that owns it.
 pub(crate) fn set_self(h: HWND) { SELF.store(h as usize, Relaxed); }
 
-/// `--no-split` on the command line, or %APPDATA%\rust-explorer\no-split for every window.
+/// `--no-split` on the command line, or %APPDATA%\rust-explorer\no-split for every window:
+/// the window starts with one pane. The toolbar button and F6 still open the second pane.
 pub(crate) fn disabled() -> bool {
     if winrust_common::launch::args().skip(1).any(|a| a == NO_SPLIT) { return true; }
     env::var_os("APPDATA")
@@ -150,7 +153,7 @@ fn find_child(host: HWND, pid: u32) -> Option<HWND> {
 /// Start the second pane for `host`, initially on `dir`, and wait until Windows has created
 /// its window. Returns true when the pane is in place (the caller then lays it out).
 pub(crate) fn start(host: HWND, dir: &Path) -> bool {
-    if is_child() || has_child() || disabled() { return false; }
+    if is_child() || has_child() { return false; }
     let Ok(exe) = env::current_exe() else { return false };
     // Some shell namespaces (Control Panel, portable devices) cannot be passed as a normal
     // folder argument; start those on the system drive rather than opening a random window.
@@ -231,33 +234,19 @@ pub(crate) unsafe fn before_destroy(h: HWND) {
     stop();
 }
 
-/// Move keyboard focus into another thread's window. A host and its pane live in
-/// different GUI threads, and Windows requires their input queues to be attached first.
-unsafe fn focus_across(target: HWND, other: HWND) {
-    let me = GetCurrentThreadId();
-    let other_thread = GetWindowThreadProcessId(other, ptr::null_mut());
-    let attached = other_thread != 0 && other_thread != me && AttachThreadInput(me, other_thread, 1) != 0;
-    SetFocus(target);
-    if attached { AttachThreadInput(me, other_thread, 0); }
-}
+/// True while this window is part of a two-pane view: the host with its pane, or the pane itself.
+pub(crate) fn split_active() -> bool { is_child() || has_child() }
 
-/// Host: F6 moves focus to the embedded pane.
-pub(crate) unsafe fn focus_child() {
-    let Some(child) = child_hwnd() else { return };
-    focus_across(child, child);
-}
-
-/// Host: the embedded pane asked for focus back (F6 there).
-pub(crate) unsafe fn focus_left() {
-    let list = ST.with_borrow(|st| st.list);
-    if list.is_null() { return; }
-    if let Some(child) = child_hwnd() { focus_across(list, child); } else { SetFocus(list); }
-}
-
-/// Pane: F6 asks the host to move focus to its own left pane.
-pub(crate) unsafe fn ask_host_focus() {
-    if let Some(parent) = parent() {
-        PostMessageW(parent, wm::WM_UI, UI_SWITCH_PANE, 0);
+/// Toolbar button: open or close the second pane. An embedded pane asks its host to do it.
+pub(crate) unsafe fn toggle_split(host: HWND) {
+    if is_child() {
+        if let Some(parent) = parent() { PostMessageW(parent, wm::WM_UI, UI_TOGGLE_SPLIT, 0); }
+    } else if has_child() {
+        stop();
+        relayout(host);
+        focus_left();
+    } else if start(host, &cur_dir()) {
+        relayout(host);
     }
 }
 
@@ -274,24 +263,6 @@ pub(crate) fn watch_parent() {
             }
         }
     }).ok();
-}
-
-/// F6 handling shared by both processes: the host enters its pane, the pane returns to the
-/// host. In a host whose pane was closed, F6 starts a fresh pane on the folder shown.
-pub(crate) unsafe fn switch_focus(host: HWND, dir: &Path) -> bool {
-    if is_child() {
-        ask_host_focus();
-        return true;
-    }
-    if has_child() {
-        focus_child();
-        return true;
-    }
-    if desk() || host.is_null() || disabled() { return false; }
-    if !start(host, dir) { return true; } // the key belongs to the split view either way
-    relayout(host);
-    focus_child();
-    true
 }
 
 #[cfg(test)]

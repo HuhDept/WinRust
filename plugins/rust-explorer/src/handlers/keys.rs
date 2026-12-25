@@ -26,9 +26,7 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
             Action::ExplorerSearch,
             Action::ExplorerAddress,
             Action::ExplorerToggleView,
-            Action::ExplorerNewTab,
             Action::ExplorerCloseTab,
-            Action::ExplorerNextTab,
             Action::ExplorerBack,
             Action::ExplorerForward,
         ] {
@@ -54,13 +52,13 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
     ] {
         if is(a) { return Some(a); }
     }
-    // Ctrl+N: another tab in normal folders, or a new folder on the desktop (unless an Explorer shortcut overrides Ctrl+N).
+    // Ctrl+N on the desktop: a new folder (unless an Explorer shortcut overrides Ctrl+N).
     let free = |m: u32, k: u32| !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(m, k));
     if mods == MOD_CONTROL && vk == 0x44 && !table[Action::ExplorerDelete as usize].is_none() && free(MOD_CONTROL, 0x44) {
         return Some(Action::ExplorerDelete);
     }
-    if mods == MOD_CONTROL && vk == 0x4E && free(MOD_CONTROL, 0x4E) && !is_this_pc {
-        return Some(if is_desk { Action::ExplorerNewFolder } else { Action::ExplorerNewTab });
+    if is_desk && mods == MOD_CONTROL && vk == 0x4E && free(MOD_CONTROL, 0x4E) && !is_this_pc {
+        return Some(Action::ExplorerNewFolder);
     }
     None
 }
@@ -92,12 +90,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),
             Action::ExplorerToggleView => toggle_view(h),
-            Action::ExplorerNewTab => { tab_new(); reload(h); }
             Action::ExplorerCloseTab => tab_close(h),
-            Action::ExplorerNextTab => {
-                let next = ST.with_borrow(|st| (st.active + 1) % st.tabs.len());
-                tab_select(h, next);
-            }
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
@@ -204,22 +197,21 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ctrl_n_opens_tab_and_ctrl_shift_n_creates_folder_by_default() {
+    fn ctrl_shift_n_creates_folder_and_ctrl_n_only_falls_back_on_the_desktop() {
         use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
         let t = defaults();
         assert_eq!(Action::ExplorerNewFolder.default(), Shortcut::new(MOD_CONTROL | MOD_SHIFT, 0x4E));
-        assert_eq!(Action::ExplorerNewTab.default(), Shortcut::new(MOD_CONTROL, 0x54));
 
-        // Normal folder: Ctrl+N and Ctrl+T open a tab, Ctrl+Shift+N creates a new folder
-        assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
-        assert_eq!(super::resolve_explorer_shortcut(&t, 0x54, MOD_CONTROL, false, false), Some(Action::ExplorerNewTab));
+        // Normal folder: the window has no tabs, so neither Ctrl+N nor Ctrl+T is bound; Ctrl+Shift+N creates a folder
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL, false, false), None);
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x54, MOD_CONTROL, false, false), None);
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL | MOD_SHIFT, false, false), Some(Action::ExplorerNewFolder));
 
         // Desktop: both Ctrl+N and Ctrl+Shift+N create a new folder
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL, true, false), Some(Action::ExplorerNewFolder));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL | MOD_SHIFT, true, false), Some(Action::ExplorerNewFolder));
 
-        // This PC: neither Ctrl+N tab fallback nor Ctrl+N folder applies
+        // This PC: neither Ctrl+N fallback nor Ctrl+N folder applies
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x4E, MOD_CONTROL, false, true), None);
 
         // Remapping an Explorer action to Ctrl+N overrides the fallback

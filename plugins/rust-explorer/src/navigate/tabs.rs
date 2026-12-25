@@ -83,23 +83,11 @@ fn load_tab(h: HWND, i: usize) -> bool {
     true
 }
 
-/// Opens a new tab on the current folder.
-pub(crate) fn tab_new() {
-    wm::NETWORK_NAV.bump();
-    let scroll = save_tab_view();
-    let tab = ST.with_borrow_mut(|st| {
-        st.tabs.push(Tab { dir: st.dir.clone(), scroll, selected: None });
-        st.active = st.tabs.len() - 1;
-        st.tab
-    });
-    tab_text(tab, 0, "", true);
-}
+/// Tabs are gone in this fork: the window's two panes replace the tab strip.
+pub(crate) fn tab_new() {}
 
-/// Opens `dir` in a new tab, staying on the current one (middle click on a folder row).
-pub(crate) fn tab_open(dir: PathBuf) {
-    let tab = ST.with_borrow_mut(|st| { st.tabs.push(Tab::new(dir)); st.tab });
-    tab_text(tab, 0, "", true); // insert: the bar repaints with the new tab, the listing stays
-}
+/// The context menus no longer offer a new tab; a folder click stays in the current pane.
+pub(crate) fn tab_open(_dir: PathBuf) {}
 
 /// Where a dragged tab lands: `slot` is the gap (0..=len) between the tabs before the move.
 pub(crate) fn tab_drop_index(from: usize, slot: usize) -> usize {
@@ -133,22 +121,8 @@ pub(crate) fn parse_tab_move(s: &str) -> Option<(usize, PathBuf)> {
     Some((slot.parse().ok()?, PathBuf::from(dir)))
 }
 
-/// Inserts `dir` as a tab at `at` and, when `activate` is set, opens it in that tab.
-pub(crate) fn tab_insert(h: HWND, at: usize, dir: PathBuf, activate: bool) {
-    if activate { save_tab_view(); }
-    let (tab, at) = ST.with_borrow_mut(|st| {
-        let at = at.min(st.tabs.len());
-        let before = st.active;
-        st.tabs.insert(at, Tab::new(dir));
-        st.active = if activate { at } else if at <= before { before + 1 } else { before };
-        (st.tab, at)
-    });
-    if activate {
-        load_tab(h, at);
-    } else {
-        tab_text(tab, 0, "", true);
-    }
-}
+/// Without a tab strip, a tab dragged in from an older window has nowhere to go.
+pub(crate) fn tab_insert(_h: HWND, _at: usize, _dir: PathBuf, _activate: bool) {}
 
 /// Removes tab `i` after it was dropped on another explorer window: the listing shows the next tab, or the window
 /// closes when it was the last one.

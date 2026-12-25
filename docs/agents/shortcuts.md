@@ -49,7 +49,7 @@ Used by `rust-explorer`, `rtaskmgr-win32`, `photoview`, and `wiztree`.
 - Handle **both** `WM_KEYDOWN` and `WM_SYSKEYDOWN` so user-remapped `Alt+...` bindings fire.
 - Guard text inputs (address bar, search box, rename editor): allow function keys (`0x70..=0x87`) and modifier chords when
   appropriate, and block bare letters while typing.
-- Check `lParam & (1 << 30) == 0` when auto-repeat should not re-fire the action (toggle, close tab, undo/redo, fullscreen).
+- Check `lParam & (1 << 30) == 0` when auto-repeat should not re-fire the action (toggle, close window, undo/redo, fullscreen).
 
 ### B. Global `RegisterHotKey`
 
