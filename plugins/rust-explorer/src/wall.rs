@@ -19,30 +19,43 @@ pub fn monitors(vx: i32, vy: i32) -> Vec<RECT> {
 }
 
 /// The BMP for the whole virtual screen (vx, vy, cw x ch): scaled with "fill" onto each monitor on its own, so a second
-/// monitor of another size or aspect gets a whole picture too. 0 = no wallpaper file.
+/// monitor of another size or aspect gets a whole picture too. A monitor with a picture of its own shows that one.
+/// 0 = no wallpaper file.
 pub fn load(vx: i32, vy: i32, cw: i32, ch: i32) -> isize {
+    use winrust_common::{live_wallpaper::displays, wallpaper};
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
+    let own = wallpaper::screens();
+    let mut mons: Vec<(RECT, isize)> = displays().into_iter().map(|d| {
+        let (l, t, r, b) = d.rect;
+        let bmp = own.iter().find(|(k, _)| k.eq_ignore_ascii_case(&d.key)).map_or(0, |(_, p)| wallpaper::bitmap(p));
+        (RECT { left: l - vx, top: t - vy, right: r - vx, bottom: b - vy }, bmp)
+    }).collect();
+    if mons.is_empty() { mons.push((RECT { left: 0, top: 0, right: cw, bottom: ch }, 0)); }
     unsafe {
         let src = LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
-        if src.is_null() { return 0; }
-        let mut bm: BITMAP = std::mem::zeroed();
-        GetObjectW(src, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
+        if src.is_null() && mons.iter().all(|m| m.1 == 0) { return 0; }
         let screen = GetDC(std::ptr::null_mut());
         let dst = CreateCompatibleBitmap(screen, cw, ch);
         let (sdc, ddc) = (CreateCompatibleDC(screen), CreateCompatibleDC(screen));
-        let (o1, o2) = (SelectObject(sdc, src), SelectObject(ddc, dst));
+        let o2 = SelectObject(ddc, dst);
         PatBlt(ddc, 0, 0, cw, ch, BLACKNESS); // the gaps between monitors of different heights
         SetStretchBltMode(ddc, HALFTONE);
-        let mut mons = monitors(vx, vy);
-        if mons.is_empty() { mons.push(RECT { left: 0, top: 0, right: cw, bottom: ch }); }
-        for m in mons {
+        for (m, own) in mons {
+            let pic = if own != 0 { own as HBITMAP } else { src };
+            if pic.is_null() { continue; }
+            let mut bm: BITMAP = std::mem::zeroed();
+            GetObjectW(pic, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
             let (mw, mh) = (m.right - m.left, m.bottom - m.top);
             let (sx, sy, sw, sh) = fill_src(bm.bmWidth, bm.bmHeight, mw, mh);
+            let o1 = SelectObject(sdc, pic);
             StretchBlt(ddc, m.left, m.top, mw, mh, sdc, sx, sy, sw, sh, SRCCOPY);
+            SelectObject(sdc, o1);
+            if own != 0 { DeleteObject(pic); }
         }
-        SelectObject(sdc, o1); SelectObject(ddc, o2);
-        DeleteDC(sdc); DeleteDC(ddc); ReleaseDC(std::ptr::null_mut(), screen); DeleteObject(src);
+        SelectObject(ddc, o2);
+        DeleteDC(sdc); DeleteDC(ddc); ReleaseDC(std::ptr::null_mut(), screen);
+        if !src.is_null() { DeleteObject(src); }
         dst as isize
     }
 }

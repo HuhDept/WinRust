@@ -4,7 +4,7 @@
 use super::*;
 
 thread_local! {
-    pub(super) static WALL_STAMP: std::cell::RefCell<Option<(Option<PathBuf>, Option<std::time::SystemTime>)>> = const { std::cell::RefCell::new(None) };
+    pub(super) static WALL_STAMP: std::cell::RefCell<Option<winrust_common::wallpaper::Stamps>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
@@ -26,7 +26,7 @@ pub(super) fn reload_wall() {
 pub(super) fn follow_wallpaper(h: HWND) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // each conversion reads the choice anew, so the last one is right
     static READY: AtomicBool = AtomicBool::new(false);
-    let now = winrust_common::wallpaper::stamp();
+    let now = winrust_common::wallpaper::stamps();
     if WALL_STAMP.replace(Some(now.clone())).is_some_and(|old| old != now) {
         let hw = h as isize;
         std::thread::spawn(move || {
