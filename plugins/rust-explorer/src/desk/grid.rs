@@ -66,6 +66,15 @@ impl Grid {
         let a = self.area(p);
         Some(a.snap(p)).filter(|&c| a.distance(c) == 0 && self.cells.contains(&c))
     }
+    /// Restore saved positions while the work area settles (#2526). A partial row or column can keep
+    /// its icon if half the cell still fits. Do not offer those places for new icons or drops.
+    pub(super) fn loose_cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
+        let a = self.area(p);
+        let (x, y) = a.snap(p);
+        (a.distance((x, y)) == 0 && (self.cells.contains(&(x, y))
+            || (i64::from(x) + i64::from(a.cx / 2) <= i64::from(a.r)
+                && i64::from(y) + i64::from(a.cy / 2) <= i64::from(a.b)))).then_some((x, y))
+    }
     /// The cell of its monitor's lattice that holds a position, for a click (#1763); `cell` rounds, for an icon's corner.
     pub(super) fn under(&self, (x, y): (i32, i32)) -> (i32, i32) {
         let a = self.area((x, y));
@@ -123,6 +132,38 @@ mod tests {
     /// Monitors at the window's scale with cells of any size: one cell size for all, as on main.
     fn single(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+    }
+
+    #[test]
+    fn saved_positions_keep_half_cells_but_new_icons_need_full_cells() {
+        let g = same_scale(&[(0, 0, 450, 315)]);
+        let mut taken = HashSet::new();
+        for p in [(400, 0), (0, 270), (400, 270)] {
+            assert_eq!(g.cell(p), None);
+            assert_eq!(g.loose_cell(p).filter(|c| taken.insert(*c)), Some(p));
+            assert_eq!(g.loose_cell(p).filter(|c| taken.insert(*c)), None);
+            assert_eq!(g.loose_cell(g.icon_cell(g.cell_icon(p))), Some(p));
+        }
+        let smaller = same_scale(&[(0, 0, 449, 314)]);
+        assert_eq!(smaller.loose_cell((400, 0)), None);
+        assert_eq!(smaller.loose_cell((0, 270)), None);
+        assert_eq!(g.loose_cell((i32::MAX, i32::MAX)), None);
+        assert_eq!(same_scale(&[(0, 0, 490, 360)]).loose_cell((400, 0)), Some((390, 0)));
+    }
+
+    #[test]
+    fn saved_partial_cells_use_their_own_monitor_scale() {
+        let grid = |width, height| Grid::new((0, 0), 48, vec![
+            Area::new((0, 0, 500, 360), (100, 90), 1.0, 0),
+            Area::new((-600, 0, -600 + width, height), (100, 90), 1.5, 8),
+        ]);
+        let p = (-150, 282); // 3 * 150 from the left, 12 + 2 * 135 from the top
+        let g = grid(525, 349);
+        assert_eq!(g.cell(p), None);
+        assert_eq!(g.loose_cell(p), Some(p));
+        assert_eq!(grid(524, 349).loose_cell(p), None);
+        assert_eq!(grid(525, 348).loose_cell(p), None);
+        assert_eq!(grid(600, 417).cell(p), Some(p));
     }
 
     #[test]

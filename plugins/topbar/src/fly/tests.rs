@@ -356,6 +356,17 @@ mod tile_tests {
     }
 
     #[test]
+    fn switch_user_is_offered_only_with_other_accounts() {
+        assert_eq!(crate::start_power(true, true), [0, 6, 5, 1, 4, 2, 3]);
+        assert_eq!(crate::start_power(false, false), [0, 5, 1, 2, 3]);
+        for p in 0..=5u8 {
+            assert_ne!(super::power_face(p), super::power_face(6));
+            assert_ne!(crate::power_question(p), crate::power_question(6));
+            assert_ne!(crate::power_verb(p), crate::power_verb(6));
+        }
+    }
+
+    #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
@@ -384,6 +395,8 @@ mod flyout_pos_tests {
         assert_eq!(over_bar_x(Kind::Start, (-1410, -510), 640, true, 8), -1410);
         assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, false, 8), -1280); // the plain bar: its buttons are in the middle
         assert_eq!(over_bar_x(Kind::Cal, (-1410, -510), 330, true, 8), -848);
+        // the plain bar with its buttons at the left (#2481): from its edge, `place_at_bar` adds the margin
+        assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, true, 8), -1920);
     }
 
     #[test]

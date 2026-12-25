@@ -252,20 +252,26 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let mut taken = HashSet::new();
     let mut later = vec![];
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.cell(p)).filter(|c| !taken.contains(c)) {
+        match old.get(name).and_then(|&p| g.loose_cell(p)).filter(|c| !taken.contains(c)) {
             Some(c) => { taken.insert(c); set_pos(list, &g, i, c); }
             None => later.push(i),
         }
     }
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
+    let moved_count = plan.placements.len();
     for (i, c) in plan.placements {
         set_pos(list, &g, i, c);
     }
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
-    // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
-    if persist_new && !RENAMING.load(Relaxed) {
-        if plan.only_new { save(list); }
-        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+    // for partial `later`, append only the newly created entries so renames keep their cell (#1763).
+    // Outside boot (`relayout` / work-area change), persist assigned cells so the next reload does not move them again.
+    if !RENAMING.load(Relaxed) {
+        if persist_new {
+            if plan.only_new { save(list); }
+            else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+        } else if moved_count > 0 && g.cells.len() >= 16 {
+            save(list);
+        }
     }
     unsafe { desk_alpha::request_render(list) };
 }
@@ -276,11 +282,12 @@ mod drag;
 mod grid;
 mod place;
 mod wallpaper;
+mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 use grid::{Area, Grid};
 pub(crate) use place::expect_new_at;
-pub use wallpaper::{check_live, check_work_area, context_key, context_menu, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
+pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
 #[cfg(test)]
 use wallpaper::wallpaper_region;
 

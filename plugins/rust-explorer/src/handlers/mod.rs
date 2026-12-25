@@ -11,6 +11,8 @@ pub(super) use notify::{keyboard_menu, on_notify};
 
 thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
 
+thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; } // the last letter of a name typed in the list
+
 /// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
 fn look_soon(list: HWND, row: usize) {
     if !LOOKING.replace(true) && unsafe { PostMessageW(GetParent(list), WM_LOOK, row, 0) } == 0 { LOOKING.set(false); }
@@ -145,7 +147,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
             2 => tab_close_at(h, lp as usize),
-            3 => tab_new(),
+            3 => { tab_new(); reload(h); }
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }

@@ -219,7 +219,15 @@ impl App {
     pub fn on_gathered(&self) {
         let Ok(g) = self.gathered.1.try_recv() else { return };
         self.gathering.set(false);
+        let nic = match self.ui.borrow().perf_sel {
+            PerfKind::Nic(i) => self.data.borrow().nics.get(i).map(|n| n.name.clone()),
+            _ => None,
+        };
         let notes = self.data.borrow_mut().apply(g);
+        if let Some(name) = nic { // an adapter that went moves the others up
+            let i = self.data.borrow().nics.iter().position(|n| n.name == name);
+            self.ui.borrow_mut().perf_sel = i.map_or(PerfKind::Cpu, PerfKind::Nic);
+        }
         self.ticked(notes);
     }
 
@@ -245,17 +253,14 @@ impl App {
             }
         }
         self.rebuild();
-        {
-            let mut ui = self.ui.borrow_mut();
-            if ui.toast.as_ref().is_some_and(|t| t.1.elapsed() > Duration::from_secs(4)) {
-                ui.toast = None;
-            }
-        }
         self.invalidate();
     }
 
     pub fn toast(&self, msg: &str) {
         self.ui.borrow_mut().toast = Some((msg.to_string(), Instant::now()));
+        if let Some(h) = self.win.handle.hwnd() {
+            unsafe { SetTimer(h, TOAST_TIMER, 4000, None) }; // also while updates are paused; a newer message starts it again
+        }
         self.invalidate();
     }
 

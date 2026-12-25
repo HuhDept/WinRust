@@ -44,6 +44,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
         m if m == WM_APP + 86 => commit_key(h, wp as u32),
+        about::CHECKED => {
+            refresh_page();
+            InvalidateRect(h, null(), 0);
+        }
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
@@ -172,11 +176,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
                 SLIDE.set(SLIDE.get().wrapping_add(33));
                 InvalidateRect(h, null(), 0);
+            } else if wp == GLIDE_TIMER as WPARAM {
+                glide(h);
             }
         }
         WM_MOUSEWHEEL => {
             let d = (wp >> 16) as i16 as i32;
-            SCROLL.set((SCROLL.get() - d * ROW / 120 * 2).max(0)); // paint clamps the bottom end
+            wheel(h, d);
             let mut pt = POINT { x, y }; // wheel coordinates are screen pixels
             if ScreenToClient(h, &mut pt) != 0 {
                 track_pointer(h, pt.x, pt.y);
@@ -223,6 +229,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, 0, 0);
             KillTimer(h, SLIDE_TIMER);
             SLIDE_T.set(false);
+            stop_glide(h);
             WIN.set(null_mut());
             HITS.set(Vec::new());
             SELECTING.set(false);
