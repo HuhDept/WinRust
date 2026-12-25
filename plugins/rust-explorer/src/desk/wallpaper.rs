@@ -7,6 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAI
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
+    WPE_POLL_LEFT.set(20);
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
@@ -104,8 +105,12 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // keep polling at 150ms until WE's wallpaper has been folded in (timer 7 keeps maintaining it afterwards)
-    if WPE_ADOPTED.get() == 0 {
+    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
+    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    if WPE_ADOPTED.get() != 0 {
+        WPE_POLL_LEFT.set(0);
+    } else if WPE_POLL_LEFT.get() > 0 {
+        WPE_POLL_LEFT.set(WPE_POLL_LEFT.get() - 1);
         SetTimer(h, 9, 150, None);
     }
     wallpaper_input(h, list, &screens, &cutouts);
@@ -210,6 +215,7 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
 thread_local! {
     static LIST_OFFSET: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static CHECK_WORK_AREA: Cell<bool> = const { Cell::new(true) };
+    static WPE_POLL_LEFT: Cell<u8> = const { Cell::new(0) };
 }
 
 pub fn list_offset() -> (i32, i32) { LIST_OFFSET.get() }

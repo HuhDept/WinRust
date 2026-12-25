@@ -104,15 +104,31 @@ pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("d
 /// "Hide Recycle Bin on the desktop" marker file (#1073); absent by default, so the bin shows.
 pub(super) fn bin_hidden_marker() -> PathBuf { icons_marker().with_file_name("desktop-bin-hidden.txt") }
 
-pub(super) fn bin_hidden() -> bool { bin_hidden_marker().exists() }
+static BIN_HIDDEN_CACHE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static DESKTOP_SCALE_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DESKTOP_LABEL_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(super) fn bin_hidden() -> bool {
+    match BIN_HIDDEN_CACHE.load(Relaxed) {
+        1 => false,
+        2 => true,
+        _ => { let v = bin_hidden_marker().exists(); BIN_HIDDEN_CACHE.store(if v { 2 } else { 1 }, Relaxed); v }
+    }
+}
+pub(super) fn toggle_bin_hidden() {
+    let m = bin_hidden_marker();
+    let hidden = if m.exists() { let _ = fs::remove_file(&m); false } else { if let Some(d) = m.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(&m, "1"); true };
+    BIN_HIDDEN_CACHE.store(if hidden { 2 } else { 1 }, Relaxed);
+}
 
 /// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
 pub(super) const DESKTOP_SIZES: [u32; 4] = [75, 85, 100, 125];
 
 pub(super) fn desktop_scale() -> u32 {
-    fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|v| DESKTOP_SIZES.contains(v))
-        .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+    let c = DESKTOP_SCALE_CACHE.load(Relaxed);
+    if c != 0 { return c; }
+    let v = fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| DESKTOP_SIZES.contains(v)).unwrap_or(if small_marker().exists() { 75 } else { 100 });
+    DESKTOP_SCALE_CACHE.store(v, Relaxed); v
 }
 
 /// The label sizes in percent of the system's icon font, smallest first: the "Icon label size" menu (#1112).
@@ -121,7 +137,10 @@ pub(super) const LABEL_SIZES: [u32; 3] = [85, 100, 125];
 fn desktop_label_file() -> PathBuf { icons_marker().with_file_name("desktop-label-size.txt") }
 
 pub(super) fn desktop_label_size() -> u32 {
-    fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100)
+    let c = DESKTOP_LABEL_CACHE.load(Relaxed);
+    if c != 0 { return c; }
+    let v = fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100);
+    DESKTOP_LABEL_CACHE.store(v, Relaxed); v
 }
 
 /// Saves the label size and draws the desktop with it; a reload after it, as for `set_desktop_scale`.
@@ -129,6 +148,7 @@ pub(super) fn set_desktop_label_size(size: u32) {
     let k = desktop_label_file();
     if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
     let _ = fs::write(k, size.to_string());
+    DESKTOP_LABEL_CACHE.store(size, Relaxed);
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
@@ -143,6 +163,7 @@ pub(super) fn set_desktop_scale(size: u32) {
     let k = desktop_scale_file();
     if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
     let _ = fs::write(k, size.to_string());
+    DESKTOP_SCALE_CACHE.store(size, Relaxed);
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 

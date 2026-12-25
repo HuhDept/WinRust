@@ -7,7 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BLENDFUNCTION, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetLayeredWindowAttributes, ULW_ALPHA, UpdateLayeredWindow};
 
 thread_local! {
     /// Top-level anchor pair for Wallpaper Engine on Windows 10: a `WorkerW` holding a `SHELLDLL_DefView`
@@ -17,7 +17,7 @@ thread_local! {
     static WPE_HOST: Cell<isize> = const { Cell::new(0) };
     static WPE_WALL: Cell<isize> = const { Cell::new(0) };
     pub(super) static WPE_ADOPTED: Cell<isize> = const { Cell::new(0) }; // the wallpaper host reparented under rs-desktop
-    static WPE_CLEAR_TICK: Cell<u32> = const { Cell::new(0) };
+    static WPE_PAINTED_SIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
 }
 
 const WS_EX_NOACTIVATE_U: u32 = 0x0800_0000;
@@ -63,6 +63,18 @@ unsafe fn paint_wpe_transparent(hwnd: HWND) {
     ReleaseDC(ptr::null_mut(), scr);
 }
 
+/// True when an anchor lost its ULW alpha-0 surface (WS_EX_LAYERED cleared, switched to LWA_ALPHA, or resized).
+unsafe fn needs_wpe_transparent(hwnd: HWND) -> bool {
+    if hwnd.is_null() || IsWindow(hwnd) == 0 { return false; }
+    let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    if ex & WS_EX_LAYERED == 0 { return true; }
+    // GetLayeredWindowAttributes succeeds only when SetLayeredWindowAttributes was used instead of ULW.
+    if GetLayeredWindowAttributes(hwnd, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) != 0 { return true; }
+    let mut r: RECT = std::mem::zeroed();
+    GetWindowRect(hwnd, &mut r);
+    ((r.right - r.left).max(64), (r.bottom - r.top).max(300)) != WPE_PAINTED_SIZE.get()
+}
+
 /// Anchor pair is WS_VISIBLE (so WE's visibility checks and GetWindowRect pass) yet alpha-0 layered +
 /// WS_EX_TRANSPARENT: 100% see-through and click-through on screen until w_wall is folded into rs-desktop.
 unsafe fn place_wpe_pair_bottom(host: HWND, wall: HWND) {
@@ -71,6 +83,7 @@ unsafe fn place_wpe_pair_bottom(host: HWND, wall: HWND) {
     SetWindowPos(wall, HWND_BOTTOM, vx, vy, vw, vh.max(300), SWP_NOACTIVATE);
     paint_wpe_transparent(host);
     paint_wpe_transparent(wall);
+    WPE_PAINTED_SIZE.set((vw.max(64), vh.max(300)));
     // ULW resets the window rect to psize at dst; re-assert bottom Z order (host then wall -> wall directly below host).
     SetWindowPos(host, HWND_BOTTOM, vx, vy, vw, vh.max(300), SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SetWindowPos(wall, HWND_BOTTOM, vx, vy, vw, vh.max(300), SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -115,14 +128,11 @@ pub(super) unsafe fn ensure_wpe_pair() {
         if !host.is_null() && IsWindow(host) != 0 {
             if GetWindow(host, GW_HWNDNEXT) != wall {
                 place_wpe_pair_bottom(host, wall);
+                return;
             }
-            // Re-assert clear ULW alpha-0 surfaces at most once every 2 s while waiting for adoption, in case WE's attach
-            // code touched layered attributes on the WorkerW pair.
-            let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
-            if now.wrapping_sub(WPE_CLEAR_TICK.get()) > 2000 {
-                WPE_CLEAR_TICK.set(now);
-                paint_wpe_transparent(host);
-                paint_wpe_transparent(wall);
+            // Only re-upload the ULW alpha-0 surface if style/LWA/size actually drifted instead of churning DIBs every 2s.
+            if needs_wpe_transparent(host) || needs_wpe_transparent(wall) {
+                place_wpe_pair_bottom(host, wall);
             }
             return;
         }

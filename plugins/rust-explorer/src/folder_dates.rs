@@ -113,13 +113,24 @@ fn mode(n: u32) -> Mode {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Options { mode: Mode, indexed: bool, limit: u32 }
 
-fn options() -> Options {
-    Options {
+static OPTS_CACHE: Mutex<Option<(Instant, Options, u64)>> = Mutex::new(None);
+
+fn cached_options() -> (Options, u64) {
+    const TTL: Duration = Duration::from_secs(5);
+    if let Ok(cache) = OPTS_CACHE.lock() && let Some((at, opts, cooldown)) = *cache && at.elapsed() < TTL {
+        return (opts, cooldown);
+    }
+    let opts = Options {
         mode: mode(setting("FolderDateMode", 0)),
         indexed: setting("IndexDates", 0) == 1,
         limit: setting("FolderLimit", 100).clamp(1, 200),
-    }
+    };
+    let cooldown = setting("FolderCooldown", 30).clamp(3, 120) as u64;
+    if let Ok(mut cache) = OPTS_CACHE.lock() { *cache = Some((Instant::now(), opts, cooldown)); }
+    (opts, cooldown)
 }
+
+fn options() -> Options { cached_options().0 }
 
 type Dates = std::collections::HashMap<String, (u64, u64)>;
 struct View { dir: PathBuf, opts: Options, checked: Instant, dates: Dates }
@@ -164,13 +175,13 @@ fn scan(dir: &Path, opts: Options, era: u32) -> Option<Dates> {
 // Poll alongside normal folder refresh. Scans never hold the view lock or block the directory reader.
 pub(super) fn tick(dir: &Path) -> bool {
     let mut changed = CHANGED.swap(false, Relaxed);
-    let opts = options();
+    let (opts, cooldown) = cached_options();
     let Ok(mut view) = VIEW.lock() else { return changed };
     if let Some(v) = view.as_ref() {
         if v.dir != dir || v.opts != opts {
             changed |= !v.dates.is_empty();
             *view = None;
-        } else if v.checked.elapsed() < Duration::from_secs(setting("FolderCooldown", 30).clamp(3, 120) as u64) {
+        } else if v.checked.elapsed() < Duration::from_secs(cooldown) {
             return changed;
         }
     }
