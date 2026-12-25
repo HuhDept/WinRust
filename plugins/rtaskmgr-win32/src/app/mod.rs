@@ -261,6 +261,13 @@ pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_tip_of_a_cut_cell_has_an_end() {
+        assert_eq!(super::mouse::tip_text("conhost.exe --headless"), "conhost.exe --headless");
+        assert_eq!(super::mouse::tip_text(&"é".repeat(600)), "é".repeat(600));
+        assert_eq!(super::mouse::tip_text(&"é".repeat(601)), "é".repeat(600) + "…");
+    }
+
+    #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
         for (speed, interval, floor) in [(0, 500, 400), (1, 1000, 900), (2, 4000, 3900)] {
