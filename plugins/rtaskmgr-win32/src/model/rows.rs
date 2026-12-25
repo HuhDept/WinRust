@@ -174,26 +174,30 @@ pub(super) fn sort_pairs(v: &mut [(Row, Vec<Row>)], sort: (usize, bool)) {
 
 /// Keeps the rows in the order the user is looking at (and pointing at / selecting) while the numbers keep
 /// refreshing, so the list does not jump under the cursor every tick. Rows that appeared meanwhile go right
-/// after their group head (keys are `group#pid`) or, for brand-new groups, at the end.
+/// after their group head (keys are `group#pid`) or, for brand-new groups, at the end of their section.
 pub fn keep_order(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
     let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
     let tail = (order.len() * 2) as f64 + 2.0;
-    let mut ranked: Vec<(f64, usize, Row)> = rows
+    let mut section = 0usize; // the rows under one heading stay under it
+    let mut ranked: Vec<(usize, f64, usize, Row)> = rows
         .into_iter()
         .enumerate()
         .map(|(i, r)| {
-            let rank = if let Some(&p) = pos.get(r.key.as_str()) {
+            section += usize::from(r.header);
+            let rank = if r.header {
+                -1.0
+            } else if let Some(&p) = pos.get(r.key.as_str()) {
                 p as f64 * 2.0
             } else if let Some(&p) = r.key.split_once('#').and_then(|(parent, _)| pos.get(parent)) {
                 p as f64 * 2.0 + 1.0
             } else {
                 tail
             };
-            (rank, i, r)
+            (section, rank, i, r)
         })
         .collect();
-    ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    ranked.into_iter().map(|(_, _, r)| r).collect()
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    ranked.into_iter().map(|(_, _, _, r)| r).collect()
 }
 
 
@@ -217,6 +221,15 @@ mod tests {
         assert_eq!(calls.get(), 4, "one lookup per process, not one per field");
         // without a description the name without ".exe" is what is shown and searched, as before
         assert!(found("app", None) && !found("фото", None) && !found("contoso", None) && !found("4", None));
+    }
+
+    #[test]
+    fn a_new_group_stays_in_its_section_while_the_order_is_held() {
+        let row = |key: &str, header: bool| Row { key: key.into(), header, ..Default::default() };
+        let held: Vec<String> = ["h1", "b", "a", "h2", "x"].map(String::from).into();
+        let now = vec![row("h1", true), row("a", false), row("b", false), row("new", false), row("h2", true), row("x", false), row("x#7", false)];
+        let keys: Vec<String> = keep_order(now, &held).into_iter().map(|r| r.key).collect();
+        assert_eq!(keys, ["h1", "b", "a", "new", "h2", "x", "x#7"]);
     }
 
     #[test]
