@@ -92,6 +92,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
                 second::invalidate();
                 relook(false);
             }),
+        start_logo_row(),
         choice(t!("Значки трея", "Tray icons", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", es: "Iconos de la bandeja", de: "Infobereichsymbole", fr: "Icônes de notification", tr: "Sistem tepsisi simgeleri", tw: "系統匣圖示", ko: "트레이 아이콘", uk: "Значки трея"), &[(0u32, "16 px".to_string()), (18, "18 px".to_string()), (20, "20 px".to_string()), (22, "22 px".to_string())], crate::opt(Opt::TrayIconPx), |v| {
             crate::set_opt(Opt::TrayIconPx, v);
             second::invalidate();

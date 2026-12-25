@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (2, "StartLogo"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -212,4 +212,15 @@ fn system_icon_choices_are_in_persisted_order() {
     let Kind::Choice(values, _) = &row.kind else { panic!("expected system icon themes") };
     assert_eq!(values, &["Classic", "Lucide", "Fluent", "Rounded", "ItsHover", "Compact"]);
     assert_eq!(crate::OPTS[Opt::SystemIcons as usize].1, "topbar-system-icons.txt");
+}
+
+#[test]
+fn start_logo_option_and_choices_stay_consistent() {
+    assert_eq!(Opt::StartLogo as usize, crate::OPTS.len() - 1);
+    assert_eq!(crate::OPTS[Opt::StartLogo as usize].1, "topbar-start-icon.txt");
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Логотип кнопки «Пуск»").expect("start logo picker");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected start logo choices") };
+    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11"]);
+    assert!(selected.is_some());
 }

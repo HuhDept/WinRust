@@ -302,4 +302,25 @@ mod tests {
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(view_titles().len(), 9);
     }
+
+    #[test]
+    fn start_logo_choices_match_persisted_values() {
+        let (labels, _) = choices(28);
+        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11"]);
+        assert_eq!(sections::start_logo_index(0), 0);
+        assert_eq!(sections::start_logo_index(1), 1);
+        assert_eq!(sections::start_logo_index(2), 2);
+        assert_eq!(sections::start_logo_index(3), 0);
+        assert_eq!(sections::start_logo_index(u32::MAX), 0);
+        let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, "topbar-start-icon.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(1));
+        write_opt_in(&dir, "topbar-start-icon.txt", 2);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(2));
+        write_opt_in(&dir, "topbar-start-icon.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
