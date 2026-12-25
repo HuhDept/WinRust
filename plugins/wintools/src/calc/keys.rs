@@ -26,6 +26,12 @@ pub(super) fn negated(s: &str) -> String {
     s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).filter(whole).map_or_else(|| format!("-({s})"), str::to_string)
 }
 
+/// Update memory with `M+` / `M−`, keeping the previous value if the result overflows `f64`.
+pub(super) fn memory_step(stored: Num, v: Num, add: bool) -> Num {
+    let next = if add { stored.add(v) } else { stored.sub(v) };
+    if next.v.is_finite() { next } else { stored }
+}
+
 pub(super) fn press(h: HWND, key: &str) {
     let f = item(FIELD);
     let s = text(f);
@@ -44,8 +50,7 @@ pub(super) fn press(h: HWND, key: &str) {
         "MR" => insert(&STORED.get().show()),
         "M+" | "M−" => {
             if let Some(v) = calc(&s) {
-                let m = STORED.get();
-                STORED.set(if key == "M+" { m.add(v) } else { m.sub(v) });
+                STORED.set(memory_step(STORED.get(), v, key == "M+"));
             }
         }
         k if FUNCS.contains(&k) || k == "exp" => insert(&format!("{k}(")),

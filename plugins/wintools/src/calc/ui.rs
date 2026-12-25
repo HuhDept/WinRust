@@ -65,6 +65,10 @@ pub(super) fn equals(h: HWND) {
     }
 }
 
+pub(super) fn show_converted(category: usize, v: Option<Num>, from: usize, to: usize) -> String {
+    v.map(|v| convert(category, v.v, from, to)).filter(|r| r.is_finite()).map_or(String::new(), show)
+}
+
 pub(super) fn update() {
     let v = calc(&text(item(FIELD)));
     if MODE.get() == Mode::Programmer {
@@ -72,8 +76,7 @@ pub(super) fn update() {
     }
     if MODE.get() == Mode::Converter {
         let sel = |id| send(item(id), CB_GETCURSEL, 0, 0).max(0) as usize;
-        let out = v.map_or(String::new(), |v| show(convert(sel(CAT), v.v, sel(FROM), sel(TO))));
-        set_text(item(RESULT), &out);
+        set_text(item(RESULT), &show_converted(sel(CAT), v, sel(FROM), sel(TO)));
     }
 }
 
