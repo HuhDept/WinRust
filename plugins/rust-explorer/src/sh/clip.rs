@@ -129,10 +129,7 @@ pub(super) fn set_preference(data: &IDataObject, effect: u32) -> Result<()> {
         let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
         let mut med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
         let ptr = GlobalLock(hg) as *mut u32;
-        if ptr.is_null() {
-            ReleaseStgMedium(&mut med);
-            return Err(E_OUTOFMEMORY.into());
-        }
+        if ptr.is_null() { ReleaseStgMedium(&mut med); return Err(E_OUTOFMEMORY.into()); }
         *ptr = effect;
         let _ = GlobalUnlock(hg);
         let result = data.SetData(&fmt, &med, true);
@@ -141,9 +138,7 @@ pub(super) fn set_preference(data: &IDataObject, effect: u32) -> Result<()> {
     }
 }
 
-fn has_clipboard_format(name: PCWSTR) -> bool {
-    unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() }
-}
+fn has_clipboard_format(name: PCWSTR) -> bool { unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(name)).is_ok() } }
 
 pub(super) fn preferred_drop_effect(o: &IDataObject) -> Option<u32> {
     unsafe {
@@ -173,9 +168,7 @@ pub fn has_files() -> bool {
 
 /// Files or folders with paths on the clipboard: what "Paste shortcut" can point shortcuts at. Shell items and virtual
 /// files (a phone's, RDP's) have no path for a `.lnk`, so they leave it greyed out.
-pub fn can_paste_link() -> bool {
-    unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() }
-}
+pub fn can_paste_link() -> bool { unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() } }
 
 pub fn clip_get() -> Option<(Vec<PathBuf>, bool)> {
     unsafe {
@@ -236,13 +229,9 @@ pub(super) struct Pidls(pub(super) Vec<*mut ITEMIDLIST>);
 impl Drop for Pidls { fn drop(&mut self) { for p in &self.0 { unsafe { CoTaskMemFree(Some(*p as *const c_void)) }; } } }
 
 /// Shell menus, clipboard and drag data all use the same item binding.
-pub(super) fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> {
-    selection_ui(h, paths, crate::desk())
-}
+pub(super) fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> { selection_ui(h, paths, crate::desk()) }
 
-pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> {
-    ui(HWND(h), paths)
-}
+pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> { ui(HWND(h), paths) }
 
 unsafe fn mixed_context_menu<T: Interface>(h: HWND, abs: &mut [*mut ITEMIDLIST], cb: Option<IContextMenuCB>) -> Result<T> {
     use std::mem::ManuallyDrop;
