@@ -2,6 +2,7 @@
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
+    Storage::FileSystem::SearchPathW,
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
@@ -14,6 +15,23 @@ pub enum To {
     Exit,
 }
 
+/// The Windows program `tool` stands for, if any. cmd hands a name on as it was typed: "regedit /s x.reg" comes without
+/// a folder and ".exe".
+pub fn program(tool: &str) -> Option<String> {
+    let name = tool.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    match name.as_str() {
+        "notepad" | "calc" | "regedit" | "mmc" | "wmplayer" => Some(format!("{tool}.exe")),
+        _ => name.ends_with(".exe").then(|| tool.to_string()),
+    }
+}
+
+/// `program` with its folder: CreateProcess looks a bare name up in the current folder only.
+fn full_path(program: &str) -> String {
+    let mut path = [0u16; 1024];
+    let n = if program.contains(['\\', '/']) { 0 } else { unsafe { SearchPathW(null(), w(program).as_ptr(), w(".exe").as_ptr(), path.len() as u32, path.as_mut_ptr(), null_mut()) } };
+    if (1..path.len()).contains(&(n as usize)) { from_w(&path) } else { program.to_string() }
+}
+
 pub fn route(program: &str, args: &[String]) -> To {
     let name = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
     match name(program).as_str() {
@@ -22,7 +40,8 @@ pub fn route(program: &str, args: &[String]) -> To {
         "calc.exe" => To::Tool("calc", None),
         // silent imports and exports (/s, /e, file.reg) must keep working
         "regedit.exe" if args.iter().all(|a| a.eq_ignore_ascii_case("-m") || a.eq_ignore_ascii_case("/m")) => To::Tool("regedit", None),
-        "mmc.exe" if !args.iter().any(|a| a.to_lowercase().starts_with("/computer")) => {
+        // another computer, or eventvwr's switches for a saved log (/l: opens an .evtx file), a channel or a query: ours has none of these
+        "mmc.exe" if !args.iter().any(|a| ["/computer", "/l:", "/c:", "/f:", "/q:", "/v:"].iter().any(|s| a.to_lowercase().starts_with(s))) => {
             match args.iter().map(|a| name(a)).find(|a| a.ends_with(".msc")).as_deref() {
                 Some("eventvwr.msc") => To::Tool("events", None),
                 Some("devmgmt.msc") => To::Tool("devices", None),
@@ -95,7 +114,7 @@ pub fn pass_through(program: &str) {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(w(program).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
+        if CreateProcessW(w(&full_path(program)).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
             DebugSetProcessKillOnExit(0);
             DebugActiveProcessStop(pi.dwProcessId);
             CloseHandle(pi.hThread);
@@ -131,6 +150,16 @@ mod tests {
     }
 
     #[test]
+    fn a_name_typed_without_its_ending_is_the_program() {
+        assert_eq!(program("regedit").as_deref(), Some("regedit.exe"));
+        assert_eq!(program(r"C:\Windows\Regedit").as_deref(), Some(r"C:\Windows\Regedit.exe"));
+        assert_eq!(program("MMC.EXE").as_deref(), Some("MMC.EXE"));
+        assert_eq!(program("events"), None);
+        assert!(full_path("cmd.exe").to_lowercase().ends_with(r"\system32\cmd.exe"));
+        assert_eq!(full_path(r"C:\x\cmd.exe"), r"C:\x\cmd.exe");
+    }
+
+    #[test]
     fn only_what_we_replace_is_taken_over() {
         let r = |p: &str, a: &[&str]| route(p, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         let sys = r"C:\Windows\System32\";
@@ -141,6 +170,8 @@ mod tests {
         assert_eq!(r("mmc.exe", &[&format!("{sys}devmgmt.msc")]), To::Tool("devices", None));
         assert_eq!(r("mmc.exe", &["services.msc"]), To::Windows);
         assert_eq!(r("mmc.exe", &["eventvwr.msc", "/computer=srv"]), To::Windows);
+        assert_eq!(r("mmc.exe", &["eventvwr.msc", r"/l:C:\saved.evtx"]), To::Windows);
+        assert_eq!(r("mmc.exe", &["eventvwr.msc", "/s"]), To::Tool("events", None));
         let media = format!(r"{}\Cargo.toml", env!("CARGO_MANIFEST_DIR"));
         assert_eq!(r("wmplayer.exe", &["/prefetch:6", "/Open", &media]), To::Tool("player", Some(media)));
         assert_eq!(r("wmplayer.exe", &["/Play", "-Embedding"]), To::Exit);

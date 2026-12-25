@@ -118,13 +118,23 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     if started.is_err() { BUSY.store(false, Relaxed); }
 }}
 
+/// The folder still holds exactly the names on screen (folded groups included): nothing but our own rename happened.
+fn same_names(fresh: &[Row]) -> bool {
+    let names: std::collections::HashSet<&str> = fresh.iter().map(|r| r.name.as_str()).collect();
+    ST.with_borrow(|st| {
+        let mut shown = st.rows.iter().filter(|r| !r.hdr).chain(st.hidden.iter().flatten());
+        let mut n = 0;
+        shown.all(|r| { n += 1; names.contains(r.name.as_str()) }) && n == names.len()
+    })
+}
+
 fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed)) }
 
 unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
     if !wm::LISTING.is_live(c.era) || c.sort != sorted_by() || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
     if c.now == SEEN_CHANGE.get() { return; }
-    if ABSORB_POLLS.get() > 0 { // our own rename's folder time landing late: take it, do not reload
+    if ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
         ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
         SEEN_CHANGE.set(c.now);
         return;
@@ -144,12 +154,24 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     }
     // Only enumerate selected items when we actually need to replace the rows.
     let paths = selected().2;
+    let focused = ST.with_borrow(|st| {
+        let i = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
+        usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone())
+    });
     load_rows(h, c.dir, c.now, c.rows);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
     for i in again {
         let mut item: LVITEMW = std::mem::zeroed();
         (item.stateMask, item.state) = (LVIS_SELECTED, LVIS_SELECTED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
+    }
+    // the arrow keys and Shift+click go on from where they were, not from the top
+    let at = focused.and_then(|name| ST.with_borrow(|st| st.rows.iter().position(|r| !r.hdr && r.name == name)));
+    if let Some(i) = at {
+        let mut item: LVITEMW = std::mem::zeroed();
+        (item.stateMask, item.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
+        put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
+        put(list, LVM_SETSELECTIONMARK, 0, i as isize);
     }
 }}
 

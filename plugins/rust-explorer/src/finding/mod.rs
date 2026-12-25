@@ -20,7 +20,7 @@ pub(super) use net::{clear_shares, map_drive_dialog, net_connect, net_list_share
 pub(crate) use recent::{Recent, opened_label, recent_allowed, recent_answered, recent_label, show_recent};
 pub(crate) use scope::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
 use scope::query_pipes;
-pub(super) use sizes::{AUTO_SIZE_MAX_DIRS, can_calc_folder_sizes, cancel_dir_sizes, dir_size_era, fill_known_sizes, folder_sizes, remember_size, should_auto_calc_folder_sizes};
+pub(super) use sizes::{AUTO_SIZE_MAX_DIRS, can_calc_folder_sizes, cancel_dir_sizes, dir_size_era, fill_known_sizes, folder_sizes, forget_sizes, remember_size, should_auto_calc_folder_sizes};
 #[cfg(test)]
 use sizes::{Flight, can_spill, claim_inflight, clear_inflight, dir_count_within_limit, MAX_QUEUED_CHUNKS, SPILL};
 #[cfg(test)]
@@ -174,7 +174,8 @@ pub(super) fn search(h: HWND, q: &str) {
             if indexed {
                 prepare_search_list(h, q, rows, "", &more, false);
             } else {
-                start_local_search(h, dir, q.to_string(), folder_where());
+                let where_ = if this_pc(&dir) { String::new() } else { folder_where() }; // This PC: every drive, as with an index
+                start_local_search(h, dir, q.to_string(), where_);
             }
         }
         SearchScope::Drive => match drive_of(&dir) {
