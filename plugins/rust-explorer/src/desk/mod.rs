@@ -8,17 +8,19 @@ pub const SPAWN_WORKERW: u32 = 0x052C; // what wallpaper apps send to "Progman" 
 
 /// The view style of the desktop's icon list. It must not scroll: a list smaller than its icons (it is filled at 0x0, and a
 /// monitor can be unplugged) would scroll to the first of them and stay there when it grows, so every icon would be drawn
-/// that far up and left of its cell.
+/// that far up and left of its cell. The list also sees every icon at its one size: on a monitor with a lower scale the
+/// last row or column reaches past the window for it, and it would scroll the whole desktop to show that.
 pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN;
 
 struct DragItem {
     cell: (i32, i32),
-    icon: (i32, i32),
+    icon: (i32, i32), // the icon's centre x and top y as drawn
     sys_idx: i32,
 }
 
 struct DragPreview {
     grid: Grid,
+    px: i32, // the icon size at the window's scale
     items: Vec<DragItem>,
     taken: HashSet<(i32, i32)>,
 }
@@ -104,36 +106,47 @@ fn origin() -> (i32, i32) {
 
 /// How far right of its cell an icon-view item's position lies: the list view puts the item's icon, not its cell, where
 /// it is told, and centres the cell on the icon. Without this the cells of the primary's first column start left of
-/// the monitor, and the tile and the label are drawn on the monitor next to it.
-pub(super) fn cell_inset(cell_w: i32, icon_w: i32) -> i32 { ((cell_w - icon_w) / 2).max(0) }
+/// the monitor, and the tile and the label are drawn on the monitor next to it. Negative where the monitor's own cells
+/// are narrower than the list's icon: the list has one icon size, and the smaller icon is drawn in the middle of it.
+pub(super) fn cell_inset(cell_w: i32, icon_w: i32) -> i32 { (cell_w - icon_w) / 2 }
 
-fn inset(list: HWND) -> i32 {
-    let cell_w = (put(list, LVM_GETITEMSPACING, 0, 0) as u32 & 0xFFFF) as i32;
+/// The list's cell size in px.
+pub fn spacing(list: HWND) -> (i32, i32) {
+    let s = put(list, LVM_GETITEMSPACING, 0, 0);
+    if s <= 0 { let (_, cx, cy) = desk_metrics::desktop_metrics(desktop_scale()); return (ui::sc(cx), ui::sc(cy)); }
+    (((s & 0xFFFF) as i32).max(1), ((s >> 16) as i32).max(1))
+}
+
+/// The width of the list's icons.
+fn icon_w(list: HWND) -> i32 {
     let il = put(list, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     // no image list yet: the list view sizes its icons like the system does
     if il == 0 || unsafe { ImageList_GetIconSize(il as _, &mut iw, &mut ih) } == 0 { iw = unsafe { GetSystemMetrics(SM_CXICON) }; }
-    cell_inset(cell_w, iw)
+    iw
+}
+
+/// The list's own position of an item, relative to the primary monitor's icon area.
+fn icon_pos(list: HWND, g: &Grid, i: usize) -> (i32, i32) {
+    let mut p = POINT { x: 0, y: 0 };
+    put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
+    (p.x - g.o.0, p.y - g.o.1)
 }
 
 /// The cell an item is on, relative to the primary monitor's icon area.
-fn pos(list: HWND, i: usize) -> (i32, i32) {
-    let mut p = POINT { x: 0, y: 0 };
-    put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
-    let o = origin();
-    (p.x - o.0 - inset(list), p.y - o.1)
-}
+fn pos(list: HWND, g: &Grid, i: usize) -> (i32, i32) { g.icon_cell(icon_pos(list, g, i)) }
 
-fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
-    let o = origin();
-    let p = POINT { x: x + o.0 + inset(list), y: y + o.1 };
+fn set_pos(list: HWND, g: &Grid, i: usize, cell: (i32, i32)) {
+    let (x, y) = g.cell_icon(cell);
+    let p = POINT { x: x + g.o.0, y: y + g.o.1 };
     put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
 }
 
 pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let names = names();
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return (String::new(), Vec::new()); }
-    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, i); format!("{x}\t{y}\t{n}\n") }).collect();
+    let g = Grid::of(list);
+    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, &g, i); format!("{x}\t{y}\t{n}\n") }).collect();
     (lines, names)
 }
 
@@ -150,78 +163,62 @@ pub fn temporary_fit(list: HWND, names: &[String]) -> bool {
     names.iter().filter_map(|n| old.get(n)).any(|&p| g.cell(p).is_none_or(|c| !taken.insert(c)))
 }
 
+/// The monitor at `m` (in desktop window coordinates), (vx, vy) = the virtual screen's corner.
+fn monitor_at(m: RECT, (vx, vy): (i32, i32)) -> windows_sys::Win32::Graphics::Gdi::HMONITOR {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect};
+    let screen = RECT { left: m.left + vx, top: m.top + vy, right: m.right + vx, bottom: m.bottom + vy };
+    unsafe { MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST) }
+}
+
+/// The scale of the monitor at `m` over the one the desktop window is drawn at.
+fn monitor_scale(m: RECT, v: (i32, i32)) -> f32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut dpi, mut dy) = (0, 0);
+    if unsafe { GetDpiForMonitor(monitor_at(m, v), MDT_EFFECTIVE_DPI, &mut dpi, &mut dy) } != 0 { return 1.0; }
+    desk_metrics::relative_scale(dpi, ui::scale())
+}
+
 /// The work area of the monitor at `m`; both in desktop window coordinates, (vx, vy) = the virtual screen's corner.
 fn work_area(m: RECT, (vx, vy): (i32, i32)) -> RECT {
-    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
-    let screen = RECT { left: m.left + vx, top: m.top + vy, right: m.right + vx, bottom: m.bottom + vy };
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
     let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if unsafe { GetMonitorInfoW(MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST), &mut mi) } == 0 { return m; }
+    if unsafe { GetMonitorInfoW(monitor_at(m, (vx, vy)), &mut mi) } == 0 { return m; }
     let r = mi.rcWork;
     RECT { left: r.left - vx, top: r.top - vy, right: r.right - vx, bottom: r.bottom - vy }
 }
 
-/// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
-/// `edge`: the x of the cells in a monitor's last column that is a little too narrow and is moved left to fit (#1459).
-struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32> }
-
 impl Grid {
     fn of(list: HWND) -> Grid {
-        let s = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
-        let (cx, cy) = (((s & 0xFFFF) as i32).max(1), ((s >> 16) as i32).max(1));
+        let cell = spacing(list);
         let (vx, vy, ..) = virt();
         let o = origin();
         let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
         // the primary monitor first, without the bar's strips; of the others their work area (topbar has a bar there too)
         let (l, r) = desk_sides();
-        let mut areas = vec![(0, 0, sw - l - r, sh - desk_top() - desk_bottom())];
+        let primary = RECT { left: -vx, top: -vy, right: sw - vx, bottom: sh - vy };
+        let mut areas = vec![Area::new((0, 0, sw - l - r, sh - desk_top() - desk_bottom()), cell, monitor_scale(primary, (vx, vy)), 0)];
         areas.extend(super::wall::monitors(vx, vy).iter().filter(|m| (m.left, m.top) != (-vx, -vy)).map(|m| {
             let w = work_area(*m, (vx, vy));
-            (w.left - o.0 - list_offset().0, w.top - o.1 - list_offset().1, w.right - o.0 - list_offset().0, w.bottom - o.1 - list_offset().1)
+            let rect = (w.left - o.0 - list_offset().0, w.top - o.1 - list_offset().1, w.right - o.0 - list_offset().0, w.bottom - o.1 - list_offset().1);
+            Area::new(rect, cell, monitor_scale(*m, (vx, vy)), ui::sc(8))
         }));
-        Grid::new(cx, cy, &areas)
+        Grid::new(o, icon_w(list), areas)
     }
-    /// `areas`: (left, top, right, bottom), the primary one first.
-    fn new(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
-        let (mut cells, mut edge) = (vec![], HashMap::new());
-        for &(l, t, r, b) in areas {
-            let (first, end) = ((l + cx - 1).div_euclid(cx), r.div_euclid(cx));
-            let rows = (t + cy - 1).div_euclid(cy)..b.div_euclid(cy);
-            for c in first..end {
-                cells.extend(rows.clone().map(|row| (c, row)));
-            }
-            // 5/6 of a cell left at the right edge: one more column, flush with it. A full label is about that wide, so what
-            // overlaps is the empty rims of the last two columns
-            if first < end && (r - end * cx) * 6 >= cx * 5 {
-                cells.extend(rows.clone().map(|row| (end, row)));
-                edge.extend(rows.map(|row| ((end, row), r - cx)));
-            }
-        }
-        Grid { cx, cy, cells, edge }
-    }
-    fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
-    /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
-    fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
-        Some(self.nearest(p)).filter(|c| self.cells.contains(c))
-    }
-    fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (self.edge.get(&(c, r)).copied().unwrap_or(c * self.cx), r * self.cy) }
-    /// Free cell nearest to `want`; with no wish the first free one going down the columns, like Windows.
-    fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(i32, i32)>) -> (i32, i32) {
-        let mut all = self.cells.iter().copied().filter(|c| !taken.contains(c));
-        match want {
-            Some((wc, wr)) => all.min_by_key(|&(c, r)| (c - wc).pow(2) + (r - wr).pow(2)),
-            None => all.next(),
-        }
-        .unwrap_or((0, 0))
-    }
+}
+
+/// The scale of the monitor each of the first `n` icons is on, over the window's (1.0 = drawn at the list's own size).
+pub fn icon_scales(list: HWND, n: usize) -> Vec<f32> {
+    let g = Grid::of(list);
+    (0..n).map(|i| g.icon_area(icon_pos(list, &g, i)).scale).collect()
 }
 
 /// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
 /// so the painted positions and the committed positions cannot diverge.
 fn placed_targets(grid: &Grid, cells: &[(i32, i32)], dx: i32, dy: i32, taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
     cells.iter().map(|&(x, y)| {
-        let c = grid.cell((x + dx, y + dy)).filter(|c| !taken.contains(c))
-            .unwrap_or_else(|| grid.free(taken, Some(grid.nearest((x + dx, y + dy)))));
+        let (area, want) = grid.moved((x, y), (dx, dy));
+        let c = Some(want).filter(|c| grid.cells.contains(c) && !taken.contains(c)).unwrap_or_else(|| grid.free(taken, Some((area, want))));
         taken.insert(c);
         c
     }).collect()
@@ -256,13 +253,13 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let mut later = vec![];
     for (i, name) in names.iter().enumerate() {
         match old.get(name).and_then(|&p| g.cell(p)).filter(|c| !taken.contains(c)) {
-            Some(c) => { taken.insert(c); set_pos(list, i, g.at(c)); }
+            Some(c) => { taken.insert(c); set_pos(list, &g, i, c); }
             None => later.push(i),
         }
     }
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
     for (i, c) in plan.placements {
-        set_pos(list, i, g.at(c));
+        set_pos(list, &g, i, c);
     }
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
@@ -276,10 +273,12 @@ fn layout_grid(list: HWND, persist_new: bool) {
 // ---------- moving icons ----------
 
 mod drag;
+mod grid;
 mod place;
 mod wallpaper;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
+use grid::{Area, Grid};
 pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
 #[cfg(test)]
@@ -287,9 +286,6 @@ use wallpaper::wallpaper_region;
 
 #[cfg(test)]
 mod tests {
-    use super::Grid;
-    use std::collections::HashSet;
-
     #[test]
     fn wallpaper_input_leaves_widgets_and_other_displays_alone() {
         use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::{DeleteObject, PtInRegion}};
@@ -304,56 +300,6 @@ mod tests {
             assert_eq!(PtInRegion(r, 100, 100), 0);
             assert_eq!(PtInRegion(r, 5000, 1200), 0);
             DeleteObject(r);
-        }
-    }
-
-    #[test]
-    fn grid_cells() {
-        let g = Grid::new(100, 90, &[(0, 0, 500, 360)]);
-        assert_eq!(g.cell((0, 0)), Some((0, 0)));
-        assert_eq!(g.cell((149, 44)), Some((1, 0))); // rounds to the nearest cell
-        assert_eq!(g.cell((900, 0)), None); // off the grid
-        let mut taken: HashSet<_> = [(0, 0), (0, 1)].into();
-        assert_eq!(g.free(&taken, None), (0, 2)); // down the first column first
-        taken.insert((2, 2));
-        assert_eq!(g.free(&taken, Some((2, 2))), (1, 2)); // nearest free to the wish (ties: lowest)
-    }
-
-    #[test]
-    fn last_column_reaches_the_right_edge() {
-        // #1459: 2560x1600 at 150 %, Medium: 21 cells of 117 px leave 103 px free, and no icon could be put there
-        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500)]);
-        assert_eq!(g.at((20, 0)), (2340, 0));
-        assert_eq!(g.at((21, 3)), (2560 - 117, 432)); // flush with the edge, wholly on the screen
-        assert_eq!(g.cell((2500, 0)), Some((21, 0)));
-        assert_eq!(g.cell((2560 - 117, 0)), Some((21, 0))); // a saved icon comes back to it
-        assert_eq!(g.cell((2340, 0)), Some((20, 0)));
-        // too little left (1920 px at 100 %: 48 of 78 px): the icons would overlap
-        assert_eq!(Grid::new(78, 98, &[(0, 0, 1920, 1000)]).cell((1872, 0)), None);
-        // a second monitor to the right keeps its own first column
-        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500), (2560, 0, 4480, 1000)]);
-        assert_eq!(g.at((22, 0)), (22 * 117, 0));
-        // whatever the width: the cells are on the screen and map back to themselves
-        for (width, cell) in (300..4000).step_by(7).flat_map(|w| [76, 78, 92, 117, 138].map(|c| (w, c))) {
-            let g = Grid::new(cell, 90, &[(0, 0, width, 90)]);
-            for &c in &g.cells {
-                assert_eq!(g.cell(g.at(c)), Some(c), "{cell} px cells on {width} px");
-                assert!(g.at(c).0 + cell <= width, "{cell} px cells on {width} px");
-            }
-        }
-    }
-
-    #[test]
-    fn grid_spans_monitors() {
-        // primary 200x180, one monitor left of it that does not start on a cell edge
-        let g = Grid::new(100, 90, &[(0, 0, 200, 180), (-250, 0, -10, 90)]);
-        assert_eq!(g.cell((-200, 0)), Some((-2, 0)));
-        assert_eq!(g.cell((-300, 0)), None); // that cell would stick out of the left monitor
-        assert_eq!(g.cell((200, 0)), None); // right of the primary there is nothing
-        let mut taken = HashSet::new();
-        for want in [(0, 0), (0, 1), (1, 0), (1, 1), (-2, 0)] {
-            assert_eq!(g.free(&taken, None), want); // the primary fills first
-            taken.insert(want);
         }
     }
 

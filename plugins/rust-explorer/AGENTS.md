@@ -10,8 +10,8 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `batch_rename/` | Rename (F2, toolbar, menus): the name box on one item, a window for several (`mod.rs`, `dialog.rs`; pure: `plan.rs` new names and conflicts, `steps.rs` order and swaps). |
 | `checksum.rs` | "SHA-256 checksum" of one file: progress, result and the comparison with the checksum on the clipboard, in one task dialog on its own thread. |
 | `clipcue.rs` | the cue on files waiting on the clipboard (#681): cut = dimmed icon, copy = outline. |
-| `desk/` | desktop icon layout, drag-and-drop and Wallpaper Engine host. |
-| `desk_alpha/` | Unified Windows 11-style 32-bit ARGB desktop compositor (`mod.rs`, `font.rs`, `label.rs`, `render.rs`, `input.rs`). |
+| `desk/` | desktop icon layout, drag-and-drop and Wallpaper Engine host; `grid.rs` is the icon grid: each monitor's part with its own cell size, and which cell an icon gets (pure, tested). |
+| `desk_alpha/` | Unified Windows 11-style 32-bit ARGB desktop compositor (`mod.rs`, `font.rs`, `label.rs`, `render.rs`, `input.rs`, `hit.rs`). |
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
 | `desktop/` | the desktop: icon options and its background menu. |

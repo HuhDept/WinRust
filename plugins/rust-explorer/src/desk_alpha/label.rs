@@ -65,20 +65,26 @@ unsafe fn gdi_text_mask(lf: &LOGFONTW, text: &str, max_w: i32, lines: u8, pad: i
 unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let max_w = key.max_w.max(24);
     let pad = 4i32; // the 5x5 blur reaches 2 px, the shadow sits 1 px down and right
-    let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont(), &key.text, max_w, key.lines, pad)?;
+    let mut lf = desktop_logfont();
+    lf.lfHeight = -key.font_h;
+    let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&lf, &key.text, max_w, key.lines, pad)?;
     let mut final_px = composite_white_over_shadow(&alpha_mask, bw as usize, bh as usize, 1, 1).into_boxed_slice();
     let mut gp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(bw, bh, bw * 4, PX_PARGB, final_px.as_mut_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return None; }
     Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, _buf: final_px })
 }
 
-pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
-    let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines };
+pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_h: i32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
+    let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), font_h, lines };
     if let Some(hit) = LABELS.with_borrow(|m| m.get(&key).map(|c| (c.gp, c.w, c.h, c.text_h, c.pad))) { return Some(hit); }
     let built = build_cached_label(&key)?;
     let info = (built.gp, built.w, built.h, built.text_h, built.pad);
     LABELS.with_borrow_mut(|m| { if m.len() > 512 { m.clear(); } m.insert(key, built); });
     Some(info)
+}
+
+pub(super) unsafe fn label_height(text: &str, max_w: i32, m: &Metrics, sel: bool) -> i32 {
+    ensure_label(text, max_w, m.font_h, label_lines(sel)).map_or((m.font_h as f32 * 1.4).ceil() as i32, |v| v.3)
 }
 
 pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u32) {
@@ -165,24 +171,23 @@ pub unsafe fn request_render(list: HWND) {
     }
 }
 
-pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
+pub(super) fn drag_ghost_bounds(g: &DragGhost) -> Option<RECT> {
     let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     for icon in &g.icons {
-        let r = RECT { left: icon.x - 2, top: icon.y - 2, right: icon.x + px + 2, bottom: icon.y + px + 2 };
+        let r = RECT { left: icon.x - 2, top: icon.y - 2, right: icon.x + icon.px + 2, bottom: icon.y + icon.px + 2 };
         bounds = rect_union(bounds, r);
     }
     (!rect_empty(bounds)).then_some(bounds)
 }
 
 pub unsafe fn set_drag_ghost(list: HWND, ghost: Option<DragGhost>) {
-    let px = STATE.with_borrow(|s| s.icon_px.max(1));
     let same = STATE.with_borrow(|s| s.drag_ghost == ghost);
     if same { return; }
-    let new_rect = ghost.as_ref().and_then(|g| drag_ghost_bounds(g, px));
+    let new_rect = ghost.as_ref().and_then(drag_ghost_bounds);
     let old = STATE.with_borrow_mut(|s| std::mem::replace(&mut s.drag_ghost, ghost));
     let mut dirty = new_rect.unwrap_or(RECT { left: 0, top: 0, right: 0, bottom: 0 });
     if let Some(g) = old {
-        if let Some(r) = drag_ghost_bounds(&g, px) { dirty = rect_union(dirty, r); }
+        if let Some(r) = drag_ghost_bounds(&g) { dirty = rect_union(dirty, r); }
     }
     if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
 }

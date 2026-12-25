@@ -1,6 +1,7 @@
 use super::*;
 use std::{cell::RefCell, mem::size_of, ptr};
 use crate::{ui, w};
+use windows_sys::Win32::UI::HiDpi::SystemParametersInfoForDpi;
 
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
 
@@ -14,12 +15,13 @@ fn set_logfont_face(lf: &mut LOGFONTW, face: &str) {
 /// The shell's icon title LOGFONT (`SPI_GETICONTITLELOGFONT`): height (unless the user chose another label size) and
 /// quality stay as the system reports them, so GDI hints the glyphs on the pixel grid and follows the ClearType
 /// setting like Explorer's desktop labels. Forcing a quality or shrinking the height makes the
-/// labels look loose and blurry.
+/// labels look loose and blurry. Asked for at the desktop window's DPI: without one Windows answers
+/// for the system DPI, which can be another one, and the other sizes here are the window's.
 pub(super) unsafe fn desktop_logfont() -> LOGFONTW {
     let (mut lf, base_face) = SYS_FONT.with_borrow_mut(|slot| {
         if let Some((face, _, lf)) = &*slot { return (*lf, face.clone()); }
         let mut lf: LOGFONTW = std::mem::zeroed();
-        let got = SystemParametersInfoW(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut lf as *mut _ as _, 0) != 0
+        let got = SystemParametersInfoForDpi(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut lf as *mut _ as _, 0, ui::sc(96) as u32) != 0
             && lf.lfFaceName[0] != 0;
         let face = if got {
             let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
@@ -72,7 +74,7 @@ pub(super) unsafe fn desktop_logfont() -> LOGFONTW {
     lf
 }
 
-unsafe fn desktop_icon_font() -> (String, i32) {
+pub(super) unsafe fn desktop_icon_font() -> (String, i32) {
     let lf = desktop_logfont();
     let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
     (String::from_utf16_lossy(&lf.lfFaceName[..end]), lf.lfHeight.abs())

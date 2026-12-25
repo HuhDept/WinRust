@@ -8,7 +8,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathBuf, ptr, rc::Rc};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
-use crate::{desk_icons::{PX_PARGB, argb}};
+use crate::{desk, desk_icons::{PX_PARGB, argb}, ui};
 #[cfg(test)]
 use crate::{put, w};
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -47,18 +47,61 @@ impl Surface {
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
-struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
+struct LabelKey { text: String, max_w: i32, font_h: i32, lines: u8 }
 struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
+/// The sizes an icon is drawn with: the list's, times the scale of the monitor it is on over the window's (desk::icon_scales).
+/// `label`: the height of the system's icon font at that scale and the user's label size in percent (#1112); they make `font_h`.
+#[derive(Clone, Copy, PartialEq)]
+struct Metrics { icon_px: i32, font_h: i32, cell_w: i32, pad_top: i32, gap: i32, pad_bot: i32, pad_x: i32, label: (i32, u32) }
+
+impl Metrics {
+    unsafe fn of(list: HWND) -> Self {
+        let icon_px = ui::sc(crate::desk_metrics::desktop_metrics(crate::desktop_scale()).0).max(1);
+        let (cx, _) = desk::spacing(list);
+        let font_h = desktop_icon_font().1;
+        Self {
+            icon_px, font_h, cell_w: cx.max(icon_px + ui::sc(28)),
+            pad_top: ui::sc(6), gap: ui::sc(5), pad_bot: ui::sc(6), pad_x: ui::sc(4),
+            label: (SYS_FONT.with_borrow(|f| f.as_ref().map_or(font_h, |f| f.1)), crate::desktop_label_size()),
+        }
+    }
+    fn scaled(self, scale: f32) -> Self {
+        let s = |v| crate::desk_metrics::scaled(v, scale);
+        // the label size is a share of the monitor's own font, as on a desktop at that scale: not the window's label, scaled
+        let font_h = if scale == 1.0 { self.font_h } else { crate::desk_metrics::scaled_label_px(s(self.label.0), self.label.1).max(9) };
+        Self {
+            icon_px: s(self.icon_px), font_h, cell_w: s(self.cell_w),
+            pad_top: s(self.pad_top), gap: s(self.gap), pad_bot: s(self.pad_bot), pad_x: s(self.pad_x), label: (s(self.label.0), self.label.1),
+        }
+    }
+    /// The tile of an icon centred at `cx` with its top at `iy`, on a `cw` x `ch` desktop: (rect, width, label top).
+    fn tile(&self, cx: i32, iy: i32, text_h: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
+        compute_tile_rect(cx, iy, self.icon_px, self.cell_w, text_h, self.pad_top, self.gap, self.pad_bot, cw, ch)
+    }
+}
+
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8, m: Metrics }
+
+impl ItemLayout {
+    /// Selects or deselects the item: the tile follows the label, which shows the whole name while selected. Returns what to repaint.
+    unsafe fn select(&mut self, sel: bool, cw: i32, ch: i32) -> RECT {
+        let old = self.tile;
+        self.sel = sel;
+        let text_h = label_height(&self.name, self.max_lbl_w, &self.m, sel);
+        (self.tile, _, self.lbl_top) = self.m.tile(self.cx, self.iy, text_h, cw, ch);
+        rect_inflate(rect_union(old, self.tile), 6)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
     pub sys_idx: i32,
     pub x: i32,
     pub y: i32,
+    pub px: i32,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -76,6 +119,7 @@ struct DeskState {
     pending: bool,
     /// Shared with the snapshot a render takes, so a hover or marquee frame does not copy every name and path.
     items: Rc<Vec<ItemLayout>>,
+    scaled: bool, // some icons are drawn at another size than the list's own (a monitor with another scale)
     icon_px: i32,
     font_px: f32,
     cw: i32,
@@ -93,6 +137,8 @@ thread_local! {
     static RERENDER: Cell<bool> = const { Cell::new(false) };
     static SURFACE_DIRTY: Cell<bool> = const { Cell::new(false) };
     static SUPPRESS_POST: Cell<bool> = const { Cell::new(false) };
+    static NATIVE_HIT: Cell<bool> = const { Cell::new(false) }; // our own question to the list: not answered with the tiles
+    static RIGHT_EMPTY: Cell<bool> = const { Cell::new(false) }; // a right press between the tiles that the list was not told of
     static STATE: RefCell<DeskState> = RefCell::new(DeskState { hot: -1, ..Default::default() });
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
@@ -170,14 +216,20 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
 
 
 mod font;
+mod hit;
 mod input;
 mod label;
 mod render;
+pub use hit::{drop_row, scaled_tile};
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+use font::desktop_icon_font;
+use label::label_height;
 #[cfg(test)]
 use font::{font_family_candidates, wrap_label};
 #[cfg(test)]
-use input::{SuppressPostGuard, desk_list_sub, native_hit, tile_click_selection};
+use hit::native_hit;
+#[cfg(test)]
+use input::{SuppressPostGuard, current_selection, desk_list_sub, tile_click_selection};
 #[cfg(test)]
 use label::{drag_ghost_bounds, mark_surface_dirty, surface_extent, surface_is_ready};
 
@@ -222,13 +274,13 @@ mod tests {
     #[test]
     fn drag_ghost_bounds_cover_every_preview_icon() {
         let ghost = DragGhost { icons: vec![
-            DragGhostIcon { sys_idx: 1, x: 100, y: 100 },
-            DragGhostIcon { sys_idx: 2, x: 300, y: 50 },
+            DragGhostIcon { sys_idx: 1, x: 100, y: 100, px: 48 },
+            DragGhostIcon { sys_idx: 2, x: 300, y: 50, px: 72 }, // on a monitor with a higher scale
         ] };
-        let r = drag_ghost_bounds(&ghost, 48).unwrap();
+        let r = drag_ghost_bounds(&ghost).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
-        assert!(r.right >= 350 && r.bottom >= 150);
-        assert!(drag_ghost_bounds(&DragGhost { icons: vec![] }, 48).is_none());
+        assert!(r.right >= 372 && r.bottom >= 150);
+        assert!(drag_ghost_bounds(&DragGhost { icons: vec![] }).is_none());
     }
 
     #[test]
@@ -298,6 +350,7 @@ mod tests {
         let item = |idx: usize| ItemLayout {
             idx, name: format!("Item {idx}"), sys_idx: 0, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
             cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
+            m: Metrics { icon_px: 48, font_h: 12, cell_w: 76, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, label: (12, 100) },
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
         // a render snapshot is the same list, not a copy of every name and path
@@ -392,6 +445,253 @@ mod tests {
         assert_eq!(tile_click_selection(&[0], Some(2), 4, true, true), (vec![0, 2, 3, 4], None, false));
     }
 
+    /// A hidden list like the desktop's (72 px icons in 117x147 cells: a 150 % window) with two icons.
+    unsafe fn hidden_list(parent_proc: WNDPROC, class: &[u16]) -> (HWND, HWND, HIMAGELIST) {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: parent_proc, hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() });
+        let host = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 400, 300, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | desk::LIST_VIEW | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 400, 300, host, ptr::null_mut(), inst, ptr::null());
+        assert!(!host.is_null() && !list.is_null());
+        let il = ImageList_Create(72, 72, ILC_COLOR32 | ILC_MASK, 4, 4);
+        put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
+        put(list, LVM_SETICONSPACING, 0, (147 << 16) | 117);
+        let mut label = w("A longer name of a program");
+        for i in 0..2 {
+            let it = LVITEMW { mask: LVIF_TEXT | LVIF_IMAGE, iItem: i, pszText: label.as_mut_ptr(), ..std::mem::zeroed() };
+            put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+        }
+        (host, list, il)
+    }
+
+    unsafe fn put_icon(list: HWND, i: usize, x: i32, y: i32) { put(list, LVM_SETITEMPOSITION32, i, &POINT { x, y } as *const _ as isize); }
+
+    #[test]
+    fn hit_tests_follow_the_smaller_tiles_of_another_monitor() {
+        use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
+        static MENUS: AtomicUsize = AtomicUsize::new(0);
+        static OPENED: AtomicI32 = AtomicI32::new(-1);
+        unsafe extern "system" fn host_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            if m == WM_CONTEXTMENU { MENUS.fetch_add(1, Relaxed); return 0; }
+            if m == WM_NOTIFY && (*(lp as *const NMHDR)).code == LVN_ITEMACTIVATE { OPENED.store((*(lp as *const NMITEMACTIVATE)).iItem, Relaxed); }
+            DefWindowProcW(h, m, wp, lp)
+        }
+        unsafe {
+            let class = w("RxDeskScaledHitTest");
+            let (host, list, il) = hidden_list(Some(host_proc), &class);
+            let _suppress = SuppressPostGuard::new();
+            assert_ne!(SetWindowSubclass(list, Some(desk_list_sub), 2, 0), 0);
+            // a 100 % monitor: a 48 px icon in a 78x98 cell, in the middle of the list's 72 px one (desk::cell_inset)
+            put_icon(list, 0, desk::cell_inset(78, 72), 12);
+            put_icon(list, 1, desk::cell_inset(78, 72), 12 + 98);
+            let base = Metrics { icon_px: 72, font_h: 18, cell_w: 117, pad_top: 9, gap: 8, pad_bot: 9, pad_x: 6, label: (18, 100) };
+            let m = base.scaled(2.0 / 3.0);
+            assert_eq!((m.icon_px, m.font_h, m.cell_w), (48, 12, 78));
+            let items: Vec<_> = [12, 12 + 98].into_iter().enumerate().map(|(idx, iy)| {
+                let (tile, _, lbl_top) = m.tile(39, iy, 16, 400, 300);
+                ItemLayout { idx, name: "App".into(), sys_idx: 0, thumb_path: None, cx: 39, iy, lbl_top, max_lbl_w: 60, tile, sel: false, drop_lit: false, clip: 0, m }
+            }).collect();
+            let (tile, next) = (items[0].tile, items[1].tile);
+            STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = 72; s.scaled = true; s.cw = 400; s.ch = 300; });
+
+            let ask = |x: i32, y: i32| {
+                let mut ht = LVHITTESTINFO { pt: POINT { x, y }, ..std::mem::zeroed() };
+                (SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize), ht.iItem, ht.flags)
+            };
+            let below = POINT { x: 39, y: tile.bottom + 2 }; // past the small tile, still the list's own label
+            assert!(native_hit(list, below) == 0, "the list sees its item there");
+            assert_eq!(ask(39, 30), (0, 0, LVHT_ONITEMICON));
+            assert_eq!(ask(below.x, below.y), (-1, -1, LVHT_NOWHERE));
+            assert!(!NATIVE_HIT.get(), "the list's own hit test hands the question back");
+            // asked while the tiles are being changed: the list answers, nothing panics
+            STATE.with_borrow_mut(|_| assert_eq!(ask(below.x, below.y).0, 0));
+            // every monitor at the window's scale: the list answers, as before
+            STATE.with_borrow_mut(|s| s.scaled = false);
+            assert_eq!(ask(below.x, below.y).0, 0);
+            STATE.with_borrow_mut(|s| s.scaled = true);
+
+            // a right click between the tiles: no item gets selected, and the menu opens once
+            let lp = |x: i32, y: i32| ((y as u16 as isize) << 16) | x as u16 as isize;
+            SendMessageW(list, WM_RBUTTONDOWN, 2, lp(below.x, below.y));
+            assert!(current_selection(list).is_empty());
+            SendMessageW(list, WM_RBUTTONUP, 0, lp(below.x, below.y));
+            assert_eq!(MENUS.load(Relaxed), 1);
+            // pressed there, let go on the icon: no menu
+            SendMessageW(list, WM_RBUTTONDOWN, 2, lp(below.x, below.y));
+            SendMessageW(list, WM_RBUTTONUP, 0, lp(39, 30));
+            assert_eq!(MENUS.load(Relaxed), 1);
+
+            // the top of the second tile, which the first item's label covers for the list: the second one is meant
+            let on = POINT { x: 39, y: next.top + 3 };
+            assert_eq!(native_hit(list, on), 0, "the list sees the first item there");
+            SendMessageW(list, WM_LBUTTONDBLCLK, 1, lp(on.x, on.y));
+            assert_eq!(OPENED.load(Relaxed), 1);
+            SendMessageW(list, WM_RBUTTONDOWN, 2, lp(on.x, on.y));
+            assert_eq!(current_selection(list), [1]);
+            SendMessageW(list, WM_RBUTTONUP, 0, lp(on.x, on.y));
+            assert_eq!(MENUS.load(Relaxed), 2);
+
+            // a selected tile shows its whole name over the row below and is drawn last: there it is the one that is hit
+            STATE.with_borrow_mut(|s| { let it = &mut s.items_mut()[0]; it.sel = true; it.tile.bottom = next.top + 20; });
+            assert_eq!((hit::hit_item(list, on), ask(on.x, on.y).0), (0, 0));
+            // a drop there is for the icon under that name, as the selected tiles are what is dragged; on the selected tile alone, for that tile
+            assert_eq!((hit::drop_row(list, on), hit::drop_row(list, POINT { x: 39, y: 30 })), (1, 0));
+            // every monitor at the window's scale: the list answers a drop too, as before
+            STATE.with_borrow_mut(|s| s.scaled = false);
+            assert_eq!(hit::drop_row(list, on), 0);
+            STATE.with_borrow_mut(|s| s.scaled = true);
+            // not selected, the tile that is drawn later is on top
+            STATE.with_borrow_mut(|s| s.items_mut()[0].sel = false);
+            assert_eq!(ask(on.x, on.y).0, 1);
+
+            STATE.with_borrow_mut(|s| { s.items_mut().clear(); s.scaled = false; });
+            RemoveWindowSubclass(list, Some(desk_list_sub), 2);
+            DestroyWindow(host);
+            ImageList_Destroy(il);
+            UnregisterClassW(class.as_ptr(), windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()));
+        }
+    }
+
+    #[test]
+    fn hit_tests_follow_the_label_size_and_the_last_column_on_another_monitor() {
+        use crate::desk_metrics::scaled_label_px;
+        unsafe {
+            let (mut token, input) = (0usize, GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() });
+            assert_eq!(GdiplusStartup(&mut token, &input, ptr::null_mut()), 0);
+            let class = w("RxDeskLabelSizeHitTest");
+            let (host, list, il) = hidden_list(Some(DefWindowProcW), &class);
+            let _suppress = SuppressPostGuard::new();
+            assert_ne!(SetWindowSubclass(list, Some(desk_list_sub), 2, 0), 0);
+            // a 100 % monitor, 380 px wide, in a 150 % window: 78 px cells, and its last column is flush with its right edge
+            // (desk::Area), 10 px into the column before it. Small and large labels are 10 and 15 px high there
+            let cells = [3 * 78, 380 - 78];
+            for (i, x) in cells.into_iter().enumerate() { put_icon(list, i, x + desk::cell_inset(78, 72), 12); }
+            let lay = |label: u32| {
+                let base = Metrics { icon_px: 72, font_h: scaled_label_px(18, label), cell_w: 117, pad_top: 9, gap: 8, pad_bot: 9, pad_x: 6, label: (18, label) };
+                let m = base.scaled(2.0 / 3.0);
+                assert_eq!((m.icon_px, m.font_h, m.cell_w), (48, scaled_label_px(12, label), 78));
+                let items: Vec<_> = cells.into_iter().enumerate().map(|(idx, x)| {
+                    let mut it = ItemLayout { idx, name: "App".into(), sys_idx: 0, thumb_path: None, cx: x + 39, iy: 12, lbl_top: 0, max_lbl_w: 60,
+                        tile: RECT { left: 0, top: 0, right: 0, bottom: 0 }, sel: false, drop_lit: false, clip: 0, m };
+                    it.select(false, 400, 300);
+                    it
+                }).collect();
+                let tiles = (items[0].tile, items[1].tile);
+                STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = 72; s.scaled = true; s.cw = 400; s.ch = 300; });
+                tiles
+            };
+            // what a click, LVM_HITTEST and a drop get at a point
+            let at = |x: i32, y: i32| {
+                let (pt, mut ht) = (POINT { x, y }, LVHITTESTINFO { pt: POINT { x, y }, ..std::mem::zeroed() });
+                (hit::hit_item(list, pt), SendMessageW(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize), hit::drop_row(list, pt))
+            };
+            let (small, _) = lay(85);
+            let below = small.bottom + 1; // just under the tile of a small label
+            assert_eq!(at(small.left + 2, below), (-1, -1, -1));
+            let (large, last) = lay(125);
+            assert!(large.bottom > below, "a large label makes a taller tile: {} and {}", small.bottom, large.bottom);
+            assert_eq!(at(large.left + 2, below), (0, 0, 0));
+            // each of the two tiles alone, and the strip they share: the last column's is drawn later, on top
+            assert!(large.right > last.left + 1 && last.right <= 380, "{} to {} and {} to {}", large.left, large.right, last.left, last.right);
+            assert_eq!((at(large.left + 2, 30), at(last.right - 2, 30), at(last.left + 1, 30)), ((0, 0, 0), (1, 1, 1), (1, 1, 1)));
+            // selected, the other one is drawn last and takes the click there; a drop is for the tile under it
+            STATE.with_borrow_mut(|s| s.items_mut()[0].sel = true);
+            assert_eq!(at(last.left + 1, 30), (0, 0, 1));
+
+            STATE.with_borrow_mut(|s| { s.items_mut().clear(); s.scaled = false; });
+            RemoveWindowSubclass(list, Some(desk_list_sub), 2);
+            DestroyWindow(host);
+            ImageList_Destroy(il);
+            UnregisterClassW(class.as_ptr(), windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()));
+            LABELS.with_borrow_mut(|c| c.clear());
+            GdiplusShutdown(token);
+        }
+    }
+
+    #[test]
+    fn the_label_size_is_a_share_of_each_monitors_own_font() {
+        use crate::desk_metrics::{relative_scale, scaled_label_px};
+        // the system's icon font is 9 pt, 12 px at 96 dpi: what a desktop at `dpi` draws small, normal and large labels with
+        // (desktop_logfont)
+        let font = |dpi: i32, label: u32| scaled_label_px(12 * dpi / 96, label);
+        for (window, monitor, label) in [96, 120, 144, 192].into_iter().flat_map(|w| [96, 120, 144, 168, 192].into_iter().flat_map(move |m| [85, 100, 125].map(|l| (w, m, l)))) {
+            let base = Metrics { icon_px: 48, font_h: font(window, label), cell_w: 78, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, label: (12 * window / 96, label) };
+            let m = base.scaled(relative_scale(monitor as u32, window as f32 / 96.0));
+            assert_eq!(m.font_h, font(monitor, label), "labels at {label} %, window at {window} dpi, monitor at {monitor} dpi");
+            // at the window's scale nothing changes, so no tile counts as drawn at another size
+            assert_eq!(m == base, monitor == window, "labels at {label} %, window at {window} dpi, monitor at {monitor} dpi");
+        }
+    }
+
+    #[test]
+    fn an_icon_past_the_edge_does_not_scroll_the_desktop() {
+        unsafe {
+            let class = w("RxDeskNoScrollTest");
+            let (host, list, il) = hidden_list(Some(DefWindowProcW), &class);
+            let _suppress = SuppressPostGuard::new();
+            attach(list);
+            for (x, y) in [(300, 240), (-10, 12), (325, 12)] { // the last row of a smaller grid; the first column of narrow cells; a last column at the right edge
+                put_icon(list, 0, x, y);
+                put(list, LVM_ENSUREVISIBLE, 0, 0);
+                SendMessageW(list, WM_MOUSEWHEEL, (-120i16 as u16 as usize) << 16, 0);
+                let mut o = POINT { x: 7, y: 7 };
+                assert_ne!(put(list, LVM_GETORIGIN, 0, &mut o as *mut _ as isize), 0);
+                assert_eq!((o.x, o.y), (0, 0));
+            }
+            ATTACHED.set(false);
+            RemoveWindowSubclass(list, Some(desk_list_sub), 2);
+            DestroyWindow(host);
+            ImageList_Destroy(il);
+            UnregisterClassW(class.as_ptr(), windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()));
+        }
+    }
+
+    #[test]
+    fn label_height_follows_each_monitor_whatever_the_system_dpi() {
+        // the font height Windows has for a window at `dpi`; the DPI change drops the cached one (apply_icon_size)
+        let font = |dpi: u32| unsafe { ui::set_dpi(dpi); clear_label_cache(); desktop_icon_font().1 };
+        let at_100 = font(96);
+        if !(11..=18).contains(&at_100) { // a custom icon font meets the size limits at some of these scales
+            ui::set_dpi(96);
+            unsafe { clear_label_cache() };
+            return;
+        }
+        for window in [96, 120, 144, 192] {
+            let h = font(window);
+            let base = Metrics { icon_px: 48, font_h: h, cell_w: 78, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, label: (h, 100) };
+            for monitor in [96, 120, 144, 192] {
+                let h = base.scaled(crate::desk_metrics::relative_scale(monitor, window as f32 / 96.0)).font_h;
+                let want = at_100 * monitor as i32 / 96;
+                assert!((h - want).abs() <= 1, "window at {window}, monitor at {monitor}: {h} px, not {want}");
+            }
+        }
+        ui::set_dpi(96);
+        unsafe { clear_label_cache() };
+    }
+
+    #[test]
+    fn deselecting_shrinks_the_tile_to_two_lines() {
+        unsafe {
+            let (mut token, input) = (0usize, GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() });
+            assert_eq!(GdiplusStartup(&mut token, &input, ptr::null_mut()), 0);
+            let m = Metrics { icon_px: 48, font_h: 12, cell_w: 78, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, label: (12, 100) };
+            let mut it = ItemLayout { idx: 0, name: "word".into(), sys_idx: 0, thumb_path: None, cx: 60, iy: 20, lbl_top: 73, max_lbl_w: 60,
+                tile: RECT { left: 0, top: 0, right: 0, bottom: 0 }, sel: false, drop_lit: false, clip: 0, m };
+            // the name gets one more word until it needs a fourth line, whatever the label font is
+            let lines = |name: &str, n| label::ensure_label(name, 60, m.font_h, n).map_or(0, |v| v.3);
+            while lines(&it.name, u8::MAX) <= lines(&it.name, 3) && it.name.len() < 999 { it.name += " word"; }
+            it.select(true, 400, 300);
+            let tall = it.tile;
+            // selected, the tile holds the whole name, measured at the size of the item's own monitor
+            assert!(lines(&it.name, u8::MAX) > lines(&it.name, 3) && tall.bottom == it.lbl_top + lines(&it.name, u8::MAX) + it.m.pad_bot, "a selected label shows its whole name");
+            let dirty = it.select(false, 400, 300);
+            assert!(it.tile.bottom < tall.bottom, "a deselected label is back to two lines");
+            assert!(dirty.bottom >= tall.bottom, "the old tile is repainted");
+            LABELS.with_borrow_mut(|c| c.clear());
+            GdiplusShutdown(token);
+        }
+    }
+
     #[test]
     fn tile_edge_double_click_with_mousemove_activates_without_spurious_drag() {
         use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
@@ -481,7 +781,7 @@ mod tests {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
                     idx: 0, name: "App".into(), sys_idx: 0, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
-                    tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
+                    tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0, m: Metrics { icon_px: 48, font_h: 12, cell_w: 76, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, label: (12, 100) },
                 }]);
             });
             guard._suppress = Some(SuppressPostGuard::new());

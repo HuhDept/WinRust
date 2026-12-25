@@ -38,9 +38,31 @@ pub(crate) fn label_cell_extra(label: u32) -> i32 {
     (32 * (label as i32 - 100) / 100).max(0)
 }
 
+/// A size in px at `scale` times the desktop window's own scale (a monitor with another scale, desk::Area).
+pub(crate) fn scaled(v: i32, scale: f32) -> i32 {
+    if scale == 1.0 || v == 0 { v } else { ((v as f32 * scale).round() as i32).max(1) }
+}
+
+/// A monitor's scale over the window's (`window`: 1.0 at 96 DPI). Exactly 1.0 when they match, so nothing is rounded there.
+pub(crate) fn relative_scale(monitor_dpi: u32, window: f32) -> f32 {
+    let f = monitor_dpi as f32 / 96.0 / window;
+    if monitor_dpi == 0 || !f.is_finite() || (f - 1.0).abs() < 0.01 { 1.0 } else { f }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_follow_a_monitors_scale() {
+        assert_eq!(relative_scale(144, 1.5), 1.0);
+        let f = relative_scale(96, 1.5); // a 100 % monitor next to a 150 % one
+        assert_eq!((scaled(72, f), scaled(117, f), scaled(147, f)), (48, 78, 98)); // the sizes of a 100 % desktop
+        assert_eq!(scaled(48, relative_scale(144, 1.0)), 72); // and the other way round
+        assert_eq!(scaled(5, 1.0), 5);
+        assert_eq!(scaled(0, f), 0); // no margin stays none: the primary's grid starts at its top edge
+        assert_eq!(relative_scale(0, 1.5), 1.0); // no answer: like the window
+    }
 
     #[test]
     fn windows_11_sizes() {
