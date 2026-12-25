@@ -57,10 +57,12 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     GdipAddPathArc(path, x, y + ht - d, d, d, 90.0, 90.0);
     GdipClosePathFigure(path);
     let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> ARGB
-    thread_local! { static SOLID_BR: Cell<*mut GpSolidFill> = const { Cell::new(ptr::null_mut()) }; }
-    let mut br = SOLID_BR.get();
+    struct SolidBr(Cell<*mut GpSolidFill>);
+    impl Drop for SolidBr { fn drop(&mut self) { let p = self.0.get(); if !p.is_null() { unsafe { GdipDeleteBrush(p as *mut GpBrush); } } } }
+    thread_local! { static SOLID_BR: SolidBr = const { SolidBr(Cell::new(ptr::null_mut())) }; }
+    let mut br = SOLID_BR.with(|b| b.0.get());
     if br.is_null() {
-        if GdipCreateSolidFill(argb, &mut br) == 0 && !br.is_null() { SOLID_BR.set(br); }
+        if GdipCreateSolidFill(argb, &mut br) == 0 && !br.is_null() { SOLID_BR.with(|b| b.0.set(br)); }
     } else {
         GdipSetSolidFillColor(br, argb);
     }

@@ -18,14 +18,7 @@ fn byte_at_utf16(s: &str, units: usize) -> usize {
     s.len()
 }
 
-/// Wraps and measures the rename text with the same GDI font and the same label wrapper the desktop
-/// labels use, so the box wraps exactly like the label and its caret/selection sit on the glyph edges.
-pub(super) unsafe fn layout_edit_text(text: &str, max_w: i32) -> Option<EditLayout> {
-    let hdc = CreateCompatibleDC(ptr::null_mut());
-    if hdc.is_null() { return None; }
-    let hfont = CreateFontIndirectW(&desktop_logfont());
-    if hfont.is_null() { DeleteDC(hdc); return None; }
-    let old_font = SelectObject(hdc, hfont as HGDIOBJ);
+unsafe fn layout_edit_text_dc(hdc: HDC, text: &str, max_w: i32) -> EditLayout {
     let mut tm: TEXTMETRICW = std::mem::zeroed();
     GetTextMetricsW(hdc, &mut tm);
     let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
@@ -38,10 +31,22 @@ pub(super) unsafe fn layout_edit_text(text: &str, max_w: i32) -> Option<EditLayo
     let max_w = max_w.max(24);
     let lines = wrap_lines_ranges(text, max_w, &measure);
     let widths: Vec<i32> = lines.iter().map(|l| measure(&l.text)).collect();
+    EditLayout { lines, widths, line_h }
+}
+
+/// Wraps and measures the rename text with the same GDI font and the same label wrapper the desktop
+/// labels use, so the box wraps exactly like the label and its caret/selection sit on the glyph edges.
+pub(super) unsafe fn layout_edit_text(text: &str, max_w: i32) -> Option<EditLayout> {
+    let hdc = CreateCompatibleDC(ptr::null_mut());
+    if hdc.is_null() { return None; }
+    let hfont = CreateFontIndirectW(&desktop_logfont());
+    if hfont.is_null() { DeleteDC(hdc); return None; }
+    let old_font = SelectObject(hdc, hfont as HGDIOBJ);
+    let layout = layout_edit_text_dc(hdc, text, max_w);
     SelectObject(hdc, old_font);
     DeleteObject(hfont as HGDIOBJ);
     DeleteDC(hdc);
-    Some(EditLayout { lines, widths, line_h })
+    Some(layout)
 }
 
 /// Which line and UTF-16 column `idx` falls on. For the caret (active end) a position exactly at a
@@ -76,18 +81,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
     let hfont = CreateFontIndirectW(&super::font::desktop_logfont());
     if hfont.is_null() { DeleteDC(hdc); return; }
     let old_font = SelectObject(hdc, hfont as HGDIOBJ);
-    let mut tm: TEXTMETRICW = std::mem::zeroed();
-    GetTextMetricsW(hdc, &mut tm);
-    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
-    let measure = |part: &str| -> i32 {
-        let u: Vec<u16> = part.encode_utf16().collect();
-        let mut sz: SIZE = std::mem::zeroed();
-        GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
-        sz.cx
-    };
-    let lines = wrap_lines_ranges(s, max_w, &measure);
-    let widths: Vec<i32> = lines.iter().map(|l| measure(&l.text)).collect();
-    let layout = EditLayout { lines, widths, line_h };
+    let layout = layout_edit_text_dc(hdc, s, max_w);
     let n = utf16_len(s);
     let (a, b) = (sel_start.min(n), sel_end.min(n));
     let (lo, hi) = (a.min(b), a.max(b));

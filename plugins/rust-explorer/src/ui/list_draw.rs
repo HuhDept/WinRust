@@ -123,20 +123,27 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     thread_local! {
-        static LIST_METRICS: Cell<([i32; 4], isize, i32, i32)> = const { Cell::new(([0; 4], 0, 0, 0)) };
+        static LIST_METRICS: Cell<(isize, [i32; 4], isize, i32, i32)> = const { Cell::new((0, [0; 4], 0, 0, 0)) };
     }
+    let fetch_metrics = || {
+        let cw = [
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
+        ];
+        let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+        let (mut iw, mut ih) = (0, 0);
+        ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
+        (list as isize, cw, himl, iw, ih)
+    };
+    let get_metrics = || {
+        let m = LIST_METRICS.get();
+        if m.0 == list as isize { m } else { fetch_metrics() }
+    };
     match cd.nmcd.dwDrawStage {
         CDDS_PREPAINT => {
-            let cw = [
-                SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
-                SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
-                SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
-                SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
-            ];
-            let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
-            let (mut iw, mut ih) = (0, 0);
-            ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-            LIST_METRICS.set((cw, himl, iw, ih));
+            LIST_METRICS.set(fetch_metrics());
             (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
         }
         CDDS_POSTPAINT => {
@@ -148,7 +155,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             clear_below_rows(list, dc, cr, n);
             // The Explorer list theme draws column lines in the body, but the rows painted above cover them. Draw the
             // dividers over the whole body so they pass over the rows too, aligned with the header separators.
-            let cw = LIST_METRICS.get().0;
+            let cw = get_metrics().1;
             let mut x = 0;
             for w in cw {
                 x += w;
@@ -223,7 +230,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
-            let (cw, himl, iw, ih) = LIST_METRICS.get();
+            let (_, cw, himl, iw, ih) = get_metrics();
             let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
             if icon >= 0 && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
             else if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
