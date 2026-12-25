@@ -17,8 +17,7 @@ unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: 
             let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
             for (id, text) in extra.iter().rev() {
                 let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
-                let flags = if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING };
-                let _ = InsertMenuW(menu, 0, flags, *id as usize, PCWSTR(t.as_ptr()));
+                let _ = InsertMenuW(menu, 0, if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING }, *id as usize, PCWSTR(t.as_ptr()));
             }
         }
         if themed { popup.apply_shell_theme(); }
@@ -33,13 +32,11 @@ unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: 
         }
         if id > 0 {
             let verb = if undoable { command_verb(&cm, id) } else { None };
-            if undoable {
-                match verb.as_deref() {
-                    Some("delete") => return Ok(MenuChoice::Delete),
-                    Some("rename") => return Ok(MenuChoice::Rename),
-                    Some("paste") => return Ok(MenuChoice::Paste),
-                    _ => {}
-                }
+            match verb.as_deref() {
+                Some("delete") => return Ok(MenuChoice::Delete),
+                Some("rename") => return Ok(MenuChoice::Rename),
+                Some("paste") => return Ok(MenuChoice::Paste),
+                _ => {}
             }
             invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK)?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
@@ -83,9 +80,7 @@ fn wait_menu_event(done_ev: windows_sys::Win32::Foundation::HANDLE, ready: &std:
     }
 }
 
-pub fn is_busy() -> bool {
-    SHELL_MENU_BUSY.load(std::sync::atomic::Ordering::Relaxed)
-}
+pub fn is_busy() -> bool { SHELL_MENU_BUSY.load(std::sync::atomic::Ordering::Relaxed) }
 
 pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
     use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc};
@@ -181,8 +176,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
                 let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
                 for (id, text) in extra_owned.iter().rev() {
                     let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
-                    let flags = if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING };
-                    let _ = InsertMenuW(menu, 0, flags, *id as usize, PCWSTR(t.as_ptr()));
+                    let _ = InsertMenuW(menu, 0, if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING }, *id as usize, PCWSTR(t.as_ptr()));
                 }
             }
             if themed { popup.apply_shell_theme(); }
@@ -208,20 +202,18 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
                 return;
             }
             let verb = if undoable { command_verb(&cm, id) } else { None };
-            if undoable {
-                let intercepted = match verb.as_deref() {
-                    Some("delete") => Some(MenuChoice::Delete),
-                    Some("rename") => Some(MenuChoice::Rename),
-                    Some("paste") => Some(MenuChoice::Paste),
-                    _ => None,
-                };
-                if let Some(choice) = intercepted {
-                    if !desktop && GetForegroundWindow() == host {
-                        let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
-                    }
-                    signal(Ok(choice));
-                    return;
+            let intercepted = match verb.as_deref() {
+                Some("delete") => Some(MenuChoice::Delete),
+                Some("rename") => Some(MenuChoice::Rename),
+                Some("paste") => Some(MenuChoice::Paste),
+                _ => None,
+            };
+            if let Some(choice) = intercepted {
+                if !desktop && GetForegroundWindow() == host {
+                    let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
+                signal(Ok(choice));
+                return;
             }
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             // Release the main UI thread immediately while InvokeCommand runs off-thread.
