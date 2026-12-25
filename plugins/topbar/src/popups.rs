@@ -13,6 +13,7 @@ thread_local! {
     static TIP_THUMB: RefCell<Option<(String, HBITMAP)>> = const { RefCell::new(None) }; // the notice's picture, loaded once per file
     static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
+    static TF_AT: Cell<Option<(isize, i32)>> = const { Cell::new(None) }; // the tray flyout belongs to another monitor's bar: that bar, screen x
     static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
     static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
     static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
