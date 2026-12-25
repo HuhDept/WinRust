@@ -143,6 +143,8 @@ pub(super) use from_zip::{copy_paths, materialize, real_paths, taken, taken_out}
 use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;
+mod opening;
+pub(super) use opening::{MOST, open_all, open_row};
 mod paste;
 pub(super) use paste::*;
 
