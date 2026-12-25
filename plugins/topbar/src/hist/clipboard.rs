@@ -2,6 +2,7 @@
 
 use super::*;
 use super::panel::resize_and_repaint;
+use super::pack::*;
 use super::store::*;
 
 /// Posted to the bar when a copy has been read: `read_done` keeps it.
@@ -62,13 +63,7 @@ pub(super) unsafe fn read() -> Option<Content> {
     if excluded || (!has_text && !has_dib) {
         return None;
     }
-    // it may be open elsewhere for a moment
-    if !(0..5).any(|i| {
-        if i > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        }
-        OpenClipboard(null_mut()) != 0
-    }) {
+    if !open(null_mut()) {
         return None;
     }
     let can_include_fmt = format("CanIncludeInClipboardHistory");
@@ -85,6 +80,7 @@ pub(super) unsafe fn read() -> Option<Content> {
         }
     }
     let mut captured = None;
+    let mut image = None;
     if allowed && has_text {
         let h = GetClipboardData(CF_UNICODETEXT);
         if !h.is_null() {
@@ -109,14 +105,25 @@ pub(super) unsafe fn read() -> Option<Content> {
                     let bytes = std::slice::from_raw_parts(p, len).to_vec();
                     GlobalUnlock(h as _);
                     if let Some((w, h)) = dib_dims(&bytes).filter(|_| dib_complete(&bytes)) {
-                        captured = Some(Content::Image { dib: bytes, w, h });
+                        image = Some((bytes, w, h));
                     }
                 }
             }
         }
     }
     CloseClipboard();
-    captured
+    // packed only now: other programs must not wait for the clipboard meanwhile
+    captured.or_else(|| image.map(|(dib, w, h)| Content::Image { thumb: thumbnail(&dib, w, h), dib: Packed::new(dib), w, h }))
+}
+
+/// Opens the clipboard; another program may have it open for a moment.
+pub(crate) unsafe fn open(owner: HWND) -> bool {
+    (0..5).any(|i| {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        OpenClipboard(owner) != 0
+    })
 }
 
 unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
@@ -127,7 +134,7 @@ unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
     let p = GlobalLock(g) as *mut u8;
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
     GlobalUnlock(g);
-    if OpenClipboard(bar) == 0 {
+    if !open(bar) {
         GlobalFree(g);
         return false;
     }
@@ -170,7 +177,7 @@ pub(crate) unsafe fn set_text(bar: HWND, s: &str) -> bool {
 pub(super) unsafe fn set_entry(bar: HWND, entry: &Entry) -> bool {
     match &entry.content {
         Content::Text(s) => set_text(bar, s),
-        Content::Image { dib, .. } => set_bytes(bar, CF_DIB, dib),
+        Content::Image { dib, .. } => dib.unpack().is_some_and(|b| set_bytes(bar, CF_DIB, &b)),
     }
 }
 
