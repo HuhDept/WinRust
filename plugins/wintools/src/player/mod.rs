@@ -76,6 +76,45 @@ mod tests {
     }
 
     #[test]
+    fn the_speaker_is_a_button_of_its_own() {
+        use super::{layout::hit, state::{EMPTY_GEOM, Geom, Part, r}};
+
+        let g = Geom { vol_icon: r(100, 40, 130, 70), vol: r(136, 40, 220, 70), ..EMPTY_GEOM };
+        assert!(hit(&g, 115, 55) == Part::Speaker);
+        assert!(hit(&g, 180, 55) == Part::Volume);
+        assert!(hit(&g, 90, 55) == Part::None);
+        assert!(hit(&Geom { full: true, ..g }, 115, 55) == Part::None);
+    }
+
+    #[test]
+    fn mute_comes_back_to_the_volume_from_before() {
+        use super::state::{mute, set_vol, volume};
+
+        let h = std::ptr::null_mut();
+        set_vol(0.35);
+        mute(h);
+        assert_eq!(volume(), 0.0);
+        mute(h);
+        assert_eq!(volume(), 0.35);
+        set_vol(-0.05); // turned down to nothing by hand
+        mute(h);
+        assert_eq!(volume(), 0.35);
+        set_vol(1.05);
+        assert_eq!(volume(), 1.0);
+    }
+
+    #[test]
+    fn seeking_stops_at_the_ends() {
+        use super::media::moved;
+
+        let len = 100 * TICKS;
+        assert_eq!(moved(50 * TICKS, len, 5), Some(0.55));
+        assert_eq!(moved(2 * TICKS, len, -5), Some(0.0));
+        assert_eq!(moved(98 * TICKS, len, 5), Some(1.0));
+        assert_eq!(moved(0, 0, 5), None);
+    }
+
+    #[test]
     fn playlist_wraps_and_skips_other_files() {
         let f = |n: &str| PathBuf::from(n);
         let all = vec![f("b.MP3"), f("a.mp4"), f("c.txt")];

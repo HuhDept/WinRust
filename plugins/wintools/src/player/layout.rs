@@ -216,17 +216,6 @@ pub(super) fn open_menu(h: HWND, i: usize) {
     }
 }
 
-thread_local!(static BEFORE_MUTE: std::cell::Cell<f32> = const { std::cell::Cell::new(0.8) }); // what a second click on the speaker comes back to
-
-pub(super) fn mute(h: HWND) {
-    let v = volume();
-    if v > 0.0 {
-        BEFORE_MUTE.set(v);
-    }
-    set_vol(if v > 0.0 { 0.0 } else { BEFORE_MUTE.get() });
-    redraw(h);
-}
-
 pub(super) fn activate(h: HWND, part: Part) {
     match part {
         Part::Menu(i) => open_menu(h, i),
