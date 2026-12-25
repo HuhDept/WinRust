@@ -46,6 +46,7 @@ fn main() {
         // separate taskbar buttons, each with its own icon
         unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(gui::w(&format!("WinRust.{tool}")).as_ptr()) };
     }
+    theme::load();
     match tool.as_str() {
         "notepad" => notepad::run(file),
         "calc" => calc::run(),
