@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn a_pin_leaves_the_opened_document_out() {
-        let there = |_: &str| true;
+        let there = |p: &str| !p.ends_with(" /s"); // no file has that name
         assert_eq!(without_document(r#""C:\My files\a b.txt""#, there), "");
         assert_eq!(without_document(r"C:\My files\a b.txt", there), "");
         assert_eq!(without_document(r#"--new "C:\a b.txt" --x"#, there), "--new --x");
