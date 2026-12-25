@@ -178,7 +178,7 @@ mod quarantine;
 mod system;
 use system::{free_space, measure, records_access, system_items, system_tool};
 
-pub use quarantine::{purge, restore};
+pub use quarantine::{purge, quarantined, restore};
 use quarantine::{quarantine, remove};
 #[cfg(test)]
 use quarantine::{parse, save};

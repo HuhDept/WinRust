@@ -9,6 +9,11 @@ fn mpath(drive: char) -> PathBuf {
     env::current_exe().expect("exe path").with_file_name(format!("quarantine-{}.tsv", drive.to_ascii_uppercase()))
 }
 
+/// The drives with a list of quarantined items.
+pub fn quarantined() -> Vec<char> {
+    ('A'..='Z').filter(|&d| mpath(d).is_file()).collect()
+}
+
 /// Closes the quarantine folder to everyone but administrators and SYSTEM (inherited from a drive root, users could edit it).
 /// The owner goes too: whoever created the folder first could otherwise grant themselves access again.
 fn lock(root: &Path) {

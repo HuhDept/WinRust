@@ -108,8 +108,14 @@ fn main() {
         std::process::exit(2);
     };
     let (logical, json) = (flag("--logical"), flag("--json"));
-    if flag("--restore") { return clean::restore(drive); }
-    if flag("--purge") { return clean::purge(drive, true); }
+    if flag("--restore") || flag("--purge") {
+        // each drive has its own quarantine, and the hints name no drive: without one, all of them
+        let named = a.iter().any(|x| !x.starts_with("--"));
+        for d in if named { vec![drive] } else { clean::quarantined() } {
+            if flag("--restore") { clean::restore(d); } else { clean::purge(d, true); }
+        }
+        return;
+    }
     let t = std::time::Instant::now();
     let out = scan_detailed(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     for issue in &out.issues { eprintln!("{}", issue.message()); }
