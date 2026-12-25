@@ -1,5 +1,5 @@
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::{Shell::*, WindowsAndMessaging::*}}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::clip::ui;
 
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
@@ -32,6 +32,26 @@ pub(super) fn hdrop_paths(o: &IDataObject) -> Result<Vec<PathBuf>> {
         ReleaseStgMedium(&mut med);
         Ok(out)
     }
+}
+
+/// A drag with the right button: the folder's own drop target shows Explorer's menu (copy, move or link here, and what other
+/// programs add, such as "Extract here") and does what is chosen there.
+pub(super) fn ask(main: isize, o: &IDataObject, paths: &[PathBuf], pt: &POINTL, allowed: DROPEFFECT, to: &Path) -> Result<DROPEFFECT> {
+    let h = HWND(main as *mut c_void);
+    let mut eff = allowed;
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(to), None)?;
+        let folder: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
+        let target: IDropTarget = folder.CreateViewObject(h)?;
+        target.DragEnter(o, MK_RBUTTON, *pt, &mut eff)?;
+        let _ = SetForegroundWindow(h); // a menu of a window in the background does not close by itself
+        eff = allowed;
+        target.Drop(o, MODIFIERKEYS_FLAGS(0), *pt, &mut eff)?;
+        // a move within a drive answers "none", like Cancel: there the files are gone from their place
+        if eff != DROPEFFECT_NONE || paths.iter().any(|p| p.symlink_metadata().is_err()) { crate::undo::record_unsupported(); }
+        let _ = PostMessageW(Some(h), crate::WM_APP, WPARAM(0), LPARAM(0));
+    }
+    Ok(eff)
 }
 
 /// What lies under a drop: a folder (its folder), the Recycle Bin, or a file to run with the dropped files (#1055).
