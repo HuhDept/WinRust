@@ -1,3 +1,80 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>Un shell pour Windows pensé pour le clavier, à la place de la barre des tâches.</b><br>Une barre fine, un dock et un lanceur qui ouvre les applications, change les réglages, calcule et trouve les fichiers. Rust natif, sans Electron.</p>
+
+<p align="center">
+  <a href="#installer-veloce">Installer</a> ·
+  <a href="#raccourcis-de-veloce">Raccourcis</a> ·
+  <a href="#réglages-de-veloce">Réglages</a> ·
+  <a href="#supprimer-veloce">Supprimer</a> ·
+  <a href="#basé-sur-winrust">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <b>Français</b></p>
+
+Veloce repose sur [WinRust](https://github.com/Lemxy/WinRust), dont ce dépôt est un fork. Veloce fonctionne à côté de l’Explorateur : `explorer.exe` continue de tourner et la barre des tâches de Windows revient quand vous quittez veloce.
+
+## Ce que fait veloce
+
+- **Lanceur :** appuyez sur Win et tapez. Applications (les plus utilisées d’abord), pages des Paramètres, actions (`wifi off`, `vol 30`, `lock`), calculs et unités (`15% of 80`, `5 km in miles`). Les fichiers aussi, quand rust-search de WinRust est lancé. Tab sur une ligne montre ce qu’on peut en faire.
+- **Dock :** applications épinglées et ouvertes, y compris celles du Store. Clic droit sur une application pour voir ses fenêtres ou l’épingler.
+- **Barre :** horloge avec calendrier, icônes de la zone de notification, notifications, paramètres rapides (Wi-Fi, Bluetooth, volume, luminosité), mémoire avec boutons d’alimentation.
+- **Historique du presse-papiers :** collez un texte copié plus tôt, ou cochez-en plusieurs pour les coller ensemble. Il reste en mémoire seulement, et les copies qu’un gestionnaire de mots de passe marque comme privées sont ignorées.
+- **Démarre à la connexion**, avec des droits d’utilisateur normaux. Clic droit sur la barre pour le désactiver.
+- **12 langues**, et des réglages appliqués dès l’enregistrement du fichier.
+
+## Raccourcis de veloce
+
+| Touches | Effet |
+|---|---|
+| Win | Ouvrir le lanceur |
+| Win+1 … Win+9 | Lancer ou ramener devant les applications du dock, dans l’ordre |
+| Win+A | Paramètres rapides |
+| Win+N | Notifications |
+| Win+V | Historique du presse-papiers : Entrée colle, Espace en coche plusieurs, P épingle, Suppr supprime |
+| Tab (dans le lanceur) | Actions de la ligne sélectionnée |
+| Échap | Fermer ce qui est ouvert |
+
+## Installer veloce
+
+Il n’y a pas encore de version de veloce prête à télécharger : il faut la compiler. Il vous faut Windows 11 64 bits, [Git](https://git-scm.com) et [Rust](https://rustup.rs) avec la chaîne d’outils MSVC.
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+Ouvrez ensuite l’Invite de commandes **en tant qu’administrateur** dans le même dossier et exécutez ces commandes une par une :
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **Désactivez les mises à jour automatiques avant chaque installation**, comme ci-dessus. L’outil de mise à jour télécharge les versions de WinRust, qui ne contiennent pas veloce. N’installez pas veloce avec topbar, la barre de WinRust.
+
+## Réglages de veloce
+
+Deux fichiers, appliqués environ deux secondes après l’enregistrement : [`veloce.toml`](veloce.toml) (ce que montrent la barre et le dock) et [`palette.toml`](palette.toml) (couleurs, police, tailles). Leurs commentaires, en anglais, expliquent chaque réglage.
+
+Pour les modifier, copiez le fichier de `%ProgramData%\WinRust\` vers `%APPDATA%\WinRust\` et modifiez la copie : veloce la lit en premier.
+
+## Supprimer veloce
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+À exécuter en tant qu’administrateur, dans le dossier de compilation. La barre des tâches de Windows revient ; seuls vos propres réglages dans `%APPDATA%\WinRust\` et le journal d’installation restent. Si la barre des tâches manque après un plantage, lancez `veloce.exe --restore`.
+
+---
+
+## Basé sur WinRust
+
+Tout ce qui suit est la page de WinRust : le gestionnaire de fichiers, la recherche, le Gestionnaire des tâches et d’autres programmes que veloce peut utiliser. Ses boutons de téléchargement mènent aux versions de WinRust, **qui ne contiennent pas veloce**.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="140"></p>
 
 <h1 align="center">WinRust</h1>
@@ -25,8 +102,6 @@
   <a href="#communauté">Communauté</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
 </p>
-
-<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <b>Français</b></p>
 
 ![La barre WinRust et son menu des paramètres, thème Rubis](docs/screenshots/taskbar.webp)
 

@@ -1,10 +1,85 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>以键盘为先的 Windows 外壳，取代任务栏。</b><br>一条细长的顶部栏、一个程序坞，以及能启动应用、更改设置、计算和查找文件的启动器。原生 Rust，不用 Electron。</p>
+
+<p align="center">
+  <a href="#安装-veloce">安装</a> ·
+  <a href="#veloce-快捷键">快捷键</a> ·
+  <a href="#veloce-设置">设置</a> ·
+  <a href="#卸载-veloce">卸载</a> ·
+  <a href="#基于-winrust">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <b>简体中文</b> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+
+Veloce 基于 [WinRust](https://github.com/Lemxy/WinRust)，本仓库是它的一个分支。Veloce 与资源管理器并行运行：`explorer.exe` 继续运行，退出 veloce 后 Windows 任务栏会恢复。
+
+## veloce 能做什么
+
+- **启动器：** 按 Win 然后输入。应用（常用的排在前面）、设置页面、操作（`wifi off`、`vol 30`、`lock`）、计算和单位换算（`15% of 80`、`5 km in miles`）。WinRust 的 rust-search 运行时还能查找文件。在某一行上按 Tab 显示可对它执行的操作。
+- **程序坞：** 固定的和打开的应用，包括 Store 应用。右键单击应用可查看其窗口或固定它。
+- **顶部栏：** 带日历的时钟、托盘图标、通知、快速设置（Wi-Fi、蓝牙、音量、亮度）、带电源按钮的内存显示。
+- **剪贴板历史：** 粘贴之前复制的文本，或勾选多条一起粘贴。历史只保存在内存中，密码管理器标记为私密的内容不会保留。
+- **登录时启动**，使用普通用户权限。右键单击顶部栏可关闭。
+- **12 种语言**，设置在保存文件后即可生效。
+
+## veloce 快捷键
+
+| 按键 | 作用 |
+|---|---|
+| Win | 打开启动器 |
+| Win+1 … Win+9 | 按顺序启动或切换到程序坞里的应用 |
+| Win+A | 快速设置 |
+| Win+N | 通知 |
+| Win+V | 剪贴板历史：Enter 粘贴，空格勾选多条，P 固定，Delete 删除 |
+| Tab（在启动器中） | 对所选行的操作 |
+| Esc | 关闭打开的面板 |
+
+## 安装 veloce
+
+veloce 目前还没有现成的下载，需要自己编译。你需要 64 位 Windows 11、[Git](https://git-scm.com) 和使用 MSVC 工具链的 [Rust](https://rustup.rs)。
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+然后在同一文件夹中**以管理员身份**打开命令提示符，逐条运行：
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **每次安装前都要先关闭自动更新**，如上所示。更新程序下载的是 WinRust 自己的版本，其中不包含 veloce。不要把 veloce 与 WinRust 自带的任务栏 topbar 一起安装。
+
+## veloce 设置
+
+共两个文件，保存后约两秒生效：[`veloce.toml`](veloce.toml)（顶部栏和程序坞显示什么）和 [`palette.toml`](palette.toml)（颜色、字体、尺寸）。文件里的注释（英文）说明了每一项设置。
+
+要修改设置，请把文件从 `%ProgramData%\WinRust\` 复制到 `%APPDATA%\WinRust\`，然后编辑副本：veloce 会优先读取它。
+
+## 卸载 veloce
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+在编译所用的文件夹中以管理员身份运行。Windows 任务栏会恢复；只保留 `%APPDATA%\WinRust\` 中你自己的设置和安装日志。如果崩溃后任务栏没有出现，请运行 `veloce.exe --restore`。
+
+---
+
+## 基于 WinRust
+
+以下是 WinRust 自己的页面，介绍文件管理器、搜索、任务管理器以及其他可与 veloce 配合使用的程序。其中的下载按钮指向 WinRust 的版本，**不包含 veloce**。
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="160"></p>
 
 <h1 align="center">WinRust</h1>
 
 **用 Rust 编写的 Windows 外壳：比系统自带的更快、更轻。** 一批原生小程序（不用 .NET，不用 Electron）替换掉 Windows 的部件：任务栏、资源管理器、文件搜索、任务管理器，另外还有磁盘清理、磁盘占用图和图片查看器。一个安装程序全部装好，一个按钮全部卸掉。
-
-[English](README.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | [Português (Brasil)](README.pt-BR.md) | **简体中文** | [한국어](README.ko.md)
 
 <p align="center">
   <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>

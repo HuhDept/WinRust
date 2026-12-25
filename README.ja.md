@@ -1,10 +1,85 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>タスクバーの代わりに使う、キーボード中心の Windows シェル。</b><br>細いバー、ドック、そしてアプリの起動・設定の変更・計算・ファイル検索ができるランチャー。ネイティブ Rust 製で、Electron は使いません。</p>
+
+<p align="center">
+  <a href="#veloce-のインストール">インストール</a> ·
+  <a href="#veloce-のショートカット">ショートカット</a> ·
+  <a href="#veloce-の設定">設定</a> ·
+  <a href="#veloce-の削除">削除</a> ·
+  <a href="#winrust-がベース">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <b>日本語</b> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+
+Veloce は [WinRust](https://github.com/Lemxy/WinRust) を土台にしており、このリポジトリはそのフォークです。Veloce はエクスプローラーと並行して動きます。`explorer.exe` は動作し続け、veloce を終了すると Windows のタスクバーが戻ります。
+
+## veloce でできること
+
+- **ランチャー:** Win を押して入力します。アプリ (よく使うものが先)、設定のページ、操作 (`wifi off`、`vol 30`、`lock`)、計算と単位変換 (`15% of 80`、`5 km in miles`)。WinRust の rust-search が動いていればファイルも探せます。行の上で Tab を押すと、できる操作が表示されます。
+- **ドック:** ピン留めしたアプリと開いているアプリ (Store アプリを含む)。右クリックでウィンドウの一覧やピン留め。
+- **バー:** カレンダー付きの時計、トレイ アイコン、通知、クイック設定 (Wi-Fi、Bluetooth、音量、明るさ)、電源ボタン付きのメモリ表示。
+- **クリップボード履歴:** 以前コピーしたテキストを貼り付けたり、複数を選んでまとめて貼り付けたりできます。履歴はメモリ内だけに保持され、パスワード マネージャーが非公開と印を付けたコピーは残しません。
+- **サインイン時に起動**します (通常のユーザー権限)。バーの右クリックでオフにできます。
+- **12 言語**に対応し、設定はファイルを保存すると反映されます。
+
+## veloce のショートカット
+
+| キー | 動作 |
+|---|---|
+| Win | ランチャーを開く |
+| Win+1 … Win+9 | ドックのアプリを順番どおりに起動または前面に表示 |
+| Win+A | クイック設定 |
+| Win+N | 通知 |
+| Win+V | クリップボード履歴: Enter で貼り付け、Space で複数選択、P でピン留め、Delete で削除 |
+| Tab (ランチャー内) | 選択中の行に対する操作 |
+| Esc | 開いているものを閉じる |
+
+## veloce のインストール
+
+veloce のビルド済みダウンロードはまだないため、自分でビルドします。64 ビット版の Windows 11、[Git](https://git-scm.com)、MSVC ツールチェーンの [Rust](https://rustup.rs) が必要です。
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+次に、同じフォルダーでコマンド プロンプトを**管理者として**開き、1 行ずつ実行します:
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **インストールのたびに、上のとおり先に自動更新をオフにしてください。** 自動更新は veloce を含まない WinRust のリリースをダウンロードします。WinRust 自身のバーである topbar と一緒にインストールしないでください。
+
+## veloce の設定
+
+設定ファイルは 2 つで、保存後およそ 2 秒で反映されます: [`veloce.toml`](veloce.toml) (バーとドックに表示するもの) と [`palette.toml`](palette.toml) (色、フォント、サイズ)。各設定はファイル内のコメント (英語) で説明しています。
+
+変更するには、`%ProgramData%\WinRust\` のファイルを `%APPDATA%\WinRust\` にコピーして、コピーのほうを編集します。veloce はそちらを先に読み込みます。
+
+## veloce の削除
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+ビルドしたフォルダーで、管理者として実行します。Windows のタスクバーが戻り、残るのは `%APPDATA%\WinRust\` にある自分の設定とインストール ログだけです。クラッシュ後にタスクバーが消えたままの場合は、`veloce.exe --restore` を実行してください。
+
+---
+
+## WinRust がベース
+
+ここから下は WinRust 自身のページです。ファイル マネージャー、検索、タスク マネージャーなど、veloce と組み合わせて使えるプログラムを紹介しています。ダウンロード ボタンの先は WinRust のリリースで、**veloce は含まれていません**。
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="160"></p>
 
 <h1 align="center">WinRust</h1>
 
 **Rust で書かれた Windows シェル: 標準のものより高速で軽量です。** Windows の一部を置き換える小さなネイティブ プログラム群 (.NET も Electron も不要): タスクバー、エクスプローラー、ファイル検索、タスク マネージャー、さらにディスク クリーナー、ディスク マップ、フォト ビューアー。インストーラー 1 つで導入でき、ボタン 1 つですべて元に戻せます。
-
-[English](README.md) | [Русский](README.ru.md) | 日本語 | [Português (Brasil)](README.pt-BR.md) | [简体中文](README.zh.md) | [한국어](README.ko.md)
 
 <p align="center">
   <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>

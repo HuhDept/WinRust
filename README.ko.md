@@ -1,3 +1,80 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>작업 표시줄을 대신하는, 키보드 중심의 Windows 셸.</b><br>얇은 바와 독, 그리고 앱 실행, 설정 변경, 계산, 파일 찾기를 할 수 있는 실행기. 네이티브 Rust로 만들었고 Electron을 쓰지 않습니다.</p>
+
+<p align="center">
+  <a href="#veloce-설치">설치</a> ·
+  <a href="#veloce-단축키">단축키</a> ·
+  <a href="#veloce-설정">설정</a> ·
+  <a href="#veloce-제거">제거</a> ·
+  <a href="#winrust-기반">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <b>한국어</b> | <a href="README.fr.md">Français</a></p>
+
+Veloce는 [WinRust](https://github.com/Lemxy/WinRust)를 바탕으로 하며, 이 저장소는 그 포크입니다. Veloce는 탐색기와 나란히 실행됩니다. `explorer.exe`는 계속 실행되고, veloce를 종료하면 Windows 작업 표시줄이 돌아옵니다.
+
+## veloce로 할 수 있는 일
+
+- **실행기:** Win을 누르고 입력하세요. 앱(자주 쓰는 앱이 먼저), 설정 페이지, 동작(`wifi off`, `vol 30`, `lock`), 계산과 단위 변환(`15% of 80`, `5 km in miles`). WinRust의 rust-search가 실행 중이면 파일도 찾습니다. 줄에서 Tab을 누르면 할 수 있는 동작이 나옵니다.
+- **독:** 고정한 앱과 열린 앱(Store 앱 포함). 앱을 마우스 오른쪽 단추로 클릭하면 창 목록이나 고정이 나옵니다.
+- **바:** 달력이 있는 시계, 트레이 아이콘, 알림, 빠른 설정(Wi-Fi, Bluetooth, 볼륨, 밝기), 전원 단추가 있는 메모리 표시.
+- **클립보드 기록:** 전에 복사한 텍스트를 붙여넣거나, 여러 개를 선택해 한꺼번에 붙여넣습니다. 기록은 메모리에만 남으며, 암호 관리자가 비공개로 표시한 내용은 보관하지 않습니다.
+- **로그인할 때 시작**하며 일반 사용자 권한으로 실행됩니다. 바를 마우스 오른쪽 단추로 클릭해 끌 수 있습니다.
+- **12개 언어**를 지원하고, 설정은 파일을 저장하면 적용됩니다.
+
+## veloce 단축키
+
+| 키 | 동작 |
+|---|---|
+| Win | 실행기 열기 |
+| Win+1 … Win+9 | 독의 앱을 순서대로 실행하거나 앞으로 가져오기 |
+| Win+A | 빠른 설정 |
+| Win+N | 알림 |
+| Win+V | 클립보드 기록: Enter로 붙여넣기, Space로 여러 개 선택, P로 고정, Delete로 제거 |
+| Tab (실행기에서) | 선택한 줄의 동작 |
+| Esc | 열린 것 닫기 |
+
+## veloce 설치
+
+아직 바로 내려받을 수 있는 veloce가 없어 직접 빌드해야 합니다. 64비트 Windows 11, [Git](https://git-scm.com), MSVC 도구 체인을 쓰는 [Rust](https://rustup.rs)가 필요합니다.
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+그런 다음 같은 폴더에서 명령 프롬프트를 **관리자 권한으로** 열고 한 줄씩 실행하세요:
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **설치할 때마다 위와 같이 먼저 자동 업데이트를 끄세요.** 업데이트 프로그램은 veloce가 들어 있지 않은 WinRust 릴리스를 내려받습니다. WinRust의 자체 바인 topbar와 함께 설치하지 마세요.
+
+## veloce 설정
+
+파일은 두 개이며 저장하고 약 2초 안에 적용됩니다: [`veloce.toml`](veloce.toml)(바와 독에 표시할 것)과 [`palette.toml`](palette.toml)(색, 글꼴, 크기). 파일 안의 주석(영어)이 각 설정을 설명합니다.
+
+바꾸려면 `%ProgramData%\WinRust\`의 파일을 `%APPDATA%\WinRust\`로 복사한 뒤 복사본을 편집하세요. veloce는 그 파일을 먼저 읽습니다.
+
+## veloce 제거
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+빌드한 폴더에서 관리자 권한으로 실행하세요. Windows 작업 표시줄이 돌아오고, `%APPDATA%\WinRust\`에 있는 본인의 설정과 설치 로그만 남습니다. 비정상 종료 뒤 작업 표시줄이 보이지 않으면 `veloce.exe --restore`를 실행하세요.
+
+---
+
+## WinRust 기반
+
+아래는 WinRust 자체의 페이지로, 파일 관리자, 검색, 작업 관리자 등 veloce와 함께 쓸 수 있는 프로그램을 소개합니다. 다운로드 단추는 **veloce가 들어 있지 않은** WinRust 릴리스로 연결됩니다.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="140"></p>
 
 <h1 align="center">WinRust</h1>
@@ -25,8 +102,6 @@
   <a href="#커뮤니티">커뮤니티</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
 </p>
-
-<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <b>한국어</b></p>
 
 ![Ruby 테마의 WinRust 작업 표시줄과 설정 메뉴](docs/screenshots/taskbar.webp)
 

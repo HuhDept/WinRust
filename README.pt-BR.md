@@ -1,10 +1,85 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>Um shell para Windows feito para o teclado, no lugar da barra de tarefas.</b><br>Uma barra fina, um dock e um lançador que abre apps, muda configurações, faz contas e encontra arquivos. Rust nativo, sem Electron.</p>
+
+<p align="center">
+  <a href="#instalar-o-veloce">Instalar</a> ·
+  <a href="#atalhos-do-veloce">Atalhos</a> ·
+  <a href="#configurações-do-veloce">Configurações</a> ·
+  <a href="#remover-o-veloce">Remover</a> ·
+  <a href="#baseado-no-winrust">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <b>Português (Brasil)</b> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+
+O Veloce é baseado no [WinRust](https://github.com/Lemxy/WinRust), e este repositório é um fork dele. O Veloce roda ao lado do Explorer: o `explorer.exe` continua rodando, e a barra de tarefas do Windows volta quando você sai do veloce.
+
+## O que o veloce faz
+
+- **Lançador:** pressione Win e digite. Apps (os mais usados primeiro), páginas das Configurações, ações (`wifi off`, `vol 30`, `lock`), contas e unidades (`15% of 80`, `5 km in miles`). Arquivos também, quando o rust-search do WinRust está rodando. Tab numa linha mostra o que dá para fazer com ela.
+- **Dock:** apps fixados e abertos, inclusive os da Store. Clique com o botão direito num app para ver suas janelas ou fixá-lo.
+- **Barra:** relógio com calendário, ícones da bandeja, notificações, configurações rápidas (Wi-Fi, Bluetooth, volume, brilho), memória com botões de energia.
+- **Histórico da área de transferência:** cole um texto copiado antes, ou marque vários e cole todos juntos. Ele fica só na memória, e as cópias que um gerenciador de senhas marca como privadas ficam de fora.
+- **Inicia ao entrar**, com direitos normais de usuário. Clique com o botão direito na barra para desativar.
+- **12 idiomas**, e configurações aplicadas ao salvar o arquivo.
+
+## Atalhos do veloce
+
+| Teclas | O que fazem |
+|---|---|
+| Win | Abrir o lançador |
+| Win+1 … Win+9 | Abrir ou trazer para a frente os apps do dock, na ordem |
+| Win+A | Configurações rápidas |
+| Win+N | Notificações |
+| Win+V | Histórico da área de transferência: Enter cola, Espaço marca vários, P fixa, Delete remove |
+| Tab (no lançador) | Ações da linha selecionada |
+| Esc | Fechar o que está aberto |
+
+## Instalar o veloce
+
+Ainda não há um download pronto do veloce, então é preciso compilá-lo. Você precisa do Windows 11 de 64 bits, do [Git](https://git-scm.com) e do [Rust](https://rustup.rs) com o conjunto de ferramentas MSVC.
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+Depois abra o Prompt de Comando **como administrador** na mesma pasta e execute um comando de cada vez:
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **Desative as atualizações automáticas antes de cada instalação**, como acima. O atualizador baixa as versões do próprio WinRust, que não incluem o veloce. Não instale o veloce junto com o topbar, a barra do WinRust.
+
+## Configurações do veloce
+
+Dois arquivos, aplicados cerca de dois segundos depois de salvar: [`veloce.toml`](veloce.toml) (o que a barra e o dock mostram) e [`palette.toml`](palette.toml) (cores, fonte, tamanhos). Os comentários neles, em inglês, explicam cada configuração.
+
+Para mudá-las, copie o arquivo de `%ProgramData%\WinRust\` para `%APPDATA%\WinRust\` e edite a cópia: o veloce lê essa primeiro.
+
+## Remover o veloce
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+Execute como administrador, na pasta em que você compilou. A barra de tarefas do Windows volta; ficam só as suas próprias configurações em `%APPDATA%\WinRust\` e o log de instalação. Se a barra de tarefas sumir depois de uma falha, execute `veloce.exe --restore`.
+
+---
+
+## Baseado no WinRust
+
+Tudo abaixo é a página do próprio WinRust: o gerenciador de arquivos, a pesquisa, o Gerenciador de Tarefas e outros programas com os quais o veloce pode trabalhar. Os botões de download levam às versões do WinRust, **que não incluem o veloce**.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="160"></p>
 
 <h1 align="center">WinRust</h1>
 
 **Um shell do Windows escrito em Rust: mais rápido e mais leve que o original.** Programas nativos pequenos (sem .NET, sem Electron) que substituem partes do Windows: a barra de tarefas, o Explorador de Arquivos, a pesquisa de arquivos, o Gerenciador de Tarefas, além de um limpador de disco, um mapa de disco e um visualizador de fotos. Um instalador coloca tudo, um botão tira tudo.
-
-[English](README.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | Português (Brasil) | [简体中文](README.zh.md) | [한국어](README.ko.md)
 
 <p align="center">
   <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>

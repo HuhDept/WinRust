@@ -1,3 +1,80 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>A keyboard-first shell for Windows, in place of the taskbar.</b><br>A slim bar, a dock and a launcher that starts apps, changes settings, does sums and finds files. Native Rust, no Electron.</p>
+
+<p align="center">
+  <a href="#install-veloce">Install</a> ·
+  <a href="#veloce-shortcuts">Shortcuts</a> ·
+  <a href="#veloce-settings">Settings</a> ·
+  <a href="#remove-veloce">Remove</a> ·
+  <a href="#built-on-winrust">WinRust</a>
+</p>
+
+<p align="center"><b>English</b> | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+
+Veloce is built on [WinRust](https://github.com/Lemxy/WinRust) and this repository is a fork of it. Veloce runs next to Explorer: `explorer.exe` keeps running, and the Windows taskbar comes back when you quit veloce.
+
+## What veloce does
+
+- **Launcher:** press Win and type. Apps (the ones you use most first), Settings pages, actions (`wifi off`, `vol 30`, `lock`), sums and units (`15% of 80`, `5 km in miles`). Files too, when WinRust's rust-search is running. Tab on a row lists what you can do with it.
+- **Dock:** pinned and open apps, Store apps included. Right-click an app for its windows or to pin it.
+- **Bar:** clock with a calendar, tray icons, notifications, quick settings (Wi-Fi, Bluetooth, volume, brightness), memory with power buttons.
+- **Clipboard history:** paste an earlier text, or tick several and paste them together. It stays in memory only, and copies a password manager marks as private are left out.
+- **Starts when you sign in**, with normal user rights. Right-click the bar to turn that off.
+- **12 languages**, and settings that apply as you save the file.
+
+## Veloce shortcuts
+
+| Keys | What they do |
+|---|---|
+| Win | Open the launcher |
+| Win+1 … Win+9 | Start or bring forward the dock's apps, in order |
+| Win+A | Quick settings |
+| Win+N | Notifications |
+| Win+V | Clipboard history: Enter pastes, Space ticks several, P pins, Delete removes |
+| Tab (in the launcher) | Actions for the selected row |
+| Esc | Close what is open |
+
+## Install veloce
+
+There is no ready-made download of veloce yet, so you build it. You need 64-bit Windows 11, [Git](https://git-scm.com) and [Rust](https://rustup.rs) with the MSVC toolchain.
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+Then open Command Prompt **as administrator** in the same folder and run these one at a time:
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **Turn automatic updates off before every install**, as above. The updater downloads WinRust's own releases, which do not include veloce. Do not install veloce together with topbar, WinRust's own bar.
+
+## Veloce settings
+
+Two files, applied within about two seconds of saving: [`veloce.toml`](veloce.toml) (what the bar and dock show) and [`palette.toml`](palette.toml) (colours, font, sizes). The comments in them explain every setting.
+
+To change them, copy the file from `%ProgramData%\WinRust\` to `%APPDATA%\WinRust\` and edit the copy: veloce reads that one first.
+
+## Remove veloce
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+Run it as administrator, in the folder you built in. The Windows taskbar comes back; only your own settings in `%APPDATA%\WinRust\` and the install log stay. If the taskbar is ever missing after a crash, run `veloce.exe --restore`.
+
+---
+
+## Built on WinRust
+
+Everything below is WinRust's own page: the file manager, search, Task Manager and other programs veloce can work with. Its download buttons lead to WinRust's releases, **which do not include veloce**.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="140"></p>
 
 <h1 align="center">WinRust</h1>
@@ -25,8 +102,6 @@
   <a href="#community">Community</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
 </p>
-
-<p align="center">English | <a href="README.ru.md">Русский</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
 
 ![The WinRust bar with its settings menu, Ruby theme](docs/screenshots/taskbar.webp)
 

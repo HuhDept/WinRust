@@ -1,3 +1,80 @@
+<h1 align="center">Veloce</h1>
+
+<p align="center"><b>Оболочка для Windows, рассчитанная на клавиатуру, вместо панели задач.</b><br>Тонкая панель, док и лаунчер, который запускает приложения, меняет настройки, считает и находит файлы. Нативный Rust, без Electron.</p>
+
+<p align="center">
+  <a href="#установка-veloce">Установка</a> ·
+  <a href="#клавиши-veloce">Клавиши</a> ·
+  <a href="#настройки-veloce">Настройки</a> ·
+  <a href="#удаление-veloce">Удаление</a> ·
+  <a href="#основано-на-winrust">WinRust</a>
+</p>
+
+<p align="center"><a href="README.md">English</a> | <b>Русский</b> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a> | <a href="README.fr.md">Français</a></p>
+
+Veloce построен на [WinRust](https://github.com/Lemxy/WinRust), этот репозиторий — его форк. Veloce работает рядом с Проводником: `explorer.exe` продолжает работать, а панель задач Windows возвращается, когда вы закрываете veloce.
+
+## Что умеет veloce
+
+- **Лаунчер:** нажмите Win и печатайте. Приложения (часто используемые первыми), разделы Параметров, действия (`wifi off`, `vol 30`, `lock`), вычисления и единицы (`15% of 80`, `5 km in miles`). И файлы, если запущен rust-search из WinRust. Tab на строке показывает, что с ней можно сделать.
+- **Док:** закреплённые и открытые приложения, в том числе из Store. Правый клик по приложению — его окна или закрепление.
+- **Панель:** часы с календарём, значки трея, уведомления, быстрые настройки (Wi-Fi, Bluetooth, громкость, яркость), память с кнопками питания.
+- **История буфера обмена:** вставьте скопированный ранее текст или отметьте несколько и вставьте их вместе. Она хранится только в памяти, а то, что менеджер паролей помечает как личное, не сохраняется.
+- **Запускается при входе**, с обычными правами пользователя. Отключается правым кликом по панели.
+- **12 языков**, а настройки применяются при сохранении файла.
+
+## Клавиши veloce
+
+| Клавиши | Что делают |
+|---|---|
+| Win | Открыть лаунчер |
+| Win+1 … Win+9 | Запустить или вывести вперёд приложения дока, по порядку |
+| Win+A | Быстрые настройки |
+| Win+N | Уведомления |
+| Win+V | История буфера обмена: Enter вставляет, пробел отмечает несколько, P закрепляет, Delete удаляет |
+| Tab (в лаунчере) | Действия для выбранной строки |
+| Esc | Закрыть открытое |
+
+## Установка veloce
+
+Готовой сборки veloce пока нет, её нужно собрать самому. Понадобятся 64-разрядная Windows 11, [Git](https://git-scm.com) и [Rust](https://rustup.rs) с набором инструментов MSVC.
+
+```powershell
+git clone https://github.com/patrickyong/Veloce.git
+cd Veloce
+powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+```
+
+Затем откройте командную строку **от имени администратора** в той же папке и выполните команды по одной:
+
+```bat
+start /wait "" target\release\plugin-launcher.exe autoupdate off
+start /wait "" target\release\plugin-launcher.exe install veloce --yes
+```
+
+> [!WARNING]
+> **Отключайте автоматические обновления перед каждой установкой**, как показано выше. Обновление скачивает выпуски WinRust, в которых нет veloce. Не ставьте veloce вместе с topbar, собственной панелью WinRust.
+
+## Настройки veloce
+
+Два файла, применяются примерно через две секунды после сохранения: [`veloce.toml`](veloce.toml) (что показывают панель и док) и [`palette.toml`](palette.toml) (цвета, шрифт, размеры). Каждая настройка описана в комментариях к ним (на английском).
+
+Чтобы изменить их, скопируйте файл из `%ProgramData%\WinRust\` в `%APPDATA%\WinRust\` и правьте копию: veloce читает её первой.
+
+## Удаление veloce
+
+```bat
+start /wait "" target\release\plugin-launcher.exe uninstall veloce
+```
+
+Запускайте от имени администратора в папке, где собирали. Панель задач Windows вернётся; останутся только ваши собственные настройки в `%APPDATA%\WinRust\` и журнал установки. Если после сбоя панели задач нет, запустите `veloce.exe --restore`.
+
+---
+
+## Основано на WinRust
+
+Всё, что ниже, — страница самого WinRust: файловый менеджер, поиск, диспетчер задач и другие программы, с которыми работает veloce. Кнопки загрузки ведут на выпуски WinRust, **в которых нет veloce**.
+
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="140"></p>
 
 <h1 align="center">WinRust</h1>
@@ -25,8 +102,6 @@
   <a href="#сообщество">Сообщество</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
 </p>
-
-<p align="center"><a href="README.md">English</a> | <b>Русский</b> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.zh.md">简体中文</a> | <a href="README.ko.md">한국어</a></p>
 
 ![Панель WinRust с меню настроек, тема «Рубин»](docs/screenshots/taskbar.webp)
 
