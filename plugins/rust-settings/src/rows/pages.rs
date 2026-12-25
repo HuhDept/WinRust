@@ -90,11 +90,11 @@ pub(crate) fn pages() -> Vec<Page> {
     let head = |s: &str| Row::Header(s.into());
     vec![
         Page { title: t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран").into(), rows: display_rows() },
-        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", es: "Sonido", fr: "Son", tr: "Ses", tw: "音效", ko: "소리", uk: "Звук").into(), rows: sound_rows() },
+        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", es: "Sonido", fr: "Son", tr: "Ses", tw: "音效", ko: "소리", uk: "Звук", de: "Sound").into(), rows: sound_rows() },
         Page { title: t!("Питание и диски", "Power & storage", ja: "電源とストレージ", pt: "Energia e armazenamento", zh: "电源和存储", es: "Energía y almacenamiento", de: "Energie und Speicher", fr: "Alimentation et stockage", tr: "Güç ve depolama", tw: "電源與儲存空間", ko: "전원 및 저장소", uk: "Живлення та диски").into(), rows: power_rows() },
         Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа").into(), rows: network_rows() },
         Page { title: "Bluetooth".into(), rows: bt_rows() },
-        Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", es: "Aplicaciones", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱", uk: "Програми").into(), rows: vec![] }, // read when the page opens
+        Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", es: "Aplicaciones", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱", uk: "Програми", de: "Apps").into(), rows: vec![] }, // read when the page opens
         Page { title: t!("Приложения по умолчанию", "Default apps", ja: "既定のアプリ", pt: "Aplicativos padrão", zh: "默认应用", es: "Aplicaciones predeterminadas", de: "Standard-Apps", fr: "Applications par défaut", tr: "Varsayılan uygulamalar", tw: "預設應用程式", ko: "기본 앱", uk: "Програми за замовчуванням").into(), rows: vec![] }, // read live
         Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", ko: "Windows 업데이트", tw: "Windows Update", uk: "Центр оновлення", fr: "Windows Update", de: "Windows Update", tr: "Windows Update").into(), rows: wu_rows() },
         Page {
@@ -147,9 +147,9 @@ pub(crate) fn pages() -> Vec<Page> {
                 rows.extend(about_storage_rows());
                 rows.extend([
                     head("Windows"),
-                    Row::Info(t!("Выпуск", "Edition", ja: "エディション", pt: "Edição", zh: "发行版", es: "Edición", fr: "Édition", tr: "Sürüm", tw: "發行版本", uk: "Випуск").into(), os_name(&reg("ProductName"), build)),
+                    Row::Info(t!("Выпуск", "Edition", ja: "エディション", pt: "Edição", zh: "发行版", es: "Edición", fr: "Édition", tr: "Sürüm", tw: "發行版本", uk: "Випуск", de: "Edition").into(), os_name(&reg("ProductName"), build)),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія", fr: "Version", de: "Version", tr: "Sürüm").into(), reg("DisplayVersion")),
-                    Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建", uk: "Збірка").into(), reg("CurrentBuild")),
+                    Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建", uk: "Збірка", de: "Build").into(), reg("CurrentBuild")),
                     head("WinRust"),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія", fr: "Version", de: "Version", tr: "Sürüm").into(), winrust_version()),
                     // About keeps installed version visible; update controls live on the WinRust Updates page.

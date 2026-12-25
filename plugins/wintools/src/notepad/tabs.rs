@@ -111,7 +111,7 @@ pub(super) fn save(ask: bool) -> bool {
         let on_disk = match read_before_save(&p) {
             Ok(bytes) => bytes,
             Err(e) => {
-                info(main, &tf!("Не удалось проверить файл {}: {}. Повторите сохранение или выберите «Сохранить как».", "Could not check the disk version of {}: {}. Retry saving or use Save As.", zh: "无法检查磁盘上的文件 {}：{}。请重试保存或使用另存为。", tw: "無法檢查磁碟上的檔案 {}：{}。請重試儲存或使用另存新檔。", uk: "Не вдалося перевірити файл {}: {}. Повторіть збереження або виберіть «Зберегти як».", es: "No se pudo comprobar la versión en disco de {}: {}. Vuelve a guardar o usa Guardar como.", p.display(), e));
+                info(main, &tf!("Не удалось проверить файл {}: {}. Повторите сохранение или выберите «Сохранить как».", "Could not check the disk version of {}: {}. Retry saving or use Save As.", zh: "无法检查磁盘上的文件 {}：{}。请重试保存或使用另存为。", tw: "無法檢查磁碟上的檔案 {}：{}。請重試儲存或使用另存新檔。", uk: "Не вдалося перевірити файл {}: {}. Повторіть збереження або виберіть «Зберегти як».", es: "No se pudo comprobar la versión en disco de {}: {}. Vuelve a guardar o usa Guardar como.", de: "Die Version von {} auf dem Datenträger konnte nicht geprüft werden: {}. Erneut speichern oder „Speichern unter“ verwenden.", p.display(), e));
                 return false;
             }
         };

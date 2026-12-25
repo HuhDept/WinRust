@@ -103,7 +103,7 @@ fn save(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> io::Result<String> {
 
 pub(super) fn paste_data(h: HWND, dir: &Path) {
     if !dir.is_absolute() || !dir.is_dir() {
-        warn(h, t!("Для вставки выберите обычную папку", "Choose a file system folder to paste here", tw: "請選擇檔案系統中的資料夾以貼上內容"));
+        warn(h, t!("Для вставки выберите обычную папку", "Choose a file system folder to paste here", tw: "請選擇檔案系統中的資料夾以貼上內容", de: "Zum Einfügen einen Dateisystemordner wählen"));
         return;
     }
     let data = unsafe {
@@ -113,7 +113,7 @@ pub(super) fn paste_data(h: HWND, dir: &Path) {
         data
     };
     let Some((ext, bytes)) = data else { warn(h, &io::Error::from_raw_os_error(13).to_string()); return };
-    let base = t!("Буфер обмена", "Clipboard", tw: "剪貼簿");
+    let base = t!("Буфер обмена", "Clipboard", tw: "剪貼簿", de: "Zwischenablage");
     match save(dir, base, &ext, &bytes) {
         Ok(name) => {
             record_created(&dir.join(&name), false);
