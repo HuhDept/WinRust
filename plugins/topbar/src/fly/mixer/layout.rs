@@ -72,10 +72,16 @@ pub(in crate::fly) fn scrollbar_thumb(scroll: i32, content_h: i32, vp_h: i32, tr
     if max_scroll <= 0 || track_h <= 0 || content_h <= 0 {
         return None;
     }
-    let thumb_h = ((track_h as f32 * vp_h as f32 / content_h as f32).round() as i32).clamp(24, track_h);
+    let thumb_h = ((track_h as f32 * vp_h as f32 / content_h as f32).round() as i32).clamp(24.min(track_h), track_h);
     let travel = (track_h - thumb_h).max(0);
     let top = track_top + ((scroll.clamp(0, max_scroll) as f32 / max_scroll as f32) * travel as f32).round() as i32;
     Some((top, top + thumb_h))
+}
+
+/// Horizontal slider track bounds (physical px) for app rows given `max_scroll`.
+pub(in crate::fly) fn app_slide_rect(max_scroll: i32) -> RECT {
+    let pad_r = if max_scroll > 0 { 26 } else { 22 };
+    r(58, 0, MIXER_W - pad_r, 0)
 }
 
 /// Logical `(top, bottom)` of app row `index` at `scroll`.
@@ -169,6 +175,7 @@ mod tests {
         assert_eq!(top.0, 10);
         assert_eq!(bot.1, 290);
         assert_eq!(top.1 - top.0, bot.1 - bot.0);
+        assert_eq!(scrollbar_thumb(0, 200, 100, 10, 12), Some((10, 22)));
     }
 
     #[test]
@@ -189,7 +196,9 @@ mod tests {
         assert!(rs.iter().any(|(_, a)| *a == Act::AppMute(0)));
         assert!(rs.iter().any(|(_, a)| *a == Act::AppSlide(0)));
         assert!(rs.iter().any(|(_, a)| *a == Act::AppMute(42)));
-        assert!(rs.iter().any(|(_, a)| *a == Act::AppSlide(42)));
+        let s42 = rs.iter().find(|(_, a)| *a == Act::AppSlide(42)).unwrap().0;
+        let track = app_slide_rect(0);
+        assert_eq!((s42.left, s42.right), (track.left, track.right));
         assert!(rs.iter().any(|(_, a)| *a == Act::Settings("ms-settings:sound")));
         assert_eq!(flyout_x(Kind::Mixer, 360, 1920, 0, 1920, false, 0, 8), 1552);
 

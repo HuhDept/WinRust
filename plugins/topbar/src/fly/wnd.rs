@@ -257,9 +257,6 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 BT_READ.with_borrow_mut(ReadSlot::request);
             }
             if k == Kind::Mixer {
-                if DRAG.get() != 1 {
-                    read_volume();
-                }
                 mixer::request_read();
             }
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer) {

@@ -8,12 +8,15 @@ mod writer;
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
     APPS_CARD_TOP, APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
-    app_row_y, clamp_scroll, current_metrics, mixer_rects, mixer_size, scrollbar_thumb,
+    app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
+    scrollbar_thumb,
 };
 
 use super::*;
 
 pub(in crate::fly) struct MixerSnapshot {
+    pub master: ((i32, bool), String),
+    pub master_turn: u32,
     pub apps: Vec<MixerApp>,
     pub new_icons: Vec<(String, isize)>,
 }
@@ -97,7 +100,8 @@ pub(in crate::fly) fn icon_for(exe: &str) -> HICON {
     if exe.is_empty() {
         return null_mut();
     }
-    MIXER_ICONS.with_borrow(|m| m.get(exe).copied().unwrap_or(null_mut()))
+    let key = exe.to_lowercase();
+    MIXER_ICONS.with_borrow(|m| m.get(&key).copied().unwrap_or(null_mut()))
 }
 
 pub(in crate::fly) fn set_requested(want: bool) {
@@ -129,6 +133,9 @@ pub(in crate::fly) fn deliver(generation: u64) -> bool {
             }
         }
     });
+    if DRAG.get() != 1 && snap.master_turn == crate::status::volume_turn() {
+        crate::status::apply_volume_reading(snap.master.0, std::mem::take(&mut snap.master.1));
+    }
     let dragged = MIXER_DRAG_ID.get();
     MIXER_APPS.with_borrow_mut(|cur| {
         let mut next = std::mem::take(&mut snap.apps);
@@ -154,12 +161,13 @@ pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + '
         return;
     }
     let known: HashSet<String> = MIXER_ICONS.with_borrow(|m| m.keys().cloned().collect());
+    let master_turn = crate::status::volume_turn();
     MIXER_READ.with_borrow_mut(|slot| {
         slot.start(
             generation,
             move || {
-                let (apps, new_icons) = audio::read_snapshot(&known);
-                MixerSnapshot { apps, new_icons }
+                let (master, apps, new_icons) = audio::read_snapshot(&known);
+                MixerSnapshot { master, master_turn, apps, new_icons }
             },
             wake,
         );
@@ -218,10 +226,11 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
     }
 }
 
-/// Continues a per-app slider drag on `WM_MOUSEMOVE`.
+/// Continues a per-app slider drag on `WM_MOUSEMOVE`, even if the row scrolls out of view.
 pub(in crate::fly) fn drag_move(x: i32) -> bool {
     let Some(id) = MIXER_DRAG_ID.get() else { return false };
-    mixer_rects().into_iter().find(|(_, a)| *a == Act::AppSlide(id)).is_some_and(|(rc, _)| slide_app(id, x, rc))
+    let exists = MIXER_APPS.with_borrow(|apps| apps.iter().any(|a| a.id == id));
+    exists && slide_app(id, x, app_slide_rect(current_metrics().max_scroll))
 }
 
 /// Finishes a per-app slider drag on `WM_LBUTTONUP`.

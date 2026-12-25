@@ -82,7 +82,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
-    MBACK.set(None);
+    MBACK.set(MBACK_NEXT.take());
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
@@ -98,15 +98,15 @@ pub fn mark_menu(on: usize) {
 
 pub(super) fn pick_menu(i: usize) {
     let pick = MPICK.take();
+    PICK_BAR.set(unsafe { second_bar() });
     close();
-    MCLOSE.take();
-    MHEAD_ACT.take();
-    MBACK.take();
+    MCLOSE.take(); MHEAD_ACT.take(); MBACK.take();
     if let Some(pick) = pick { pick(i); }
+    PICK_BAR.set(None);
 }
 
-/// What the menu header's back button (and Esc) does.
-pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK.set(Some(Box::new(act))); unsafe { invalidate() }; }
+/// Queues the menu header's back button (and Esc) action for the next `menu(...)` so it renders on the first frame.
+pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK_NEXT.set(Some(Box::new(act))); }
 
 pub(super) fn run_menu_back() {
     let back = MBACK.take();

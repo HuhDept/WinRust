@@ -18,7 +18,7 @@ fn mask(theme: u32, glyph: usize) -> Option<&'static [u8]> {
 }
 
 fn sound(level: i32, muted: bool) -> usize {
-    if muted || level == 0 { 5 } else if level < 34 { 6 } else if level < 67 { 7 } else { 8 }
+    if muted || level <= 0 { 5 } else if level < 34 { 6 } else if level < 67 { 7 } else { 8 }
 }
 
 fn power(pct: i32) -> usize {
@@ -256,6 +256,7 @@ mod tests {
     #[test]
     fn flags_override_numeric_levels() {
         assert_eq!(sound(95,true),5);
+        assert_eq!(sound(-1,false),5);
         assert_eq!([0,1,34,67].map(|v| sound(v,false)),[5,6,7,8]);
         assert_eq!([4,41,95].map(power),[9,10,11]);
     }

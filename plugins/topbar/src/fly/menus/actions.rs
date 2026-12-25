@@ -147,7 +147,6 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
         }
     };
     if back.is_some() {
-        tile_menu(Some(head), rows, pick);
         menu_back(move || unsafe {
             match back {
                 Some(Kind::Quick) => toggle_on(Kind::Quick, bar),
@@ -156,6 +155,7 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
                 _ => {}
             }
         });
+        tile_menu(Some(head), rows, pick);
         return;
     }
     let mut pt: POINT = zeroed();
@@ -178,7 +178,7 @@ pub(crate) unsafe fn speaker_menu(cx: i32) {
     let entries = speaker_items();
     let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
     menu(cx, None, rows, move |i| match entries[i].0 {
-        SpeakerAction::Mixer => crate::fly::mixer::open(false, None),
+        SpeakerAction::Mixer => crate::fly::mixer::open(false, PICK_BAR.take()),
         SpeakerAction::Output => output_menu(false),
         SpeakerAction::Settings => open(&wide("ms-settings:sound")),
     });

@@ -203,13 +203,14 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
             let d = DRAG.replace(0);
             if d != 0 {
+                if d == 3 {
+                    mixer::drag_end(); // clear drag state before ReleaseCapture triggers WM_CAPTURECHANGED
+                }
                 ReleaseCapture();
                 if d == 2 {
                     set_brightness(BRIGHT.get());
                 } else if d == 1 {
                     read_volume();
-                } else if d == 3 {
-                    mixer::drag_end();
                 }
                 // the volume slider let go: a short sound at the new level, so it can be heard (the Default Beep of the
                 // sound scheme, at the system sounds level; none when muted or at 0, or with the "No Sounds" scheme)

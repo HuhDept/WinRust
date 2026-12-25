@@ -126,8 +126,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
-    // clips nothing (the direct fill knows no clip region)
+    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel
+    // (the direct fill honors simple GDI clip rects and falls back to GDI+ on complex regions)
     let _frame = (glass || matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {

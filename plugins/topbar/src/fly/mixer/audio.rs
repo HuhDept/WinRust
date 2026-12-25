@@ -5,14 +5,18 @@ use std::collections::HashSet;
 use windows::{
     Win32::{
         Media::Audio::{
-            AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
-            IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
+            AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE,
+            Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2,
+            IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
         },
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        System::Com::{
+            CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+            CoUninitialize,
+        },
     },
     core::Interface,
 };
-use winrust_common::audio::{default_device, dev_id};
+use winrust_common::audio::{default_device, dev_id, dev_name};
 
 /// One app row in the Volume Mixer flyout (`id == 0` is System sounds; multi-process apps share one row via `pids`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,12 +41,12 @@ struct RawSession {
     muted: bool,
 }
 
-/// Balances `CoInitializeEx` with `CoUninitialize` after all COM locals drop.
+/// Balances `CoInitializeEx` with `CoUninitialize` after all COM locals drop (STA for Shell + Core Audio).
 struct ComGuard(bool);
 
 impl ComGuard {
     fn enter() -> Self {
-        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
     }
 }
 
@@ -66,8 +70,7 @@ fn sessions_of(dev: Option<IMMDevice>) -> Vec<IAudioSessionControl2> {
 }
 
 /// Active render endpoints' sessions, tagged with whether they belong to the default playback device.
-fn all_sessions_tagged() -> Vec<(bool, IAudioSessionControl2)> {
-    let default = default_device(false);
+fn all_sessions_from(default: Option<IMMDevice>) -> Vec<(bool, IAudioSessionControl2)> {
     let used = default.as_ref().and_then(dev_id);
     let mut out: Vec<(bool, IAudioSessionControl2)> = sessions_of(default).into_iter().map(|s| (true, s)).collect();
     unsafe {
@@ -81,6 +84,17 @@ fn all_sessions_tagged() -> Vec<(bool, IAudioSessionControl2)> {
         }
     }
     out
+}
+
+fn read_master(dev: Option<&IMMDevice>) -> ((i32, bool), String) {
+    let Some(dev) = dev else { return ((-1, false), String::new()) };
+    let name = dev_name(dev);
+    let vol = unsafe {
+        dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .ok()
+            .and_then(|e| Some(((e.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as i32, e.GetMute().ok()?.as_bool())))
+    };
+    (vol.unwrap_or((-1, false)), name)
 }
 
 fn is_shared_host(exe: &str) -> bool {
@@ -162,17 +176,19 @@ fn merge_sessions(raw: Vec<RawSession>, name_of: impl Fn(u32, &str, &str) -> Str
     apps
 }
 
-/// Reads active and inactive playback sessions and loads any uncached icons. Safe on a worker thread.
-pub(super) fn read_snapshot(known_icons: &HashSet<String>) -> (Vec<MixerApp>, Vec<(String, isize)>) {
+/// Reads master output, active/inactive playback sessions, and uncached icons off the UI thread.
+pub(super) fn read_snapshot(known_icons: &HashSet<String>) -> (((i32, bool), String), Vec<MixerApp>, Vec<(String, isize)>) {
     let _com = ComGuard::enter();
-    let apps = read_apps_in_com();
+    let default = default_device(false);
+    let master = read_master(default.as_ref());
+    let apps = read_apps_in_com(default);
     let icons = load_missing_icons(&apps, known_icons);
-    (apps, icons)
+    (master, apps, icons)
 }
 
-fn read_apps_in_com() -> Vec<MixerApp> {
+fn read_apps_in_com(default: Option<IMMDevice>) -> Vec<MixerApp> {
     let mut raw = Vec::new();
-    for (on_default, s) in all_sessions_tagged() {
+    for (on_default, s) in all_sessions_from(default) {
         let state = unsafe { s.GetState() }.ok();
         if state == Some(AudioSessionStateExpired) {
             continue;
@@ -205,7 +221,7 @@ pub(super) fn app_volumes(pids: &[u32]) -> Vec<ISimpleAudioVolume> {
     let list: Vec<(bool, IAudioSessionControl2)> = if wants_sys && pids.len() == 1 {
         sessions_of(default_device(false)).into_iter().map(|s| (true, s)).collect()
     } else {
-        all_sessions_tagged()
+        all_sessions_from(default_device(false))
     };
     list.into_iter()
         .filter(|(on_default, s)| {

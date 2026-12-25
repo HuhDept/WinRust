@@ -93,19 +93,23 @@ pub(super) fn friendly_name(pid: u32, display: &str, exe: &str) -> String {
     format!("PID {pid}")
 }
 
-/// Loads `HICON`s for exe paths not yet cached on the UI thread (safe on a worker thread).
+/// Loads `HICON`s for exe paths not yet cached on the UI thread (keys normalized lowercase; safe on a worker thread).
 pub(super) fn load_missing_icons(apps: &[MixerApp], known: &HashSet<String>) -> Vec<(String, isize)> {
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for app in apps {
-        if app.exe.is_empty() || known.contains(&app.exe) || !seen.insert(app.exe.clone()) {
+        if app.exe.is_empty() {
+            continue;
+        }
+        let key = app.exe.to_lowercase();
+        if known.contains(&key) || !seen.insert(key.clone()) {
             continue;
         }
         let mut sfi: SHFILEINFOW = unsafe { zeroed() };
         let w = crate::wide(&app.exe);
         let ok = unsafe { SHGetFileInfoW(w.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON) } != 0;
-        out.push((app.exe.clone(), if ok { sfi.hIcon as isize } else { 0 }));
+        out.push((key, if ok { sfi.hIcon as isize } else { 0 }));
     }
     out
 }
