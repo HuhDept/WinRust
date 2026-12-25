@@ -266,7 +266,7 @@ fn main() -> windows_core::Result<()> {
                         break;
                     }
                     ticks = ticks.wrapping_add(1);
-                    if ticks % 60 == 0 {
+                    if ticks.is_multiple_of(60) {
                         surfaces.retain(|s: &Surface| !s.failed()); // tried again every 30 s: its drive may be back
                     }
                     if sync(&mut surfaces, &live) || edited {
