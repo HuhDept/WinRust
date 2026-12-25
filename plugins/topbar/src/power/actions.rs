@@ -119,8 +119,19 @@ pub(crate) fn power_cancel() -> &'static str {
 }
 
 
+pub(crate) fn should_ask_power(confirm_on: bool) -> bool {
+    confirm_on
+}
+
+pub(crate) fn power_confirm() -> bool {
+    opt(Opt::NoPowerConfirm) == 0
+}
+
 /// Topbar, Win+X and the secondary power menus share the same modal prompt.
 pub(crate) unsafe fn ask_power(p: u8) -> bool {
+    if !should_ask_power(power_confirm()) {
+        return true;
+    }
     dialog::confirm(fly::power_face(p).0, power_question(p).to_string(), power_verb(p), matches!(p, 2 | 3))
 }
 
@@ -187,5 +198,11 @@ mod tests {
         assert_eq!(super::people(&sids), 1);
         let shared = ["S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002", "S-1-12-1-4-5-6-7"].map(String::from);
         assert_eq!(super::people(&shared), 3);
+    }
+
+    #[test]
+    fn should_ask_power_follows_confirmation_setting() {
+        assert!(super::should_ask_power(true));
+        assert!(!super::should_ask_power(false));
     }
 }

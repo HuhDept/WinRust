@@ -343,6 +343,27 @@ mod tile_tests {
     }
 
     #[test]
+    fn start_power_confirm_rule_respects_toggle_across_all_styles_and_actions() {
+        use super::actions_panel::needs_start_power_confirm;
+        for p in 0..=6u8 {
+            // Confirm ON, non-mac styles (Windows/Win7/Dock): every power button asks first.
+            assert!(needs_start_power_confirm(true, false, -1, p));
+            assert!(needs_start_power_confirm(true, false, p as i32, p));
+            // Confirm ON, macOS style: only restart (2), shut down (3), sign out (5) arm on first click.
+            let mac_arms = matches!(p, 2 | 3 | 5);
+            assert_eq!(needs_start_power_confirm(true, true, -1, p), mac_arms);
+            assert_eq!(needs_start_power_confirm(true, true, 99, p), mac_arms);
+            assert!(!needs_start_power_confirm(true, true, p as i32, p));
+            // Confirm OFF: never requires confirmation on any style, armed state, or action.
+            for mac in [false, true] {
+                for armed in [-1, 0, 2, 3, 5, p as i32] {
+                    assert!(!needs_start_power_confirm(false, mac, armed, p));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn sign_out_is_offered_with_its_own_labels_and_glyph() {
         use super::{power_face, power_order};
         assert!(power_order().contains(&5));

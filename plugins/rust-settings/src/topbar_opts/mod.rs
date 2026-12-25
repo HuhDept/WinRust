@@ -68,6 +68,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
+    (79, "topbar-no-power-confirm.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -301,5 +302,14 @@ mod tests {
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(view_titles().len(), 9);
+    }
+
+    #[test]
+    fn power_confirm_flag_is_unique_and_inverted() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(79, "topbar-no-power-confirm.txt", true)));
     }
 }
