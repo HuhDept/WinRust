@@ -141,7 +141,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             return;
         }
         45 => flip_marker(&bin_hidden_marker()), // the reload below adds or removes the Recycle Bin row (#1073)
-        56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer (fences.rs)
+        56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
         50..=55 => return viewmode::pick(h, id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         44 => return flip_marker(&desktop_menu_theme()),
