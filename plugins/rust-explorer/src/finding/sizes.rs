@@ -120,11 +120,13 @@ pub(crate) fn forget_sizes() {
     cancel_dir_sizes(); // a walk that gave up at its limit counts as under way until then
 }
 
+const MAX_KNOWN_SIZES: usize = 10_000;
+
 /// Remembers a folder size that arrived from a walker, with the write time ticks the row was read with.
 pub(crate) fn remember_size(path: &Path, time: u64, bytes: u64) {
     if time == 0 { return; } // no time on the row: nothing to check a later listing against
     if let Ok(mut sizes) = sizes().lock() {
-        if sizes.len() >= 10_000 && !sizes.contains_key(path) { sizes.clear(); }
+        if sizes.len() >= MAX_KNOWN_SIZES && !sizes.contains_key(path) { sizes.clear(); }
         sizes.insert(path.to_path_buf(), (time, bytes));
     }
 }
@@ -167,16 +169,17 @@ pub(crate) fn folder_sizes(h: HWND, dir: PathBuf, items: Vec<(String, u64)>, max
                         Job::Root { flight, hw, dir, max_dirs, use_index } => {
                             if dir_size_era() != flight.era { continue; }
                             let folder = dir.join(&flight.name);
-                            if !walkable(&folder) { continue; }
                             if use_index {
+                                if !walkable(&folder) { continue; }
                                 if let Some(size) = lookup_size(&folder) {
                                     if dir_size_era() != flight.era { continue; }
                                     post_size(flight.era, hw, &flight.name, flight.time, size);
                                     continue;
                                 }
                             }
-                            // Probing the volume can block. Keep it off the UI thread.
+                            // Probing the volume can block. Keep it off the UI thread and skip HDDs before stat-ing subfolders.
                             if jobs::seek_penalty(&dir) { continue; }
+                            if !use_index && !walkable(&folder) { continue; }
                             let era = flight.era;
                             let (bytes, subs) = match scan_dir(&wide_path(&folder), &mut budget, &|| dir_size_era() != era) {
                                 Listed::Ok(bytes, subs) => (bytes, subs),

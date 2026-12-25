@@ -78,6 +78,11 @@ unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, used: next_label_tick(), _buf: final_px })
 }
 
+fn evict_cutoff(ticks: &mut [u64], evict: usize) -> u64 {
+    let idx = evict.min(ticks.len().saturating_sub(1));
+    *ticks.select_nth_unstable(idx).1
+}
+
 pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
     let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines };
     if let Some(hit) = LABELS.with_borrow_mut(|m| m.get_mut(&key).map(|c| { c.used = next_label_tick(); (c.gp, c.w, c.h, c.text_h, c.pad) })) {
@@ -88,7 +93,7 @@ pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u
     LABELS.with_borrow_mut(|m| {
         if m.len() >= 512 {
             let mut ticks: Vec<u64> = m.values().map(|c| c.used).collect();
-            let cut = *ticks.select_nth_unstable(128).1;
+            let cut = evict_cutoff(&mut ticks, 128);
             m.retain(|_, c| c.used > cut);
         }
         m.insert(key, built);
@@ -204,4 +209,16 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
         if GetClientRect(list, &mut cr) == 0 { return (0, 0); }
         (cr.right, cr.bottom)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn evict_cutoff_drops_oldest_quarter_and_keeps_recent() {
+    let mut ticks: Vec<u64> = (1..=512).rev().collect();
+    let cut = evict_cutoff(&mut ticks, 128);
+    let kept: Vec<u64> = (1..=512).filter(|&t| t > cut).collect();
+    assert_eq!(cut, 129);
+    assert_eq!(kept.len(), 383);
+    assert_eq!(kept[0], 130);
+    assert_eq!(*kept.last().unwrap(), 512);
 }
