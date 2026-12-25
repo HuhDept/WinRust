@@ -115,6 +115,33 @@ pub(super) unsafe fn open_file_manager(exe: &std::path::Path, new_window: bool) 
     i18n::files::Target::Default.launch(exe, new_window);
 }
 
+/// True when `rust-explorer`'s `start-dir.txt` holds a user-chosen opening path.
+pub(crate) fn has_custom_start_dir(path: &std::path::Path) -> bool {
+    std::fs::read_to_string(path)
+        .ok()
+        .is_some_and(|s| s.trim_start_matches('\u{feff}').lines().map(str::trim).any(|l| !l.trim_matches('"').trim().is_empty()))
+}
+
+/// Returns `Some(rx)` when Win+E / `APPCOMMAND_LAUNCH_APP1` should launch `rust-explorer` with no path argument
+/// to honor its custom start folder; `None` keeps the traditional This PC target.
+pub(crate) fn files_shortcut_replacement(replacement: Option<PathBuf>, has_custom_start: bool) -> Option<PathBuf> {
+    replacement.filter(|_| has_custom_start)
+}
+
+/// Opens the file manager for Win+E and `APPCOMMAND_LAUNCH_APP1`: honors `rust-explorer`'s custom start folder
+/// when configured, otherwise keeps Windows' traditional This PC target.
+pub(crate) unsafe fn open_files_shortcut() {
+    let custom = std::env::var_os("APPDATA")
+        .filter(|v| !v.is_empty())
+        .map(|a| PathBuf::from(a).join(r"rust-explorer\start-dir.txt"))
+        .is_some_and(|p| has_custom_start_dir(&p));
+    if let Some(rx) = files_shortcut_replacement(i18n::replacement_file_manager(), custom) {
+        open_file_manager(&rx, false);
+    } else {
+        open(&wide(winrust_common::THIS_PC));
+    }
+}
+
 /// Extracts the `APPCOMMAND_*` code from a `WM_APPCOMMAND` / `HSHELL_APPCOMMAND` `lParam`.
 pub(super) fn appcommand_of(lp: LPARAM) -> u32 {
     (((lp as usize >> 16) & 0xFFFF) & !(FAPPCOMMAND_MASK as usize)) as u32
@@ -133,9 +160,40 @@ pub(super) unsafe fn handle_appcommand(hwnd: HWND, cmd: u32) -> bool {
         APPCOMMAND_MEDIA_PLAY => { quick::media(4); true }
         APPCOMMAND_MEDIA_PAUSE => { quick::media(5); true }
         APPCOMMAND_LAUNCH_APP2 => { open(&wide("calc.exe")); true }
-        APPCOMMAND_LAUNCH_APP1 => { open(&wide(winrust_common::THIS_PC)); true }
+        APPCOMMAND_LAUNCH_APP1 => { open_files_shortcut(); true }
         APPCOMMAND_LAUNCH_MAIL => { open(&wide("mailto:")); true }
         APPCOMMAND_BROWSER_SEARCH => open_launcher(),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_start_dir_detection_ignores_missing_and_blank_files() {
+        let dir = std::env::temp_dir().join(format!("topbar-start-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("start-dir.txt");
+
+        assert!(!has_custom_start_dir(&file));
+        std::fs::write(&file, "  \r\n\t ").unwrap();
+        assert!(!has_custom_start_dir(&file));
+        std::fs::write(&file, "\u{feff}\"\"\n").unwrap();
+        assert!(!has_custom_start_dir(&file));
+
+        std::fs::write(&file, r"D:\Work").unwrap();
+        assert!(has_custom_start_dir(&file));
+        std::fs::write(&file, winrust_common::THIS_PC).unwrap();
+        assert!(has_custom_start_dir(&file));
+
+        let rx = PathBuf::from(r"C:\Program Files\rust-explorer\rust-explorer.exe");
+        assert_eq!(files_shortcut_replacement(Some(rx.clone()), true), Some(rx.clone()));
+        assert_eq!(files_shortcut_replacement(Some(rx), false), None);
+        assert_eq!(files_shortcut_replacement(None, true), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
