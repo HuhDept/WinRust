@@ -35,7 +35,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
                                 labels[i].clone()
-                            }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.time), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
+                            }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
                         let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
@@ -166,7 +166,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if e != 0 as HWND {
                     LABEL_OLD.store(SetWindowLongPtrW(e, GWLP_WNDPROC, label_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
                     if let (Some(i), Some((_, is_dir, name))) = (idx, row) {
-                        if desk() { ui::select_rename_stem(e, is_dir, &name); } // only the stem: no details-view alignment on the desktop (#682)
+                        if desk() { desk_alpha::begin_rename(list, e, i, is_dir, &name); } // widen the box for the full name (#682)
                         else { ui::begin_rename(list, e, i, is_dir, &name); }
                     }
                     if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take()) {
@@ -179,7 +179,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if desk() { desk_alpha::request_render(list); }
             }
             LVN_ENDLABELEDITW => {
-                if !desk() { ui::end_rename(list); }
+                ui::end_rename(list);
                 let it = &(*(lp as *const NMLVDISPINFOW)).item;
                 // the rows may have shifted under the name box (a reload): go by the name it opened on, never by the index
                 let row = EDITING.take().and_then(|(dir, old)| ST.with_borrow(|st| {
@@ -270,7 +270,7 @@ mod tests {
     fn show(dir: &str, names: &[&str]) {
         ST.with_borrow_mut(|st| {
             st.dir = PathBuf::from(dir);
-            st.rows = names.iter().map(|n| Row { name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            st.rows = names.iter().map(|n| Row { display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         });
     }
 

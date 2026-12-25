@@ -1,7 +1,8 @@
 //! The rows of a page: their cards, texts, switches, sliders, fields and pictures.
 
-use super::cache::{picture, program_icon};
+use super::cache::{preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
+use super::video::video_row;
 use super::*;
 
 pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll: i32, hover: Option<usize>, ink: &mut Ink) {
@@ -30,6 +31,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
         });
         let mut playing: Option<winrust_common::live_wallpaper::Live> = None;
+        let mut preview: Option<(Option<std::path::PathBuf>, Option<std::time::SystemTime>)> = None;
         let found = a.found.as_ref().and_then(|(section, name)| find::place(&pg.rows, section, name));
         let first_row = ((scroll + view.top - p(ROWS_TOP)) / p(ROW_H).max(1)).max(0) as usize;
         for (i, row) in pg.rows.iter().enumerate().skip(first_row) {
@@ -185,15 +187,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         inner.left += sz + p(12);
                     }
                     if let Cmd::Video(v) = cmd {
-                        let (w, h) = (p(64), p(36));
-                        let top = (inner.top + inner.bottom - h) / 2;
-                        picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.clone(), None));
-                        let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
-                        let chosen = live::chosen(playing, &v.path);
-                        ink.body(14.5, label, RECT { left: inner.left + w + p(14), right: inner.right - p(30), ..inner }, if chosen { t.accent } else { t.fg }, DT_LEFT);
-                        if chosen {
-                            ink.icon(13.0, "\u{E73E}", inner, t.accent, DT_RIGHT);
-                        }
+                        video_row(mem, a, &t, ink, inner, label, v, &mut playing);
                     } else {
                     let armed = a.armed.as_deref() == Some(label.as_str());
                     let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
@@ -220,8 +214,10 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let w = (h * GetSystemMetrics(SM_CXSCREEN) / GetSystemMetrics(SM_CYSCREEN).max(1)).min(r.right - r.left - p(32));
                     let sv = SaveDC(mem);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
-                    let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
-                    picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(winrust_common::wallpaper::stamp));
+                    let (path, mtime) = preview.get_or_insert_with(|| {
+                        live::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load)).unwrap_or_else(winrust_common::wallpaper::stamp)
+                    });
+                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), (path.as_deref(), *mtime));
                     RestoreDC(mem, sv);
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),

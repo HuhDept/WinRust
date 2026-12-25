@@ -69,13 +69,21 @@ pub(crate) fn is_pic(p: &Path) -> bool {
 pub(crate) fn open(hwnd: HWND, path: &Path) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let Some(dir) = path.parent() else { return };
+    let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
+    let Some(dir) = (if folder { Some(path.as_path()) } else { path.parent() }) else { return };
     let mut files = album::sorted(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)));
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
-        files.insert(0, path.to_path_buf());
+        if !folder {
+            files.insert(0, path.to_path_buf());
+        }
         0
     });
-    APP.with_borrow_mut(|a| (a.files, a.idx) = (files, idx));
+    APP.with_borrow_mut(|a| {
+        (a.files, a.idx) = (files, idx);
+        if a.files.is_empty() {
+            a.img = None; // a folder without pictures: not the one shown before
+        }
+    });
     load(hwnd);
 }
 
@@ -116,6 +124,16 @@ pub(crate) fn start_decode(hwnd: HWND) {
     });
 }
 
+/// Shows the picture at `z2`, with what is under `p` staying there.
+pub(crate) fn zoom_at(a: &mut App, p: (f64, f64), z2: f64, cw: f64, ch: f64) {
+    let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) else { return };
+    let (w, h) = (i.w as f64, i.h as f64);
+    // beside the picture its nearest edge counts
+    let (u, v) = (((p.0 - x) / z).clamp(0.0, w), ((p.1 - y) / z).clamp(0.0, h));
+    a.off = (p.0 - u * z2 - (cw - w * z2) / 2.0, p.1 - v * z2 - (ch - h * z2) / 2.0);
+    a.zoom = Some(z2);
+}
+
 pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
     let moved = APP.with_borrow_mut(|a| {
         let n = to(a.idx, a.files.len());
@@ -130,7 +148,14 @@ pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
 pub(crate) fn view(a: &App, cw: f64, ch: f64) -> Option<(f64, f64, f64)> {
     let i = a.img.as_ref()?;
     let z = a.zoom.unwrap_or_else(|| (cw / i.w as f64).min(ch / i.h as f64).min(1.0));
-    Some((z, (cw - i.w as f64 * z) / 2.0 + a.off.0, (ch - i.h as f64 * z) / 2.0 + a.off.1))
+    let (w, h) = (i.w as f64 * z, i.h as f64 * z);
+    Some((z, (cw - w) / 2.0 + kept(a.off.0, w, cw), (ch - h) / 2.0 + kept(a.off.1, h, ch)))
+}
+
+/// How far from the centre the picture may be on one axis: up to its own edge, and not at all where it fits.
+pub(crate) fn kept(off: f64, size: f64, area: f64) -> f64 {
+    let most = ((size - area) / 2.0).max(0.0);
+    off.clamp(-most, most)
 }
 
 /// File, place in the folder, size and the zoom it is shown at.
@@ -380,10 +405,28 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_is_moved_up_to_its_edges_only() {
+        use crate::kept;
+        assert_eq!(kept(50.0, 1000.0, 800.0), 50.0);
+        assert_eq!(kept(5000.0, 1000.0, 800.0), 100.0);
+        assert_eq!(kept(-5000.0, 1000.0, 800.0), -100.0);
+        assert_eq!(kept(50.0, 600.0, 800.0), 0.0, "it fits: it stays in the middle");
+    }
+
+    #[test]
     fn wheel_zoom_stops_at_the_fitted_size() {
         assert_eq!(zoomed(0.5, 0.5, 0.4), 0.4);
         assert_eq!(zoomed(1.0, 0.5, 3.0), 1.0);
         assert_eq!(zoomed(8.0, 10.0, 0.4), 32.0);
+    }
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_pointer() {
+        let img = crate::decode::Img { w: 4000, h: 2000, bgra: vec![] };
+        let mut a = crate::App { img: Some(std::sync::Arc::new(img)), ..Default::default() };
+        // fitted in 1000 x 800 the picture is 1000 x 500 from y = 150: (750, 400) shows its point (3000, 1000)
+        crate::zoom_at(&mut a, (750.0, 400.0), 1.0, 1000.0, 800.0);
+        assert_eq!(crate::view(&a, 1000.0, 800.0), Some((1.0, 750.0 - 3000.0, 400.0 - 1000.0)));
     }
 
     #[test]

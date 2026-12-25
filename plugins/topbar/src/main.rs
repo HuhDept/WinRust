@@ -63,6 +63,7 @@ mod days; // days off, moved working days and day names of the calendar, from th
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
 mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
+mod soda_music; // the floating taskbar player beside Search
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
 mod arrange; // the Windows 10 arrangements of the menu: cascade, stacked, side by side, and their undo
@@ -78,6 +79,7 @@ mod options;
 mod popups;
 mod outside_click;
 mod switcher;
+mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod placement;
 mod desk_icons;
@@ -92,6 +94,7 @@ mod fullscreen;
 mod activate;
 mod attention;
 mod paint;
+mod progress; // an app's progress on its button
 mod events;
 mod clock;
 mod appmenu;
@@ -102,7 +105,9 @@ mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
-mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
+mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
+mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
+mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar_state;
 mod layout_state;
 mod bar_click;
@@ -205,5 +210,8 @@ const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i",
 
 fn main() {
     winrust_common::crash::log_panics("topbar");
+    if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
+        return; // the bar of an account without admin rights, from its logon task
+    }
     startup::run();
 }

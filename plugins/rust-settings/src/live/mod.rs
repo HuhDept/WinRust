@@ -4,7 +4,7 @@
 //! it there are only the user's own videos, played by rs-wallpaper.exe next to this exe.
 
 use super::*;
-use std::{cell::Cell, path::Path, path::PathBuf};
+use std::{cell::Cell, io::Read, path::Path, path::PathBuf};
 use winrust_common::live_wallpaper::{Live, displays};
 
 
@@ -13,7 +13,7 @@ mod remove;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};
 pub use remove::remove;
-pub(super) use remove::remove_rows;
+pub(crate) use remove::{in_own, remove_hit};
 
 pub(super) use winrust_common::startup::RUN_KEY as RUN;
 pub(super) const RUN_NAME: &str = "WinRustWallpaper";
@@ -40,6 +40,11 @@ pub fn is_video(p: &Path) -> bool {
 }
 
 pub(super) fn own_dir() -> Option<PathBuf> {
+    thread_local! { static DIR: std::cell::OnceCell<Option<PathBuf>> = const { std::cell::OnceCell::new() }; }
+    DIR.with(|c| c.get_or_init(known_videos).clone())
+}
+
+fn known_videos() -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     unsafe {
         let p = SHGetKnownFolderPath(&FOLDERID_Videos, KF_FLAG_DEFAULT, None).ok()?;
@@ -57,6 +62,49 @@ pub(super) fn own(dir: &Path) -> Vec<Video> {
     v
 }
 
+/// Reads until `buf` is full or EOF, so short `read()` calls never skew chunk boundaries.
+fn read_chunk(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match r.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+fn same_readers(a: &mut impl Read, b: &mut impl Read) -> std::io::Result<bool> {
+    const CHUNK: usize = 64 * 1024;
+    let (mut ba, mut bb) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
+    loop {
+        let na = read_chunk(a, &mut ba)?;
+        let nb = read_chunk(b, &mut bb)?;
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// True when `a` and `b` resolve to the same path or hold the same bytes, compared in 64 KiB chunks.
+fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
+    if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b))
+        && ca == cb
+    {
+        return Ok(true);
+    }
+    if std::fs::metadata(a)?.len() != std::fs::metadata(b)?.len() {
+        return Ok(false);
+    }
+    let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    same_readers(&mut fa, &mut fb)
+}
+
 /// Copies `src` into `dir` (the original may be moved or deleted later). A file already there is reused when it is the
 /// same, else the copy gets a number.
 fn keep(src: &Path, dir: &Path) -> std::io::Result<PathBuf> {
@@ -70,7 +118,7 @@ fn keep(src: &Path, dir: &Path) -> std::io::Result<PathBuf> {
             std::fs::copy(src, &dst).inspect_err(|_| { let _ = std::fs::remove_file(&dst); })?;
             return Ok(dst);
         }
-        if std::fs::read(&dst)? == std::fs::read(src)? {
+        if same_file(&dst, src)? {
             return Ok(dst);
         }
         n += 1;
@@ -223,15 +271,13 @@ pub(super) fn rows() -> Vec<Row> {
         rows.push(Row::Cycle(t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран").into(), screen_text, Op::LiveScreen));
     }
     rows.extend([
-        Row::Cycle(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність").into(), volume_text, Op::LiveVolume),
+        Row::Cycle(t!("Громкость", "Volume", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), volume_text, Op::LiveVolume),
         Row::Cycle(t!("Скорость", "Speed", ja: "速度", pt: "Velocidade", zh: "速度", es: "Velocidad", de: "Geschwindigkeit", fr: "Vitesse", tr: "Hız", tw: "速度", ko: "속도", uk: "Швидкість").into(), speed_text, Op::LiveSpeed),
         Row::Cycle(t!("Размещение", "Placement", ja: "表示方法", pt: "Ajuste", zh: "契合度", es: "Ajuste", de: "Anpassung", fr: "Ajustement", tr: "Yerleşim", tw: "顯示方式", ko: "맞춤 방식", uk: "Розміщення").into(), fit_text, Op::LiveFit),
         Row::Switch(t!("Пауза в играх и на весь экран", "Pause in games and fullscreen", ja: "ゲームと全画面表示中は一時停止", pt: "Pausar em jogos e tela cheia", zh: "游戏和全屏时暂停", es: "Pausar en juegos y pantalla completa", de: "Bei Spielen und Vollbild anhalten", fr: "Pause en jeu et en plein écran", tr: "Oyunlarda ve tam ekranda duraklat", tw: "遊戲與全螢幕時暫停", ko: "게임 및 전체 화면에서 일시 중지", uk: "Пауза в іграх і на весь екран").into(), pause_on, Op::LivePause),
         Row::Item(t!("Выключить живые обои", "Turn live wallpaper off", ja: "ライブ壁紙をオフにする", pt: "Desativar plano de fundo animado", zh: "关闭动态壁纸", es: "Desactivar el fondo animado", de: "Live-Hintergrund ausschalten", fr: "Désactiver le fond animé", tr: "Canlı duvar kâğıdını kapat", tw: "關閉動態桌布", ko: "라이브 배경 화면 끄기", uk: "Вимкнути живі шпалери").into(), String::new(), Cmd::LiveOff),
     ]);
-    let remove = remove_rows(&videos);
     rows.extend(videos.into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
-    rows.extend(remove);
     rows
 }
 
@@ -313,6 +359,75 @@ mod tests {
         std::fs::write(to.join("note.txt"), b"x").unwrap();
         assert_eq!(super::own(&to).iter().map(|v| v.title.as_str()).collect::<Vec<_>>(), ["Rain", "Rain (2)"]);
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn same_file_compares_by_path_length_and_streaming_chunks() {
+        let base = std::env::temp_dir().join(format!("winrust-same-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, to) = (base.join("from"), base.join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+
+        let big: Vec<u8> = (0..(150 * 1024)).map(|i| (i % 251) as u8).collect();
+        let mut diff_last = big.clone();
+        *diff_last.last_mut().unwrap() ^= 0xFF;
+
+        let a = from.join("Clip.mp4");
+        let b = from.join("Copy.mp4");
+        let c = from.join("DiffLast.mp4");
+        let short = from.join("Short.mp4");
+        std::fs::write(&a, &big).unwrap();
+        std::fs::write(&b, &big).unwrap();
+        std::fs::write(&c, &diff_last).unwrap();
+        std::fs::write(&short, &big[..big.len() - 1]).unwrap();
+
+        // Identical multi-chunk files (> 128 KiB) and canonical same-path fast path.
+        assert!(super::same_file(&a, &b).unwrap());
+        assert!(super::same_file(&a, &from.join(".").join("clip.mp4")).unwrap());
+        // Same-length files differing only in the last byte/chunk.
+        assert!(!super::same_file(&a, &c).unwrap());
+        // Different-length files short-circuit before reading.
+        assert!(!super::same_file(&a, &short).unwrap());
+
+        // keep() reuses an identical multi-chunk file (including itself) and numbers a differing one.
+        let kept = super::keep(&a, &to).unwrap();
+        assert_eq!(super::keep(&a, &to).unwrap(), kept);
+        assert_eq!(super::keep(&kept, &to).unwrap(), kept);
+        std::fs::write(&a, &diff_last).unwrap();
+        let second = super::keep(&a, &to).unwrap();
+        assert!(second.ends_with("Clip (2).mp4"));
+        assert_ne!(kept, second);
+        assert!(super::same_file(&second, &c).unwrap());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn same_readers_handles_mismatched_short_reads() {
+        struct ShortRead<'a> { data: &'a [u8], max: usize, interrupt_once: bool }
+        impl std::io::Read for ShortRead<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.interrupt_once {
+                    self.interrupt_once = false;
+                    return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+                }
+                let n = self.data.len().min(buf.len()).min(self.max);
+                buf[..n].copy_from_slice(&self.data[..n]);
+                self.data = &self.data[n..];
+                Ok(n)
+            }
+        }
+
+        let data: Vec<u8> = (0..(140 * 1024)).map(|i| (i % 199) as u8).collect();
+        let mut r1 = ShortRead { data: &data, max: 137, interrupt_once: true };
+        let mut r2 = ShortRead { data: &data, max: 4099, interrupt_once: false };
+        assert!(super::same_readers(&mut r1, &mut r2).unwrap());
+
+        let mut changed = data.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        let mut r3 = ShortRead { data: &data, max: 251, interrupt_once: false };
+        let mut r4 = ShortRead { data: &changed, max: 1021, interrupt_once: true };
+        assert!(!super::same_readers(&mut r3, &mut r4).unwrap());
     }
 
     #[test]

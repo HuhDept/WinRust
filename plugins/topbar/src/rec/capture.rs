@@ -29,6 +29,7 @@ pub(crate) fn start(r: Rt, sound: Sound) {
         return;
     }
     STOP.store(false, Relaxed);
+    PAUSED.store(false, Relaxed);
     TIME.store(0, Relaxed);
     thread::spawn(move || {
         let result = unsafe { session(r, sound) };
@@ -210,7 +211,7 @@ pub(super) unsafe fn capture(r: Rt, sound: Sound, path: &Path, until: &AtomicBoo
     let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); // ends with the thread
     let Some(mf) = mp4::Mf::load() else {
-        return Err(t!("В этой Windows нет Media Foundation: установите Media Feature Pack", "This Windows has no Media Foundation: install the Media Feature Pack", ja: "この Windows には Media Foundation がありません。Media Feature Pack をインストールしてください", pt: "Este Windows não tem o Media Foundation: instale o Media Feature Pack", zh: "此 Windows 缺少 Media Foundation：请安装媒体功能包", es: "Este Windows no tiene Media Foundation: instala el Media Feature Pack", tw: "此 Windows 缺少 Media Foundation：請安裝媒體功能套件", uk: "У цій Windows немає Media Foundation: установіть Media Feature Pack").into());
+        return Err(t!("В этой Windows нет Media Foundation: установите Media Feature Pack", "This Windows has no Media Foundation: install the Media Feature Pack", ja: "この Windows には Media Foundation がありません。Media Feature Pack をインストールしてください", pt: "Este Windows não tem o Media Foundation: instale o Media Feature Pack", zh: "此 Windows 缺少 Media Foundation：请安装媒体功能包", es: "Este Windows no tiene Media Foundation: instala el Media Feature Pack", tw: "此 Windows 缺少 Media Foundation：請安裝媒體功能套件", uk: "У цій Windows немає Media Foundation: установіть Media Feature Pack", fr: "Ce Windows n’a pas Media Foundation : installez le Media Feature Pack", de: "Diesem Windows fehlt Media Foundation: Installieren Sie das Media Feature Pack", tr: "Bu Windows'ta Media Foundation yok: Media Feature Pack'i yükleyin").into());
     };
     let gpu = gpu && !CARD_REFUSED.load(Relaxed);
     let mut result = film(&mf, r, sound, path, until, gpu);
@@ -247,7 +248,16 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: Sound, until
     let (mut last, mut written) = (0i64, 0i64);
     while !until.load(Relaxed) {
         let round = Instant::now();
-        let now = clock.tick(((round - begin).as_nanos() / 100) as i64);
+        let real = ((round - begin).as_nanos() / 100) as i64;
+        if PAUSED.load(Relaxed) {
+            clock.skip(real);
+            for t in &mut tracks {
+                t.skip();
+            }
+            thread::sleep(Duration::from_millis(10)); // short: the sound since the last look is in the recording again
+            continue;
+        }
+        let now = clock.tick(real);
         TIME.store(now, Relaxed);
         let n = now * plan::FPS / 10_000_000;
         if n > last {

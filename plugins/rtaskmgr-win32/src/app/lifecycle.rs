@@ -51,7 +51,7 @@ impl App {
             return;
         }
         if !sys::run_task(&cmd) {
-            self.toast(&tf!("Не удалось запустить: {cmd}", "Could not start: {cmd}", ja: "起動できませんでした: {cmd}", pt: "Não foi possível iniciar: {cmd}", zh: "无法启动：{cmd}", es: "No se pudo iniciar: {cmd}", tw: "無法啟動：{cmd}", uk: "Не вдалося запустити: {cmd}"));
+            self.toast(&tf!("Не удалось запустить: {cmd}", "Could not start: {cmd}", ja: "起動できませんでした: {cmd}", pt: "Não foi possível iniciar: {cmd}", zh: "无法启动：{cmd}", es: "No se pudo iniciar: {cmd}", tw: "無法啟動：{cmd}", uk: "Не вдалося запустити: {cmd}", fr: "Impossible de démarrer : {cmd}", de: "Start nicht möglich: {cmd}", tr: "Başlatılamadı: {cmd}"));
         }
     }
 
@@ -67,6 +67,7 @@ impl App {
             let lg = |v: i32| (v as f64 / s).round() as i32;
             self.run_input.set_position(lg(r.l) + 2, lg(r.t) + 4);
             self.run_input.set_size((lg(r.w()) - 4).max(40) as u32, 22);
+            self.run_input.handle.hwnd().into_iter().for_each(sys::cut_border);
             self.run_input.set_visible(show);
         }
     }

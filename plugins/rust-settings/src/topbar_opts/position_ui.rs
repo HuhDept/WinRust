@@ -69,7 +69,8 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
     }
 }
 
-pub(super) const POWER_ORDERS: [[u8; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+/// 0 Restart, 1 Hibernate, 2 Shut down, by the number the bar reads (`pill_keys` in topbar's power/actions.rs).
+pub(super) const POWER_ORDERS: [[u8; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1]];
 
 pub(super) fn shift_power_order(order_id: u32, slot: usize) -> u32 {
     let mut seq = POWER_ORDERS[order_id.min(5) as usize];
@@ -102,13 +103,13 @@ pub(crate) unsafe fn paint_power_order(dc: HDC, ink: &mut Ink, r: RECT, t: &Them
     let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
     let first_pr = power_pill_rect(0, inner.right, r, dpi);
     let lr = RECT { left: inner.left, right: (first_pr.left - p(10)).max(inner.left), ..inner };
-    let title = t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", es: "Orden de los botones de energía", uk: "Порядок кнопок живлення");
-    let hint = t!("Нажмите кнопку, чтобы сдвинуть", "Click a button to move it right", zh: "点击按钮向右移动", tw: "按一下按鈕向右移動", es: "Clic para mover a la derecha", ja: "クリックで右へ移動", pt: "Clique para mover à direita", uk: "Натисніть, щоб зсунути праворуч");
+    let title = t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", es: "Orden de los botones de energía", uk: "Порядок кнопок живлення", fr: "Ordre des boutons d’alimentation", de: "Reihenfolge der Ein/Aus-Schaltflächen", tr: "Güç düğmelerinin sırası");
+    let hint = t!("Нажмите кнопку, чтобы сдвинуть", "Click a button to move it right", zh: "点击按钮向右移动", tw: "按一下按鈕向右移動", es: "Clic para mover a la derecha", ja: "クリックで右へ移動", pt: "Clique para mover à direita", uk: "Натисніть, щоб зсунути праворуч", fr: "Cliquez sur un bouton pour le déplacer à droite", de: "Klicken Sie auf eine Schaltfläche, um sie nach rechts zu verschieben", tr: "Sağa taşımak için bir düğmeye tıkla");
     let seq = POWER_ORDERS[super::read_opt("topbar-power-order.txt").min(5) as usize];
     let faces = [
-        ("\u{E777}", t!("Перезагр.", "Restart", zh: "重启", tw: "重新啟動", es: "Reiniciar", ja: "再起動", pt: "Reiniciar", uk: "Перезагр.")),
-        ("\u{E823}", t!("Гибернац.", "Hibernate", zh: "休眠", tw: "休眠", es: "Hibernar", ja: "休止状態", pt: "Hibernar", uk: "Гібернац.")),
-        ("\u{E7E8}", t!("Выключ.", "Shut down", zh: "关机", tw: "關機", es: "Apagar", ja: "終了", pt: "Desligar", uk: "Вимкнути")),
+        ("\u{E777}", t!("Перезагр.", "Restart", zh: "重启", tw: "重新啟動", es: "Reiniciar", ja: "再起動", pt: "Reiniciar", uk: "Перезагр.", fr: "Redémarrer", de: "Neu starten", tr: "Y. başlat")),
+        ("\u{E823}", t!("Гибернац.", "Hibernate", zh: "休眠", tw: "休眠", es: "Hibernar", ja: "休止状態", pt: "Hibernar", uk: "Гібернац.", fr: "Hiberner", de: "Ruhezust.", tr: "Beklet")),
+        ("\u{E7E8}", t!("Выключ.", "Shut down", zh: "关机", tw: "關機", es: "Apagar", ja: "終了", pt: "Desligar", uk: "Вимкнути", fr: "Arrêter", de: "Ausschalten", tr: "Kapat")),
     ];
     let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.12) };
     let pill_bd = mix(t.fg, t.card, 0.65);
@@ -148,6 +149,7 @@ mod tests {
     fn power_order_pills_cycle_cleanly() {
         assert_eq!(shift_power_order(0, 0), 2); // [R,H,S] -> [H,R,S]
         assert_eq!(shift_power_order(0, 1), 1); // [R,H,S] -> [R,S,H]
-        assert_eq!(shift_power_order(0, 2), 5); // [R,H,S] -> [S,H,R]
+        assert_eq!(shift_power_order(0, 2), 4); // [R,H,S] -> [S,H,R]
+        assert_eq!(shift_power_order(4, 1), 5); // [S,H,R] -> [S,R,H]
     }
 }

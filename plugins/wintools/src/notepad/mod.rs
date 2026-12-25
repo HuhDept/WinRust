@@ -1,12 +1,15 @@
 //! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
 mod actions;
 mod codec;
+mod context;
 mod conflict;
+mod face;
 mod print;
 mod session;
 mod session_store;
 mod state;
 mod tabs;
+mod wrap;
 
 pub use codec::{decode, write_atomic};
 
@@ -29,6 +32,8 @@ pub fn run(path: Option<PathBuf>) {
     let _session_lock = session::claim_session_owner();
     let owns = _session_lock.is_some();
     OWNS_SESSION.set(owns);
+    state::FACE.set(face::load());
+    wrap::load();
     let h = window("wintools-notepad", "", 860, 600, proc, MAIN, 0);
     let restored = owns && session_enabled() && restore_session();
     if !restored {
@@ -67,9 +72,18 @@ pub fn run(path: Option<PathBuf>) {
 mod tests {
     use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, replace_all};
     use super::conflict::{Change, diff};
-    use super::state::Doc;
+    use super::state::{Doc, walk};
     use std::path::PathBuf;
     use super::tabs::{norm_key, same_key};
+
+    #[test]
+    fn the_status_line_counts_line_ends() {
+        let u = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(walk((0, 0), &u("one long line")), (0, 13)); // however it is wrapped
+        assert_eq!(walk((0, 0), &u("a\rbc\r")), (2, 0));
+        assert_eq!(walk(walk((0, 0), &u("a\rbc")), &u("de\rf")), (2, 1)); // read in parts
+        assert_eq!(walk(walk((0, 0), &u("a\rbc")), &u("de")), (1, 4));
+    }
 
     #[test]
     fn every_encoding_survives_a_round_trip() {
@@ -123,6 +137,56 @@ mod tests {
         let copy = d.clone();
         assert!(std::rc::Rc::ptr_eq(d.disk.as_ref().unwrap(), copy.disk.as_ref().unwrap()));
         assert_eq!(copy.disk.as_deref(), Some(bytes.as_slice()));
+    }
+
+    #[test]
+    fn save_does_not_replace_a_file_when_the_disk_snapshot_cannot_be_read() {
+        use std::{fs, io, os::windows::fs::OpenOptionsExt};
+        use super::codec::{read_before_save, write_atomic};
+        let dir = std::env::temp_dir().join(format!("wr-notepad-save-snapshot-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        // The same disk-read guard and atomic writer as save(false), with a Cancel
+        // response to the conflict dialog instead of opening an interactive window.
+        let save = |path: &std::path::Path| -> io::Result<bool> {
+            if read_before_save(path)?.is_some_and(|disk| disk != b"base") {
+                return Ok(false);
+            }
+            write_atomic(path, b"my edit")?;
+            Ok(true)
+        };
+        let unchanged = dir.join("unchanged.txt");
+        fs::write(&unchanged, b"base").unwrap();
+        let unchanged_result = (save(&unchanged), fs::read(&unchanged).unwrap());
+        let changed = dir.join("changed.txt");
+        fs::write(&changed, b"external revision").unwrap();
+        let changed_result = (save(&changed), fs::read(&changed).unwrap());
+        let missing = dir.join("missing.txt");
+        let missing_result = (save(&missing), fs::read(&missing).unwrap());
+        let mut locked_results = Vec::new();
+        for share in [6, 0] {
+            let path = dir.join(format!("locked-{share}.txt"));
+            fs::write(&path, b"external revision").unwrap();
+            let handle = fs::OpenOptions::new().write(true).share_mode(share).open(&path).unwrap();
+            let read_error = fs::read(&path).unwrap_err().raw_os_error();
+            let result = save(&path);
+            drop(handle);
+            let after = fs::read(&path).unwrap();
+            let retry = save(&path);
+            locked_results.push((share, read_error, result, after, retry));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(unchanged_result.0.unwrap());
+        assert_eq!(unchanged_result.1, b"my edit");
+        assert!(!changed_result.0.unwrap());
+        assert_eq!(changed_result.1, b"external revision");
+        assert!(missing_result.0.unwrap());
+        assert_eq!(missing_result.1, b"my edit");
+        for (share, read_error, result, after, retry) in locked_results {
+            assert_eq!(read_error, Some(32));
+            assert_eq!(result.err().and_then(|e| e.raw_os_error()), Some(32), "share mode {share}");
+            assert_eq!(after, b"external revision", "share mode {share}");
+            assert!(!retry.unwrap()); // once readable, the same external change reaches the conflict check
+        }
     }
 
     #[test]

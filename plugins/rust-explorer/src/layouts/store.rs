@@ -174,6 +174,16 @@ impl Store {
 
     pub(super) fn slot(&self, i: usize) -> PathBuf { self.root.join(format!("auto-{i:02}.layout")) }
     pub(super) fn undo(&self) -> PathBuf { self.root.join("undo.layout") }
+    /// Last good desktop layout next to the live file: an update or a crash must not lose the user's arrangement.
+    pub(super) fn backup(&self) -> PathBuf { self.live.with_file_name("desktop-icons.backup.txt") }
+    /// Puts it back when the live file is missing or damaged; "arrange" removes both, so it stays undone.
+    pub(super) fn restore_backup(&self) -> io::Result<bool> {
+        if self.current()?.is_some() { return Ok(false); }
+        let Some(raw) = read(&self.backup())? else { return Ok(false); };
+        let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) else { return Ok(false); };
+        atomic(&self.live, text.as_bytes())?;
+        Ok(true)
+    }
 
     pub(super) fn history(&self) -> io::Result<Vec<CopyPoint>> {
         let mut v = Vec::new();
@@ -230,6 +240,7 @@ impl Store {
             self.remember(old)?;
         }
         atomic(&self.live, text.as_bytes())?;
+        atomic(&self.backup(), text.as_bytes())?;
         self.remember(text)
     }
 
@@ -253,6 +264,10 @@ impl Store {
     pub(super) fn arrange(&self) -> io::Result<()> {
         if let Some(data) = self.current()? { self.remember(&data)?; }
         match fs::remove_file(&self.live) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            r => r?,
+        }
+        match fs::remove_file(self.backup()) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             r => r,
         }
@@ -261,7 +276,7 @@ impl Store {
     pub(super) fn restore(&self, chosen: &CopyPoint, visible: &str, names: &[String]) -> io::Result<()> {
         let (_, points) = validate(&chosen.data)?;
         if !names.iter().any(|name| points.contains_key(name)) {
-            return Err(io::Error::other(t!("Нет совпадающих значков.", "No matching icons on this desktop.", tw: "此桌面上沒有相符的圖示。", zh: "当前桌面没有匹配的图标。", es: "No hay iconos coincidentes en este escritorio.", uk: "Немає відповідних значків.")));
+            return Err(io::Error::other(t!("Нет совпадающих значков.", "No matching icons on this desktop.", tw: "此桌面上沒有相符的圖示。", zh: "当前桌面没有匹配的图标。", es: "No hay iconos coincidentes en este escritorio.", uk: "Немає відповідних значків.", fr: "Aucune icône correspondante sur ce Bureau.", de: "Keine passenden Symbole auf diesem Desktop.", tr: "Bu masaüstünde eşleşen simge yok.")));
         }
         let previous = self.current()?.unwrap_or_else(|| visible.to_owned());
         let rollback = CopyPoint::new(0, &previous)?;
@@ -278,6 +293,7 @@ impl Store {
             if let Some(raw) = old_undo { atomic(&undo, &raw)?; } else { fs::remove_file(undo)?; }
             return Err(e);
         }
+        atomic(&self.backup(), data.as_bytes())?;
         Ok(())
     }
 }

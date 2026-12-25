@@ -8,15 +8,23 @@ use ui::{Mode, proc, set_mode};
 use winrust_common::t;
 
 pub fn run() {
-    let h = window("wintools-calc", t!("Калькулятор", "Calculator", tw: "小算盤", uk: "Калькулятор", es: "Calculadora"), 560, 500, proc, MAIN, 0);
+    let h = window("wintools-calc", t!("Калькулятор", "Calculator", tw: "小算盤", uk: "Калькулятор", es: "Calculadora", fr: "Calculatrice", de: "Rechner", tr: "Hesap Makinesi"), 560, 500, proc, MAIN, 0);
     set_mode(h, Mode::Standard);
     let ctrl = |k: u8, id| (true, k as u16, id);
     crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13)]);
 }
 
+/// The new sum when `s` is the result `r` with a number, a bracket or a function typed after it; an operator goes on with the result.
+fn after_result(r: &str, s: &str) -> Option<String> {
+    // the programmer mode makes 0x15f of 15 and F
+    let (hex, typed) = s.strip_prefix(r).map(|t| ("", t)).or_else(|| Some(("0x", s.strip_prefix("0x")?.strip_prefix(r)?)))?;
+    let new = typed.starts_with(|c: char| c.is_ascii_digit() || ".,(√π".contains(c)) || typed == "e" || eval::FUNCS.iter().chain(&["exp"]).any(|f| typed.starts_with(f));
+    (new || !hex.is_empty()).then(|| format!("{hex}{typed}"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, ui::{negated, with_hex_digit}};
+    use super::{eval::{calc_with, clean, convert, eval, show}, num::Num, ui::{memory_step, negated, show_converted, with_hex_digit}};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
@@ -25,6 +33,16 @@ mod tests {
         assert_eq!(negated("-((1+2)*3)"), "(1+2)*3");
         assert_eq!(negated("-(5)*(3+1)"), "-(-(5)*(3+1))");
         assert_eq!(eval(&negated("-(5)*(3+1)")), Some(20.0));
+    }
+
+    #[test]
+    fn a_number_typed_after_a_result_starts_a_new_sum() {
+        for (r, s, new) in [("56", "567", "7"), ("56", "56.", "."), ("56", "56(", "("), ("56", "56sqrt(", "sqrt("), ("56", "56e", "e"), ("56", "56exp(", "exp("), ("15", "0x15f", "0xf"), ("-3", "-32", "2")] {
+            assert_eq!(super::after_result(r, s).as_deref(), Some(new), "{s}");
+        }
+        for (r, s) in [("56", "56+"), ("56", "56%"), ("56", "56!"), ("56", "56and"), ("56", "56 mod"), ("56", "5"), ("56", "-(56)"), ("56", "576"), ("56", "")] {
+            assert_eq!(super::after_result(r, s), None, "{s}");
+        }
     }
 
     #[test]
@@ -59,6 +77,31 @@ mod tests {
     }
 
     #[test]
+    fn abs_preserves_exact_integers_and_fractional_behavior() {
+        for decimal_comma in [false, true] {
+            for (s, v) in [
+                ("(2^53+1)-2^53", "1"),
+                ("abs(2^53+1)-2^53", "1"),
+                ("abs(-(2^53+1))-2^53", "1"),
+                ("abs(-(2^63-1))-2^63", "-1"),
+                ("abs(-2^63)", "9223372036854775808"),
+                ("abs(-(2^100+1))-2^100", "1"),
+                ("abs(-(2^53+1))&1", "1"),
+                ("abs(-3)", "3"),
+                ("abs(-1/2)", "0.5"),
+                ("abs(0)", "0"),
+                ("abs(-3)^2", "9"),
+            ] {
+                let s = clean(s, true);
+                assert_eq!(calc_with(&s, decimal_comma).map(|n| n.show()).as_deref(), Some(v), "{s}, decimal_comma={decimal_comma}");
+            }
+        }
+        let min = calc_with("abs(-(2^126)-2^126)", false).unwrap();
+        assert_eq!(min.v, (i128::MIN as f64).abs());
+        assert!(min.bits().is_none());
+    }
+
+    #[test]
     fn letters_are_dropped() {
         assert_eq!(clean("2+аб3qz*(4,5)", false), "2+3*(4,5)");
         assert_eq!(clean("sqrt(9)z", false), "sqrt(9)");
@@ -87,5 +130,49 @@ mod tests {
         assert!((eval(&show(big)).unwrap() / big - 1.0).abs() < 1e-9);
         assert_eq!(show(convert(5, 100.0, 0, 1)), "212");
         assert_eq!(show(convert(0, 1.0, 3, 2)), "1000");
+    }
+
+    #[test]
+    fn non_finite_values_show_as_empty_without_panicking() {
+        for v in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(show(v), "");
+            assert_eq!(Num::from(v).show(), "");
+        }
+        // f64::MAX / f64::MIN round past finite range under {:.14e}; show still formats them
+        assert_eq!(show(f64::MAX), "(1.7976931348623157*10^308)");
+        assert_eq!(show(f64::MIN), "(-1.7976931348623157*10^308)");
+    }
+
+    #[test]
+    fn converter_overflow_shows_empty_without_panicking() {
+        assert_eq!(show(convert(0, 1e308, 7, 0)), ""); // 1e308 mi -> mm
+        assert_eq!(show(convert(2, 1e300, 5, 0)), ""); // 1e300 TB -> bit
+        assert_eq!(show_converted(0, Some(Num::from(1e308)), 7, 0), "");
+        assert_eq!(show_converted(2, Some(Num::from(1e300)), 5, 0), "");
+        assert_eq!(show_converted(5, Some(Num::from(1e308)), 0, 1), "");
+        assert_eq!(show_converted(0, None, 3, 2), "");
+        assert_eq!(show_converted(0, Some(Num::from(1.0)), 3, 2), "1000");
+    }
+
+    #[test]
+    fn memory_overflow_keeps_previous_finite_value() {
+        let big = Num::from(1e308);
+        let stored = memory_step(Num::default(), big, true);
+        assert_eq!(stored.v, 1e308);
+        assert_eq!(stored.show(), "(1*10^308)");
+
+        let after_add = memory_step(stored, big, true);
+        assert!(after_add.v.is_finite());
+        assert_eq!(after_add.v, 1e308);
+        assert_eq!(after_add.show(), "(1*10^308)");
+
+        let after_sub = memory_step(stored, Num::from(-1e308), false);
+        assert!(after_sub.v.is_finite());
+        assert_eq!(after_sub.v, 1e308);
+        assert_eq!(after_sub.show(), "(1*10^308)");
+
+        let sum = memory_step(Num::from(10), Num::from(3), true);
+        assert_eq!(sum.show(), "13");
+        assert_eq!(memory_step(sum, Num::from(5), false).show(), "8");
     }
 }

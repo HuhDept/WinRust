@@ -125,6 +125,17 @@ unsafe extern "system" {
 }
 
 
+/// Cuts the sides off an edit box that sits in a frame of ours. nwg asks for a border, which the box draws itself, whatever
+/// its style says later, and nwg paints over its top and bottom only: two dark lines stayed around the text.
+pub fn cut_border(h: winapi::shared::windef::HWND) {
+    unsafe {
+        let mut r = std::mem::zeroed();
+        winapi::um::winuser::GetWindowRect(h, &mut r);
+        let inside = winapi::um::wingdi::CreateRectRgn(1, 0, r.right - r.left - 1, r.bottom - r.top);
+        winapi::um::winuser::SetWindowRgn(h, inside, 1); // the region is the window's from here on
+    }
+}
+
 /// Тёмная/светлая рамка и заголовок окна.
 pub fn set_titlebar(h: winapi::shared::windef::HWND, th: crate::ui::Theme) {
     // Windows 10 keeps the dark/light fallback when the Windows 11 colour attributes are unsupported.
@@ -153,8 +164,8 @@ pub fn local_time() -> (u16, u16, u16, u16, u16, u16) {
 /// Диалог выбора файла (тот же, что у кнопки «Обзор…» в «Выполнить»). None — отменили.
 pub fn pick_file(owner: HWND, initial: &str) -> Option<String> {
     let spec = format!("{}|*.exe;*.bat;*.cmd;*.com;*.lnk|{}|*.*|",
-        t!("Программы", "Programs", ja: "プログラム", pt: "Programas", zh: "程序", es: "Programas", tw: "程式", uk: "Програми"),
-        t!("Все файлы", "All files", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", tw: "所有檔案", uk: "Усі файли"));
+        t!("Программы", "Programs", ja: "プログラム", pt: "Programas", zh: "程序", es: "Programas", tw: "程式", uk: "Програми", fr: "Programmes", de: "Programme", tr: "Programlar"),
+        t!("Все файлы", "All files", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", es: "Todos los archivos", tw: "所有檔案", uk: "Усі файли", fr: "Tous les fichiers", de: "Alle Dateien", tr: "Tüm dosyalar"));
     if !initial.trim().is_empty() { return native_pick_file(owner, initial, &spec); }
     winrust_picker::choose(owner as _, &spec, || native_pick_file(owner, initial, &spec).map(Into::into))
         .map(|p| p.to_string_lossy().into_owned())
@@ -166,7 +177,7 @@ fn native_pick_file(owner: HWND, initial: &str, spec: &str) -> Option<String> {
     let start: Vec<u16> = initial.trim().trim_matches('"').encode_utf16().take(1023).collect();
     buf[..start.len()].copy_from_slice(&start);
     let filter = wide(&spec.replace('|', "\0"));
-    let title = wide(t!("Обзор", "Browse", ja: "参照", pt: "Procurar", zh: "浏览", es: "Examinar", tw: "瀏覽", uk: "Огляд"));
+    let title = wide(t!("Обзор", "Browse", ja: "参照", pt: "Procurar", zh: "浏览", es: "Examinar", tw: "瀏覽", uk: "Огляд", fr: "Parcourir", de: "Durchsuchen", tr: "Gözat"));
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     ofn.hwndOwner = owner;

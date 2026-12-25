@@ -1,7 +1,7 @@
 //! Main horizontal bar paint routine.
 
 use super::*;
-use super::icons::{battery_level, battery_moves, mark_color};
+use super::icons::{battery_level, battery_moves};
 use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
 
@@ -143,12 +143,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
                     let py = bot - mark_gap;
                     let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                    let pill = app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
-                    if pill && b.wins.len() > 1 {
-                        // a second, shorter pill: more than one window behind this button
-                        let col = mark_color(&b.wins).map_or(col, |c| if act || att { c } else { mix(pal().bg, c, 0.65) });
-                        fill(dc, RECT { left: x + (bw + pw) / 2 + sc(2), top: py, right: x + (bw + pw) / 2 + sc(5), bottom: py + sc(3) }, col, sc(3));
-                    }
+                    app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
                 }
             }
         }
@@ -253,7 +248,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
     if win7() && !vert() {
-        let sd = RECT { left: l.clock.1, top, right: cr.right, bottom: bot };
+        let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
         if t > 0.01 {

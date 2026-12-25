@@ -103,6 +103,8 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 mod deflate;
 mod huffman;
 mod inflate;
+mod made;
+pub use made::Made;
 mod pick;
 pub use pick::size_of;
 mod read;
@@ -112,9 +114,8 @@ use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
-#[cfg(test)]
-use write::{set_mtime};
 #[cfg(test)]
 use read::{CP437_HIGH, decode_name};
 

@@ -51,6 +51,11 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Hint(inner, _) => inner.as_ref(),
             r => r,
         };
+        if let Row::Item(_, _, Cmd::Video(v)) = row {
+            if live::in_own(&v.path) && live::remove_hit(a, cw, idx, x, y) {
+                return Some(Act::Cmd(Cmd::RemoveVideo(v.path.clone())));
+            }
+        }
         match row {
             Row::Cycle(_, _, op) if listed(*op) => {
                 let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));
@@ -136,6 +141,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         }
         Op::LiveScreen | Op::LiveVolume | Op::LiveSpeed | Op::LiveFit | Op::LivePause => live::change(op),
         Op::DeskColor => wall::pick_color(_hwnd),
+        Op::WallpaperLink => wall::link::start(_hwnd),
         Op::FwDomain | Op::FwPrivate | Op::FwPublic | Op::SmartScreen | Op::Pua | Op::EdgeSmartScreen | Op::EdgePua | Op::Cfa | Op::MemoryIntegrity => security::toggle(op),
         Op::HotName => unsafe { open_prompt(_hwnd, Prompt::HotName) },
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },

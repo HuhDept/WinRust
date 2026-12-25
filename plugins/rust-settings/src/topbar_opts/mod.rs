@@ -8,10 +8,11 @@ pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
 pub(crate) mod position_ui;
 pub(crate) mod preview;
 mod preview_buttons;
+pub(crate) mod enhancements;
 pub(crate) mod sections;
 mod sections_more;
 
-pub(crate) use cards::{card_at, click_card, close_view, home_max_scroll, is_home, open_view, page_title, paint_home, subtitle, view_titles};
+pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, subtitle, view_titles};
 
 /// Toggle descriptors for `Op::BarFlag(id)`: `(file, inverted)`.
 /// Special IDs handled explicitly: 0 (Island), 1 (IslandHud), 47 (PrtScRegion), 49/50 (ShotClip/File), 53..=57 (clock).
@@ -181,6 +182,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         55 => clock_format().week,
         56 => clock_format().date_first,
         57 => clock_format().inline,
+        70..=77 => return enhancements::flag(id),
         60..=69 => return editors::extra_flag_state(id),
         _ => {
             let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
@@ -223,6 +225,7 @@ pub(crate) fn toggle_flag(id: u8) {
             }
             set_clock_format(f);
         }
+        70..=77 => enhancements::toggle(id),
         60..=69 => editors::extra_toggle_flag(id),
         _ => {
             let Some(&(_, file, _)) = FLAGS.iter().find(|f| f.0 == id as usize) else { return };
@@ -241,10 +244,12 @@ pub(crate) fn choice_value<const ID: u8>() -> String {
 }
 
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
+    if matches!(id, 80..=84) { return enhancements::choices(id); }
     sections::choices(id)
 }
 
 pub(crate) fn choose(id: u8, i: usize) {
+    if matches!(id, 80..=84) { return enhancements::choose(id, i); }
     sections::choose(id, i);
 }
 
@@ -289,11 +294,11 @@ mod tests {
     }
 
     #[test]
-    fn topbar_grid_fits_all_eight_cards() {
+    fn topbar_grid_fits_all_cards() {
         assert_eq!(cards::grid_cols(360), 1);
         assert_eq!(cards::grid_cols(460), 2);
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
-        assert_eq!(view_titles().len(), 8);
+        assert_eq!(view_titles().len(), 9);
     }
 }

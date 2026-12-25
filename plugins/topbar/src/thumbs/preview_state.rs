@@ -113,6 +113,7 @@ thread_local! {
     pub(crate) static PVWND: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(super) static PV: RefCell<PvState> = RefCell::new(PvState::default());
     pub(super) static PV_GEN: Cell<u64> = const { Cell::new(0) }; // bumped on every layout/hide so WM_PAINT never overwrites newer state
+    pub(super) static PV_BAR: Cell<HWND> = const { Cell::new(null_mut()) }; // the other monitor's bar the previews are over, null: the main one
     pub(super) static PV_BTN: Cell<i32> = const { Cell::new(NONE) };
     pub(super) static PV_AWAY: Cell<u64> = const { Cell::new(0) };
     pub(super) static PV_HOLD: Cell<PreviewHold> = const { Cell::new(PreviewHold::Hover) };
@@ -240,7 +241,7 @@ pub(super) unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
             names.push(name);
         }
     }
-    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група");
+    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група", fr: "Groupe", de: "Gruppe", tr: "Grup");
     if names.is_empty() {
         format!("{base} ({})", members.len())
     } else if names.len() == 1 {

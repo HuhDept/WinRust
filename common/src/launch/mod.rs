@@ -10,13 +10,20 @@
 //! the program gets the session's own token, borrowed from sihost.exe (or Explorer), so it can still ask UAC for more.
 //! `runas /trustlevel:0x20000` made a "basic user" token out of the caller's admin one instead, and UAC cannot raise that:
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
-//! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
+//! itself that way forever). Elevated callers only fall back to `runas /trustlevel` when no session token can be
+//! borrowed; unelevated callers start executables directly (with ShellExecuteW for apps that ask UAC).
 
+mod job;
+mod lnk;
 mod paths;
+mod session;
 
+pub use job::leave_job;
 pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
+pub use session::has_session_user_token;
 
-use paths::{cpl_target, exe_target, ext_of, line_params, quoted_arg, script_line, shortcut_line};
+use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, quoted_arg, script_line, shortcut_line};
+use session::as_session_user;
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
@@ -33,7 +40,6 @@ pub fn args() -> impl Iterator<Item = String> {
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
 pub fn program(target: &str) -> bool {
-    use std::os::windows::process::CommandExt;
     let target = target.trim().trim_matches('"');
     if target.is_empty() {
         return false;
@@ -42,7 +48,7 @@ pub fn program(target: &str) -> bool {
         // keep the applet path as the argument: `control.exe "C:\\Windows\\System32\\appwiz.cpl"` works for a full path too
         let cpl = cpl_target(target);
         let control = system_program("control.exe");
-        if elevated() && as_session_user(&format!("\"{control}\" \"{cpl}\"")) {
+        if elevated() && as_session_user(&format!("\"{control}\" \"{cpl}\""), None) {
             return true;
         }
         if shell_execute_args(&control, &cpl) {
@@ -51,51 +57,96 @@ pub fn program(target: &str) -> bool {
     }
     if matches!(ext_of(target).as_str(), "exe" | "com" | "scr") {
         let exe = exe_target(target);
+        let dir = exe_dir(Path::new(&exe));
         if elevated() {
-            return as_session_user(&format!("\"{exe}\""))
-                || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok();
+            return as_session_user(&format!("\"{exe}\""), dir.as_deref()) || runas_basic(&exe, dir.as_deref());
         }
-        // Task Manager asks an admin for elevation ("highestAvailable"): a limited token cannot start it, and runas
-        // fails after it has started, so nothing happened without rtaskmgr-win32 (#1000)
-        if Path::new(target).file_name().is_some_and(|n| n.eq_ignore_ascii_case("taskmgr.exe")) {
-            return shell_execute(&system_program(target));
-        }
-        if Command::new(system_program("runas")).args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok() {
-            return true;
-        }
+        return create_process(&format!("\"{exe}\""), dir.as_deref()) || shell_execute(&exe);
     }
     let ext = ext_of(target);
     if matches!(ext.as_str(), "bat" | "cmd" | "msc") && elevated() {
         // never with the caller's admin rights: no ShellExecute fallback here
         let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
-        return as_session_user(&line) || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &line]).creation_flags(NO_WINDOW).spawn().is_ok();
+        return as_session_user(&line, None) || runas_basic(&line, None);
     }
     shell_execute(target)
 }
 
 /// Starts an executable with arguments using the desktop user's normal token.
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
-    use std::{os::windows::process::CommandExt, process::Stdio};
+    use std::process::Stdio;
+    let dir = exe_dir(exe);
     if elevated() {
-        let mut cmdline = quoted_arg(&exe.to_string_lossy());
-        for arg in args {
-            cmdline.push(' ');
-            cmdline.push_str(&quoted_arg(arg));
-        }
-        return as_session_user(&cmdline)
-            || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
+        let cmdline = args_cmdline(exe, args);
+        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
     }
-    Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    let mut c = Command::new(exe);
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(d) = &dir {
+        c.current_dir(d);
+    }
+    c.spawn().is_ok()
+}
+
+/// Opens `path` selected in Windows Explorer using the desktop user's normal token.
+pub fn explorer_select(path: &str) -> bool {
+    let Some(arg) = explorer_select_arg(path) else { return false; };
+    let explorer = system_program("explorer.exe");
+    executable_cmdline(Path::new(&explorer), &arg)
+}
+
+trait CommandDirExt {
+    fn current_dir_opt(&mut self, dir: Option<&std::path::Path>) -> &mut Self;
+}
+impl CommandDirExt for std::process::Command {
+    fn current_dir_opt(&mut self, dir: Option<&std::path::Path>) -> &mut Self {
+        if let Some(d) = dir { self.current_dir(d); }
+        self
+    }
+}
+
+/// Directory an executable expects as its working directory: its own folder for a windowed program, since tools like
+/// Wallpaper Engine resolve `bin/...` relative to it and misreport "missing file" otherwise. Console programs (cmd.exe,
+/// PowerShell) keep the user home folder instead, as the elevated path started them before.
+fn exe_dir(exe: &Path) -> Option<std::path::PathBuf> {
+    if console_exe(exe) { return None; }
+    exe.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
+}
+
+/// True for a console program: the PE optional header says subsystem 3 (IMAGE_SUBSYSTEM_WINDOWS_CUI).
+fn console_exe(exe: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(exe) else { return false };
+    let mut dos = [0u8; 0x40];
+    if f.read_exact(&mut dos).is_err() { return false; }
+    let pe = u32::from_le_bytes([dos[0x3C], dos[0x3D], dos[0x3E], dos[0x3F]]) as u64;
+    if f.seek(SeekFrom::Start(pe)).is_err() { return false; }
+    let mut header = [0u8; 94];
+    if f.read_exact(&mut header).is_err() { return false; }
+    subsystem_at(&header) == Some(3)
+}
+
+/// PE subsystem from the start of the PE header (signature, COFF header, optional header): 2 windowed, 3 console.
+fn subsystem_at(pe: &[u8]) -> Option<u16> {
+    if pe.get(..4)? != b"PE\0\0" { return None; }
+    let s = pe.get(92..94)?;
+    Some(u16::from_le_bytes([s[0], s[1]]))
 }
 
 /// Shift+click starts one instance, even with no files. A non-program shortcut goes to the shell as a shortcut,
 /// never as the executable its icon may have come from. Neither path falls back to the elevated bar's own token.
 pub fn new_instance(exe: &str, args: &str, shortcut: &str) -> bool {
-    if !exe.is_empty() && start_line(&shortcut_line(exe, args), exe, args) {
+    if !exe.is_empty() && start_line(&shortcut_line(exe, args), exe, args, shortcut_dir(shortcut).as_deref()) {
         return true;
     }
     let explorer = system_program("explorer.exe");
     !shortcut.is_empty() && executable_args(Path::new(explorer.as_str()), &[shortcut])
+}
+
+/// The "Start in" folder a `.lnk` sets, which the shell would apply to what it starts.
+fn shortcut_dir(shortcut: &str) -> Option<std::path::PathBuf> {
+    let p = Path::new(shortcut);
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")).then(|| lnk::working_dir(p)).flatten()
 }
 
 /// Opens `files` with the program `exe` (and the `args` its shortcut passes), as a drop on its taskbar button does, using the
@@ -104,23 +155,39 @@ pub fn new_instance(exe: &str, args: &str, shortcut: &str) -> bool {
 pub fn open_files_with(exe: &str, args: &str, files: &[String]) -> bool {
     let mut started = false;
     for line in file_command_lines(exe, args, files) {
-        started |= start_line(&line, exe, &line_params(&line));
+        started |= start_line(&line, exe, &line_params(&line), None);
     }
     started
 }
 
-fn start_line(line: &str, exe: &str, params: &str) -> bool {
-    use std::os::windows::process::CommandExt;
-    if elevated() {
-        // never the bar's own rights, and no ShellExecute fallback (it would start an app that wants admin silently elevated)
-        return as_session_user(line) || Command::new(system_program("runas")).args(["/trustlevel:0x20000", line]).creation_flags(NO_WINDOW).spawn().is_ok();
-    }
-    // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
-    create_process(line) || shell_execute_args(exe, params)
+/// Elevated fallback when no session token can be borrowed: `runas /trustlevel:0x20000` with detached stdio so
+/// callers that ran `FreeConsole()` do not fail `Command::spawn` with `ERROR_INVALID_HANDLE`.
+fn runas_basic(arg: &str, dir: Option<&Path>) -> bool {
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    Command::new(system_program("runas"))
+        .args(["/trustlevel:0x20000", arg])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .current_dir_opt(dir)
+        .spawn()
+        .is_ok()
 }
 
-/// CreateProcessW on a complete command line, with the caller's own token.
-fn create_process(line: &str) -> bool {
+fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> bool {
+    // a shortcut's Start in wins over the program's own folder; a console program gets neither
+    let dir = start_in.map(Path::to_path_buf).or_else(|| exe_dir(Path::new(exe)));
+    if elevated() {
+        // never the bar's own rights, and no ShellExecute fallback (it would start an app that wants admin silently elevated)
+        return as_session_user(line, dir.as_deref()) || runas_basic(line, dir.as_deref());
+    }
+    // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
+    create_process(line, dir.as_deref()) || shell_execute_args(exe, params)
+}
+
+/// CreateProcessW on a complete command line, with the caller's own token and working directory.
+fn create_process(line: &str, cwd: Option<&Path>) -> bool {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
@@ -130,7 +197,9 @@ fn create_process(line: &str) -> bool {
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut cmd: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), std::ptr::null(), &si, &mut pi) != 0;
+        let dir_w = session::cwd_wide(cwd);
+        let dir_ptr = dir_w.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
+        let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), dir_ptr, &si, &mut pi) != 0;
         if ok {
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
@@ -146,96 +215,23 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
     if args.trim().is_empty() {
         return executable_args(exe, &[]);
     }
+    let dir = exe_dir(exe);
     if elevated() {
         let cmdline = format!("{} {args}", quoted_arg(&exe.to_string_lossy()));
-        return as_session_user(&cmdline)
-            || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).spawn().is_ok();
+        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
     }
-    Command::new(exe).raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+    let mut c = Command::new(exe);
+    c.raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(d) = &dir {
+        c.current_dir(d);
+    }
+    c.spawn().is_ok()
 }
 
 /// This process really has admin rights: the Administrators group is on. The "basic user" token says it is elevated too
 /// (High integrity), but there the group is deny-only.
 fn elevated() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
-}
-
-/// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
-/// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
-/// wants SeImpersonatePrivilege). False when nothing was started.
-fn as_session_user(cmdline: &str) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
-        System::{
-            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
-            RemoteDesktop::ProcessIdToSessionId,
-            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
-        },
-    };
-    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    unsafe {
-        let mut mine = 0u32;
-        ProcessIdToSessionId(std::process::id(), &mut mine);
-        // the donors in this session, sihost first
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap.is_null() || snap as isize == -1 {
-            return false;
-        }
-        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
-        pe.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut donors: Vec<(u8, u32)> = vec![];
-        let mut more = Process32FirstW(snap, &mut pe) != 0;
-        while more {
-            let name = String::from_utf16_lossy(&pe.szExeFile[..pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]).to_lowercase();
-            let rank = match name.as_str() {
-                "sihost.exe" => Some(0),
-                "explorer.exe" => Some(1),
-                _ => None,
-            };
-            let mut s = u32::MAX;
-            if let Some(r) = rank
-                && ProcessIdToSessionId(pe.th32ProcessID, &mut s) != 0
-                && s == mine
-            {
-                donors.push((r, pe.th32ProcessID));
-            }
-            more = Process32NextW(snap, &mut pe) != 0;
-        }
-        CloseHandle(snap);
-        donors.sort();
-        let dir = std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]);
-        for (_, pid) in donors {
-            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if p.is_null() {
-                continue;
-            }
-            let (mut tok, mut prim): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
-            let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
-            CloseHandle(p);
-            if !got {
-                continue;
-            }
-            let dup = DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) != 0;
-            CloseHandle(tok);
-            if !dup {
-                continue;
-            }
-            let mut si: STARTUPINFOW = std::mem::zeroed();
-            si.cb = size_of::<STARTUPINFOW>() as u32;
-            let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-            let mut cmd = wide(cmdline);
-            let ok = CreateProcessWithTokenW(prim, 0, std::ptr::null(), cmd.as_mut_ptr(), CREATE_UNICODE_ENVIRONMENT, std::ptr::null(), dir.as_ptr(), &si, &mut pi) != 0;
-            CloseHandle(prim);
-            if ok {
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-                return true;
-            }
-        }
-        false
-    }
 }
 
 /// The shell's own "open" association: the last resort, and the normal way for `.msc` / `.bat`.
@@ -263,10 +259,30 @@ fn shell_execute_args(file: &str, args: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        file_command_lines, is_program,
-        paths::{cpl_target, exe_target, line_params, script_line, shortcut_line, system32_dir, system_program_with, windows_dir},
+        console_exe, exe_dir, file_command_lines, is_program, subsystem_at,
+        paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, line_params, script_line, shortcut_line, system32_dir, system_program_with, windows_dir},
         system_program, url,
     };
+    use std::path::Path;
+
+    #[test]
+    fn console_programs_keep_the_home_folder() {
+        let cmd = system_program("cmd.exe");
+        assert!(console_exe(Path::new(&cmd)), "{cmd} is a console program");
+        assert_eq!(exe_dir(Path::new(&cmd)), None, "cmd.exe must not start in System32");
+        let explorer = system_program("explorer.exe");
+        assert!(!console_exe(Path::new(&explorer)), "{explorer} is a windowed program");
+        assert!(exe_dir(Path::new(&explorer)).is_some());
+    }
+
+    #[test]
+    fn pe_subsystem_is_read_from_the_optional_header() {
+        let mut pe = vec![0u8; 94];
+        pe[..4].copy_from_slice(b"PE\0\0");
+        pe[92..94].copy_from_slice(&3u16.to_le_bytes());
+        assert_eq!(subsystem_at(&pe), Some(3));
+        assert_eq!(subsystem_at(b"PE\0\0"), None);
+    }
 
     #[test]
     fn url_accepts_only_web_and_mail_targets() {
@@ -375,5 +391,46 @@ mod tests {
         let file = format!(r"C:\{}.txt", "x".repeat(33_000));
         let lines = file_command_lines(r"c:\app\app.exe", "", &[file, "second.txt".to_string()]);
         assert_eq!(lines.len(), 2, "each of the two goes on its own line");
+    }
+
+    #[test]
+    fn explorer_select_arg_handles_spaces_trailing_slashes_roots_and_quotes() {
+        assert_eq!(explorer_select_arg(r"C:\Windows\notepad.exe").as_deref(), Some(r#"/select,"C:\Windows\notepad.exe""#));
+        assert_eq!(explorer_select_arg(r"C:\Program Files\My App\app.exe").as_deref(), Some(r#"/select,"C:\Program Files\My App\app.exe""#));
+        assert_eq!(explorer_select_arg(r"C:\Users\Alice\a, b\file.txt").as_deref(), Some(r#"/select,"C:\Users\Alice\a, b\file.txt""#));
+        assert_eq!(explorer_select_arg(r"C:\Users\Alice\My Folder\").as_deref(), Some(r#"/select,"C:\Users\Alice\My Folder""#));
+        assert_eq!(explorer_select_arg(r"D:\Projects\WinRust\\\").as_deref(), Some(r#"/select,"D:\Projects\WinRust""#));
+        assert_eq!(explorer_select_arg(r"C:\").as_deref(), Some(r"/select,C:\"));
+        assert_eq!(explorer_select_arg(r"C:\\").as_deref(), Some(r"/select,C:\"));
+        assert_eq!(explorer_select_arg(r"\\?\C:\").as_deref(), Some(r"/select,\\?\C:\"));
+        assert_eq!(explorer_select_arg(r#"C:\Users\Alice\bad"name\file.txt"#).as_deref(), Some(r#"/select,"C:\Users\Alice\badname\file.txt""#));
+        assert_eq!(explorer_select_arg(r#""C:\Users\Alice\My Folder\""#).as_deref(), Some(r#"/select,"C:\Users\Alice\My Folder""#));
+        assert_eq!(explorer_select_arg(r#"C:\foo" /e,"C:\Windows"#).as_deref(), Some(r#"/select,"C:\foo /e,C:\Windows""#));
+        assert_eq!(explorer_select_arg(r"\\server\share\dir\").as_deref(), Some(r#"/select,"\\server\share\dir""#));
+        assert_eq!(explorer_select_arg(r"\").as_deref(), Some(r"/select,\"));
+        assert_eq!(explorer_select_arg(""), None);
+        assert_eq!(explorer_select_arg("   "), None);
+        assert_eq!(explorer_select_arg(r#"" ""#), None);
+    }
+
+    #[test]
+    fn args_cmdline_quotes_rust_explorer_select_targets() {
+        let rx = Path::new(r"C:\Program Files\rust-explorer\rust-explorer.exe");
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\Program Files\My App\app.exe"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Program Files\My App\app.exe""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\Users\Alice\My Folder\"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Users\Alice\My Folder\\""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\\""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r#"C:\Users\Alice\a"b\file.txt"#]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Users\Alice\a\"b\file.txt""#
+        );
     }
 }

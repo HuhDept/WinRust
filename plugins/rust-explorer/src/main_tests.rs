@@ -31,6 +31,15 @@ mod tests {
             parse(&["--select=C:\\Program", "Files\\App\\app.exe"]),
             (PathBuf::from("C:\\Program Files\\App"), Some("app.exe".into()))
         );
+        assert_eq!(
+            parse(&["--select", "C:\\Program Files\\My App\\app.exe"]),
+            (PathBuf::from("C:\\Program Files\\My App"), Some("app.exe".into()))
+        );
+        assert_eq!(
+            parse(&["--select", "D:\\Projects\\WinRust\\"]),
+            (PathBuf::from("D:\\Projects"), Some("WinRust".into()))
+        );
+        assert_eq!(parse(&["--select", "C:\\"]), (PathBuf::from("C:\\"), None));
         assert_eq!(parse(&["D:\\Folder\\"]), (PathBuf::from("D:\\Folder"), None));
         assert_eq!(parse(&["C:\\"]), (PathBuf::from("C:\\"), None));
     }
@@ -221,7 +230,18 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    #[test]
+    fn port_display_date_sort_reverts_to_disk_order() {
+        let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];
+        rows[0].display_date = Some(30);
+        sort_rows(&mut rows, 1, true, None);
+        assert_eq!(names(&rows), ["two", "one"]);
+        assert_eq!(rows[1].time, 10);
+        rows[1].display_date = None;
+        sort_rows(&mut rows, 1, true, None);
+        assert_eq!(names(&rows), ["one", "two"]);
+    }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 
     /// A folder name full of what cmd and PowerShell treat as code: both consoles must land in it and run nothing else.
@@ -488,6 +508,16 @@ mod tests {
         assert_eq!(date_text(0), "");
         let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
         assert!(t.len() == 16 && t.starts_with("20"), "{t}");
+    }
+
+    #[test]
+    fn protected_files_have_a_switch_of_their_own() {
+        let (plain, hidden, system, protected) = (0x20, 0x2, 0x4, 0x6);
+        let left_out = |show_hidden, show_system| [plain, hidden, system, protected].map(|a| concealed(a, show_hidden, show_system));
+        assert_eq!(left_out(false, false), [false, true, false, true]);
+        assert_eq!(left_out(true, false), [false, false, false, true]);
+        assert_eq!(left_out(true, true), [false; 4]);
+        assert_eq!(left_out(false, true), [false, true, false, true]); // only together with the hidden ones
     }
 
     #[test]

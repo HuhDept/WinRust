@@ -209,10 +209,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_MOUSEMOVE => {
                 let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
+                let (cw, ch) = client();
                 let moved = APP.with_borrow_mut(|a| {
                     let Some((px, py)) = a.drag else { return false };
                     a.immediate_hq = false;
-                    a.off = (a.off.0 + (x - px) as f64, a.off.1 + (y - py) as f64);
+                    if let (Some(i), Some((z, vx, vy))) = (&a.img, view(a, cw, ch)) {
+                        let (w, h) = (i.w as f64 * z, i.h as f64 * z);
+                        a.off = (crate::kept(vx - (cw - w) / 2.0 + (x - px) as f64, w, cw), crate::kept(vy - (ch - h) / 2.0 + (y - py) as f64, h, ch));
+                    }
                     a.drag = Some((x, y));
                     true
                 });
@@ -228,9 +232,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_LBUTTONDBLCLK => {
                 cancel_hq(hwnd);
+                let (cw, ch) = client();
                 APP.with_borrow_mut(|a| {
                     a.immediate_hq = a.zoom.is_some();
-                    (a.zoom, a.off) = (a.zoom.is_none().then_some(1.0), (0.0, 0.0));
+                    if a.zoom.is_none() {
+                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64), 1.0, cw, ch);
+                    } else {
+                        (a.zoom, a.off) = (None, (0.0, 0.0));
+                    }
                 });
                 InvalidateRect(hwnd, null(), 0);
                 title(hwnd);
@@ -259,7 +268,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool) }
 
@@ -267,9 +275,7 @@ pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, 
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
     use winrust_common::shortcuts::{ALL, Action, Tool};
     let is = |a: Action| table[a as usize].matches(mods, vk);
-    if vk == VK_ESCAPE as u32 && mods == 0 {
-        return Some(KeyAction::Close);
-    }
+    if vk == VK_ESCAPE as u32 && mods == 0 { return Some(KeyAction::Close); }
     if is(Action::PhotoNext) { return Some(KeyAction::Next); }
     if is(Action::PhotoPrev) { return Some(KeyAction::Prev); }
     if is(Action::PhotoFirst) { return Some(KeyAction::First); }

@@ -63,7 +63,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
-            let fs = fullscreen_app();
+            let screen = screen();
+            let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
             let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
             let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
@@ -78,8 +79,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             GetCursorPos(&mut pt);
             let (changed, waiting, open) = ST.with_borrow_mut(|s| {
                 if fs {
-                    // a game or a video has the screen: shut, and not open again when it ends
-                    (s.hover, s.pinned, s.hud) = (false, false, None);
+                    // a game or a video has the screen: shut, and not open again when it ends. The answer to a
+                    // key stays up over a video; over a game that owns the screen nothing does
+                    (s.hover, s.pinned) = (false, false);
+                    if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) {
+                        s.hud = None;
+                    }
                 }
                 if let Some(hud) = &mut s.hud { hud.hold(t, holding); }
                 match over {
@@ -125,7 +130,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);
             }
-            let moving = step(fs) || changed;
+            let moving = step(screen) || changed;
             // full frame rate only while the shape moves; the equalizer alone gets 20 fps; at rest ten looks a second
             let (hover, alpha, burst) = ST.with_borrow(|s| (s.hover, s.alpha, t < s.burst));
             let shape_moves = ST.with_borrow(|s| s.vw.abs() > 1.0 || s.vh.abs() > 1.0 || (s.alpha > 0.0 && s.alpha < 1.0 && s.alpha != NUB_ALPHA));
@@ -197,12 +202,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 let msg = match (wp as u16, lp != 0) {
                     (VK_SCROLL, true) => t!("Scroll Lock включён", "Scroll Lock on", zh: "滚动锁定已开", tw: "捲動鎖定已開啟", ja: "Scroll Lock オン", pt: "Scroll Lock ativado", cs: "Scroll Lock zapnutý", es: "Bloq Despl activado", de: "Rollen ein", fr: "Arrêt défil. activé", tr: "Scroll Lock açık", ko: "Scroll Lock 켜짐", uk: "Scroll Lock увімкнено"),
                     (VK_SCROLL, false) => t!("Scroll Lock выключен", "Scroll Lock off", zh: "滚动锁定已关", tw: "捲動鎖定已關閉", ja: "Scroll Lock オフ", pt: "Scroll Lock desativado", cs: "Scroll Lock vypnutý", es: "Bloq Despl desactivado", de: "Rollen aus", fr: "Arrêt défil. désactivé", tr: "Scroll Lock kapalı", ko: "Scroll Lock 꺼짐", uk: "Scroll Lock вимкнено"),
-                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено"),
-                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено"),
-                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено"),
-                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено"),
+                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено", fr: "Verr. num. activé", de: "Num-Taste ein", tr: "Num Lock açık"),
+                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено", fr: "Verr. num. désactivé", de: "Num-Taste aus", tr: "Num Lock kapalı"),
+                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено", fr: "Verr. maj. activé", de: "Feststelltaste ein", tr: "Caps Lock açık"),
+                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı"),
                 };
-                ST.with_borrow_mut(|s| s.flash(G_KEYS, msg.to_string(), -1, 1500));
+                ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
                 SetTimer(h, TIMER, FRAME_MS, None);
             }
             0

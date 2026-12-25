@@ -69,7 +69,7 @@ pub(super) fn modified(e: HWND) -> bool {
 }
 
 pub(super) fn name(d: &Doc) -> String {
-    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título").into(), |n| n.to_string_lossy().into_owned())
+    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título", fr: "Sans titre", de: "Unbenannt", tr: "Adsız").into(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(super) fn titles() {
@@ -81,7 +81,7 @@ pub(super) fn titles() {
         }
     }
     let d = doc();
-    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas"));
+    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas", fr: "Bloc-notes", de: "Editor", tr: "Not Defteri"));
     set_text(main_h(), &title);
     status_redraw();
 }
@@ -133,7 +133,28 @@ pub(super) fn drop_menu(i: usize) {
         let sub = GetSubMenu(BAR.get() as HMENU, i as i32);
         theme::menu_bg(sub);
         TrackPopupMenu(sub, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
+        SetFocus(edit()); // the click left it on the menu's button: the next letters would go there
     }
+}
+
+/// (line, column) of the character `end`, from 0. Counted by the line ends of the text: the edit's own lines are those on
+/// screen, and it wraps the long ones.
+fn place_of(e: HWND, end: i32) -> (usize, usize) {
+    const PART: i32 = 1 << 16;
+    let mut b = vec![0u16; PART as usize + 1];
+    let mut place = (0, 0);
+    for at in (0..end).step_by(PART as usize) {
+        let mut part = TEXTRANGEW { chrg: CHARRANGE { cpMin: at, cpMax: end.min(at + PART) }, lpstrText: b.as_mut_ptr() };
+        let n = send(e, EM_GETTEXTRANGE, 0, &mut part as *mut _ as isize).clamp(0, PART as isize) as usize;
+        place = walk(place, &b[..n]);
+    }
+    place
+}
+
+/// The (line, column) reached from `place` over the text `part`; the edit ends its lines with a single CR.
+pub(super) fn walk(place: (usize, usize), part: &[u16]) -> (usize, usize) {
+    let ends = part.iter().filter(|c| **c == 13).count();
+    (place.0 + ends, part.iter().rposition(|c| *c == 13).map_or(place.1 + part.len(), |i| part.len() - i - 1))
 }
 
 /// (line and column, length, zoom, line ends, encoding) of the current tab.
@@ -142,8 +163,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
     let e = d.edit as HWND;
     let mut sel: CHARRANGE = unsafe { std::mem::zeroed() };
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
-    let line = send(e, EM_EXLINEFROMCHAR, 0, sel.cpMax as isize);
-    let col = sel.cpMax as isize - send(e, EM_LINEINDEX, line as usize, 0);
+    let (line, col) = place_of(e, sel.cpMax);
     let mut q: GETTEXTLENGTHEX = unsafe { std::mem::zeroed() };
     (q.flags, q.codepage) = (GTL_NUMCHARS | GTL_PRECISE, 1200);
     let n = send(e, EM_GETTEXTLENGTHEX, &q as *const _ as usize, 0);
@@ -155,7 +175,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
         Enc::Ansi => "ANSI",
     };
     let eol = if d.lf { "Unix (LF)" } else { "Windows (CRLF)" };
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", tw: "第 {} 行，第 {} 欄", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", tw: "{n} 個字元", uk: "Символів: {n}", es: "{n} caracteres"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", tw: "第 {} 行，第 {} 欄", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", de: "Z {}, S {}", tr: "St {}, Stn {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", tw: "{n} 個字元", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
 }
 
 pub(super) fn status_redraw() {

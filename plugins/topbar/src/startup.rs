@@ -45,14 +45,16 @@ pub(super) fn run() {
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
         if winrust_common::launch::args().any(|a| a == "--restore") {
+            init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            touchpad::give_back(); // a killed bar left Windows' touchpad swipes handed to nobody
             barmon::apply();
             restore_taskbar();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
         if let Some(file) = winrust_common::launch::args().skip_while(|a| a != "--edit").nth(1) {
-            shot::edit(std::path::Path::new(&file)); // a picture in the editor a screenshot's notice opens
-            return;
+            std::process::exit(if shot::edit(std::path::Path::new(&file)) { 0 } else { 1 }); // a picture in the editor a screenshot's notice opens
         }
         if winrust_common::launch::args().any(|a| a == "--shot") {
             init_dpi_awareness();
@@ -237,7 +239,7 @@ pub(super) fn run() {
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_FAST_MS, None); // lang_ready slows it down when nothing needs the fast tick
         BAR.store(hwnd as isize, Relaxed);
-        touchpad::listen(hwnd); // three-finger swipe down: Explorer's own does nothing while its taskbar is hidden
+        touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
         hist::init(hwnd);
