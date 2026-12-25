@@ -151,10 +151,9 @@ pub(crate) fn sound_rows() -> Vec<Row> {
         rows.push(Row::Info(t!("Приложения со звуком", "Apps with sound", ja: "音を出しているアプリ", pt: "Apps com som", zh: "正在发声的应用", es: "Aplicaciones con sonido", de: "Apps mit Ton", fr: "Applications avec du son", tr: "Ses kullanan uygulamalar", tw: "正在播放音效的應用程式", uk: "Програми зі звуком").into(), t!("сейчас нет", "none right now", ja: "現在なし", pt: "nenhum no momento", zh: "当前没有", es: "ninguna por ahora", de: "derzeit keine", fr: "aucune pour le moment", tr: "şu anda yok", tw: "目前無項目", uk: "зараз немає").into()));
     }
     for (pid, name) in apps {
-        let out = tf!("Вывод: {name}", "Output: {name}", ja: "出力: {name}", pt: "Saída: {name}", zh: "输出：{name}", es: "Salida: {name}", de: "Ausgabe: {name}", fr: "Sortie : {name}", tr: "Çıkış: {name}", tw: "輸出：{name}", ko: "출력: {name}", uk: "Вивід: {name}");
         rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid))));
         if audio::app_out::offered(pid) {
-            rows.push(Row::Cycle(out, String::new, Op::AppOut(pid)));
+            rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), String::new, Op::AppOut(pid)));
         }
     }
     rows

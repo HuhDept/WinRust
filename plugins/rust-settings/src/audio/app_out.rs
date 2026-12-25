@@ -11,10 +11,12 @@ use windows::{
 /// Set/GetPersistedDefaultAudioEndpoint(this, process, data flow, role, device as an HSTRING)
 type Set = unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut c_void) -> HRESULT;
 type Get = unsafe extern "system" fn(*mut c_void, u32, i32, i32, *mut *mut c_void) -> HRESULT;
+/// Their places, the same behind both ids below: 3 methods of IUnknown, 3 of IInspectable and 19 others come first. EarTrumpet
+/// declares both interfaces that way and SoundSwitch calls 25 and 26 behind either id. Not tried on Windows 10.
 const SET: usize = 25;
 const GET: usize = 26;
 
-/// The factory with these two methods: the interface has another id on Windows 11 than on Windows 10, but the same vtable.
+/// The factory with these two methods: the interface has another id on Windows 11 than on Windows 10.
 fn policy() -> Option<IUnknown> {
     unsafe {
         let f: IUnknown = RoGetActivationFactory(&HSTRING::from("Windows.Media.Internal.AudioPolicyConfig")).ok()?;
@@ -44,8 +46,8 @@ fn chosen(pid: u32) -> Option<String> {
     let p = policy()?;
     let mut raw = std::ptr::null_mut();
     let got = unsafe { method::<Get>(&p, GET)(p.as_raw(), pid, eRender.0, eMultimedia.0, &mut raw) };
-    let id: HSTRING = unsafe { transmute(raw) }; // ours to free; null is the empty string
     got.ok().ok()?;
+    let id: HSTRING = unsafe { transmute(raw) }; // ours to free once the call worked; null is the empty string
     short_id(&id.to_string()).map(str::to_string)
 }
 

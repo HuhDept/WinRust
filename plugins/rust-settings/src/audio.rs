@@ -45,10 +45,11 @@ fn sessions(d: Option<IMMDevice>) -> Vec<IAudioSessionControl2> {
 
 /// The sessions of the default playback device, then those of the others: an app can have a device of its own.
 fn all_sessions() -> Vec<IAudioSessionControl2> {
-    let mut v = sessions(default_device(false));
+    let default = default_device(false);
+    let used = default.as_ref().and_then(dev_id);
+    let mut v = sessions(default);
     unsafe {
         let Ok(all) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL).and_then(|e| e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)) else { return v };
-        let used = default_device(false).and_then(|d| dev_id(&d));
         for d in (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).filter(|d| dev_id(d) != used) {
             v.extend(sessions(Some(d)));
         }
