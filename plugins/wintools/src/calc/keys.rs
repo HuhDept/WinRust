@@ -9,9 +9,9 @@ fn selection(f: HWND) -> (usize, usize) {
     (from as usize, to as usize)
 }
 
-/// Types `s` at the caret, in place of what is selected.
-fn insert(s: &str) {
-    send(item(FIELD), EM_REPLACESEL, 1, w(s).as_ptr() as isize);
+/// Types `s` at the caret of the field `f`, in place of what is selected.
+fn insert(f: HWND, s: &str) {
+    send(f, EM_REPLACESEL, 1, w(s).as_ptr() as isize);
 }
 
 /// `s` with the other sign: "-(…)" around it, or taken off when that bracket closes at the very end.
@@ -43,26 +43,26 @@ pub(super) fn press(h: HWND, key: &str) {
             if from == to {
                 send(f, EM_SETSEL, from.saturating_sub(1), to as isize);
             }
-            insert("");
+            insert(f, "");
         }
         "±" => put(&negated(&s)),
         "MC" => STORED.set(Num::default()),
-        "MR" => insert(&STORED.get().show()),
+        "MR" => insert(f, &STORED.get().show()),
         "M+" | "M−" => {
             if let Some(v) = calc(&s) {
                 STORED.set(memory_step(STORED.get(), v, key == "M+"));
             }
         }
-        k if FUNCS.contains(&k) || k == "exp" => insert(&format!("{k}(")),
+        k if FUNCS.contains(&k) || k == "exp" => insert(f, &format!("{k}(")),
         "A" | "B" | "C " | "D" | "E" | "F" => {
             // the digits before the caret may turn into a 0x literal
             let (from, to) = selection(f);
             let units: Vec<u16> = s.encode_utf16().collect();
             let head = with_hex_digit(&String::from_utf16_lossy(&units[..from.min(units.len())]), &key.trim().to_lowercase());
             send(f, EM_SETSEL, 0, to as isize);
-            insert(&head);
+            insert(f, &head);
         }
-        k => insert(k),
+        k => insert(f, k),
     }
 }
 
