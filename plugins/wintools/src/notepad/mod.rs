@@ -1,7 +1,9 @@
 //! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
 mod actions;
 mod codec;
+mod context;
 mod conflict;
+mod face;
 mod print;
 mod session;
 mod session_store;
@@ -29,6 +31,7 @@ pub fn run(path: Option<PathBuf>) {
     let _session_lock = session::claim_session_owner();
     let owns = _session_lock.is_some();
     OWNS_SESSION.set(owns);
+    state::FACE.set(face::load());
     let h = window("wintools-notepad", "", 860, 600, proc, MAIN, 0);
     let restored = owns && session_enabled() && restore_session();
     if !restored {
