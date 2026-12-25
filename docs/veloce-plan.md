@@ -88,8 +88,10 @@ in `docs/veloce-how-it-was-built.md`. Running veloce on Linux (RHEL as the examp
 
 ## Next
 
-1. **Pull request** for veloce, once the installer is tried.
-2. **Google Drive in rust-explorer's side panel**, next to OneDrive (today it shows only as a drive under This PC).
+1. Pull request for veloce: merged on 2026-12-25 (patrickyong/Veloce #2).
+2. Google Drive in rust-explorer's side panel, next to OneDrive: built (`plugins/rust-explorer/src/cloud.rs`) and seen with its
+   virtual drive (G:). A Google Drive folder instead of a drive letter, and several accounts, are only unit-tested.
+   The panel also shows every OneDrive (personal and work), each with its folder's name.
 
 ## Clipboard history with multi-paste
 
