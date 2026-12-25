@@ -10,7 +10,7 @@ use crate::undo::UndoAction;
 /// `taken`: files taken out of an archive, to open (true) or for the clipboard.
 pub(crate) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32>, pub taken: Option<(Vec<PathBuf>, bool)> }
 
-pub(crate) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String), Taken(Vec<PathBuf>, bool), Invalidate, None }
+pub(crate) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String, bool), Taken(Vec<PathBuf>, bool), Invalidate, None }
 
 pub(super) struct JobError { pub(super) message: String, pub(super) invalidate_undo: bool }
 
@@ -46,6 +46,20 @@ pub(super) fn complete(p: &Progress, failed: bool) {
     unsafe { crate::progress::job_ended(); }
 }
 
+pub(super) fn job_done(r: Result<JobProduct, JobError>) -> JobDone {
+    let (mut cut, mut taken) = (None, None);
+    let (err, undo, invalidate_undo) = match r {
+        Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
+        Ok(JobProduct::Moved(undo, seq)) => { cut = Some(seq); (None, Some(undo), false) }
+        Ok(JobProduct::Partial(undo, err, invalidate_undo)) => (Some(err), Some(undo), invalidate_undo),
+        Ok(JobProduct::Taken(files, open)) => { taken = Some((files, open)); (None, None, false) }
+        Ok(JobProduct::Invalidate) => (None, None, true),
+        Ok(JobProduct::None) => (None, None, false),
+        Err(e) => (Some(e.message), None, e.invalidate_undo),
+    };
+    JobDone { err, undo, invalidate_undo, cut, taken }
+}
+
 /// Runs a worker and posts its error and undo record back as WM_JOB.
 pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
     let Some(p) = begin(h, what) else { return false };
@@ -65,17 +79,7 @@ pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Re
         let r = f(&p);
         complete(&p, matches!(r, Err(_) | Ok(JobProduct::Partial(..))));
         let _ = ticker.join();
-        let (mut cut, mut taken) = (None, None);
-        let (err, undo, invalidate_undo) = match r {
-            Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
-            Ok(JobProduct::Moved(undo, seq)) => { cut = Some(seq); (None, Some(undo), false) }
-            Ok(JobProduct::Partial(undo, err)) => (Some(err), Some(undo), false),
-            Ok(JobProduct::Taken(files, open)) => { taken = Some((files, open)); (None, None, false) }
-            Ok(JobProduct::Invalidate) => (None, None, true),
-            Ok(JobProduct::None) => (None, None, false),
-            Err(e) => (Some(e.message), None, e.invalidate_undo),
-        };
-        let _ = crate::wm::JOB.post(h, JobDone { err, undo, invalidate_undo, cut, taken });
+        let _ = crate::wm::JOB.post(h, job_done(r));
     });
     true
 }
@@ -106,7 +110,7 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
         return Ok(());
     }
     let md = fs::symlink_metadata(src)?;
-    if links && is_folder_link(src) {
+    if links && std::os::windows::fs::FileTypeExt::is_symlink_dir(&md.file_type()) {
         out.push((src.to_path_buf(), rel, None));
     } else if md.is_dir() {
         out.push((src.to_path_buf(), rel.clone(), None));
@@ -117,10 +121,12 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
             }
             walk_in(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links)?;
         }
-    } else if md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
+    } else if !links && md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
         // a directory link: skipped on purpose
     } else {
-        out.push((src.to_path_buf(), rel, Some(fs::metadata(src).map_or(md.len(), |m| m.len()))));
+        // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
+        let size = if links { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };
+        out.push((src.to_path_buf(), rel, Some(size)));
     }
     Ok(())
 }

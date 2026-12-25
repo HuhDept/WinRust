@@ -106,11 +106,13 @@ pub fn replacement_file_manager() -> Option<PathBuf> {
 
 /// "Show in folder": opens `path`'s folder with the file selected in the installed rust-explorer, else in Windows Explorer.
 pub fn reveal(path: &str) {
-    use std::{os::windows::process::CommandExt, process::Command};
-    let _ = match file_manager() {
-        Some(rx) => Command::new(rx).raw_arg(format!("/select,\"{path}\"")).spawn(),
-        None => Command::new(launch::system_program("explorer.exe")).raw_arg(format!("/select,\"{path}\"")).spawn(),
-    };
+    if path.trim().is_empty() {
+        return;
+    }
+    match file_manager() {
+        Some(rx) => { launch::executable_args(&rx, &["--select", path]); }
+        None => { launch::explorer_select(path); }
+    }
 }
 
 pub const THIS_PC: &str = "shell:MyComputerFolder";
@@ -294,6 +296,7 @@ mod tests {
         for rel in [
             r"rust-explorer\rust-explorer.exe",
             r"rust-settings\rust-settings.exe",
+            r"rust-settings\rs-wallpaper.exe",
             r"rust-shortcuts\rust-shortcuts.exe",
             r"WinRust\WinRust.exe",
             r"WinRust\version.txt",
@@ -303,6 +306,9 @@ mod tests {
             r"rtaskmgr\rtaskmgr-win32.exe",
             r"photoview\photoview.exe",
             r"winrust-disk\wiztree.exe",
+            r"wintools\wintools.exe",
+            r"debloat\debloat.exe",
+            r"purge\purge.exe",
             r"PowerShell\7\pwsh.exe",
             r"bogus-only\probe.exe",
         ] {
@@ -315,6 +321,7 @@ mod tests {
             r"WinRust\autopurge.txt",
             r"WinRust\style.txt",
             r"WinRust\shortcuts.txt",
+            r"WinRust\update-state.txt",
             r"Microsoft\Windows\Start Menu\Programs\Startup\Probe.lnk",
         ] {
             make(&bogus_pd.join(rel), "game");
@@ -359,6 +366,13 @@ mod tests {
         assert_eq!(super::install::home(), real_pf_path.join("WinRust"));
         assert_eq!(super::install::self_exe(), real_pf_path.join(r"WinRust\WinRust.exe"));
         assert_eq!(super::install::version_file(), real_pf_path.join(r"WinRust\version.txt"));
+        assert_eq!(super::install::settings_exe(), real_pf_path.join(r"rust-settings\rust-settings.exe"));
+        assert_eq!(super::install::update_state_file(), real_pd_path.join(r"WinRust\update-state.txt"));
+        assert_eq!(
+            super::install::component_exe_paths("rust-settings"),
+            vec![real_pf_path.join(r"rust-settings\rust-settings.exe"), real_pf_path.join(r"rust-settings\rs-wallpaper.exe")]
+        );
+        assert_eq!(super::install::installed_components(), super::install::installed_components_in(&real_pf_path));
         assert_eq!(super::style::data_dir(), Some(real_pd_path.join("WinRust")));
         assert_eq!(super::style::data_file("style.txt"), Some(real_pd_path.join(r"WinRust\style.txt")));
         assert_eq!(super::mem::auto_file(), Some(real_pd_path.join(r"WinRust\autopurge.txt")));
