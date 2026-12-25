@@ -12,9 +12,9 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
     app_menu_on(hwnd, h, None);
 }
 
-/// The same menu for another monitor's bar: `on` is `(screen x, bar, bar at the top)`, and the menu opens there, over
-/// that bar, instead of above the primary bar's button.
-pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool)>) {
+/// The same menu for another monitor's bar: `on` is `(screen position along the bar, bar, its edge)`, and the menu
+/// opens there, beside or over that bar, instead of above the primary bar's button.
+pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, i18n::style::Side)>) {
     #[derive(Clone, Copy)]
     enum A {
         Win(HWND),
@@ -232,8 +232,8 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
         second::invalidate(); // another monitor's bar shows the same pins and marks
     });
-    if let Some((cx, bar, top)) = on {
-        fly::move_menu(cx, bar, top);
+    if let Some((cx, bar, side)) = on {
+        fly::move_menu(cx, bar, side);
     }
     // the × on a window's row closes just that one: a window gone black hides its own close box (#401)
     fly::menu_closer(move |i| {

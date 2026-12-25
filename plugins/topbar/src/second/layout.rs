@@ -118,23 +118,32 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     (Side::new(tray, clock, shown.len(), width, sc(TRAY_W)), shown)
 }
 
+/// The bar's length along its long axis (width when horizontal, height at the left or right edge).
+pub(super) fn bar_len(client: RECT) -> i32 { if super::vertical() { client.bottom } else { client.right } }
+
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
-pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32) -> RECT {
-    let left = side.tray_x(client.right, slot + 1) + (side.cell - size) / 2;
-    let top = client.bottom / 2 - size / 2;
-    RECT { left, top, right: left + size, bottom: top + size }
+pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32, vertical: bool) -> RECT {
+    if vertical {
+        let top = side.tray_x(client.bottom, slot + 1) + (side.cell - size) / 2;
+        let left = client.right / 2 - size / 2;
+        RECT { left, top, right: left + size, bottom: top + size }
+    } else {
+        let left = side.tray_x(client.right, slot + 1) + (side.cell - size) / 2;
+        let top = client.bottom / 2 - size / 2;
+        RECT { left, top, right: left + size, bottom: top + size }
+    }
 }
 
 pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
     bars().into_iter().filter_map(|(window, _)| {
         if IsWindowVisible(window) == 0 { return None; }
-        if crate::mac_dock() { return dock::tray_rect(window, index).map(|r| (window, r)); }
+        if super::dock_mode() { return dock::tray_rect(window, index).map(|r| (window, r)); }
         at_monitor(window, || {
             let (side, shown) = right(window); // a hidden tray shows no icon: no rectangle to light up or click
             let slot = shown.iter().position(|&i| i == index)?;
             let mut client = RECT::default();
             (GetClientRect(window, &mut client) != 0)
-                .then_some((window, tray_icon_bounds(client, &side, slot, sc(crate::tray::tray_px()))))
+                .then_some((window, tray_icon_bounds(client, &side, slot, sc(crate::tray::tray_px()), super::vertical())))
         })
     }).collect()
 
@@ -148,7 +157,8 @@ pub(super) unsafe fn choose(hwnd: HWND) {
     let head = (null_mut(), "\u{E7F4}", t!("Значки на этом мониторе", "Icons on this monitor", ja: "このモニターのアイコン", pt: "Ícones neste monitor", zh: "此显示器上的图标", es: "Iconos en este monitor", de: "Symbole auf diesem Monitor", fr: "Icônes sur cet écran", tr: "Bu ekrandaki simgeler", tw: "此顯示器上的圖示", uk: "Значки на цьому моніторі").to_string(), t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıkla", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати").to_string());
     let mut b: RECT = zeroed();
     GetWindowRect(hwnd, &mut b);
-    fly::menu((b.left + b.right) / 2, Some(head), items, move |i| {
+    let center = if super::vertical() { (b.top + b.bottom) / 2 } else { (b.left + b.right) / 2 };
+    fly::menu(center, Some(head), items, move |i| {
         if let Some((key, _)) = all.get(i) {
             let new = flipped(&kept_file(), monitor, key);
             let _ = std::fs::write(tray_file(), &new);
@@ -156,7 +166,11 @@ pub(super) unsafe fn choose(hwnd: HWND) {
             invalidate();
         }
     });
-    fly::move_to_bar(fly::Kind::Menu, hwnd, at_top());
+    if super::vertical() {
+        fly::move_menu(center, hwnd, super::side());
+    } else {
+        fly::move_to_bar(fly::Kind::Menu, hwnd, super::side());
+    }
 }
 
 /// What choosing a bar's buttons needs of a BTNS entry: its monitor (`mon_id`, 0 = the primary bar's), its pin, its windows.
@@ -208,7 +222,7 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
         return Vec::new();
     }
     let gap = sc(BTN_GAP);
-    if !crate::uncombine() && !crate::win7() {
+    if super::vertical() || (!crate::uncombine() && !crate::win7()) {
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
@@ -245,18 +259,20 @@ pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], li
 }
 
 /// CLOCK, CHEV, TAPP + the icon's place on this bar, a button index (0 = Start) or NONE.
-pub(super) unsafe fn hit(w: HWND, x: i32) -> i32 {
-    if crate::mac_dock() {
+pub(super) unsafe fn hit(w: HWND, x: i32, y: i32) -> i32 {
+    if super::dock_mode() {
         return dock::hit(w, x);
     }
     let mut r: RECT = zeroed();
     GetClientRect(w, &mut r);
+    let length = bar_len(r);
+    let pos = if super::vertical() { y } else { x };
     let (side, _) = right(w);
-    if let Some(h) = side.hit(r.right, x) {
+    if let Some(h) = side.hit(length, pos) {
         return h;
     }
     let list = shown(w);
-    classify(&side, r.right, x, &slots(r.right, &list, side.width()), &list)
+    classify(&side, length, pos, &slots(length, &list, side.width()), &list)
 }
 
 /// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).
@@ -265,7 +281,7 @@ pub(crate) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
         let mut p = POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         ScreenToClient(hwnd, &mut p);
-        hit(hwnd, p.x)
+        hit(hwnd, p.x, p.y)
     })
 }
 

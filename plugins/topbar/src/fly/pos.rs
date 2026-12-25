@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod side;
+
 pub(super) const CAL_W: i32 = 330; // the calendar panel, which the month's layout is made for
 pub(super) const CAL_H: i32 = 340; // the month
 const MONTH_PCT: i32 = 115; // the island's month alone is a little larger than the bar's calendar
@@ -86,9 +88,9 @@ pub(super) fn win7_max_scroll() -> i32 {
 }
 
 
-pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
+pub(crate) fn move_to_bar(k: Kind, bar: HWND, side: i18n::style::Side) {
     if is_open(k) {
-        unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
+        unsafe { at_bar(bar, |b| place_at_bar(k, b, side)) };
     }
 }
 
@@ -159,14 +161,18 @@ pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, dock: bool,
     }
 }
 
-unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
+unsafe fn place_at_bar(k: Kind, bar: RECT, side: i18n::style::Side) {
+    if matches!(side, i18n::style::Side::Left | i18n::style::Side::Right) {
+        return side::panel(k, bar, side);
+    }
+    let top = side == i18n::style::Side::Top;
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let known = GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0;
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
-    let x = over_bar_x(k, (bar.left, bar.right), w, crate::mac_dock(), sc(8));
+    let x = over_bar_x(k, (bar.left, bar.right), w, crate::mac_dock() && side == i18n::style::Side::Bottom, sc(8));
     // a dock can be narrower than the panel
     let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
     let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
@@ -189,15 +195,19 @@ unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
     InvalidateRect(hw, null(), 0);
 }
 
-/// Moves the just opened menu next to another monitor's bar and centres it on screen x `cx` (in that monitor's real
-/// pixels): a right click on that bar opens its menu over the click, the way a right click on the primary bar does.
-pub(crate) fn move_menu(cx: i32, bar: HWND, top: bool) {
+/// Moves the just opened menu next to another monitor's bar and centres it on the screen coordinate `cx` along that
+/// bar (x along a horizontal bar, y along a side bar): a right click there, the way the primary bar does it.
+pub(crate) fn move_menu(cx: i32, bar: HWND, side: i18n::style::Side) {
     if is_open(Kind::Menu) {
-        unsafe { at_bar(bar, |b| place_menu(cx, b, top)) };
+        unsafe { at_bar(bar, |b| place_menu(cx, b, side)) };
     }
 }
 
-unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
+unsafe fn place_menu(cx: i32, bar: RECT, side: i18n::style::Side) {
+    if matches!(side, i18n::style::Side::Left | i18n::style::Side::Right) {
+        return side::menu(cx, bar, side);
+    }
+    let top = side == i18n::style::Side::Top;
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;

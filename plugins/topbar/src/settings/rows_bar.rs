@@ -13,6 +13,14 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     nav_icons[0].1 = t!("Как у значков", "Use Icons", ja: "連動", pt: "Seguir ícones", zh: "跟随原设置", es: "Usar iconos", de: "Wie Symbole", fr: "Selon les icônes", tr: "Simgeler gibi", tw: "跟隨原設定", ko: "아이콘 기준", uk: "Як у значків").to_string();
     let nav = crate::opt(Opt::NavigationIconPx);
     let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
+    let other_sides: Vec<(u32, String)> = [
+        (second::SECOND_SIDE_BOTTOM, side_name(Side::Bottom)),
+        (second::SECOND_SIDE_TOP, side_name(Side::Top)),
+        (second::SECOND_SIDE_LEFT, side_name(Side::Left)),
+        (second::SECOND_SIDE_RIGHT, side_name(Side::Right)),
+    ].into_iter().map(|(v, n)| (v, n.to_string())).collect();
+    let mut other_sides = other_sides;
+    other_sides.insert(0, (second::SECOND_SIDE_MAIN, t!("Как на основной", "Like the main bar", ja: "メインのバーと同じ", pt: "Como a barra principal", zh: "与主任务栏相同", cs: "Jako hlavní lišta", es: "Como la barra principal", de: "Wie die Hauptleiste", fr: "Comme la barre principale", tr: "Ana çubuk gibi", tw: "與主工作列相同", ko: "기본 작업 표시줄과 동일", uk: "Як основна панель").to_string()));
     // room around the app icons (SPACING_AIR), narrowest first
     let spacings: Vec<(u32, String)> = [
         (1, t!("Плотно", "Tight", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", de: "Eng", fr: "Serré", tr: "Sıkı", tw: "緊密", ko: "좁게", uk: "Щільно")),
@@ -32,6 +40,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(true);
         }),
+        // (the secondary bars' row is inserted below the main bar's choice when they exist)
         choice(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏", es: "Ocultar la barra hasta que haga falta", de: "Leiste ausblenden, bis sie gebraucht wird", fr: "Masquer la barre jusqu’à ce qu’elle soit nécessaire", tr: "Gerekene kadar çubuğu gizle", tw: "不使用時自動隱藏工作列", ko: "필요할 때까지 작업 표시줄 숨기기", uk: "Ховати панель, доки вона не потрібна"), &[
             (st::AutoHide::Off, t!("Нет", "Off", ja: "オフ", pt: "Não", zh: "关闭", es: "No", de: "Aus", fr: "Non", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.").to_string()),
             (st::AutoHide::Smart, t!("Под окном", "Under windows", ja: "重なる時", pt: "Sob janelas", zh: "被遮挡时", es: "Bajo ventanas", de: "Bei Fenstern", fr: "Sous fenêtre", tr: "Pencerede", tw: "被遮擋時", ko: "창에 가릴 때", uk: "Під вікном").to_string()),
@@ -48,6 +57,14 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(true);
         }).hint(t!("Панель становится шире, у каждого окна своя строка", "The bar gets wider, each window has a row of its own", ja: "バーが広がり、ウィンドウごとに 1 行になります", pt: "A barra fica mais larga e cada janela tem a sua linha", zh: "任务栏会变宽，每个窗口单独占一行", es: "La barra se ensancha y cada ventana tiene su propia fila", de: "Die Leiste wird breiter, jedes Fenster hat eine eigene Zeile", fr: "La barre s’élargit, chaque fenêtre a sa propre ligne", tr: "Çubuk genişler, her pencerenin kendi satırı olur", tw: "工作列會變寬，每個視窗各佔一列", ko: "표시줄이 넓어지고 창마다 한 줄씩 표시됩니다", uk: "Панель стає ширшою, кожне вікно має власний рядок")));
+    }
+    if second::enabled() {
+        let at = 2 + usize::from(crate::vert());
+        rows.insert(at, choice(t!("Где панели на других мониторах", "Where the bars are on other monitors", ja: "他のモニターのバーの位置", pt: "Onde ficam as barras nos outros monitores", zh: "其他显示器上任务栏的位置", cs: "Kde jsou lišty na ostatních monitorech", es: "Dónde están las barras en los demás monitores", de: "Wo die Leisten auf den anderen Monitoren sind", fr: "Position des barres sur les autres écrans", tr: "Diğer ekranlardaki çubukların konumu", tw: "其他顯示器上工作列的位置", ko: "다른 모니터의 작업 표시줄 위치", uk: "Де панелі на інших моніторах"), &other_sides, crate::opt(Opt::SecondSide), |v| {
+            crate::set_opt(Opt::SecondSide, v);
+            second::invalidate();
+            relook(false);
+        }));
     }
     if st::autohide() {
         let delays: Vec<_> = [500u32, 1000, 2000, 5000].into_iter().map(|ms| (ms, tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", cs: "{} s", es: "{} s", de: "{} s", fr: "{} s", tr: "{} sn", tw: "{} 秒", ko: "{}초", uk: "{} с", ms as f32 / 1000.0))).collect();

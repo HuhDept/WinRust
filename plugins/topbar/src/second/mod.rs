@@ -1,13 +1,41 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
 //! dock itself, drawn a second time (dock.rs).
-//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips
-//! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
-//! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
+//! shortcut: no tooltips or previews; a button with several windows steps through them. A right click opens the same menus
+//! as on the primary bar (app menu, the bar menu, Start, the clock), over this bar at the click.
 use super::*;
 use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+
+/// Values of `Opt::SecondSide`: 0 follows the main bar.
+pub(crate) const SECOND_SIDE_MAIN: u32 = 0;
+pub(crate) const SECOND_SIDE_BOTTOM: u32 = 1;
+pub(crate) const SECOND_SIDE_TOP: u32 = 2;
+pub(crate) const SECOND_SIDE_LEFT: u32 = 3;
+pub(crate) const SECOND_SIDE_RIGHT: u32 = 4;
+
+/// The effective edge of a secondary bar: its own choice, or the main bar's edge (also the tiling style's top).
+pub(crate) fn side_from_opt(value: u32, main: i18n::style::Side) -> i18n::style::Side {
+    use i18n::style::Side;
+    match value {
+        SECOND_SIDE_BOTTOM => Side::Bottom,
+        SECOND_SIDE_TOP => Side::Top,
+        SECOND_SIDE_LEFT => Side::Left,
+        SECOND_SIDE_RIGHT => Side::Right,
+        _ => main,
+    }
+}
+
+pub(crate) fn side() -> i18n::style::Side {
+    let main = if crate::at_top() { i18n::style::Side::Top } else { i18n::style::side() };
+    side_from_opt(crate::opt(crate::Opt::SecondSide), main)
+}
+
+pub(super) fn vertical() -> bool { matches!(side(), i18n::style::Side::Left | i18n::style::Side::Right) }
+
+/// The Oxid dock only fits a bottom bar; an explicit side turns secondary bars into plain strips.
+pub(super) fn dock_mode() -> bool { crate::mac_dock() && side() == i18n::style::Side::Bottom }
 
 mod dock; // the Oxid dock on these monitors
 mod dock_mouse;

@@ -12,8 +12,8 @@ thread_local! {
 /// The panel, menu or tray flyout a click here opened comes to this dock: the main dock's code opens it at the main one.
 unsafe fn bring_here(hwnd: HWND, h: i32, cx: i32) {
     match fly::open_kind() {
-        Some(fly::Kind::Menu) => fly::move_menu(cx, hwnd, at_top()),
-        Some(k) => fly::move_to_bar(k, hwnd, at_top()),
+        Some(fly::Kind::Menu) => fly::move_menu(cx, hwnd, i18n::style::Side::Bottom),
+        Some(k) => fly::move_to_bar(k, hwnd, i18n::style::Side::Bottom),
         None if h == TAPP => crate::popups::fly_over(hwnd, cx),
         None => {}
     }
@@ -54,7 +54,7 @@ pub(super) unsafe fn right_click(hwnd: HWND, x: i32) {
     match h {
         NONE => fly::context_menu(cx),
         0 => start_menu(cx),
-        i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, at_top()))),
+        i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, i18n::style::Side::Bottom))),
         CLOCK | BELL => clock_menu(cx),
         _ => click(h, false, false),
     }

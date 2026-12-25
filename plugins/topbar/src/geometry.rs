@@ -161,8 +161,13 @@ pub(super) fn bar_h() -> i32 {
     if mac_dock() {
         return mac::bar_height();
     }
+    bar_thickness(vert(), side_titles())
+}
+
+/// Thickness of a bar on `vertical` edge, for the chosen bar size (and optional window-title width).
+pub(super) fn bar_thickness(vertical: bool, titles: bool) -> i32 {
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d) }
+    if vertical { sc(fit::side_width(d, titles)) } else { sc(BAR_H + d) }
 }
 
 pub(super) fn lang_slot() -> i32 {

@@ -1,14 +1,19 @@
 use super::*;
 use super::layout::*;
 use super::layout::clock_w;
+use crate::workarea::Edge;
 
 #[test]
 fn strip_at_the_monitors_edge() {
     let m = [1920, -200, 3840, 880]; // right of the primary, higher up
-    assert_eq!(bar_rect(m, 40, false), [1920, 840, 3840, 880]);
-    assert_eq!(bar_rect(m, 40, true), [1920, -200, 3840, -160]);
-    assert_eq!(work(m, 40, false), [1920, -200, 3840, 840]);
-    assert_eq!(work(m, 0, true), m); // auto-hide reserves nothing
+    assert_eq!(bar_rect(m, 40, Edge::Bottom), [1920, 840, 3840, 880]);
+    assert_eq!(bar_rect(m, 40, Edge::Top), [1920, -200, 3840, -160]);
+    assert_eq!(work(m, 40, Edge::Bottom), [1920, -200, 3840, 840]);
+    assert_eq!(work(m, 0, Edge::Top), m); // auto-hide reserves nothing
+    assert_eq!(bar_rect(m, 40, Edge::Left), [1920, -200, 1960, 880]);
+    assert_eq!(work(m, 40, Edge::Left), [1960, -200, 3840, 880]);
+    assert_eq!(bar_rect(m, 40, Edge::Right), [3800, -200, 3840, 880]);
+    assert_eq!(work(m, 40, Edge::Right), [1920, -200, 3800, 880]);
 }
 
 #[test]
@@ -212,14 +217,32 @@ fn tray_icons_sit_in_their_cells() {
     for clock in [true, false] {
         let s = Side::new(true, clock, 3, 96, 28);
         for k in 0..3 {
-            let b = tray_icon_bounds(client, &s, k, 16);
+            let b = tray_icon_bounds(client, &s, k, 16, false);
             assert_eq!(b.left, s.tray_x(W, k + 1) + 6, "{clock} {k}");
             assert!(b.right <= s.tray_x(W, k + 2), "{clock} {k}");
             assert_eq!((b.top, b.bottom), (16, 32));
             assert_eq!(s.hit(W, (b.left + b.right) / 2), Some(TAPP + k as i32));
         }
-        assert!(tray_icon_bounds(client, &s, 2, 16).right <= W - if clock { 96 } else { 0 });
+        assert!(tray_icon_bounds(client, &s, 2, 16, false).right <= W - if clock { 96 } else { 0 });
+        let vclient = RECT { left: 0, top: 0, right: 60, bottom: W };
+        for k in 0..3 {
+            let b = tray_icon_bounds(vclient, &s, k, 16, true);
+            assert_eq!(b.top, s.tray_x(W, k + 1) + 6, "{clock} {k}");
+            assert_eq!((b.left, b.right), (22, 38));
+            assert_eq!(s.hit(W, (b.top + b.bottom) / 2), Some(TAPP + k as i32));
+        }
     }
+}
+
+#[test]
+fn a_secondary_side_follows_the_main_bar_unless_chosen() {
+    use i18n::style::Side::*;
+    assert_eq!(side_from_opt(SECOND_SIDE_MAIN, Left), Left);
+    assert_eq!(side_from_opt(SECOND_SIDE_BOTTOM, Left), Bottom);
+    assert_eq!(side_from_opt(SECOND_SIDE_TOP, Left), Top);
+    assert_eq!(side_from_opt(SECOND_SIDE_LEFT, Top), Left);
+    assert_eq!(side_from_opt(SECOND_SIDE_RIGHT, Top), Right);
+    assert_eq!(side_from_opt(99, Top), Top);
 }
 
 #[test]
