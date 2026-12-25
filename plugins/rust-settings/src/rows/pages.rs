@@ -62,7 +62,11 @@ pub(super) fn drive_name(l: char) -> String {
 
 /// "300.0 GB из 500.0 GB занято" for one fixed drive.
 pub(crate) fn drive_used(free: u64, total: u64) -> String {
-    tf!("{} из {} занято", "{} of {} used", ja: "{} 中 {} を使用", pt: "{} de {} usado", zh: "已用 {} / 共 {}", es: "{} de {} en uso", de: "{} von {} belegt", fr: "{} sur {} utilisés", tr: "{} dolu / {} toplam", tw: "已用 {} / 共 {}", uk: "{} із {} зайнято", power::size(total.saturating_sub(free)), power::size(total))
+    drive_used_text(&power::size(total.saturating_sub(free)), &power::size(total))
+}
+
+pub(crate) fn drive_used_text(used: &str, total: &str) -> String {
+    tf!("{} из {} занято", "{} of {} used", ja: "{} 中 {} を使用", pt: "{} de {} usado", zh: "已用 {} / 共 {}", es: "{} de {} en uso", de: "{} von {} belegt", fr: "{} sur {} utilisés", tr: "{} dolu / {} toplam", tw: "已用 {} / 共 {}", uk: "{} із {} зайнято", used, total)
 }
 
 /// The Storage section of About: one row per fixed drive with how much of it is used.
@@ -108,6 +112,7 @@ pub(crate) fn pages() -> Vec<Page> {
             rows.extend((0..4).map(Row::Preview));
             rows.extend([
                 Row::Item(t!("Выбрать картинку…", "Choose a picture…", ja: "画像を選択…", pt: "Escolher imagem…", zh: "选择图片…", es: "Elegir una imagen…", de: "Bild auswählen …", fr: "Choisir une image…", tr: "Bir resim seç…", tw: "選擇圖片…", ko: "사진 선택…", uk: "Вибрати зображення…").into(), String::new(), Cmd::Wallpaper),
+                Row::Cycle(t!("Сплошной цвет…", "Solid color…", ja: "単色…", pt: "Cor sólida…", zh: "纯色…", es: "Color sólido…", de: "Volltonfarbe …", fr: "Couleur unie…", tr: "Düz renk…", tw: "純色…", ko: "단색…", uk: "Суцільний колір…").into(), wall::color_text, Op::DeskColor),
                 head(t!("Оформление", "Appearance", ja: "外観", pt: "Aparência", zh: "外观", es: "Apariencia", de: "Darstellung", fr: "Apparence", tr: "Görünüm", tw: "外觀", ko: "모양", uk: "Оформлення")),
                 toggle_row(t!("Тёмная тема для приложений", "Dark theme for apps", ja: "アプリのダーク テーマ", pt: "Tema escuro para apps", zh: "应用深色主题", es: "Tema oscuro para las aplicaciones", de: "Dunkles Design für Apps", fr: "Thème sombre pour les applications", tr: "Uygulamalar için koyu tema", tw: "應用程式深色主題", ko: "앱에 어두운 테마 사용", uk: "Темна тема для програм"), PERSONALIZE, "AppsUseLightTheme", 0, 1),
                 toggle_row(t!("Тёмная тема для системы", "Dark theme for the system", ja: "システムのダーク テーマ", pt: "Tema escuro para o sistema", zh: "系统深色主题", es: "Tema oscuro para el sistema", de: "Dunkles Design für das System", fr: "Thème sombre pour le système", tr: "Sistem için koyu tema", tw: "系統深色主題", ko: "시스템에 어두운 테마 사용", uk: "Темна тема для системи"), PERSONALIZE, "SystemUsesLightTheme", 0, 1),
@@ -115,7 +120,6 @@ pub(crate) fn pages() -> Vec<Page> {
                 toggle_row(t!("Акцентный цвет на заголовках окон", "Accent color on title bars", ja: "タイトル バーにアクセント カラーを表示", pt: "Cor de destaque nas barras de título", zh: "标题栏上的强调色", es: "Color de énfasis en las barras de título", de: "Akzentfarbe auf Titelleisten", fr: "Couleur d’accentuation des barres de titre", tr: "Başlık çubuklarında vurgu rengi", tw: "標題列上的輔色", uk: "Колір акценту на заголовках вікон"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
                 Row::Item(t!("Шрифт интерфейса…", "UI font…", ja: "UI フォント…", pt: "Fonte da interface…", zh: "界面字体…", es: "Fuente de la interfaz…", de: "UI-Schriftart …", fr: "Police de l’interface…", tr: "Arayüz yazı tipi…", tw: "介面字型…", ko: "UI 글꼴…", uk: "Шрифт інтерфейсу…").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
                 Row::Item(t!("Сбросить шрифт интерфейса", "Reset UI font", ja: "UI フォントをリセット", pt: "Redefinir fonte da interface", zh: "重置界面字体", es: "Restablecer fuente de la interfaz", de: "UI-Schriftart zurücksetzen", fr: "Réinitialiser la police de l’interface", tr: "Arayüz yazı tipini sıfırla", tw: "重設介面字型", ko: "UI 글꼴 재설정", uk: "Скинути шрифт інтерфейсу").into(), t!("По умолчанию", "Default", zh: "默认", es: "Predeterminado", tw: "預設", uk: "За замовчуванням").into(), Cmd::ResetUiFont),
-                Row::Cycle(t!("Вид навигации", "Navigation layout", ja: "ナビゲーション レイアウト", pt: "Layout de navegação", zh: "导航布局", es: "Diseño de navegación", de: "Navigationslayout", fr: "Disposition de navigation", tr: "Gezinme düzeni", tw: "導覽版面", ko: "탐색 레이아웃", uk: "Вигляд навігації").into(), layout_text, Op::SettingsLayout),
                     head(t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", es: "Idioma", de: "Sprache", fr: "Langue", tr: "Dil", tw: "語言", ko: "언어", uk: "Мова")),
                 Row::Cycle(t!("Язык интерфейса", "Interface language", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言", es: "Idioma de la interfaz", de: "Sprache der Oberfläche", fr: "Langue de l’interface", tr: "Arayüz dili", tw: "介面語言", ko: "인터페이스 언어", uk: "Мова інтерфейсу").into(), lang_text, Op::UiLang),
                 ]);
@@ -156,4 +160,3 @@ pub(crate) fn pages() -> Vec<Page> {
 pub(super) fn topbar_installed() -> bool {
     std::path::PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join(r"topbar\topbar.exe").is_file()
 }
-

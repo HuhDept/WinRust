@@ -25,10 +25,12 @@ pub(super) unsafe fn place(hwnd: HWND) {
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = hwnd;
     // the reserved strip: the bar itself plus the dock's gap under it
-    // the dock reserves nothing: maximized windows take the whole screen and the dock slides away over them
+    // the dock reserves nothing: maximized windows take the whole screen and the dock floats over them, unless "Windows stop
+    // above the floating dock" is on (#1604)
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
-    let strip = if i18n::style::autohide() || (mac_dock() && mac::floats()) { 0 } else if mac_dock() { bar_h() + dock_gap() } else if dock() { 0 } else { bar_h() };
+    let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
+    let strip = workarea::strip(bar_h(), dock_gap(), i18n::style::autohide() || over);
     if vert() {
         let left = i18n::style::side() == i18n::style::Side::Left;
         ab.uEdge = if left { ABE_LEFT } else { ABE_RIGHT };
@@ -181,10 +183,21 @@ pub(super) fn reset_drift_gate() {
     DRIFT_GATE.set((0, 0));
 }
 
+/// Clears stale drift-correction counts once the work area has stayed intact for 10 s
+/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
+pub(super) unsafe fn note_work_area_healthy() {
+    let (start, n) = DRIFT_GATE.get();
+    if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
+        DRIFT_GATE.set((0, 0));
+    }
+}
+
 
 mod fit;
+mod unlock;
 
 use fit::fit_maximized;
+pub(crate) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
 pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};

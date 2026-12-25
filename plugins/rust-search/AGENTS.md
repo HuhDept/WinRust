@@ -17,12 +17,13 @@ The client side of the pipe is in `common/src/search.rs`; topbar uses it too.
 |---|---|
 | `main.rs`, `index.rs`, `ntfs.rs`, `search.rs`, `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
 | `bin/rs-launcher/` | `rs-launcher.exe` UI, window procedure, input/IME, launch/mods/hotkeys, context menu, purge flow, and GDI/GDI+ rendering |
+| `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
 | `common.rs` | NTFS drive list and helpers shared by both programs |
 | `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name |
 | `recent.rs` | search history |
 | `run.rs`, `run/suggest.rs` | Run mode (Win+R through topbar), history, and suggestion ranking |
 | `regsweep.rs` | registry traces of a deleted file: scan, back up to a `.reg`, then delete |
-| `mods_rt.rs`, `mods_rt/dispatch.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion |
+| `mods_rt.rs`, `mods_rt/{dispatch,pace}.rs` | the runtime: `every` / `at` timers, `on` events, hooks, search rows, and text expansion |
 | `script.rs`, `script/{host,syntax,engine}.rs`, `script_host.rs` | the Rhai mod language, syntax preprocessor, sandboxed engine, and Win32 host bindings |
 | `signed.rs` | checks `mods/verified.txt` against `mods/verified.sig` ("checked by a moderator") |
 | `store_win.rs`, `store_win/{wnd,paint}.rs` | the mod store window, drawn by hand |

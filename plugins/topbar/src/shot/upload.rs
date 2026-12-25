@@ -23,7 +23,7 @@ pub(super) fn send(expiry: shotup::Expiry, name: String, mime: &'static str, byt
 }
 
 fn curl(expiry: shotup::Expiry, name: &str, mime: &str, input: Vec<u8>) -> Result<String, String> {
-    use std::{io::Write, process::{Command, Stdio}};
+    use std::{io::Write, os::windows::process::CommandExt, process::{Command, Stdio}};
     let args = shotup::curl_args(expiry, name, mime);
     let mut dir = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(dir.as_mut_ptr(), 260) } as usize;
@@ -74,6 +74,15 @@ fn saved_text(path: &str) -> String {
     } else {
         tf!("Скриншот сохранён: {n}", "Screenshot saved: {n}", ja: "スクリーンショットを保存しました: {n}", pt: "Captura de tela salva: {n}", zh: "截图已保存：{n}", es: "Captura guardada: {n}", de: "Screenshot gespeichert: {n}", fr: "Capture d’écran enregistrée : {n}", tr: "Ekran görüntüsü kaydedildi: {n}", tw: "截圖已儲存：{n}", uk: "Знімок екрана збережено: {n}")
     }
+}
+
+/// The screenshot folder got no file. Said whatever the confirmation setting is: the picture may be gone with the next copy.
+pub(crate) unsafe fn unsaved_notice(bar: HWND, on_clipboard: bool) {
+    let mut msg = t!("Не удалось сохранить снимок в файл", "Could not save the screenshot to a file", ja: "スクリーンショットをファイルに保存できませんでした", pt: "Não foi possível salvar a captura de tela em um arquivo", zh: "无法将截图保存为文件", cs: "Snímek obrazovky se nepodařilo uložit do souboru", es: "No se pudo guardar la captura en un archivo", de: "Der Screenshot konnte nicht als Datei gespeichert werden", fr: "Impossible d’enregistrer la capture d’écran dans un fichier", tr: "Ekran görüntüsü dosyaya kaydedilemedi", tw: "無法將截圖儲存為檔案", ko: "스크린샷을 파일로 저장할 수 없습니다", uk: "Не вдалося зберегти знімок екрана у файл").to_string();
+    if on_clipboard {
+        msg = msg + "\n" + t!("Снимок на буфере обмена", "Copied to the clipboard", ja: "クリップボードにコピーしました", pt: "Copiado para a área de transferência", zh: "已复制到剪贴板", cs: "Zkopírováno do schránky", es: "Copiado al portapapeles", de: "In die Zwischenablage kopiert", fr: "Copié dans le presse-papiers", tr: "Panoya kopyalandı", tw: "已複製到剪貼簿", ko: "클립보드에 복사됨", uk: "Скопійовано до буфера обміну");
+    }
+    say(bar, msg);
 }
 
 /// A screen recording ended (how is left in `rec::DONE`): say so above the bar for a moment.

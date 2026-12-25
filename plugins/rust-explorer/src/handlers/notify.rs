@@ -42,7 +42,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                     if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return None; }
                     // the thumbnail view's own drawing dims a cut file's picture (LVIS_CUT); the details rows are painted by hand (ui.rs)
-                    if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&dir.join(&r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
+                    if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&crate::exact::row_path(dir, &r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::small() {
                         if r.thumb < 0 { look_soon(list, i); }
                         ask_picture(dir, r, i);
@@ -94,7 +94,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 // single-click mode: Ctrl / Shift clicks (2 | 4) only extend the selection
                 if !desk() && a.uKeyFlags & 6 != 0 && single_click() { return 0; }
                 let i = a.iItem;
-                let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
+                let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (crate::exact::row_path(&st.dir, &r.name), r.dir)));
                 if let Some((p, is_dir)) = hit { activate(h, p, is_dir); }
             }
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
                 SORT_COL.store(c, Relaxed);
                 SORT_ASC.store(asc, Relaxed);
-                if !desk() && !ui::searching() { folders::remember_sort(&cur_dir()); }
+                if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
                 let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
                 ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
                 // a new era would also stop a search still streaming in; its list has no pictures to drop
@@ -204,19 +204,21 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
                     } else if !new.is_empty() {
-                        if let Some((i, dir, old, is_dir)) = row {
+                        if let Some((_, dir, old, is_dir)) = row {
                             let from = dir.join(&old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             if new != old_file {
                                 RENAMING.store(true, Relaxed);
-                                let done = matches!(desk::rename_file(h, &from, &new), sh::Outcome::Done);
+                                let (outcome, name) = desk::rename_file(h, &from, &new);
                                 RENAMING.store(false, Relaxed);
-                                if done {
-                                    record_rename(&from, &new);
-                                    // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place
-                                    if desk() { PostMessageW(h, WM_APP, 0, 0); }
-                                    else { renamed(h, i, &old, &from, &new, &dir, is_dir); }
+                                if matches!(outcome, sh::Outcome::Done) {
+                                    record_rename(&from, name.as_deref());
+                                    match name {
+                                        Some(name) if !desk() => renamed(h, &old, &from, &name, &dir, is_dir),
+                                        // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place, unless its folder was merged into another
+                                        _ => _ = PostMessageW(h, WM_APP, 0, 0),
+                                    }
                                 } // shell reports failures itself; cancelled does nothing
                             }
                         }

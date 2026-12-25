@@ -17,7 +17,12 @@ pub(super) unsafe fn watch(t: u64) {
     if rang {
         windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0x40);
     }
-    if !hud_on() {
+    if !alerting() {
+        // what changes meanwhile is no news once they are on again
+        ST.with_borrow_mut(|s| {
+            (s.vol, s.ac, s.bright) = (None, None, None);
+            s.out.clear();
+        });
         return;
     }
     // The bar reads the volume once a second and whenever it changes it itself: that copy costs nothing. Asking the
@@ -76,7 +81,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
     let cov = covered();
-    let show = hud_on();
+    let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
@@ -99,8 +104,9 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
-        let dt = (t.saturating_sub(s.last_frame) as f32 / 1000.0).clamp(0.004, 0.05) * speed();
-        s.last_frame = t;
+        // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
+        let at = std::time::Instant::now();
+        let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
             _ if fs => 0.0,

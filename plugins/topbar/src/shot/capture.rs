@@ -83,7 +83,8 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
 }
 
 /// Saves a screen bitmap to the folder and puts it on the clipboard (which then owns it), each as the settings say.
-/// Returns the file's path ("": not saved) when anything worked. `app`: what %window stands for.
+/// Returns the file's path ("": none wanted) when anything worked; None also when a wanted file was not written: the bar is
+/// told that itself. `app`: what %window stands for.
 pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     let mut t: SYSTEMTIME = zeroed();
@@ -110,7 +111,11 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     if !clip {
         DeleteObject(bmp);
     }
-    (!saved.is_empty() || clip).then_some(saved)
+    // posted: the bar says it after whatever the caller says about a None
+    shotcfg::outcome(disk, saved, clip, false).unwrap_or_else(|on_clipboard| {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
+        None
+    })
 }
 
 /// A path in `dir` that does not exist yet: a series within one second must not overwrite itself.
@@ -135,7 +140,7 @@ pub(crate) unsafe fn upload_bitmap(bmp: HBITMAP, app: &str, expiry: shotup::Expi
     match bytes {
         Some(bytes) => {
             if BAR.load(Relaxed) != 0 {
-                PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, 0);
+                PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 14, 0);
             }
             send(expiry, name, mime, bytes);
         }

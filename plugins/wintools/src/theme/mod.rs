@@ -12,7 +12,7 @@ use winrust_common::style::{self, Style, pal};
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
     static FONT: Cell<isize> = const { Cell::new(0) };
-    pub(super) static MENU: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // labels of the owner-drawn menu items
+    pub(super) static MENU: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) }; // (label, checkmark gutter) of owner-drawn menu items
 }
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
@@ -94,20 +94,43 @@ pub fn hook(main: HWND) {
 
 pub fn add_menu_label(s: &str) -> usize {
     MENU.with_borrow_mut(|m| {
-        m.push(s.to_string());
+        m.push((s.to_string(), false));
         m.len() - 1
     })
 }
 
+pub fn mark_checkable_menu(menu: HMENU) {
+    if menu.is_null() {
+        return;
+    }
+    let count = unsafe { GetMenuItemCount(menu) }.max(0) as u32;
+    for i in 0..count {
+        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = size_of::<MENUITEMINFOW>() as u32;
+        info.fMask = MIIM_DATA;
+        if unsafe { GetMenuItemInfoW(menu, i, 1, &mut info) } != 0 {
+            MENU.with_borrow_mut(|m| {
+                if let Some(entry) = m.get_mut(info.dwItemData) {
+                    entry.1 = true;
+                }
+            });
+        }
+    }
+}
+
 /// RichEdit takes its colours through messages of its own.
 pub fn colour(edit: HWND) {
+    send(edit, crate::richedit::EM_SETBKGNDCOLOR, 0, pal().bg as isize);
+    text_colour(edit, pal().text);
+}
+
+/// Recolours the text of a RichEdit; that alone does not make it "modified".
+pub fn text_colour(edit: HWND, colour: u32) {
     use crate::richedit::*;
-    let p = pal();
-    send(edit, EM_SETBKGNDCOLOR, 0, p.bg as isize);
     let mut f: CHARFORMATW = unsafe { std::mem::zeroed() };
     f.cbSize = size_of::<CHARFORMATW>() as u32;
     f.dwMask = CFM_COLOR;
-    f.crTextColor = p.text;
+    f.crTextColor = colour;
     let dirty = send(edit, EM_GETMODIFY, 0, 0);
     for scope in [SCF_DEFAULT, SCF_ALL] {
         send(edit, EM_SETCHARFORMAT, scope as usize, &f as *const _ as isize);
