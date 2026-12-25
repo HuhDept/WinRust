@@ -2,7 +2,7 @@
 
 use super::*;
 use super::desktops::lock_pressed;
-use super::hook_match::touchpad_search_tap;
+use super::hook_match::{held_after, touchpad_search_tap};
 use super::hook_shortcuts::handle_shortcuts;
 use super::synth::{note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
 
@@ -38,9 +38,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
             if k.vkCode == VK_SNAPSHOT as u32 && k.flags & LLKHF_INJECTED != 0 && !crate::snip::external_capture_running() {
-                if down0 {
+                static PRINT: AtomicBool = AtomicBool::new(false);
+                if lock_pressed(&PRINT, down0) {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
-                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else { 1 }, 0);
+                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else { 1 }, k.vkCode as LPARAM);
                 }
                 return 1;
             }
@@ -95,9 +96,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         if k.flags & LLKHF_INJECTED == 0 {
-            if !down0 && WIN_HELD.load(Relaxed) == k.vkCode {
-                WIN_HELD.store(0, Relaxed); // also when Win was let go first
-            }
+            WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
             // the release of a key swallowed at key-down (SendInput blocked) is swallowed too
             if !down0 {
                 if k.vkCode == b'L' as u32 && SWALLOWED_L.swap(false, Relaxed) {

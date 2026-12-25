@@ -30,8 +30,12 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_ACTIVATE => {
+            // Losing the activation for a moment must not close the card at once: its own `fg::force` dance and a
+            // window taking the foreground back right after the card appeared both deactivate it for a few
+            // milliseconds, and the foreground comes back on its own. Re-check after a delay and close only then, if
+            // the card is still open and still not in front (#1829).
             if (wp & 0xffff) as u32 == WA_INACTIVE && st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
-                hide(h);
+                SetTimer(h, T_DEACTIVATE, 200, None);
             }
             0
         }
@@ -48,6 +52,14 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     InvalidateRect(h, null(), 0);
                 }
                 T_SHORTCUTS => reload_hotkeys(h),
+                T_DEACTIVATE => {
+                    KillTimer(h, T_DEACTIVATE);
+                    // a dialog or a purge in progress holds the card open, exactly as at the WM_ACTIVATE that scheduled this
+                    let (blocked, ta) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta));
+                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, GetForegroundWindow() == h) {
+                        hide(h);
+                    }
+                }
                 _ => {}
             }
             0
@@ -125,7 +137,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     if st(|s| s.rename.is_some()) { end_rename(h, None) } else { hide(h) }
                 }
                 VK_RETURN => {
-                    if st(|s| s.rename.is_some()) { finish_rename(h) } else { open(h, ctrl) }
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
                 }
                 VK_DOWN => move_sel(1),
                 VK_UP => move_sel(-1),
@@ -197,7 +209,9 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             // drop answers to queries the user has typed past, or that arrive after the card closed
             if let Some((seq, res)) = a {
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
+                    let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
+                    if let Some(ctrl) = enter { open(h, ctrl) }
                 }
             }
             0

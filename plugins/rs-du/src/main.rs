@@ -6,9 +6,11 @@
 extern crate winrust_common;
 mod clean;
 use winrust_common::mft::*;
-// Reads the NTFS MFT (see mft.rs), sums sizes up the parent chain, prints the biggest folders and files. Needs admin (raw volume handle).
-// shortcuts: attribute lists / extension records are ignored (very fragmented files are undercounted),
-// folder index sizes are not counted; upgrade if numbers drift from Explorer.
+// Reads the NTFS MFT (see mft.rs), or walks folders on ReFS and other file systems, sums sizes up the parent chain, prints the biggest folders and files. Needs admin for the MFT (raw volume handle).
+// shortcuts: on NTFS attribute lists are not followed; extension records found in the MFT are merged, but data outside the read MFT
+// range can be missed (very fragmented files may be undercounted); folder index sizes are not counted.
+// On the directory-walk path hard links are counted per directory entry, ReFS block clones can make allocated totals exceed physical
+// usage, inaccessible folders are skipped with a warning on stderr, and reparse points are listed with zero size and not followed.
 use std::{collections::{HashMap, HashSet}, env, fs, io::Write, path::{Path, PathBuf}};
 
 /// Bytes under `p`, not following symlinks/junctions.
@@ -46,7 +48,7 @@ fn wipe(p: &Path, min_age: std::time::Duration) {
         for e in rd.flatten() {
             let q = e.path();
             if !min_age.is_zero() && !older(&q, min_age) {
-                if e.file_type().is_ok_and(|t| t.is_dir()) { wipe(&q, min_age); let _ = fs::remove_dir(&q); } // only empty ones go
+                if e.file_type().is_ok_and(|t| t.is_dir()) { wipe(&q, min_age); } // it, or something in it, is new: it stays, even if empty now
                 continue;
             }
             let _ = match e.file_type() {
@@ -68,11 +70,13 @@ fn older(p: &Path, age: std::time::Duration) -> bool {
 /// `path_of(recs, id, _).1`, capped at `cap`, without building the path: stops walking once `cap` parts are counted.
 fn depth_of(recs: &HashMap<u32, Rec>, mut id: u32, cap: usize) -> usize {
     let mut d = 0;
-    while d < cap.min(128) && id != ROOT {
+    while d < cap.min(MAX_CHAIN) && id != ROOT {
         d += 1;
         let Some(r) = recs.get(&id) else { break };
         id = r.parent;
     }
+    // path_of adds a "?" for a chain it had to cut off
+    if d == MAX_CHAIN && id != ROOT && d < cap { d += 1; }
     d
 }
 
@@ -97,7 +101,7 @@ fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize
 
 fn main() {
     winrust_common::utf8_console();
-    let a: Vec<String> = env::args().skip(1).collect();
+    let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {
         eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge]");
@@ -107,7 +111,9 @@ fn main() {
     if flag("--restore") { return clean::restore(drive); }
     if flag("--purge") { return clean::purge(drive, true); }
     let t = std::time::Instant::now();
-    let recs = scan(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let out = scan_detailed(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    for issue in &out.issues { eprintln!("{}", issue.message()); }
+    let recs = out.recs; // warnings go to stderr, keeping --json stdout valid
     let tot = totals(&recs, logical);
     if flag("--clean") { clean::clean(&recs, &tot, drive, flag("--apply"), flag("--ask"), flag("--all"), flag("--safe")); return; }
     let mut dirs: Vec<(u32, u64)> = vec![];
@@ -192,6 +198,12 @@ mod tests {
     }
 
     #[test]
+    fn json_escape_keeps_output_valid() {
+        assert_eq!(json_escape("a\\b\"c"), "a\\\\b\\\"c");
+        assert_eq!(json_escape("a\nb\tc\u{1}"), "a\\nb\\tc\\u0001");
+    }
+
+    #[test]
     fn parses_name_parent_sizes() {
         let (_, r) = parse(&mut record()).unwrap();
         assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("ab", 5, false, 8192, 5000));
@@ -220,6 +232,23 @@ mod tests {
         wipe(&d, std::time::Duration::ZERO);
         assert!(d.is_dir() && dir_size(&d) == 0 && fs::read_dir(&d).unwrap().count() == 0);
         fs::remove_dir(&d).unwrap();
+    }
+
+    #[test]
+    fn wipe_by_age_keeps_new_folders_and_takes_old_ones() {
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+        let d = env::temp_dir().join(format!("rs-du-test-age-{}", std::process::id()));
+        for p in ["new/old", "old/deeper"] { fs::create_dir_all(d.join(p)).unwrap(); }
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for p in ["new/old", "old/deeper", "old"] {
+            // FILE_FLAG_BACKUP_SEMANTICS opens a folder
+            let f = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
+            f.set_times(fs::FileTimes::new().set_created(t).set_modified(t)).unwrap();
+        }
+        wipe(&d, std::time::Duration::from_secs(3600));
+        let there = ["new", "new/old", "old"].map(|p| d.join(p).exists());
+        fs::remove_dir_all(&d).unwrap();
+        assert_eq!(there, [true, false, false], "a folder made just now stays, old ones go");
     }
 
     #[test]
