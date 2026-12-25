@@ -315,17 +315,17 @@ pub(crate) unsafe fn draw_marquee(dc: HDC, clip: RECT, mut mr: RECT) {
     let saved = SaveDC(dc);
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     let (w, h) = (mr.right - mr.left, mr.bottom - mr.top);
-    let mdc = CreateCompatibleDC(dc);
-    let bmp = CreateCompatibleBitmap(dc, w, h);
-    let old = SelectObject(mdc, bmp);
-    let b = CreateSolidBrush(pal().accent);
-    FillRect(mdc, &rc(0, 0, w, h), b);
-    DeleteObject(b);
-    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 30, AlphaFormat: 0 };
-    AlphaBlend(dc, mr.left, mr.top, w, h, mdc, 0, 0, w, h, bf);
-    SelectObject(mdc, old);
-    DeleteObject(bmp);
-    DeleteDC(mdc);
+    thread_local! { static PIXEL: Cell<(isize, isize, u32)> = const { Cell::new((0, 0, u32::MAX)) }; }
+    let (accent, (mut mdc, mut bmp, col)) = (pal().accent, PIXEL.get());
+    if mdc == 0 || bmp == 0 {
+        (mdc, bmp) = (CreateCompatibleDC(dc) as isize, CreateCompatibleBitmap(dc, 1, 1) as isize);
+        if mdc != 0 && bmp != 0 { SelectObject(mdc as HDC, bmp as _); PIXEL.set((mdc, bmp, u32::MAX)); }
+    }
+    if mdc != 0 && bmp != 0 {
+        if col != accent { fill_rect_solid(mdc as HDC, &rc(0, 0, 1, 1), accent); PIXEL.set((mdc, bmp, accent)); }
+        let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 30, AlphaFormat: 0 };
+        AlphaBlend(dc, mr.left, mr.top, w, h, mdc as HDC, 0, 0, 1, 1, bf);
+    }
     let line = mix(pal().accent, pal().text, 0.12);
     let t = sc(1).max(1);
     fill(dc, rc(mr.left, mr.top, mr.right, mr.top + t), line, 0);

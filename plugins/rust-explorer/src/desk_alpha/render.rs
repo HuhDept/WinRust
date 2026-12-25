@@ -87,14 +87,13 @@ unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[
     } else {
         let (bmp, bw, bh) = WALL.get();
         if bmp != 0 && bw > 0 && bh > 0 {
-            let mem = CreateCompatibleDC(surf.dc);
+            thread_local! { static WALL_DC: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }
+            let mem = match WALL_DC.get() as HDC { p if !p.is_null() => p, _ => { let p = CreateCompatibleDC(surf.dc); WALL_DC.set(p as isize); p } };
             if !mem.is_null() {
                 let old = SelectObject(mem, bmp as HGDIOBJ);
                 BitBlt(surf.dc, x0, y0, x1 - x0, y1 - y0, mem, x0 + desk::list_offset().0, y0 + desk::list_offset().1, SRCCOPY);
-                SelectObject(mem, old); DeleteDC(mem);
+                SelectObject(mem, old);
             }
-            let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);
-            for y in y0..y1 { for px in &mut buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize] { *px |= 0xFF00_0000; } }
         } else {
             let bg = argb(255, GetSysColor(COLOR_BACKGROUND));
             let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);

@@ -71,7 +71,23 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
     let pad_x = crate::ui::sc(8).max(6);
     let pad_y = crate::ui::sc(4).max(2);
     let max_w = (r.right - r.left - pad_x * 2).max(24);
-    let Some(layout) = layout_edit_text(s, max_w) else { return };
+    let hdc = CreateCompatibleDC(ptr::null_mut());
+    if hdc.is_null() { return; }
+    let hfont = CreateFontIndirectW(&super::font::desktop_logfont());
+    if hfont.is_null() { DeleteDC(hdc); return; }
+    let old_font = SelectObject(hdc, hfont as HGDIOBJ);
+    let mut tm: TEXTMETRICW = std::mem::zeroed();
+    GetTextMetricsW(hdc, &mut tm);
+    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
+    let measure = |part: &str| -> i32 {
+        let u: Vec<u16> = part.encode_utf16().collect();
+        let mut sz: SIZE = std::mem::zeroed();
+        GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
+        sz.cx
+    };
+    let lines = wrap_lines_ranges(s, max_w, &measure);
+    let widths: Vec<i32> = lines.iter().map(|l| measure(&l.text)).collect();
+    let layout = EditLayout { lines, widths, line_h };
     let n = utf16_len(s);
     let (a, b) = (sel_start.min(n), sel_end.min(n));
     let (lo, hi) = (a.min(b), a.max(b));
@@ -89,7 +105,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
                 let s1 = hi.saturating_sub(line.start).min(line_len);
                 if s1 <= s0 { continue; }
                 // widths are measured with the same GDI font as the drawn text
-                let (x0, x1) = edit_span(&line.text, s0, s1, max_w);
+                let (x0, x1) = edit_span_dc(hdc, &line.text, s0, s1);
                 GdipFillRectangleI(g, sel_br as *mut GpBrush, x_line + x0, y + 1, (x1 - x0).max(1), (layout.line_h - 2).max(1));
             }
             GdipDeleteBrush(sel_br as *mut GpBrush);
@@ -98,11 +114,6 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
     // GDI text as a white alpha mask (hinted grayscale AA, same as the desktop labels).
     let bw = max_w.max(1);
     let bh = (layout.line_h * layout.lines.len() as i32).max(1);
-    let hdc = CreateCompatibleDC(ptr::null_mut());
-    if hdc.is_null() { return; }
-    let hfont = CreateFontIndirectW(&super::font::desktop_logfont());
-    if hfont.is_null() { DeleteDC(hdc); return; }
-    let old_font = SelectObject(hdc, hfont as HGDIOBJ);
     SetBkMode(hdc, TRANSPARENT as i32);
     SetTextColor(hdc, 0x00FF_FFFF);
     let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -132,15 +143,12 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
         SelectObject(hdc, old_bmp);
         DeleteObject(bmp as HGDIOBJ);
     }
-    SelectObject(hdc, old_font);
-    DeleteObject(hfont as HGDIOBJ);
-    DeleteDC(hdc);
     // Blinking caret at the active end, measured from the same wrapped lines.
     if caret_on {
         let (li, col) = locate_in_lines(&layout.lines, b, true);
         if let Some(line) = layout.lines.get(li) {
             let x_line = r.left + pad_x + (max_w - layout.widths[li]) / 2;
-            let (_, pref) = edit_span(&line.text, 0, col, max_w);
+            let (_, pref) = edit_span_dc(hdc, &line.text, 0, col);
             let caret_x = (x_line + pref).min(x_line + layout.widths[li]);
             let bar_w = ((layout.line_h as f32 * 0.09).round() as i32).max(2);
             let y = text_top + li as i32 * layout.line_h;
@@ -151,29 +159,21 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
             }
         }
     }
+    SelectObject(hdc, old_font);
+    DeleteObject(hfont as HGDIOBJ);
+    DeleteDC(hdc);
 }
 
-/// GDI advance (pixels) of `s[..utf16 ranges]` in the desktop label font.
-fn edit_span(s: &str, from: usize, to: usize, _max_w: i32) -> (i32, i32) {
-    unsafe {
-        let hdc = CreateCompatibleDC(ptr::null_mut());
-        if hdc.is_null() { return (0, 0); }
-        let hfont = CreateFontIndirectW(&super::font::desktop_logfont());
-        if hfont.is_null() { DeleteDC(hdc); return (0, 0); }
-        let old = SelectObject(hdc, hfont as HGDIOBJ);
-        let measure = |units: usize| -> i32 {
-            let len = byte_at_utf16(s, units);
-            let u: Vec<u16> = s[..len].encode_utf16().collect();
-            let mut sz: SIZE = std::mem::zeroed();
-            GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
-            sz.cx
-        };
-        let (a, b) = (measure(from), measure(to));
-        SelectObject(hdc, old);
-        DeleteObject(hfont as HGDIOBJ);
-        DeleteDC(hdc);
-        (a, b)
-    }
+/// GDI advance (pixels) of `s[..utf16 ranges]` using an already-prepared DC + desktop label font.
+unsafe fn edit_span_dc(hdc: HDC, s: &str, from: usize, to: usize) -> (i32, i32) {
+    let measure = |units: usize| -> i32 {
+        let len = byte_at_utf16(s, units);
+        let u: Vec<u16> = s[..len].encode_utf16().collect();
+        let mut sz: SIZE = std::mem::zeroed();
+        GetTextExtentPoint32W(hdc, u.as_ptr(), u.len() as i32, &mut sz);
+        sz.cx
+    };
+    (measure(from), measure(to))
 }
 
 // ---------- Public Control API ----------
