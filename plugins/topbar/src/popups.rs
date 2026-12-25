@@ -324,8 +324,15 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             tray::hover::leave(hwnd);
             let i = cell_at(lp);
-            let ti = over_idx().get(i.max(0) as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone()))));
-            if let (true, Some((t, key))) = (i >= 0, ti) {
+            if i < 0 {
+                if msg == WM_RBUTTONDOWN {
+                    hide_tray_flyout(hwnd);
+                    choose_shown();
+                }
+                return 0;
+            }
+            let ti = over_idx().get(i as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone()))));
+            if let Some((t, key)) = ti {
                 // middle-click, or Ctrl+left for touchpads without a middle button
                 let move_to_bar = msg == WM_MBUTTONDOWN || (msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) < 0);
                 if move_to_bar {
