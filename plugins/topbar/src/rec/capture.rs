@@ -42,7 +42,7 @@ pub(crate) fn start(r: Rt, sound: bool) {
 
 /// Videos\Screen Recordings, where Windows' own recorder puts them.
 fn new_file() -> Result<PathBuf, String> {
-    let dir = PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(r"Videos\Screen Recordings");
+    let dir = shot::user_folder(&windows::Win32::UI::Shell::FOLDERID_Videos, "Videos").join("Screen Recordings");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut t: SYSTEMTIME = unsafe { zeroed() };
     unsafe { GetLocalTime(&mut t) };
@@ -259,9 +259,11 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: bool, until:
             if device.as_ref().is_some_and(|d| !d.read(&mut pcm)) {
                 device = None; // another output now: open that one
             }
-            if device.is_none() && tried.elapsed() > Duration::from_secs(1) {
+            if tried.elapsed() > Duration::from_secs(1) {
                 tried = Instant::now();
-                device = sound::Loopback::open();
+                if device.as_ref().is_none_or(|d| d.left()) {
+                    device = sound::Loopback::open();
+                }
             }
             let hole = plan::silence(now, written + pcm.len() as i64 / 4);
             pcm.resize(pcm.len() + hole as usize * 4, 0);

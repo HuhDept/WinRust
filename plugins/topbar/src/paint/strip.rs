@@ -12,7 +12,9 @@ thread_local! {
 fn strip_left(x: i32) -> i32 { x + sc(2) }
 
 pub(crate) unsafe fn draw_widgets(dc: HDC, l: &Layout, top: i32, bot: i32) {
-    SLOT.set((l.wid.0, l.wid.1 - argus::width(), top));
+    if !second::lent() { // another monitor's dock has them elsewhere
+        SLOT.set((l.wid.0, l.wid.1 - argus::width(), top));
+    }
     widgets::paint(dc, l.wid.0, top, bot);
 }
 
@@ -32,7 +34,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     let (w, h) = (cr.right, cr.bottom);
     let (x, end, inset) = SLOT.get();
     let (left, right) = super::scope::paint_span((w, h), [d.left, d.top, d.right, d.bottom], (strip_left(x), end));
-    if (left, right) == (0, w) { return false; }
+    if (left, right) == (0, w) || crate::dim::amount(hwnd) > 0 { return false; } // only the full repaint darkens a dimmed bar
 
     let strip = RECT { left, right, ..cr };
     let glass = style().glass();

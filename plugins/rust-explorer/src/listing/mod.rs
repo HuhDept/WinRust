@@ -23,11 +23,11 @@ pub(super) use load::{icon_groups_changed, load, sync_group_state};
 pub(super) use reader::{Answer, answered, go, refresh_if_changed, reopen};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
-    maybe_auto_calc_folder_sizes, resort_by_size, size_text,
+    maybe_auto_calc_folder_sizes, resort_by_size, size_text, sort_column,
     type_text,
 };
 pub(super) use select::{apply_selection, list_view, reload, select_paths, selected, set_selection};
-pub(crate) use select::small_columns;
+pub(crate) use select::{rename_row, small_columns};
 pub(super) use winrust_common::files::name_key;
 
 /// Sorts by a key made once per item; equal ones keep their order, both ways.
@@ -135,7 +135,7 @@ pub(super) fn downloads_dir() -> Option<PathBuf> {
     DIR.with(|d| d.get_or_init(|| sh::known_dir(&windows::Win32::UI::Shell::FOLDERID_Downloads)).clone())
 }
 
-pub(super) fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.trim_end_matches(['\\', '/'])) }
+pub(super) fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).to_lowercase() == b.trim_end_matches(['\\', '/']).to_lowercase() }
 
 /// The headings the rows of `dir` are shown under: Windows groups the Downloads folder by date out of the box,
 /// and the folder menu can switch grouping on everywhere (or off in Downloads).
