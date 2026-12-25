@@ -26,6 +26,7 @@ pub(crate) fn run_loop(app: Rc<App>) {
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
 
+    let minimized = std::cell::Cell::new(false);
     let a = app.clone();
     let _raw = nwg::bind_raw_event_handler(&app.win.handle, 0x10000, move |hwnd, msg, w, l| -> Option<isize> {
         match msg {
@@ -55,6 +56,9 @@ pub(crate) fn run_loop(app: Rc<App>) {
             WM_SIZE => {
                 if w == SIZE_RESTORED {
                     single::ensure_on_screen(hwnd);
+                }
+                if minimized.replace(w == SIZE_MINIMIZED) && w != SIZE_MINIMIZED {
+                    a.on_restored();
                 }
                 a.invalidate();
                 None
@@ -101,8 +105,13 @@ pub(crate) fn run_loop(app: Rc<App>) {
                 }
             },
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                a.on_key(hwnd, w as u32);
+                a.on_key(hwnd, w as u32, l & (1 << 30) != 0);
                 None
+            }
+            WM_GETDLGCODE => Some(LIST_KEYS),
+            WM_CONTEXTMENU if l as i32 == -1 => {
+                a.on_menu_key(hwnd); // the menu key or Shift+F10; the right button opens its menu in WM_RBUTTONUP
+                Some(0)
             }
             GATHERED => {
                 a.on_gathered();
@@ -197,18 +206,27 @@ pub(crate) fn run_loop(app: Rc<App>) {
     // Enter — запустить, Esc — закрыть: клавиши приходят в поле ввода, до окна они не доходят
     let a = app.clone();
     let _run_keys = nwg::bind_raw_event_handler(&app.run_input.handle, 0x10001, move |_hwnd, msg, w, _l| -> Option<isize> {
-        if msg != WM_KEYDOWN {
-            return None;
-        }
-        match w as u32 {
-            13 => {
+        match (msg, w) {
+            (WM_GETDLGCODE, _) => Some(EDIT_KEYS), // or the message loop keeps Enter and Esc
+            (WM_CHAR, 9 | 13 | 27) => Some(0),     // the box beeps at them
+            (WM_KEYDOWN, 13) => {
                 a.run_command();
                 Some(0)
             }
-            27 => {
+            (WM_KEYDOWN, 27) => {
                 a.close_run_dialog();
                 Some(0)
             }
+            _ => None,
+        }
+    })
+    .unwrap();
+    let a = app.clone();
+    let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |_, msg, w, _| -> Option<isize> {
+        match (msg, w) {
+            (WM_GETDLGCODE, _) => Some(EDIT_KEYS),
+            (WM_CHAR, 9 | 13 | 27) => Some(0),
+            (WM_KEYDOWN, _) => a.on_search_key(hwnd, w as u32).then_some(0),
             _ => None,
         }
     })
