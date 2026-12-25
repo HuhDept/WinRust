@@ -78,10 +78,25 @@ impl<'a> G<'a> {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
             SetBkMode(self.dc, TRANSPARENT as i32);
             SetTextColor(self.dc, c.c());
-            let mut rc = r.rc();
-            DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX);
+            if !self.line(r, &w, f, flags) {
+                let mut rc = r.rc();
+                DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX);
+            }
             SelectObject(self.dc, old);
         }
+    }
+
+    /// One line that fits, as DrawTextW would show it, for a fraction of the price. false: it has to do it itself.
+    fn line(&self, r: R, w: &[u16], f: Font, flags: u32) -> bool {
+        flags & (DT_SINGLELINE | DT_VCENTER) == DT_SINGLELINE | DT_VCENTER && self.fonts.with_run(self.dc, f, w, |run| {
+            let free = r.w() - run.width;
+            if free < 0 || run.height > r.h() {
+                return false;
+            }
+            let x = r.l + if flags & DT_RIGHT != 0 { free } else if flags & DT_CENTER != 0 { free / 2 } else { 0 };
+            let y = r.t + (r.h() - run.height) / 2;
+            unsafe { ExtTextOutW(self.dc, x, y, ETO_GLYPH_INDEX | ETO_CLIPPED, &r.rc(), run.glyphs.as_ptr(), run.glyphs.len() as u32, run.steps.as_ptr()) != 0 }
+        })
     }
 
     pub fn text(&self, r: R, s: &str, f: Font, c: Rgb) {

@@ -4,6 +4,7 @@ use winapi::um::wingdi::*;
 
 mod canvas;
 mod contrast;
+mod run;
 pub use canvas::G;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -157,6 +158,7 @@ pub enum Font {
 
 pub struct Fonts {
     f: [HFONT; 8],
+    runs: [std::cell::RefCell<run::Runs>; 8],
 }
 
 fn mk(face: &str, px: i32, weight: i32) -> HFONT {
@@ -184,6 +186,7 @@ impl Fonts {
                 mk(icon_face(), p(16.0), 400),
                 mk(icon_face(), p(13.0), 400),
             ],
+            runs: Default::default(),
         }
     }
     pub fn get(&self, f: Font) -> HFONT {
