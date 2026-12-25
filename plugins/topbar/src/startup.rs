@@ -45,12 +45,8 @@ pub(super) fn run() {
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
         if winrust_common::launch::args().any(|a| a == "--restore") {
-            show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));
-            forget_taskbar_state();
             barmon::apply();
-            let [l, t, r, b] = barmon::rect();
-            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // a killed bar's reserved strip
-            second::restore_work_areas();
+            restore_taskbar();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
@@ -203,7 +199,7 @@ pub(super) fn run() {
         create_host();
         // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (appbar callbacks).
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());
-        ChangeWindowMessageFilterEx(hwnd, CALLBACK, MSGFLT_ALLOW, null_mut());
+        for m in [CALLBACK, i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
         ChangeWindowMessageFilterEx(hwnd, TB_MSG.get(), MSGFLT_ALLOW, null_mut()); // explorer restarted (it runs unelevated)
         drop_target::install(hwnd); // OLE drops: a file on an app's button opens with it; WM_DROPFILES stays as well
         ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());

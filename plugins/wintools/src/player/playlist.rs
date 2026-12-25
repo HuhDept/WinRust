@@ -12,13 +12,17 @@ pub fn srt(text: &str) -> Vec<Cue> {
         s.checked_mul(TICKS)?.checked_add(ms.get(..3)?.parse::<i64>().ok()? * (TICKS / 1000))
     };
     let plain = |l: &str| {
-        let mut tag = false;
-        l.chars().filter(|&c| {
-            tag |= c == '<' || c == '{';
-            let keep = !tag;
-            tag &= c != '>' && c != '}';
-            keep
-        }).collect::<String>()
+        let (mut out, mut rest) = (String::new(), l);
+        while let Some(at) = rest.find(['<', '{']) {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            // "I <3 you" is text: a tag has its closing bracket, and no space after the opening one
+            let end = rest.find(if rest.starts_with('<') { '>' } else { '}' });
+            let keep = if end.is_some() { 0 } else { 1 };
+            out.push_str(&rest[..keep]);
+            rest = &rest[end.map_or(1, |e| e + 1)..];
+        }
+        out + rest
     };
     text.replace('\r', "").split("\n\n").filter_map(|block| {
         let mut lines = block.lines().skip_while(|l| !l.contains("-->"));
@@ -46,7 +50,7 @@ pub(super) fn is_video(p: &Path) -> bool {
 pub(super) fn folder_of(file: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = file.parent().and_then(|d| std::fs::read_dir(d).ok()).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     files.retain(|f| is_media(f));
-    files.sort_by_key(|f| f.to_string_lossy().to_lowercase());
+    files.sort_by_cached_key(|f| f.file_name().map(|n| winrust_common::files::name_key(&n.to_string_lossy()))); // 2 before 10, as in Explorer
     files
 }
 

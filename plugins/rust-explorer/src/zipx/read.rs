@@ -1,15 +1,15 @@
-use super::*; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
 use std::borrow::Cow;
 
-struct Entry {
+pub(super) struct Entry {
     time: (u16, u16),
     method: u16,
     flags: u16,
     crc: u32,
     csize: u64,
-    usize: u64,
+    pub(super) usize: u64,
     offset: u64,
 }
 
@@ -32,9 +32,9 @@ fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>>
 
 // Browsing can borrow UTF-8 names directly from the directory buffer. Only extraction
 // needs to keep every entry after the directory has been validated.
-fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
+pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
     #[cfg(windows)]
-    let code_page = unsafe { windows_sys::Win32::Globalization::GetACP() };
+    let code_page = unsafe { windows_sys::Win32::Globalization::GetOEMCP() };
     #[cfg(not(windows))]
     let code_page = 0;
     let end = f.seek(SeekFrom::End(0))?;
@@ -101,8 +101,8 @@ fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, st
 
 pub(super) const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
-/// Preserve UTF-8 first. Chinese Windows tools can write unflagged CP936 names;
-/// try it strictly only on a CP936 system, then retain the ZIP CP437 fallback.
+/// Preserve UTF-8 first. Windows tools write unflagged names in the system's OEM code page (936 in China, 866 in
+/// Russia, 850 in Western Europe): try it strictly, then retain the ZIP CP437 fallback.
 pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> {
     #[cfg(not(windows))]
     let _ = code_page;
@@ -111,9 +111,9 @@ pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> 
         Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b),
         Err(_) => {
             #[cfg(windows)]
-            if code_page == 936 {
+            if !matches!(code_page, 0 | 437 | 65001) {
                 use windows_sys::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
-                // Each input byte contributes at most one UTF-16 unit in CP936.
+                // Each input byte contributes at most one UTF-16 unit in these code pages.
                 let mut wide = vec![0u16; b.len()];
                 if let Ok(len) = i32::try_from(b.len()) {
                     let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
@@ -214,16 +214,7 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
-    let pick = |n: &str| -> Option<String> {
-        let n = n.replace('\\', "/");
-        let n = n.trim_start_matches('/');
-        let entry = n.trim_end_matches('/');
-        // the entry itself or a folder above it was chosen: look up each of its prefixes
-        let end = entry.match_indices('/').map(|(i, _)| i).chain([entry.len()]).find(|&end| chosen.contains(&entry[..end]))?;
-        Some(n[entry[..end].rfind('/').map_or(0, |i| i + 1)..].to_string())
-    };
-    extract_where(archive, out, pick, total, step)
+    extract_where(archive, out, chosen(names), total, step)
 }
 
 fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
