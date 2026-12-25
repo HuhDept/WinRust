@@ -130,6 +130,9 @@ pub(crate) fn win7() -> bool {
 /// Windows 7 two-column Start menu: always on in the Windows 7 style, or opt-in on any other style.
 pub(crate) fn start_win7() -> bool { start_win7_of(win7(), opt(Opt::StartWin7)) }
 pub(crate) fn start_win7_of(style_win7: bool, opt_val: u32) -> bool { style_win7 || opt_val != 0 }
+/// macOS Start layout: active in the macOS style unless the Windows 7 Start menu is enabled.
+pub(crate) fn start_mac() -> bool { start_mac_of(mac(), start_win7()) }
+pub(crate) fn start_mac_of(is_mac: bool, is_win7: bool) -> bool { is_mac && !is_win7 }
 
 /// Whether the Settings gear shows at the bar's left end. The Windows 7 style keeps it in the tools dropdown.
 pub(crate) fn gear_on_bar() -> bool {
@@ -305,6 +308,14 @@ mod tests {
         assert!(start_win7_of(false, 1));
         assert!(start_win7_of(true, 0));
         assert!(start_win7_of(true, 1));
+    }
+
+    #[test]
+    fn start_mac_yields_to_win7_start() {
+        assert!(!start_mac_of(false, false));
+        assert!(!start_mac_of(false, true));
+        assert!(start_mac_of(true, false));
+        assert!(!start_mac_of(true, true));
     }
 
     #[test]
