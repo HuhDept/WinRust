@@ -33,6 +33,9 @@ mod tests {
         );
         assert_eq!(parse(&["D:\\Folder\\"]), (PathBuf::from("D:\\Folder"), None));
         assert_eq!(parse(&["C:\\"]), (PathBuf::from("C:\\"), None));
+        // split-view flags are machine options, never part of the folder name
+        assert_eq!(parse(&["--split-pane=0x1234", "D:\\Folder"]), (PathBuf::from("D:\\Folder"), None));
+        assert_eq!(parse(&["--no-split", "D:\\Folder"]), (PathBuf::from("D:\\Folder"), None));
     }
 
     #[test]

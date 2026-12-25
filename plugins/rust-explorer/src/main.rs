@@ -1,4 +1,4 @@
-// rust-explorer [path] [--new-window] — file manager window (Explorer replacement).
+// rust-explorer [path] [--new-window] [--no-split] — file manager window (Explorer replacement).
 // Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
 // Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste,
@@ -64,7 +64,7 @@ mod details; // the details pane on the right of the list (icon, name, type / si
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
-mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
+mod share; mod ownstyle; mod pane; // ownstyle: the file manager's own theme (#1426); pane: split view
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folders; // each folder's sort order, view and how often it is opened
@@ -107,8 +107,8 @@ fn main() {
     if winrust_common::launch::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&winrust_common::launch::args().nth(2).unwrap_or_default());
     }
-    let bin = bin_wanted();
-    if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
+    let bin = !pane::claim() && bin_wanted();
+    if let Some(t) = namespace_target().filter(|t| !bin && !pane::is_child() && !is_this_pc_address(t)) {
         // control.exe opens its own window; explorer.exe given a namespace address opens it directly (no folder verb involved)
         // Only the "open" verb of folders is ours: control.exe and explorer.exe <address> both come back here through it
         // (an endless control.exe <-> rust-explorer loop, flickering cursor). The "explore" verb still has Explorer's own
@@ -138,7 +138,7 @@ fn main() {
         None
     };
     let new_window = winrust_common::launch::args().skip(1).any(|arg| arg == "--new-window");
-    if !bin && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
+    if !bin && !pane::is_child() && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
     if !bin { pins::import_explorer_once(&pins::known_folders()); }
     unsafe {
@@ -174,7 +174,7 @@ fn main() {
             let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             ptr::null_mut()
-        } else {
+        } else if pane::is_child() { pane::create_child_window(inst, &cls) } else {
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
             let p = winrust_common::place::centered(ui::sc(1000), ui::sc(660));
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
@@ -201,7 +201,7 @@ fn main() {
             // edit and navigation all share the close-tab and reopen-tab shortcuts, but owned dialogs have their own root
             // and bare/Shift-only bindings must not steal typing in text boxes.
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
-                && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
+                && !browser.is_null() && pane::root_of(msg.hwnd) == browser && IsWindowEnabled(browser) != 0
             {
                 let mods = winrust_common::shortcuts::current_mods();
                 if handlers::allow_close_tab_globally(msg.hwnd == list, mods)
@@ -219,7 +219,7 @@ fn main() {
             }
             // F11 (configurable): the whole screen and back, as in Explorer (#779)
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
-                && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser
+                && !browser.is_null() && pane::root_of(msg.hwnd) == browser
             {
                 let mods = winrust_common::shortcuts::current_mods();
                 let vk = msg.wParam as u32;
@@ -235,7 +235,7 @@ fn main() {
             // ` opens Terminal in the folder shown; WM_CHAR already accounts for Shift and the layout, edit boxes are left alone
             if msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null() {
                 let list = ST.with_borrow(|st| st.list);
-                let root = GetAncestor(list, GA_ROOT);
+                let root = pane::root_of(list);
                 let dir = cur_dir();
                 if (msg.hwnd == list || desk() && msg.hwnd == root) && dir.is_absolute() && !this_pc(&dir) && !sh::is_portable(&dir) {
                     if msg.lParam & (1 << 30) == 0 { open_term(root, &dir); } // once per press
@@ -248,7 +248,7 @@ fn main() {
                 let is_undo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
                 let is_redo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerRedo).matches(mods, msg.wParam as u32);
                 if is_undo || is_redo {
-                    let root = GetAncestor(msg.hwnd, GA_ROOT);
+                    let root = pane::root_of(msg.hwnd);
                     let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) } else { ptr::null_mut() };
                     if !target.is_null() && root == target && IsWindowEnabled(target) != 0 && !focus_is_text_input(target) {
                         if msg.lParam & (1 << 30) == 0 {
@@ -269,7 +269,7 @@ fn main() {
                     a.tool() == winrust_common::shortcuts::Tool::Explorer
                         && winrust_common::shortcuts::get(a).matches(winrust_common::shortcuts::MOD_SHIFT, 0x79)
                 });
-                let root = GetAncestor(msg.hwnd, GA_ROOT);
+                let root = pane::root_of(msg.hwnd);
                 if mods == winrust_common::shortcuts::MOD_SHIFT && shift_f10_free && (msg.hwnd == list || msg.hwnd == root) {
                     keyboard_menu(root, list);
                     continue;
@@ -277,14 +277,14 @@ fn main() {
             }
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
                 let mods = winrust_common::shortcuts::current_mods();
-                if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
+                if handlers::handle_list_key(pane::root_of(msg.hwnd), msg.wParam as u32, mods) {
                     continue;
                 }
                 if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
                     use winrust_common::shortcuts::{ALL, get, Action, Tool, MOD_ALT};
                     let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
                     if !get(Action::ExplorerParent).is_none() && mods == MOD_ALT && alt_up_free {
-                        PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
+                        PostMessageW(pane::root_of(msg.hwnd), WM_NAV, 4, 0);
                         continue;
                     }
                 }
@@ -307,7 +307,7 @@ fn main() {
                 } else {
                     0
                 };
-                if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
+                if act != 0 { PostMessageW(pane::root_of(msg.hwnd), WM_NAV, act, 0); continue; }
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

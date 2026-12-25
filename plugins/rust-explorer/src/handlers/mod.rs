@@ -133,10 +133,11 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             dirs.extend(pins::load(&[]));
             shellwin::register_resident(&dirs);
             classic::start(h);
-        } else {
+        } else if !pane::is_child() {
             shellwin::navigated(&cur_dir());
             shellwin::register(h as isize);
         }
+        pane::after_create(h, !desk());
         0
 }
 
@@ -200,6 +201,8 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
+            pane::UI_SWITCH_PANE => pane::focus_left(), // F6 in the embedded pane
+            pane::UI_PANE_CLOSED => pane::host_closed(h, lp as HWND), // fall back to one pane
             _ => {}
         }
         0

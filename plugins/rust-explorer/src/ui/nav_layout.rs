@@ -3,7 +3,11 @@ use super::*;
 use super::nav_pins::NAV;
 
 /// Moves only `nav` and the file list views atomically (used during sidebar drag without repainting `chrome`).
-pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
+pub(crate) unsafe fn layout_nav_and_list(full_cw: i32, ch: i32) {
+    // In split view the host's own chrome, navigation pane and list share the left half;
+    // the embedded second explorer fills the right half.
+    let cw = crate::pane::left_width(full_cw);
+    crate::pane::place(full_cw, ch);
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;
     let (top, status) = (sc(CHROME_H), sc(STATUS_H));
@@ -85,7 +89,7 @@ pub(crate) unsafe fn relayout_pane(h: HWND) {
 /// Chrome on top, the pane on the left (hidden when the window is narrow), the list takes the rest.
 pub unsafe fn layout_children(cw: i32, ch: i32) {
     let chrome = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.tab));
-    MoveWindow(chrome, 0, 0, cw, sc(CHROME_H), 1);
+    MoveWindow(chrome, 0, 0, crate::pane::left_width(cw), sc(CHROME_H), 1);
     layout_nav_and_list(cw, ch);
 }
 

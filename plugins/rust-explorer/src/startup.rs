@@ -9,6 +9,7 @@ const FORWARDED: &str = "--wr-session-child";
 /// from an elevated shell may otherwise start chat clients with elevated rights as well.
 pub(super) fn forward_file_window() -> bool {
     if !winrust_common::proc::elevated() { return false; }
+    if crate::pane::is_child() { return false; }
     let args: Vec<_> = winrust_common::launch::args().skip(1).collect();
     if args.last().is_some_and(|a| a == FORWARDED) { return false; }
     let Ok(exe) = env::current_exe() else { return false };
@@ -26,7 +27,7 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
 pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
     let mut explicit_select = false;
     let mut rest: Vec<String> = Vec::new();
-    for raw in args.filter(|arg| arg != "--new-window") {
+    for raw in args.filter(|arg| arg != "--new-window" && arg != "--no-split" && !arg.starts_with("--split-pane=")) {
         if !rest.is_empty() {
             let t = raw.trim().trim_matches('"');
             if !t.is_empty() {
