@@ -14,8 +14,10 @@ mod actions;
 mod capture;
 mod draw;
 mod input;
+mod redact;
 mod scroll;
 mod stitch;
+mod ink;
 mod paint_view;
 mod wnd;
 
@@ -95,9 +97,10 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) sel: Option<Rect>,
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
-    pub(in crate::clip) strokes: Vec<Stroke>,
-    undone: Vec<Stroke>,
-    pub(in crate::clip) active_stroke: Option<Stroke>,
+    ink: ink::Ink,
+    strokes: Vec<ink::Mark>,
+    undone: Vec<ink::Mark>,
+    active_stroke: Option<ink::Mark>,
     pub(in crate::clip) windows: Vec<Rect>,
     pub(in crate::clip) handles: Vec<isize>, // of `windows`, in the same order
     pub(in crate::clip) hover_win: Option<Rect>,
@@ -143,6 +146,10 @@ pub(in crate::clip) fn sound_on() -> bool {
     super::opt(super::Opt::RecNoSound) == 0
 }
 
+pub(in crate::clip) fn mic_on() -> bool {
+    super::opt(super::Opt::RecMic) != 0
+}
+
 pub(in crate::clip) fn to_win_rect(r: Rect) -> RECT {
     RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
 }
@@ -167,8 +174,10 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
     match act {
         SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜")),
         SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형")),
+        SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", t!("Овал", "Ellipse", zh: "椭圆", tw: "橢圓", ja: "楕円", pt: "Elipse", cs: "Elipsa", es: "Elipse", de: "Ellipse", fr: "Ellipse", tr: "Elips", ko: "타원", uk: "Овал")),
         SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка", ja: "矢印", pt: "Seta", cs: "Šipka", de: "Pfeil", fr: "Flèche", tr: "Ok", ko: "화살표")),
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити", ja: "ぼかし", pt: "Desfoque", cs: "Rozmazání", de: "Weichzeichnen", fr: "Flou", tr: "Bulanıklaştır", ko: "흐림")),
+        SelAction::Tool(Tool::Redact) => ("\u{E72E}", t!("Скрыть", "Redact", zh: "防破解马赛克", tw: "隨機遮蔽", ja: "墨消し", pt: "Ocultar", cs: "Začernit", es: "Censurar", de: "Schwärzen", fr: "Masquer", tr: "Maskele", ko: "가리기", uk: "Приховати")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.")),
@@ -179,6 +188,8 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Clear => ("\u{E8BB}", ""),
         SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком")),
         SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено")),
+        SelAction::Mic if mic_on() => ("\u{E720}", t!("С микрофоном", "Mic on", ja: "マイクあり", pt: "Com microfone", zh: "麦克风开", cs: "S mikrofonem", es: "Con micrófono", de: "Mit Mikrofon", fr: "Avec micro", tr: "Mikrofonlu", tw: "麥克風開", ko: "마이크 켬", uk: "З мікрофоном")),
+        SelAction::Mic => ("\u{EC54}", t!("Без микрофона", "Mic off", ja: "マイクなし", pt: "Sem microfone", zh: "麦克风关", cs: "Bez mikrofonu", es: "Sin micrófono", de: "Ohne Mikrofon", fr: "Sans micro", tr: "Mikrofonsuz", tw: "麥克風關", ko: "마이크 끔", uk: "Без мікрофона")),
         SelAction::Record => ("\u{E7C8}", t!("Записать", "Record", ja: "録画", pt: "Gravar", zh: "录制", cs: "Nahrát", es: "Grabar", de: "Aufnehmen", fr: "Enregistrer", tr: "Kaydet", tw: "錄製", ko: "녹화", uk: "Записати")),
     }
 }

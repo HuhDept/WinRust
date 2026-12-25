@@ -27,6 +27,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
+    let _pm = winrust_common::dwrite::premultiplied_scope(per_pixel); // as the main bar: `present` reads the alpha
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -131,6 +132,10 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         text(dc, &tm, RECT { bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) }, ..cb }, pal().text, DT_CENTER);
         SelectObject(dc, f_small);
         text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
+
+    if side.widgets_w > 0 {
+        crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot);
     }
 
     present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));

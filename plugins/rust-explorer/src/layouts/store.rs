@@ -47,21 +47,44 @@ pub(super) fn validate(text: &str) -> io::Result<((i32, i32), Points)> {
 /// The layout key follows a completed rename; every other saved cell (including disconnected screens) stays intact.
 fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<String>> {
     let (_, points) = validate(text)?;
-    if !points.contains_key(old) || points.contains_key(new) { return Ok(None); }
-    Ok(Some(text.lines().map(|line| {
+    if !points.contains_key(old) || old == new { return Ok(None); }
+    Ok(Some(text.lines().filter_map(|line| {
         let mut fields = line.splitn(3, '\t');
         match (fields.next(), fields.next(), fields.next()) {
-            (Some(x), Some(y), Some(name)) if x != "#cell" && name == old => format!("{x}\t{y}\t{new}\n"),
-            _ => format!("{line}\n"),
+            (Some(x), Some(y), Some(name)) if x != "#cell" && name == old => Some(format!("{x}\t{y}\t{new}\n")),
+            // the rename went through, so this cell belongs to a file that is gone
+            (Some(x), Some(_), Some(name)) if x != "#cell" && name == new => None,
+            _ => Some(format!("{line}\n")),
         }
     }).collect()))
 }
 
+/// The same for several at once, so that two icons can swap names. The cell of an icon that is gone gives up its name.
+fn renamed_positions_text(text: &str, names: &[(String, String)]) -> io::Result<String> {
+    validate(text)?;
+    let new_names: HashMap<&str, &str> = names.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
+    let taken: HashSet<&str> = new_names.values().copied().collect();
+    Ok(text.lines().filter_map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(x), Some(y), Some(name)) if x != "#cell" => match new_names.get(name) {
+                Some(new) => Some(format!("{x}\t{y}\t{new}\n")),
+                None => (!taken.contains(name)).then(|| format!("{line}\n")),
+            },
+            _ => Some(format!("{line}\n")),
+        }
+    }).collect())
+}
+
 /// Append newly created icon positions while leaving every existing saved cell intact (including off-screen ones).
-fn add_positions_text(text: &str, entries: &[(String, (i32, i32))]) -> io::Result<Option<String>> {
+/// `stale`: a new item's name whose saved cell belongs to a deleted file.
+fn add_positions_text(text: &str, entries: &[(String, (i32, i32))], stale: Option<&str>) -> io::Result<Option<String>> {
     let (_, mut points) = validate(text)?;
-    let mut taken: HashSet<(i32, i32)> = points.values().copied().collect();
     let mut out = text.to_owned();
+    if let Some(name) = stale.filter(|name| points.remove(*name).is_some()) {
+        out = text.lines().filter(|l| l.starts_with("#cell\t") || l.splitn(3, '\t').nth(2) != Some(name)).map(|l| format!("{l}\n")).collect();
+    }
+    let mut taken: HashSet<(i32, i32)> = points.values().copied().collect();
     let mut added = false;
     for (name, p) in entries {
         if name.is_empty() || name.contains(['\r', '\n', '\0']) || p.0.unsigned_abs() > 1_000_000 || p.1.unsigned_abs() > 1_000_000 { continue; }
@@ -216,9 +239,14 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn add_positions(&self, entries: &[(String, (i32, i32))]) -> io::Result<()> {
+    pub(super) fn rename_positions(&self, names: &[(String, String)]) -> io::Result<()> {
         let Some(text) = self.current()? else { return Ok(()) };
-        if let Some(updated) = add_positions_text(&text, entries)? { self.persist(&updated)?; }
+        self.persist(&renamed_positions_text(&text, names)?)
+    }
+
+    pub(super) fn add_positions(&self, entries: &[(String, (i32, i32))], stale: Option<&str>) -> io::Result<()> {
+        let Some(text) = self.current()? else { return Ok(()) };
+        if let Some(updated) = add_positions_text(&text, entries, stale)? { self.persist(&updated)?; }
         Ok(())
     }
 

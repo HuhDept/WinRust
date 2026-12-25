@@ -4,7 +4,7 @@ use super::*;
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
-        if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && folders::changed_path_is(&cur_dir()) { reload(h); } return 0; }
+        if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
@@ -51,6 +51,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     place_desk_list(list);
                     InvalidateRect(list, ptr::null(), 1);
                 } else {
+                    rescale_thumbs();
                     ui::restyle(h); // re-measures the columns at the new DPI
                     let r = &*(lp as *const RECT);
                     SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -93,7 +94,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     let mut ht: LVHITTESTINFO = std::mem::zeroed();
                     ht.pt = pt;
                     let i = put(list, LVM_SUBITEMHITTEST, 0, &mut ht as *mut _ as isize);
-                    let dir = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| r.dir && !r.hdr).map(|r| st.dir.join(&r.name)));
+                    let dir = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| r.dir && !r.hdr).map(|r| crate::exact::row_path(&st.dir, &r.name)));
                     if let Some(d) = dir { tab_open(d); }
                 }
                 0
@@ -122,6 +123,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_COPYDATA if !desk() => {
                 let c = &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
                 if (c.dwData != TAB_MAGIC && c.dwData != TAB_MOVE_MAGIC) || c.lpData.is_null() { return 0; }
+                keep_open(h);
                 let s: Vec<u16> = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize).as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
                 let s = String::from_utf16_lossy(&s);
                 if c.dwData == TAB_MOVE_MAGIC {
@@ -203,7 +205,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
-            wm::WM_SHELL_SELECT => { shell_select(h as isize, wm::SHELL_SELECT.take(wp)); 0 }
+            wm::WM_SHELL_SELECT => { keep_open(h); shell_select(h as isize, wm::SHELL_SELECT.take(wp)); 0 }
             WM_JOB => {
                 let done = wm::JOB.take(wp);
                 if done.invalidate_undo { record_unsupported(); }
@@ -212,6 +214,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
                 if let Some(seq) = done.cut { actions::cut_arrived(seq); }
+                if let Some((files, open)) = done.taken { actions::taken(h, files, open); }
                 actions::drain_queued(h); // a paste that waited for this job
                 0
             }
@@ -222,7 +225,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         let list = ST.with_borrow(|s| s.list);
                         if let Some(drive) = drive_at(put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)) { properties(&drive); }
                     }
-                    3 => { let (_, dir, sel) = selected(); properties(&sel.first().cloned().unwrap_or(dir)); }
+                    3 => { let (_, dir, sel) = selected(); if sel.is_empty() { properties(&dir) } else { properties_many(h, &sel) } }
                     5 => address_focus(),
                     _ => if let Some(p) = up_target(&cur_dir()) { go(h, p) },
                 }
@@ -367,6 +370,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
+            WM_TIMER if wp == CLOSE_TIMER => { finish_close(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
             WM_TIMER if !desk() && wp == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
@@ -402,7 +406,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
-            WM_CLOSE if defer_move_close() => 0,
+            WM_CLOSE if defer_move_close() || defer_job_close(h) => 0,
             WM_DESTROY => { wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }

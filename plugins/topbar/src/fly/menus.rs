@@ -49,10 +49,10 @@ pub(super) fn more(tile: u8) -> Option<Act> {
     }
 }
 
-/// Start's power buttons, left to right: lock, sign out, sleep, hibernate (where the PC can), restart, shut down.
+/// Start's power buttons, see `start_power`.
 pub(super) fn power_order() -> &'static [u8] {
-    static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 5, 1, 4, 2, 3] } else { &[0, 5, 1, 2, 3] }
+    static ORDER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| crate::start_power(winrust_common::power::can_hibernate(), crate::has_other_accounts()))
 }
 
 /// A power button's icon and what it is called.
@@ -63,6 +63,7 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
         2 => ("\u{E777}", t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження")),
         3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу")),
         5 => ("\u{F3B1}", t!("Выход", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід")),
+        6 => ("\u{E748}", t!("Сменить пользователя", "Switch user", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
         _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація")),
     }
@@ -164,24 +165,7 @@ pub fn widen_next_menu(add: i32) {
 }
 /// What an item of the bar's menu is called (the same words the bar's settings page shows for it).
 pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
-    use crate::barmenu::Item as B;
-    match i {
-        B::Cascade => t!("Окна каскадом", "Cascade windows", ja: "重ねて表示", pt: "Janelas em cascata", zh: "层叠窗口", es: "Mostrar ventanas en cascada", de: "Fenster überlappen", fr: "Fenêtres en cascade", tr: "Pencereleri basamakla", tw: "層疊顯示視窗", ko: "계단식으로 창 배열", uk: "Вікна каскадом").to_string(),
-        B::Stacked => t!("Окна стопкой", "Show windows stacked", ja: "上下に並べて表示", pt: "Mostrar janelas empilhadas", zh: "堆叠显示窗口", es: "Mostrar ventanas apiladas", de: "Fenster stapeln", fr: "Afficher les fenêtres empilées", tr: "Pencereleri yığın yap", tw: "堆疊顯示視窗", ko: "창 쌓기", uk: "Вікна стосом").to_string(),
-        B::SideBySide => t!("Окна рядом", "Show windows side by side", ja: "横に並べて表示", pt: "Mostrar janelas lado a lado", zh: "并排显示窗口", es: "Mostrar ventanas en paralelo", de: "Fenster nebeneinander anzeigen", fr: "Afficher les fenêtres côte à côte", tr: "Pencereleri yan yana göster", tw: "並排顯示視窗", ko: "창 나란히 배열", uk: "Вікна поруч").to_string(),
-        B::ShowDesktop => t!("Показать рабочий стол", "Show the desktop", ja: "デスクトップの表示", pt: "Mostrar a área de trabalho", zh: "显示桌面", es: "Mostrar el escritorio", de: "Desktop anzeigen", fr: "Afficher le Bureau", tr: "Masaüstünü göster", tw: "顯示桌面", ko: "바탕 화면 보이기", uk: "Показати робочий стіл").to_string(),
-        B::TaskMgr => t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань").to_string(),
-        B::Lock => t!("Заблокировать панель", "Lock the taskbar", ja: "タスク バーをロック", pt: "Bloquear a barra de tarefas", zh: "锁定任务栏", es: "Bloquear la barra de tareas", de: "Taskleiste fixieren", fr: "Verrouiller la barre des tâches", tr: "Görev çubuğunu kilitle", tw: "鎖定工作列", ko: "작업 표시줄 잠금", uk: "Заблокувати панель").to_string(),
-        B::BarSettings => t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置", es: "Configuración de la barra", de: "Leisteneinstellungen", fr: "Paramètres de la barre", tr: "Çubuk ayarları", tw: "工作列設定", ko: "작업 표시줄 설정", uk: "Налаштування панелі").to_string(),
-        B::WinSettings => t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tr: "Windows Ayarları", tw: "Windows 設定", uk: "Параметри Windows").to_string(),
-        B::Personalization => t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", es: "Personalización", de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme", tw: "個人化", ko: "개인 설정", uk: "Персоналізація").to_string(),
-        B::DiskCleaner => t!("Чистильщик диска", "Disk Cleaner", ja: "ディスク クリーナー", pt: "Limpador de Disco", zh: "磁盘清理", es: "Limpiador de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk Temizleyici", tw: "磁碟清理工具", uk: "Очищувач диска").to_string(),
-        B::Hardware => t!("Безопасное извлечение устройств", "Safely remove hardware", ja: "ハードウェアの安全な取り外し", pt: "Remover hardware com segurança", zh: "安全删除硬件", es: "Quitar hardware de forma segura", de: "Hardware sicher entfernen", fr: "Retirer le périphérique en toute sécurité", tr: "Donanımı güvenle kaldır", tw: "安全地移除硬體", uk: "Безпечне виймання пристроїв").to_string(),
-        B::Opacity => tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", es: "Opacidad de la barra: {} % (siguiente)", tw: "工作列不透明度：{} %（切換）", uk: "Прозорість панелі: {} % (змінити)", op),
-        B::Oxid => t!("Настройки Oxid", "Oxid settings", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置", es: "Configuración de Oxid", tw: "Oxid 設定", uk: "Налаштування Oxid").to_string(),
-        B::Purge => t!("Удалить мусор Windows (необратимо)", "Remove Windows junk (irreversible)", ja: "Windows の不要なものを削除 (元に戻せません)", pt: "Remover lixo do Windows (irreversível)", zh: "删除 Windows 垃圾文件（不可恢复）", es: "Quitar la basura de Windows (irreversible)", de: "Windows-Ballast entfernen (nicht umkehrbar)", fr: "Supprimer les éléments superflus de Windows (irréversible)", tr: "Windows kalıntılarını sil (geri alınamaz)", tw: "移除 Windows 內建應用程式（無法復原）", uk: "Видалити непотріб Windows (незворотно)").to_string(),
-        B::CloseBar => t!("Закрыть панель", "Close the bar", ja: "バーを閉じる", pt: "Fechar a barra", zh: "关闭任务栏", es: "Cerrar la barra", de: "Leiste schließen", fr: "Fermer la barre", tr: "Çubuğu kapat", tw: "關閉工作列", uk: "Закрити панель").to_string(),
-    }
+    winrust_common::barmenu::label(i, op)
 }
 
 /// Whether an item of the bar's menu has something to stand for on this bar (the settings' editor asks the
@@ -193,6 +177,7 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
         B::Oxid => std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).is_some_and(|p| p.exists()) && crate::mac(),
         B::Purge => crate::purge_installed(),
         B::Opacity => !crate::mac(),
+        B::QuickSettings => crate::opt(Opt::NoNet) != 0 && crate::opt(Opt::NoSound) != 0,
         _ => true,
     }
 }
@@ -201,6 +186,7 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
 fn bar_menu_hint(i: crate::barmenu::Item) -> &'static str {
     use crate::barmenu::Item as B;
     match i {
+        B::QuickSettings => "Win+A",
         B::WinSettings => "Win+I",
         B::ShowDesktop => "Win+D",
         B::TaskMgr => "Ctrl+Shift+Esc",
@@ -260,7 +246,8 @@ pub fn context_menu(x: i32) {
             // with rtaskmgr-win32 installed this is our task manager; a full path because explorer.exe does not search PATH
             Some(B::TaskMgr) => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
-            Some(B::BarSettings) => crate::bar_settings(),
+            Some(B::BarSettings) => crate::open_bar_settings(),
+            Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
             Some(B::WinSettings) => open(&wide("ms-settings:")),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),
             Some(B::DiskCleaner) => open_cleaner(),

@@ -103,6 +103,8 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 mod deflate;
 mod huffman;
 mod inflate;
+mod pick;
+pub use pick::size_of;
 mod read;
 mod write;
 #[cfg(test)]
@@ -115,6 +117,25 @@ pub use write::{Prepared, prepare, Writer, dos_time};
 use write::{set_mtime};
 #[cfg(test)]
 use read::{CP437_HIGH, decode_name};
+
+/// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
+fn plain_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_control() || "<>\"|?*".contains(c) { '_' } else { c }).collect();
+    if s.ends_with(['.', ' ']) {
+        s.pop();
+        s.push('_');
+    }
+    if winrust_common::files::is_device_name(&s) { s.insert(0, '_'); }
+    s
+}
+
+/// Entries that differ only in case, repeat or were renamed to one name must not overwrite each other.
+pub(crate) fn unused(path: std::path::PathBuf) -> std::path::PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
+        _ => path,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -352,11 +373,19 @@ mod tests {
     fn unflagged_gbk_names_on_chinese_windows() {
         let gbk = b"\xd7\xee\xd0\xc2\xb0\xe6.txt";
         assert_eq!(decode_name(gbk, 0, 936), "\u{6700}\u{65b0}\u{7248}.txt");
-        assert_eq!(decode_name(gbk, 0, 1252), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
+        assert_eq!(decode_name(gbk, 0, 437), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0, 936), "caf\u{e9}.txt");
         assert_eq!(decode_name("\u{6700}\u{65b0}\u{7248}.txt".as_bytes(), 0x800, 936), "\u{6700}\u{65b0}\u{7248}.txt");
         assert_eq!(decode_name("\u{e9}.txt".as_bytes(), 0, 936), "\u{e9}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0x800, 936), "caf\u{fffd}.txt");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unflagged_names_in_the_system_oem_code_page() {
+        assert_eq!(decode_name(b"\x8f\xe0\xa8\xa2\xa5\xe2.txt", 0, 866), "Привет.txt");
+        assert_eq!(decode_name(b"\xb7 table.txt", 0, 850), "À table.txt");
+        assert_eq!(decode_name("Привет.txt".as_bytes(), 0, 866), "Привет.txt");
     }
 
     #[test]
@@ -467,5 +496,23 @@ mod tests {
             inflate(&ours[..], &mut back, &mut |_| true).unwrap();
             println!("BENCH {name} {} B: ours {} B in {:?} (inflate {:?}), zip crate {} B in {:?}", data.len(), ours.len(), t_ours, t.elapsed(), theirs, t_theirs);
         }
+    }
+
+    #[test]
+    fn names_windows_cannot_store_are_unpacked_under_another() {
+        let d = std::env::temp_dir().join(format!("winrust-zipnames-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
+        fs::write(d.join("x"), "x").unwrap();
+        for n in ["NUL", "q?.txt", "q*.txt", "dir./foo.", "aux.h", "ok.txt"] {
+            w.add_prepared(prepare(n.into(), &d.join("x")).unwrap()).unwrap();
+        }
+        w.finish().unwrap();
+        extract(&d.join("o.zip"), &d.join("out"), |_| {}, |_| true).unwrap();
+        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "aux.h", "ok.txt"] {
+            assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 }

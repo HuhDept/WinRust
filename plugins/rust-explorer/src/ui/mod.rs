@@ -20,6 +20,7 @@ mod tips;
 mod chrome;
 mod nav_pins;
 mod drives;
+pub(crate) mod drive_tiles;
 mod nav_layout;
 mod nav_paint;
 #[cfg(test)]
@@ -46,8 +47,9 @@ pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
 pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
-pub use drives::{command_row, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
+pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
 pub(crate) use drives::*;
+pub(crate) use drive_tiles::{free_text, usage_bar};
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
 pub(crate) use nav_paint::*;
@@ -236,6 +238,13 @@ pub(crate) fn press(key: i32) { PRESS.set((key, now())); }
 pub(crate) fn hover_amt(key: i32, on: bool) -> f32 { hv(key, on) }
 /// Press flash (1..0) of such an element.
 pub(crate) fn press_amt(key: i32) -> f32 { press_t(key) }
+
+/// `font`, kept for good: for a paint that runs on every frame. Never `DeleteObject` it.
+pub(crate) fn kept_font(px: i32, weight: i32, face: &'static str) -> isize {
+    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new()));
+    let height = sc(px); // the few sizes of the look, once per scale the window has been at
+    KEPT.with_borrow_mut(|k| *k.entry((height, weight, face)).or_insert_with(|| font_px(height, weight, face)))
+}
 
 pub fn font(px: i32, weight: i32, face: &str) -> isize {
     font_px(sc(px), weight, face)

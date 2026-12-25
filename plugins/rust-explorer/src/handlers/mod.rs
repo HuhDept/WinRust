@@ -11,6 +11,8 @@ pub(super) use notify::{keyboard_menu, on_notify};
 
 thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
 
+thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; } // the last letter of a name typed in the list
+
 /// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
 fn look_soon(list: HWND, row: usize) {
     if !LOOKING.replace(true) && unsafe { PostMessageW(GetParent(list), WM_LOOK, row, 0) } == 0 { LOOKING.set(false); }
@@ -36,7 +38,7 @@ pub(super) unsafe fn look(row: usize) {
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
     if r.thumb != -2 || r.hdr { return; }
     r.thumb = -1;
-    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: dir.join(&r.name), make: false });
+    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
@@ -44,6 +46,7 @@ thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         ui::set_dpi(GetDpiForWindow(h));
         let inst = GetModuleHandleW(ptr::null());
+        labels::reload(); // before the pane and the tabs are painted
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
         if !desk() {
@@ -144,22 +147,19 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
             2 => tab_close_at(h, lp as usize),
-            3 => tab_new(),
+            3 => { tab_new(); reload(h); }
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
-            7 => { clear_shares(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload(h) } }
+            7 => { clear_shares(); forget_sizes(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload(h) } }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
-                let (list, dir, paths) = selected();
+                let (_, dir, paths) = selected();
                 match wp {
-                    10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
+                    10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
-                    13 if !this_pc(&dir) && !in_zip() => {
-                        let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                        if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
-                    }
+                    13 if !this_pc(&dir) && !in_zip() => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
                 }
@@ -177,6 +177,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 });
             }
             20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::RECENT) => show_recent(h),
+            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::FAVORITES) => labels::flip_folded(),
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             24 => new_menu(h, ui::new_menu_anchor()), // the New button's drop-down
@@ -257,6 +258,7 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
         put(list, LVM_SETITEMTEXTW, i, &it as *const _ as isize);
     }
     put(list, LVM_REDRAWITEMS, i, i as isize);
+    details::refresh(); // the pane shows the name too
 }
 
 thread_local! {

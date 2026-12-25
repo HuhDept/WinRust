@@ -2,6 +2,10 @@ use std::ptr::null;
 use winapi::shared::windef::HWND;
 use super::*;
 
+/// Asks for the paint that found the state in use.
+pub const REPAINT_TIMER: usize = 78;
+pub const TOAST_TIMER: usize = 79;
+
 impl App {
     // ================= раскладка =================
     pub fn compute_layout(&self, g: &G, ui: &Ui, d: &Data, w: i32, h: i32) -> Lay {
@@ -43,6 +47,7 @@ impl App {
             body,
             header: R::new(0, 0, 0, 0),
             rows_area: R::new(0, 0, 0, 0),
+            cols: vec![],
             col_x: vec![],
             vbar: R::new(0, 0, 0, 0),
             perf_list: R::new(0, 0, 0, 0),
@@ -63,13 +68,14 @@ impl App {
             let hh = px(if ui.page == Page::Processes { 56.0 } else { 36.0 });
             lay.header = R::new(body.l, body.t, body.r, body.t + hh);
             lay.rows_area = R::new(body.l, body.t + hh, body.r, body.b);
-            let fixed: f64 = (0..cols.len()).map(|i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
+            lay.cols = order::shown(&order::whole(d.cfg.cols.get(&(ui.page as usize)), cols.len()));
+            let fixed: f64 = lay.cols.iter().map(|&i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
             let rest = (body.w() as f64 - fixed * s).max(px(140.0) as f64);
             let mut x = body.l;
             lay.col_x.push(x);
-            for (i, c) in cols.iter().enumerate() {
-                let w = col_width(&d.cfg, ui.page, i, c.w);
-                x += if c.w == 0.0 { rest as i32 } else { px(w) };
+            for &i in &lay.cols {
+                let w = col_width(&d.cfg, ui.page, i, cols[i].w);
+                x += if cols[i].w == 0.0 { rest as i32 } else { px(w) };
                 lay.col_x.push(x);
             }
             lay.vbar = lay.rows_area;
@@ -94,7 +100,7 @@ impl App {
                 }
             }
             Page::Settings => {
-                let ids = [SettingId::Theme, SettingId::Tray, SettingId::Autostart, SettingId::Etw, SettingId::GpuTemp];
+                let ids = [SettingId::Theme, SettingId::Tray, SettingId::Autostart, SettingId::Etw, SettingId::GpuTemp, SettingId::AskEnd];
                 let cw = (body.w() - px(48.0)).min(px(900.0));
                 lay.setting_cards = ids.iter().enumerate().map(|(i, id)| (R::new(body.l + px(24.0), body.t + px(16.0) + i as i32 * px(76.0), body.l + px(24.0) + cw, body.t + px(16.0) + i as i32 * px(76.0) + px(66.0)), *id)).collect();
             }
@@ -141,7 +147,11 @@ impl App {
     // ================= рисование =================
     pub fn paint(&self, hwnd: HWND) {
         let (Ok(d), Ok(mut ui)) = (self.data.try_borrow(), self.ui.try_borrow_mut()) else {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            // the state is in use further up the stack: left invalid, the window would get WM_PAINT again at once, in a loop
+            unsafe {
+                ValidateRect(hwnd, null());
+                SetTimer(hwnd, REPAINT_TIMER, 15, None);
+            }
             return;
         };
         unsafe {

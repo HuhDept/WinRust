@@ -93,12 +93,12 @@ fn bring_running_forward(hidden: bool) -> bool {
 }
 
 fn main() {
-    if let Some(i) = std::env::args().position(|a| a == "--net-selftest") {
-        if let Some(out) = std::env::args().nth(i + 1) {
+    if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
+        if let Some(out) = winrust_common::launch::args().nth(i + 1) {
             return net_selftest(&out);
         }
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     // установщик при удалении: вернуть всё, что включили на странице «Ускорение» (код выхода 1 = что-то не вернулось)
     if args.first().is_some_and(|a| a == "--undo-speed") {
         let errs = boost::undo_all();
@@ -176,7 +176,7 @@ fn main() {
 
     let mut win = nwg::Window::default();
     nwg::Window::builder()
-        .flags(if hidden { nwg::WindowFlags::MAIN_WINDOW } else { nwg::WindowFlags::MAIN_WINDOW | nwg::WindowFlags::VISIBLE })
+        .flags(nwg::WindowFlags::MAIN_WINDOW)
         .icon(Some(&icon_big))
         .size((cfg.size.0 as i32, cfg.size.1 as i32))
         .position(single::usable_position(cfg.pos, cfg.size.0 as i32, scale))
@@ -186,7 +186,6 @@ fn main() {
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)
     if let Some(h) = win.handle.hwnd() {
         single::mark_window(h);
-        single::ensure_on_screen(h);
     }
     let mut search = nwg::TextInput::default();
     nwg::TextInput::builder()
@@ -235,6 +234,7 @@ fn main() {
         lay: None,
         last_click: None,
         col_drag: None,
+        head_drag: None,
         run: false,
     };
     let app = Rc::new(App {
@@ -265,9 +265,6 @@ fn main() {
             _ => {}
         }
     }
-    app.tick();
-    app.apply_speed(); // сохранённая частота обновления (в том числе «Приостановлено»)
-
-
-    events::run_loop(app);
+    app.rebuild();
+    events::run_loop(app, !hidden);
 }

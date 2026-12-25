@@ -29,9 +29,7 @@ fn look_ms() -> u64 {
 
 struct State {
     hwnd: HWND,
-    dc: HDC,
-    bmp: HBITMAP,
-    old_bmp: HGDIOBJ,
+    dc: HDC, // belongs to render()
     bits: *mut u32, // the picture's pixels
     w: i32,
     h: i32,
@@ -50,7 +48,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
+        hwnd: null_mut(), dc: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
     }) };
 }
 
@@ -107,7 +105,9 @@ pub(crate) unsafe fn under(pt: POINT) -> bool {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_PAINT {
         // its glass came (liquid/capture.rs and gpu.rs ask for a paint then): drawn over it
-        ValidateRect(h, null());
+        let mut ps: PAINTSTRUCT = zeroed();
+        BeginPaint(h, &mut ps);
+        EndPaint(h, &ps);
         ST.with_borrow_mut(|s| s.glass = true);
         update();
         return 0;
@@ -144,11 +144,15 @@ pub(crate) unsafe fn update() {
     if v <= 0.0 {
         if !hwnd.is_null() {
             KillTimer(hwnd, 1);
-            if ST.with_borrow_mut(|s| std::mem::replace(&mut s.shown, false)) {
-                ShowWindow(hwnd, SW_HIDE);
-                liquid::forget(hwnd); // its glass is made anew, for what is behind it then
-                ST.with_borrow_mut(|s| (s.sig, s.drawn) = (0, (0, 0)));
-            }
+            liquid::aside(null_mut());
+            // not merely hidden: a hidden window still gets WM_PAINT painted, and the flood starves the bar's timers
+            ST.with_borrow_mut(|s| {
+                s.hwnd = null_mut();
+                s.glass = false;
+                (s.shown, s.sig, s.drawn, s.fade) = (false, 0, (0, 0), None);
+            });
+            liquid::forget(hwnd); // its glass is made anew, for what is behind it then
+            DestroyWindow(hwnd);
         }
         return;
     }
@@ -265,9 +269,7 @@ unsafe fn fade_step() {
             UpdateLayeredWindow(s.hwnd, null_mut(), null(), &size, s.dc, &src, 0, &blend, ULW_ALPHA);
         }
         if k >= 256 {
-            s.fade = None; KillTimer(s.hwnd, 2);
-        } else {
-            winrust_common::frames::next(s.hwnd, 2);
+            s.fade = None; KillTimer(s.hwnd, 2); // until then the timer goes on: a slow blend needs no more than its 30 ms steps, as the dock's
         }
     });
 }

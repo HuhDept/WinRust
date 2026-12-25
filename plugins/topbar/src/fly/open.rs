@@ -51,6 +51,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         SELDAY.set((0, 0, 0)); // each opening starts on today
         REM_TEXT.set(String::new());
+        REM_EVERY.set(crate::rem::Every::Once);
         quick_time::dismiss();
         REM_PAST.set(false);
         match k {
@@ -79,7 +80,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             Kind::Cal => {
                 reset_notes();
-                crate::notif::refresh();
+                crate::notif::opened();
                 crate::days::refresh();
             }
             Kind::Start => {
@@ -212,7 +213,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             SetTimer(hw, 1, 1000, None);
         }
         if animate || glass {
-            SetTimer(hw, 3, 15, None);
+            winrust_common::frames::next(hw, 3);
         }
     }
 }

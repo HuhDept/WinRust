@@ -2,7 +2,7 @@
 
 use super::*;
 use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
-use super::preview_state::{HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, step_hold, strip_flags};
+use super::preview_state::{DRAG_CARD, move_card, HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, step_hold, strip_flags};
 use super::thumbbar::{self, TbButton};
 
 /// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
@@ -94,6 +94,7 @@ pub(crate) fn preview_of() -> i32 {
 }
 
 pub(crate) unsafe fn hide_preview() {
+    if DRAG_CARD.take().is_some() && GetCapture() == PVWND.get() { ReleaseCapture(); }
     let pv = PVWND.get();
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
         KillTimer(pv, 1);
@@ -131,15 +132,21 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if media != had_media {
                 layout_with_media(hwnd, cards, cx, media, tb);
             } else if had_media.iter().any(|&b| b) {
+                PV.with_borrow_mut(|p| p.tb = tb);
                 InvalidateRect(hwnd, null(), 0);
             }
+        }
+        WM_LBUTTONDOWN => super::preview_state::begin_drag(hwnd, x, y),
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            DRAG_CARD.set(None);
+            if msg == WM_CANCELMODE && GetCapture() == hwnd { ReleaseCapture(); }
         }
         WM_MOUSEMOVE => {
             let changed = PV.with_borrow_mut(|p| {
                 let k = card_at(&p.rects, x, y);
                 let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| {
                     let n = p.tb.get(idx).map_or(0, Vec::len); // the app's own buttons replace the media glyphs
-                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y) } else { media_hit(&p.rects[idx], x, y) };
+                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].enabled()) } else { media_hit(&p.rects[idx], x, y) };
                     hit.map(|b| (idx, b))
                 });
                 let c = p.sel != k || p.media_hot != mh;
@@ -154,6 +161,17 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_LBUTTONUP | WM_MBUTTONUP => {
+            if msg == WM_LBUTTONUP && let Some((source, sx, sy)) = DRAG_CARD.take() {
+                if GetCapture() == hwnd { ReleaseCapture(); }
+                if (sx - x).abs() >= sc(4) || (sy - y).abs() >= sc(4) {
+                    let (mut cards, cx, to) = PV.with_borrow(|p| (p.cards.clone(), p.cx, card_at(&p.rects, x, y)));
+                    if to.is_some_and(|k| move_card(&mut cards, source, k)) {
+                        crate::buttons::order_previews(&cards.iter().filter_map(PreviewCard::window_hwnd).collect::<Vec<_>>());
+                        layout_cards(hwnd, cards, cx);
+                    }
+                    return 0;
+                }
+            }
             if msg == WM_LBUTTONUP && PV_HOLD.get() == PreviewHold::WaitingRelease {
                 // a header click released over a card (e.g. top bar or multi-row grid) must not pick or close that window
                 PV_HOLD.set(PreviewHold::Hover);
@@ -171,6 +189,9 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         return 0;
                     }
                 } else if let Some(j) = tb_hit(&r, tb.len(), x, y) {
+                    if !tb[j as usize].enabled() {
+                        return 0;
+                    }
                     if let Some(w) = card.window_hwnd() {
                         thumbbar::click(w, tb[j as usize].id);
                     }
@@ -247,6 +268,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_TIMER if wp == 1 => {
+            if DRAG_CARD.get().is_some() && GetCapture() == hwnd { return 0; }
             let mut pt = POINT { x: 0, y: 0 };
             GetCursorPos(&mut pt);
             let mut wr: RECT = zeroed();

@@ -13,6 +13,8 @@ use winrust_common::{t, tf};
 use super::in_use::{self, Choice, Conflicts};
 #[cfg(test)]
 use std::{fs, path::PathBuf};
+#[cfg(test)]
+mod exact_tests;
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
@@ -106,7 +108,7 @@ pub fn status_text() -> Option<String> {
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ja: "{} 個中 {}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
@@ -239,7 +241,7 @@ mod delete;
 mod under;
 mod volume;
 mod walk;
-pub use archive::{zip, is_archive, extract, extract_names};
+pub use archive::{zip, is_archive, extract, extract_names, take_out};
 #[cfg(test)]
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
@@ -254,7 +256,7 @@ pub use volume::{copy};
 pub(crate) use volume::{clear_seek_cache, seek_penalty, long_path};
 #[cfg(test)]
 use volume::{BIG, SEEK_CACHE, copy_file, drive_slot};
-pub use walk::{free_name, can_fast_copy, clashes, writable, same_volume};
+pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
 use walk::{outermost, path_inside, walk};

@@ -1,6 +1,6 @@
 //! rust-explorer: WM_NOTIFY dispatch and list context menus.
 
-use super::{EDITING, RETRY, ask_picture, look_soon, renamed, utf16_prefix_len};
+use super::{EDITING, RETRY, TYPED, ask_picture, look_soon, renamed, utf16_prefix_len};
 use crate::*;
 
 pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
@@ -42,7 +42,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                     if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return None; }
                     // the thumbnail view's own drawing dims a cut file's picture (LVIS_CUT); the details rows are painted by hand (ui.rs)
-                    if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&dir.join(&r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
+                    if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&crate::exact::row_path(dir, &r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
                     if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::small() {
                         if r.thumb < 0 { look_soon(list, i); }
                         ask_picture(dir, r, i);
@@ -81,6 +81,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let mut n = 0;
                 while *f.lvfi.psz.add(n) != 0 { n += 1; }
                 let typed = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n));
+                TYPED.set(Some(std::time::Instant::now()));
                 let start = usize::try_from(f.iStart).unwrap_or(0);
                 let hit = ST.with(|c| c.try_borrow().ok().and_then(|st| {
                     let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
@@ -94,7 +95,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 // single-click mode: Ctrl / Shift clicks (2 | 4) only extend the selection
                 if !desk() && a.uKeyFlags & 6 != 0 && single_click() { return 0; }
                 let i = a.iItem;
-                let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
+                let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (crate::exact::row_path(&st.dir, &r.name), r.dir)));
                 if let Some((p, is_dir)) = hit { activate(h, p, is_dir); }
             }
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
@@ -121,18 +122,9 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if showing_drives() { return 0; } // volumes stay in drive-letter order
                 let c = (*(lp as *const NMLISTVIEW)).iSubItem as usize;
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
-                SORT_COL.store(c, Relaxed);
-                SORT_ASC.store(asc, Relaxed);
-                if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
-                let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
-                ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
-                // a new era would also stop a search still streaming in; its list has no pictures to drop
-                if !search_live() { reset_thumbs(); }
-                if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
-                put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-                if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+                sort_column(h, list, c, asc);
             }
-            LVN_BEGINDRAG => {
+            code if code == LVN_BEGINDRAG || (code == LVN_BEGINRDRAG && !desk()) => {
                 let (_, _, paths) = selected();
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
@@ -155,7 +147,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     // dropped on the desktop itself: the icons were moved (or went into a folder icon), no reload needed
                     let handled = is_desk && desk::drag_end(h, list);
                     drag_log(&format!("moved on the desktop: {handled}"));
-                    if !handled { reload(h); }
+                    if !handled { after_job(h); }
                 }
             }
             LVN_KEYDOWN => {

@@ -1,6 +1,6 @@
 //! rust-explorer: keyboard shortcuts and list key handling.
 
-use super::keyboard_menu;
+use super::{TYPED, keyboard_menu};
 #[cfg(test)]
 use super::utf16_prefix_len;
 use crate::*;
@@ -87,6 +87,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
             Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }
+            // a space within a name being typed belongs to the name
+            Action::ExplorerQuickLook if vk == 0x20 && mods == 0 && TYPED.get().is_some_and(|t| t.elapsed().as_millis() < 1000) => return false,
             Action::ExplorerQuickLook => if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),
@@ -100,10 +102,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
-                let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
-            }
+            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
                 delete_in_background(h, &paths);
             }
@@ -125,6 +124,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerRefresh if ui::recent() => show_recent(h),
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
+                forget_sizes();
                 let keep = if desk() { Vec::new() } else { paths.clone() };
                 reload(h);
                 if !desk() && !keep.is_empty() { select_paths(&keep); }
@@ -143,7 +143,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             tf!("Вы действительно хотите безвозвратно удалить эти элементы ({})?", "Are you sure you want to permanently delete these {} items?", ja: "これらの {} 個の項目を完全に削除してもよろしいですか?", pt: "Tem certeza de que deseja excluir estes {} itens permanentemente?", zh: "确定要永久删除这 {} 个项目吗？", es: "¿Seguro que quieres eliminar estos {} elementos de forma permanente?", de: "Möchten Sie diese {} Elemente wirklich endgültig löschen?", fr: "Voulez-vous vraiment supprimer définitivement ces {} éléments ?", tr: "Bu {} öğeyi kalıcı olarak silmek istediğinizden emin misiniz?", tw: "確定要永久刪除這 {} 個項目嗎？", ko: "이 {}개 항목을 영구적으로 삭제하시겠습니까?", uk: "Ви дійсно хочете назавжди видалити ці елементи ({})?", paths.len())
         };
         if MessageBoxW(h, w(&prompt).as_ptr(), w(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
-            if paths.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok()) {
+            if paths.iter().all(|p| p.has_root() && exact::symlink_metadata(p).is_ok()) {
                 if !jobs::delete(h as isize, paths.clone()) { crate::undo::warn_busy(h); }
             } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
                 record_unsupported();
@@ -175,11 +175,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if mods == sc::MOD_CONTROL {
         match vk {
             0x2D if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, false);
                 return true;
             }
             0x43 | 0x58 if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, vk == 0x58);
                 return true;
             }
             0x41 => {

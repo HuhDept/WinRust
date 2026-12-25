@@ -187,11 +187,15 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 APP.with_borrow_mut(|a| {
                     a.immediate_hq = false;
                     if let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) {
-                        let z2 = zoomed(z, k, (cw / i.w as f64).min(ch / i.h as f64));
+                        let fit = (cw / i.w as f64).min(ch / i.h as f64);
+                        let z2 = zoomed(z, k, fit);
                         // keep the image point under the cursor where it is
                         let (u, v) = ((p.x as f64 - x) / z, (p.y as f64 - y) / z);
                         a.off = (p.x as f64 - u * z2 - (cw - i.w as f64 * z2) / 2.0, p.y as f64 - v * z2 - (ch - i.h as f64 * z2) / 2.0);
                         a.zoom = Some(z2);
+                        if k < 1.0 && z2 <= fit.min(1.0) {
+                            (a.zoom, a.off) = (None, (0.0, 0.0)); // back at the fitted size: centred again, and it follows the window
+                        }
                     }
                 });
                 InvalidateRect(hwnd, null(), 0);
@@ -240,6 +244,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 use winrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
                     run(hwnd, act);
+                } else if msg == WM_SYSKEYDOWN {
+                    return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
                 }
                 0
             }

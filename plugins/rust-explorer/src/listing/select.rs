@@ -4,7 +4,7 @@ use super::load::load;
 use crate::*;
 
 pub(crate) fn list_view(list: HWND, drives: bool) {
-    let icons = if viewmode::small() { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
+    let icons = if viewmode::small() && !drives { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
         small_columns(list);
@@ -12,7 +12,8 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
         return;
     }
     ui::drive_columns(list, drives);
-    let thumbs = ST.with_borrow(|st| st.thumbs) && !drives;
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if !(thumbs && drives) { unsafe { ui::drive_tiles::leave(list) }; }
     let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);
@@ -46,17 +47,27 @@ pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
         loop {
             i = put(st.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
             let Some(r) = usize::try_from(i).ok().and_then(|i| st.rows.get(i)) else { break };
-            if !r.hdr && r.name != BIN { sel.push(st.dir.join(&r.name)); } // the bin is no file: not deleted, copied or dragged
+            if !r.hdr && r.name != BIN { sel.push(crate::exact::row_path(&st.dir, &r.name)); } // the bin is no file: not deleted, copied or dragged
         }
         (st.list, st.dir.clone(), sel)
     })
+}
+
+/// The first selected row a new name can be typed in: with everything selected in a grouped folder, a heading comes first.
+pub(crate) fn rename_row(list: HWND) -> Option<usize> {
+    let mut i = -1isize;
+    loop {
+        i = put(list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
+        let row = usize::try_from(i).ok()?;
+        if !ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| r.hdr)) { return Some(row); }
+    }
 }
 
 /// Preserve display order, including the first selected row that F5 scrolls into view.
 pub(super) fn selection_indices(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<usize> {
     if paths.is_empty() { return Vec::new(); }
     let wanted: std::collections::HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
-    rows.iter().enumerate().filter(|(_, r)| !r.hdr && wanted.contains(dir.join(&r.name).as_path())).map(|(i, _)| i).collect()
+    rows.iter().enumerate().filter(|(_, r)| !r.hdr && wanted.contains(crate::exact::row_path(dir, &r.name).as_path())).map(|(i, _)| i).collect()
 }
 
 /// Selects the rows whose full paths are in `paths` (as after a reload that cleared the selection) and scrolls the first

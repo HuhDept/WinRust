@@ -44,6 +44,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
         m if m == WM_APP + 86 => commit_key(h, wp as u32),
+        about::CHECKED => {
+            refresh_page();
+            InvalidateRect(h, null(), 0);
+        }
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
@@ -62,8 +66,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let mm = &mut *(lp as *mut MINMAXINFO);
             mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it
         }
+        WM_LBUTTONUP if SELECTING.replace(false) => {
+            point(h, x, false);
+            ReleaseCapture();
+        }
         WM_MOUSEMOVE => {
             track_pointer(h, x, y);
+            if SELECTING.get() {
+                point(h, x, false);
+                return 0;
+            }
             let now = hit(x, y);
             if HOVER.replace(now) != now {
                 InvalidateRect(h, null(), 0);
@@ -84,11 +96,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 if !on_field {
                     FIELD.with(|f| *f.borrow_mut() = None); // a click elsewhere drops the open text box
                 } else {
+                    point(h, x, true);
                     return 0;
                 }
             }
             match clicked {
                 Some(Hit::Search) => {
+                    point(h, x, true);
                     SEARCH_F.set(true); // the caret comes up: what is typed goes to the search
                     IN_SIDE.set(false);
                     InvalidateRect(h, null(), 0);
@@ -137,6 +151,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, x, y);
         }
         WM_CAPTURECHANGED => {
+            SELECTING.set(false);
             MID_ON.set(false);
             KillTimer(h, MID_TIMER);
             InvalidateRect(h, null(), 0);
@@ -161,11 +176,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
                 SLIDE.set(SLIDE.get().wrapping_add(33));
                 InvalidateRect(h, null(), 0);
+            } else if wp == GLIDE_TIMER as WPARAM {
+                glide(h);
             }
         }
         WM_MOUSEWHEEL => {
             let d = (wp >> 16) as i16 as i32;
-            SCROLL.set((SCROLL.get() - d * ROW / 120 * 2).max(0)); // paint clamps the bottom end
+            wheel(h, d);
             let mut pt = POINT { x, y }; // wheel coordinates are screen pixels
             if ScreenToClient(h, &mut pt) != 0 {
                 track_pointer(h, pt.x, pt.y);
@@ -189,37 +206,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_KEYDOWN => {
             autoscroll(h, false, 0, 0); // any key lets go of the autoscroll, Esc included
-            if FIELD.with(|f| f.borrow().is_some()) {
-                field_key(h, wp as u16);
-            } else {
+            SPACE_USED.set(false);
+            if SELECTING.replace(false) {
+                ReleaseCapture();
+            }
+            if !edit_key(h, wp as u16) {
                 key(h, wp as u16);
             }
         }
         WM_CHAR => {
-            RESET_ARMED.set(false); // the search's list has no section to reset
-            if FIELD.with(|f| f.borrow().is_some()) {
-                if wp < 32 || wp == 127 {
-                    return 0; // keys that closed a field still send their character: never beep
-                }
-                field_char(h, wp as u32);
-                return 0;
+            // Editing shortcuts (including Backspace) already ran in WM_KEYDOWN.
+            if wp >= 32 && wp != 127 && !(wp == 32 && SPACE_USED.get()) {
+                RESET_ARMED.set(false);
+                edit_char(h, wp as u16);
             }
-            // the search takes what is typed wherever the keyboard sits: Backspace erases, Enter and Esc stay WM_KEYDOWN's
-            let c = wp as u32;
-            match c {
-                8 => {
-                    Q.with_borrow_mut(|q| { q.pop(); });
-                }
-                13 | 27 => {}
-                _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
-                    Q.with_borrow_mut(|q| if q.chars().count() < 64 { q.push(ch) });
-                }
-            }
-            SEARCH_F.set(true);
-            IN_SIDE.set(false);
-            FOCUS.set(None);
-            SCROLL.set(0);
-            InvalidateRect(h, null(), 0);
         }
         WM_DESTROY => {
             super::cache::PAGE.take();
@@ -229,9 +229,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, 0, 0);
             KillTimer(h, SLIDE_TIMER);
             SLIDE_T.set(false);
+            stop_glide(h);
             WIN.set(null_mut());
             HITS.set(Vec::new());
-            Q.with_borrow_mut(|q| q.clear()); // the next window opens on a section, not on the last search
+            SELECTING.set(false);
+            Q.take(); // the next window opens on a section, not on the last search
             SEARCH_F.set(false);
             FIELD.with(|f| *f.borrow_mut() = None);
             COPIED.set(None);

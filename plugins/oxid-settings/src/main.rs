@@ -20,9 +20,9 @@ mod accent;
 mod preview;
 mod settings;
 
-use accent::{ACCENTS, hex, logo, read_accent, swatches, wallpaper, write_accent};
+use accent::{accent_color, hex, logo, read_accent, swatches, wallpaper, write_accent};
 #[cfg(test)]
-use accent::accent_colorref;
+use accent::{ACCENTS, accent_colorref, index_of};
 
 struct Glass {
     cfg: GlassCfg,
@@ -121,7 +121,7 @@ impl App for Glass {
             st::welcome_seen();
         }
         ctx.theme.dark = true;
-        ctx.theme.accent = hex(ACCENTS[self.accent].2);
+        ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (see rust-glass)
         if let Some((w, h, px)) = self.wall.take() {
             self.wall_size = (w as f32, h as f32);
@@ -135,7 +135,7 @@ impl App for Glass {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
         let screen = ctx.screen;
         ctx.theme.dark = true;
-        ctx.theme.accent = hex(ACCENTS[self.accent].2);
+        ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (reread while open)
         // the wallpaper, cropped to fill the window
         match self.wall_id {
@@ -177,11 +177,31 @@ fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
     image::save_buffer(file, &host.pixels(), pw, ph, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
 }
 
+/// Brings the window that is already open to the front. A second one would write its own copy of all the settings over
+/// what was changed in the first.
+fn show_open_window() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    unsafe {
+        let h = FindWindowW(w("Window Class").as_ptr(), w(TITLE).as_ptr()); // winit's own class name
+        if h.is_null() {
+            return false;
+        }
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        SetForegroundWindow(h);
+        true
+    }
+}
+
+const TITLE: &str = "Oxid";
+
 fn main() -> Result<(), String> {
     if winrust_common::vulkan::crashed() {
         rust_glass::avoid_vulkan();
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let mut app = Glass::load();
     // asked for, or nobody has been here yet: the bar opens the page after a first install, this covers its failing to
     app.welcome = args.iter().any(|a| a == "--welcome") || st::welcome_due();
@@ -192,7 +212,10 @@ fn main() -> Result<(), String> {
         app.page = arg("--page").map_or(0, |n| n as usize).min(2);
         return shot(file, &mut app, (size.0, arg("--tall").unwrap_or(size.1)));
     }
-    let options = Options { title: "Oxid".into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
+    if show_open_window() {
+        return Ok(());
+    }
+    let options = Options { title: TITLE.into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
     run(options, app)
 }
 
@@ -206,5 +229,12 @@ mod accent_tests {
         assert_eq!(accent_colorref(1), Some(st::rgb(0xBF, 0x5A, 0xF2)));
         assert_eq!(accent_colorref(3), Some(st::rgb(0xFF, 0x45, 0x3A)));
         assert_eq!(accent_colorref(ACCENTS.len()), None);
+    }
+
+    #[test]
+    fn a_colour_of_the_users_own_marks_no_swatch() {
+        assert_eq!(index_of(None), 0);
+        assert_eq!(index_of(Some(0xBF5AF2)), 1);
+        assert_eq!(index_of(Some(0x123456)), ACCENTS.len());
     }
 }

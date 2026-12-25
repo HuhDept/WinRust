@@ -80,7 +80,7 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
 pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, Option<String>) {
     if !desk() { return sh::rename(h as _, from, new); }
     let was_renaming = RENAMING.swap(true, Relaxed);
-    let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
+    let old = ST.with_borrow(|st| st.rows.iter().find(|r| crate::exact::row_path(&st.dir, &r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
     let before = old.as_ref().and_then(|_| rename_entry(from));
     let (outcome, name) = sh::rename(h as _, from, new);
@@ -163,7 +163,7 @@ fn work_area(m: RECT, (vx, vy): (i32, i32)) -> RECT {
 
 /// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
 /// `edge`: the x of the cells in a monitor's last column that is a little too narrow and is moved left to fit (#1459).
-struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32> }
+struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32>, areas: Vec<(i32, i32, i32, i32)> }
 
 impl Grid {
     fn of(list: HWND) -> Grid {
@@ -197,7 +197,7 @@ impl Grid {
                 edge.extend(rows.map(|row| ((end, row), r - cx)));
             }
         }
-        Grid { cx, cy, cells, edge }
+        Grid { cx, cy, cells, edge, areas: areas.to_vec() }
     }
     fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
@@ -248,25 +248,33 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
-    let (g, old) = (Grid::of(list), saved());
+    let (g, mut old) = (Grid::of(list), saved());
+    // just created here: a saved cell under its name is a deleted file's
+    let pending = place::take_pending_area_pt(list, &names);
+    let stale = pending.as_ref().and_then(|(n, _)| names.iter().find(|name| name.eq_ignore_ascii_case(n))).filter(|n| old.remove(*n).is_some());
     let mut taken = HashSet::new();
     let mut later = vec![];
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.cell(p)).filter(|c| !taken.contains(c)) {
+        match old.get(name).and_then(|&p| place::loose_cell(&g, p)).filter(|c| !taken.contains(c)) {
             Some(c) => { taken.insert(c); set_pos(list, i, g.at(c)); }
             None => later.push(i),
         }
     }
-    let pending = place::take_pending_area_pt(list, &names);
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
+    let moved_count = plan.placements.len();
     for (i, c) in plan.placements {
         set_pos(list, i, g.at(c));
     }
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
-    // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
-    if persist_new && !RENAMING.load(Relaxed) {
-        if plan.only_new { save(list); }
-        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries); }
+    // for partial `later`, append only the newly created entries so renames keep their cell (#1763).
+    // Outside boot (`relayout` / work-area change), persist assigned cells so the next reload does not move them again.
+    if !RENAMING.load(Relaxed) {
+        if persist_new {
+            if plan.only_new { save(list); }
+            else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+        } else if moved_count > 0 && g.cells.len() >= 16 {
+            save(list);
+        }
     }
     unsafe { desk_alpha::request_render(list) };
 }
@@ -276,10 +284,11 @@ fn layout_grid(list: HWND, persist_new: bool) {
 mod drag;
 mod place;
 mod wallpaper;
+mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 pub(crate) use place::expect_new_at;
-pub use wallpaper::{check_live, check_work_area, context_key, context_menu, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
+pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
 #[cfg(test)]
 use wallpaper::wallpaper_region;
 
