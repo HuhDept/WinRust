@@ -22,6 +22,7 @@ fn look_soon(list: HWND, row: usize) {
 /// that they are there when the list is scrolled.
 pub(super) unsafe fn look(row: usize) {
     LOOKING.set(false);
+    if icons_only::on() { return; }
     let (list, n) = ST.with_borrow(|st| (st.list, st.rows.len()));
     let on_screen = |i: usize| i < n && put(list, LVM_ISITEMVISIBLE, i, 0) != 0;
     if !on_screen(row) { return; }
@@ -36,7 +37,7 @@ pub(super) unsafe fn look(row: usize) {
 
 /// Has the picture of row `i` made, unless it was asked for already.
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
-    if r.thumb != -2 || r.hdr { return; }
+    if icons_only::on() || r.thumb != -2 || r.hdr { return; }
     r.thumb = -1;
     thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }

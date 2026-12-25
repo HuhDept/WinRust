@@ -8,6 +8,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if !desk() && m == WM_ACTIVATE {
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
+        if m != WM_NULL && m == icons_only::msg() {
+            if icons_only::reload() { icons_only::apply(h); }
+            return 0;
+        }
+        if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
@@ -278,14 +283,16 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = wm::THUMB.take(wp);
-                listing::pictures::arrived(era, row, bmp);
+                if !icons_only::on() { listing::pictures::arrived(era, row, bmp); }
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
                 0
             }
             WM_DESTHUMB => {
                 let res = wm::DESTHUMB.take(wp);
-                let list = ST.with_borrow(|st| st.list);
-                desk_thumbs::on_result(list, res);
+                if !icons_only::on() {
+                    let list = ST.with_borrow(|st| st.list);
+                    desk_thumbs::on_result(list, res);
+                }
                 0
             }
             WM_GO => {

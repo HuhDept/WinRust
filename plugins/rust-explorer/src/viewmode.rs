@@ -11,6 +11,11 @@ pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
 /// Menu id of "Item check boxes" (#2759).
 pub(super) const CHECKS: usize = COMPACT_VIEW + 1;
+/// Menu id of "Always show icons, never thumbnails" (#2856); skips 57..=66 used in desktop/menu.rs and stays below ownstyle::FIRST (70).
+pub(super) const ICONS_ONLY: usize = 67;
+
+/// Whether `id` belongs to this View menu (including `ICONS_ONLY`).
+pub(super) fn owns_id(id: usize) -> bool { (FIRST..=CHECKS).contains(&id) || id == ICONS_ONLY }
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -42,7 +47,7 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
-    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); ownstyle::append(m); }
+    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on()); ownstyle::append(m); }
 }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
@@ -52,6 +57,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == CHECKS { return ui::checks::toggle(); }
+    if id == ICONS_ONLY { return icons_only::flip(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -77,5 +83,14 @@ mod tests {
         assert_eq!(VIEWS.map(named), [0, 1, 2, 3]);
         assert_eq!(THUMB_SIZES.map(named), [3, 2, 2, 2, 1, 1, 1, 0, 0]);
         assert!(VIEWS.iter().all(|s| THUMB_SIZES.contains(s)));
+    }
+
+    #[test]
+    fn view_menu_ids_do_not_collide_with_bg_menu_or_ownstyle() {
+        assert!(owns_id(FIRST) && owns_id(DETAILS) && owns_id(COMPACT_VIEW) && owns_id(CHECKS) && owns_id(ICONS_ONLY));
+        const { assert!(ICONS_ONLY > CHECKS && ICONS_ONLY < ownstyle::FIRST); }
+        for other in [57, 58, 60, 61, 62, 63, 64, 65, 66, ownstyle::FIRST, ownstyle::LAST] {
+            assert!(!owns_id(other), "viewmode must not claim menu id {other}");
+        }
     }
 }
