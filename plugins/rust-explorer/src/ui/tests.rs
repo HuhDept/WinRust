@@ -35,6 +35,7 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("README", false), 6);
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
+        assert_eq!(stem_utf16_len(r"C:\v1.0\report.pdf", false), 6); // a search hit
     }
 
     #[test]
@@ -51,6 +52,15 @@ mod rename_tests {
 #[cfg(test)]
 mod column_tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_not_inside_one_whose_name_it_starts_with() {
+        for (dir, root) in [(r"c:\work", r"c:\work"), (r"c:\work\a", r"c:\work"), (r"c:\work", r"c:\"), (RECENT, RECENT)] {
+            assert!(is_inside(dir, root), "{dir} / {root}");
+        }
+        assert!(!is_inside(r"c:\work2", r"c:\work"));
+        assert!(!is_inside(r"c:\", r"c:\work"));
+    }
 
     #[test]
     fn detail_columns_fit_their_content_and_name_takes_the_rest() {
