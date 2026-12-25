@@ -2,9 +2,6 @@
 use crate::*;
 use super::{bin_hidden, bin_hidden_marker, desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
 
-/// Id of our row in Windows' own desktop background menu.
-const BG_FULL_MENU: u32 = 0x9039;
-
 /// "Show the full Windows menu on right-click" replaces WinRust's desktop background menu with Windows' (#2584).
 fn use_desktop_shell_bg(desktop: bool, full_menu: bool) -> bool { desktop && full_menu }
 
@@ -25,10 +22,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         return;
     }
-    if use_desktop_shell_bg(desk(), full_menu_marker().exists()) {
-        let extra = [(BG_FULL_MENU, full_menu_label())];
+    if use_desktop_shell_bg(desk(), full_menu_marker().exists()) && !sh::is_busy() {
+        let extra = [(MENU_BG_FULL, full_menu_label())];
         match sh::show(h, &[], &extra, at, false) {
-            Ok(sh::MenuChoice::Custom(id)) if id == BG_FULL_MENU => return flip_marker(&full_menu_marker()),
+            Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => return flip_marker(&full_menu_marker()),
             Ok(_) => return,
             Err(_) => {} // the shell refused: the quick menu below still opens
         }

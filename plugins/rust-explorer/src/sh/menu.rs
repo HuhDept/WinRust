@@ -7,7 +7,7 @@ use super::menu_util::is_plain_command;
 /// Runs the shell menu synchronously on the current thread (used only for MTP portable items whose IShellItem lives in main TLS).
 unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: POINT, shift: bool, themed: bool, undoable: bool) -> Result<MenuChoice> {
     unsafe {
-        crate::ui::dark_mode(); let cm: IContextMenu = ui(hwnd, paths)?;
+        let cm: IContextMenu = ui(hwnd, paths)?;
         let menu = CreatePopupMenu()?;
         let mut popup = crate::menu::Popup::new(menu.0);
         cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
@@ -17,7 +17,8 @@ unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: 
             let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
             for (id, text) in extra.iter().rev() {
                 let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
-                let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_STRING, *id as usize, PCWSTR(t.as_ptr()));
+                let flags = if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING };
+                let _ = InsertMenuW(menu, 0, flags, *id as usize, PCWSTR(t.as_ptr()));
             }
         }
         if themed { popup.apply_shell_theme(); }
@@ -82,6 +83,10 @@ fn wait_menu_event(done_ev: windows_sys::Win32::Foundation::HANDLE, ready: &std:
     }
 }
 
+pub fn is_busy() -> bool {
+    SHELL_MENU_BUSY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
     use std::sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}, mpsc};
     use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
@@ -89,6 +94,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
     struct BusyGuard;
     impl Drop for BusyGuard { fn drop(&mut self) { SHELL_MENU_BUSY.store(false, Relaxed); } }
     let _busy = BusyGuard;
+    crate::ui::dark_mode();
 
     unsafe {
         let hwnd = HWND(h);
@@ -133,7 +139,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
 
             let ole_ok = OleInitialize(None).is_ok();
             let _ole = OleGuard(ole_ok);
-            crate::ui::set_dpi(dpi); crate::ui::dark_mode(); // uxtheme's menu mode is per thread (#2584)
+            crate::ui::set_dpi(dpi);
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
             let cls = crate::w("RxShellMenuHost");
             MENU_HOST_REG.call_once(|| {
@@ -175,7 +181,8 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
                 let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
                 for (id, text) in extra_owned.iter().rev() {
                     let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
-                    let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_STRING, *id as usize, PCWSTR(t.as_ptr()));
+                    let flags = if *id == crate::MENU_BG_FULL { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING };
+                    let _ = InsertMenuW(menu, 0, flags, *id as usize, PCWSTR(t.as_ptr()));
                 }
             }
             if themed { popup.apply_shell_theme(); }

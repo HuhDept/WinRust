@@ -233,12 +233,12 @@ pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject>
 
 pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
     unsafe {
-        let mut abs = Pidls(vec![]);
         if desktop && paths.is_empty() {
             // Right-click on empty desktop: the desktop folder's own background menu, with DesktopBackground\Shell extensions (#2584)
             let folder: IShellFolder = SHGetDesktopFolder()?;
             return folder.CreateViewObject(h);
         }
+        let mut abs = Pidls(vec![]);
         for p in paths {
             abs.0.push(SHGetIDListFromObject(&item(p)?)?);
         }
@@ -281,9 +281,10 @@ mod tests {
         unsafe {
             let cm: IContextMenu = selection_ui(HWND::default(), &[], true).unwrap();
             let menu = CreatePopupMenu().unwrap();
-            cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL).ok().unwrap();
+            let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
             let items = GetMenuItemCount(Some(menu));
             DestroyMenu(menu).unwrap();
+            loaded.ok().unwrap();
             assert!(items > 0);
         }
     }
