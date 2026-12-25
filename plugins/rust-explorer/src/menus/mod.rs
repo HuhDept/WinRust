@@ -40,10 +40,7 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
             let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
             unsafe { activate(h, p.clone(), is_dir) };
         },
-        2 => match materialize(&arc, &names) {
-            Ok(v) => { let _ = sh::clip_set(h, &v, false); }
-            Err(e) => warn(h, &e),
-        },
+        2 => copy_paths(h, paths, false),
         3 => {
             // next to the archive, in a new folder named after it
             let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };
@@ -245,7 +242,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
-            let base = if paths.len() == 1 { paths[0].file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
+            let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }

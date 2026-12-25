@@ -14,8 +14,7 @@ use plan::{Item, key, name_of};
 pub(super) fn start(h: HWND) {
     let (list, _, paths) = selected();
     if paths.len() < 2 || paths.iter().any(sh::is_portable) { // a phone's files have no path to rename: one at a time, by the shell
-        let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-        if i >= 0 { unsafe { SetFocus(list) }; put(list, LVM_EDITLABELW, i as usize, 0); }
+        if let Some(i) = rename_row(list) { unsafe { SetFocus(list) }; put(list, LVM_EDITLABELW, i, 0); }
         return;
     }
     if jobs::busy() { return warn_busy(h); }
