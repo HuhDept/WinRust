@@ -384,7 +384,7 @@ mod tests {
     fn idle(n: u32, kinds: u32, turned: bool) -> Data {
         let mut d = Data::new(crate::store::Settings::default());
         d.procs = (1..=n).map(|i| Proc {
-            pid: i * 4, ppid: 0, name: format!("app{:02}.exe", i % kinds), exe: Some(format!(r"C:\no\such\folder\app{:02}.exe", i % kinds)), cpu: 0.0, avg: 0.0,
+            pid: i * 4, ppid: 0, name: format!("app{:02}.exe", i % kinds), exe: Some(format!(r"C:\no\such\folder\app{:02}.exe", i % kinds)), cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 50 << 20, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0, reasons: vec![], title: None, user: "u".into(),
         }).collect();
         if turned {

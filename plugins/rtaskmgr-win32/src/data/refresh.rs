@@ -300,4 +300,31 @@ mod tests {
         prev.insert((42, 100), String::from("stale"));
         assert_eq!(reuse_cmd(&mut prev, 42, 200, &args(&["new.exe", "/q"])), "new.exe /q");
     }
+
+    #[test]
+    fn apply_preserves_cmd_and_start_time_across_ticks() {
+        let mut d = Data::new(store::Settings::default());
+        let me = std::process::id();
+        d.refresh();
+        let cmd1 = super::super::process_cmd(&d, me);
+        let st1 = d.procs.iter().find(|p| p.pid == me).unwrap().start_time;
+        assert!(!cmd1.is_empty() && st1 > 0);
+
+        // Tick 2: non-empty cmd is reused when (pid, start_time) matches.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd = String::from("cached-cmd");
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), "cached-cmd");
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 3: a different start_time (PID reuse) refreshes cmd from sysinfo.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().start_time = st1.wrapping_sub(1);
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 4: an empty cmd is not cached, so sysinfo's cmd is read again.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd.clear();
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
+    }
 }

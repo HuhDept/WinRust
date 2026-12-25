@@ -44,9 +44,7 @@ impl App {
             }
             Act::EndTree => {
                 let d = self.data.borrow();
-                let starts: HashMap<u32, u64> = d.procs.iter().map(|p| (p.pid, p.start_time)).collect();
-                let parents = tree_parents(d.procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), |p| starts.get(&p).copied().unwrap_or(0));
-                let all = descendants(&parents, &pids);
+                let all = tree_pids(&d.procs, &pids);
                 let src = d.src();
                 let ok = all.iter().filter(|&&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
                 drop(src);
@@ -196,6 +194,12 @@ impl App {
 
 pub(super) fn filter_non_critical(procs: &[Proc], pids: &mut Vec<u32>) {
     pids.retain(|&p| procs.iter().find(|x| x.pid == p).is_none_or(|x| !CRITICAL.contains(&x.name.to_lowercase().as_str())));
+}
+
+pub(super) fn tree_pids(procs: &[Proc], roots: &[u32]) -> Vec<u32> {
+    let starts: HashMap<u32, u64> = procs.iter().map(|p| (p.pid, p.start_time)).collect();
+    let parents = tree_parents(procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), |p| starts.get(&p).copied().unwrap_or(0));
+    descendants(&parents, roots)
 }
 
 /// pid -> родитель только для настоящих и не критичных потомков: Windows переиспользует PID, поэтому «родитель»,
