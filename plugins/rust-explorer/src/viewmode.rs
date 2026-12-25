@@ -4,13 +4,15 @@ use super::*;
 
 /// The picture of "Small icons": a 16 px icon with the name beside it, no thumbnail.
 pub(super) const SMALL: i32 = 16;
-/// Menu ids: `FIRST + i` is `VIEWS[i]`, the one after them Details.
-pub(super) const FIRST: usize = 50;
+/// Menu ids: `FIRST + i` is `VIEWS[i]`, the one after them Details. Kept in `FIRST..=CHECKS` (below `ownstyle::FIRST`).
+pub(super) const FIRST: usize = 70;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 /// Menu id of "Decrease space between items (compact view)" (#1786).
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
-/// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = COMPACT_VIEW + 1;
+/// Menu id of "File type badges" (#2867).
+pub(super) const TYPE_BADGES: usize = COMPACT_VIEW + 1;
+/// Menu id of "Item check boxes" (#2759); last id in `FIRST..=CHECKS`.
+pub(super) const CHECKS: usize = TYPE_BADGES + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -42,7 +44,7 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
-    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); ownstyle::append(m); }
+    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on()); ownstyle::append(m); }
 }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
@@ -52,6 +54,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == CHECKS { return ui::checks::toggle(); }
+    if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -77,5 +80,13 @@ mod tests {
         assert_eq!(VIEWS.map(named), [0, 1, 2, 3]);
         assert_eq!(THUMB_SIZES.map(named), [3, 2, 2, 2, 1, 1, 1, 0, 0]);
         assert!(VIEWS.iter().all(|s| THUMB_SIZES.contains(s)));
+    }
+
+    #[test]
+    fn menu_ids_fit_in_viewmode_range_below_ownstyle() {
+        for id in [FIRST, FIRST + 1, FIRST + 2, FIRST + 3, DETAILS, COMPACT_VIEW, TYPE_BADGES, CHECKS] {
+            assert!((FIRST..=CHECKS).contains(&id));
+        }
+        const { assert!(CHECKS < ownstyle::FIRST); }
     }
 }
