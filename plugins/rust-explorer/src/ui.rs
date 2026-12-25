@@ -1692,12 +1692,11 @@ pub fn nav_init(h: HWND) {
     let rows = pin_rows();
     let pin_count = rows.len();
     v.extend(rows);
-    if let Some(p) = env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) {
-        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: "\u{E753}", cap: None });
-    }
-    let drives = drive_inventory();
-    let google = cloud::google_rows(drives.iter().map(|d| (d.root.as_str(), d.label.as_str())), &cloud::pane_folders());
-    v.extend(google.into_iter().filter(|(_, p)| p.is_dir()).map(|(title, path)| NavItem { title, path, glyph: "\u{E753}", cap: None }));
+    let (drives, pane) = (drive_inventory(), cloud::pane_folders());
+    let mut clouds = cloud::onedrive_rows(cloud::onedrive_folders(&pane));
+    let google = cloud::google_rows(drives.iter().map(|d| (d.root.as_str(), d.label.as_str())), &pane);
+    clouds.extend(google.into_iter().filter(|(_, p)| p.is_dir()));
+    v.extend(clouds.into_iter().map(|(title, path)| NavItem { title, path, glyph: "\u{E753}", cap: None }));
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
     v.extend(drives.iter().map(|d| NavItem {

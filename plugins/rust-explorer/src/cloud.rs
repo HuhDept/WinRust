@@ -1,4 +1,4 @@
-//! Google Drive's rows in the left pane, next to OneDrive. Google Drive for desktop shows the files as a virtual drive
+//! The cloud rows in the left pane: every OneDrive (personal, work) and Google Drive. Google Drive for desktop shows the files as a virtual drive
 //! (G: unless changed) or in a folder; it sets no environment variable as OneDrive does, so both are found by name.
 use std::{collections::HashSet, path::{Path, PathBuf}};
 use winrust_common::reg;
@@ -32,10 +32,33 @@ fn expand(s: &str, var: impl Fn(&str) -> Option<String>) -> PathBuf {
     (out + rest).into()
 }
 
-/// The rows (title, path): `drives` = (root, volume label), `folders` = `pane_folders`. One row for each place; a folder
+/// Where OneDrive may be: its environment variables (personal first, as Explorer lists them), then Explorer's pane, which
+/// also has a second work account.
+pub fn onedrive_folders(pane: &[(String, PathBuf)]) -> Vec<PathBuf> {
+    ["OneDriveConsumer", "OneDrive", "OneDriveCommercial"].into_iter().filter_map(std::env::var_os).map(PathBuf::from)
+        .chain(pane.iter().filter(|(name, _)| name.to_lowercase().starts_with("onedrive")).map(|(_, p)| p.clone()))
+        .filter(|p| p.is_dir()).collect()
+}
+
+/// OneDrive's rows (title, path), each folder once. With several, the folder's name says which is which
+/// ("OneDrive - Contoso"; the personal one is just "OneDrive").
+pub fn onedrive_rows(folders: Vec<PathBuf>) -> Vec<(String, PathBuf)> {
+    let mut seen = HashSet::new();
+    let folders: Vec<PathBuf> = folders.into_iter().filter(|p| seen.insert(key(p))).collect();
+    let one = folders.len() == 1;
+    folders.into_iter().map(|p| {
+        let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned();
+        let title = if one { "OneDrive".into() } else if name.to_lowercase().starts_with("onedrive") { name } else { format!("OneDrive ({name})") };
+        (title, p)
+    }).collect()
+}
+
+/// A path to compare with: Windows' names ignore case.
+fn key(p: &Path) -> PathBuf { p.to_string_lossy().to_lowercase().into() }
+
+/// Google Drive's rows (title, path): `drives` = (root, volume label), `folders` = `pane_folders`. One row for each place; a folder
 /// on a Google drive is already behind that drive's row. With several accounts the titles say which is which.
 pub fn google_rows<'a>(drives: impl Iterator<Item = (&'a str, &'a str)>, folders: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
-    let key = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     let mut rows: Vec<(String, PathBuf)> = drives.filter(|(_, label)| is_google(label))
         .map(|(root, _)| (root.trim_end_matches('\\').into(), root.into())).collect();
     let roots: Vec<PathBuf> = rows.iter().map(|(_, p)| key(p)).collect();
@@ -80,6 +103,15 @@ mod tests {
     fn several_accounts_say_which_drive() {
         assert_eq!(rows(&[("G:\\", "Google Drive"), ("H:\\", "me@example.com - Google Drive")], &[]),
             [row("Google Drive (G:)", "G:\\"), row("Google Drive (H:)", "H:\\")]);
+    }
+
+    #[test]
+    fn every_onedrive_gets_a_row_with_its_name() {
+        let titles = |v: &[&str]| onedrive_rows(v.iter().map(PathBuf::from).collect()).into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        assert_eq!(titles(&[r"C:\Users\me\OneDrive - Contoso", r"c:\users\me\onedrive - contoso"]), ["OneDrive"]); // one place, one row
+        assert_eq!(titles(&[r"C:\Users\me\OneDrive", r"C:\Users\me\OneDrive - Contoso", r"C:\Users\me\OneDrive - Contoso"]), ["OneDrive", "OneDrive - Contoso"]);
+        assert_eq!(titles(&[r"C:\Users\me\OneDrive", r"D:\Work"]), ["OneDrive", "OneDrive (Work)"]);
+        assert!(titles(&[]).is_empty());
     }
 
     #[test]
