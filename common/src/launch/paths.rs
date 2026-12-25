@@ -67,11 +67,11 @@ pub(super) fn system32_dir() -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
-pub fn program_files_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath}};
+fn known_folder(id: &windows_sys::core::GUID, fallback: &str) -> String {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
     let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\Program Files".into();
+    if unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return fallback.into();
     }
     let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
     let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
@@ -79,17 +79,17 @@ pub fn program_files_dir() -> String {
     s
 }
 
+pub fn program_files_dir() -> String {
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramFiles;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramFiles, r"C:\Program Files")).clone()
+}
+
 /// `%ProgramData%` as Windows reports it, not as the launcher environment says.
 pub fn program_data_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath}};
-    let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\ProgramData".into();
-    }
-    let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
-    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-    unsafe { CoTaskMemFree(p as *mut _) };
-    s
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramData;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")).clone()
 }
 
 /// The full path of a Windows tool for a caller that may run elevated: CreateProcess searches the caller's own
@@ -167,6 +167,36 @@ pub fn file_command_lines(exe: &str, args: &str, files: &[String]) -> Vec<String
 pub(super) fn line_params(line: &str) -> String {
     // the head is `"exe"` plus the shortcut's arguments; the parameters for ShellExecute are everything after the exe
     line.strip_prefix('"').and_then(|r| r.find('"').map(|i| r[i + 1..].trim().to_string())).unwrap_or_default()
+}
+
+/// Command line for `exe` followed by Windows-quoted `args`.
+pub(super) fn args_cmdline(exe: &Path, args: &[&str]) -> String {
+    let mut cmdline = quoted_arg(&exe.to_string_lossy());
+    for arg in args {
+        cmdline.push(' ');
+        cmdline.push_str(&quoted_arg(arg));
+    }
+    cmdline
+}
+
+/// Formats the `/select,...` argument for Windows `explorer.exe`.
+/// Strips quotes (invalid in Windows paths) and trims trailing backslashes so nothing escapes the closing quote;
+/// a bare drive root (`C:\`) stays unquoted since it ends in `\` and has no spaces or commas.
+pub(super) fn explorer_select_arg(path: &str) -> Option<String> {
+    let clean: String = path.chars().filter(|&c| c != '"').collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let trimmed = clean.trim_end_matches('\\');
+    let bare = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).as_bytes();
+    if bare.len() == 2 && bare[0].is_ascii_alphabetic() && bare[1] == b':' && clean.ends_with('\\') {
+        Some(format!("/select,{trimmed}\\"))
+    } else if trimmed.is_empty() {
+        Some("/select,\\".into())
+    } else {
+        Some(format!("/select,\"{trimmed}\""))
+    }
 }
 
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
