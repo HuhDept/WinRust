@@ -36,9 +36,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
     } else {
         fill(dc, cr, p.bg, 0);
-        let edge = if at_top() { cr.bottom - 1 } else { 0 };
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
+        if crate::opt(crate::Opt::FlatBar) == 0 {
+            let edge = if at_top() { cr.bottom - 1 } else { 0 };
+            fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
+        }
     }
+    winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
@@ -138,6 +141,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot);
     }
 
+    winrust_common::dwrite::finish_text_frame();
     present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);
