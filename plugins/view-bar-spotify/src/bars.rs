@@ -11,6 +11,16 @@ fn rect(h: HWND) -> Option<RECT> { let mut r = RECT::default(); unsafe { GetWind
 /// Falso quando a barra na tela e a do Windows.
 pub fn winrust() -> bool { find(w!("topbar")).is_some() }
 
+/// True when the bar is the Oxid dock: a short, floating bar that does not span the monitor.
+pub fn oxid(bar: &Bar) -> bool {
+    if !winrust() { return false }
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let m = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTONEAREST) };
+    unsafe { let _ = GetMonitorInfoW(m, &mut mi); }
+    let mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
+    (bar.rect.right - bar.rect.left) < mon_w * 9 / 10
+}
+
 /// Barras dos outros monitores, da esquerda para a direita.
 pub fn others() -> Vec<HWND> {
     let class = if winrust() { w!("topbar_second") } else { w!("Shell_SecondaryTrayWnd") };

@@ -223,7 +223,14 @@ impl Widget {
             let s = bar.scale;
             if s != self.scale { self.cover = None; self.fit.clear() }
             (self.scale, self.top) = (s, bar.top);
-            (self.w, self.h) = ((WIDE * s) as i32, bar.rect.bottom - bar.rect.top);
+            // No dock Oxid (barra curta e flutuante) o widget nao cabe dentro dela sem tapar icones: flutua por cima.
+            let oxid = bars::oxid(&bar) && !bar.top;
+            if oxid {
+                self.h = (40.0 * s).round() as i32;
+            } else {
+                self.h = bar.rect.bottom - bar.rect.top;
+            }
+            (self.w, self.h) = ((WIDE * s) as i32, self.h);
             let small = (self.h as f64 / s - 6.0).clamp(18.0, 56.0); // 3 px livres em cima e embaixo, como os botoes da barra
             if small != self.small {
                 self.small = small;
@@ -234,7 +241,11 @@ impl Widget {
             if !self.dragging {
                 let max = (bar.rect.right - self.w).max(bar.rect.left);
                 self.x = (self.group.unwrap_or(bar.tray) - self.offset.unwrap_or((6.0 * s) as i32) - self.w).clamp(bar.rect.left, max);
-                self.y = bar.rect.top;
+                if oxid {
+                    self.y = bar.rect.top - self.h - (4.0 * s) as i32;
+                } else {
+                    self.y = bar.rect.top;
+                }
             }
         }
         if self.surface.as_ref().is_none_or(|f| (f.w, f.h) != (self.w, self.h)) { self.surface = Surface::new(self.w, self.h).ok() }
