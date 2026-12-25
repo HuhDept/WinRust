@@ -1,6 +1,5 @@
 //! rust-explorer: going to folders, the address bar, tabs and drive names.
 //! (split out of main.rs; shares its items through `super::*`).
-#[cfg(test)]
 pub(super) use view::wheel_steps;
 
 use super::*;
@@ -100,9 +99,10 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
             };
             let _ = wm::NET.post(hw as isize, (request, p, result));
         });
-    } else if p.is_absolute() && p.is_file() && zipx::split_zip(&p).is_none() {
+    } else if p.is_absolute() && !remote(&p) && p.is_file() && zipx::split_zip(&p).is_none() {
         unsafe { activate(h, p, false) }; // a file's path opens the file, as in Explorer
-    } else if this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
+    // a full path is no command: `go` reads it on a worker, asking here would freeze the window on a mapped drive that is offline
+    } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         go(h, p);
     }
 }
@@ -281,7 +281,7 @@ mod tabs;
 mod view;
 pub(super) use closed::{Closed, tab_put_back, tab_reopen};
 pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select};
-pub(super) use view::{apply_folder_view, replace_normal_imagelist, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
+pub(super) use view::{apply_folder_view, replace_normal_imagelist, rescale_thumbs, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]
 pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
