@@ -5,9 +5,11 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
+const WPE_FAST_POLLS: u8 = 20;
+
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
-    WPE_POLL_LEFT.set(20);
+    WPE_POLL_LEFT.set(WPE_FAST_POLLS);
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
@@ -94,6 +96,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     // top-level pairs and dropped the adopted wall tracking.
     let adopted_alive = !adopted.is_null() && IsWindow(adopted) != 0 && GetParent(adopted) == h;
     if !adopted_alive {
+        if !adopted.is_null() { WPE_POLL_LEFT.set(WPE_FAST_POLLS); }
         WPE_ADOPTED.set(0);
         ensure_wpe_pair();
     } else {

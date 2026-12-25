@@ -115,22 +115,24 @@ struct Options { mode: Mode, indexed: bool, limit: u32 }
 
 static OPTS_CACHE: Mutex<Option<(Instant, Options, u64)>> = Mutex::new(None);
 
+fn live_options() -> Options {
+    Options {
+        mode: mode(setting("FolderDateMode", 0)),
+        indexed: setting("IndexDates", 0) == 1,
+        limit: setting("FolderLimit", 100).clamp(1, 200),
+    }
+}
+
 fn cached_options() -> (Options, u64) {
     const TTL: Duration = Duration::from_secs(5);
     if let Ok(cache) = OPTS_CACHE.lock() && let Some((at, opts, cooldown)) = *cache && at.elapsed() < TTL {
         return (opts, cooldown);
     }
-    let opts = Options {
-        mode: mode(setting("FolderDateMode", 0)),
-        indexed: setting("IndexDates", 0) == 1,
-        limit: setting("FolderLimit", 100).clamp(1, 200),
-    };
+    let opts = live_options();
     let cooldown = setting("FolderCooldown", 30).clamp(3, 120) as u64;
     if let Ok(mut cache) = OPTS_CACHE.lock() { *cache = Some((Instant::now(), opts, cooldown)); }
     (opts, cooldown)
 }
-
-fn options() -> Options { cached_options().0 }
 
 type Dates = std::collections::HashMap<String, (u64, u64)>;
 struct View { dir: PathBuf, opts: Options, checked: Instant, dates: Dates }
@@ -154,7 +156,7 @@ fn scan(dir: &Path, opts: Options, era: u32) -> Option<Dates> {
     let root: PathBuf = dir.components().take(2).collect();
     if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) } != 3
         || fs::symlink_metadata(dir).ok()?.file_attributes() & 0x400 != 0 { return None; }
-    let active = || wm::LISTING.is_live(era) && !jobs::busy() && options() == opts;
+    let active = || wm::LISTING.is_live(era) && !jobs::busy() && live_options() == opts;
     let mut walk = Walk { left: 50_000, until: Instant::now() + Duration::from_secs(2) };
     let paths = if opts.indexed { indexed_children(dir, opts.limit)? } else { walk.children(dir, opts.limit)? };
     let mut dates = Dates::new();

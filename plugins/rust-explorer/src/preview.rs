@@ -35,7 +35,7 @@ pub fn off_marker() -> PathBuf {
 
 pub fn reset_off_cache() { OFF_CACHE.set(None); }
 
-fn is_off() -> bool {
+pub(crate) fn is_off() -> bool {
     if let Some((at, off)) = OFF_CACHE.get() && at.elapsed() < Duration::from_secs(2) {
         return off;
     }

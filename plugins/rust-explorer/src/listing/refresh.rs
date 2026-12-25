@@ -62,16 +62,19 @@ fn run_local_poll(job: LocalPoll) {
     }
 }
 
-fn local_poll_tx() -> &'static std::sync::mpsc::SyncSender<LocalPoll> {
-    use std::sync::{OnceLock, mpsc::sync_channel};
-    static TX: OnceLock<std::sync::mpsc::SyncSender<LocalPoll>> = OnceLock::new();
-    TX.get_or_init(|| {
+fn send_local_poll(job: LocalPoll) {
+    use std::sync::{Mutex, mpsc::{SyncSender, TrySendError, sync_channel}};
+    static TX: Mutex<Option<SyncSender<LocalPoll>>> = Mutex::new(None);
+    let Ok(mut slot) = TX.lock() else { return };
+    if slot.is_none() {
         let (tx, rx) = sync_channel::<LocalPoll>(1);
-        let _ = std::thread::Builder::new().name("local-poll".into()).spawn(move || {
+        if std::thread::Builder::new().name("local-poll".into()).spawn(move || {
             while let Ok(job) = rx.recv() { run_local_poll(job); }
-        });
-        tx
-    })
+        }).is_ok() { *slot = Some(tx); }
+    }
+    if let Some(tx) = slot.as_ref() && matches!(tx.try_send(job), Err(TrySendError::Disconnected(_))) {
+        *slot = None;
+    }
 }
 
 /// Poll the active folder without keeping an open handle. A slow share has one worker of its own.
@@ -104,7 +107,7 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let view = View { era: wm::LISTING.current(), dir, sort: sorted_by() };
     let (hw, seen) = (h as isize, SEEN_CHANGE.get());
     if !network {
-        let _ = local_poll_tx().try_send(LocalPoll { _guard: guard, view, look, shown, hw, seen });
+        send_local_poll(LocalPoll { _guard: guard, view, look, shown, hw, seen });
         return;
     }
     let _ = std::thread::Builder::new().spawn(move || {

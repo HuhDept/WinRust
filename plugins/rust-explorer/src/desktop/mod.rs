@@ -117,8 +117,8 @@ pub(super) fn bin_hidden() -> bool {
 }
 pub(super) fn toggle_bin_hidden() {
     let m = bin_hidden_marker();
-    let hidden = if m.exists() { let _ = fs::remove_file(&m); false } else { if let Some(d) = m.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(&m, "1"); true };
-    BIN_HIDDEN_CACHE.store(if hidden { 2 } else { 1 }, Relaxed);
+    flip_marker(&m);
+    BIN_HIDDEN_CACHE.store(if m.exists() { 2 } else { 1 }, Relaxed);
 }
 
 /// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
@@ -147,8 +147,7 @@ pub(super) fn desktop_label_size() -> u32 {
 pub(super) fn set_desktop_label_size(size: u32) {
     let k = desktop_label_file();
     if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
-    DESKTOP_LABEL_CACHE.store(size, Relaxed);
+    let _ = fs::write(k, size.to_string()).map(|()| DESKTOP_LABEL_CACHE.store(size, Relaxed)).map_err(|_| DESKTOP_LABEL_CACHE.store(0, Relaxed));
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
@@ -162,8 +161,7 @@ pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
 pub(super) fn set_desktop_scale(size: u32) {
     let k = desktop_scale_file();
     if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
-    DESKTOP_SCALE_CACHE.store(size, Relaxed);
+    let _ = fs::write(k, size.to_string()).map(|()| DESKTOP_SCALE_CACHE.store(size, Relaxed)).map_err(|_| DESKTOP_SCALE_CACHE.store(0, Relaxed));
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
