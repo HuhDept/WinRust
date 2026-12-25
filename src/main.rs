@@ -8,10 +8,10 @@
 #[macro_use]
 extern crate winrust_common;
 use winrust_common as i18n;
+use winrust_common::task;
 mod cli;
 mod install;
 mod selection;
-mod task;
 mod ui;
 mod update;
 use {cli::*, install::*, selection::*, ui::*, update::*};
@@ -121,6 +121,18 @@ const PLUGINS: &[Plugin] = &[
         settings: true,
         bulk: true,
         glyph: "\u{E700}", // menu
+    },
+    Plugin {
+        name: "veloce",
+        title: Tr("Veloce", "Veloce", "Veloce", "Veloce", "Veloce"),
+        group: SHELL,
+        desc: Tr("Верхняя панель, док и лаунчер с командами вместо панели задач, всё с клавиатуры. Запускается при входе; Проводник продолжает работать.", "A top bar, a dock and a command launcher in place of the taskbar, all from the keyboard. Starts at sign-in; Explorer keeps running.", "タスクバーの代わりにトップバー、ドック、コマンド ランチャー。すべてキーボードで操作できます。サインイン時に起動し、エクスプローラーは動作し続けます。", "Uma barra superior, um dock e um lançador de comandos no lugar da barra de tarefas, tudo pelo teclado. Inicia ao entrar; o Explorer continua rodando.", "用顶部栏、程序坞和命令启动器取代任务栏，全部可用键盘操作。登录时启动；资源管理器继续运行。"),
+        warn: Tr("Пока veloce работает, панель задач Windows СКРЫТА. Не ставьте вместе с плагином «Панель задач» (topbar): обе занимают её место. Удаление плагина возвращает панель задач.", "While veloce runs, the Windows taskbar is HIDDEN. Do not install it together with the Taskbar plugin (topbar): both take its place. Uninstalling the plugin brings the taskbar back.", "veloce の実行中は Windows のタスクバーが非表示になります。タスクバー プラグイン (topbar) と一緒にインストールしないでください。どちらもその場所を使います。プラグインをアンインストールするとタスクバーが戻ります。", "Enquanto o veloce roda, a barra de tarefas do Windows fica OCULTA. Não o instale junto com o plugin Barra de tarefas (topbar): os dois ocupam o lugar dela. Desinstalar o plugin traz a barra de tarefas de volta.", "veloce 运行时，Windows 任务栏会被隐藏。不要与“任务栏”插件 (topbar) 一起安装：两者都会占用它的位置。卸载此插件即可恢复任务栏。"),
+        installed: || vl_dir().join("veloce.exe").is_file(),
+        actions: Some((vl_install, vl_uninstall)),
+        settings: false,
+        bulk: false, // command line only for now: it and topbar must not both be bulk-installed
+        glyph: "\u{E8A9}", // view all
     },
     Plugin {
         name: RUST_EXPLORER,

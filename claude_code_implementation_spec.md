@@ -1,7 +1,7 @@
-# Task: Build `plugins/seelen-bar` (DirectX + DirectComposition Floating Bar)
+# Task: Build `plugins/veloce` (DirectX + DirectComposition Floating Bar)
 
 ## Objective
-Add a new, non-destructive plugin crate at `plugins/seelen-bar` inside this `WinRust` Cargo workspace. It must render a minimal, Seelen UI–inspired floating top bar using **pure native Rust + Win32 + Direct3D 11 + Direct2D + DirectWrite + DirectComposition + `taffy` Flexbox**.
+Add a new, non-destructive plugin crate at `plugins/veloce` inside this `WinRust` Cargo workspace. It must render a minimal, Seelen UI–inspired floating top bar using **pure native Rust + Win32 + Direct3D 11 + Direct2D + DirectWrite + DirectComposition + `taffy` Flexbox**.
 
 Do **not** modify or overwrite `plugins/topbar`, `Winlogon\Shell`, `IFEO`, or disable `explorer.exe`. This plugin must run safely in **Overlay Mode** on top of `explorer.exe`.
 
@@ -10,7 +10,7 @@ Do **not** modify or overwrite `plugins/topbar`, `Winlogon\Shell`, `IFEO`, or di
 ## Deliverables
 
 1. **Workspace Registration (`Cargo.toml`)**
-   - Add `"plugins/seelen-bar"` to `[workspace].members` in the root `Cargo.toml` without removing or breaking any existing members.
+   - Add `"plugins/veloce"` to `[workspace].members` in the root `Cargo.toml` without removing or breaking any existing members.
 
 2. **Default Theme File (`palette.toml` in repo root)**
    - Matte-dark Seelen-inspired palette (no gradients):
@@ -31,7 +31,7 @@ Do **not** modify or overwrite `plugins/topbar`, `Winlogon\Shell`, `IFEO`, or di
      - `layout.top_margin = 8.0`
      - `layout.border_width = 1.0`
 
-3. **Plugin Crate (`plugins/seelen-bar/`)**
+3. **Plugin Crate (`plugins/veloce/`)**
    - `Cargo.toml`:
      - Dependencies: `serde` (with `derive`), `toml`, `taffy`, and `windows` (with only the required Win32/Direct2D/Direct3D11/DirectWrite/DirectComposition/DXGI/UI features enabled).
    - `src/palette.rs`:
@@ -77,7 +77,7 @@ Do **not** modify or overwrite `plugins/topbar`, `Winlogon\Shell`, `IFEO`, or di
 Run and ensure all of the following pass with zero warnings before finishing:
 
 ```bash
-cargo test -p seelen-bar
-cargo clippy -p seelen-bar --all-targets -- -D warnings
-cargo build -p seelen-bar
+cargo test -p veloce
+cargo clippy -p veloce --all-targets -- -D warnings
+cargo build -p veloce
 ```

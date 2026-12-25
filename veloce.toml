@@ -1,0 +1,70 @@
+# veloce: which modules the bar shows, and where. Looked up in .\veloce.toml first, then
+# %ProgramData%\WinRust\veloce.toml. Saved changes apply while veloce runs (within about two seconds).
+# A key left out keeps its default. A file that does not parse (a typo in a key name, say) is ignored: veloce keeps
+# the settings it has, or uses the defaults at startup. The reason is printed in a debug build's console.
+#
+# Modules: launcher, clock, date, cpu, memory (also "ram"), network (also "wifi"), volume (also "sound"),
+# battery (hidden on a PC without one), tray (the apps' tray icons; hidden while there are none),
+# status (network, volume and battery icons in one pill, as ChromeOS shows them; also "quick"),
+# notifications (a bell with the count; a click lists them, with dismiss and "Clear all").
+# A module may appear more than once (tray only once).
+# On a tray icon a click and a right-click go to its app, as on the Windows taskbar.
+# On the volume and status pills the wheel changes the volume. A click on the status, network, volume or battery pill
+# opens quick settings.
+# A click on clock or date opens a calendar (wheel or arrow keys change the month), on cpu or memory the system
+# details and power buttons (lock, sleep, sign out, restart, shut down; the last three ask for a second click),
+# on launcher an app search (type to filter, Up/Down and Enter or a click to start, empty shows the most used). A click elsewhere, Esc or a second click on the pill closes it.
+# Each group is listed in order; [] leaves a group empty. The center group stays centered on the screen.
+
+[bar]
+left = ["launcher"]
+center = ["clock"]
+right = ["tray", "notifications", "status", "memory"]
+# Hide the Windows taskbar while veloce runs and keep maximized windows below the bar. The taskbar comes back when
+# veloce ends (Esc on a pill, Ctrl+C in its console); after a crash, run "veloce --restore".
+hide_taskbar = true
+# The Win key on its own opens the launcher instead of the Start menu (while veloce has the taskbar's place, not after
+# a right-click switch to the Windows taskbar). Win+E, Win+R and the other Win shortcuts stay Windows'.
+win_key = true
+# The Win key and its shortcuts also work from a remote tool that types for you (TailRemote, RustDesk) and from the
+# on-screen keyboard. false: only keys typed on this PC count, so a macro program cannot open the launcher.
+remote_keys = true
+# Who draws the desktop: "windows" (Windows' own, untouched) or "winrust" (WinRust's desktop, rust-explorer --desktop,
+# with WinRust's right-click menu). Veloce starts WinRust's desktop and ends it when veloce quits or you switch to the
+# Windows taskbar, so Windows' desktop comes back. It needs rust-explorer.exe (installed, or built next to veloce.exe).
+desktop = "windows"
+
+# The dock at the bottom: pinned apps first, then every other app with open windows. A click starts a pinned app,
+# brings an app's window to the front, minimizes it when it is already in front, or goes to its next window.
+# A pin is an exe name ("msedge.exe", found the way the Run box finds it), a full exe path, or a Store app id
+# ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"). Right-click the bar or the dock to switch to the Windows taskbar.
+# Right-click a dock icon or a launcher app for "Pin to dock" / "Unpin from dock": veloce rewrites the pinned line
+# below (this file's comments stay).
+# WinRust's own programs come first where they are installed: "explorer.exe" opens rust-explorer and "taskmgr.exe"
+# WinRust's task manager. Others by name: "winrust:settings", "winrust:taskmgr", "winrust:search", "winrust:disk",
+# "winrust:photos", "winrust:files". They are looked for in Program Files (installed by plugin-launcher), then next to
+# veloce.exe (built from this repository: cargo build -p rust-explorer ...); one found in neither is left out.
+[dock]
+enabled = true
+pinned = ["explorer.exe", "msedge.exe", "winrust:settings", "winrust:taskmgr"]
+icon_size = 40.0
+
+# The tray module: how many icons the bar shows; the others are behind "+N", which opens them in a flyout.
+# Pointing at an icon shows its app's tooltip.
+[tray]
+max_icons = 8
+
+[clock]
+seconds = true
+hour12 = false
+
+[date]
+# Windows date picture: d / dd day, ddd / dddd weekday, M / MM / MMM / MMMM month, yy / yyyy year.
+format = "ddd d MMM"
+
+# The dot turns from the success to the danger color at this load.
+[cpu]
+danger_percent = 85
+
+[memory]
+danger_percent = 85

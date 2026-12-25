@@ -22,6 +22,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `rust-search` | `rs.exe`, `rs-launcher.exe` | NTFS file search service (reads the MFT, follows the USN journal, answers over a named pipe) and the Alt+Space launcher. Own project: `plugins/rust-search/AGENTS.md`. |
 | `rtaskmgr-win32` | `Task manager.exe` | Task manager; installed as an IFEO Debugger for `taskmgr.exe`. Ships `rs-du.exe` next to it. |
 | `topbar` | `topbar.exe`, `reshell.exe` | The taskbar replacement and its hotkey helper. `plugins/topbar/AGENTS.md`. |
+| `veloce` | `veloce.exe` | Top bar, dock and command launcher in place of the taskbar; runs from a copy in `%LOCALAPPDATA%\Veloce\run\`. Command line install only. `.claude/skills/veloce-dev/SKILL.md`, `docs/veloce-plan.md`. |
 | `rust-explorer` | `rust-explorer.exe`, `rs-shell.exe` | File manager, desktop and shell replacement. `plugins/rust-explorer/AGENTS.md`. |
 | `rust-explorer-app` | `rust-explorer.exe` | The same file manager without replacing Explorer. |
 | `wiztree` | `wiztree.exe` | Disk usage treemap from the MFT (`common::mft`). |

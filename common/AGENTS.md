@@ -25,10 +25,12 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `mft.rs`, `mft_runs.rs` | NTFS MFT reader and data-run decoding (rust-search, wiztree, rs-du) |
 | `search.rs`, `content.rs`, `extract.rs` | client of the rust-search pipe, search inside files, text extraction |
 | `launch.rs`, `settings.rs`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs` | shell-less versions of what Explorer normally does |
-| `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
+| `window_list.rs`, `bar_displays.rs`, `link.rs` | which windows and displays the bar and Alt+Tab use, which network icon a bar shows (pure rules) |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, the desktop wallpaper bitmap |
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `mem.rs`, `eco.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode, Core Audio (feature `audio`), UTF-16 rules |
+| `task.rs` | scheduled tasks through the Task Scheduler API (feature `tasks`): the installer and veloce's start at sign-in |
+| `menu.rs` | the WinRust right-click menu (owner-drawn native popup menu): rust-explorer and veloce; the owner window sends WM_MEASUREITEM / WM_DRAWITEM to `menu::message` |
 
 ## Rules
 

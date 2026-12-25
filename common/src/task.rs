@@ -3,9 +3,9 @@
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
+use windows::Win32::System::TaskScheduler::{IExecAction, ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::BSTR;
+use windows::core::{BSTR, Interface};
 
 /// When a task starts.
 #[derive(Clone, Copy, PartialEq)]
@@ -95,6 +95,29 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
     unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE })) }.map_err(|e| format!("task {name}: {e}"))
 }
 
+/// Lets the task's user (a SID) change and remove it too: one made by an elevated installer is otherwise read-only for
+/// the program it starts. The task still runs with that user's rights only. Call it on a newly made task.
+pub fn let_user_change(name: &str, sid: &str) -> Result<(), String> {
+    let sddl = BSTR::from(format!("D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;{sid})"));
+    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.SetSecurityDescriptor(&sddl, 0)) }.map_err(|e| format!("task {name}: {e}"))
+}
+
+/// Whether the task exists and is enabled.
+pub fn enabled(name: &str) -> bool {
+    root().is_ok_and(|r| unsafe { r.GetTask(&BSTR::from(name)).and_then(|t| t.Enabled()) }.is_ok_and(|e| e.as_bool()))
+}
+
+/// What the task starts: its program and arguments.
+pub fn action(name: &str) -> Option<(String, String)> {
+    unsafe {
+        let a: IExecAction = root().ok()?.GetTask(&BSTR::from(name)).ok()?.Definition().ok()?.Actions().ok()?.get_Item(1).ok()?.cast().ok()?;
+        let (mut exe, mut args) = (BSTR::new(), BSTR::new());
+        a.Path(&mut exe).ok()?;
+        a.Arguments(&mut args).ok()?;
+        Some((exe.to_string(), args.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +135,25 @@ mod tests {
         assert!(u.contains("<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>") && !u.contains("<Arguments>"));
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
+    }
+
+    /// Makes a real task (never started) and removes it: `cargo test -p winrust-common --features tasks -- --ignored a_task`.
+    #[test]
+    #[ignore = "writes to the Task Scheduler"]
+    fn a_task_is_made_read_switched_and_removed() {
+        let (name, sid) = (format!("winrust-test-{}", std::process::id()), crate::proc::user_sid(std::process::id()).unwrap());
+        let args = r#"--source "C:\Program Files\x" --autostart"#;
+        let t = Task { name: &name, exe: Path::new(r"C:\none\x.exe"), args, user: Some(&sid), highest: false, when: When::Logon };
+        assert!(!enabled(&name) && action(&name).is_none());
+        t.register().unwrap();
+        let shared = let_user_change(&name, &sid);
+        let (on, read) = (enabled(&name), action(&name));
+        let off = set_enabled(&name, false).map(|_| enabled(&name));
+        let again = t.register().map(|_| enabled(&name));
+        delete(&name).unwrap();
+        assert!(shared.is_ok() && on, "{shared:?}");
+        assert_eq!(read, Some((r"C:\none\x.exe".to_string(), args.to_string())));
+        assert_eq!((off, again), (Ok(false), Ok(true)));
+        assert!(!enabled(&name));
     }
 }

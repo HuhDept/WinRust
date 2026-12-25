@@ -16,7 +16,7 @@ HKLM is real.
 ## The installer cannot run its own tests
 
 `plugin-launcher.exe` has `test = false`: its manifest demands admin, so a test exe could not start from a normal shell. Testable
-installer logic lives in modules registered as extra `[[test]]` targets in the root `Cargo.toml` (`selection.rs`, `task.rs`,
+installer logic lives in modules registered as extra `[[test]]` targets in the root `Cargo.toml` (`selection.rs`,
 `install/put.rs`, `update/manifest.rs`, `update/swap.rs`, parts of `install/explorer/`). Such a file may use only `std` and the
 `t!`/`tf!` macros. Put new pure logic there, not in a file that pulls in the whole `crate::*`.
 

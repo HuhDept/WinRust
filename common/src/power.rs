@@ -53,6 +53,15 @@ pub fn can_hibernate() -> bool {
     ok && c.SystemS4 && c.HiberFilePresent
 }
 
+/// The PC can sleep: S1-S3 or Modern Standby. Windows' own power menu leaves Sleep out otherwise (most Hyper-V virtual
+/// machines), and `sleep_now` would do nothing there.
+pub fn can_sleep() -> bool {
+    use windows_sys::Win32::System::Power::{GetPwrCapabilities, SYSTEM_POWER_CAPABILITIES};
+    let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetPwrCapabilities(&mut c) };
+    !ok || c.SystemS1 || c.SystemS2 || c.SystemS3 || c.AoAc
+}
+
 /// Sleep (S3 / modern standby), never hibernate. SetSuspendState needs the shutdown privilege switched on in our token.
 /// Not `rundll32 powrprof.dll,SetSuspendState`: rundll32 passes garbage arguments and the PC hibernates instead.
 /// On a Modern Standby (S0 low power idle) PC SetSuspendState() itself hibernates when hibernation is on (Windows 8+
