@@ -43,10 +43,9 @@ impl DesktopPolicy {
 
 /// Ends the Explorer that runs as the shell (started without arguments). Folder windows (started with a path) and the COM
 /// host (`/factory ... -Embedding`) are other explorer.exe processes and keep running.
-fn kill_shell_explorer() -> bool {
+fn kill_shell_explorer() {
     let n = winrust_common::proc::kill_shell_explorers();
     log(&format!("explorer shell stopped: {n}"));
-    n > 0
 }
 
 
@@ -173,45 +172,44 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             let fast_handoff = policy.custom_desktop && stable >= 3;
             if stable >= 3 && (fast_handoff || may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed())) {
                 log(&format!("handoff to WinRust desktop (markers: {}, fast: {fast_handoff}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
-                let ended = kill_shell_explorer();
+                kill_shell_explorer();
                 killed = true;
-                if ended {
-                    thread::sleep(Duration::from_millis(600));
-                    // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
-                    // its host window on the first try.
-                    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
-                    if !progman.is_null() {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-                        let mut res: usize = 0;
-                        unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
-                    }
-                    let relaunch = if fast_handoff { !handled } else { fallback_allowed(handled, markers_at_start, last != began) };
-                    let include_untracked_startup = fast_handoff && !startup_folder_ran();
-                    record_running(&mut seen_procs, &winrust_common::proc::list());
-                    let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                    // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
-                    // Engine before the other missed entries (stable sort keeps the Run order for the rest).
-                    missing_cmds.sort_by_key(|c| {
-                        let low = c.to_lowercase();
-                        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
-                    });
-                    if !missing_cmds.is_empty() {
-                        // Launch missed entries on a worker thread with 0.8 s spacing: the heavy apps (WeChat, QQ,
-                        // AdGuard, WE, Clash, Creative Cloud) fired all at once would initialise in the same few
-                        // seconds and spike CPU/disk right when the user first clicks the desktop; spread them out,
-                        // bar/desktop stay responsive.
-                        thread::spawn(move || {
-                            for c in missing_cmds {
-                                log(&format!("autostart fallback: {c}"));
-                                launch(&c);
-                                thread::sleep(Duration::from_millis(800));
-                            }
-                        });
-                    }
-                    mark_autostart_done();
-                    mark_session_value("StartupHasBeenRun");
-                    mark_session_value("WinRustAutostartDone");
+                // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
+                thread::sleep(Duration::from_millis(600));
+                // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
+                // its host window on the first try.
+                let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
+                if !progman.is_null() {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
+                    let mut res: usize = 0;
+                    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                 }
+                let relaunch = if fast_handoff { !handled } else { fallback_allowed(handled, markers_at_start, last != began) };
+                let include_untracked_startup = fast_handoff && !startup_folder_ran();
+                record_running(&mut seen_procs, &winrust_common::proc::list());
+                let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
+                // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
+                // Engine before the other missed entries (stable sort keeps the Run order for the rest).
+                missing_cmds.sort_by_key(|c| {
+                    let low = c.to_lowercase();
+                    !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
+                });
+                if !missing_cmds.is_empty() {
+                    // Launch missed entries on a worker thread with 0.8 s spacing: the heavy apps (WeChat, QQ,
+                    // AdGuard, WE, Clash, Creative Cloud) fired all at once would initialise in the same few
+                    // seconds and spike CPU/disk right when the user first clicks the desktop; spread them out,
+                    // bar/desktop stay responsive.
+                    thread::spawn(move || {
+                        for c in missing_cmds {
+                            log(&format!("autostart fallback: {c}"));
+                            launch(&c);
+                            thread::sleep(Duration::from_millis(800));
+                        }
+                    });
+                }
+                mark_autostart_done();
+                mark_session_value("StartupHasBeenRun");
+                mark_session_value("WinRustAutostartDone");
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
