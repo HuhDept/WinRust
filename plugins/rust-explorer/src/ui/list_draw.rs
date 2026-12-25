@@ -22,8 +22,8 @@ pub(crate) fn friendly_date(ft: u64) -> String { friendly_date_in(date_text(ft),
 pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
     let (today, yest) = (&days.today, &days.yest);
     match s.get(..10) {
-        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", &s[11..]),
-        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", es: "Ayer, {}", de: "Gestern, {}", fr: "Hier, {}", tr: "Dün, {}", tw: "昨天 {}", uk: "Учора, {}", &s[11..]),
+        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", it: "Oggi, {}", &s[11..]),
+        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", es: "Ayer, {}", de: "Gestern, {}", fr: "Hier, {}", tr: "Dün, {}", tw: "昨天 {}", uk: "Учора, {}", it: "Ieri, {}", &s[11..]),
         _ => s,
     }
 }
@@ -47,6 +47,7 @@ pub(crate) fn items_text(k: usize) -> String {
         Lang::ZhTw => format!("{k} 個項目"),
         Lang::Tr => format!("{k} öğe"),
         Lang::Ko => format!("{k}개 항목"),
+        Lang::It => format!("{k} {}", if k == 1 { "elemento" } else { "elementi" }),
         Lang::Fr => format!("{k} élément{}", if k == 1 { "" } else { "s" }),
         Lang::De => format!("{k} Element{}", if k == 1 { "" } else { "e" }),
         Lang::Es => format!("{k} elemento{}", if k == 1 { "" } else { "s" }),
@@ -128,12 +129,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 SelectObject(dc, f_txt);
                 let msg = if SEARCHING.with_borrow(|s| s.is_some()) {
                     if crate::finding::search_live() {
-                        t!("Поиск…", "Searching…", ja: "検索中…", pt: "Procurando…", zh: "正在搜索…", es: "Buscando…", de: "Suche…", fr: "Recherche en cours…", tr: "Aranıyor…", tw: "搜尋中…", ko: "검색 중…", uk: "Пошук…")
+                        t!("Поиск…", "Searching…", ja: "検索中…", pt: "Procurando…", zh: "正在搜索…", es: "Buscando…", de: "Suche…", fr: "Recherche en cours…", tr: "Aranıyor…", tw: "搜尋中…", ko: "검색 중…", uk: "Пошук…", it: "Ricerca in corso…")
                     } else {
-                        t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено")
+                        t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено", it: "Nessun risultato")
                     }
                 } else {
-                    t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다", uk: "Ця тека порожня")
+                    t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다", uk: "Ця тека порожня", it: "La cartella è vuota")
                 };
                 text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);

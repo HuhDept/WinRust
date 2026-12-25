@@ -44,7 +44,7 @@ pub(super) fn save_state(latest: Option<&str>, note: &str) {
 /// Up to 0.8.8 this was a loop that never ended; the name stays because installed tasks call it.
 pub(crate) fn autoupdate_watch() -> Result<String, String> {
     if !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено").into());
+        return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", it: "aggiornamento automatico disattivato").into());
     }
     if !internet_online() {
         return Ok("autoupdate watch: offline".into()); // the task only knows that some network is up

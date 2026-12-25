@@ -216,6 +216,7 @@ macro_rules! __lang {
     (de) => { $crate::Lang::De };
     (es) => { $crate::Lang::Es };
     (uk) => { $crate::Lang::Uk };
+    (it) => { $crate::Lang::It };
 }
 
 #[cfg(test)]
@@ -242,7 +243,11 @@ mod tests {
         assert_eq!(Lang::Tr.next(), Lang::ZhTw);
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
         assert_eq!(Lang::Ko.next(), Lang::Uk);
-        assert_eq!(Lang::Uk.next(), Lang::En);
+        assert_eq!(Lang::Uk.next(), Lang::It);
+        assert_eq!(Lang::It.next(), Lang::En);
+        assert_eq!(Lang::parse("\u{feff}IT_it\r\n"), Lang::It);
+        assert_eq!(Lang::parse("it-CH"), Lang::It);
+        assert_eq!(Lang::It.name(), "Italiano");
         assert_eq!(Lang::parse("uk-UA"), Lang::Uk);
         assert_eq!(Lang::parse("uk"), Lang::Uk);
         assert_eq!(Lang::parse("ko-KR"), Lang::Ko);

@@ -19,6 +19,7 @@ TABLES = {
     'common/src/tables.rs',
     'plugins/topbar/src/emoji_data.rs',
     'plugins/topbar/src/emoji_tw.rs',
+    'plugins/topbar/src/emoji_it.rs',
 }
 
 # Files already over the ceiling when the check was added: the count they had then. They may shrink, not grow.
