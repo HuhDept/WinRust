@@ -1,7 +1,8 @@
 // rs-du [X:] [--top N] [--depth D] [--logical] [--json]
 // rs-du [X:] --clean --ask       numbered list by risk, asks what to clean, waits for Enter at the end (used by the topbar menu)
 // rs-du [X:] --clean [--apply [--all|--safe]]   list (or delete: default = green+yellow, --all = everything, --safe = green only)
-// rs-du [X:] --restore | --purge   bring quarantined files back | empty the quarantine now (it also empties itself after 30 days)
+// rs-du [X:] --restore | --purge   bring quarantined files back | empty the quarantine now
+// rs-du [X:] --purge-old   delete what has been quarantined for 30 days (run by WinRust's hourly task)
 #[macro_use]
 extern crate winrust_common;
 mod clean;
@@ -89,7 +90,7 @@ fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize
                 let value = args.next()?.parse().ok()?;
                 (if arg == "--top" { &mut top } else { &mut depth }).get_or_insert(value);
             }
-            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" => {}
+            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" | "--purge-old" => {}
             _ => match arg.as_bytes() {
                 [c, b':'] | [c, b':', b'\\' | b'/'] if c.is_ascii_alphabetic() && drive.is_none() => drive = Some(c.to_ascii_uppercase() as char),
                 _ => return None,
@@ -110,6 +111,7 @@ fn main() {
     let (logical, json) = (flag("--logical"), flag("--json"));
     if flag("--restore") { return clean::restore(drive); }
     if flag("--purge") { return clean::purge(drive, true); }
+    if flag("--purge-old") { return clean::purge(drive, false); }
     let t = std::time::Instant::now();
     let out = scan_detailed(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     for issue in &out.issues { eprintln!("{}", issue.message()); }
