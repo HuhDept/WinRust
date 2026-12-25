@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    buttons, cache, decode, frame, go, load, open, title, view, wide,
+    buttons, cache, decode, frame, go, menu, open, title, view, wide,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor, zoomed};
 use std::{
@@ -14,28 +14,10 @@ use windows_sys::Win32::{
     UI::{
         HiDpi::GetDpiForSystem,
         Input::KeyboardAndMouse::*,
-        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, FOF_ALLOWUNDO, FO_DELETE, HDROP, SHFileOperationW, SHFILEOPSTRUCTW},
+        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
         WindowsAndMessaging::*,
     },
 };
-
-/// Moves the current file to the Recycle Bin (Explorer asks first) and shows the next picture.
-fn delete_current(hwnd: HWND) {
-    // the previous picture stays on screen while the next one decodes: never delete what was not shown yet
-    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).filter(|_| a.note != "...").cloned()) else { return };
-    let mut from = wide(&p.to_string_lossy());
-    from.push(0); // the list ends with a double NUL
-    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
-    (op.hwnd, op.wFunc, op.pFrom, op.fFlags) = (hwnd, FO_DELETE, from.as_ptr(), FOF_ALLOWUNDO as u16);
-    if unsafe { SHFileOperationW(&mut op) } == 0 && op.fAnyOperationsAborted == 0 {
-        APP.with_borrow_mut(|a| {
-            a.files.remove(a.idx);
-            a.idx = a.idx.min(a.files.len().saturating_sub(1));
-            a.img = None;
-        });
-        load(hwnd);
-    }
-}
 
 /// Does what a key or an on-screen button asks for.
 pub(crate) fn run(hwnd: HWND, act: KeyAction) {
@@ -45,7 +27,9 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::Prev => go(hwnd, |i, _| i.saturating_sub(1)),
         KeyAction::First => go(hwnd, |_, _| 0),
         KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
-        KeyAction::Delete => delete_current(hwnd),
+        KeyAction::Delete => menu::delete_current(hwnd),
+        KeyAction::Copy => menu::copy(hwnd),
+        KeyAction::Reveal => menu::reveal(),
         KeyAction::ActualSize | KeyAction::Fit => {
             let one = act == KeyAction::ActualSize;
             cancel_hq(hwnd);
@@ -104,6 +88,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_PAINT => {
                 paint(hwnd);
+                0
+            }
+            WM_CONTEXTMENU => {
+                menu::open(hwnd, lp);
                 0
             }
             WM_ERASEBKGND => 1,
@@ -269,11 +257,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool) }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Reveal, ActualSize, Fit, Rotate(bool) }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
-    use winrust_common::shortcuts::{ALL, Action, Tool};
+    use winrust_common::shortcuts::{ALL, Action, MOD_CONTROL, Tool};
     let is = |a: Action| table[a as usize].matches(mods, vk);
     if vk == VK_ESCAPE as u32 && mods == 0 { return Some(KeyAction::Close); }
     if is(Action::PhotoNext) { return Some(KeyAction::Next); }
@@ -294,6 +282,6 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
             _ => None,
         };
     }
-    None
+    (mods == MOD_CONTROL && vk == b'C' as u32 && !taken(mods, vk)).then_some(KeyAction::Copy)
 }
 

@@ -2,7 +2,7 @@
 // photoview [picture]   Fast picture viewer (WIC decoder, GDI window). The other pictures of the folder are one key away.
 // Left/Right, Space, Backspace, PgUp/PgDn: previous / next    Home/End: first / last    wheel: zoom    pub(crate) drag: pan
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Del: to the Recycle Bin    Esc: close
-// Moving the mouse shows buttons for previous, rotate and next.
+// Moving the mouse shows buttons for previous, rotate and next. A right click opens a menu; Ctrl+C copies the picture.
 // Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
 // Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
 mod album;
@@ -10,6 +10,7 @@ mod buttons;
 mod cache;
 mod decode;
 mod frame;
+mod menu;
 mod render;
 mod wndproc;
 use std::{
@@ -245,6 +246,9 @@ mod tests {
         assert_eq!(photo_key_action(&t, VK_BACK as u32, 0), Some(KeyAction::Prev));
         assert_eq!(photo_key_action(&t, VK_PRIOR as u32, 0), Some(KeyAction::Prev));
         assert_eq!(photo_key_action(&t, b'0' as u32, 0), Some(KeyAction::Fit));
+
+        assert_eq!(photo_key_action(&t, b'C' as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Copy));
+        assert_eq!(photo_key_action(&t, b'C' as u32, 0), None);
 
         // Rebinding another tool to PgDn / PgUp / 0 does not disable PhotoView's keys
         let mut other = t;
