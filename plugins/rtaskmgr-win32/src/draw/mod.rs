@@ -3,6 +3,7 @@ use crate::{data::*, model::*, ui::*};
 
 mod graph;
 mod overlays;
+mod perf_cpu;
 mod perf_items;
 mod perf_layout;
 mod perf_npu;
