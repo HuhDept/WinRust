@@ -28,9 +28,9 @@ fn main() {
     let rest: Vec<std::ffi::OsString> = args.collect();
     let mut file = rest.first().map(std::path::PathBuf::from);
     // started by Windows in place of one of its own programs (IFEO): the first argument is that program
-    let tool = if tool.to_lowercase().ends_with(".exe") {
+    let tool = if let Some(program) = redirect::program(&tool) {
         let args: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        match redirect::route(&tool, &args) {
+        match redirect::route(&program, &args) {
             redirect::To::Tool(t, f) => {
                 file = f.map(Into::into);
                 t.to_string()
@@ -55,6 +55,6 @@ fn main() {
         "disks" => disks::run(),
         "player" => player::run(file),
         "notify" => notify::run(&rest.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()),
-        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>")),
+        _ => gui::info(std::ptr::null_mut(), winrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>", es: "wintools notepad | calc | regedit | events | devices | disks | player | notify <título> <texto>")),
     }
 }
