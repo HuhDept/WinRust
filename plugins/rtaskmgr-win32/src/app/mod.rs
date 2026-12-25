@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn priority_rule_selection_requires_one_noncritical_executable() {
         let proc = |pid, name: &str| Proc {
-            pid, ppid: 0, name: name.into(), exe: None, cpu: 0.0, avg: 0.0,
+            pid, ppid: 0, name: name.into(), exe: None, cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
             reasons: vec![], title: None, user: String::new(),
         };
@@ -320,5 +320,18 @@ mod tests {
         got.sort();
         assert_eq!(got, vec![1, 2, 3, 4]);
         assert_eq!(descendants(&parents, &[9]), vec![9]);
+    }
+
+    #[test]
+    fn filter_non_critical_drops_protected_names_case_insensitively() {
+        let proc = |pid, name: &str| Proc {
+            pid, ppid: 0, name: name.into(), exe: None, cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
+            mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
+            reasons: vec![], title: None, user: String::new(),
+        };
+        let procs = vec![proc(1, "CSRSS.EXE"), proc(2, "lsass.exe"), proc(3, "notepad.exe")];
+        let mut pids = vec![1, 2, 3, 99];
+        row_actions::filter_non_critical(&procs, &mut pids);
+        assert_eq!(pids, vec![3, 99]);
     }
 }
