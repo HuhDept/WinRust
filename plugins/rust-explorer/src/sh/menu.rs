@@ -7,7 +7,7 @@ use super::menu_util::is_plain_command;
 /// Runs the shell menu synchronously on the current thread (used only for MTP portable items whose IShellItem lives in main TLS).
 unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: POINT, shift: bool, themed: bool, undoable: bool) -> Result<MenuChoice> {
     unsafe {
-        let cm: IContextMenu = ui(hwnd, paths)?;
+        crate::ui::dark_mode(); let cm: IContextMenu = ui(hwnd, paths)?;
         let menu = CreatePopupMenu()?;
         let mut popup = crate::menu::Popup::new(menu.0);
         cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
@@ -133,7 +133,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
 
             let ole_ok = OleInitialize(None).is_ok();
             let _ole = OleGuard(ole_ok);
-            crate::ui::set_dpi(dpi);
+            crate::ui::set_dpi(dpi); crate::ui::dark_mode(); // uxtheme's menu mode is per thread (#2584)
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
             let cls = crate::w("RxShellMenuHost");
             MENU_HOST_REG.call_once(|| {
