@@ -78,7 +78,7 @@ impl Data {
             let name = p.name().to_string_lossy().into_owned();
             let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir };
             let reasons = self.assessed.reasons(pid, &facts, lang, suspect::assess);
-            let d = p.disk_usage();
+            let used = src.usage.get(&pid).copied().unwrap_or_default();
             let start_time = p.start_time();
             let cmd = reuse_cmd(&mut prev_cmds, pid, start_time, p.cmd());
             self.procs.push(Proc {
@@ -90,9 +90,9 @@ impl Data {
                 start_time,
                 cpu: cur.get(&pid).copied().unwrap_or(0.0),
                 avg: self.ema.get(&pid).copied().unwrap_or(0.0),
-                mem: slow.private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()),
-                commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
-                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / real },
+                mem: used.private_ws,
+                commit: used.commit,
+                disk: if first { 0.0 } else { src.moved.get(&pid).copied().unwrap_or(0) as f64 / real },
                 net: self.net.get(&pid).copied().unwrap_or(0.0),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
