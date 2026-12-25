@@ -228,7 +228,7 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, sel_st
         let (li, col) = locate_in_lines(&layout.lines, b, true);
         if let Some(line) = layout.lines.get(li) {
             let x_line = r.left + pad_x + (max_w - layout.widths[li]) / 2;
-            let (pref, _) = edit_span(&line.text, 0, col, max_w);
+            let (_, pref) = edit_span(&line.text, 0, col, max_w);
             let caret_x = (x_line + pref).min(x_line + layout.widths[li]);
             let bar_w = ((layout.line_h as f32 * 0.09).round() as i32).max(2);
             let y = text_top + li as i32 * layout.line_h;

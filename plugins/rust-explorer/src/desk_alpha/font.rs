@@ -1,6 +1,6 @@
 use super::*;
-use std::{cell::RefCell, mem::size_of, ptr};
-use crate::{ui, w};
+use std::{cell::RefCell, mem::size_of};
+use crate::ui;
 
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
 
@@ -85,6 +85,7 @@ pub(super) unsafe fn label_font_px() -> f32 {
 
 /// Builds fallback family names for GDI+ when Windows' `ChooseFontW` returns a subfamily name
 /// (e.g. `"Segoe UI Variable Text"` -> `["Segoe UI Variable Text", "Segoe UI Variable"]`).
+#[cfg(test)]
 pub(super) fn font_family_candidates(face: &str) -> Vec<String> {
     const SUFFIXES: [&str; 11] = [
         " ExtraLight", " ExtraBold", " SemiBold", " Semibold", " Variable",
@@ -102,32 +103,6 @@ pub(super) fn font_family_candidates(face: &str) -> Vec<String> {
         }
     }
     out
-}
-
-pub(super) unsafe fn open_gp_font(font_px: f32) -> Option<(*mut GpFontFamily, *mut GpFont)> {
-    let (face, _) = desktop_icon_font();
-    let sz = font_px.max(9.0);
-    for cand in font_family_candidates(&face) {
-        let mut fam: *mut GpFontFamily = ptr::null_mut();
-        if GdipCreateFontFamilyFromName(w(&cand).as_ptr(), ptr::null_mut(), &mut fam) == 0 && !fam.is_null() {
-            for style in [FontStyleRegular, 1 /* Bold */, 2 /* Italic */, 3 /* BoldItalic */] {
-                let mut font: *mut GpFont = ptr::null_mut();
-                if GdipCreateFont(fam, sz, style, UnitPixel, &mut font) == 0 && !font.is_null() {
-                    return Some((fam, font));
-                }
-            }
-            GdipDeleteFontFamily(fam);
-        }
-    }
-    let mut fam: *mut GpFontFamily = ptr::null_mut();
-    let _ = GdipCreateFontFamilyFromName(w("Segoe UI").as_ptr(), ptr::null_mut(), &mut fam);
-    if fam.is_null() { return None; }
-    let mut font: *mut GpFont = ptr::null_mut();
-    if GdipCreateFont(fam, sz, FontStyleRegular, UnitPixel, &mut font) != 0 || font.is_null() {
-        GdipDeleteFontFamily(fam);
-        return None;
-    }
-    Some((fam, font))
 }
 
 /// Scripts that break between characters: CJK ideographs, kana, Hangul and full-width forms.
