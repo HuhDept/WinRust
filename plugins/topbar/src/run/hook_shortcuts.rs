@@ -70,6 +70,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             }
         }
     }
+    // HDR on or off (default Win+Alt+B, as in Windows, where only the Game Bar listens for it)
+    if is(Action::BarHdr) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            eat_win();
+            crate::quick::hdr_key();
+        }
+        return true;
+    }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
