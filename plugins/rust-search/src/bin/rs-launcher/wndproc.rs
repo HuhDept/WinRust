@@ -26,6 +26,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_HOTKEY => {
             // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
             let run = wp == 2;
+            KillTimer(h, T_DEBOUNCE);
+            QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // a search still running has no place in the other card
             if IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0 && s.run == run) { hide(h) } else { show(h, run) }
             0
         }
@@ -131,7 +133,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 return 0;
             }
-            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0; // AltGr is Ctrl+Alt: it types letters
             match wp as u16 {
                 VK_ESCAPE => {
                     if st(|s| s.rename.is_some()) { end_rename(h, None) } else { hide(h) }

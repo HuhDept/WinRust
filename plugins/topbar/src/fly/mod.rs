@@ -109,6 +109,7 @@ enum Act {
     CalNext,
     CalToday,
     CalDay(i32), // a day of the shown month: the reminders below are for it
+    RemEvery, // the reminder being typed: once, every day, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row
@@ -229,6 +230,11 @@ pub fn has_text_input() -> bool {
 
 pub fn any_open() -> bool {
     FLY.get().is_some()
+}
+
+/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
+pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
+    current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
 }
 
 pub(crate) fn current_hwnd() -> Option<HWND> {

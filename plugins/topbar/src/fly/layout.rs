@@ -60,6 +60,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if CAL_MINI.get() {
                 return v; // the month alone: no reminders, no notifications under it
             }
+            if !REM_PAST.get() { // the warning has the whole line
+                v.push((rem_every(w), Act::RemEvery));
+            }
             v.push((rem_add(w), Act::RemAdd));
             let page = calendar_page();
             v.extend((0..page.reminders.len().min(REM_ROWS)).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
@@ -72,7 +75,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Wifi => {
-            let rows = wifi_rows().0;
+            // the password box covers the list: no row under it takes a click
+            let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
                 for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {

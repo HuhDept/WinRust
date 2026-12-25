@@ -29,7 +29,7 @@ fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
 }
 
 /// Busy percent of the graphics card as Task Manager counts it: the processes of one engine add up, the busiest engine wins.
-fn gpu_load() -> u32 {
+fn gpu_sample() -> u32 {
     use windows_sys::Win32::System::Performance::*;
     static QUERY: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
     let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
@@ -61,6 +61,24 @@ fn gpu_load() -> u32 {
     }
 }
 
+/// The GPU percent as the bar shows it: `gpu_sample` runs on a worker, this hands back the last answer. PDH costs
+/// about a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
+fn gpu_load() -> u32 {
+    static LAST: Mutex<Option<u32>> = Mutex::new(None);
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    cached_sample(&LAST, &BUSY, gpu_sample)
+}
+
+/// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
+/// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
+fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> u32 {
+    crate::shared::spawn_one(busy, move || {
+        let v = sample();
+        *last.lock().unwrap() = Some(v);
+    });
+    last.lock().unwrap().unwrap_or(0)
+}
+
 /// Instances are "pid_1_luid_A_B_phys_0_eng_3_engtype_3D": one engine is everything after the process id.
 fn busiest_engine(items: impl Iterator<Item = (String, f64)>) -> u32 {
     let mut sum = std::collections::HashMap::new();
@@ -77,6 +95,22 @@ mod gpu_tests {
     fn processes_of_one_engine_add_up() {
         let v = [("pid_1_luid_A_eng_0_engtype_3D", 20.0), ("pid_2_luid_A_eng_0_engtype_3D", 30.0), ("pid_1_luid_A_eng_1_engtype_Copy", 40.0)];
         assert_eq!(super::busiest_engine(v.iter().map(|&(n, x)| (n.to_string(), x))), 50);
+    }
+
+    #[test]
+    fn a_slow_read_is_handed_back_from_the_cache_while_a_worker_fills_it() {
+        static LAST: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+        static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        *LAST.lock().unwrap() = Some(7); // as if an earlier sample had landed
+        let start = std::time::Instant::now();
+        let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); 9 });
+        assert_eq!(v, 7, "the cached answer, not the slow sample");
+        assert!(start.elapsed() < std::time::Duration::from_millis(60), "the read did not wait for the slow sampler");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while *LAST.lock().unwrap() != Some(9) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*LAST.lock().unwrap(), Some(9), "the worker landed the slow sample in the background");
     }
 }
 
@@ -106,7 +140,7 @@ fn record(samples: &mut [u8; HISTORY], percent: u8) -> bool {
 }
 
 pub(crate) fn meter_width() -> i32 {
-    if crate::opt(Opt::CpuWidget) == 2 && !vert() { sc(30) } else { 0 }
+    if crate::opt(Opt::CpuWidget) == 2 && !vert() && !second::hides().widgets { sc(30) } else { 0 }
 }
 
 pub(crate) fn cpu_tip() -> String {
@@ -203,7 +237,11 @@ fn own() -> (Vec<String>, bool) {
     (v, changed)
 }
 
+/// What the bar being drawn or measured shows: nothing on another monitor's dock whose widgets are hidden.
 fn texts() -> Vec<String> {
+    if second::hides().widgets {
+        return Vec::new();
+    }
     let mut v = OWN.lock().unwrap().clone();
     v.extend(TEXTS.lock().unwrap().iter().cloned());
     v
@@ -256,17 +294,25 @@ fn sample(s: &str) -> &str {
     }
 }
 
-/// (the digit cell the widths were latched at, the pill widths)
-static SLOTS: Mutex<(i32, Vec<i32>)> = Mutex::new((0, Vec::new()));
+type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
+/// The pill widths by the digit cell they were latched at: bars on monitors of different scales must not reset each other's.
+static SLOTS: Mutex<Latched> = Mutex::new(Latched::new());
+
+/// The entry of `cell` for `n` pills, measured afresh for a new scale or face, or another set of widgets.
+fn latched(all: &mut Latched, cell: i32, n: usize) -> &mut Vec<i32> {
+    let widths = all.entry(cell).or_default();
+    if widths.len() != n {
+        *widths = vec![0; n];
+    }
+    widths
+}
 
 /// Pill widths for these texts: whole digit cells, and never smaller than a pill has already been in this run, so a value
 /// that gains or loses a digit (or a mod that rewrites its text) cannot resize anything on the bar.
 fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     let cell = unsafe { text_size(dc, f, "0").0.max(1) };
-    let mut g = SLOTS.lock().unwrap();
-    if g.0 != cell || g.1.len() != t.len() {
-        *g = (cell, vec![0; t.len()]); // another scale or face, or another set of widgets: measure afresh
-    }
+    let mut all = SLOTS.lock().unwrap();
+    let widths = latched(&mut all, cell, t.len());
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
         let want = if sam.contains('\n') {
@@ -275,11 +321,9 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
             (unsafe { text_size(dc, f, sam).0 }) + 2 * sc(PAD)
         };
         let want = (want + cell - 1) / cell * cell; // a digit more is a whole cell, never half of one
-        if want > g.1[i] {
-            g.1[i] = want;
-        }
+        widths[i] = widths[i].max(want);
     }
-    g.1.clone()
+    widths.clone()
 }
 
 /// The width the widgets take on the bar (0 without any, or on a side bar).
@@ -373,6 +417,16 @@ mod tests {
         assert_eq!(super::sample("RAM 7%"), "RAM 100%");
         assert_eq!(super::sample("CPU 100%"), "CPU 100%");
         assert_eq!(super::sample("12:30"), "12:30"); // a mod's own text is taken as it is
+    }
+
+    #[test]
+    fn bars_of_different_scales_keep_their_own_widths() {
+        let mut all = super::Latched::new();
+        super::latched(&mut all, 7, 2)[0] = 70;
+        super::latched(&mut all, 10, 2)[0] = 100;
+        assert_eq!(*super::latched(&mut all, 7, 2), [70, 0], "the other bar's scale leaves these alone");
+        assert_eq!(*super::latched(&mut all, 7, 3), [0, 0, 0], "another set of widgets");
+        assert_eq!(*super::latched(&mut all, 10, 2), [100, 0]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! rust-explorer: WM_NOTIFY dispatch and list context menus.
 
-use super::{EDITING, RETRY, ask_picture, look_soon, renamed, utf16_prefix_len};
+use super::{EDITING, RETRY, TYPED, ask_picture, look_soon, renamed, utf16_prefix_len};
 use crate::*;
 
 pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
@@ -81,6 +81,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let mut n = 0;
                 while *f.lvfi.psz.add(n) != 0 { n += 1; }
                 let typed = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n));
+                TYPED.set(Some(std::time::Instant::now()));
                 let start = usize::try_from(f.iStart).unwrap_or(0);
                 let hit = ST.with(|c| c.try_borrow().ok().and_then(|st| {
                     let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
@@ -123,7 +124,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
                 sort_column(h, list, c, asc);
             }
-            LVN_BEGINDRAG => {
+            code if code == LVN_BEGINDRAG || (code == LVN_BEGINRDRAG && !desk()) => {
                 let (_, _, paths) = selected();
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));

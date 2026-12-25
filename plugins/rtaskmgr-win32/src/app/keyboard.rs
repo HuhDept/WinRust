@@ -45,7 +45,7 @@ impl App {
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
         if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
-            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0) {
+            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.search.set_text(&text);
                     self.on_search_changed();
@@ -201,12 +201,6 @@ impl App {
             let ui = self.ui.borrow();
             self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
         }
-        let first = self.data.borrow().ticks == 0;
-        if first {
-            let notes = self.data.borrow_mut().refresh(); // the window is not shown yet: it opens with its list filled
-            self.ticked(notes);
-            return;
-        }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {
             let (src, hwnd) = (self.data.borrow_mut().sources(), self.win.handle.hwnd().map_or(0, |h| h as usize));
@@ -225,7 +219,15 @@ impl App {
     pub fn on_gathered(&self) {
         let Ok(g) = self.gathered.1.try_recv() else { return };
         self.gathering.set(false);
+        let nic = match self.ui.borrow().perf_sel {
+            PerfKind::Nic(i) => self.data.borrow().nics.get(i).map(|n| n.name.clone()),
+            _ => None,
+        };
         let notes = self.data.borrow_mut().apply(g);
+        if let Some(name) = nic { // an adapter that went moves the others up
+            let i = self.data.borrow().nics.iter().position(|n| n.name == name);
+            self.ui.borrow_mut().perf_sel = i.map_or(PerfKind::Cpu, PerfKind::Nic);
+        }
         self.ticked(notes);
     }
 
@@ -251,17 +253,14 @@ impl App {
             }
         }
         self.rebuild();
-        {
-            let mut ui = self.ui.borrow_mut();
-            if ui.toast.as_ref().is_some_and(|t| t.1.elapsed() > Duration::from_secs(4)) {
-                ui.toast = None;
-            }
-        }
         self.invalidate();
     }
 
     pub fn toast(&self, msg: &str) {
         self.ui.borrow_mut().toast = Some((msg.to_string(), Instant::now()));
+        if let Some(h) = self.win.handle.hwnd() {
+            unsafe { SetTimer(h, TOAST_TIMER, 4000, None) }; // also while updates are paused; a newer message starts it again
+        }
         self.invalidate();
     }
 

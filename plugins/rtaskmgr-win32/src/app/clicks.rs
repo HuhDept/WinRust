@@ -32,19 +32,8 @@ impl App {
                 unsafe { SetCapture(hwnd) };
             }
             Hit::Header(i) => {
-                {
-                    let mut ui = self.ui.borrow_mut();
-                    let cols = columns(ui.page);
-                    let cur = ui.sort_of(ui.page);
-                    let numeric = cols[i].align == Align::Right || cols[i].metric.is_some();
-                    let ns = if cur.0 == i { (i, !cur.1) } else { (i, numeric) };
-                    let p = ui.page;
-                    ui.sorts.insert(p, ns);
-                    // an explicit sort click must apply at once, even though the pointer is in the header
-                    ui.hold = None;
-                    ui.rows.clear();
-                }
-                self.rebuild();
+                self.head_down(i, x); // sorts when the button goes up, unless the header was dragged
+                unsafe { SetCapture(hwnd) };
             }
             Hit::Chevron(i) => {
                 let key = self.ui.borrow().rows.get(i).map(|r| r.key.clone());
@@ -119,10 +108,15 @@ impl App {
     pub fn on_lbutton_up(&self) {
         let mut ui = self.ui.borrow_mut();
         let resized = ui.col_drag.take().is_some();
-        if ui.drag.take().is_some() || resized {
+        let head = ui.head_drag.take();
+        let captured = ui.drag.take().is_some() || resized || head.is_some();
+        drop(ui); // letting go of the mouse sends WM_CAPTURECHANGED at once
+        if captured {
             unsafe { ReleaseCapture() };
         }
-        drop(ui);
+        if let Some(h) = head {
+            self.head_up(h);
+        }
         if resized {
             self.save_settings(); // ширины колонок переживают перезапуск
         }
@@ -153,6 +147,17 @@ impl App {
                 }
                 let items = self.perf_menu();
                 self.popup(hwnd, &items, x, y);
+            }
+            return;
+        }
+        let in_header = {
+            let ui = self.ui.borrow();
+            !ui.run && ui.has_table() && ui.lay.as_ref().is_some_and(|l| l.header.contains(x, y))
+        };
+        if in_header {
+            let (px, py) = self.to_screen(hwnd, x, y);
+            if let Some(a) = self.show_menu(hwnd, &self.header_menu(), px, py) {
+                self.do_act(a);
             }
             return;
         }
@@ -205,6 +210,7 @@ impl App {
         match id {
             SettingId::Theme => {
                 let ctl_l = r.r - (200.0 * self.scale) as i32;
+                if x < ctl_l { return; } // the name of the setting, not one of its buttons
                 let seg = ((x - ctl_l) / (((200.0 * self.scale) as i32 - (16.0 * self.scale) as i32) / 3).max(1)).clamp(0, 2);
                 self.do_act(Act::SetTheme(seg as u8));
             }
@@ -212,6 +218,7 @@ impl App {
             SettingId::Autostart => self.do_act(Act::ToggleAutostart),
             SettingId::Etw => self.do_act(Act::ToggleEtw),
             SettingId::GpuTemp => self.do_act(Act::ToggleGpuTemp),
+            SettingId::AskEnd => self.do_act(Act::ToggleAskEnd),
         }
     }
 

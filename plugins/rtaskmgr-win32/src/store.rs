@@ -1,4 +1,5 @@
 //! Настройки, правила и история в %APPDATA%\rtaskmgr (обычные текстовые файлы).
+use crate::model::order::{self, Order};
 use std::{collections::HashMap, fs, io::{self, Write}, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -59,6 +60,7 @@ pub struct Settings {
     pub theme: u8, // 0 светлая, 1 тёмная, 2 как в системе
     pub etw: bool, // сеть по процессам (нужен администратор), по умолчанию включено
     pub gpu_temp_always: bool, // читать температуру GPU и вне страницы GPU (может будить видеокарту ноутбука)
+    pub ask_end: bool, // ask before ending several processes at once
     /// Страница «Производительность», ЦП: 0 — общая загрузка, 1 — логические процессоры, 2 — узлы NUMA.
     pub cpu_graph: u8,
     pub kernel_times: bool, // показывать время ядра тёмным слоем под графиком
@@ -68,12 +70,14 @@ pub struct Settings {
     /// Ширины колонок, заданные перетаскиванием: номер страницы → ширины по колонкам (логические px).
     /// Нет записи или 0 — ширина по умолчанию из `columns()`.
     pub colw: HashMap<usize, Vec<f64>>,
+    /// Columns moved or hidden by the user: page number → its columns in order (`model::order`).
+    pub cols: HashMap<usize, Order>,
     pub rules: Vec<Rule>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, cpu_graph: 0, kernel_times: false, summary: false, speed: 1, colw: HashMap::new(), rules: vec![] }
+        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, ask_end: true, cpu_graph: 0, kernel_times: false, summary: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
     }
 }
 
@@ -84,8 +88,8 @@ pub fn dir() -> PathBuf {
 
 pub fn render(s: &Settings) -> String {
     let mut t = format!(
-        "view={}\npsort={}\ndesc={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\ncpugraph={}\nkerneltimes={}\nsummary={}\nspeed={}\n",
-        s.view, s.sort, s.desc as u8, s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.speed
+        "view={}\npsort={}\ndesc={}\nx={}\ny={}\nw={}\nh={}\nto_tray={}\ntray_asked={}\ntheme={}\nnetproc={}\ngputemp={}\naskend={}\ncpugraph={}\nkerneltimes={}\nsummary={}\nspeed={}\n",
+        s.view, s.sort, s.desc as u8, s.pos.0, s.pos.1, s.size.0, s.size.1, s.to_tray as u8, s.tray_asked as u8, s.theme, s.etw as u8, s.gpu_temp_always as u8, s.ask_end as u8, s.cpu_graph, s.kernel_times as u8, s.summary as u8, s.speed
     );
     for r in &s.rules {
         let act = match r.act {
@@ -103,6 +107,11 @@ pub fn render(s: &Settings) -> String {
     for p in pages {
         let ws: Vec<String> = s.colw[&p].iter().map(|w| format!("{w:.0}")).collect();
         t += &format!("colw={p}:{}\n", ws.join(","));
+    }
+    let mut pages: Vec<_> = s.cols.iter().collect();
+    pages.sort_unstable();
+    for (p, o) in pages {
+        t += &format!("cols={p}:{}\n", order::render(o));
     }
     t
 }
@@ -124,6 +133,7 @@ pub fn parse(text: &str) -> Settings {
             "theme" => s.theme = v.parse().unwrap_or(2).min(2),
             "netproc" => s.etw = v == "1",
             "gputemp" => s.gpu_temp_always = v == "1",
+            "askend" => s.ask_end = v == "1",
             "cpugraph" => s.cpu_graph = v.parse().unwrap_or(0).min(2),
             "kerneltimes" => s.kernel_times = v == "1",
             "summary" => s.summary = v == "1",
@@ -137,6 +147,11 @@ pub fn parse(text: &str) -> Settings {
                             s.colw.insert(p, w);
                         }
                     }
+                }
+            }
+            "cols" => {
+                if let Some((Ok(p), o)) = v.split_once(':').map(|(p, o)| (p.parse(), order::parse(o))) {
+                    s.cols.insert(p, o);
                 }
             }
             "rule" => {
@@ -315,12 +330,14 @@ mod tests {
         s.theme = 1;
         s.etw = false;
         s.gpu_temp_always = true;
+        s.ask_end = false;
         s.desc = false;
         s.to_tray = true;
         s.tray_asked = true;
         s.rules.push(Rule { proc: "chrome.exe".into(), cpu: 50.0, secs: 60, act: RuleAct::Lower, hits: 2, enabled: true });
         s.colw.insert(0, vec![300.0, 120.0, 0.0]);
         s.colw.insert(3, vec![90.0]);
+        s.cols.insert(0, vec![(0, true), (4, true), (2, false)]);
         assert_eq!(parse(&render(&s)), s);
     }
 
@@ -333,6 +350,7 @@ mod tests {
     #[test]
     fn garbage_is_clamped_and_ignored() {
         let s = parse("w=1\nh=99999\nx=-99999\nrule=bad\nnonsense\nview=abc");
+        assert!(s.ask_end, "a settings file from before this option");
         assert_eq!(s.size, (640, 3000));
         assert_eq!(s.pos.0, -16000);
         assert!(s.rules.is_empty());

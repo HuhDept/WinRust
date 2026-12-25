@@ -8,7 +8,15 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if this_pc(&cur_dir()) {
         let menu = CreatePopupMenu();
         menu::item(menu, 1, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"), false);
-        if menu::track(h, menu) == 1 { ui::nav_refresh(); reload(h); }
+        let views = CreatePopupMenu();
+        viewmode::append(views);
+        menu::submenu(menu, "\u{E890}", viewmode::title(), views);
+        match menu::track(h, menu) as usize {
+            0 => {}
+            1 => { ui::nav_refresh(); reload(h); }
+            id if id >= ownstyle::FIRST => ownstyle::pick(h, id),
+            id => viewmode::pick(h, id),
+        }
         return;
     }
     let m = CreatePopupMenu();
@@ -51,11 +59,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減", uk: "За спаданням"), !asc);
         menu::sep(sort);
         menu::item(sort, 14, "\u{E8B7}", t!("Папки сверху", "Folders first", ja: "フォルダーを先頭に表示", pt: "Pastas primeiro", zh: "文件夹优先", es: "Carpetas primero", de: "Ordner zuerst", fr: "Dossiers en premier", tr: "Önce klasörler", tw: "資料夾優先", uk: "Теки зверху"), !mixed_marker().exists());
-        if !this_pc(&cur_dir()) {
-            let views = CreatePopupMenu();
-            viewmode::append(views);
-            menu::submenu(m, "\u{E890}", viewmode::title(), views);
+        if !ui::searching() && !this_pc(&cur_dir()) {
+            menu::item(sort, 65, "\u{E8B3}", t!("Так во всех папках", "Use this order in all folders", ja: "すべてのフォルダーに適用", pt: "Usar esta ordem em todas as pastas", zh: "应用到所有文件夹", cs: "Použít ve všech složkách", es: "Usar este orden en todas las carpetas", de: "Diese Sortierung für alle Ordner", fr: "Utiliser ce tri dans tous les dossiers", tr: "Tüm klasörlerde bu sıralamayı kullan", tw: "套用到所有資料夾", ko: "모든 폴더에 적용", uk: "Так в усіх теках"), false);
         }
+        let views = CreatePopupMenu();
+        viewmode::append(views);
+        menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування"), sort);
         menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні"), !preview::off_marker().exists());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
@@ -157,6 +166,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         20..=23 => { SORT_COL.store(id as usize - 20, Relaxed); folders::remember_sort(h, &dir); } // the reload below sorts again
         30 | 31 => { SORT_ASC.store(id == 30, Relaxed); folders::remember_sort(h, &dir); }
+        65 => folders::sort_everywhere(h),
         13 => flip_group(&dir, Group::Date),
         58 => flip_group(&dir, Group::Type),
         14 => flip_marker(&mixed_marker()),

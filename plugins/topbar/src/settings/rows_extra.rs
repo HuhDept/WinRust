@@ -37,6 +37,8 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         tile_windows();
     })
     .hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
+    preferences::switch("BlockF1", t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1"), false),
+    Row::new(t!("Проводник, Блокнот, 7-Zip, WinRAR и HelpPane. Сочетания с F1 остаются доступны.", "Explorer, Notepad, 7-Zip, WinRAR and HelpPane. Modified F1 shortcuts stay available.", tw: "適用於檔案總管、記事本、7-Zip、WinRAR 和 HelpPane。仍可使用含 F1 的組合鍵。"), Kind::Note, |_| {}),
     Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", es: "Atajos de teclado…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…"), Kind::Action, |_| {
         let _ = i18n::shortcuts::open_tool(None);
     })
@@ -68,12 +70,22 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
                 flip(Opt::SecondNoClock);
                 second::invalidate();
             }),
+            toggle(t!("Виджеты на других мониторах", "Widgets on other monitors", ja: "他のモニターのウィジェット", pt: "Widgets nos outros monitores", zh: "其他显示器上的小组件", cs: "Widgety na ostatních monitorech", es: "Widgets en los demás monitores", de: "Widgets auf den anderen Monitoren", fr: "Widgets sur les autres écrans", tr: "Diğer ekranlarda araçlar", tw: "其他顯示器上的小工具", ko: "다른 모니터의 위젯", uk: "Віджети на інших моніторах"), crate::opt(Opt::SecondNoWidgets) == 0, || {
+                flip(Opt::SecondNoWidgets);
+                second::invalidate();
+            }),
         ]);
     }
+    v.push(toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())));
+    // which monitor that is: only while Alt+Tab keeps to one
+    if st::alttab_per_monitor() {
+        v.push(toggle(t!("Alt+Tab: монитор, на котором указатель мыши", "Alt+Tab uses the mouse pointer's monitor", ja: "Alt+Tab はマウス ポインターのあるモニターを使う", pt: "Alt+Tab usa o monitor onde está o ponteiro do mouse", zh: "Alt+Tab 使用鼠标指针所在的显示器", cs: "Alt+Tab používá monitor s ukazatelem myši", es: "Alt+Tab usa el monitor donde está el puntero del ratón", de: "Alt+Tab nutzt den Monitor mit dem Mauszeiger", fr: "Alt+Tab utilise l’écran où se trouve le pointeur de la souris", tr: "Alt+Tab fare işaretçisinin bulunduğu ekranı kullanır", tw: "Alt+Tab 使用滑鼠指標所在的顯示器", ko: "Alt+Tab에 마우스 포인터가 있는 모니터 사용", uk: "Alt+Tab: монітор, на якому вказівник миші"), crate::opt(Opt::AltTabPointer) != 0, || flip(Opt::AltTabPointer)));
+    }
     v.extend([
-    toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())),
+    head(t!("Клики и мышь", "Clicks & mouse", zh: "点击与鼠标", tw: "按一下與滑鼠", es: "Clics y ratón", ja: "クリックとマウス", pt: "Cliques e mouse", uk: "Кліки та миша")),
     toggle(t!("Клик по кнопке с несколькими окнами показывает превью", "Clicking a button with several windows shows previews", ja: "複数ウィンドウのボタンをクリックするとプレビュー", pt: "Clicar num botão com várias janelas mostra miniaturas", zh: "点击多窗口按钮时显示预览", es: "Hacer clic en un botón con varias ventanas muestra vistas previas", de: "Ein Klick auf eine Schaltfläche mit mehreren Fenstern zeigt Vorschauen", fr: "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus", tr: "Birden çok penceresi olan düğmeye tıklayınca önizlemeleri göster", tw: "按一下包含多個視窗的按鈕時顯示預覽", ko: "여러 창이 있는 단추를 클릭하면 미리 보기 표시", uk: "Клацання по кнопці з кількома вікнами показує мініатюри"), crate::opt(Opt::MenuClick) == 0, || flip(Opt::MenuClick)).hint(if crate::opt(Opt::GroupClick) != 0 { t!("только в обычном режиме", "Default mode only", ja: "既定モードのみ", pt: "apenas no modo Padrão", zh: "仅默认模式生效", es: "solo en modo Por defecto", de: "nur im Standardmodus", fr: "mode Par défaut uniquement", tr: "yalnızca Varsayılan modda", tw: "僅預設模式生效", ko: "기본값 모드에서만", uk: "лише в типовому режимі") } else { "" }),
     choice(t!("Задержка перед превью и подсказками", "Delay before previews and tips", ja: "プレビューとヒントの表示待ち時間", pt: "Atraso antes das miniaturas e dicas", zh: "预览和提示的显示延迟", cs: "Prodleva před náhledy a popisky", es: "Retraso antes de las vistas previas y sugerencias", de: "Verzögerung vor Vorschauen und Tipps", fr: "Délai avant les aperçus et info-bulles", tr: "Önizleme ve ipuçlarından önceki gecikme", tw: "預覽和提示的顯示延遲", ko: "미리 보기 및 도움말 표시 지연 시간", uk: "Затримка перед мініатюрами й підказками"), &[short, normal, long], crate::opt(Opt::PreviewDelay), |v| crate::set_opt(Opt::PreviewDelay, v)),
+    preferences::switch("DragPreviews", t!("Перетаскивать миниатюры окон в группе", "Drag to reorder window previews", tw: "拖曳以重新排列視窗預覽"), false),
     choice(t!("Клик по группе окон", "Grouped icon click", ja: "グループアイコンのクリック", pt: "Clique em ícone agrupado", zh: "点击分组图标", es: "Clic en icono agrupado", de: "Klick auf Gruppensymbol", fr: "Clic sur icône groupée", tr: "Gruplanmış simge tıklaması", tw: "按一下群組圖示", ko: "그룹 아이콘 클릭", uk: "Клацання по групі вікон"), &group_clicks, crate::opt(Opt::GroupClick), |v| crate::set_opt(Opt::GroupClick, v)),
     choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці", cs: "Kliknutí prostředním tlačítkem na tlačítko aplikace"), &[
         (0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно", cs: "Zavřít okno").to_string()),
@@ -87,8 +99,23 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         (2, t!("Выключено", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Apagado", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끄기", de: "Aus", uk: "Вимкнено").to_string()),
     ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(t!("когда перетаскивание висит над панелью", "while something is dragged over the bar", ja: "バーの上に何かをドラッグしている間", pt: "enquanto algo é arrastado sobre a barra", zh: "当有东西拖到任务栏上时", es: "mientras se arrastra algo sobre la barra", de: "wenn etwas über die Leiste gezogen wird", tr: "bir şey çubuğun üzerine sürüklenirken", tw: "有項目拖曳至工作列上方時", ko: "항목이 작업 표시줄 위로 드래그되는 동안", uk: "коли щось перетягується над панеллю")),
     toggle(t!("«Завершить процесс» в меню значка", "End process in the app menu", ja: "アプリのメニューに「プロセスを終了」", pt: "Finalizar processo no menu do app", zh: "应用菜单中显示“结束进程”", es: "Finalizar proceso en el menú de la app", fr: "Terminer le processus dans le menu de l’application", ko: "앱 메뉴에 '프로세스 종료' 표시", tw: "在應用程式功能表中顯示「結束處理程序」", uk: "«Завершити процес» у меню значка"), crate::opt(Opt::NoKill) == 0, || flip(Opt::NoKill)),
+    head("Alt+Tab"),
+    toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())),
     toggle(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片", es: "Tarjetas de Alt+Tab grandes", de: "Große Alt+Tab-Karten", fr: "Grandes vignettes Alt+Tab", tr: "Büyük Alt+Tab kartları", tw: "大型 Alt+Tab 卡片", ko: "Alt+Tab 미리 보기 크게 표시", uk: "Великі картки Alt+Tab"), crate::opt(Opt::BigAltTab) != 0, || flip(Opt::BigAltTab)),
     toggle(t!("Alt+Tab: выбор окна мышью при наведении", "Alt+Tab: hovering picks a window", ja: "Alt+Tab: ポインターを重ねて選択", pt: "Alt+Tab: passar o mouse seleciona", zh: "Alt+Tab：鼠标悬停即选中", es: "Alt+Tab: pasar el ratón elige una ventana", de: "Alt+Tab: Zeigen wählt ein Fenster aus", fr: "Alt+Tab : survolez pour sélectionner une fenêtre", tr: "Alt+Tab: üzerine gelince pencereyi seç", tw: "Alt+Tab：滑鼠停留在視窗上即可選取", ko: "Alt+Tab에서 마우스를 올려 창 선택", uk: "Alt+Tab: вибір вікна наведенням миші"), crate::opt(Opt::NoAltHover) == 0, || flip(Opt::NoAltHover)),
+    head(t!("Проводник · Переименование", "File manager · Rename", tw: "檔案管理員 · 重新命名")),
+    preferences::switch("SkipExtensionWarning", t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告"), false),
+    head(t!("Проводник · Размеры папок", "File manager · Folder sizes", tw: "檔案管理員 · 資料夾大小")),
+    choice(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式"),
+        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything").into())],
+        u32::from(preferences::get("IndexSizes", 0) == 1), |v| preferences::put("IndexSizes", v)).preference("IndexSizes"),
+    Row::new(t!("Если индекс недоступен, действует обычный расчёт WinRust.", "If the index is unavailable, WinRust uses its normal calculation.", tw: "索引無法使用時，WinRust 會採用原本的計算方式。"), Kind::Note, |_| {}),
+    preferences::switch("MixedBySize", t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾"), false),
+    head(t!("Проводник · Вставка из буфера обмена", "File manager · Paste from clipboard", tw: "檔案管理員 · 從剪貼簿貼上")),
+    preferences::switch("PasteText", t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案"), false),
+    preferences::switch("PasteImage", t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG"), false),
+    preferences::switch("DetectFormat", t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式"), true),
+    preferences::switch("RenamePasted", t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名"), true),
     head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення")),
     toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", es: "Aparecen junto al reloj (sin el Explorador)", de: "Erscheinen an der Uhr (ohne Explorer)", fr: "Afficher près de l’horloge (sans l’Explorateur)", tr: "Saatin yanında bildirim aç (Explorer olmadan)", tw: "在時鐘旁彈出（無檔案總管時）", ko: "Explorer 없이 시계 옆에 알림 표시", uk: "Спливають біля годинника (без Провідника)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
     ]);
@@ -119,14 +146,19 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::Island);
             island::update();
         }),
+        toggle(t!("Показывать на всех мониторах", "Show on all monitors", zh: "在所有显示器上显示", tw: "在所有螢幕上顯示", ja: "すべてのモニターに表示", pt: "Mostrar em todos os monitores", cs: "Zobrazit na všech monitorech", es: "Mostrar en todos los monitores", de: "Auf allen Monitoren anzeigen", fr: "Afficher sur tous les écrans", tr: "Tüm monitörlerde göster", ko: "모든 모니터에 표시", uk: "Показувати на всіх моніторах"), crate::opt(Opt::IslandAllScreens) != 0, || {
+            flip(Opt::IslandAllScreens);
+            island::update();
+        }),
         choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
             crate::set_opt(Opt::IslandNotch, v);
             island::update();
         }),
-        choice(t!("В покое", "At rest", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
+        choice(t!("В покое", "When idle", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
             crate::set_opt(Opt::IslandRest, v);
             island::update();
         }),
+        head(t!("Уведомления и показатели", "Alerts & stats", zh: "提醒与状态", tw: "提醒與狀態", es: "Avisos y estadísticas", ja: "通知と統計", pt: "Alertas e estatísticas", uk: "Сповіщення й показники")),
                 toggle(t!("Краткие уведомления о громкости, яркости, клавишах и музыке", "Show brief alerts for volume, brightness, lock keys and media", zh: "短暂显示音量、亮度、锁定键、音频输出、充电和新曲目", tw: "短暫顯示音量、亮度、鎖定鍵、音訊輸出、充電和新曲目", ja: "音量、明るさ、ロックキー、メディアの変化を通知", pt: "Mostrar avisos breves de volume, brilho, teclas de bloqueio e mídia", cs: "Krátce zobrazit změny hlasitosti, jasu, zámků kláves a médií", es: "Mostrar avisos de volumen, brillo, teclas de bloqueo y música", de: "Lautstärke, Helligkeit, Feststelltasten und Medien kurz einblenden", fr: "Afficher brièvement le volume, la luminosité, les touches de verrouillage et les médias", tr: "Ses, parlaklık, kilit tuşları ve medya için kısa uyarılar göster", ko: "음량, 밝기, 잠금 키 및 미디어 변경 알림 표시", uk: "Короткі сповіщення про гучність, яскравість, клавіші блокування та медіа"), island::hud_on(), || {
                     crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 1 } else { 2 });
             island::update();
@@ -139,6 +171,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
+        head(t!("Поведение", "Behavior", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка")),
         choice(t!("Скорость анимации", "Animation speed", ja: "アニメーションの速度", pt: "Velocidade da animação", zh: "动画速度", cs: "Rychlost animace", es: "Velocidad de la animación", de: "Animationsgeschwindigkeit", fr: "Vitesse d’animation", tr: "Animasyon hızı", tw: "動畫速度", ko: "애니메이션 속도", uk: "Швидкість анімації"), &speeds, crate::opt(Opt::IslandSpeed), |v| crate::set_opt(Opt::IslandSpeed, v)),
         choice(t!("Задержка перед раскрытием", "Delay before it opens", ja: "開くまでの待ち時間", pt: "Atraso antes de abrir", zh: "展开前的延迟", cs: "Prodleva před otevřením", es: "Retraso antes de abrirse", de: "Verzögerung vor dem Öffnen", fr: "Délai avant l’ouverture", tr: "Açılmadan önceki gecikme", tw: "展開前的延遲", ko: "열리기 전 지연 시간", uk: "Затримка перед розкриттям"), &delays, crate::opt(Opt::IslandDelay), |v| crate::set_opt(Opt::IslandDelay, v)),
         toggle(t!("Показывать и над полноэкранными приложениями", "Show over full-screen apps too", ja: "全画面アプリの上にも表示", pt: "Mostrar também sobre aplicativos em tela cheia", zh: "在全屏应用上也显示", cs: "Zobrazit i nad aplikacemi na celé obrazovce", es: "Mostrar también sobre aplicaciones a pantalla completa", de: "Auch über Vollbild-Apps anzeigen", fr: "Afficher aussi par-dessus les applications en plein écran", tr: "Tam ekran uygulamaların üzerinde de göster", tw: "在全螢幕應用程式上也顯示", ko: "전체 화면 앱 위에도 표시", uk: "Показувати й над повноекранними програмами"), crate::opt(Opt::IslandFullscreen) != 0, || {
