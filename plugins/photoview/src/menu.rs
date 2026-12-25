@@ -1,5 +1,5 @@
 //! The right-click menu, and what is done with the file shown: copy, show in its folder, Recycle Bin.
-use crate::{APP, decode::Img, load, wide, wndproc::{KeyAction, run}};
+use crate::{APP, decode::Img, load, slides, wide, wndproc::{KeyAction, run}};
 use std::{os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::null};
 use windows_sys::Win32::{
     Foundation::*,
@@ -59,6 +59,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     };
     let copy = t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", es: "Copiar\tCtrl+C", de: "Kopieren\tStrg+C", fr: "Copier\tCtrl+C", tr: "Kopyala\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C");
     let folder = t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу");
+    let show = t!("Слайд-шоу\tF5", "Slide show\tF5", ja: "スライド ショー\tF5", pt: "Apresentação de slides\tF5", zh: "幻灯片放映\tF5", cs: "Prezentace\tF5", es: "Presentación\tF5", de: "Diashow\tF5", fr: "Diaporama\tF5", tr: "Slayt gösterisi\tF5", tw: "投影片放映\tF5", ko: "슬라이드 쇼\tF5", uk: "Слайд-шоу\tF5");
     // None: a line between two groups; `false`: greyed without a picture
     let items = [
         Some((KeyAction::Copy, copy.to_string(), true)),
@@ -68,6 +69,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         Some((KeyAction::Fit, own(Action::PhotoFit), picture)),
         Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture)),
         Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture)),
+        Some((KeyAction::Slides, show.to_string(), slides::possible())),
         None,
         Some((KeyAction::Delete, own(Action::PhotoDelete), true)),
     ];
