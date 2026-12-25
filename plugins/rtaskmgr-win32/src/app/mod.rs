@@ -273,9 +273,13 @@ mod tests {
         use super::{mouse::applies, *};
         let mut d = Data::new(store::Settings::default());
         let entry = |name: &str, enabled| crate::startup::Item { name: name.into(), command: String::new(), source: 0, enabled };
-        d.startup = vec![entry("on", true), entry("off", false)];
         let row = |key: String, pid| Row { key, pids: vec![pid], ..Default::default() };
-        for (key, enabled) in [(d.startup[0].key(), true), (d.startup[1].key(), false)] {
+        let (on, off) = (entry("on", true), entry("off", false));
+        let cases = [(on.key(), true), (off.key(), false)];
+        assert!(!applies(&d, &row(on.key(), 0), Btn::StartEnable));
+        assert!(!applies(&d, &row(on.key(), 0), Btn::StartDisable));
+        d.startup = Some(vec![on, off]);
+        for (key, enabled) in cases {
             assert_eq!(applies(&d, &row(key.clone(), 0), Btn::StartEnable), !enabled);
             assert_eq!(applies(&d, &row(key, 0), Btn::StartDisable), enabled);
         }
