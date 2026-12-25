@@ -113,7 +113,7 @@ fn export(h: HWND, query: &str) -> bool {
 
 fn clear_log(h: HWND) {
     let log = channel();
-    let ask = tf!("Очистить журнал «{log}»? Сначала сохраните его копию: без неё журнал не очищается.", "Clear the '{log}' log? Save a copy first: without one it is not cleared.", tw: "要清除「{log}」記錄嗎？請先儲存複本：若未儲存複本，將不會清除記錄。", uk: "Очистити журнал «{log}»? Спочатку збережіть його копію: без неї журнал не очищується.", es: "¿Borrar el registro «{log}»? Guarde primero una copia: sin ella no se borra.", fr: "Effacer le journal « {log} » ? Enregistrez d’abord une copie : sans elle, il n’est pas effacé.", de: "Das Protokoll „{log}“ löschen? Speichern Sie zuerst eine Kopie: Ohne sie wird es nicht gelöscht.", tr: "\"{log}\" günlüğü temizlensin mi? Önce bir kopyasını kaydet: kopya olmadan temizlenmez.");
+    let ask = tf!("Очистить журнал «{log}»? Сначала сохраните его копию: без неё журнал не очищается.", "Clear the '{log}' log? Save a copy first: without one it is not cleared.", tw: "要清除「{log}」記錄嗎？請先儲存複本：若未儲存複本，將不會清除記錄。", uk: "Очистити журнал «{log}»? Спочатку збережіть його копію: без неї журнал не очищується.", es: "¿Borrar el registro «{log}»? Guarde primero una copia: sin ella no se borra.", fr: "Effacer le journal « {log} » ? Enregistrez d’abord une copie : sans elle, il n’est pas effacé.", de: "Das Protokoll „{log}“ löschen? Speichern Sie zuerst eine Kopie: Ohne sie wird es nicht gelöscht.", tr: "\"{log}\" günlüğü temizlensin mi? Önce bir kopyasını kaydedin: kopya olmadan temizlenmez.");
     // the copy holds everything, whatever the level filter says
     if !confirm(h, &ask) || !export(h, "*") {
         return;

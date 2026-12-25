@@ -133,7 +133,7 @@ pub(super) fn new_value(h: HWND, ty: u32) {
     if item == 0 {
         return;
     }
-    let Some(name) = prompt(h, t!("Имя нового значения", "New value name", tw: "新值名稱", uk: "Назва нового значення", es: "Nombre del nuevo valor", fr: "Nouveau nom de la valeur", de: "Neuer Name des Werts", tr: "Değerin yeni adı"), "") else { return };
+    let Some(name) = prompt(h, t!("Имя нового значения", "New value name", tw: "新值名稱", uk: "Назва нового значення", es: "Nombre del nuevo valor", fr: "Nom de la nouvelle valeur", de: "Name des neuen Werts", tr: "Yeni değerin adı"), "") else { return };
     // never overwrite by accident
     if taken(&name) {
         return info(h, t!("Такое значение уже есть", "That value already exists", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe", fr: "Cette valeur existe déjà", de: "Diesen Wert gibt es bereits", tr: "Bu değer zaten var"));
@@ -203,7 +203,7 @@ pub(super) fn new_key(h: HWND) {
     if item == 0 {
         return;
     }
-    let Some(name) = prompt(h, t!("Имя нового раздела", "New key name", tw: "新機碼名稱", uk: "Назва нового розділу", es: "Nuevo nombre de clave", fr: "Nouveau nom de la clé", de: "Neuer Name des Schlüssels", tr: "Anahtarın yeni adı"), "") else { return };
+    let Some(name) = prompt(h, t!("Имя нового раздела", "New key name", tw: "新機碼名稱", uk: "Назва нового розділу", es: "Nuevo nombre de clave", fr: "Nom de la nouvelle clé", de: "Name des neuen Schlüssels", tr: "Yeni anahtarın adı"), "") else { return };
     if name.is_empty() || name.contains('\\') {
         return;
     }
