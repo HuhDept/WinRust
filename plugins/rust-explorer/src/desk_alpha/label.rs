@@ -96,7 +96,7 @@ pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u3
 /// The desktop rename box's text: selection tint, left-aligned white text and a crisp solid caret. The native EDIT
 /// child cannot paint on the layered desktop surface, so the compositor draws all three from the control's text and
 /// EM_GETSEL selection.
-pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, sel_start: usize, sel_end: usize, accent: u32) {
+pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, sel_start: usize, sel_end: usize, accent: u32, caret_on: bool) {
     let Some((fam, font)) = open_gp_font(font_px) else { return };
     let pad_x = crate::ui::sc(8).max(6);
     let mut fmt: *mut GpStringFormat = ptr::null_mut();
@@ -137,13 +137,15 @@ pub(super) unsafe fn draw_edit_text(g: *mut GpGraphics, s: &str, r: RECT, font_p
             GdipDeleteBrush(br as *mut GpBrush);
         }
     }
-    // Solid caret at the active end: the layered surface cannot show the native EDIT's own caret.
-    let caret_x = layout.X + measure_prefix(b).min(avail_w);
-    let bar_w = ((font_px * 0.09).round() as i32).max(2);
-    let mut caret_br: *mut GpSolidFill = ptr::null_mut();
-    if GdipCreateSolidFill(0xFFFF_FFFF, &mut caret_br) == 0 && !caret_br.is_null() {
-        GdipFillRectangleI(g, caret_br as *mut GpBrush, caret_x.round() as i32, r.top + 4, bar_w, (r.bottom - r.top - 8).max(1));
-        GdipDeleteBrush(caret_br as *mut GpBrush);
+    // Blinking caret at the active end: the layered surface cannot show the native EDIT's own caret.
+    if caret_on {
+        let caret_x = layout.X + measure_prefix(b).min(avail_w);
+        let bar_w = ((font_px * 0.09).round() as i32).max(2);
+        let mut caret_br: *mut GpSolidFill = ptr::null_mut();
+        if GdipCreateSolidFill(0xFFFF_FFFF, &mut caret_br) == 0 && !caret_br.is_null() {
+            GdipFillRectangleI(g, caret_br as *mut GpBrush, caret_x.round() as i32, r.top + 4, bar_w, (r.bottom - r.top - 8).max(1));
+            GdipDeleteBrush(caret_br as *mut GpBrush);
+        }
     }
     GdipDeleteStringFormat(fmt);
     GdipDeleteFont(font); GdipDeleteFontFamily(fam);

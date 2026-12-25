@@ -4,11 +4,34 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use super::font::desktop_logfont;
-use std::ptr;
+use std::{cell::{Cell, RefCell}, ptr};
 
 thread_local! {
     /// The EDIT control's font (same face/size as the drawn desktop labels); replaced on the next rename.
     static EDIT_FONT: Cell<isize> = const { Cell::new(0) };
+    /// The drawn/client rect of the rename box: the list view may move its EDIT child while typing, so the
+    /// compositor draws the box at this fixed rect and puts the native EDIT back on it.
+    static BOX: RefCell<Option<RECT>> = const { RefCell::new(None) };
+    static BLINK_ON: Cell<bool> = const { Cell::new(true) };
+    static BLINK_TIMER: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) const BLINK_TIMER_ID: usize = 0x0D57;
+const BLINK_MS: u32 = 530;
+
+pub(super) fn box_rect() -> Option<RECT> { BOX.with_borrow(|b| *b) }
+pub(super) fn blink_on() -> bool { BLINK_ON.get() }
+pub(super) fn blink_toggle() { BLINK_ON.set(!BLINK_ON.get()); }
+pub(crate) fn reset_blink() { BLINK_ON.set(true); }
+pub(super) unsafe fn blink_start(list: HWND) {
+    if !BLINK_TIMER.replace(true) {
+        BLINK_ON.set(true);
+        SetTimer(list, BLINK_TIMER_ID, BLINK_MS, None);
+    }
+}
+pub(super) unsafe fn blink_stop(list: HWND) {
+    if BLINK_TIMER.replace(false) { KillTimer(list, BLINK_TIMER_ID); }
+    BOX.with_borrow_mut(|b| *b = None);
 }
 
 /// Places the rename EDIT control over the desktop label: full displayed name, centred on the icon, sized to the
@@ -55,6 +78,8 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     let left = (cx - box_w / 2).clamp(crate::ui::sc(4), (cw - box_w - crate::ui::sc(4)).max(crate::ui::sc(4)));
     let top = (lbl_top - crate::ui::sc(4)).max(crate::ui::sc(2));
     let er = RECT { left, top, right: left + box_w, bottom: top + box_h };
+    BOX.with_borrow_mut(|b| *b = Some(er));
+    reset_blink();
     crate::ui::EDIT_ROW.set(item as isize);
     crate::ui::EDIT_RECT.set(er);
     let style = GetWindowLongPtrW(edit, GWL_STYLE);
