@@ -155,7 +155,7 @@ pub(super) unsafe fn make_font(px: i32, face: &str, weight: i32) -> HFONT {
     )
 }
 
-pub(super) unsafe fn close_picker() {
+pub unsafe fn close_picker() {
     super::keys::OPEN_HW.store(0, Ordering::SeqCst);
     let hw = HW.get();
     if !hw.is_null() {
