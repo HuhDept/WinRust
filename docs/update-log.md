@@ -6,7 +6,9 @@
 - Fork 仓库：https://github.com/June6699/WinRust
 - 分支：`fix/desktop-shell-fixes`
 - 上游基线：`f18cba51`（2026-12-25 重新 fetch 后 rebase；开始修改时的基线为 `8f0d4184`，期间上游新增 286 个提交）
-- 提交总数：本分支共 18 个提交（17 个功能/修复提交 + 本更新记录）
+- 提交总数：本分支共 20 个提交（18 个功能/修复提交 + 2 个文档提交）
+- Pull Request：https://github.com/HuhDept/WinRust/pull/2566
+- Release：https://github.com/June6699/WinRust/releases/tag/v0.8.9-june.1
 - 冲突处理：rebase 到 `f18cba51` 时，`ui/list_draw.rs` 保留上游新增的 `USAGE_W` 与完整 `card_bg`，同时保留本分支的 `draw_link_arrows`；`fullscreen/detect.rs` 保留上游新增的 `is_capture_overlay` 判断并叠加 QQ 截图放宽条件；`state.rs` 中本分支的 `MENU_SHORTCUT_DESKTOP` 从 `0x9020` 改为 `0x9038`，避开上游新增的 `MENU_LABEL`（`0x9020`）。其余提交自动合并。
 
 ## 功能与修复
@@ -79,15 +81,25 @@
 - 现在 `same_start_app` 通过解析快捷方式目标、比较可执行文件名和归一化应用名判断是否为同一应用：取消固定时删除所有匹配项，固定时不重复添加同一应用的别名，任务栏右键菜单的“从开始菜单移除/添加到开始菜单”标签也按同一规则判断。
 - 涉及文件：`plugins/topbar/src/fly/start/pins_io.rs`、`plugins/topbar/src/start_pins/mod.rs`；新增单元测试 `duplicate_shortcut_names_collapse_to_one_app` 通过。
 
+### 12. 多显示器副屏任务栏与固定图标顺序（`acfbf898`）
+
+- 副屏任务栏总开关是 rust-settings 的“多显示器 > 每个显示器显示任务栏”，对应标记 `%APPDATA%\topbar-primary-only.txt`：文件存在表示关闭，删除后 `second::enabled()` 才会创建副屏任务栏。“每个任务栏仅显示本显示器窗口”（`%APPDATA%\topbar-own-monitor.txt`）只决定任务栏显示哪些窗口，不会单独启用副屏任务栏。
+- 修复开启“每个任务栏仅显示本显示器窗口”后，固定在任务栏的应用（例如 Edge）在主屏打开后把窗口移到副屏，副屏任务栏的运行按钮跑到 WeChat 等图标后面、没有占用其固定槽位的问题。
+- 根因：`buttons/build.rs` 的 `by_monitor` 会把副屏上的运行窗口拆成新的按钮并追加到 `BTNS` 末尾；`second/layout.rs` 的 `pick` 先输出所有未运行的固定图标，再输出本显示器的条目，导致运行中的固定应用失去原固定顺序。
+- 现在 `pick` 按主屏固定项的原有顺序逐槽处理：当前显示器存在同 `pin` 的运行条目时，用它占该固定槽位；否则用主屏固定项作为未运行图标；最后追加本显示器的未固定按钮。`mon_id` 失败返回 0 时保持旧逻辑。
+- 涉及文件：`plugins/topbar/src/second/layout.rs`、`plugins/topbar/src/second/second_tests.rs`。
+- 验证：`scripts/check.ps1 -p topbar` 通过；`second::second_tests` 19 项通过，覆盖 `pinned_apps_keep_their_slot_on_each_bar` 与 `without_pins_only_the_idle_ones_go`。
+
 ## 验证与本机状态
 
-- 已验证：`cargo check -p rust-explorer -p topbar -p rust-settings` 通过；`cargo test -p topbar duplicate_shortcut_names_collapse_to_one_app` 通过。
-- 本机 `C:\Program Files\rust-explorer\rust-explorer.exe`、`C:\Program Files\topbar\topbar.exe`、`C:\Program Files\rust-settings\rust-settings.exe` 目前仍是 rebase 前部署的旧构建，尚未替换为上述提交对应版本。
+- 已验证：`scripts/check.ps1 -p topbar` 通过；`cargo check -p rust-explorer -p topbar -p rust-settings` 通过；`cargo test -p topbar duplicate_shortcut_names_collapse_to_one_app` 与 `cargo test -p topbar second::second_tests`（19 项）通过。
+- 本机 `C:\Program Files\rust-explorer\rust-explorer.exe`（SHA256 `e72896f3a08a1bc5c409530e8fd4c77c8db7712d899457bdcab7f653b92c573d`）、`C:\Program Files\topbar\topbar.exe`（SHA256 `8c46b5329b076dbd6a276e7f8561e111372dda94081fd2e9f72fbb39a645a57e`）、`C:\Program Files\rust-settings\rust-settings.exe`（SHA256 `dcb59d8721fff87d1c22e3d6be982f27b72b1e2f9b4880dbb3a2d8de1ff37bd6`）均已替换为本分支对应构建，`topbar.exe` 包含副屏固定图标顺序修复。
+- 本机双显示器状态：两个显示器均显示任务栏（`%APPDATA%\topbar-primary-only.txt` 已删除）；`%APPDATA%\topbar-own-monitor.txt` 内容为 `1`，每个任务栏只显示本显示器的窗口；副屏工作区已预留 48 px。
 - 重启方式：关闭全部 rust-explorer 窗口和 topbar，由 rs-shell 重新拉起桌面与 topbar，避免旧文件夹窗口残留成白窗。
 - 桌面布局文件 live/backup 哈希：`094976FEFFFAE4597EE39305FD2B5C07D329E809E714BB2ABD9DF48A70EA7739`。
 
 ## 已知限制与待办
 
-- 桌面重命名框的 UI 交互、桌面完整菜单属性和 Win 状态自愈均通过代码检查与针对性单元测试，没有向桌面发送模拟按键进行自动化 UI 验证，本轮也未在本机部署新构建。
+- 桌面重命名框、桌面完整菜单属性、Win 状态自愈和多显示器固定图标顺序均通过代码检查与针对性单元测试，没有向桌面发送模拟按键或自动化拖动窗口做 UI 验证。
 - 火绒右键管理启动慢尚未定位到具体原因，未修改注册表或右键 COM 扩展。
 - 官方更新器可能覆盖 `Program Files` 下的本地二进制，更新前需要重新部署。
