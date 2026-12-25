@@ -198,6 +198,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         WM_MOUSEWHEEL => {
             if k == Kind::Cal {
                 wheel_notes(hw, POINT { x, y }, (wp >> 16) as i16 as i32);
+            } else if k == Kind::Volume {
+                let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
+                if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
             } else if k == Kind::Start {
                 let steps = crate::bar_input::wheel_notches(i32::MIN, wp); // a touchpad sends many small parts of a notch
                 if steps == 0 {

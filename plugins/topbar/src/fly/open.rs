@@ -79,9 +79,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
+            Kind::Volume => read_volume(),
             Kind::Cal => {
                 reset_notes();
-                crate::notif::opened();
+                if cal_notifs_on() { crate::notif::opened(); }
                 crate::days::refresh();
             }
             Kind::Start => {

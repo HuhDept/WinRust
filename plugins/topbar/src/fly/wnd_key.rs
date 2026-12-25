@@ -74,7 +74,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
                 OVER.set(None);
-            } else if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
+            } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
                 REM_PAST.set(false);
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
@@ -102,6 +102,17 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
             InvalidateRect(hw, null(), 0);
             repaint_bar();
+        }
+        WM_KEYDOWN if k == Kind::Volume => {
+            if let Some(delta) = draw::volume_key_delta(wp as u16) {
+                add_volume(delta);
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
+            } else if wp as u16 == VK_SPACE {
+                toggle_mute();
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
+            }
         }
         WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
             if handle_group_rename_key(hw, wp) {
@@ -153,7 +164,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
                 return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
-            } else if k == Kind::Cal && !CAL_MINI.get() {
+            } else if k == Kind::Cal && cal_reminders_on() {
                 // typing in the calendar goes to the reminder field (the month alone has none)
                 quick_time::dismiss();
                 REM_PAST.set(false);

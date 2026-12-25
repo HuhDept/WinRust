@@ -68,6 +68,10 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
+    (79, "topbar-classic-flyouts.txt", false),
+    (80, "topbar-cal-clock.txt", false),
+    (81, "topbar-cal-no-reminders.txt", false),
+    (82, "topbar-cal-no-notifs.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -301,5 +305,24 @@ mod tests {
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(view_titles().len(), 9);
+    }
+
+    #[test]
+    fn classic_flyout_and_calendar_flags_exist_default_off_and_reset() {
+        let want = [
+            (79usize, "topbar-classic-flyouts.txt"),
+            (80, "topbar-cal-clock.txt"),
+            (81, "topbar-cal-no-reminders.txt"),
+            (82, "topbar-cal-no-notifs.txt"),
+        ];
+        for (id, file) in want {
+            assert!(FLAGS.contains(&(id, file, false)), "missing or inverted flag ({id}, {file})");
+        }
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(79))))));
+        let clock = sections::rows_for(cards::TopbarView::Clock);
+        for id in [80u8, 81, 82] {
+            assert!(clock.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(x)) if *x == id)), "missing clock toggle {id}");
+        }
     }
 }
