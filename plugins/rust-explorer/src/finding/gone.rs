@@ -147,6 +147,12 @@ mod tests {
         drop_hits(host.0, [path("f250")].into());
         assert_eq!((hits().len(), selected().2), (299, vec![path("f2")]));
         assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), top, "the list stays where it was scrolled to");
+
+        // Back leads to the folder behind the results, although nothing was visited before it
+        fs::write(path("e"), "e").unwrap();
+        nav(host.0, true);
+        assert!(!ui::searching() && cur_dir() == d);
+        assert_eq!(hits(), ["b", "c", "e"].map(PathBuf::from));
         let _ = fs::remove_dir_all(&d);
     }
 }
