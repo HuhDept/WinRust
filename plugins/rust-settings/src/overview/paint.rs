@@ -17,7 +17,7 @@ pub(crate) fn subtitle() -> String {
     DISP.with_borrow(|d| if d.name.is_empty() { what.into() } else { format!("{what} • {}", d.name) })
 }
 
-/// "C: 338 / 476 GB": how much of the system drive is used, in one unit.
+/// "C: 338 of 476 GB used": how much of the drive is used, in one unit.
 fn disk_text(letter: char, free: u64, total: u64) -> String {
     let gb = |b: u64| (b as f64 / (1u64 << 30) as f64).round() as u64;
     format!("{letter}: {}", drive_used_text(&gb(total.saturating_sub(free)).to_string(), &format!("{} GB", gb(total))))
@@ -118,7 +118,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                     Part::Disk => {
                         glass::field(g, r, t, rd(16), lit);
                         if let Some((letter, free, total)) = snap.disk.filter(|d| d.2 > 0) {
-                            let used = 1.0 - free as f32 / total as f32;
+                            let used = (1.0 - free as f32 / total as f32).clamp(0.0, 1.0);
                             let full = RECT { right: r.left + ((r.right - r.left) as f32 * used) as i32, ..r };
                             glass::fill_rounded_on(g, full, if used > 0.92 { winrust_common::style::BAD } else { t.accent }, 0.38, rd(16));
                             ink.body(12.0, &disk_text(letter, free, total), RECT { left: r.left + p(8), right: r.right - p(4), ..r }, t.fg, DT_LEFT);
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn disk_text_includes_drive_letter_and_used_of_total() {
-        assert_eq!(disk_text('C', 190 << 30, 1862 << 30), "C: 1672 из 1862 GB занято");
-        assert_eq!(disk_text('D', 600 << 30, 500 << 30), "D: 0 из 500 GB занято");
+        assert_eq!(disk_text('C', 190 << 30, 1862 << 30), format!("C: {}", drive_used_text("1672", "1862 GB")));
+        assert_eq!(disk_text('D', 600 << 30, 500 << 30), format!("D: {}", drive_used_text("0", "500 GB")));
     }
 }
