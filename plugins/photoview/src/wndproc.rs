@@ -34,7 +34,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
         KeyAction::Delete => menu::delete_current(hwnd),
         KeyAction::Copy => menu::copy(hwnd),
-        KeyAction::Reveal => menu::reveal(),
+        KeyAction::Reveal | KeyAction::Background => menu::file(hwnd, act),
         KeyAction::Zoom(closer) => {
             let mut rc: RECT = unsafe { std::mem::zeroed() };
             unsafe { GetClientRect(hwnd, &mut rc) };
@@ -256,7 +256,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Reveal, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
@@ -325,6 +325,7 @@ mod tests {
             KeyAction::Delete,
             KeyAction::Copy,
             KeyAction::Reveal,
+            KeyAction::Background,
             KeyAction::ActualSize,
             KeyAction::Fit,
             KeyAction::Zoom(true),

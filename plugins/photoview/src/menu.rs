@@ -1,4 +1,4 @@
-//! The right-click menu, and what is done with the file shown: copy, show in its folder, Recycle Bin.
+//! The right-click menu, and what is done with the file shown: copy, show in its folder, set as background, Recycle Bin.
 use crate::{APP, decode::Img, load, wide, wndproc::{KeyAction, run}};
 use std::{os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::null};
 use windows_sys::Win32::{
@@ -10,7 +10,7 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
-use winrust_common::{shortcuts::{self, Action}, t};
+use winrust_common::{live_wallpaper, shortcuts::{self, Action}, t, wallpaper};
 
 /// The file on screen. The previous picture stays there while the next one decodes: nothing may be done with one not shown yet.
 fn shown() -> Option<PathBuf> {
@@ -34,10 +34,25 @@ pub(crate) fn delete_current(hwnd: HWND) {
     }
 }
 
-pub(crate) fn reveal() {
-    if let Some(p) = shown() {
-        winrust_common::reveal(&p.to_string_lossy());
+/// What is done with the file itself, not with the picture on screen.
+pub(crate) fn file(hwnd: HWND, act: KeyAction) {
+    let Some(p) = shown() else { return };
+    let path = p.to_string_lossy();
+    if act == KeyAction::Reveal {
+        winrust_common::reveal(&path);
+    } else if let Err(e) = background(&path) {
+        unsafe { MessageBoxW(hwnd, wide(&e.to_string()).as_ptr(), wide("WinRust").as_ptr(), MB_OK | MB_ICONWARNING) };
     }
+}
+
+/// The desktop's background on every screen, as Rust Explorer's menu sets it.
+fn background(path: &str) -> std::io::Result<()> {
+    if !wallpaper::set(path) {
+        return Err(std::io::Error::last_os_error());
+    }
+    live_wallpaper::off();
+    wallpaper::end_slideshow();
+    wallpaper::clear_screens()
 }
 
 /// `lp`: the screen point, or -1 from the keyboard (the middle of the window then).
@@ -59,10 +74,12 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     };
     let copy = t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", es: "Copiar\tCtrl+C", de: "Kopieren\tStrg+C", fr: "Copier\tCtrl+C", tr: "Kopyala\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C");
     let folder = t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу");
+    let background = t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола");
     // None: a line between two groups; `false`: greyed without a picture
     let items = [
         Some((KeyAction::Copy, copy.to_string(), true)),
         Some((KeyAction::Reveal, folder.to_string(), true)),
+        Some((KeyAction::Background, background.to_string(), picture)),
         None,
         Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture)),
         Some((KeyAction::Fit, own(Action::PhotoFit), picture)),
