@@ -17,6 +17,22 @@ pub(crate) unsafe fn redraw_row(list: HWND, i: isize) {
     }
 }
 
+/// The wheel during a margin drag: the box stays anchored to the row it started at and takes the rows scrolled past.
+unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let first = || {
+        let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+        (SendMessageW(h, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize) != 0).then_some(r.top)
+    };
+    let before = first();
+    let result = DefSubclassProc(h, WM_MOUSEWHEEL, wp, lp);
+    if let (Some(from), Some(to)) = (before, first()) {
+        let cur = MARQUEE.with_borrow_mut(|m| m.as_mut().map(|m| { m.start.y += to - from; m.cur }));
+        if let Some(pt) = cur { move_margin_drag(h, pt); }
+        InvalidateRect(h, ptr::null(), 0); // the scroll moved the box's old picture along
+    }
+    result
+}
+
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
@@ -42,6 +58,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return result;
     }
+    if m == WM_MOUSEWHEEL && marquee_active(h) { return wheel_in_drag(h, wp, lp); }
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) && marquee_active(h) {
         let pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
         match m {
