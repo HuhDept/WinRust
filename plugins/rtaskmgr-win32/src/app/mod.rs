@@ -159,6 +159,7 @@ pub enum Act {
     ToggleAutostart,
     ToggleEtw,
     ToggleGpuTemp,
+    ToggleAskEnd,
     ShowWindow,
     RelaunchAdmin,
     Exit,
