@@ -180,6 +180,7 @@ pub enum Act {
     RefreshNow,
     SetSpeed(u8),
     CopyPerf,
+    CopyRow,
     ToggleCol(usize),
     ResetCols,
 }
@@ -260,6 +261,13 @@ pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_copied_row_has_the_shown_columns_in_their_order() {
+        let cells = ["notepad.exe", "4242", "", "0%"].map(String::from);
+        assert_eq!(super::actions::joined(&cells, &[0, 3, 1]), "notepad.exe\t0%\t4242");
+        assert_eq!(super::actions::joined(&cells, &[0, 2, 9, 1]), "notepad.exe\t\t\t4242");
+    }
+
     #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
