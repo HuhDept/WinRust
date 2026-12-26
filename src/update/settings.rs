@@ -40,7 +40,7 @@ pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String,
     let available = matches!(result, Ok(Some(_)));
     let applied = engine::manual_update(result, confirm, |v| autoupdate(Some(v)))?;
     Ok(applied.unwrap_or_else(|| if available {
-        t!("Обновление отменено", "Update canceled", ar: "أُلغي التحديث", tw: "已取消更新", uk: "Оновлення скасовано", es: "Actualización cancelada").into()
+        t!("Обновление отменено", "Update canceled", ar: "أُلغي التحديث", tw: "已取消更新", uk: "Оновлення скасовано", es: "Actualización cancelada", de: "Update abgebrochen").into()
     } else { String::new() }))
 }
 
@@ -101,15 +101,15 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
         enable()?;
-        let msg = t!("автообновление включено", "automatic updates enabled", ar: "التحديثات التلقائية مفعّلة", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", es: "actualizaciones automáticas activadas", tw: "已啟用自動更新", uk: "автооновлення ввімкнено").to_string();
+        let msg = t!("автообновление включено", "automatic updates enabled", ar: "التحديثات التلقائية مفعّلة", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", es: "actualizaciones automáticas activadas", tw: "已啟用自動更新", uk: "автооновлення ввімкнено", de: "Automatische Updates aktiviert").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     } else {
         if let Err(e) = crate::task::set_enabled(TASK, false) {
             log(&format!("autoupdate: disable task: {e}"));
-            return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", ar: "عُطّلت عمليات التحقق، لكن تعذر تعطيل المهمة: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}", uk: "Перевірку вимкнено, але завдання не вимкнено: {e}", es: "Comprobaciones desactivadas, pero no se pudo desactivar la tarea: {e}"));
+            return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", ar: "عُطّلت عمليات التحقق، لكن تعذر تعطيل المهمة: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}", uk: "Перевірку вимкнено, але завдання не вимкнено: {e}", es: "Comprobaciones desactivadas, pero no se pudo desactivar la tarea: {e}", de: "Prüfung deaktiviert, aber die Aufgabe konnte nicht deaktiviert werden: {e}"));
         }
-        let msg = t!("автообновление отключено", "automatic updates disabled", ar: "التحديثات التلقائية معطّلة", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新", es: "actualizaciones automáticas desactivadas", tw: "已停用自動更新", uk: "автооновлення вимкнено").to_string();
+        let msg = t!("автообновление отключено", "automatic updates disabled", ar: "التحديثات التلقائية معطّلة", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新", es: "actualizaciones automáticas desactivadas", tw: "已停用自動更新", uk: "автооновлення вимкнено", de: "Automatische Updates deaktiviert").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     }
@@ -181,7 +181,7 @@ pub(super) fn enable() -> Result<(), String> {
         }
     }
     let exe = self_exe().display().to_string();
-    let uninstall = format!("\"{exe}\" rollback --yes");
+    let uninstall = format!("\"{exe}\" rollback --yes --ask");
     let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ar: "لا يوجد إدخال في التطبيقات المثبّتة", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目", uk: "немає запису в «Установлених програмах»"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));

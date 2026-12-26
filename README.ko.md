@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal 스타일의 WinRust 바탕 화면: 파란색과 주황색 배경 위의 Rust Explorer와 설정, 아래쪽 바에 표시된 앱 아이콘과 CPU, 메모리" width="100%"></p>
 
@@ -132,6 +132,7 @@ UAC에서 **다른 관리자 계정**의 암호를 입력하더라도 시작 프
 - 설치 프로그램 첫 화면의 **Remove WinRust**를 누르면 Windows Search, 작업 표시줄, 파일 탐색기, 서비스 설정을 되돌립니다.
 - 설치 프로그램이 없는 경우(예: 백신이 삭제한 경우) **설정 → 앱 → 설치된 앱 → WinRust → 제거**를 실행하면 동일하게 제거됩니다.
 - 플러그인 하나만 제거하려면 `plugin-launcher uninstall <plugin>`을 사용하세요 ([명령줄](#명령줄) 참고).
+- 모두 제거하면 캐시와 로그도 삭제되고, 설정도 삭제할지 묻습니다 (명령줄에서는 `--settings`). 모드, 저장하지 않은 메모장 텍스트, 레지스트리 백업은 항상 남습니다.
 - **작업 표시줄이나 바탕 화면이 보이지 않게 된 경우:** Ctrl+Alt+Del → 작업 관리자 → 새 작업 실행 → `explorer.exe`를 입력한 다음 설치 프로그램에서 **Remove WinRust**를 누르세요.
 
 제거 시 `rust-explorer`는 설치 전에 저장한 서비스 시작 값과 `svchost` 그룹 임계값을 복원합니다. 시작 설정이 변경된 서비스는 변경 전 실행/중지 상태도 복원합니다. 오래된 설치에서는 저장된 값만 복원할 수 있습니다.
@@ -298,6 +299,8 @@ Windows 테마를 따라가려면 **Bar settings → Saved looks → Follow Wind
 선택한 스타일은 `%ProgramData%\WinRust\style.txt`에 저장됩니다.
 
 청록색 플로팅 독을 원하면 [Mist Teal](assets/themes/mist-teal.txt)의 두 줄을 `%ProgramData%\WinRust\themes.txt`(UTF-8)에 추가한 뒤 **Bar settings → Saved looks**에서 **Mist Teal Light** 또는 **Mist Teal Dark**를 선택하세요.
+
+[Resource colors](assets/themes/resource-colors.txt)에는 같은 방법으로 추가할 수 있는 스타일이 10개 더 있습니다. **Resource Blue**, **Purple**, **Green**, **Amber**, **Red**가 각각 Light와 Dark로 제공되며, CPU, 메모리, 디스크, 네트워크, GPU에 색이 하나씩 대응합니다. 작업 표시줄, 파일 관리자, 검색, 그리고 메모장과 계산기 같은 도구에 적용되고, 작업 관리자는 자체 색을 유지합니다. 나만의 스타일을 만들려면 한 줄을 복사해 이름과 `RRGGBB` 값을 바꾸세요.
 
 작업 표시줄 설정(투명도 섹션)에서 **미리 보기 배경 투명하게**를 켜면 Alt+Tab 및 작업 표시줄 창 미리 보기의 가장자리가 반투명해집니다. 창 카드, 제목, 실시간 썸네일은 불투명하게 유지됩니다. 기본값은 꺼짐이며 **작업 표시줄 불투명도**와 별개입니다.
 
@@ -482,7 +485,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (플러그인 이름 하나 이상 또는 기본 구성 요소 전체를 뜻하는 `all`; --yes가 없으면 경고만 표시)
 plugin-launcher update <plugin>|all        (cargo target\release 빌드에서 payload\에서 재설치)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (모두 제거)
+plugin-launcher rollback --yes [--settings] (모두 제거)
 plugin-launcher try [minutes]            (임시 폴더에서 15분간 작업 표시줄 체험 후 원래 상태로 복귀)
 plugin-launcher autoupdate               (WinRust-update 작업이 실행하는 업데이트 확인을 즉시 수행)
 ```

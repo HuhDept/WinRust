@@ -12,19 +12,13 @@ pub fn init(hi: HINSTANCE) {
 }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
-pub fn close() {
-    close_with(crate::mac(), winrust_common::motion::enabled());
-}
+pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
 
-pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe {
-        close_start_letters();
-        close_pin_group(h, true);
-        cancel_pin_drag(true);
-    }
+    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
@@ -32,12 +26,17 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         _ => {}
     }
     START_HW.store(0, Release);
+    FLY_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
+    RECLAIM_TRIES.set(0);
+    h
+}
+
+pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+    let h = detach_active();
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
-        if !fade {
-            unsafe { kill_ghost() };
-        }
+        if !fade { unsafe { kill_ghost() }; }
         return;
     }
     unsafe {
@@ -56,8 +55,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         kill_ghost();
         if fade {
             GHOST.set((h, now_ms(), FIN.get()));
-            KillTimer(h, 1);
-            KillTimer(h, 2);
+            KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER);
             winrust_common::frames::next(h, 3);
         } else {
             crate::liquid::forget(h);
@@ -68,22 +66,42 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
 
 /// Glass (Oxid) flyouts never fade in or out, so closing destroys them immediately instead of
 /// keeping a ghost window alive until a `DwmFlush`-paced timer arrives.
-pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool {
-    !glass && motion_enabled
-}
+pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool { !glass && motion_enabled }
 
-/// Closes without the fade (another flyout replaces it, or a fullscreen app needs the screen).
-pub fn close_now() {
-    close();
-    unsafe { kill_ghost() };
-}
-
-unsafe fn kill_ghost() {
-    let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
-    if !g.is_null() {
-        crate::liquid::forget(g);
-        DestroyWindow(g);
+/// Detaches the current flyout for seamless replacement without destroying it yet, keeping foreground ownership on this thread.
+pub(super) fn detach_for_replace() -> HWND {
+    let h = detach_active();
+    MPICK.take(); MCLOSE.take(); MHEAD_ACT.take();
+    unsafe {
+        kill_ghost();
+        if h.is_null() || IsWindow(h) == 0 { return null_mut(); }
+        let bar_held = start_bar::forget();
+        if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h { ReleaseCapture(); }
+        KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3);
+        crate::liquid::aside(h, true);
+        REPLACING.set(h);
+        h
     }
+}
+
+/// Closes without the fade (another flyout replaces it, an app is launched from Start, or a fullscreen app needs the screen).
+pub fn close_now() {
+    close_with(true, false);
+}
+
+const GHOST_MAX_AGE_MS: u64 = 500;
+
+pub(super) fn ghost_overdue(started_ms: u64, now: u64) -> bool { started_ms != 0 && now.saturating_sub(started_ms) >= GHOST_MAX_AGE_MS }
+
+/// Destroys a fading-out ghost flyout if its animation outlived `GHOST_MAX_AGE_MS` (e.g. a dropped frame tick).
+pub(crate) unsafe fn sweep_ghost() {
+    let (g, gt0, _) = GHOST.get();
+    if !g.is_null() && ghost_overdue(gt0, now_ms()) { kill_ghost(); }
+}
+
+pub(super) unsafe fn kill_ghost() {
+    let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
+    if !g.is_null() { crate::liquid::forget(g); DestroyWindow(g); }
 }
 
 pub(super) fn opening_opacity(now: u64) -> f32 {

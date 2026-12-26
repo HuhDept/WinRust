@@ -1,4 +1,4 @@
-use super::{eval::{categories, clean, convert, calc}, history, keys::press, num::{Num, show}};
+use super::{eval::{categories, clean, convert, calc}, history, keys::press, num::{Num, RADIANS, show}};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
@@ -25,6 +25,7 @@ pub(super) const TO: usize = 6;
 pub(super) const RESULT: usize = 7;
 pub(super) const KEY0: usize = 100; // BASE, then MEMORY
 pub(super) const EXTRA0: usize = 200; // SCI or PROG
+pub(super) const ANGLE: usize = 220; // DEG or RAD, under SCI
 
 thread_local! {
     pub(super) static MODE: Cell<Mode> = const { Cell::new(Mode::Standard) };
@@ -120,6 +121,7 @@ pub(super) fn set_mode(h: HWND, mode: Mode) {
         set_text(item(EXTRA0 + i), label.trim());
         visible(EXTRA0 + i, mode == Mode::Scientific || mode == Mode::Programmer);
     }
+    visible(ANGLE, mode == Mode::Scientific);
     visible(HISTORY, keys);
     visible(BASES, mode == Mode::Programmer);
     for id in [CAT, FROM, TO, RESULT] {
@@ -170,6 +172,7 @@ pub(super) fn layout(h: HWND) {
     for i in 0..12 {
         place(item(EXTRA0 + i as usize), gap + (i % 3) * kw, top + (i / 3 + 1) * kh, kw - gap, kh - gap);
     }
+    place(item(ANGLE), gap, top + 5 * kh, 3 * kw - gap, kh - gap);
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
 }
 
@@ -188,6 +191,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             store(Num::default());
             for i in 0..12 { ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i); }
+            ctl(h, "BUTTON", "DEG", WS_TABSTOP, 0, ANGLE);
             let cat = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, CAT);
             for (name, _) in categories() {
                 send(cat, CB_ADDSTRING, 0, w(name).as_ptr() as isize);
@@ -246,6 +250,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     }
                 }
                 history::CLEAR => history::clear(),
+                ANGLE if code == BN_CLICKED => {
+                    RADIANS.set(!RADIANS.get());
+                    set_text(item(ANGLE), if RADIANS.get() { "RAD" } else { "DEG" });
+                    unsafe { SetFocus(item(FIELD)) };
+                }
                 i if i >= KEY0 && code == BN_CLICKED => {
                     let key = if i >= EXTRA0 {
                         if MODE.get() == Mode::Programmer { PROG[i - EXTRA0] } else { SCI[i - EXTRA0] }

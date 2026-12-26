@@ -68,6 +68,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_ERASEBKGND => 1,
+            winrust_common::fg::WM_FORCE => {
+                winrust_common::fg::take_foreground(hwnd);
+                0
+            }
             overview::WM_SNAP => {
                 overview::take(APP.with_borrow(|a| a.drag.is_some()));
                 InvalidateRect(hwnd, null(), 0);
@@ -265,6 +269,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
             WM_DESTROY => {
+                winrust_common::window_memory::save(hwnd, "settings");
                 frame::shutdown();
                 KillTimer(hwnd, 4);
                 draw::clear_caches();

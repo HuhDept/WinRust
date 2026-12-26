@@ -3,7 +3,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemSer
 use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
 
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -28,7 +28,7 @@ impl DropT {
                 self.pin.set(false);
                 crate::ui::nav_pin_hot(false);
                 crate::ui::nav_hot(h.0 as i32);
-                return (!crate::this_pc(&h.1)).then_some(DropAt::Folder(h.1));
+                return (!crate::no_folder(&h.1)).then_some(DropAt::Folder(h.1));
             }
             let pin = self.pin_ok.get() && crate::ui::nav_pin_zone(p.x, p.y);
             self.pin.set(pin);
@@ -54,7 +54,7 @@ impl DropT {
         if crate::in_zip() || (row.is_none() && crate::ui::searching()) { return None; }
         row.or_else(|| {
             let dir = crate::cur_dir();
-            (!crate::this_pc(&dir)).then_some(DropAt::Folder(dir))
+            (!crate::no_folder(&dir)).then_some(DropAt::Folder(dir))
         })
     }
 
@@ -75,6 +75,15 @@ impl DropT {
 
     fn unlight(&self) {
         if self.own == crate::ui::nav_window() { crate::ui::nav_hot(-1); crate::ui::nav_pin_hot(false); } else { self.light(-1); }
+    }
+
+    fn sync_drop_hint(&self) {
+        let ins = crate::desk::inserting();
+        if ins == self.desc_set.get() { return; }
+        if let Some(o) = self.data.borrow().as_ref() {
+            super::drop_util::set_drop_description(o, ins, self.orig_desc.borrow().as_deref());
+            self.desc_set.set(ins);
+        }
     }
 
     unsafe fn offer(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) {
@@ -113,6 +122,10 @@ impl DropT {
 impl IDropTarget_Impl for DropT_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
+        let obj = o.ok().ok();
+        *self.data.borrow_mut() = obj.cloned();
+        *self.orig_desc.borrow_mut() = obj.and_then(super::drop_util::take_drop_description);
+        self.desc_set.set(false);
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
         self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
         *self.dragged.borrow_mut() = paths;
@@ -132,6 +145,7 @@ impl IDropTarget_Impl for DropT_Impl {
         }
         unsafe {
             self.offer(k, pt, e);
+            self.sync_drop_hint();
             if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
         }
         Ok(())
@@ -142,6 +156,7 @@ impl IDropTarget_Impl for DropT_Impl {
             let list = crate::ST.with_borrow(|st| st.list);
             if self.own == list as isize { crate::desk::hide_preview_ghost(list); }
         }
+        self.sync_drop_hint();
         if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
@@ -256,10 +271,7 @@ impl IDropTarget_Impl for DropT_Impl {
             return Ok(());
         }
         self.notify_drop(&o, pt, eff);
-        if crate::undo::shell_paste(self.main as *mut c_void, !copy, &paths, &to) {
-            unsafe { *e = eff }; // the source hears what was done only when it was
-        }
-        unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
+        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh) };
         Ok(())
     }
 }
@@ -277,7 +289,7 @@ pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Resu
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
     unsafe { RegisterDragDrop(HWND(list), &t) }
 }
 

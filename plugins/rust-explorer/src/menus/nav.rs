@@ -69,7 +69,7 @@ fn open_nav(h: HWND, path: &Path) {
 }
 
 pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
-    if sh::is_portable(&path) { return; }
+    if sh::is_portable(&path) || is_network(&path) { return; }
     // the fixed OneDrive row can be hidden; Home's menu brings it back
     let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::onedrive().is_some_and(|p| p == path) {
         Some((MENU_HIDE_ONEDRIVE, pins::Action::Unpin.label()))
