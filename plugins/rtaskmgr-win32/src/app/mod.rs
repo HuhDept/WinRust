@@ -151,6 +151,8 @@ pub enum Act {
     Affinity(bool),
     OpenDir,
     CopyCmd,
+    Properties,
+    Details,
     RuleLower,
     RuleNotify,
     RulePriority(u32),
@@ -209,6 +211,7 @@ pub struct App {
     pub tray: nwg::TrayNotification,
     #[allow(dead_code)] // the tray and the window keep using these handles: they must outlive them
     pub tray_icon: nwg::Icon,
+    pub tray_meter: RefCell<crate::tray_icon::TrayCpuMeter>,
     #[allow(dead_code)]
     pub icon_big: nwg::Icon,
     pub data: RefCell<Data>,
@@ -275,6 +278,13 @@ mod tests {
         assert_eq!(super::menus::shared(&[1, 7], class), None);
         assert_eq!(super::menus::shared(&[1, 12], class), None, "one that cannot be read");
         assert_eq!(super::menus::shared(&[], class), None);
+    }
+
+    #[test]
+    fn the_tip_of_a_cut_cell_has_an_end() {
+        assert_eq!(super::mouse::tip_text("conhost.exe --headless"), "conhost.exe --headless");
+        assert_eq!(super::mouse::tip_text(&"é".repeat(600)), "é".repeat(600));
+        assert_eq!(super::mouse::tip_text(&"é".repeat(601)), "é".repeat(600) + "…");
     }
 
     #[test]
