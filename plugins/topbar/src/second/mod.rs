@@ -1,17 +1,20 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
-//! dock itself, drawn a second time (dock.rs).
-//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips; a button with windows shows their
-//! previews on hover, and a click on one with several steps through them. A right click opens the same menus as on the primary
-//! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
+//! dock itself, drawn a second time (dock.rs); on the Left and Right edges it stands vertically along the monitor's height.
+//! A button with windows shows their previews on hover, and a click on one with several steps through them. A right click
+//! opens the same menus as on the primary bar (app menu, the bar menu, Start, the clock), next to this bar at the click.
 use super::*;
+use super::workarea::{bar_rect_edge, work_edge};
+#[cfg(test)]
 use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 mod dock; // the Oxid dock on these monitors
+mod dock_anim;
 mod dock_mouse;
 pub(crate) use dock::{hides, icon_for, lent, tick};
+pub(crate) use dock_anim::is_sliding as dock_sliding;
 pub(crate) use dock_mouse::fly_pos;
 
 thread_local! {
@@ -204,23 +207,49 @@ pub(crate) unsafe fn clear_icons() {
     }
 }
 
+/// The screen edge the bars currently stand on.
+pub(crate) fn current_edge() -> workarea::Edge {
+    match i18n::style::side() {
+        i18n::style::Side::Left => workarea::Edge::Left,
+        i18n::style::Side::Right => workarea::Edge::Right,
+        _ if at_top() => workarea::Edge::Top,
+        _ => workarea::Edge::Bottom,
+    }
+}
+
 mod clock_width;
 mod draw;
 mod layout;
 mod monitors;
+mod vertical;
 mod wnd;
 #[cfg(test)]
 mod second_tests;
 
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
-pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+
+pub(crate) unsafe fn raise() {
+    for (w, _) in bars() {
+        if IsWindowVisible(w) != 0 {
+            SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
+pub(crate) use vertical::{menu_pos, panel_pos, panel_room, preview_pos, start_y};
 
 /// The rectangle of the bar `hwnd` on the screen and that of its monitor, None for a window that is not one of these bars.
 pub(crate) unsafe fn bar_and_monitor(hwnd: HWND) -> Option<(RECT, [i32; 4])> {
     let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
     let mut r: RECT = zeroed();
     (GetWindowRect(hwnd, &mut r) != 0).then_some((r, m))
+}
+
+/// The monitor a secondary bar belongs to (from its stored monitor rect, even while sliding off-screen).
+pub(crate) unsafe fn monitor_of(hwnd: HWND) -> Option<HMONITOR> {
+    let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
+    Some(MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST))
 }
 
 /// The bar and the button the pointer is on.

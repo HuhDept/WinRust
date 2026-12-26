@@ -3,6 +3,11 @@
 // volume, battery and date/time on the right. `--restore` brings the normal taskbar back (used by uninstall).
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
+// Heap profiling with dhat, gated behind the `dhat` feature so normal builds keep the system allocator.
+// Enables `bench_background_allocs` (see main_tests.rs); run it with `--features dhat`.
+#[cfg(feature = "dhat")]
+#[global_allocator]
+static ALLOC: dhat::Alloc = dhat::Alloc;
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -23,6 +28,7 @@ mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
+mod system_theme;
 mod widgets; // the mods' widgets on the bar
 mod emoji;
 mod hist;
@@ -67,6 +73,7 @@ mod soda_music; // the floating taskbar player beside Search
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
 mod arrange; // the Windows 10 arrangements of the menu: cascade, stacked, side by side, and their undo
+mod agent; // Claude Code's hooks, shown in the island
 mod island; // the Dynamic Island: a collapsible pill / notch at the top of the screen
 mod thumbs;
 mod fit;
@@ -100,7 +107,9 @@ mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod tiler; // automatic tiling while it is switched on
 mod snap_group;
+mod unsnap; // a snapped window gets its size back when pulled away
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
@@ -209,6 +218,7 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
 
 fn main() {
+    winrust_common::launch::trust_env();
     winrust_common::crash::log_panics("topbar");
     if std::env::args().len() == 1 && winrust_common::launch::leave_job() {
         return; // the bar of an account without admin rights, from its logon task

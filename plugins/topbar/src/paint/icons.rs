@@ -51,13 +51,6 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     GdipDeleteGraphics(g);
 }
 
-/// Bars lit at time `ms` while charging: 0, 1 … 4, over again.
-fn charge_bars(ms: u64) -> i32 {
-    (ms / CHARGE_STEP_MS % (CHARGE_BARS as u64 + 1)) as i32
-}
-
-/// The inside of the battery outlined by `b`: the level; while charging bars that fill up one by one, as on an old Nokia;
-/// plugged in but not charging (full, or held by a charge limit), or with the animation off, the level with a bolt.
 pub(crate) static CHARGING: AtomicBool = AtomicBool::new(false); // BatteryFlag 8; plugged in alone is not charging
 /// On while Windows' battery saver (or the "best power efficiency" power mode) is in force; read once a second with the
 /// rest of the battery state (quick::energy_saver).
@@ -70,24 +63,19 @@ pub(crate) fn battery_color(pct: i32, ac: bool, saver: bool, normal: u32) -> u32
 }
 
 /// Whether the battery's bars move now: only while it charges, and unless the animation is off (NoChargeAnim).
-pub(super) fn battery_moves(pct: i32, ac: bool) -> bool {
+pub(crate) fn battery_moves(pct: i32, ac: bool) -> bool {
     charge_moves(pct, ac, CHARGING.load(Relaxed), opt(Opt::NoChargeAnim) != 0)
 }
 pub(super) fn charge_moves(pct: i32, ac: bool, charging: bool, still: bool) -> bool {
     ac && charging && !still && (0..100).contains(&pct)
 }
 
-pub(super) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u32) {
+pub(crate) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u32) {
     let (left, top, bottom, w) = (b.left + sc(2), b.top + sc(2), b.bottom - sc(2), b.right - b.left - sc(4));
-    if battery_moves(pct, ac) {
-        let gap = sc(1).max(1);
-        for k in 0..charge_bars(now_ms()) {
-            let (l, r) = (left + (w + gap) * k / CHARGE_BARS, left + (w + gap) * (k + 1) / CHARGE_BARS - gap);
-            fill(dc, RECT { left: l, top, right: r, bottom }, col, sc(1));
-        }
-        return;
+    let width = (w * pct.clamp(0, 100) + 50) / 100;
+    if width > 0 {
+        fill(dc, RECT { left, top, right: left + width, bottom }, col, sc(1));
     }
-    fill(dc, RECT { left, top, right: left + (w * pct / 100).max(sc(1)), bottom }, col, sc(2));
     if ac {
         bolt(dc, RECT { top: b.top - sc(4), bottom: b.bottom + sc(4), ..b });
     }
@@ -133,12 +121,23 @@ pub(crate) unsafe fn icon_of(h: HWND) -> HICON {
     exe_icon_of(h)
 }
 
+thread_local! {
+    static FALLBACK_EXE_ICONS: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+}
+
+/// Destroys fallback SHGetFileInfo icons cached by `exe_icon_of` when icons reload.
+pub(crate) unsafe fn clear_exe_icons() {
+    FALLBACK_EXE_ICONS.with_borrow_mut(|cache| {
+        for (_, ic) in cache.drain() {
+            if ic != 0 { DestroyIcon(ic as HICON); }
+        }
+        cache.shrink_to_fit();
+    });
+}
+
 unsafe fn exe_icon_of(h: HWND) -> HICON {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
-    thread_local! {
-        static EXE_ICONS: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
-    }
     let mut pid = 0u32;
     GetWindowThreadProcessId(h, &mut pid);
     if pid == 0 {
@@ -156,7 +155,7 @@ unsafe fn exe_icon_of(h: HWND) -> HICON {
         return null_mut();
     }
     let key = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
-    EXE_ICONS.with_borrow_mut(|cache| {
+    FALLBACK_EXE_ICONS.with_borrow_mut(|cache| {
         if let Some(&ic) = cache.get(&key) {
             return ic as HICON;
         }

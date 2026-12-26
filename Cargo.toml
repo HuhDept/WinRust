@@ -26,8 +26,20 @@ name = "install-task"
 path = "src/task.rs"
 
 [[test]]
+name = "cli-list"
+path = "src/cli/list.rs"
+
+[[test]]
 name = "install-preview"
 path = "src/cli/preview.rs"
+
+[[test]]
+name = "cli-wintools"
+path = "src/cli/wintools.rs"
+
+[[test]]
+name = "ui-wintools-state"
+path = "src/ui/wintools_state.rs"
 
 [[test]]
 name = "update-manifest"
@@ -49,8 +61,20 @@ name = "install-put"
 path = "src/install/put.rs"
 
 [[test]]
+name = "install-shell"
+path = "src/install/shell.rs"
+
+[[test]]
+name = "install-lyrics"
+path = "src/install/lyrics.rs"
+
+[[test]]
 name = "install-sid"
 path = "src/install/sid.rs"
+
+[[test]]
+name = "install-journal"
+path = "src/install/journal/ops.rs"
 
 [[test]]
 name = "explorer-folder-backups"
@@ -80,6 +104,8 @@ members = [
     "plugins/rs-wallpaper",
     "plugins/wiztree",
     "plugins/photoview",
+    "plugins/view-bar-spotify",
+    "plugins/rusty-lyrics",
     "plugins/debloat",
     "plugins/purge",
     "plugins/rust-settings",
@@ -94,8 +120,7 @@ exclude = ["plugins/rust-search", "vendor/rust-glass"]
 
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = "thin"
 panic = "abort"
 strip = true
 
@@ -140,6 +165,9 @@ unnecessary_sort_by = "allow"
 
 [lints]
 workspace = true
+
+[profile.release.package.rust-explorer]
+opt-level = 3 # its own ZIP engine: packing 6 % and unpacking 11 % faster, the exe grows by 0.9 MB
 
 [profile.release.package.topbar]
 opt-level = 3 # the macOS style writes its glass and its fills into pixels itself: speed over size

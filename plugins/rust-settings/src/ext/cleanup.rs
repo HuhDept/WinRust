@@ -3,7 +3,8 @@
 use winrust_common::files::{TEMP_AGE, clean_dir, dir_bytes};
 use std::{
     ptr::null,
-    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::{Mutex, atomic::{AtomicU64, Ordering::Relaxed}},
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::Foundation::*;
 
@@ -18,8 +19,23 @@ fn temp_dir() -> std::path::PathBuf {
     std::env::temp_dir()
 }
 
-/// Measures the temp folder in a thread (it can be large); `done` runs afterwards.
+const TEMP_EVERY: Duration = Duration::from_secs(600);
+static TEMP_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn temp_due(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= TEMP_EVERY)
+}
+
+/// Measures the temp folder in a thread; `done` runs afterwards. Not again for 10 minutes: tens of thousands of files take
+/// seconds of a core.
 pub fn measure_temp(done: impl FnOnce() + Send + 'static) {
+    {
+        let Ok(mut at) = TEMP_AT.lock() else { return };
+        if !temp_due(*at, Instant::now()) {
+            return;
+        }
+        *at = Some(Instant::now());
+    }
     std::thread::spawn(move || {
         TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
         done();
@@ -31,12 +47,12 @@ pub fn clean_temp(done: impl FnOnce(String) + Send + 'static) {
     std::thread::spawn(move || {
         let (b, n) = clean_dir(&temp_dir(), TEMP_AGE);
         TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
-        done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", n, crate::power::size(b)));
+        done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ar: "الملفات المحذوفة: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", n, crate::power::size(b)));
     });
 }
 
 fn measuring_text() -> String {
-    t!("считаю…", "measuring…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…").into()
+    t!("считаю…", "measuring…", ar: "جارٍ القياس…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…").into()
 }
 
 pub fn temp_text() -> String {
@@ -78,7 +94,7 @@ pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
 pub(super) fn format_bin(raw: u64) -> String {
     match raw {
         BIN_UNSET | BIN_BUSY => measuring_text(),
-        0 => t!("пуста", "empty", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня").into(),
+        0 => t!("пуста", "empty", ar: "فارغ", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня").into(),
         b => crate::power::size(b),
     }
 }
@@ -101,3 +117,16 @@ pub fn empty_bin(hwnd: HWND) -> bool {
 // Windows' own night light is an undocumented per-build registry blob, so this is a colour-temperature filter of its own:
 // a gamma ramp on every display, kept by a small background process of this exe (`--nightlight`) that follows the setting.
 
+
+#[cfg(test)]
+mod temp_tests {
+    use super::*;
+
+    #[test]
+    fn temp_is_measured_again_only_after_ten_minutes() {
+        let t = Instant::now();
+        assert!(temp_due(None, t));
+        assert!(!temp_due(Some(t), t + TEMP_EVERY - Duration::from_secs(1)));
+        assert!(temp_due(Some(t), t + TEMP_EVERY));
+    }
+}

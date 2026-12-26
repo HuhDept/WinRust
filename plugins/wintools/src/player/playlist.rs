@@ -34,7 +34,14 @@ pub fn srt(text: &str) -> Vec<Cue> {
 
 /// The entries of an .m3u list; relative ones start at the list's folder.
 pub fn m3u(text: &str, dir: &Path) -> Vec<PathBuf> {
-    text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains("://")).map(|l| { let p = dir.join(l); if p.is_absolute() { std::path::absolute(&p).unwrap_or(p) } else { p } }).collect() // `..` resolved, as `open` does
+    text.lines().map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains("://"))
+        .map(|line| {
+            let path = dir.join(line);
+            // Match the path used for playback even when the playlist itself was opened by a relative path.
+            std::path::absolute(&path).unwrap_or(path)
+        })
+        .collect()
 }
 
 
@@ -55,12 +62,28 @@ pub(super) fn folder_of(file: &Path) -> Vec<PathBuf> {
 }
 
 /// The neighbour of `cur` in the playlist, wrapping around.
-pub fn neighbour(files: &[PathBuf], cur: usize, step: isize) -> Option<PathBuf> {
-    files.get(cur)?;
-    Some(files[(cur as isize + step).rem_euclid(files.len() as isize) as usize].clone())
+pub fn neighbour(count: usize, cur: usize, step: isize) -> Option<usize> {
+    (cur < count).then(|| (cur as isize + step).rem_euclid(count as isize) as usize)
 }
 
 
+
+/// What follows the end of a file.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Repeat {
+    Off,
+    File,
+    List,
+}
+
+/// How far to go in a list of `count` when file `cur` ends: 0 = the same file again, None = the player stops.
+pub fn after_end(repeat: Repeat, cur: Option<usize>, count: usize) -> Option<isize> {
+    match repeat {
+        Repeat::File => Some(0),
+        Repeat::List => Some(1),
+        Repeat::Off => cur.is_some_and(|c| c + 1 < count).then_some(1),
+    }
+}
 
 pub fn clock(ticks: i64) -> String {
     let s = ticks / TICKS;

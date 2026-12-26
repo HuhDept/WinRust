@@ -5,6 +5,8 @@ mod start;
 mod start_pins_ui;
 mod radio;
 mod bt;
+mod cal_keys;
+mod cal_wheel;
 mod calendar;
 mod quick_time;
 mod tiles;
@@ -18,14 +20,19 @@ pub(crate) use draw::win7;
 mod hover;
 mod ime;
 mod reads;
+mod rem_rows;
 mod actions;
 mod actions_panel;
 mod layout;
+mod menu_keys;
 mod open;
 mod panel;
+mod panel_keys;
 mod pos;
+mod start_bar;
 mod state;
 mod sync;
+mod wheel;
 mod wnd;
 mod wnd_key;
 mod wnd_mouse;
@@ -42,6 +49,7 @@ use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
 use state::*;
 use sync::*;
+use wheel::*;
 use wnd::proc;
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
@@ -117,6 +125,7 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
+    StartScroll, // the strip of Start's scrollbar
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
     PinGroupBackdrop, // dimmed area behind an open Pinned Group card
     PinGroupCard, // empty area inside an open Pinned Group card
@@ -252,7 +261,7 @@ pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
 /// Update Start without clearing its session history when switching between enabled layouts.
 pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
     crate::set_opt(crate::Opt::StartRecent, layout as u32);
-    if is_open(Kind::Start) && !crate::mac() {
+    if is_open(Kind::Start) && !crate::start_mac() {
         clamp_start_scroll(size(Kind::Start).0);
         unsafe { invalidate() };
     }
@@ -260,7 +269,7 @@ pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
 
 /// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) unsafe fn pinned_page_option_changed() {
-    if !is_open(Kind::Start) || crate::mac() {
+    if !is_open(Kind::Start) || crate::start_mac() {
         return;
     }
     close_pin_group(FH.get(), false);
@@ -268,6 +277,10 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     clamp_start_scroll(size(Kind::Start).0);
     invalidate();
 }
+
+/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
+pub(super) fn fly_glass(k: Kind) -> bool { fly_glass_of(style().glass(), k, crate::start_win7()) }
+pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
 pub fn note(s: &str) {

@@ -207,7 +207,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         WM_TIMER if wp == super::rename::BLINK_TIMER_ID => { super::rename::blink_tick(h); return 0; }
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {
-            let hit = hit_item(h, pt);
+            crate::fences::clear_selections(); let hit = hit_item(h, pt); // clicking the desktop or one of its icons cancels fence highlights
             if hit < 0 {
                 SetFocus(h); SetCapture(h);
                 let keep = GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_SHIFT as i32) < 0;
@@ -239,7 +239,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             return r;
         }
         WM_RBUTTONDOWN => {
-            let hit = hit_item(h, pt);
+            crate::fences::clear_selections(); let hit = hit_item(h, pt);
             let r = DefSubclassProc(h, m, wp, if hit >= 0 { remap_tile_lp(h, lp, hit) } else { lp });
             request_render(h);
             return r;

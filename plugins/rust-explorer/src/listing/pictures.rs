@@ -19,6 +19,7 @@ pub(crate) fn renumber() {
 pub(crate) fn forget() {
     FREE.take();
     THUMB_ICONS.with_borrow_mut(HashMap::clear);
+    THUMB_ICONS_GROUPED.with_borrow_mut(HashMap::clear);
     ST.with_borrow_mut(|st| {
         let State { rows, hidden, .. } = st;
         rows.iter_mut().chain(hidden.iter_mut().flatten()).for_each(|r| r.thumb = -2);
@@ -61,7 +62,7 @@ pub(crate) unsafe fn arrived(era: u32, row: usize, bmp: isize) { unsafe {
     // a picture made for the size before a Ctrl+wheel step does not fit the new image list
     let mut bm: BITMAP = std::mem::zeroed();
     GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-    if !wm::LISTING.is_live(era) || bm.bmWidth != thumb() { return; }
+    if icons_only::on() || !wm::LISTING.is_live(era) || bm.bmWidth != thumb() { return; }
     let (list, images, grouped) = ST.with_borrow(|st| (st.list, if st.grouped_icons { st.ghiml } else { st.himl }, st.grouped_icons));
     // the grouped icon view has its own taller image list, which leaves room above the picture for the heading
     let pic = if grouped { sh::pad_group(bmp as _) as isize } else { bmp };
@@ -80,13 +81,38 @@ pub(crate) unsafe fn arrived(era: u32, row: usize, bmp: isize) { unsafe {
     };
     if grouped { DeleteObject(pic as _); }
     if place < 0 { return; }
-    let shown = ST.with_borrow_mut(|st| st.rows.get_mut(row).map(|r| r.thumb = place).is_some());
-    if shown { put(list, LVM_REDRAWITEMS, row, row as isize); } else { release(vec![place]); }
+    // the icon shown while Windows was still making the picture leaves its place
+    let Some(old) = ST.with_borrow_mut(|st| st.rows.get_mut(row).map(|r| std::mem::replace(&mut r.thumb, place))) else { return release(vec![place]) };
+    if old >= 0 { release(vec![old]); }
+    put(list, LVM_REDRAWITEMS, row, row as isize);
 }}
+
+/// WM_PICTURE: the picture of a file is there now. Its row is asked for once more, unless it has not been near the screen yet.
+pub(crate) unsafe fn made_later(wp: WPARAM, lp: LPARAM) {
+    let Some(path) = (unsafe { sh::picture_path(wp, lp) }) else { return };
+    let row = ST.with_borrow(|st| if st.thumbs { asked_row(&st.dir, &st.rows, &path) } else { None });
+    if let Some(row) = row { thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row, path, make: false }); }
+}
+
+/// The row of the file `path` in the folder (or search) `dir`, if its picture was asked for.
+fn asked_row(dir: &Path, rows: &[Row], path: &Path) -> Option<usize> {
+    let path = path.to_string_lossy();
+    rows.iter().position(|r| !r.hdr && r.thumb != -2 && same_path(&crate::exact::row_path(dir, &r.name).to_string_lossy(), &path))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_made_later_goes_to_the_row_that_asked_for_it() {
+        let hits = [row("a.png", 1, 3), row("b.png", 1, -2), row(r"D:\other\a.png", 1, -1)];
+        let at = |p: &str| asked_row(Path::new(r"D:\photos"), &hits, Path::new(p));
+        assert_eq!(at(r"D:\Photos\a.png"), Some(0), "it shows its type's icon until now");
+        assert_eq!(at(r"D:\photos\b.png"), None, "not asked for yet: the cache has it when it is");
+        assert_eq!(at(r"D:\other\a.png"), Some(2), "a search hit");
+        assert_eq!(at(r"D:\photos\new.png"), None);
+    }
 
     fn row(name: &str, time: u64, thumb: i32) -> Row { Row { display_date: None, name: name.into(), dir: false, size: 1, time, icon: -1, thumb, hdr: false, grp: -1 } }
 

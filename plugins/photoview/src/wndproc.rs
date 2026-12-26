@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    buttons, cache, decode, frame, full, go, menu, open, title, view, wide, zoom_by,
+    anim, buttons, cache, decode, frame, full, go, menu, open, title, view, wide, zoom_by,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{
@@ -34,7 +34,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
         KeyAction::Delete => menu::delete_current(hwnd),
         KeyAction::Copy => menu::copy(hwnd),
-        KeyAction::Reveal => menu::reveal(),
+        KeyAction::Reveal | KeyAction::Background => menu::file(hwnd, act),
         KeyAction::Zoom(closer) => {
             let mut rc: RECT = unsafe { std::mem::zeroed() };
             unsafe { GetClientRect(hwnd, &mut rc) };
@@ -56,6 +56,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
             APP.with_borrow_mut(|a| {
                 if let Some(i) = a.img.as_ref() {
                     a.img = Some(Arc::new(decode::turned(i, cw)));
+                    a.turns = (a.turns + if cw { 1 } else { 3 }) % 4;
                     a.img_gen = a.img_gen.wrapping_add(1);
                     (a.zoom, a.off) = (None, (0.0, 0.0));
                     a.small.clear();
@@ -75,7 +76,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             winrust_common::icons::apply(hwnd, 1);
             return 0;
         }
-        if let Some(r) = buttons::message(hwnd, msg, wp, lp) {
+        if let Some(r) = buttons::message(hwnd, msg, wp, lp).or_else(|| anim::message(hwnd, msg, lp)) {
             return r;
         }
         let client = || {
@@ -124,6 +125,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 if g != GEN.load(Relaxed) {
                     start_decode(hwnd); // skipped while the decoders were busy
                 } else {
+                    anim::reset();
                     cancel_hq(hwnd);
                     APP.with_borrow_mut(|a| match r {
                         Ok(i) => {
@@ -132,7 +134,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                             a.immediate_hq = true;
                             (a.img, a.note) = (Some(Arc::new(i)), String::new())
                         }
-                        Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
+                        Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ar: "تعذّر فتح هذه الصورة: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
@@ -205,8 +207,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 0
             }
-            WM_LBUTTONUP => {
-                ReleaseCapture();
+            // the button, or the mouse going to another window in the middle of a drag (Alt+Tab, a message)
+            WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                if msg == WM_LBUTTONUP {
+                    ReleaseCapture();
+                }
                 APP.with_borrow_mut(|a| a.drag = None);
                 0
             }
@@ -232,7 +237,9 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 use winrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
-                    run(hwnd, act);
+                    if allow_key_event(act, lp) {
+                        run(hwnd, act);
+                    }
                 } else if msg == WM_SYSKEYDOWN {
                     return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
                 }
@@ -249,7 +256,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Reveal, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
@@ -284,5 +291,61 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
         };
     }
     (mods == MOD_CONTROL && vk == b'C' as u32 && !taken(mods, vk)).then_some(KeyAction::Copy)
+}
+
+/// Skips Windows key auto-repeat (bit 30 of `lParam`) for full-bitmap rotations, keeping repeat for navigation and zoom.
+pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool { !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_))) }
+
+#[cfg(test)]
+mod tests {
+    use super::{APP, DECODING, KeyAction, Relaxed, WM_IMG, allow_key_event, anim, decode, proc};
+
+    #[test]
+    fn stale_decode_leaves_the_current_animation_rotated() {
+        APP.with_borrow_mut(|a| a.turns = 1);
+        anim::MOVING.store(true, Relaxed);
+        DECODING.fetch_add(1, Relaxed);
+        let stale: (u32, Result<decode::Img, String>) = (u32::MAX, Err(String::new()));
+        // The album is empty in this test, so the stale result cannot start another decode.
+        unsafe { proc(std::ptr::null_mut(), WM_IMG, 0, Box::into_raw(Box::new(stale)) as isize) };
+        let moving = anim::MOVING.swap(false, Relaxed);
+        assert_eq!(APP.with_borrow(|a| a.turns), 1);
+        assert!(moving);
+    }
+
+    #[test]
+    fn rotate_skips_key_auto_repeat_while_other_actions_keep_repeating() {
+        const FIRST: isize = 0x0013_0001; // scan code + repeat count 1, previous state up
+        const REPEAT: isize = (1 << 30) | 0x0013_0001;
+
+        assert!(allow_key_event(KeyAction::Rotate(true), 0));
+        assert!(allow_key_event(KeyAction::Rotate(false), 0));
+        assert!(allow_key_event(KeyAction::Rotate(true), FIRST));
+        assert!(allow_key_event(KeyAction::Rotate(false), FIRST));
+        assert!(!allow_key_event(KeyAction::Rotate(true), 1 << 30));
+        assert!(!allow_key_event(KeyAction::Rotate(false), 1 << 30));
+        assert!(!allow_key_event(KeyAction::Rotate(true), REPEAT));
+        assert!(!allow_key_event(KeyAction::Rotate(false), REPEAT));
+
+        for act in [
+            KeyAction::Close,
+            KeyAction::Next,
+            KeyAction::Prev,
+            KeyAction::First,
+            KeyAction::Last,
+            KeyAction::Delete,
+            KeyAction::Copy,
+            KeyAction::Reveal,
+            KeyAction::Background,
+            KeyAction::ActualSize,
+            KeyAction::Fit,
+            KeyAction::Zoom(true),
+            KeyAction::Zoom(false),
+            KeyAction::FullScreen,
+        ] {
+            assert!(allow_key_event(act, FIRST), "{act:?} should fire on initial press");
+            assert!(allow_key_event(act, REPEAT), "{act:?} should keep working on key auto-repeat");
+        }
+    }
 }
 

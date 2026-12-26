@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "WheelVolIcon"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -203,4 +203,45 @@ fn the_wheel_glides_to_its_place_and_stops_there() {
         }
         assert!(frames < 40);
     }
+}
+
+#[test]
+fn system_icon_choices_are_in_persisted_order() {
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Системные значки").unwrap();
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected system icon themes") };
+    assert_eq!(values, &["Classic", "Lucide", "Fluent", "Rounded", "ItsHover", "Compact"]);
+    assert_eq!(crate::OPTS[Opt::SystemIcons as usize].1, "topbar-system-icons.txt");
+}
+
+#[test]
+fn start_power_visibility_toggles_appear_in_buttons_section() {
+    let page = unsafe { rows(3) };
+    assert!(page.iter().any(|r| r.label == "Кнопки питания в меню Пуск" && matches!(r.kind, Kind::Head)));
+    for &id in crate::fly::base_power_order() {
+        let (_, label) = crate::fly::power_face(id);
+        let row = page.iter().find(|r| r.label == label && matches!(r.kind, Kind::Toggle(_)));
+        assert!(row.is_some(), "missing Start power toggle for id {id} ({label})");
+    }
+    assert_eq!(crate::OPTS[Opt::HideStartPower as usize].1, "topbar-hide-start-power.txt");
+}
+
+#[test]
+fn hide_slide_row_offers_normal_fast_and_off() {
+    let row = rows_bar::hide_slide_row();
+    assert_eq!(row.label, "Анимация выдвижения");
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected slide speed choices") };
+    assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
+    assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
+}
+
+#[test]
+fn start_logo_option_and_choices_stay_consistent() {
+    assert_eq!(Opt::StartLogo as usize, crate::OPTS.len() - 1);
+    assert_eq!(crate::OPTS[Opt::StartLogo as usize].1, "topbar-start-icon.txt");
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Логотип кнопки «Пуск»").expect("start logo picker");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected start logo choices") };
+    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11"]);
+    assert!(selected.is_some());
 }

@@ -108,14 +108,14 @@ pub fn status_text() -> Option<String> {
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
+        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
     }
     Some(s + "\u{2026}")
 }
@@ -129,6 +129,13 @@ pub fn busy() -> bool {
 fn background_io() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
+/// Takes a job thread out of background mode again. For a job that is one call into the shell: on a busy PC a background
+/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+fn foreground_io() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
 }
 
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
@@ -260,7 +267,7 @@ use volume::{BIG, SEEK_CACHE, copy_file, copy_product, drive_slot};
 pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
-use walk::{JobProduct, job_done, outermost, path_inside, walk};
+use walk::{JobProduct, job_done, outermost, path_inside, walk, walk_in};
 
 #[cfg(test)]
 mod tests {
@@ -279,6 +286,19 @@ mod tests {
         fs::write(root.join("src/one.txt"), "hello").unwrap();
         fs::write(root.join("src/a/two.bin"), vec![7u8; 300_000]).unwrap();
         fs::write(root.join("src/a/b/empty"), "").unwrap();
+    }
+
+    #[test]
+    fn a_job_thread_can_leave_background_mode() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        // Windows refuses to enter background mode twice, so that call tells which mode the thread is in
+        let enters = || unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0;
+        std::thread::spawn(move || {
+            background_io();
+            assert!(!enters(), "the thread is in background mode");
+            foreground_io();
+            assert!(enters(), "the thread has left background mode");
+        }).join().unwrap();
     }
 
     #[test]
@@ -1122,5 +1142,76 @@ mod tests {
         assert_eq!(fs::read_to_string(&one).unwrap(), "1");
         assert!(!dst.join("one.txt").exists());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn walk_copy_and_zip_skip_broken_directory_junctions() {
+        struct Guard(PathBuf, PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir(&self.0);
+                let _ = fs::remove_dir_all(&self.1);
+            }
+        }
+        let d = tmp("broken-junction");
+        let (src, dst, missing) = (d.join("src"), d.join("dst"), d.join("gone-target"));
+        let link = src.join("broken-link");
+        let _guard = Guard(link.clone(), d.clone());
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::create_dir_all(&missing).unwrap();
+        fs::write(src.join("keep.txt"), "ok").unwrap();
+        let ok = std::process::Command::new("cmd")
+            .creation_flags(0x0800_0000)
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&missing)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J");
+        fs::remove_dir(&missing).unwrap();
+        assert!(fs::metadata(&link).is_err(), "junction target must be missing");
+        assert!(is_folder_link(&link), "broken junction is still a directory reparse point");
+
+        let mut entries = vec![];
+        walk(&src, PathBuf::from("src"), &mut entries).unwrap();
+        assert!(entries.iter().all(|(p, _, _)| p != &link), "walk must skip broken junction: {entries:?}");
+        assert_eq!(entries.iter().filter(|e| e.2.is_some()).count(), 1);
+
+        let mut direct = vec![];
+        walk_in(&link, PathBuf::from("broken-link"), &mut direct, None, false).unwrap();
+        assert!(direct.is_empty(), "direct walk(links=false) must skip broken junction: {direct:?}");
+
+        let mut for_delete = vec![];
+        walk_in(&link, PathBuf::from("broken-link"), &mut for_delete, None, true).unwrap();
+        assert_eq!(for_delete, vec![(link.clone(), PathBuf::from("broken-link"), None)]);
+
+        copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())).unwrap();
+        assert_eq!(fs::read_to_string(dst.join("src/keep.txt")).unwrap(), "ok");
+        assert!(fs::symlink_metadata(dst.join("src/broken-link")).is_err());
+
+        let z = d.join("out.zip");
+        zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).unwrap();
+        extract_one(&z, &d.join("unpacked")).unwrap();
+        assert_eq!(fs::read_to_string(d.join("unpacked/src/keep.txt")).unwrap(), "ok");
+        assert!(fs::symlink_metadata(d.join("unpacked/src/broken-link")).is_err());
+    }
+
+    #[test]
+    fn duplicate_filenames_in_the_same_batch_are_a_clash() {
+        let (a, b, c, dst) = (tmp("dupclash-a"), tmp("dupclash-b"), tmp("dupclash-c"), tmp("dupclash-dst"));
+        fs::write(a.join("notes.txt"), "a").unwrap();
+        fs::write(b.join("notes.txt"), "b").unwrap();
+        fs::write(c.join("NOTES.TXT"), "c").unwrap();
+        fs::write(a.join("ä.txt"), "a").unwrap();
+        fs::write(b.join("Ä.txt"), "b").unwrap();
+        fs::write(b.join("other.txt"), "b").unwrap();
+        assert!(clashes(&[a.join("notes.txt"), b.join("notes.txt")], &dst), "same case duplicate");
+        assert!(clashes(&[a.join("notes.txt"), c.join("NOTES.TXT")], &dst), "different case duplicate");
+        assert!(clashes(&[a.join("ä.txt"), b.join("Ä.txt")], &dst), "Unicode case duplicate");
+        assert!(!clashes(&[a.join("notes.txt"), b.join("other.txt")], &dst), "distinct names into empty folder");
+        let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b), fs::remove_dir_all(&c), fs::remove_dir_all(&dst));
     }
 }

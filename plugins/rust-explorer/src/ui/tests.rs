@@ -65,29 +65,28 @@ mod column_tests {
     #[test]
     fn detail_columns_fit_their_content_and_name_takes_the_rest() {
         // a wide list: the detail columns keep their wanted widths, Name gets the rest
-        assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200), [640, 120, 80, 60]);
+        assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [640, 120, 80, 60]);
         // a narrow list: the detail columns shrink toward their header widths, Name stays usable
-        let w = column_widths(420, [120, 80, 60], [100, 60, 50], 200);
+        let w = column_widths(420, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w[0], 200);
         assert!(w[1] >= 100 && w[1] <= 120);
         assert!(w[2] >= 60 && w[2] <= 80);
         assert!(w[3] >= 50 && w[3] <= 60);
         assert_eq!(w.iter().sum::<i32>(), 420, "the columns fit the list exactly");
         // rounding up: both detail columns round up and would be one pixel too wide without settling
-        let w = column_widths(411, [101, 61, 50], [100, 60, 50], 200);
+        let w = column_widths(411, [101, 61, 50], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w, [200, 100, 61, 50]);
         assert_eq!(w.iter().sum::<i32>(), 411, "rounding never makes the columns wider than the list");
-        // narrower than Name plus the headers: Name keeps its minimum, the headers share the room left
-        let w = column_widths(300, [120, 80, 60], [100, 60, 50], 200);
-        assert_eq!(w, [200, 48, 29, 23]);
-        assert_eq!(w.iter().sum::<i32>(), 300);
+        // narrower than Name plus the headers: no column is cut, the type goes first, then the date, then the size
+        assert_eq!(column_widths(409, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [259, 100, 0, 50]);
+        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [239, 0, 60, 50], "the type fits where the date does not");
+        assert_eq!(column_widths(300, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [250, 0, 0, 50]);
+        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [0, 2, 1]), [249, 100, 0, 0], "drives: the free space stays longest");
+        assert_eq!(column_widths(249, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [249, 0, 0, 0]);
         // narrower than Name itself: Name takes the whole list
-        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 200);
+        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w, [150, 0, 0, 0]);
-        // room left for Name below its minimum: Name keeps that room, the headers share the rest
-        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 100);
-        assert_eq!(w, [100, 24, 15, 11]);
-        assert_eq!(w.iter().sum::<i32>(), 150);
+        assert_eq!(column_widths(150, [120, 80, 60], [100, 60, 50], 100, [2, 0, 1]), [100, 0, 0, 50]);
     }
 
     #[test]
@@ -266,6 +265,17 @@ mod heading_tests {
             assert!(!checks::press(list, at(0, sc(60))) && !checks::press(list, at(2, 0)), "beside a box, and a group heading");
             assert!(checks::press(list, at(0, 0)));
             assert_eq!(selected(), [false, true, false]);
+            // the box in the header takes all, then none; the heading does not count
+            let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
+            let mut r: RECT = std::mem::zeroed();
+            SendMessageW(hdr, HDM_GETITEMRECT, 0, &mut r as *mut _ as isize);
+            let over = |dx: i32| POINT { x: r.left + sc(22) + dx, y: (r.top + r.bottom) / 2 };
+            assert!(!checks::press_all(list, hdr, over(sc(60))) && !checks::all_marked(list), "beside the box");
+            assert!(checks::press_all(list, hdr, over(0)) && checks::all_marked(list));
+            assert_eq!(selected()[..2], [true, true]);
+            assert!(checks::press(list, at(1, 0)) && !checks::all_marked(list), "one is missing");
+            assert!(checks::press_all(list, hdr, over(0)) && checks::press_all(list, hdr, over(0)));
+            assert_eq!(selected(), [false; 3]);
             checks::set(false);
             DestroyWindow(list);
             ST.with_borrow_mut(|st| { st.rows.clear(); st.main_list = ptr::null_mut(); });
@@ -439,25 +449,76 @@ mod new_button_tests {
     use super::*;
 
     #[test]
+    fn address_row_tracks_width_and_dpi() {
+        for dpi in [96, 120, 144, 192] {
+            set_dpi(dpi);
+            for dir in [r"C:\Users", THIS_PC] {
+                ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
+                let boundary = sc(1100);
+                for cw in [sc(520), sc(760), boundary - 1] {
+                    let l = layout(cw, 3);
+                    assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
+                    assert!(l.pill.top > l.search.bottom);
+                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
+                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                }
+                let wide = layout(boundary, 3);
+                assert_eq!(wide.pill.top, wide.search.top);
+                assert!(wide.pill.right < wide.search.left);
+                assert_eq!(chrome_height(boundary), sc(CHROME_H));
+            }
+        }
+        set_dpi(96);
+    }
+
+    #[test]
+    fn compact_toolbar_keeps_buttons_separate_and_clickable() {
+        ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
+        for dpi in [96, 120, 144, 192] {
+            set_dpi(dpi);
+            for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
+                let cw = sc(width);
+                let l = layout(cw, 1);
+                assert!(l.more.right > l.more.left && l.back.right > l.back.left);
+                if width < 340 { assert_eq!(l.new.right, 0); }
+                for (i, r) in l.cmds.iter().enumerate() {
+                    assert!(r.left >= l.new.right.max(l.reload.right) && r.right < l.search.left);
+                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), CMD + i as i32);
+                }
+                let mut end = 0;
+                for (key, r) in [(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload),
+                    (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SIDE, l.side), (MORE, l.more)] {
+                    if r.right == r.left { continue; }
+                    assert!(r.left >= end && r.right <= cw);
+                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
+                    end = r.right;
+                }
+            }
+        }
+        set_dpi(96);
+    }
+
+    #[test]
     fn new_button_sits_between_reload_and_the_command_buttons() {
         set_dpi(96);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
         let l = layout(sc(900), 1);
         assert!(l.new.right > l.new.left, "the New button is shown in a folder");
         assert!(l.new.left >= l.reload.right);
-        assert_eq!(l.cmds.len(), 5);
+        assert_eq!(l.cmds.len(), CMD_GLYPHS.len());
         assert!(l.new.right <= l.cmds[0].left);
         assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
-        assert!(l.cmds[4].right <= l.pill.left);
+        assert!(l.cmds[6].right < l.search.left && l.pill.top > l.search.bottom);
         assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
-        let wide = layout(sc(980), 1);
-        assert_eq!(wide.cmds.len(), 7, "the PowerShell buttons need a wider window");
-        assert!(wide.cmds[6].right <= wide.pill.left && wide.pill.right - wide.pill.left >= l.pill.right - l.pill.left);
+        let wide = layout(sc(770), 1);
+        assert_eq!(wide.cmds.len(), 7, "all commands fit above the address row");
+        assert!(wide.cmds[6].right < wide.search.left && wide.pill.top > wide.search.bottom);
         let narrow = layout(sc(700), 1);
-        assert!(narrow.cmds.is_empty() && narrow.new.right > narrow.new.left);
-        assert!(narrow.pill.left >= narrow.new.right);
+        assert!(narrow.cmds.len() >= 5 && narrow.new.right > narrow.new.left);
+        assert!(narrow.pill.top > narrow.new.bottom);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
         let pc = layout(sc(1000), 1);
+        assert!(pc.cmds.is_empty());
         assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
     }
 }

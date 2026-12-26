@@ -3,6 +3,7 @@
 use super::*;
 use super::actions::*;
 use super::draw::*;
+use windows_sys::Win32::System::SystemServices::MK_SHIFT;
 
 pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
     if ST.with_borrow_mut(|slot| slot.as_mut().and_then(|s| s.scroll_hint.take())).is_some() {
@@ -56,6 +57,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         let palette = ink::palette(s)?;
         let index = palette.hit(pt)?;
         s.ink.choose(index);
+        s.ink.save();
         Some(())
     });
     if ink_hit.is_some() {
@@ -126,7 +128,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
         let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
         let clamped = (pt.0.clamp(0, s.w), pt.1.clamp(0, s.h));
         if let Some(st) = s.active_stroke.as_mut() {
-            st.stroke.extend(clamped);
+            if wp as u32 & MK_SHIFT != 0 { st.stroke.extend_even(clamped) } else { st.stroke.extend(clamped) }
             s.cursor = IDC_CROSS;
             changed = true;
             return;
@@ -194,7 +196,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
 }
 
 pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
-    ReleaseCapture();
+    if !wnd::rbtn_cancel_armed() { ReleaseCapture(); }
     let mut changed = false;
     let mut start_anim = false;
     ST.with_borrow_mut(|slot| {

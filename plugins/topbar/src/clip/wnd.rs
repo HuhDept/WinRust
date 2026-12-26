@@ -1,10 +1,19 @@
 //! Snipping overlay window procedure.
 
+use std::cell::Cell;
 use super::*;
 use super::actions::*;
 use super::draw::sel_bounds;
 use super::input::*;
 use super::paint_view::paint;
+
+thread_local! {
+    static RBTN_CANCEL: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn rbtn_cancel_armed() -> bool {
+    RBTN_CANCEL.get()
+}
 
 unsafe fn pin_selection(hw: HWND) {
     // Leave focused text fields, modal dialogs and in-progress gestures alone.
@@ -98,8 +107,21 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_LBUTTONDOWN => on_lbutton_down(hw, lp),
         WM_MOUSEMOVE => on_mouse_move(hw, wp, lp),
         WM_LBUTTONUP => on_lbutton_up(hw),
+        // Destroy on button-up so the release cannot reach a context menu behind the overlay.
         WM_RBUTTONDOWN => {
-            DestroyWindow(hw);
+            RBTN_CANCEL.set(true);
+            if GetCapture() != hw { SetCapture(hw); }
+            0
+        }
+        WM_RBUTTONUP => {
+            if RBTN_CANCEL.replace(false) {
+                if GetCapture() == hw { ReleaseCapture(); }
+                DestroyWindow(hw);
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            if lp as HWND != hw { RBTN_CANCEL.set(false); }
             0
         }
         WM_KEYDOWN => {
@@ -130,6 +152,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_DESTROY => {
+            RBTN_CANCEL.set(false);
             modes::listen(null_mut(), 0);
             scroll::clear();
             KillTimer(hw, ANIM_TIMER);
