@@ -59,8 +59,9 @@ fn wake_bin_worker() {
 pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n| n == BIN) }
 
 /// The desktop's 2 s timer: the bin icon turns empty / full when its contents change, whoever emptied or filled it.
+/// Skips polling altogether when the desktop Recycle Bin icon is hidden.
 pub(super) fn follow_bin(list: HWND) {
-    if bin_hidden() { return; }
+    if !bin_shown() { return; }
     wake_bin_worker();
     let now = BIN_FULL.load(Relaxed);
     if now == 0 || BIN_SHOWN.replace(now) == now { return; }
@@ -96,23 +97,29 @@ pub(super) fn desktop_menu_theme() -> PathBuf { icons_marker().with_file_name("d
 
 pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("desktop-scale.txt") }
 
-/// "Hide Recycle Bin on the desktop" marker file (#1073); absent by default, so the bin shows.
-pub(super) fn bin_hidden_marker() -> PathBuf { icons_marker().with_file_name("desktop-bin-hidden.txt") }
-
-static BIN_HIDDEN_CACHE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static DESKTOP_SCALE_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static DESKTOP_LABEL_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-pub(super) fn bin_hidden() -> bool {
-    match BIN_HIDDEN_CACHE.load(Relaxed) {
-        1 => false,
-        2 => true,
-        _ => { let v = bin_hidden_marker().exists(); BIN_HIDDEN_CACHE.store(if v { 2 } else { 1 }, Relaxed); v }
+/// Handles desktop setting/shell broadcast messages; returns `true` when the message is fully consumed.
+#[allow(unsafe_op_in_unsafe_fn)]
+pub(crate) unsafe fn handle_setting_msg(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> bool {
+    if m != WM_NULL && m == shadow::changed_msg() {
+        if wp != h as usize { shadow::sync_desktop(h, ST.with_borrow(|st| st.list), true); }
+        return true;
     }
-}
-pub(super) fn toggle_bin_hidden() {
-    crate::desk_sys::flip_bin(); // also follows Windows' desktop icon dialog (#1073)
-    BIN_HIDDEN_CACHE.store(if bin_hidden_marker().exists() { 2 } else { 1 }, Relaxed);
+    if m != WM_NULL && m == desk_sys::changed_msg() {
+        if wp != h as usize { desk_sys::sync_desktop(h); }
+        return true;
+    }
+    if m == wm::WM_DESK_SHELL {
+        desk_sys::on_shell_notify(h, wp, lp);
+        return true;
+    }
+    if m == WM_SETTINGCHANGE {
+        shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
+        desk_sys::sync_desktop(h);
+    }
+    false
 }
 
 /// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.

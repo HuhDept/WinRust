@@ -145,6 +145,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerRefresh if ui::recent() => { rowicons::refresh_types(); thumbicons::clear_cache(); show_recent(h); }
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
+                if desk() { desk_sys::reload_sysicons(); }
                 if showing_drives() { ui::nav_refresh(); }
                 if !desk() { rowicons::refresh_types(); thumbicons::clear_cache(); }
                 forget_sizes();
