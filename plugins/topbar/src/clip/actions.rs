@@ -235,7 +235,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         }
         SelAction::Record => record(hw),
         SelAction::Upload => {
-            ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { s.upload_menu = !s.upload_menu; s.hover_expiry = None; });
+            ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { menu::dismiss(s); s.upload_menu = !s.upload_menu; s.hover_expiry = None; });
             InvalidateRect(hw, null(), 0);
         }
         SelAction::Copy => complete(hw, CompleteKind::Copy),

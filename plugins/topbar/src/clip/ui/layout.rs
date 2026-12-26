@@ -223,7 +223,7 @@ pub(crate) fn upload_menu_layout(anchor: Rect, bounds: Rect, scale: f32) -> Uplo
     let pad = px(6, scale);
     let gap = px(2, scale);
     let item_h = px(32, scale);
-    let w = px(150, scale);
+    let w = px(160, scale);
     let h = pad * 2 + item_h * 4 + gap * 3;
     let margin = px(4, scale);
     let menu_gap = px(8, scale);
