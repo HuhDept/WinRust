@@ -156,7 +156,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     let (active, tabs) = ST.with_borrow(|st| (st.active, st.tabs.len()));
     if let Some(i) = tab_key(&sc::snapshot(), vk, mods, active, tabs).filter(|_| !desk()) {
-        if i != active { tab_select(h, i); }
+        if i != active { tab_select(h, i); } else { ui::reveal_active_tab(); }
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {

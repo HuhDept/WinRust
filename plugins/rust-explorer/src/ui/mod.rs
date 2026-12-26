@@ -19,6 +19,7 @@ mod column_drag;
 mod marquee;
 mod range_sel;
 mod list_proc;
+mod tab_bar;
 mod layout;
 mod paint;
 mod status;
@@ -51,6 +52,8 @@ pub(crate) use marquee::*;
 pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
 pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
+pub use tab_bar::{over_tab_bar, reveal_active_tab};
+pub(crate) use tab_bar::*;
 pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
 pub use paint::{gdiplus_start};
@@ -97,14 +100,17 @@ pub(crate) const VIEW: i32 = 6;
 pub(crate) const PLUS: i32 = 7;
 pub(crate) const MORE: i32 = 8; // the folder menu
 pub(crate) const NEW: i32 = 9; // the New button with its drop-down
-pub(crate) const SCOPE: i32 = 20; // search scope chip inside the address pill
 pub(crate) const SIDE: i32 = 16; // the details pane on / off
+pub(crate) const TABS_PREV: i32 = 17; // scroll overflowing tabs left
+pub(crate) const TABS_NEXT: i32 = 18; // scroll overflowing tabs right
+pub(crate) const SCOPE: i32 = 20; // search scope chip inside the address pill
 pub(crate) const CMD: i32 = 30; // + 0..7: cut, copy, paste, rename, delete (Windows 11 command buttons), PowerShell, PowerShell as administrator
 pub(crate) const CMD_GLYPHS: [&str; 7] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "\u{E74D}", "\u{E756}", "\u{E7EF}"];
 pub(crate) const CMD_END: i32 = CMD + CMD_GLYPHS.len() as i32;
-pub(crate) const TAB: i32 = 100; // + index
-pub(crate) const CLOSE: i32 = 200; // + index
-pub(crate) const CRUMB: i32 = 400; // + index: a part of the path in the address pill
+pub(crate) const TAB: i32 = 10_000; // + index
+pub(crate) const CLOSE: i32 = 100_000; // + index
+pub(crate) const CRUMB: i32 = 200_000; // + index: a part of the path in the address pill
+pub(crate) const TAB_ACTIVE: i32 = 300_000; // + index: active-tab easing key in HV
 
 thread_local! {
     pub(crate) static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted
