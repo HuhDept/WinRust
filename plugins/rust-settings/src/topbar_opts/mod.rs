@@ -82,6 +82,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
     (102, "topbar-cal-jump.txt", true), // on: the months glide
+    (103, "topbar-no-tray-hint.txt", true),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -275,9 +276,7 @@ pub(crate) fn toggle_flag(id: u8) {
     }
 }
 
-pub(super) fn flag_fn<const ID: u8>() -> Option<bool> {
-    flag_state(ID)
-}
+pub(super) fn flag_fn<const ID: u8>() -> Option<bool> { flag_state(ID) }
 
 pub(crate) fn choice_value<const ID: u8>() -> String {
     let (mut list, cur) = choices(ID);
@@ -294,9 +293,7 @@ pub(crate) fn choose(id: u8, i: usize) {
     sections::choose(id, i);
 }
 
-pub(crate) fn rows() -> Vec<Row> {
-    sections::rows_for(cards::current_view())
-}
+pub(crate) fn rows() -> Vec<Row> { sections::rows_for(cards::current_view()) }
 
 #[cfg(test)]
 mod tests {
@@ -546,6 +543,27 @@ mod tests {
         write_opt_in(&dir, editors::ISLAND_OPACITY_FILE, editors::encode_island_opacity(None));
         assert_eq!(read_opt_in(&dir, editors::ISLAND_OPACITY_FILE), None);
         assert!(!dir.join(editors::ISLAND_OPACITY_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tray_hint_flag_is_unique_inverted_exposed_and_persists() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+            assert!(!(60..=77).contains(&id) && !(START_POWER_FLAG_BASE as usize..=96).contains(&id) && id != tiler::FLAG as usize);
+        }
+        assert!(FLAGS.contains(&(103, "topbar-no-tray-hint.txt", true)));
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(103))))));
+        let dir = std::env::temp_dir().join(format!("wr_tray_hint_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-tray-hint.txt"), None);
+        write_opt_in(&dir, "topbar-no-tray-hint.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-tray-hint.txt"), Some(1));
+        write_opt_in(&dir, "topbar-no-tray-hint.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-tray-hint.txt"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
