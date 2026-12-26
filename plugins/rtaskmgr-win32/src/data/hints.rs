@@ -4,6 +4,10 @@ use super::{CRITICAL, Data, Proc, group_key};
 
 impl Data {
     pub(super) fn apply_rules(&mut self, step: u32) -> Vec<String> {
+        fn critical(name: &str) -> bool {
+            if name.is_ascii() { CRITICAL.iter().any(|c| name.eq_ignore_ascii_case(c)) }
+            else { CRITICAL.contains(&name.to_lowercase().as_str()) }
+        }
         const INDEX_AT: usize = 16;
         let mut notes: Vec<String> = vec![];
         if self.rules.is_empty() { return notes; }
@@ -16,31 +20,22 @@ impl Data {
                 by_name.entry(p.name.to_lowercase()).or_default().push(p);
             }
         }
-        let mut direct = Vec::new();
         for ri in 0..self.rules.len() {
             if !self.rules[ri].enabled { continue; }
             let rule = self.rules[ri].clone();
-            let matches = if by_name.is_empty() || rule.proc == "*" {
-                direct.clear();
-                direct.extend(self.procs.iter().filter(|p| rule.matches(&p.name)));
-                &direct
-            } else {
-                let Some(group) = by_name.get(&rule.proc.to_lowercase()) else { continue };
-                group
-            };
-            for &p in matches {
+            let apply = |p: &Proc| {
                 if let RuleAct::Priority(class) = rule.act {
-                    if !CRITICAL.contains(&p.name.to_lowercase().as_str()) && sys::ensure_priority(p.pid, &p.name, class) {
+                    if !critical(&p.name) && sys::ensure_priority(p.pid, &p.name, class) {
                         self.rules[ri].hits += 1;
                     }
-                    continue;
+                    return;
                 }
                 // An explicit priority takes precedence over the CPU-threshold lowering rule.
                 if rule.act == RuleAct::Lower && self.rules.iter().any(|r| matches!(r.act, RuleAct::Priority(_)) && r.matches(&p.name)) {
                     self.rule_cnt.remove(&(ri, p.pid));
-                    continue;
+                    return;
                 }
-                if p.cpu > rule.cpu && !CRITICAL.contains(&p.name.to_lowercase().as_str()) {
+                if p.cpu > rule.cpu && !critical(&p.name) {
                     let c = self.rule_cnt.entry((ri, p.pid)).or_insert(0);
                     *c += step;
                     if *c >= rule.secs {
@@ -63,6 +58,13 @@ impl Data {
                 } else {
                     self.rule_cnt.remove(&(ri, p.pid));
                 }
+            };
+            if rule.proc == "*" {
+                self.procs.iter().for_each(apply);
+            } else if by_name.is_empty() {
+                self.procs.iter().filter(|p| rule.matches(&p.name)).for_each(apply);
+            } else if let Some(group) = by_name.get(&rule.proc.to_lowercase()) {
+                group.iter().copied().for_each(apply);
             }
         }
         notes
@@ -188,6 +190,9 @@ fn named_rules_preserve_notification_order_and_timers() {
         let mut d = Data::new_inner(Settings::default(), false);
         assert!(d.apply_rules(1).is_empty());
         d.procs = vec![process(3, "Kernel.exe"), process(2, "other.exe"), process(1, "KERNEL.EXE")];
+        for (i, name) in CRITICAL.iter().enumerate() {
+            d.procs.push(process(10 + i as u32, &name.to_ascii_uppercase()));
+        }
         d.rules = vec![rule("kernel.exe"), rule("*"), Rule { enabled: false, ..rule("*") }];
         d.rules.resize(named + 2, rule("absent.exe"));
         assert!(d.apply_rules(1).is_empty());
@@ -198,6 +203,17 @@ fn named_rules_preserve_notification_order_and_timers() {
         (notes, d.rule_cnt)
     };
     assert_eq!(run(15), run(16));
+
+    let mut d = Data::new_inner(Settings::default(), false);
+    d.procs = vec![process(0, "SyStEm")];
+    d.rules = vec![
+        Rule { act: RuleAct::Lower, ..rule("*") },
+        Rule { act: RuleAct::Priority(0), ..rule("system") },
+    ];
+    d.rule_cnt.insert((0, 0), 1);
+    assert!(d.apply_rules(1).is_empty());
+    assert!(d.rule_cnt.is_empty());
+    assert!(d.rules.iter().all(|r| r.hits == 0));
 }
 
 #[cfg(test)]
