@@ -9,6 +9,7 @@ use std::{mem::zeroed, ptr::null};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::InvalidateRect,
+    System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::{GlobalLock, GlobalSize, GlobalUnlock}},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use winrust_common::shortcuts as sc;
@@ -54,13 +55,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 Some(Hit::Nav(idx)) => {
                     set_search_focus(hwnd, false);
                     stop_recording();
-                    APP.with_borrow_mut(|a| {
-                        let tools = sidebar_tools(&a.installed, a.show_all);
-                        a.nav = if idx == 0 { None } else { tools.get(idx - 1).copied() };
-                        a.scroll = 0;
-                        a.armed_reset = false;
-                    });
-                    InvalidateRect(hwnd, null(), 0);
+                    open_page(hwnd, |_, _| idx);
                 }
                 Some(Hit::ShowAll) => {
                     set_search_focus(hwnd, false);
@@ -95,7 +90,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| {
                             a.table = t;
                             a.status = Some(match res {
-                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто", fr: "Raccourcis par défaut rétablis", de: "Tastenkürzel zurückgesetzt", tr: "Kısayollar varsayılana döndürüldü").into(), false),
+                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ar: "أُعيد تعيين الاختصارات إلى الافتراضيات", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто", fr: "Raccourcis par défaut rétablis", de: "Tastenkürzel zurückgesetzt", tr: "Kısayollar varsayılana döndürüldü").into(), false),
                                 Err(e) => (e, true),
                             });
                         });
@@ -110,6 +105,18 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             0
+}
+
+/// Opens the page `to` picks from the sidebar, given the open one and how many there are.
+unsafe fn open_page(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
+            APP.with_borrow_mut(|a| {
+                let tools = sidebar_tools(&a.installed, a.show_all);
+                let now = a.nav.and_then(|t| tools.iter().position(|&x| x == t)).map_or(0, |i| i + 1);
+                a.nav = to(now, tools.len() + 1).checked_sub(1).and_then(|i| tools.get(i).copied());
+                a.scroll = 0;
+                a.armed_reset = false;
+            });
+            InvalidateRect(hwnd, null(), 0);
 }
 
 pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
@@ -153,6 +160,24 @@ pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
             0
 }
 
+/// The line on the clipboard to search for; empty when there is no text.
+unsafe fn clipboard_text(hwnd: HWND) -> String {
+            const CF_UNICODETEXT: u32 = 13;
+            if OpenClipboard(hwnd) == 0 {
+                return String::new();
+            }
+            let mem = GetClipboardData(CF_UNICODETEXT);
+            let at = GlobalLock(mem) as *const u16;
+            let s = if at.is_null() {
+                String::new()
+            } else {
+                first_line(std::slice::from_raw_parts(at, GlobalSize(mem) / 2))
+            };
+            GlobalUnlock(mem);
+            CloseClipboard();
+            s
+}
+
 pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if let Some(act) = APP.with_borrow(|a| a.recording) {
                 if lp & (1 << 30) == 0 { // not the Enter that started it, still held
@@ -168,6 +193,11 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 return 0;
             }
             match wp as u16 {
+                k @ (VK_TAB | VK_NEXT | VK_PRIOR) if sc::current_mods() & !sc::MOD_SHIFT == sc::MOD_CONTROL => {
+                    let back = k == VK_PRIOR || (k == VK_TAB && sc::current_mods() & sc::MOD_SHIFT != 0);
+                    open_page(hwnd, |now, n| next_page(now, n, back));
+                    0
+                }
                 VK_ESCAPE => {
                     let (focused, had_query) = APP.with_borrow_mut(|a| {
                         let focused = a.search_focused;
@@ -201,6 +231,10 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                         VK_HOME => i32::MIN,
                         _ => i32::MAX,
                     });
+                    0
+                }
+                VK_V if sc::current_mods() == sc::MOD_CONTROL => {
+                    clipboard_text(hwnd).chars().for_each(|c| _ = on_char(hwnd, c as usize));
                     0
                 }
                 VK_RETURN => {

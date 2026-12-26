@@ -24,6 +24,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             if desk() {
+                ui::dark_mode();
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
@@ -306,7 +307,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
                         load(h, THIS_PC.into());
                     } else {
-                        open_path(h, address_path(text));
+                        open_path(h, typed_path(text, &cur_dir()));
                     }
                 }
                 SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr()); // also undoes a bad path / Esc
