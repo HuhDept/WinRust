@@ -28,6 +28,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
+            glass::reload_aurora();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             sync_ui_font_row(hwnd);
@@ -82,6 +83,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 match (wp >> 16) as u32 {
                     EN_CHANGE => {
                         let text = edit_text(lp);
+                        if APP.with_borrow(|a| a.nav_query.is_empty()) { topbar_opts::refresh_index(); }
                         APP.with_borrow_mut(|a| (a.nav_query, a.nav_scroll, a.nav_hover) = (text, 0, None));
                         InvalidateRect(hwnd, null(), 0);
                     }
