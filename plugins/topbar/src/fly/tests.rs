@@ -369,6 +369,57 @@ mod fly_tests {
     }
 
     #[test]
+    fn repeated_menu_replaces_previous_window_cleanly_and_dismisses_on_esc() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            super::menu(200, None, vec![super::MItem::new("First")], |_| {});
+            let hw1 = FH.get();
+            assert!(is_open(Kind::Menu) && !hw1.is_null() && IsWindow(hw1) != 0);
+            assert_eq!(super::active_hwnd(), hw1);
+
+            // Second right-click while the menu is already open replaces hw1 cleanly without leaving a ghost/orphan.
+            super::menu(260, None, vec![super::MItem::new("Second")], |_| {});
+            let hw2 = FH.get();
+            assert!(is_open(Kind::Menu) && !hw2.is_null() && IsWindow(hw2) != 0);
+            assert_ne!(hw1, hw2);
+            assert_eq!(IsWindow(hw1), 0, "previous menu window must be destroyed after handoff");
+            assert!(super::REPLACING.get().is_null());
+            assert!(super::GHOST.get().0.is_null());
+            assert_eq!(super::active_hwnd(), hw2);
+
+            // Bare Esc delivered to the menu window closes it and clears active_hwnd().
+            proc(hw2, super::WM_KEYDOWN, super::VK_ESCAPE as usize, 0);
+            assert!(!is_open(Kind::Menu));
+            assert!(super::active_hwnd().is_null());
+            close_now();
+        }
+    }
+
+    #[test]
+    fn orphaned_visible_flyout_window_self_destructs_on_click() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            close_now();
+            let cls = crate::wide("topbar_fly");
+            let orphan = super::CreateWindowExW(
+                super::WS_EX_TOOLWINDOW | super::WS_EX_NOACTIVATE,
+                cls.as_ptr(),
+                null(),
+                super::WS_POPUP | super::WS_VISIBLE,
+                -32000, -32000, 40, 40,
+                null_mut(), null_mut(), GetModuleHandleW(null()), null(),
+            );
+            assert!(!orphan.is_null() && IsWindow(orphan) != 0);
+            proc(orphan, super::WM_LBUTTONDOWN, 0, 0);
+            assert_eq!(IsWindow(orphan), 0, "orphaned visible flyout window must self-destruct on input");
+        }
+    }
+
+    #[test]
     fn ranking() {
         assert_eq!(score("visual studio code", "vis"), Some(0));
         assert_eq!(score("visual studio code", "cod"), Some(1));

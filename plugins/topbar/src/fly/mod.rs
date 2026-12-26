@@ -57,7 +57,7 @@ pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
-pub(crate) use state::{menu_row_h, menu_width};
+pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
 pub(crate) use sync::{bt_changed, radios_changed, wifi_changed};
 use reads::ReadSlot;
 pub(crate) use appicons::*;
@@ -250,9 +250,8 @@ pub(crate) fn current_hwnd() -> Option<HWND> {
     (!h.is_null() && FLY.get().is_some()).then_some(h)
 }
 
-pub(crate) fn start_hwnd() -> HWND {
-    START_HW.load(Acquire) as HWND
-}
+#[cfg(test)]
+pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
