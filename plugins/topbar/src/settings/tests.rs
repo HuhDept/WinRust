@@ -7,7 +7,7 @@ fn admin_switch_is_searchable_and_has_a_wrapping_warning() {
     let i = rows.iter().position(|r| r.label == admin::label()).unwrap();
     assert_eq!(rows[i - 1].label, admin::heading());
     assert!(matches!(rows[i].kind, Kind::Toggle(None)));
-    assert!(row_matches(&rows[i].label, rows[i].search, "steamvr"));
+    assert!(row_matches(&rows[i].label, rows[i].search, admin::heading()));
     assert!(matches!(rows[i + 1].kind, Kind::Note));
     assert!(rows[i + 1].label.contains(admin::warning()));
     assert!(rows[i + 1].label.contains(admin::timing()));

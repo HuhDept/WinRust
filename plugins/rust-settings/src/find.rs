@@ -152,10 +152,9 @@ mod tests {
     }
 
     #[test]
-    fn steamvr_finds_the_admin_switch_on_the_taskbar_card() {
+    fn compatibility_finds_the_admin_switch_on_the_taskbar_card() {
         use winrust_common::task::topbar as admin;
-        let hit = hits_with(&pages(), "SteamVR", |i| i == TOPBAR_PAGE).pop().unwrap();
-        assert_eq!(hit.name, admin::label());
+        let hit = hits_with(&pages(), admin::heading(), |i| i == TOPBAR_PAGE).into_iter().find(|h| h.name == admin::label()).unwrap();
         topbar_opts::open_view(&hit.section);
         assert_eq!(topbar_opts::cards::current_view(), topbar_opts::cards::TopbarView::Taskbar);
         let rows = topbar_opts::rows();

@@ -9,20 +9,20 @@ pub fn label() -> &'static str {
 }
 
 pub fn warning() -> &'static str {
-    t!("Отключение может улучшить совместимость со SteamVR, но ограничить работу с программами, запущенными от имени администратора, и их значками в трее.",
-        "Turning this off may improve SteamVR compatibility but limit interaction with elevated apps and their tray icons.",
-        ja: "オフにすると SteamVR との互換性が向上する場合がありますが、管理者権限で実行中のアプリやトレイアイコンの操作が制限されることがあります。",
-        pt: "Desativar pode melhorar a compatibilidade com o SteamVR, mas limitar a interação com apps elevados e seus ícones na bandeja.",
-        zh: "关闭此选项可能会改善 SteamVR 兼容性，但会限制与以管理员身份运行的应用及其托盘图标的交互。",
-        cs: "Vypnutí může zlepšit kompatibilitu se SteamVR, ale omezit ovládání aplikací spuštěných jako správce a jejich ikon v oznamovací oblasti.",
-        es: "Desactivar puede mejorar la compatibilidad con SteamVR, pero limitar el uso de aplicaciones con privilegios elevados y sus iconos de bandeja.",
-        de: "Ausschalten kann die SteamVR-Kompatibilität verbessern, aber die Bedienung von Apps mit Adminrechten und ihrer Symbole im Infobereich einschränken.",
-        fr: "La désactivation peut améliorer la compatibilité avec SteamVR, mais limiter les interactions avec les applis lancées en administrateur et leurs icônes de notification.",
-        tr: "Kapatmak SteamVR uyumluluğunu artırabilir ancak yönetici olarak çalışan uygulamalarla ve tepsi simgeleriyle etkileşimi sınırlayabilir.",
-        tw: "關閉此選項可能改善 SteamVR 相容性，但會限制與以系統管理員身分執行的應用程式及其系統匣圖示的互動。",
-        ko: "끄면 SteamVR 호환성이 개선될 수 있지만 관리자 권한으로 실행 중인 앱 및 트레이 아이콘 조작이 제한될 수 있습니다.",
-        uk: "Вимкнення може покращити сумісність зі SteamVR, але обмежити взаємодію з програмами, запущеними від імені адміністратора, та їхніми значками в треї.",
-        ar: "قد يؤدي إيقاف هذا الخيار إلى تحسين التوافق مع SteamVR، لكنه قد يحد من التفاعل مع التطبيقات التي تعمل بصلاحيات المسؤول وأيقوناتها في علبة النظام.")
+    t!("Отключение может улучшить совместимость с другими приложениями, но ограничить работу с программами, запущенными от имени администратора, и их значками в трее.",
+        "Turning this off may improve compatibility with other apps but limit interaction with elevated apps and their tray icons.",
+        ja: "オフにすると他のアプリとの互換性が向上する場合がありますが、管理者権限で実行中のアプリやトレイアイコンの操作が制限されることがあります。",
+        pt: "Desativar pode melhorar a compatibilidade com outros apps, mas limitar a interação com apps executados como administrador e seus ícones na bandeja.",
+        zh: "关闭此选项可能会改善与其他应用的兼容性，但也可能限制与以管理员身份运行的应用及其托盘图标的交互。",
+        cs: "Vypnutí může zlepšit kompatibilitu s jinými aplikacemi, ale omezit ovládání aplikací spuštěných jako správce a jejich ikon v oznamovací oblasti.",
+        es: "Desactivar esta opción puede mejorar la compatibilidad con otras aplicaciones, pero limitar la interacción con las que se ejecutan como administrador y sus iconos de bandeja.",
+        de: "Ausschalten kann die Kompatibilität mit anderen Apps verbessern, aber die Bedienung von Apps mit Adminrechten und ihrer Symbole im Infobereich einschränken.",
+        fr: "La désactivation peut améliorer la compatibilité avec d’autres applis, mais limiter les interactions avec les applis lancées en administrateur et leurs icônes de notification.",
+        tr: "Kapatmak diğer uygulamalarla uyumluluğu artırabilir ancak yönetici olarak çalışan uygulamalarla ve tepsi simgeleriyle etkileşimi sınırlayabilir.",
+        tw: "關閉此選項可能改善與其他應用程式的相容性，但也可能限制與以系統管理員身分執行的應用程式及其系統匣圖示的互動。",
+        ko: "끄면 다른 앱과의 호환성이 개선될 수 있지만 관리자 권한으로 실행 중인 앱 및 트레이 아이콘 조작이 제한될 수 있습니다.",
+        uk: "Вимкнення може покращити сумісність з іншими програмами, але обмежити взаємодію з програмами, запущеними від імені адміністратора, та їхніми значками в треї.",
+        ar: "قد يؤدي إيقاف هذا الخيار إلى تحسين التوافق مع التطبيقات الأخرى، لكنه قد يحد من التفاعل مع التطبيقات التي تعمل بصلاحيات المسؤول وأيقوناتها في علبة النظام.")
 }
 
 pub fn timing() -> &'static str {
