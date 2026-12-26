@@ -5,9 +5,11 @@ pub(super) unsafe fn paint(h: HWND) {
     let dc0 = BeginPaint(h, &mut ps);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
-    let dc = CreateCompatibleDC(dc0);
-    let bmp = CreateCompatibleBitmap(dc0, rc.right, rc.bottom);
-    let old = SelectObject(dc, bmp);
+    let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));
+    if dc.is_null() {
+        EndPaint(h, &ps);
+        return;
+    }
     let sc = ss(|s| s.scale);
     let p = |v: i32| (v as f32 * sc).round() as i32;
     let (bg, txt, dim, acc) = (c_bg(), c_text(), c_dim(), c_accent());
@@ -68,12 +70,11 @@ pub(super) unsafe fn paint(h: HWND) {
     draw_text(dc, &msg, p(SIDE), p(AH - FOOT_H - 24), dim, 11, 400, sc);
     // footer report link
     draw_text(dc, t!("Сообщить о проблеме", "Report an issue", ar: "الإبلاغ عن مشكلة", ja: "問題を報告", pt: "Reportar um problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"), p(SIDE), p(AH - FOOT_H + 12), acc, 11, 600, sc);
-    BitBlt(dc0, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    FRAME.with(|f| f.show(dc0, &rc));
     EndPaint(h, &ps);
 }
+
+thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
 
 fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, sc: f32) {
     unsafe {

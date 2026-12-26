@@ -74,6 +74,7 @@ mod input;
 mod launch;
 mod lifecycle;
 mod menu;
+mod menu_anim;
 mod mods;
 mod purge;
 mod render;

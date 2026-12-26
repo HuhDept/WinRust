@@ -90,12 +90,15 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     let cov = covered();
     let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
-        // a new track is named for a moment
-        let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
+        // a new track is named for a moment; compare in place so the steady 10 Hz tick does not allocate the title twice
+        let title = m.as_ref().map_or("", |m| m.title.as_str());
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
-            s.flash(G_NOTE, title.clone(), -1, 2600);
+            s.flash(G_NOTE, title.to_string(), -1, 2600);
         }
-        s.track = title;
+        if s.track != title {
+            s.track.clear();
+            s.track.push_str(title);
+        }
         if s.hud.as_ref().is_some_and(|h| h.expired(t)) {
             s.hud = None;
             s.dirty = true;
@@ -126,12 +129,17 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
         };
+        let hot_target = if s.hot.is_some() { 1.0 } else { 0.0 };
         if animate {
             (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
             (s.h, s.vh) = spring(s.h, s.vh, th, dt);
             s.alpha += (ta - s.alpha) * (1.0 - 0.7f32.powf(dt / speed() / 0.016)); // 0.3 per 16 ms, at any frame rate
             if (s.alpha - ta).abs() < 0.01 {
                 s.alpha = ta;
+            }
+            s.hot_f += (hot_target - s.hot_f) * (1.0 - (-dt * 16.0).exp());
+            if (s.hot_f - hot_target).abs() < 0.01 {
+                s.hot_f = hot_target;
             }
             if playing {
                 s.phase += dt;
@@ -140,13 +148,15 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             // with Windows' animation effects off it is there at its new size and opacity at once
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
             s.alpha = ta;
+            s.hot_f = hot_target;
         }
         let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && s.alpha == ta;
         if settled {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
         }
+        let hot_moving = s.hot_f != hot_target;
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || hot_moving || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
