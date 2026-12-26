@@ -116,6 +116,12 @@ pub(crate) fn type_char(a: &mut App, c: char) -> bool {
     true
 }
 
+/// The first line with something in it of a text from the clipboard, which ends at its zero.
+pub(crate) fn first_line(text: &[u16]) -> String {
+    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+    String::from_utf16_lossy(&text[..end]).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()
+}
+
 pub(crate) fn step_search_anim(current: f32, focused: bool, step: f32) -> (f32, bool) {
     let target = if focused { 1.0 } else { 0.0 };
     let diff = target - current;
@@ -210,6 +216,11 @@ pub(crate) fn search_rect() -> [i32; 4] {
 
 pub(crate) fn show_all_rect(ch_log: i32) -> [i32; 4] {
     [14, ch_log - 42, SIDE_W - 14, ch_log - 12]
+}
+
+/// The page after or before `now` of the `n` in the sidebar, round from the last to the first.
+pub(crate) fn next_page(now: usize, n: usize, back: bool) -> usize {
+    (now + if back { n - 1 } else { 1 }) % n
 }
 
 pub(crate) fn nav_rect(idx: usize) -> [i32; 4] {
@@ -336,6 +347,13 @@ mod tests {
     }
 
     #[test]
+    fn pages_go_round_both_ways() {
+        assert_eq!([0, 1, 2].map(|i| next_page(i, 3, false)), [1, 2, 0]);
+        assert_eq!([0, 1, 2].map(|i| next_page(i, 3, true)), [2, 0, 1]);
+        assert_eq!((next_page(0, 1, false), next_page(0, 1, true)), (0, 0)); // no tool installed
+    }
+
+    #[test]
     fn contrast_picks_light_or_dark_text_by_luminance() {
         // Dark blue (COLORREF: R=0, G=60, B=180) -> white text
         assert_eq!(contrast_on(0x00B4_3C00), 0x00FFFFFF);
@@ -368,6 +386,13 @@ mod tests {
         assert_eq!(a.query.chars().count(), 48, "characters, not bytes");
         a.recording = Some(Action::DiskUp);
         assert!(!should_translate_key(&a) && !type_char(&mut a, 'x'));
+    }
+
+    #[test]
+    fn a_pasted_text_gives_its_first_line() {
+        let line = |s: &str| first_line(&s.encode_utf16().collect::<Vec<_>>());
+        assert_eq!(line("\r\n  Close tab \r\nNew tab\0rest"), "Close tab");
+        assert_eq!((line("Поиск"), line("\0Close"), line(" \r\n")), ("Поиск".into(), String::new(), String::new()));
     }
 
     #[test]
