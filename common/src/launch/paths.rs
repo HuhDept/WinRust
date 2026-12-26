@@ -234,7 +234,7 @@ pub(super) fn explorer_select_arg(path: &str) -> Option<String> {
 }
 
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
-pub(super) fn quoted_arg(arg: &str) -> String {
+pub fn quoted_arg(arg: &str) -> String {
     let mut out = String::from("\"");
     let mut slashes = 0;
     for c in arg.chars() {
