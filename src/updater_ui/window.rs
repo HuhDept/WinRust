@@ -31,11 +31,38 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 };
                 if let Some(id) = hit {
                     match id {
-                        ID_CHECK => spawn_check(hwnd, st),
+                        ID_CHECK => {
+                            let is_dev = i18n::install::update_channel() == i18n::install::UpdateChannel::Developer;
+                            if is_dev { super::channel::spawn_dev_check(hwnd, st); } else { spawn_check(hwnd, st); }
+                        }
                         ID_UPDATE => {
-                            let ver = st.lock().unwrap().latest.clone();
-                            if let Some(v) = ver {
-                                spawn_apply(hwnd, st, v);
+                            let (ver, dev_build, retry) = { let s = st.lock().unwrap(); (s.latest.clone(), s.dev_build.clone(), s.retry_refresh) };
+                            let live_ch = i18n::install::update_channel();
+                            if retry {
+                                super::channel::spawn_retry_refresh(hwnd, st);
+                            } else if let Some(b) = dev_build {
+                                if live_ch == i18n::install::UpdateChannel::Developer {
+                                    super::channel::handle_dev_action(&b);
+                                } else {
+                                    let mut s = st.lock().unwrap();
+                                    s.dev_on = false;
+                                    s.dev_build = None;
+                                    s.latest = None;
+                                    drop(s);
+                                    InvalidateRect(hwnd, null(), 0);
+                                }
+                            } else if let Some(v) = ver {
+                                let allowed = i18n::install::filter_stable_release(Some(v.clone()), Some(&update::tracked_version()), i18n::install::dev_wait_baseline().as_deref(), live_ch).is_some();
+                                if allowed {
+                                    spawn_apply(hwnd, st, v);
+                                } else {
+                                    let mut s = st.lock().unwrap();
+                                    s.dev_on = live_ch == i18n::install::UpdateChannel::Developer;
+                                    s.latest = None;
+                                    s.status = t!("Канал изменён — нажмите «Проверить».", "Update channel changed — click Check to refresh.", tw: "更新頻道已變更，請按一下「檢查更新」。").into();
+                                    drop(s);
+                                    InvalidateRect(hwnd, null(), 0);
+                                }
                             }
                         }
                         ID_RESTART_SEL => spawn_restart(hwnd, st, false),
@@ -60,6 +87,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             drop(s);
                             InvalidateRect(hwnd, null(), 0);
                         }
+                        ID_DEV => super::channel::handle_dev_toggle(hwnd, st),
+                        ID_VER_LINK => super::channel::open_installed_commit(),
                         n if n >= ID_ROW_BASE => {
                             let idx = n - ID_ROW_BASE;
                             let mut s = st.lock().unwrap();
@@ -97,15 +126,19 @@ fn localize_saved_note(note: &str) -> String {
     }
 }
 
-pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] demo: bool, apply_now: Option<String>) {
-    let (checked, raw_latest, raw_note) = i18n::install::read_update_state();
-    let cur_ver = i18n::install::parse_ver(&update::tracked_version());
-    let latest = raw_latest.filter(|l| match (i18n::install::parse_ver(l), &cur_ver) {
-        (Some(lv), Some(cv)) => lv > *cv,
-        (Some(_), None) => true,
-        (None, _) => false,
-    });
-    let note = if latest.is_none() && raw_note.starts_with("Update available:") {
+pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] demo: bool, apply_now: Option<String>, dev_intent: Option<i18n::install::DevNoticeAction>) {
+    let live_channel = i18n::install::update_channel();
+    let is_dev = live_channel == i18n::install::UpdateChannel::Developer;
+    let (checked, raw_latest, raw_note) = if is_dev {
+        let ds = i18n::install::read_dev_update_state();
+        (ds.checked, None, ds.note)
+    } else {
+        i18n::install::read_update_state()
+    };
+    let cur_ver_str = update::tracked_version();
+    let wait_base = i18n::install::dev_wait_baseline();
+    let latest = i18n::install::filter_stable_release(raw_latest, Some(&cur_ver_str), wait_base.as_deref(), live_channel);
+    let note = if !is_dev && latest.is_none() && raw_note.starts_with("Update available:") {
         localize_saved_note("Up to date")
     } else {
         localize_saved_note(&raw_note)
@@ -120,8 +153,24 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
     let demo_pair = demo.then(|| (Some("v0.8.8".into()), t!("Демо-режим — доступно обновление v0.8.8", "Demo mode — update available: v0.8.8 (click Update now to preview progress & restart)", ar: "الوضع التجريبي — يتوفر تحديث: v0.8.8 (انقر على التحديث الآن لمعاينة التقدم وإعادة التشغيل)", tw: "示範模式 — 有可用更新：v0.8.8", uk: "Деморежим — доступне оновлення v0.8.8 (натисніть «Оновити» для перегляду)", es: "Modo demostración - actualización disponible: v0.8.8 (haga clic en Actualizar ahora para previsualizar el progreso y reiniciar)").into()));
     #[cfg(not(debug_assertions))]
     let demo_pair: Option<(Option<String>, String)> = None;
+    let live_channel = i18n::install::update_channel();
+    let pending_refresh = demo_pair.is_none() && apply_now.is_none() && i18n::install::plugins_refresh_pending();
+    let dev_plan = dev_intent.map(|_| i18n::install::resolve_dev_action(live_channel, pending_refresh));
+    let stale_dev_notice = dev_plan == Some(i18n::install::DevLaunchPlan::OpenStableUpdates);
+    let had_apply = apply_now.is_some();
+    let allowed_apply = apply_now.filter(|v| {
+        dev_intent.is_none()
+            && i18n::install::filter_stable_release(Some(v.clone()), Some(&cur_ver_str), wait_base.as_deref(), live_channel).is_some()
+    });
+    let stale_stable_apply = had_apply && allowed_apply.is_none();
     let (init_latest, init_status) = if let Some(pair) = demo_pair {
         pair
+    } else if pending_refresh {
+        (Some(super::channel::retry_label().into()), super::channel::pending_status(i18n::install::installed_dev_build().as_ref()))
+    } else if stale_dev_notice {
+        (latest, t!("Канал обновлён до Stable — уведомление канала разработчика больше не активно.", "Update channel is now Stable — this developer notification is no longer active.", tw: "更新頻道目前已設為穩定版，此開發者通知已不再生效。").into())
+    } else if stale_stable_apply {
+        (latest, t!("Уведомление Stable пропущено согласно выбранному каналу обновлений.", "Stable update notification skipped for the selected update channel.", tw: "已依據目前的更新頻道略過此穩定版更新通知。").into())
     } else if !stale.is_empty() {
         (latest, restart_banner(stale.len()))
     } else if !note.is_empty() {
@@ -135,12 +184,16 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         #[cfg(debug_assertions)]
         demo,
         busy: false,
-        has_error: false,
+        has_error: pending_refresh,
         status: init_status,
         latest: init_latest,
         checked,
         auto_on: i18n::install::autoupdate_enabled(),
         notify_on: i18n::install::notify_only_enabled(),
+        dev_on: i18n::install::update_channel() == i18n::install::UpdateChannel::Developer,
+        dev_build: None,
+        retry_refresh: pending_refresh,
+        epoch: 1,
         prog_active: false,
         prog_label: String::new(),
         prog_pct: 0,
@@ -172,15 +225,16 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         let skip_auto_check = demo;
         #[cfg(not(debug_assertions))]
         let skip_auto_check = false;
-        if let Some(ver) = apply_now {
-            let already = i18n::install::parse_ver(&update::tracked_version())
-                .zip(i18n::install::parse_ver(&ver))
-                .is_some_and(|(cur, tgt)| cur >= tgt);
-            if !already {
-                spawn_apply(hwnd, st, ver);
+        if let Some(ver) = allowed_apply {
+            spawn_apply(hwnd, st, ver);
+        } else if !pending_refresh && !stale_dev_notice && !stale_stable_apply && !skip_auto_check && update::internet_online() {
+            if dev_plan == Some(i18n::install::DevLaunchPlan::OpenDevCheck)
+                || live_channel == i18n::install::UpdateChannel::Developer
+            {
+                super::channel::spawn_dev_check(hwnd, st);
+            } else {
+                spawn_check(hwnd, st);
             }
-        } else if !skip_auto_check && update::internet_online() {
-            spawn_check(hwnd, st);
         }
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {

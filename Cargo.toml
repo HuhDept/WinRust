@@ -57,6 +57,10 @@ name = "update-stage2"
 path = "src/update/stage2.rs"
 
 [[test]]
+name = "update-channel"
+path = "src/update/channel_logic.rs"
+
+[[test]]
 name = "install-put"
 path = "src/install/put.rs"
 

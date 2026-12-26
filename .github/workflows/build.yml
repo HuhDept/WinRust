@@ -56,6 +56,11 @@ jobs:
       - name: Check ADR-0001 300-line file ceiling
         run: python -X utf8 scripts/check-adr-lines.py
       - name: Build all (plugins, payload, installer)
+        env:
+          WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}
+          WINRUST_DEV_SHA: ${{ github.sha }}
+          WINRUST_DEV_RUN_ID: ${{ github.run_id }}
+          WINRUST_DEV_RUN_NUMBER: ${{ github.run_number }}
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1

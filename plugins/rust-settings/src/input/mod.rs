@@ -163,6 +163,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
+        Op::WinRustDevChannel => toggle_dev_channel(_hwnd),
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::Terminal => {
             use winrust_common::terminal;

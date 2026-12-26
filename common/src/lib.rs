@@ -21,6 +21,10 @@ pub mod calm;
 pub mod crash;
 pub mod desktop;
 pub mod dev_updates;
+pub mod dialog;
+mod dialog_glass;
+mod dialog_paint;
+mod dialog_ui;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;

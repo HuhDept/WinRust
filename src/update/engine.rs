@@ -127,23 +127,38 @@ pub(crate) fn check_release(
     resolve_targets: &impl Fn(&str) -> Vec<PathBuf>,
     place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
 ) -> Result<String, String> {
+    check_release_with_restore(cfg, false, transport, resolve_targets, place_missing)
+}
+
+/// Same as `check_release`; `allow_restore` permits rollback/same-version ONLY for an explicitly approved Stable restore.
+/// Ed25519 signature verification and per-file SHA-256 checks remain mandatory in all cases.
+pub(crate) fn check_release_with_restore(
+    cfg: &ReleaseConfig<'_>,
+    allow_restore: bool,
+    transport: &impl ReleaseTransport,
+    resolve_targets: &impl Fn(&str) -> Vec<PathBuf>,
+    place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
+) -> Result<String, String> {
     let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
         return Err(winrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", ar: "تغيّر الإصدار. تحقق مرة أخرى.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.", es: "La versión publicada cambió. Compruebe de nuevo.").into());
     }
     // Only a newer release replaces anything: an older signed manifest is a rollback attack, an equal one would
-    // overwrite a local build of the same version.
+    // overwrite a local build of the same version. Explicit Stable restore bypasses only this version gate.
     let new_v = ver(&m.version).ok_or("manifest version is not like v1.2.3")?;
     let vfile = cfg.home.join("version.txt");
     let recorded = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
-    match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
-        VersionAction::Rollback => {
-            return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", m.version));
+    let explicit_restore = allow_restore && cfg.approved.is_some_and(|v| v == m.version);
+    if !explicit_restore {
+        match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
+            VersionAction::Rollback => {
+                return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", m.version));
+            }
+            VersionAction::UpToDate => {
+                return Ok(winrust_common::install::up_to_date(&m.version));
+            }
+            VersionAction::Proceed => {}
         }
-        VersionAction::UpToDate => {
-            return Ok(winrust_common::install::up_to_date(&m.version));
-        }
-        VersionAction::Proceed => {}
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (sha, name) in &m.files {

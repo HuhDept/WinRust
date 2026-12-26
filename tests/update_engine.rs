@@ -239,3 +239,33 @@ fn plugin_staleness_compares_installed_files_with_the_installer_payload() {
     assert!(!manifest::marker_outdated("v0.8.9", "v0.8.9"));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn explicit_stable_restore_keeps_ed25519_mandatory() {
+    let root = temp_root("restore");
+    let (work, home) = (root.join("work"), root.join("home"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("version.txt"), "v0.8.9").unwrap();
+    let target = root.join("WinRust.exe");
+    fs::write(&target, b"dev-bytes").unwrap();
+    let base = "https://example.test/releases";
+    let (transport, key) = build_release(base, "v0.8.9", &[("WinRust.exe", b"stable-bytes")]);
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &key, approved: Some("v0.8.9") };
+
+    // Normal Stable check treats same version as up to date.
+    let res_normal = check_release(&cfg, &transport, &|_| vec![target.clone()], &copy_place).unwrap();
+    assert!(winrust_common::install::is_up_to_date(&res_normal));
+    assert_eq!(fs::read(&target).unwrap(), b"dev-bytes");
+
+    // Explicit restore with a wrong signing key is strictly refused.
+    let bad_key = "0".repeat(64);
+    let bad_cfg = ReleaseConfig { key: &bad_key, ..cfg };
+    assert!(engine::check_release_with_restore(&bad_cfg, true, &transport, &|_| vec![target.clone()], &copy_place).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"dev-bytes");
+
+    // Explicit restore with matching owner signature and exact approved version restores Stable.
+    assert!(engine::check_release_with_restore(&cfg, true, &transport, &|_| vec![target.clone()], &copy_place).is_ok());
+    assert_eq!(fs::read(&target).unwrap(), b"stable-bytes");
+    let _ = fs::remove_dir_all(&root);
+}
