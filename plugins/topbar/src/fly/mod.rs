@@ -109,7 +109,7 @@ enum Act {
     BtDev(usize),
     BtOff(usize),
     Net(usize),
-    NetOff(usize), // Disconnect of network i (shown on the connected row's hover)
+    NetOff(usize), Portal, // Disconnect of network i, or captive-portal sign-in link
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),

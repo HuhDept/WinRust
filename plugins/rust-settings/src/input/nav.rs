@@ -25,7 +25,9 @@ pub(crate) fn fill(i: usize) {
 
 /// The network was read in its thread.
 pub(crate) unsafe fn net_arrived(hwnd: HWND) {
-    if APP.with_borrow(|a| a.page == NET_PAGE) {
+    if APP.with_borrow(|a| a.page == NET_PAGE && !a.home) {
+        let offline = netdata::get().is_some_and(|d| wifi_offline(&d.adapters, &d.networks));
+        winrust_common::portal::update(offline);
         unsafe { show_page(hwnd) }
     } else {
         let rows = network_rows();

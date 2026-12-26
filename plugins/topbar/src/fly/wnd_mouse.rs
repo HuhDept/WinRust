@@ -156,7 +156,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     power_menu_at(hw, POINT { x, y }, |x| crate::restart_menu(x));
                     return 0;
                 }
-                (Kind::Wifi, Some((_, Act::Net(_) | Act::NetOff(_)))) if PASS.with_borrow(|p| p.is_none()) => {
+                (Kind::Wifi, Some((_, Act::Net(_) | Act::NetOff(_) | Act::Portal))) if PASS.with_borrow(|p| p.is_none()) => {
                     let i = if let Some((_, Act::Net(i) | Act::NetOff(i))) = act_at(k, x, y) { i } else { NETS.with_borrow(|n| n.iter().position(|n| n.connected)).unwrap_or(0) };
                     open_ctx(i, x, y);
                 }

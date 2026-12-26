@@ -676,6 +676,19 @@ mod disconnect_tests {
         NETS.set(prev_nets);
         WIFI.set(prev_wifi);
     }
+
+    #[test]
+    fn wifi_rows_expand_connected_card_when_portal_link_is_shown() {
+        let a = 0x1111_1111_1111_1111_1111_1111_1111_1111u128;
+        let nets = [net("campus", true, a), net("guest", false, a)];
+        let (rows_plain, label_plain, h_plain) = wifi_rows_for(&nets, false);
+        let (rows_portal, label_portal, h_portal) = wifi_rows_for(&nets, true);
+        assert_eq!(rows_plain[0], (64, 124));
+        assert_eq!(rows_portal[0], (64, 148));
+        assert_eq!(label_portal, label_plain.map(|y| y + 24));
+        assert_eq!(h_portal, h_plain + 24);
+        assert_eq!(rows_portal[1].0, rows_plain[1].0 + 24);
+    }
 }
 
 #[cfg(test)]
