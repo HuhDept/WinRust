@@ -38,7 +38,7 @@ enum Kind {
 struct Row {
     label: String,
     hint: String,
-    search: &'static str,
+    search: String,
     kind: Kind,
     swatch: Option<u32>,
     confirm: bool, // a second click does it ("click again")
@@ -48,7 +48,7 @@ struct Row {
 
 impl Row {
     fn new(label: impl Into<String>, kind: Kind, act: impl Fn(usize) + 'static) -> Row {
-        Row { label: label.into(), hint: String::new(), search: "", kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
+        Row { label: label.into(), hint: String::new(), search: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
     }
     fn preference(mut self, key: &'static str) -> Row {
         self.preference = Some(key);
@@ -156,7 +156,7 @@ unsafe fn current_rows() -> Vec<Row> {
     let mut v: Vec<Row> = Vec::new();
     for s in 0..secs.len() {
         for (i, r) in rows(s).into_iter().enumerate() {
-            if r.live() && row_matches(&r.label, if r.search.is_empty() { &r.hint } else { r.search }, &q) {
+            if r.live() && row_matches(&r.label, if r.search.is_empty() { &r.hint } else { &r.search }, &q) {
                 let name = secs[s].1;
                 v.push(Row::new(r.label, Kind::Action, move |_| {
                     let h = WIN.get();

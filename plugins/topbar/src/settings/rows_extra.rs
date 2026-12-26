@@ -31,7 +31,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     });
     let mut v = vec![
     head(admin::heading()),
-    Row { search: admin::warning(), ..Row::new(admin::label(), Kind::Toggle(admin::value()), |_| admin::toggle(WIN.get())) },
+    Row { search: admin::search_text(), ..Row::new(admin::label(), Kind::Toggle(admin::value()), |_| admin::toggle(WIN.get())) },
     Row::new(format!("{}\n{}\n{}", admin::status(), admin::warning(), admin::timing()).trim_start(), Kind::Note, |_| {}),
     head(t!("Окна", "Windows", ar: "النوافذ", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창", uk: "Вікна")),
     toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ar: "اسحب نافذة إلى حافة الشاشة لإرسائها", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤", uk: "Розгортати й ділити екран перетягуванням до краю"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),

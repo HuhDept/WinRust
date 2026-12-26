@@ -57,7 +57,11 @@ pub(super) fn hits_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> 
                 }
                 for row in rows {
                     let Some(name) = label(row) else { continue };
-                    let hint = if let Row::Hint(_, text) = row { text.as_str() } else { "" };
+                    let hint = match row {
+                        Row::Hint(inner, _) if matches!(**inner, Row::Switch(_, _, Op::BarAdmin)) => &winrust_common::task::topbar::search_text(),
+                        Row::Hint(_, text) => text.as_str(),
+                        _ => "",
+                    };
                     let hinted = || rank(&words, hint, name, &pg.title).map(|_| 3); // only its explanation has the words
                     if let Some(n) = rank(&words, name, card, &pg.title).or_else(hinted) {
                         hits.push((n, Hit { page, section: card.clone(), name: name.into() }));

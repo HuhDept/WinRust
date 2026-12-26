@@ -4,6 +4,11 @@ pub fn heading() -> &'static str {
     t!("Совместимость", "Compatibility", ja: "互換性", pt: "Compatibilidade", zh: "兼容性", cs: "Kompatibilita", es: "Compatibilidad", de: "Kompatibilität", fr: "Compatibilité", tr: "Uyumluluk", tw: "相容性", ko: "호환성", uk: "Сумісність", ar: "التوافق")
 }
 
+// A translated warning can inflect the heading (Kompatibilita → kompatibilitu, Uyumluluk → uyumluluğu).
+pub fn search_text() -> String {
+    format!("{}\n{}\n{}", heading(), warning(), timing())
+}
+
 pub fn label() -> &'static str {
     t!("Запускать панель от имени администратора", "Run taskbar as administrator", ja: "管理者としてタスクバーを実行", pt: "Executar a barra como administrador", zh: "以管理员身份运行任务栏", cs: "Spustit hlavní panel jako správce", es: "Ejecutar la barra como administrador", de: "Taskleiste als Administrator starten", fr: "Lancer la barre en administrateur", tr: "Görev çubuğunu yönetici olarak çalıştır", tw: "以系統管理員身分執行工作列", ko: "관리자 권한으로 작업 표시줄 실행", uk: "Запускати панель від імені адміністратора", ar: "تشغيل شريط المهام كمسؤول")
 }

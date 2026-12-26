@@ -6,7 +6,7 @@ use windows::Win32::System::{TaskScheduler::*, Variant::VARIANT};
 use windows::core::{BSTR, Interface, Result};
 
 mod text;
-pub use text::{heading, label, timing, warning};
+pub use text::{heading, label, search_text, timing, warning};
 mod settings;
 pub use settings::*;
 
@@ -34,30 +34,16 @@ fn level(principal: &IPrincipal) -> Result<bool> {
     }
 }
 
-// Only GetTask may report absence. A failure reading a found definition is always an error.
-fn install_choice(task: Result<Option<bool>>) -> Result<bool> {
-    task.map(|v| v.unwrap_or(true))
-}
-
-pub fn install_level() -> std::result::Result<bool, String> {
-    let folder = root()?;
-    let task = unsafe {
-        match folder.GetTask(&BSTR::from("topbar")) {
-            Ok(task) => task.Definition().and_then(|d| d.Principal()).and_then(|p| level(&p)).map(Some),
-            Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => Ok(None),
-            Err(e) => Err(e),
-        }
+/// Only GetTask can report absence. A task we cannot verify must be left alone.
+pub fn existing_level(folder: &ITaskFolder, sid: &str) -> Result<Option<bool>> {
+    let task = match unsafe { folder.GetTask(&BSTR::from("topbar")) } {
+        Ok(task) => task,
+        Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => return Ok(None),
+        Err(e) => return Err(e),
     };
-    install_choice(task).map_err(|e| e.to_string())
-}
-
-/// What an install registers; `None`: the level is unreadable and there is no task preference to keep (Run-key fallback).
-pub fn install_plan(level: std::result::Result<bool, String>, installed: bool, run_fallback: bool) -> std::result::Result<Option<bool>, String> {
-    match level {
-        Ok(on) => Ok(Some(on)),
-        Err(e) if installed && !run_fallback => Err(format!("topbar: {e}")),
-        Err(_) => Ok(None),
-    }
+    let definition = unsafe { task.Definition()? };
+    let (principal, _) = installed_principal(&definition, Some(sid))?;
+    level(&principal).map(Some)
 }
 
 fn executable() -> std::path::PathBuf {
@@ -128,10 +114,21 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
     }
 }
 
-/// A restart runs the task only if it starts the bar: `--restore` would exit and leave none (no policy check: nothing changes).
+fn restart_owner(session: Option<u32>) -> Result<Option<String>> {
+    match session {
+        Some(0) => Ok(None), // SSH or SYSTEM deployment starts the task in its owner's session.
+        Some(id) => account::session_sid(id).map(Some).ok_or_else(|| E_INVALIDARG.into()),
+        None => Err(E_INVALIDARG.into()),
+    }
+}
+
+/// A restart runs the task only if it starts the bar: `--restore` would exit and leave none.
 pub(super) fn check_before_run(task: &IRegisteredTask) -> Result<()> {
-    // Session 0 (SSH, SYSTEM deployment) has no user to compare with, and the task still starts in its owner's session.
-    installed_principal(&unsafe { task.Definition()? }, current_sid().ok().as_deref()).map(|_| ())
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let mut session = 0;
+    let known = unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } != 0;
+    let sid = restart_owner(known.then_some(session))?;
+    installed_principal(&unsafe { task.Definition()? }, sid.as_deref()).map(|_| ())
 }
 
 // Read and change the same definition. Never register a task supplied by the calling process.
@@ -183,21 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_missing_task_defaults_to_highest() {
-        assert!(install_choice(Ok(None)).unwrap());
-        for on in [false, true] {
-            assert_eq!(install_choice(Ok(Some(on))).unwrap(), on);
-        }
-        assert!(install_choice(Err(E_INVALIDARG.into())).is_err());
-    }
-
-    #[test]
-    fn an_unreadable_level_stops_only_an_update_that_has_a_task_to_keep() {
-        let failed = || Err("no scheduler".to_string());
-        assert_eq!(install_plan(Ok(false), true, false), Ok(Some(false)));
-        assert_eq!(install_plan(failed(), false, false), Ok(None));
-        assert_eq!(install_plan(failed(), true, true), Ok(None));
-        assert!(install_plan(failed(), true, false).is_err());
+    fn only_session_zero_may_restart_without_an_owner() {
+        assert_eq!(restart_owner(Some(0)).unwrap(), None);
+        assert!(restart_owner(None).is_err());
+        assert!(restart_owner(Some(0x7fff_ffff)).is_err());
     }
 
     #[test]
@@ -211,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_task_is_not_accepted_for_a_restart() {
+    fn installation_and_restart_require_the_expected_owner_and_plain_action() {
         use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
         root().unwrap(); // initializes COM
         let sid = "S-1-5-21-1-2-3-1000";
@@ -229,6 +215,10 @@ mod tests {
             for sid in [Some(sid), None] {
                 assert!(installed_principal(&definition, sid).is_ok());
             }
+            assert!(installed_principal(&definition, Some("S-1-5-18")).is_err());
+            action.SetPath(&BSTR::from(r"C:\other\topbar.exe")).unwrap();
+            assert!(installed_principal(&definition, Some(sid)).is_err());
+            action.SetPath(&BSTR::from(executable().to_str().unwrap())).unwrap();
             action.SetArguments(&BSTR::from("--restore")).unwrap();
             for sid in [Some(sid), None] {
                 assert!(installed_principal(&definition, sid).is_err());

@@ -3,7 +3,7 @@
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 pub use winrust_common::task::{root, run, run_prefix};
-use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
+use windows::Win32::System::TaskScheduler::{TASK_CREATE, TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
@@ -63,11 +63,23 @@ impl Task<'_> {
 
     /// Creates or replaces the task in the root folder.
     pub fn register(&self) -> Result<(), String> {
+        self.register_with(TASK_CREATE_OR_UPDATE)
+    }
+
+    pub fn register_with(&self, mode: TASK_CREATION) -> Result<(), String> {
         let logon = if self.user.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
         let v = VARIANT::default();
-        unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
+        unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), mode.0, &v, &v, logon, &v) }
             .map(|_| ())
             .map_err(|e| format!("task {}: {e}", self.name))
+    }
+}
+
+/// Keep the existing preference. Create-only prevents overwriting a task that appeared after the check.
+pub fn topbar_plan(existing: Option<bool>) -> (bool, TASK_CREATION) {
+    match existing {
+        Some(highest) => (highest, TASK_UPDATE),
+        None => (true, TASK_CREATE),
     }
 }
 
@@ -105,6 +117,14 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_bar_defaults_to_highest() {
+        assert_eq!(topbar_plan(None), (true, TASK_CREATE));
+        for highest in [false, true] {
+            assert_eq!(topbar_plan(Some(highest)), (highest, TASK_UPDATE));
+        }
+    }
 
     #[test]
     #[ignore = "creates a real scheduled task of the current user for a moment"]
