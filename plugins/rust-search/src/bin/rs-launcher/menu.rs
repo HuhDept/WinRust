@@ -50,6 +50,7 @@ pub(crate) struct MenuSt {
     pub(crate) y: i32,
     pub(crate) hot: usize,
     pub(crate) path: String,
+    pub(crate) f: f32, // eased 0..1 opening: the menu fades and slides a little into its place
 }
 
 /// Modal box over the card; `busy` keeps the card from closing when it loses focus to the box.
@@ -121,7 +122,7 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
             } else {
                 (0..menu_labels().len()).collect()
             };
-            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items });
+            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items, f: 0.0 });
             s.th = target_height(s); // room for the menu even under a single result
         }
     });

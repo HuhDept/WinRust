@@ -16,16 +16,17 @@ pub(super) unsafe fn paint(h: HWND) {
     let dc0 = BeginPaint(h, &mut ps);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
-    let dc = CreateCompatibleDC(dc0);
-    let bmp = CreateCompatibleBitmap(dc0, rc.right, rc.bottom);
-    let old = SelectObject(dc, bmp);
+    let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));
+    if dc.is_null() {
+        EndPaint(h, &ps);
+        return;
+    }
     draw(dc, rc.right, rc.bottom);
-    BitBlt(dc0, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    FRAME.with(|f| f.show(dc0, &rc));
     EndPaint(h, &ps);
 }
+
+thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
 
 unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     let (scale, fonts, hover, tab, filter, scroll, busy, local) = ss(|s| (s.scale, s.fonts.clone(), s.hover, s.tab, s.filter.clone(), s.scroll, s.busy.clone(), s.local.clone()));
