@@ -2,7 +2,7 @@
 use super::{account, root};
 use crate::reg::valid_sid;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{E_INVALIDARG, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::{TaskScheduler::*, Variant::VARIANT};
 use windows::core::{BSTR, Interface, Result};
 
@@ -137,17 +137,35 @@ fn restart_owner(session: Option<u32>) -> Result<Option<String>> {
     }
 }
 
-/// A restart runs the task only if it starts the bar: `--restore` would exit and leave none.
-pub(super) fn check_before_run(task: &IRegisteredTask, installed_for: Option<&str>) -> Result<()> {
+/// Check the interactive owner before stopping a working copy. A Run-only install has no task.
+pub(crate) fn check_restart(session: Option<u32>) -> std::result::Result<(), String> {
+    let sid = restart_owner(session).map_err(|_| text::failed().to_string())?;
+    if let Some(sid) = sid {
+        let folder = root()?;
+        existing_level(&folder, &sid).map_err(|e| format!("topbar: {e}"))?;
+    }
+    Ok(())
+}
+
+fn logon_enabled(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
+    let mut trigger = VARIANT_FALSE;
+    unsafe { definition.Triggers()?.get_Item(1)?.Enabled(&mut trigger)?; }
+    Ok(enabled && trigger == VARIANT_TRUE)
+}
+
+/// A restart runs the task only if it starts the bar.
+pub(super) fn check_before_run(task: &IRegisteredTask, installed_for: Option<&str>) -> Result<bool> {
     let definition = unsafe { task.Definition()? };
     if let Some(sid) = installed_for {
-        return installed_principal(&definition, Some(sid)).map(|_| ());
+        installed_principal(&definition, Some(sid))?;
+        return logon_enabled(&definition, unsafe { task.Enabled()? } == VARIANT_TRUE);
     }
-    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-    let mut session = 0;
-    let known = unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } != 0;
-    let sid = restart_owner(known.then_some(session))?;
-    installed_principal(&definition, sid.as_deref()).map(|_| ())
+    let sid = restart_owner(crate::proc::session_id(std::process::id()))?;
+    installed_principal(&definition, sid.as_deref()).map(|_| false)
+}
+
+fn set_level(principal: &IPrincipal, on: bool) -> Result<()> {
+    unsafe { principal.SetRunLevel(if on { TASK_RUNLEVEL_HIGHEST } else { TASK_RUNLEVEL_LUA }) }
 }
 
 // Read and change the same definition. Never register a task supplied by the calling process.
@@ -162,7 +180,7 @@ fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
         let (principal, logon) = installed_principal(&definition, Some(&sid))?;
         let current = level(&principal)?;
         let Some(on) = change.filter(|&on| on != current) else { return Ok(current) };
-        principal.SetRunLevel(if on { TASK_RUNLEVEL_HIGHEST } else { TASK_RUNLEVEL_LUA })?;
+        set_level(&principal, on)?;
         let flags = TASK_UPDATE.0 | TASK_IGNORE_REGISTRATION_TRIGGERS.0 | TASK_DONT_ADD_PRINCIPAL_ACE.0;
         let empty = VARIANT::default();
         let updated = folder.RegisterTaskDefinition(&name, &definition, flags, &empty, &empty, logon, &empty)?;
@@ -236,6 +254,16 @@ mod tests {
             assert!(installed_principal(&definition, Some(sid)).is_err());
             assert!(installed_principal(&definition, None).is_err());
             trigger.SetUserId(&BSTR::from(sid)).unwrap();
+            trigger.SetEnabled(VARIANT_FALSE).unwrap();
+            assert!(!logon_enabled(&definition, true).unwrap());
+            trigger.SetEnabled(VARIANT_TRUE).unwrap();
+            assert!(!logon_enabled(&definition, false).unwrap());
+            assert!(logon_enabled(&definition, true).unwrap());
+            for on in [true, false] {
+                set_level(&principal, on).unwrap();
+                let (read_back, _) = installed_principal(&definition, Some(sid)).unwrap();
+                assert_eq!(level(&read_back).unwrap(), on);
+            }
             // None is a restart from session 0, which has no user
             for sid in [Some(sid), None] {
                 assert!(installed_principal(&definition, sid).is_ok());

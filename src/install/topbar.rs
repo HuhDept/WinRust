@@ -113,7 +113,7 @@ fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<BarStartup, St
     let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest: true, when: crate::task::When::Logon };
     match task.register_with(TASK_CREATE) {
         Ok(()) => Ok(BarStartup::Created),
-        Err(_) if bar_task_level(&folder)?.is_none() => Ok(BarStartup::Run),
+        Err(_) if allow_run && bar_task_level(&folder)?.is_none() => Ok(BarStartup::Run),
         Err(e) => Err(e),
     }
 }
@@ -126,7 +126,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         // Neither unpack nor validation failure may trigger removal of an existing task.
         let installed = dst.is_file();
         let had_run = super::starts_at_logon("topbar", &dst, "");
-        let startup = register_bar(&dst, sid, !installed || had_run)?;
+        let startup = register_bar(&dst, sid, BarStartup::allow_run(installed, had_run))?;
         if startup == BarStartup::Run && !had_run && !matches!(i18n::reg::query_typed(RUN_KEY, "topbar"), Ok(None)) {
             return Err(format!(r"{RUN_KEY}\topbar"));
         }
@@ -143,7 +143,7 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
     widget_install(&d.join("view-bar-spotify.exe"));
-    let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+    stop_bar(dst);
     put(&d.join("topbar.exe"), dst)?;
     fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
     put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
@@ -158,13 +158,14 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
     let _ = winrust_common::launch::program(&rsh.to_string_lossy());
     run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
     if registered {
-        if let Err(e) = i18n::task::run_installed_bar(sid) {
-            // A one-off launch failure must not give the task a competing Run entry at sign-in.
-            if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(e); }
-            soft("topbar", Err(e));
-        }
-        if super::starts_at_logon("topbar", dst, "") {
-            soft("topbar", reg_del_val(RUN_KEY, "topbar"));
+        match i18n::task::run_installed_bar(sid) {
+            Ok(true) if super::starts_at_logon("topbar", dst, "") => soft("topbar", reg_del_val(RUN_KEY, "topbar")),
+            Ok(_) => {}
+            Err(e) => {
+                // A one-off direct launch says nothing about sign-in. Leave any existing fallback alone.
+                if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(e); }
+                soft("topbar", Err(e));
+            }
         }
     } else {
         WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
@@ -251,10 +252,18 @@ fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     r
 }
 
+fn stop_bar(exe: &Path) {
+    // A swap can leave the running process under an .old name while its image name stays topbar.exe.
+    let target = exe.to_string_lossy().to_lowercase();
+    for (pid, path, _) in i18n::install::running_exe_snapshot() {
+        if i18n::install::matches_exe_or_old(&path, &target) { i18n::proc::kill(pid); }
+    }
+}
+
 fn restore_bar() -> Result<(), String> {
     unblock_start();
     let exe = bar_dir().join("topbar.exe");
-    i18n::proc::kill_exe(&exe);
+    stop_bar(&exe);
     winrust_common::calm::wake_all();
     let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
     if !rx_dir().join("rust-explorer.exe").is_file() {

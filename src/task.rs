@@ -80,6 +80,10 @@ impl Task<'_> {
 pub enum BarStartup { Existing, Created, Run }
 
 impl BarStartup {
+    pub fn allow_run(installed: bool, had_run: bool) -> bool {
+        !installed || had_run
+    }
+
     /// Only undo our new task on update. A first install also restores the desktop if deletion fails.
     pub fn rollback(
         self,
@@ -127,6 +131,13 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_first_install_can_introduce_a_run_entry() {
+        assert!(BarStartup::allow_run(false, false));
+        assert!(BarStartup::allow_run(true, true));
+        assert!(!BarStartup::allow_run(true, false));
+    }
 
     #[test]
     fn rollback_removes_a_new_task_even_on_a_run_only_update() {

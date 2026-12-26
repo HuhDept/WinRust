@@ -36,25 +36,22 @@ pub fn root() -> Result<Folder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    run_task(name, None)
+    run_task(name, None).map(|_| ())
 }
 
-/// The installer already resolved the desktop user, possibly through the shell process.
-pub fn run_installed_bar(sid: &str) -> Result<(), String> {
+/// True only if the verified task started and can also replace a Run entry at sign-in.
+pub fn run_installed_bar(sid: &str) -> Result<bool, String> {
     run_task("topbar", Some(sid))
 }
 
-fn run_task(name: &str, installed_for: Option<&str>) -> Result<(), String> {
+fn run_task(name: &str, installed_for: Option<&str>) -> Result<bool, String> {
     let folder = root()?;
     unsafe {
         folder.GetTask(&BSTR::from(name)).and_then(|t| {
-            if name == "topbar" {
-                topbar::check_before_run(&t, installed_for)?;
-            }
-            t.Run(&VARIANT::default())
+            let automatic = name == "topbar" && topbar::check_before_run(&t, installed_for)?;
+            t.Run(&VARIANT::default()).map(|_| automatic)
         })
     }
-    .map(|_| ())
     .map_err(|e| format!("task {name}: {e}"))
 }
 
