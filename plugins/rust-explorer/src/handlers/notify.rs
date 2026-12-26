@@ -16,7 +16,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if hdr { return 1; }
                 }
             }
-            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
+            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::trim_pending_shift(nm.hwndFrom); ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
@@ -92,11 +92,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             }
             LVN_ITEMACTIVATE => {
                 let a = &*(lp as *const NMITEMACTIVATE);
-                // single-click mode: Ctrl / Shift clicks (2 | 4) only extend the selection
-                if !desk() && a.uKeyFlags & 6 != 0 && single_click() { return 0; }
-                let i = a.iItem;
-                let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (crate::exact::row_path(&st.dir, &r.name), r.dir)));
-                if let Some((p, is_dir)) = hit { activate(h, p, is_dir); }
+                open_row(h, a.iItem, a.uKeyFlags);
             }
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
@@ -125,6 +121,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 sort_column(h, list, c, asc);
             }
             code if code == LVN_BEGINDRAG || (code == LVN_BEGINRDRAG && !desk()) => {
+                ui::finish_pending_shift(list);
                 let (_, _, paths) = selected();
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
@@ -233,9 +230,9 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
             let menu = CreatePopupMenu();
-            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити"), false);
+            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
-            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
+            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
             match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;
