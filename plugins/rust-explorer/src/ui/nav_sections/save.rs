@@ -32,7 +32,7 @@ pub(crate) fn set_save_row(rows: &mut Vec<NavItem>, on: bool) -> bool {
         (None, true) => {
             let Some(at) = find(rows, MAPDRIVE) else { return false };
             let title = t!("Сохранить это сетевое место", "Save this network place", ar: "حفظ موقع الشبكة هذا", ja: "このネットワークの場所を保存", pt: "Salvar este local de rede", zh: "保存此网络位置", cs: "Uložit toto síťové umístění", es: "Guardar esta ubicación de red", de: "Diese Netzwerkadresse speichern", fr: "Enregistrer cet emplacement réseau", tr: "Bu ağ konumunu kaydet", tw: "儲存此網路位置", ko: "이 네트워크 위치 저장", uk: "Зберегти це мережеве розташування", pl: "Zapisz to miejsce sieciowe");
-            rows.insert(at, NavItem { title: title.into(), path: SAVENET.into(), glyph: "\u{E718}", cap: None, sec: None });
+            rows.insert(at, NavItem { title: title.into(), path: SAVENET.into(), glyph: "\u{E718}", cap: None, sec: None, tree: None });
         }
         (Some(at), false) => { rows.remove(at); }
         _ => return false,
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn the_row_is_above_map_network_drive_and_only_there_once() {
-        let row = |p: &str| NavItem { title: String::new(), path: p.into(), glyph: "", cap: None, sec: None };
+        let row = |p: &str| NavItem { title: String::new(), path: p.into(), glyph: "", cap: None, sec: None, tree: None };
         let mut rows = vec![row("N:\\"), row(MAPDRIVE)];
         assert!(!set_save_row(&mut rows, false));
         assert!(set_save_row(&mut rows, true) && !set_save_row(&mut rows, true));

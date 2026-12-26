@@ -29,8 +29,11 @@ pub(super) const TYPE_BADGES: usize = FIT_COLUMNS + 1;
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
 /// Menu id of "Shortcut arrows" (#3949).
 pub(super) const SHORTCUT_ARROWS: usize = ICONS_ONLY + 1;
+/// Menu ids of "Folder tree" and "Expand to open folder" in the left pane.
+pub(super) const NAV_TREE: usize = SHORTCUT_ARROWS + 1;
+pub(super) const TREE_FOLLOW: usize = NAV_TREE + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SHORTCUT_ARROWS + 1;
+pub(super) const CHECKS: usize = TREE_FOLLOW + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -95,6 +98,14 @@ pub(super) unsafe fn append(m: HMENU) {
     }
 }
 
+/// The switches of the folder tree in the left pane, for the window's menu.
+pub(super) unsafe fn append_tree(m: HMENU) {
+    unsafe {
+        menu::item(m, NAV_TREE, "\u{E8B7}", ui::nav_tree::label(), ui::nav_tree::on());
+        if ui::nav_tree::on() { menu::item(m, TREE_FOLLOW, "\u{E8DA}", ui::nav_tree::follow_label(), ui::nav_tree::follow()); }
+    }
+}
+
 fn can_apply_all() -> bool { !ui::searching() && !this_pc(&cur_dir()) && !in_zip() }
 
 fn apply_all_label() -> &'static str { t!("Применить ко всем папкам", "Apply to all folders", ar: "تطبيق على كل المجلدات", ja: "すべてのフォルダーに適用", pt: "Aplicar a todas as pastas", zh: "应用到所有文件夹", cs: "Použít na všechny složky", es: "Aplicar a todas las carpetas", de: "Für alle Ordner übernehmen", fr: "Appliquer à tous les dossiers", tr: "Tüm klasörlere uygula", tw: "套用到所有資料夾", ko: "모든 폴더에 적용", uk: "Застосувати до всіх тек", pl: "Zastosuj do wszystkich folderów") }
@@ -116,6 +127,8 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
+    if id == NAV_TREE { return ui::nav_tree::toggle(); }
+    if id == TREE_FOLLOW { return ui::nav_tree::toggle_follow(); }
     if id == NAV_ICONS { return ui::nav_icons::toggle(); }
     if id == FIT_COLUMNS { return ui::fitted::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
@@ -152,7 +165,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, NAV_TREE, TREE_FOLLOW, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

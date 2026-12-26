@@ -58,6 +58,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `thumbq.rs` | which picture of a folder is made next: on-screen rows first, queued + in-flight asks capped at two screenfuls and far asks pruned at each look, so decodes stay demand-paced (#4267; pure, tested). |
 | `ui/` | window look and controls (`mod.rs`, `dialog_dpi.rs` = a dialog at the scale of its own monitor, `frame.rs`, `thumb_rename.rs`, `list_draw.rs`, `overlays/` (`mod.rs`, `checks.rs`: shortcut arrows and item check boxes (#2759)), `groups.rs`, `columns.rs`, `column_drag.rs`, `fitted.rs` = the columns next to the names (off by default), `marquee.rs`, `list_proc.rs`, `tab_bar.rs`, `layout.rs`, `paint.rs`, `status.rs`, `tips.rs`, `chrome.rs`, `nav_pins.rs`, `drives.rs`, `nav_sections.rs` = the three folding sections of the left pane, `nav_sections/save.rs` = the row that saves the `\\server` place on screen, `drive_tiles.rs`, `nav_layout.rs`, `nav_bar.rs` = the scrollbar of the left pane, `nav_paint.rs`, `nav_icons.rs` = the pane's coloured icons (off by default), `tests.rs`). |
 | `undo/` | Ctrl+Z / Ctrl+Y undo and redo of file operations; `menu.rs` = their rows in the folder's menu. |
+| `ui/nav_tree/` | the folder tree below the drives of the left pane (off by default): `mod.rs` = the pane's side, `model.rs` pure, `read.rs` on workers. |
 | `viewmode.rs` | the named views (extra large, large, medium, small icons, details) and their menu. |
 | `wall.rs` | desktop wallpaper painting. |
 | `wndproc/` | main window procedure (`mod.rs`, `events.rs`). |

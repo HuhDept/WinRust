@@ -29,7 +29,7 @@ mod nav_tests {
         let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         set_dpi(96);
         NAVSCROLL.set(0);
-        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None };
+        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None, tree: None };
         NAV.with_borrow_mut(|n| *n = vec![
             item("", ""), // 0: Quick access heading
             item(r"C:\Users\me", "\u{E80F}"), // 1: Home

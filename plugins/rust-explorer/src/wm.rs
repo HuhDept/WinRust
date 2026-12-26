@@ -49,6 +49,7 @@ pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<li
 pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 pub(crate) const WM_THUMB_ICON: u32 = WM_APP + 56; // thumbicons workers -> UI: ready placeholder icons waiting in inbox
+pub(crate) const WM_TREE: u32 = WM_APP + 90; // folder tree worker, or a click in the left pane -> UI: wp = Box<ui::nav_tree::TreeMsg>
 pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> desktop: answer the liveness probe
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
 pub(crate) const WM_FENCE_EDIT_KILL: u32 = WM_APP + 53; // fence name box lost focus: commit on the next loop turn
@@ -115,6 +116,7 @@ pub(crate) const GONE: Msg<std::collections::HashSet<PathBuf>> = Msg::new(WM_GON
 pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
 pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
+pub(crate) const TREE: Msg<crate::ui::nav_tree::TreeMsg> = Msg::new(WM_TREE);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
@@ -324,6 +326,7 @@ mod tests {
             ("WM_ROWS", WM_ROWS),
             ("WM_LINK_MADE", WM_LINK_MADE),
             ("WM_THUMB_ICON", WM_THUMB_ICON),
+            ("WM_TREE", WM_TREE),
             ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),
             ("WM_SIZE_RESULTS", WM_SIZE_RESULTS),
             ("WM_SHELL_BADGES", WM_SHELL_BADGES),

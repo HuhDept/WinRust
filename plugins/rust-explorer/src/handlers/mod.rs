@@ -117,6 +117,26 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         0
 }
 
+/// A row of the left pane was clicked; `tab`: with the middle button, which opens it in a new tab.
+pub(crate) unsafe fn pane_row(h: HWND, path: PathBuf, tab: bool) {
+    match path.to_str() {
+        _ if tab => if ui::can_open_nav_in_tab(&path) { tab_open(path) },
+        Some(ui::MAPDRIVE) => {
+            // the dialog is the shell's wizard and stays open as long as the user likes: on a worker, then refresh the pane
+            let hw = h as usize; // HWND is not Send
+            std::thread::spawn(move || {
+                map_drive_dialog(hw as HWND);
+                unsafe { PostMessageW(hw as HWND, wm::WM_UI, 7, 0) };
+            });
+        }
+        Some(ui::SAVENET) => if let Some(p) = ui::place_to_save() { edit_pin(h, &p, pins::Action::Pin); },
+        Some(ui::RECENT) => show_recent(h),
+        Some(ui::FAVORITES) => labels::flip_folded(),
+        _ if is_bin(&path) => activate(h, path, true),
+        _ => open_path(h, path),
+    }
+}
+
 pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
@@ -142,18 +162,6 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let dir = cur_dir();
                 if console_dir(&dir) { if wp == 15 { open_ps(h, &dir) } else { open_admin(h, &dir, true) } }
             }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::MAPDRIVE) => {
-                // the dialog is the shell's wizard and stays open as long as the user likes: on a worker, then refresh the pane
-                let hw = h as usize; // HWND is not Send
-                std::thread::spawn(move || {
-                    map_drive_dialog(hw as HWND);
-                    unsafe { PostMessageW(hw as HWND, wm::WM_UI, 7, 0) };
-                });
-            }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::SAVENET) => { if let Some(p) = ui::place_to_save() { edit_pin(h, &p, pins::Action::Pin); } }
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::RECENT) => show_recent(h),
-            20 if ui::nav_path(lp as usize).is_some_and(|p| p.as_os_str() == ui::FAVORITES) => labels::flip_folded(),
-            20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
             24 => new_menu(h, ui::new_menu_anchor()), // the New button's drop-down
             25 => {
@@ -175,7 +183,6 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
-            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } }
             31..=34 => tab_menu_cmd(h, wp, lp as usize),
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}

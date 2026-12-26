@@ -52,6 +52,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let views = CreatePopupMenu();
         viewmode::append(views);
         menu::submenu(menu, "\u{E890}", viewmode::title(), views);
+        viewmode::append_tree(menu);
         start_dir::append(menu, &dir);
         match menu::track(h, menu) as usize {
             0 => {}
@@ -130,6 +131,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ar: "تجميع حسب التاريخ", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組", uk: "Групувати за датою", pl: "Grupuj według daty"), group_by(&cur_dir()) == Some(Group::Date));
         menu::item(m, 58, "\u{E7C3}", t!("Группировать по типу", "Group by type", ar: "تجميع حسب النوع", ja: "種類でグループ化", pt: "Agrupar por tipo", zh: "按类型分组", es: "Agrupar por tipo", de: "Nach Typ gruppieren", fr: "Grouper par type", tr: "Türe göre grupla", tw: "依類型分組", ko: "유형별로 그룹화", uk: "Групувати за типом", pl: "Grupuj według typu"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ar: "كل المجلدات في نافذة واحدة", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗", uk: "Усі теки в одному вікні", pl: "Wszystkie foldery w jednym oknie"), single_marker().exists());
+        viewmode::append_tree(m);
         start_dir::append(m, &cur_dir());
         smart::add_menu(m);
         if !smart::enabled() {

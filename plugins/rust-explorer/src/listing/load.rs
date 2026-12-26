@@ -186,6 +186,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     tab_text(tab, active, &label(&dir), false);
     ui::nav_follow();
     ui::nav_dirty(); // the pane highlights where we are
+    if !desk() { ui::nav_tree::arrived(&dir, ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && !r.hdr)), !same); } // and its tree follows
     if desk() {
         put(list, LVM_DELETEALLITEMS, 0, 0);
         desk::fill(list, n);

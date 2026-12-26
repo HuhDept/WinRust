@@ -31,13 +31,15 @@ pub(crate) struct Spacing {
     pub(crate) nav_row: i32,
     pub(crate) nav_drive: i32,
     pub(crate) nav_bar: i32,
+    /// A folder of the tree below a drive.
+    pub(crate) nav_tree: i32,
 }
 
 /// The default spacing: the numbers the folder window used before #1786 (the constants of the UI modules).
 pub(crate) const NORMAL: Spacing = Spacing {
     details_row_h: crate::ui::DETAILS_ROW_H, card_top: crate::ui::CARD_TOP, card_bottom: crate::ui::CARD_BOTTOM,
     grid_gap_x: crate::ui::GRID_GAP_X, grid_gap_y: crate::ui::GRID_GAP_Y, label_gap: 6,
-    nav_head: crate::ui::NAV_HEAD, nav_row: crate::ui::NAV_ROW, nav_drive: crate::ui::NAV_DRIVE, nav_bar: 30,
+    nav_head: crate::ui::NAV_HEAD, nav_row: crate::ui::NAV_ROW, nav_drive: crate::ui::NAV_DRIVE, nav_bar: 30, nav_tree: crate::ui::NAV_TREE,
 };
 
 /// Explorer's "Decrease space between items": tighter rows and gaps, while a row still holds its 16 px icon and a
@@ -45,7 +47,7 @@ pub(crate) const NORMAL: Spacing = Spacing {
 pub(crate) const COMPACT_SPACING: Spacing = Spacing {
     details_row_h: 28, card_top: 4, card_bottom: 2,
     grid_gap_x: 6, grid_gap_y: 2, label_gap: 2,
-    nav_head: 24, nav_row: 26, nav_drive: 46, nav_bar: 24,
+    nav_head: 24, nav_row: 26, nav_drive: 46, nav_bar: 24, nav_tree: 24,
 };
 
 /// The spacing of the switch's position `compact`.
@@ -82,6 +84,7 @@ mod tests {
             ("nav row", NORMAL.nav_row, COMPACT_SPACING.nav_row),
             ("nav drive", NORMAL.nav_drive, COMPACT_SPACING.nav_drive),
             ("nav bar", NORMAL.nav_bar, COMPACT_SPACING.nav_bar),
+            ("nav tree", NORMAL.nav_tree, COMPACT_SPACING.nav_tree),
         ] {
             assert!(compact <= normal, "{name}: compact {compact} must not be larger than {normal}");
         }
@@ -96,6 +99,7 @@ mod tests {
         let card = c.details_row_h - c.card_top - c.card_bottom;
         assert!(card >= 22, "a details card holds a 16 px icon and a line of text: {card}");
         assert!(c.nav_row >= 24 && c.nav_head >= 20, "navigation rows stay clickable");
+        assert!(c.nav_tree >= 22, "a folder of the tree holds a 16 px icon and a line of text");
         assert!(c.nav_drive - (c.nav_bar + 4) >= 16, "a drive's usage label fits under its bar");
         assert!(c.nav_bar >= c.nav_row - 4, "the bar stays below a normal row's title line");
     }

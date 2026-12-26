@@ -11,6 +11,9 @@ pub(crate) const NAV_MAX_W: i32 = 480;
 pub(crate) const NAV_GRIP: i32 = 6; // right-edge drag zone in DIP
 pub(crate) const NAV_ROW: i32 = 34;
 pub(crate) const NAV_HEAD: i32 = 32;
+pub(crate) const NAV_TREE: i32 = 28; // a folder of the tree
+pub(crate) const NAV_HOT_KEY: i32 = 400_000; // + row: hover and press of the left pane (a folder tree can have very many rows)
+pub(crate) const NAV_HERE_KEY: i32 = 100_000_000; // + row: the folder on screen
 
 pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
     let max_for_win = if scale > 0.0 { ((cw as f32 / scale).round() as i32 - 320).clamp(NAV_MIN_W, NAV_MAX_W) } else { NAV_MAX_W };
@@ -18,13 +21,13 @@ pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section> } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive
+pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section>, pub(crate) tree: Option<nav_tree::Branch> } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive; tree = its place in the folder tree
 
 pub(crate) const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
 pub(crate) fn nav_h(it: &NavItem) -> i32 {
     let spacing = compact::cur();
-    sc(if it.path.as_os_str().is_empty() { spacing.nav_head } else if it.cap.is_some() { spacing.nav_drive } else { spacing.nav_row })
+    sc(if it.path.as_os_str().is_empty() { spacing.nav_head } else if nav_tree::below(it) { spacing.nav_tree } else if it.cap.is_some() { spacing.nav_drive } else { spacing.nav_row })
 }
 
 thread_local! {
@@ -120,7 +123,7 @@ pub(crate) unsafe fn finish_nav_drag(h: HWND, x: i32, y: i32, i: usize, moving: 
     InvalidateRect(h, ptr::null(), 0);
     if !moving {
         // a click: the pin or favorite opens, as other rows do on the press
-        if nav_hit(y) == Some(i) { PostMessageW(GetParent(h), crate::wm::WM_UI, 20, i as isize); }
+        if nav_hit(y) == Some(i) { nav_tree::clicked(h, i, false); }
     } else if let (Some(gap), Some(sec), Some(path)) = (gap, drag_range(i), nav_path(i)) {
         let (from, to) = (i - sec.start, pins::drop_place(i - sec.start, gap));
         if to != from {
@@ -161,7 +164,7 @@ pub(crate) fn pin_rows() -> Vec<NavItem> {
                 Some(f) => f.glyph,
                 None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
             };
-            NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None }
+            NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None, tree: None }
         }).collect()
     })
 }

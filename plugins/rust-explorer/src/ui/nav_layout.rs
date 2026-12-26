@@ -125,11 +125,12 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
 
 /// Keep This PC and its drives on screen when the pins would push them below
 /// the pane. They rejoin the scrolling list once it reaches them, so commands
-/// below the drives remain reachable. Very short panes scroll as one list.
+/// below the drives remain reachable. Very short panes scroll as one list,
+/// and so does a pane with open folders below its drives.
 pub(crate) fn docked_drives(rows: &[NavItem], height: i32, scroll: i32) -> Option<(usize, i32)> {
     let first = rows.iter().position(|it| this_pc(&it.path))?;
     let count = rows[first..].iter().position(|it| it.path.as_os_str() == MAPDRIVE)?;
-    if count <= 1 { return None; }
+    if count <= 1 || rows[first..].iter().any(nav_tree::below) { return None; }
     let top = height - sc(8) - rows[first..first + count].iter().map(nav_h).sum::<i32>();
     if top < sc(8 + compact::cur().nav_row * 2) { return None; }
     let normal = sc(8) - scroll + rows[..first].iter().map(nav_h).sum::<i32>();
@@ -182,7 +183,7 @@ mod tests {
     #[test]
     fn drives_keep_their_capacity_and_click_area_in_folders_and_this_pc() {
         let _guard = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None };
+        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None, tree: None };
         let mut rows: Vec<_> = (0..13).map(|_| row("pin", None)).collect();
         rows.extend([row(THIS_PC, None), row("C:", Some((12, 100))), row("D:", Some((20, 200))),
             row("E:", Some((10, 10))), row(MAPDRIVE, None)]);
