@@ -4,6 +4,9 @@
 //! it waits for processes, a hook or UI thread must not. Shared by Win+I (reshell) and the topbar's menus.
 mod explorer;
 
+/// On a volatile Explorer marker, WinRust suppressed this pass before starting Explorer.
+pub const AUTOSTART_SUPPRESSED: &str = "WinRustSuppressed";
+
 pub use explorer::{
     ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell,
     mark_autostart_done, wait_for_explorer,

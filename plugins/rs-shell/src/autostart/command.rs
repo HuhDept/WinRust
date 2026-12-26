@@ -60,10 +60,14 @@ pub(super) fn host(path: &str) -> bool {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Exe(String, String),
     Script(String),
     Other,
+}
+
+pub(crate) fn start_args(line: &str) -> String {
+    format!(r#"/d /c start "" {line}"#)
 }
 
 fn script_command(path: &str, raw: &str, args: &str) -> Target {
@@ -74,7 +78,7 @@ fn script_command(path: &str, raw: &str, args: &str) -> Target {
     if low.ends_with(".cmd") || low.ends_with(".bat") {
         Target::Script(format!(r#"/d /s /c "{line}""#))
     } else {
-        Target::Script(format!(r#"/d /c start "" {line}"#))
+        Target::Script(start_args(line))
     }
 }
 
@@ -101,26 +105,37 @@ fn unquoted_target(line: &str) -> Option<Target> {
     other
 }
 
-// An unquoted variable may contain the whole command, including quotes and arguments.
-fn command_prefix(expanded: &str) -> Option<(&str, &str)> {
+// An unquoted variable may contain the whole command. Feed paths with spaces back through the normal scanner.
+fn variable_command(expanded: &str, args: &str) -> Option<String> {
+    let expanded = expanded.trim();
     let (name, switches) = first_arg(expanded);
-    if expanded.starts_with('"') { return Some((name, switches)); }
-    if switches.is_empty() || !file_command(name) || Path::new(expanded).is_file() { return None; }
-    (host(name) || script(name) || name.to_ascii_lowercase().ends_with(".exe")).then_some((name, switches))
+    if !expanded.starts_with('"') {
+        if switches.is_empty() || !file_command(name) || Path::new(expanded).is_file() { return None; }
+        if host(name) || script(name) || name.to_ascii_lowercase().ends_with(".exe") {
+            return Some(format!(r#""{name}" {switches} {args}"#));
+        }
+        if host(expanded) { return None; }
+    }
+    Some(format!("{expanded} {args}"))
 }
 
 /// Hosts and scripts can name executables in their arguments. Only the command itself counts.
-pub(super) fn parse(cmd: &str) -> Target {
-    parse_with(cmd, system_program, find_in_path)
+pub(crate) fn parse(cmd: &str) -> Target {
+    parse_with(cmd, system_program, find_in_path, expand_env)
 }
 
-fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&str) -> Option<String>) -> Target {
-    let cmd = cmd.trim();
-    let (raw, args) = first_arg(cmd);
-    let first = expand_env(raw); // %ProgramFiles% can introduce spaces inside the host path
+fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&str) -> Option<String>,
+    expand_first: impl FnOnce(&str) -> String) -> Target {
+    let mut cmd = cmd.trim();
+    let (mut raw, mut args) = first_arg(cmd);
+    let mut first = expand_first(raw); // %ProgramFiles% can introduce spaces inside the host path
+    let line;
     if raw.starts_with('%') && raw.ends_with('%') && !cmd.starts_with('"') {
-        if let Some((name, switches)) = command_prefix(&first) {
-            return parse_with(&format!(r#""{name}" {switches} {args}"#), system, lookup);
+        if let Some(expanded) = variable_command(&first, args) {
+            line = expanded;
+            cmd = line.trim_end();
+            (raw, args) = first_arg(cmd);
+            first = raw.to_owned();
         }
     }
     if !file_command(&first) { return Target::Other; }
@@ -213,13 +228,29 @@ mod tests {
 
     #[test]
     fn expanded_variables_can_include_host_switches() {
-        let (name, switches) = command_prefix(r#""C:\My Tools\pwsh.exe""#).unwrap();
-        let cmd = format!(r#""{name}" {switches} -File C:\jobs\sync.ps1"#);
+        let cmd = variable_command(r#""C:\My Tools\pwsh.exe""#, r"-File C:\jobs\sync.ps1").unwrap();
         assert_eq!(parse(&cmd), Target::Exe(r"C:\My Tools\pwsh.exe".into(), r"-File C:\jobs\sync.ps1".into()));
         assert!(matches!(super::super::watch(&cmd), super::super::Watch::HostOrScript));
-        assert_eq!(command_prefix("cmd /c"), Some(("cmd", "/c")));
-        assert_eq!(command_prefix(r#""C:\My Tools\pwsh.exe" -File"#), Some((r"C:\My Tools\pwsh.exe", "-File")));
-        assert_eq!(command_prefix(r"C:\Program Files\PowerShell\7\pwsh"), None);
+        assert_eq!(parse_job("%JOB% echo hi", "cmd /c"), Target::Exe(system_program("cmd"), "/c echo hi".into()));
+        assert_eq!(parse_job("%JOB% sync.ps1", r#""C:\My Tools\pwsh.exe" -File"#),
+            Target::Exe(r"C:\My Tools\pwsh.exe".into(), "-File sync.ps1".into()));
+        assert_eq!(variable_command(r"C:\Program Files\PowerShell\7\pwsh", ""), None);
+    }
+
+    fn parse_job(cmd: &str, job: &str) -> Target {
+        parse_with(cmd, system_program, find_in_path, |raw| {
+            assert_eq!(raw, "%JOB%");
+            job.into()
+        })
+    }
+
+    #[test]
+    fn unquoted_job_scans_the_expanded_path_once_and_keeps_both_sets_of_arguments() {
+        let job = r"C:\Program Files\PowerShell\7\pwsh.exe -File sync.ps1";
+        let exe = r"C:\Program Files\PowerShell\7\pwsh.exe";
+        assert_eq!(parse_job("%JOB%", job), Target::Exe(exe.into(), "-File sync.ps1".into()));
+        assert_eq!(parse_job(r#"%JOB% "two words""#, job), Target::Exe(exe.into(), r#"-File sync.ps1 "two words""#.into()));
+        assert_eq!(parse_job("%JOB%", "%JOB%"), Target::Other);
     }
 
     #[test]
@@ -228,8 +259,7 @@ mod tests {
             (r"C:\Tools\agent.exe C:\Jobs\login.cmd", Target::Exe(r"C:\Tools\agent.exe".into(), r"C:\Jobs\login.cmd".into())),
             (r"C:\Jobs\login.cmd C:\Tools\sync.exe", Target::Script(r#"/d /s /c ""C:\Jobs\login.cmd" C:\Tools\sync.exe""#.into())),
         ] {
-            let (name, args) = command_prefix(line).unwrap();
-            assert_eq!(parse(&format!(r#""{name}" {args}"#)), expected);
+            assert_eq!(parse_job("%JOB%", line), expected);
         }
     }
 
@@ -262,7 +292,7 @@ mod tests {
         std::fs::create_dir(&home).unwrap();
         let agent = home.join("Agent.exe");
         std::fs::write(&agent, []).unwrap();
-        assert_eq!(command_prefix(&agent.to_string_lossy()), None);
+        assert_eq!(variable_command(&agent.to_string_lossy(), ""), None);
         let bin = dir.join("Program Files").join("PowerShell").join("7");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("pwsh.exe"), []).unwrap();
@@ -313,7 +343,7 @@ mod tests {
         let target = parse_with(r"wrapper.cmd run C:\tools\sync.exe", |_| unreachable!(), |name| {
             assert_eq!(name, "wrapper.cmd");
             Some(r"D:\bin\wrapper.cmd".into())
-        });
+        }, expand_env);
         assert_eq!(target, Target::Script(r#"/d /s /c ""wrapper.cmd" run C:\tools\sync.exe""#.into()));
     }
 
@@ -324,15 +354,15 @@ mod tests {
         let target = parse_with("pwsh -File sync.ps1", missing, |name| {
             assert_eq!(name, "pwsh.exe");
             Some(portable.into())
-        });
+        }, expand_env);
         assert_eq!(target, Target::Exe(portable.into(), "-File sync.ps1".into()));
         let dir = format!("pwsh Portable {}", std::process::id());
         std::fs::create_dir(&dir).unwrap();
         let path = format!(r"{dir}\pwsh.exe");
         std::fs::write(&path, []).unwrap();
         let cmd = format!("{path} -File sync.ps1");
-        let relative = parse_with(&cmd, missing, |_| None);
-        let installed = parse_with(&cmd, |_| system_program("cmd"), |_| unreachable!());
+        let relative = parse_with(&cmd, missing, |_| None, expand_env);
+        let installed = parse_with(&cmd, |_| system_program("cmd"), |_| unreachable!(), expand_env);
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(relative, Target::Exe(path, "-File sync.ps1".into()));
         assert_eq!(installed, Target::Exe(system_program("cmd"), cmd[5..].into()));
