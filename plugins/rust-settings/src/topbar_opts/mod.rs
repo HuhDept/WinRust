@@ -74,7 +74,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (79, "topbar-no-device-battery.txt", true),
     (86, "topbar-wheel-volume-icon.txt", false), (104, "topbar-wheel-brightness.txt", false),
     (87, "topbar-no-power-confirm.txt", true),
-    (88, "topbar-classic-flyouts.txt", false),
+    (88, "topbar-classic-flyouts.txt", false), (107, "topbar-quick-win11.txt", false),
     (80, "topbar-cal-clock.txt", false),
     (81, "topbar-cal-no-reminders.txt", false),
     (82, "topbar-cal-no-notifs.txt", false),

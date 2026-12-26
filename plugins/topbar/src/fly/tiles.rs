@@ -2,6 +2,7 @@
 //! (split out of fly.rs; shares its items through `super::*`).
 
 use super::*;
+pub(super) mod win11;
 
 pub(super) fn size(k: Kind) -> (i32, i32) {
     match k {
@@ -108,12 +109,12 @@ pub(super) fn round_rows(visible_count: usize) -> i32 {
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + win11::grid().3 * tile_rows_for(visible_tiles().len()) + 4 }
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
 pub(super) fn slot_size(p: usize) -> (i32, i32) {
-    if !crate::mac() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
+    if !crate::mac() { (win11::grid().0, win11::grid().1) } else if p < 4 { Q_WIDE } else { Q_ROUND }
 }
 
 /// Non-Oxid tile sub-rectangles at logical top-left `(l, t)`: icon badge, corner button and VPN quit cross.
@@ -139,7 +140,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     let p = visible_tiles().iter().position(|&x| x == id)?;
     let (l, t) = slot(p);
     if !crate::mac() {
-        return Some((tile_more_rect(l, t), a));
+        return Some((if win11::on() { win11::more(l, t) } else { tile_more_rect(l, t) }, a));
     }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
 }
@@ -147,7 +148,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
 pub(super) fn vpn_quit_rect(id: u8) -> Option<(RECT, Act)> {
     let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::mac() && crate::quick::vpn_left_open())?;
-    Some((tile_vpn_quit_rect(l, t), Act::VpnQuit))
+    Some((if win11::on() { win11::vpn_quit(l, t) } else { tile_vpn_quit_rect(l, t) }, Act::VpnQuit))
 }
 
 /// The saved order; unknown and repeated ids are skipped and tiles it does not name follow in their usual order.
@@ -204,7 +205,7 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
 /// Top left of grid place `p`, in unscaled pixels.
 pub(super) fn slot(p: usize) -> (i32, i32) {
     if !crate::mac() {
-        (16 + TILE_DX * (p % 3) as i32, 16 + TILE_DY * (p / 3) as i32)
+        (16 + win11::grid().2 * (p % 3) as i32, 16 + win11::grid().3 * (p / 3) as i32)
     } else if p < 4 {
         (QM + (Q_WIDE.0 + 8) * (p % 2) as i32, QM + (Q_WIDE.1 + 8) * (p / 2) as i32)
     } else {

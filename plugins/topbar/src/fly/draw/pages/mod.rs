@@ -7,6 +7,7 @@ mod bt;
 mod cal;
 mod menu;
 mod quick;
+mod quick_win11;
 mod start;
 mod start_group;
 mod start_rail;

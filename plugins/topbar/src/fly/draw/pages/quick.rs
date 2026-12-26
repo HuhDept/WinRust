@@ -20,6 +20,10 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
         for i in ids {
             let (glyph, label, sub) = &tiles[i];
             let (tl, tt) = drawn[i];
+            if win11::on() {
+                super::quick_win11::tile(dc, i, (tl, tt), (glyph, label, sub), states[i], q, lifted == Some(i), [f_glyph, f_gs, f_small]);
+                continue;
+            }
             let full = r(tl, tt, tl + TILE_W, tt + TILE_H);
             if lifted == Some(i) {
                 winrust_common::dwrite::flush_text_frame();
