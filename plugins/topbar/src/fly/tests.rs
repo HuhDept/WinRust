@@ -275,6 +275,15 @@ mod fly_tests {
             assert!(is_open(Kind::Start), "a press right after the close opens it again");
             let live = FH.get();
             assert!(!live.is_null() && IsWindow(live) != 0);
+            // Search has no edit control. A click must restore focus if Start stayed active but lost the keyboard.
+            use super::{GetActiveWindow, GetFocus, SendMessageW, SetActiveWindow, SetFocus, WM_LBUTTONDOWN, sc, size, win7};
+            SetActiveWindow(live);
+            SetFocus(null_mut());
+            assert_eq!(GetActiveWindow(), live);
+            assert!(GetFocus().is_null());
+            let y = if crate::start_win7() { win7::keyboard_rect(size(Kind::Start).1).top + sc(10) } else { sc(38) };
+            SendMessageW(live, WM_LBUTTONDOWN, 1, (y << 16 | sc(96)) as isize);
+            assert_eq!(GetFocus(), live);
             DestroyWindow(live);
             close_now();
             // the window is gone but the state still says "open" (what a failed creation or a kill behind our back leaves)

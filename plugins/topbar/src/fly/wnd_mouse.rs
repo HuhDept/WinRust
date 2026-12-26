@@ -100,6 +100,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else {
                     run_act(a, rc, x);
                 }
+            } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
+                // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
+                SetFocus(hw);
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
