@@ -20,7 +20,7 @@ mod runonce;
 mod schedule;
 mod shell;
 
-use autostart::{autostart, night_light_cmd, split_exe_command, startup_run};
+use autostart::{autostart, night_light_cmd, startup_run};
 use overlay::{DesktopPolicy, bootstrap, overlay, replace_on};
 use shell::{find_exe, run_shell};
 use std::{os::windows::process::CommandExt, process::Command};
@@ -52,10 +52,10 @@ fn main() {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", ar: "سياسة سطح المكتب: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
             println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", ar: "الخلفية: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", es: "fondo de pantalla: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));
             let store = autostart::store::enabled().into_iter().map(|t| autostart::store::target(&t));
-            autostart().into_iter().chain(store).for_each(|c| println!("{}", winrust_common::tf!("autostart: {c}", "autostart: {c}", ar: "بدء التشغيل التلقائي: {c}", tw: "自動啟動：{c}", uk: "autostart: {c}", es: "inicio automático: {c}")));
+            autostart().into_iter().map(|e| e.cmd).chain(store).for_each(|c| println!("{}", winrust_common::tf!("autostart: {c}", "autostart: {c}", ar: "بدء التشغيل التلقائي: {c}", tw: "自動啟動：{c}", uk: "autostart: {c}", es: "inicio automático: {c}")));
             runonce::pending_hkcu_run_once().iter().for_each(|e| println!("{}", winrust_common::tf!("runonce: {} = {}", "runonce: {} = {}", tw: "單次執行：{} = {}", uk: "runonce: {} = {}", es: "ejecución única: {} = {}", e.name, e.cmd)));
             let night = night_light_cmd(&reg::values(&format!(r"HKCU\{}", startup::RUN_KEY)), &reg::values(&startup::Scope::HkcuRun.approved_path()));
-            println!("{}", winrust_common::tf!("night light (started by the overlay): {:?}", "night light (started by the overlay): {:?}", ar: "الإضاءة الليلية (بدأها التراكب): {:?}", tw: "夜間光線（由浮動介面啟動）：{:?}", uk: "нічне світло (запущено оверлеєм): {:?}", es: "luz nocturna (iniciada por el overlay): {:?}", night.as_deref().and_then(split_exe_command)));
+            println!("{}", winrust_common::tf!("night light (started by the overlay): {:?}", "night light (started by the overlay): {:?}", ar: "الإضاءة الليلية (بدأها التراكب): {:?}", tw: "夜間光線（由浮動介面啟動）：{:?}", uk: "нічне світло (запущено оверлеєм): {:?}", es: "luz nocturna (iniciada por el overlay): {:?}", night));
             println!("{}", winrust_common::tf!("topbar: {} ({})", "topbar: {} ({})", ar: "topbar: {} ({})", tw: "工作列：{}（{}）", uk: "topbar: {} ({})", es: "topbar: {} ({})", find_exe("topbar.exe").display(), if find_exe("topbar.exe").exists() { winrust_common::t!("found", "found", ar: "وُجد", tw: "已找到", uk: "знайдено", es: "encontrado") } else { winrust_common::t!("MISSING", "MISSING", ar: "مفقود", tw: "找不到", uk: "ВІДСУТНІЙ", es: "FALTA") }));
             println!("{}", winrust_common::tf!("explorer ran this session's autostart: {}", "explorer ran this session's autostart: {}", ar: "شغّل explorer بدء التشغيل التلقائي لهذه الجلسة: {}", tw: "檔案總管已執行本次登入的自動啟動項目：{}", uk: "explorer запустив автозапуск цього сеансу: {}", es: "explorer ejecutó el inicio automático de esta sesión: {}", startup_run()));
             0
@@ -83,7 +83,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::{autostart::*, lnk::*, overlay::*, shell::find_explorer};
+    use crate::{autostart::{*, command::expand_env}, lnk::*, overlay::*, shell::find_explorer};
 
     #[test]
     fn finds_rust_explorer_next_to_shell_then_program_files_folders() {
@@ -138,20 +138,9 @@ mod tests {
         }
     }
     #[test]
-    fn starts_entries_explorer_never_reached() {
-        let list = [r"C:\a\x.exe".to_string(), r"C:\b\y.exe /bg".to_string(), r#""C:\Startup\missing.lnk""#.to_string(), "script.bat".to_string()];
-        let mut seen = std::collections::HashSet::new();
-        seen.insert("x.exe".to_string());
-        assert_eq!(fallback_commands(&list, &seen, true, false), [r"C:\b\y.exe /bg".to_string()]);
-        assert!(fallback_commands(&list, &seen, false, true).is_empty());
-        let with_sc = [r#""C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Proxy.lnk""#.to_string()];
-        assert_eq!(fallback_commands(&with_sc, &seen, true, true), with_sc);
-        assert!(fallback_commands(&with_sc, &seen, true, false).is_empty());
-    }
-    #[test]
     fn watches_the_autostart_exes() {
         let list = [r#""C:\a b\Steam.exe" -silent"#.to_string(), r"C:\d\y.exe /background".to_string(), r#""C:\Users\u\Startup\x.lnk""#.to_string()];
-        let (exes, untracked) = expected_autostart(&list);
+        let (exes, untracked) = expected_autostart(&entries(list.into(), vec![]));
         assert_eq!((exes.clone(), untracked), (vec!["steam.exe".to_string(), "y.exe".to_string()], 1));
         let mut seen = std::collections::HashSet::new();
         record_running(&mut seen, &[(1, "STEAM.EXE".to_string()), (2, "explorer.exe".to_string())]);
@@ -162,10 +151,10 @@ mod tests {
         assert!(missing_autostart(&exes, &seen).is_empty());
         // Squirrel: the app it starts, not Update.exe
         let sq = [r#"C:\Users\u\AppData\Local\Discord\Update.exe --processStart Discord.exe"#.to_string(), r#""C:\S\Update.exe" --processStart "slack.exe" --process-start-args "--startup""#.to_string()];
-        assert_eq!(expected_autostart(&sq).0, ["discord.exe", "slack.exe"]);
+        assert_eq!(expected_autostart(&entries(sq.into(), vec![])).0, ["discord.exe", "slack.exe"]);
         // script hosts and shells exit after their script: counted as untracked, not as apps that must keep running
         let scripts = [r#"wscript.exe "C:\x\a.vbs""#.to_string(), r#"powershell.exe -File C:\x\b.ps1"#.to_string(), r#""C:\Windows\System32\cmd.exe" /c C:\x\c.cmd"#.to_string()];
-        assert_eq!(expected_autostart(&scripts), (vec![], 3));
+        assert_eq!(expected_autostart(&entries(scripts.into(), vec![])), (vec![], 3));
     }
     #[test]
     fn finds_the_exe_in_run_commands() {
@@ -200,8 +189,9 @@ mod tests {
     fn night_light_entry_only_when_on() {
         let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect::<Vec<u8>>();
         let run = vec![("Steam".to_string(), 1, utf16("x")), ("WinRustNightLight".to_string(), 1, utf16("\"C:\\Program Files\\rust-settings\\rust-settings.exe\" --nightlight"))];
-        let c = night_light_cmd(&run, &[]).expect("entry found");
-        assert_eq!(split_exe_command(&c), Some((r"C:\Program Files\rust-settings\rust-settings.exe".to_string(), "--nightlight".to_string())));
+        assert_eq!(night_light_cmd(&run, &[]), Some((r"C:\Program Files\rust-settings\rust-settings.exe".to_string(), "--nightlight".to_string())));
+        let host = vec![("WinRustNightLight".to_string(), 1, utf16(r#"cmd /c mkdir "%TEMP%\wr-ran""#))];
+        assert_eq!(night_light_cmd(&host, &[]), None, "hosts must wait for normal replay");
         let off = vec![("WinRustNightLight".to_string(), 3, vec![3, 0, 0, 0])];
         assert_eq!(night_light_cmd(&run, &off), None, "turned off in Task Manager");
         let empty = vec![("WinRustNightLight".to_string(), 1, vec![0, 0])];
