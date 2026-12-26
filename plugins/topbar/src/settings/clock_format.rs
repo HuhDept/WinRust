@@ -103,7 +103,14 @@ impl Format {
 
 pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> (String, String) {
     let f = CURRENT.get();
-    Format { week: f.week && !side, inline: f.inline && !(side && !crate::side_titles()), ..f }.render(t, original)
+    // On a narrow side bar the single line is drawn turned along the bar (see paint/side_clock.rs); on a wide side bar
+    // with titles, and on a horizontal bar, it stays horizontal. No reason to drop the option on the side bar any more.
+    Format { week: f.week && !side, inline: f.inline, ..f }.render(t, original)
+}
+
+/// Whether the clock is set to "One line".
+pub(crate) fn one_line() -> bool {
+    CURRENT.get().inline
 }
 
 pub(crate) fn custom() -> bool { CURRENT.get() != Format::default() }
@@ -174,6 +181,16 @@ mod tests {
         t.wYear = 1911;
         assert_eq!(f.render(&t, Default::default()).1, "1911/02/29");
     }
+    #[test]
+    fn single_line_survives_the_side_bar() {
+        let t = unsafe { std::mem::zeroed() };
+        let old = ("08:12".into(), "date".into());
+        CURRENT.set(Format { inline: true, ..Format::default() });
+        assert_eq!(render(&t, old.clone(), true), ("08:12  date".into(), String::new()));
+        CURRENT.set(Format::default());
+        assert_eq!(render(&t, old, true), ("08:12".into(), "date".into()));
+    }
+
     #[test]
     fn default_and_compact() {
         let t = unsafe { std::mem::zeroed() };

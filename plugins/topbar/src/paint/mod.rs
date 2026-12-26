@@ -9,6 +9,7 @@ mod icons;
 mod logo;
 mod scope;
 mod side_clock;
+mod side_clock_rot;
 mod strip;
 mod surface;
 mod vertical;
