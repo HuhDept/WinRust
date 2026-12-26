@@ -11,7 +11,7 @@ fn use_shell_bg(desktop: bool, full_menu: bool, from_right_click: bool, real_dir
 
 /// True when `dir` is a real filesystem directory (not This PC, search results, Recycle Bin, ZIP archive, or MTP device).
 fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
-    !searching && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none()
+    !searching && !no_folder(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none()
         && !sh::is_portable(&dir.to_path_buf()) && dir.is_absolute() && dir.is_dir()
 }
 

@@ -168,7 +168,7 @@ pub(crate) fn make_shortcuts(h: HWND, paths: &[PathBuf], dir: &Path) -> Vec<Path
 /// Whether "Create shortcut" can work on `paths`, shown in `dir`: a drive, This PC and the Recycle Bin have no file to
 /// point a `.lnk` at, and This PC is no folder to put one in.
 pub(crate) fn can_make_shortcuts(paths: &[PathBuf], dir: &Path) -> bool {
-    !this_pc(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
+    !no_folder(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
 }
 
 pub(crate) fn create_shortcut_label() -> &'static str {

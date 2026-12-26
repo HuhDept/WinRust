@@ -81,6 +81,7 @@ pub(crate) fn go(h: HWND, dir: PathBuf) { go_then(h, dir, || ()); }
 /// `go`, and `then` once the folder is on screen.
 pub(crate) fn go_then(h: HWND, dir: PathBuf, then: impl FnOnce() + 'static) {
     let dir = folder_path::normalize(dir);
+    if is_network(&dir) { return front(h, dir, Box::new(then)); } // Windows looks for computers for seconds: the page says so meanwhile
     let here = |then: Box<dyn FnOnce()>| { load(h, dir.clone()); if cur_dir() == dir { then(); } };
     if ui_only(&dir) || dir == cur_dir() { return here(Box::new(then)); }
     if open(h, To::Here { trail: NAV.load(Relaxed) }, dir.clone(), Box::new(then)).is_err() { here(Box::new(|| ())); } // no thread to be had
@@ -132,8 +133,6 @@ pub(crate) fn front(h: HWND, dir: PathBuf, then: Box<dyn FnOnce()>) {
     load(h, dir.clone());
     if cur_dir() == dir { then(); } else if !this_pc(&dir) { front(h, above(&dir), then); }
 }
-
-pub(super) fn above(dir: &Path) -> PathBuf { up_target(dir).unwrap_or_else(|| THIS_PC.into()) }
 
 /// Brings a closed tab back once its folder is read, in the same way.
 pub(crate) fn reopen(h: HWND, closed: Closed) {
@@ -293,7 +292,7 @@ fn an_empty_list_takes_its_own_late_folder_only_and_a_gone_one_leads_up() {
     opened(h, answer(asked, &root, Ok(vec![])));
     assert!(!loading() && cur_dir() == root);
     assert_eq!(above(&root.join("gone")), root);
-    assert_eq!(above(Path::new(r"\\server")), PathBuf::from(THIS_PC));
+    assert_eq!(above(Path::new(r"\\server")), PathBuf::from(NETWORK));
     assert_eq!(above(Path::new(r"C:\")), PathBuf::from(THIS_PC));
     ST.with_borrow_mut(|st| { st.tabs.clear(); st.dir = PathBuf::new(); });
     fs::remove_dir_all(&root).unwrap();
