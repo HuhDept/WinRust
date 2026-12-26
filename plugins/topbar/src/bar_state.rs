@@ -24,15 +24,6 @@ pub(crate) const TAPP: i32 = -1000;
 pub(crate) const SHOWDESK: i32 = -13; // the thin strip right of the clock: show desktop (#87)
 pub(crate) const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 pub(crate) const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
-pub(crate) fn winrust_settings() -> Option<PathBuf> {
-    std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
-}
-/// Redirects "Bar settings" to WinRust Settings' Topbar page when installed; falls back to the built-in window.
-pub(crate) unsafe fn open_bar_settings() {
-    if !winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &["topbar"])) {
-        bar_settings();
-    }
-}
 /// Registers shell and Settings IPC messages on the main bar window and allows them through UIPI.
 pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
     TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));

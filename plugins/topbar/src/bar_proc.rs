@@ -118,10 +118,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
-        ALT_TAB => {
-            dim::wake(hwnd);
-            alt_tab(wp == 1);
-        }
+        ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1); }
         WIN_TAB => {
             toggle_task_grid();
             dim::wake(hwnd);
@@ -140,21 +137,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         WIN_PANEL => match wp {
-            0x41 => {
-                fly::toggle(fly::Kind::Quick);
-                dim::wake(hwnd);
-            }
-            0x4E => {
-                fly::toggle(fly::Kind::Cal);
-                dim::wake(hwnd);
-            }
+            0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
+            0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }
             0x50 => fly::project(),
             _ => {}
         },
-        WIN_EMOJI => {
-            emoji::show();
-            dim::wake(hwnd);
-        }
+        WIN_EMOJI => { emoji::show(); dim::wake(hwnd); }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
