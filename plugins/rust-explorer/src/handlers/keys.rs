@@ -137,14 +137,13 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerToggleHidden => if !desk() {
                 toggle_show_hidden();
-                reload(h);
+                reload_kept(h);
             }
             Action::ExplorerRefresh if ui::recent() => show_recent(h),
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
                 forget_sizes();
-                let keep = if desk() { Vec::new() } else { paths.clone() };
-                reload_then(h, move || if !desk() && !keep.is_empty() { unsafe { select_paths(&keep) } });
+                reload_kept(h);
             }
             _ => return false,
         }
@@ -194,8 +193,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         }
     }
     if mods == sc::MOD_SHIFT && vk == 0x2D && !this_pc(&dir) {
-        paste(h, &dir);
-        reload(h);
+        paste_here(h, &dir);
         return true;
     }
     if mods == sc::MOD_CONTROL {
@@ -209,20 +207,17 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 return true;
             }
             0x41 => {
-                let mut it: LVITEMW = unsafe { std::mem::zeroed() };
-                it.stateMask = LVIS_SELECTED;
-                it.state = LVIS_SELECTED;
-                put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+                unsafe { ui::checks::mark_all(list, true) };
                 // without a row in focus, as in a folder just opened, the list does not report Enter
                 if put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize) < 0 {
+                    let mut it: LVITEMW = unsafe { std::mem::zeroed() };
                     (it.stateMask, it.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
                     if let Some(i) = rename_row(list) { put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize); }
                 }
                 return true;
             }
             0x56 if !this_pc(&dir) => {
-                paste(h, &dir);
-                reload(h);
+                paste_here(h, &dir);
                 return true;
             }
             _ => {}

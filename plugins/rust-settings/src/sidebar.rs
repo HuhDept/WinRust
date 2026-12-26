@@ -256,7 +256,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
                 overview::Badge::Good(s) => ink.body(12.0, s, r, good(t), DT_CENTER),
                 overview::Badge::Plain(s) => ink.body(12.0, s, r, mix(t.dim, t.fg, 0.5), DT_CENTER),
                 overview::Badge::Ok => ink.icon(14.0, "\u{E73E}", r, good(t), DT_CENTER),
-                overview::Badge::Warn => ink.icon(14.0, "\u{E7BA}", r, winrust_common::style::WARN, DT_CENTER),
+                overview::Badge::Warn => ink.icon(14.0, "\u{E7BA}", r, warn(t), DT_CENTER),
             }
         }
         if list.is_empty() {
@@ -270,6 +270,11 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
 /// The green of "all is well" as text: darker on a light background.
 pub(super) fn good(t: &Theme) -> u32 {
     if t.light { rgb(20, 128, 54) } else { mix(winrust_common::style::GOOD, rgb(255, 255, 255), 0.25) }
+}
+
+/// The yellow of "look at this", on a light background the amber that shows there.
+pub(super) fn warn(t: &Theme) -> u32 {
+    if t.light { rgb(176, 104, 0) } else { winrust_common::style::WARN }
 }
 
 #[cfg(test)]
@@ -291,7 +296,7 @@ mod tests {
         assert_eq!(entries_with(&p, "  ", |_| true).len(), p.len());
         assert_eq!(entries_with(&p, "  ", |i| page_visible_with(i, false)).len(), p.len() - 1);
         p[1].rows = ["Вывод", "Ввод"].iter().flat_map(|h| [Row::Header((*h).into()), Row::Info("Громкость".into(), String::new())]).collect();
-        let list = entries_with(&p, "громк", |_| true);
+        let list = entries_with(&p, "громк", |i| i != TOPBAR_PAGE);
         assert_eq!(list.iter().map(|e| line_text(e, &list, &p)).collect::<Vec<_>>(), ["Громкость · Вывод", "Громкость · Ввод"]);
         let one = entries_with(&p, "цвет", |_| true);
         assert_eq!(line_text(&one[0], &one, &p), "Цвет");

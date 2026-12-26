@@ -16,6 +16,7 @@ pub mod backbuf;
 pub mod bar_displays;
 pub mod barmenu;
 pub mod brightness;
+pub mod bt;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
@@ -32,6 +33,7 @@ pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
 pub(crate) mod mft_walk;
+pub mod mft_read;
 pub mod mft_runs;
 pub mod mods;
 pub mod numbers;

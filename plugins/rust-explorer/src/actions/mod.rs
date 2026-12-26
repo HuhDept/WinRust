@@ -146,12 +146,20 @@ use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
 mod paste;
+mod pasted;
+pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
 pub(super) fn warn(h: HWND, text: &str) {
     unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
+}
+
+/// What to say when `path` did not open; `why`: Windows' own words, if there are any.
+pub(super) fn not_opened_text(path: &Path, why: &str) -> String {
+    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", path.to_string_lossy());
+    format!("{header}\n\n{why}").trim_end().to_string()
 }
 
 /// (archive, archive paths) when every one of `paths` is something inside one and the same .zip.
