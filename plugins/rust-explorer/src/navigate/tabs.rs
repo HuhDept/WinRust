@@ -226,7 +226,7 @@ pub(crate) fn tab_close_at(h: HWND, i: usize) {
 
 #[cfg(test)]
 mod tab_drag_tests {
-    use super::{moved_active, parse_tab_move, tab_drop_index};
+    use super::*;
 
     #[test]
     fn dropped_tab_lands_in_the_gap_it_was_released_on() {
@@ -257,10 +257,9 @@ mod tab_drag_tests {
         assert_eq!(parse_tab_move("1\0"), None);
         assert_eq!(parse_tab_move("C:\\Users"), None);
     }
-}
 
-#[test]
-fn details_tab_restores_scroll_and_selection_by_path() {
+    #[test]
+    fn details_tab_restores_scroll_and_selection_by_path() {
     unsafe {
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
@@ -338,5 +337,6 @@ fn icon_view_restores_vertical_origin() {
         assert_ne!(put(list, LVM_GETORIGIN, 0, &mut after_up as *mut _ as isize), 0);
         assert_eq!(after_up.y, mid);
     }
+}
 }
 
