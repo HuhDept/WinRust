@@ -180,6 +180,18 @@ pub(crate) fn fit_line(
             }
         }
     }
+    // A wide monospaced face may still clip the last letter on a 44px bar.
+    // Keep seconds and the AM/PM distinction using the one-letter designator
+    // only after the two-letter time has failed even at the font floor.
+    if text.contains(':') && extra_fallback.is_none() {
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.ends_with("AM") || compact.ends_with("PM") {
+            let short = &compact[..compact.len()-1];
+            if let Some(px) = best_fit_px(base_px, floor_px, avail_w, |px| measure(short, px)) {
+                return (short.to_string(), px);
+            }
+        }
+    }
     (fallbacks.pop().unwrap_or_else(|| text.to_string()), floor_px)
 }
 
@@ -269,6 +281,15 @@ mod tests {
             _ => 0.56,
         }).sum();
         (units * px as f32).ceil() as i32
+    }
+
+    #[test]
+    fn narrow_monospace_clock_keeps_seconds_and_period() {
+        let fit = |s, w| fit_line(s, None, 12, 9, 7, w, |t, px| (t.len() as i32 * px * 6 + 9) / 10).0;
+        assert_eq!(fit("12:34:56 PM", 40), "12:34:56P");
+        assert_eq!(fit("12:34:56AM", 40), "12:34:56A");
+        assert_eq!(fit("12:34:56 PM", 42), "12:34:56PM");
+        assert_eq!(fit("12:34:56 PM", 96), "12:34:56 PM");
     }
 
     #[test]

@@ -236,6 +236,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_NAV => events::on_nav(h, wp),
             wm::WM_SIZE_WATCH => { listing::size_watch::ready(h, wp as u32); 0 }
             WM_DIRSIZE => events::on_dirsize(h, wp),
+            wm::WM_SIZE_OPTIONS if !desk() => { smart::changed(h, wp != 0); 0 }
+            wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
             WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
