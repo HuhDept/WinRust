@@ -212,31 +212,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
         match wp as u16 {
-            VK_ESCAPE | VK_UP | VK_DOWN | VK_RETURN if APP.with_borrow(|a| a.pick.is_some()) => {
-                // keys in an open list: arrows move, Enter chooses, Esc closes
-                let key = wp as u16;
-                let go = APP.with_borrow_mut(|a| {
-                    let pk = a.pick.as_mut()?;
-                    let n = pk.items.len();
-                    match key {
-                        VK_UP | VK_DOWN => {
-                            let h = pk.hover.map_or(0, |h| if key == VK_UP { h.saturating_sub(1) } else { (h + 1).min(n - 1) });
-                            pk.hover = Some(h);
-                            pk.top = pk.top.min(h).max((h + 1).saturating_sub(PICK_MAX));
-                            None
-                        }
-                        VK_RETURN => a.pick.take().and_then(|pk| pk.hover.map(|h| (pk.op, h))),
-                        _ => {
-                            a.pick = None;
-                            None
-                        }
-                    }
-                });
-                if let Some((op, i)) = go {
-                    choose(hwnd, op, i);
-                }
-                InvalidateRect(hwnd, null(), 0);
-            }
+            k if APP.with_borrow(|a| a.pick.is_some()) && pick_keys::press(hwnd, k) => {}
             VK_K if GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if !APP.with_borrow(|a| !a.home && a.page == APPS_PAGE) && GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.page == APPS_PAGE) => {
