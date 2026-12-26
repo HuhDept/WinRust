@@ -172,8 +172,13 @@ pub(super) fn set_clock_format(f: ClockFormat) {
     reload_topbar(0);
 }
 
+pub(super) const HIDE_SLIDE_FILE: &str = "topbar-hide-slide.txt";
 pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
 pub(super) const START_POWER_FLAG_BASE: u8 = 90;
+
+pub(super) fn hide_slide_index(v: u32) -> usize {
+    match v { 1 => 1, 2 => 2, _ => 0 }
+}
 
 pub(super) fn start_power_shown_in(dir: &std::path::Path, power_id: u8) -> bool {
     let mask = read_opt_in(dir, HIDE_START_POWER_FILE).unwrap_or(0);
@@ -354,5 +359,45 @@ mod tests {
         assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), None);
         assert!(!dir.join(HIDE_START_POWER_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hide_slide_option_round_trips_and_normalizes_unknown_values() {
+        let dir = std::env::temp_dir().join(format!("wr_hide_slide_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 0);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 1);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), Some(1));
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 1);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 2);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), Some(2));
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 2);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 99);
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 0);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 0);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), None);
+        assert!(!dir.join(HIDE_SLIDE_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hide_slide_choice_id_is_unique_and_cleared_on_reset() {
+        use std::collections::HashSet;
+        let (list, sel) = choices(28);
+        assert_eq!(list, ["Обычная", "Быстрая", "Выкл."]);
+        assert!(sel.is_some_and(|i| i < 3));
+        // Choice 28 must not collide with any other BarOpt choice ID in sections, editors, or enhancements.
+        let mut seen = HashSet::new();
+        for view in [cards::TopbarView::Island, cards::TopbarView::Position, cards::TopbarView::Buttons, cards::TopbarView::Windows, cards::TopbarView::Shots, cards::TopbarView::Clock, cards::TopbarView::More, cards::TopbarView::Enhancements] {
+            for row in sections::rows_for(view) {
+                let inner = match row { Row::Hint(r, _) => *r, other => other };
+                if let Row::Cycle(_, _, Op::BarOpt(id)) = inner {
+                    assert!(seen.insert(id), "duplicate BarOpt id {id}");
+                }
+            }
+        }
+        assert!(editors::extra_choices(28).is_none());
+        assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
     }
 }

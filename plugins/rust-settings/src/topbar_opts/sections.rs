@@ -137,6 +137,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             let roc = t!("ROC (Миньго)", "ROC (Minguo)", tw: "民國", zh: "民国", ja: "民国", es: "ROC (Minguo)", pt: "ROC (Minguo)", uk: "ROC (Міньґо)", fr: "ROC", de: "ROC", tr: "ROC").into();
             (vec![sys_def(), "Y-M-D".into(), "D/M/Y".into(), roc], Some(clock_format().date.min(3) as usize))
         }
+        28 => (vec![
+            t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").into(),
+            t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").into(),
+            t!("Выкл.", "Off", ja: "オフ", pt: "Desativada", zh: "关闭", cs: "Vypnuto", es: "Desactivada", de: "Aus", fr: "Désactivée", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.").into(),
+        ], Some(super::hide_slide_index(read_opt(super::HIDE_SLIDE_FILE)))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -176,6 +181,7 @@ pub(super) fn choose(id: u8, i: usize) {
         23 => if let Some(&q) = JPG_QUALS.get(i) { write_opt("topbar-shot-quality.txt", q, 0); },
         24 => { let f = clock_format(); set_clock_format(ClockFormat { hour: [0, 12, 24].get(i).copied().unwrap_or(0), ..f }); }
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
+        28 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
@@ -215,6 +221,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             v.push(Row::Header(t!("Размер и отступы", "Size & spacing", zh: "大小与间距", tw: "大小與間距", es: "Tamaño y espaciado", ja: "サイズと間隔", pt: "Tamanho e espaçamento", uk: "Розмір і відступи", fr: "Taille et espacement", de: "Größe und Abstand", tr: "Boyut ve aralık").into()));
             if st::autohide() {
                 v.push(ch::<5>(t!("Задержка автоскрытия", "Auto-hide delay", ja: "自動非表示の遅延", pt: "Atraso para ocultar", zh: "自动隐藏延迟", es: "Retraso al ocultar", tw: "自動隱藏延遲", uk: "Затримка автоприховування", fr: "Délai avant le masquage", de: "Verzögerung beim Ausblenden", tr: "Otomatik gizleme gecikmesi")));
+                v.push(ch::<28>(t!("Анимация выдвижения", "Slide animation", ja: "スライドアニメーション", pt: "Animação de deslize", zh: "滑动动画", cs: "Animace vysunutí", es: "Animación de deslizamiento", de: "Gleit-Animation", fr: "Animation de glissement", tr: "Kayma animasyonu", tw: "滑動動畫", ko: "슬라이드 애니메이션", uk: "Анімація висунення")));
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
                 v.push(sw_h::<4>(t!("Заголовки окон на боковой панели", "Window titles on the side bar", ja: "サイドバーにウィンドウのタイトルを表示", pt: "Títulos das janelas na barra lateral", zh: "侧边任务栏显示窗口标题", es: "Títulos de las ventanas en la barra lateral", tw: "側邊工作列顯示視窗標題", uk: "Заголовки вікон на бічній панелі", fr: "Titres des fenêtres sur la barre latérale", de: "Fenstertitel in der seitlichen Leiste", tr: "Yan çubukta pencere başlıkları"),
