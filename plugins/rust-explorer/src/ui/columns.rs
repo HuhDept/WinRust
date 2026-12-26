@@ -104,7 +104,7 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
     }
     let avail = columns_right(client_width);
     let order = column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching());
-    let widths = column_widths(avail, want, min, name_floor(avail, min[order[0]]), order);
+    let widths = fitted::fit(list, column_widths(avail, want, min, name_floor(avail, min[order[0]]), order));
     let cur = widths_now(list);
     if widths == cur { return; }
     set_widths(list, cur, widths);
@@ -113,7 +113,7 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
 
 /// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
 /// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
-unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
+pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
     SendMessageW(list, WM_SETREDRAW, 0, 0);
     for k in 0..4 {
         if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
@@ -163,28 +163,6 @@ pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     GetClientRect(list, &mut cr);
     let min = COL_MIN.with(|c| c.get());
     min != [0; 3] && columns_right(cr.right) >= sc(200) + min.iter().sum::<i32>()
-}
-
-/// Applies a divider drag on the list: from the widths `from` it began with, column `k` goes to `target` px within the
-/// limits (see `resized`). Dragging back gives the columns pushed together their room again.
-pub(crate) unsafe fn resize_column(list: HWND, from: [i32; 4], k: usize, target: i32) {
-    if k > 2 || !columns_resizable(list) { return; }
-    let min = COL_MIN.with(|c| c.get());
-    let from = grown(from, min); // a folder size that arrived meanwhile may need more room than at the start
-    let next = resized(from, [sc(200), min[0], min[1], min[2]], k, target).unwrap_or(from);
-    COL_W.set([next[1], next[2], next[3]]);
-    let cur = widths_now(list);
-    let Some(left) = changed_from(cur, next, sc(60)) else { return };
-    let mut cr: RECT = std::mem::zeroed();
-    GetClientRect(list, &mut cr);
-    // on a big screen most of the list is the names left of the divider, which stay as they are: drawing them again for
-    // each step took longer than a frame. Switching the redraw back on marks everything, so what was marked before is kept.
-    let mut old: RECT = std::mem::zeroed();
-    let waiting = GetUpdateRect(list, &mut old, 0) != 0;
-    set_widths(list, cur, next);
-    ValidateRect(list, ptr::null());
-    if waiting { InvalidateRect(list, &old, 0); }
-    InvalidateRect(list, &rc(left, 0, cr.right, cr.bottom), 0);
 }
 
 /// `cur` with no column but Name below its minimum; Name gives the room.
@@ -252,6 +230,10 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
             }
         }
     });
+    if fitted::of(list) {
+        SelectObject(dc, list_fonts().0 as HGDIOBJ);
+        fitted::measure(list, dc, drives, keep);
+    }
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     DeleteObject(f_bold as HGDIOBJ);
@@ -310,7 +292,7 @@ mod tests {
                 let widths = column_widths(columns_right(client), side, side, sc(200), column_order(false));
                 assert_eq!(widths.into_iter().sum::<i32>(), client);
                 let area = rc(0, 0, client, sc(32));
-                let card = card_rect(area, area);
+                let card = card_rect(area, columns_right(client));
                 let size = size_cell(card, widths[3]);
                 assert_eq!(client - card.right, sc(CARD_X));
                 assert_eq!(client - size.right, size_inset());

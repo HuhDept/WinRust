@@ -32,6 +32,7 @@ mod nav_bar;
 mod nav_layout;
 mod nav_paint;
 pub(crate) mod nav_icons;
+pub(crate) mod fitted;
 #[cfg(test)]
 mod tests;
 

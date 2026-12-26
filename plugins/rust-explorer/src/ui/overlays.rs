@@ -98,7 +98,7 @@ pub(crate) mod checks {
         if custom_rows(list) {
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return None; }
-            return Some(row_box(r.left, card_rect(r, cr)));
+            return Some(row_box(r.left, card_rect(r, fitted::rows_right(list, cr.right))));
         }
         let r = picture(list, i, cr)?;
         let (x, y) = (r.left + sc(GRID_CARD_X), r.top + sc(GRID_CARD_TOP)); // on the card: a press beside it goes to the window

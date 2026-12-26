@@ -89,6 +89,14 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
     }
 }
 
+/// The name a details row shows for `name`: of a search hit, which is an absolute path, only the file name.
+pub(crate) fn row_title(name: &str, drives: bool) -> String {
+    if drives { return drive_text(name, 0); }
+    let p = Path::new(name);
+    let file = if p.is_absolute() { p.file_name().map(|n| n.to_string_lossy()) } else { None };
+    crate::shown_name(file.as_deref().unwrap_or(name), false)
+}
+
 /// Width of the usage bar in This PC's "Free space" column.
 pub(crate) const USAGE_W: i32 = 110;
 
@@ -212,7 +220,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| st.dir.join(&name))) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
-            let right = columns_right(cr.right);
+            let right = fitted::rows_right(list, cr.right);
             let base = listbg();
             let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
@@ -247,12 +255,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
-            let p = Path::new(&name);
-            let hit_of_search = p.is_absolute(); // search hits are absolute paths: the name column shows only the file name
-            let shown = if drives { drive_text(&name, 0) } else {
-                let raw = if hit_of_search { p.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) } else { name.clone() };
-                crate::shown_name(&raw, false)
-            };
+            let shown = row_title(&name, drives);
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));
