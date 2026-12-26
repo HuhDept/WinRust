@@ -93,6 +93,7 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) {
         return 1;
     }
+    super::shown::note(h);
     (*(lp as *mut Vec<HWND>)).push(h);
     1
 }
@@ -152,6 +153,7 @@ pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
         };
         let Some(score) = hidden_app_score(&facts) else { return 1; };
         let tray_main = is_tray_main_window(&facts);
+        if !tray_main && !super::shown::was_shown(h) { return 1; } // a helper form the app never shows
         if f.best.is_none_or(|(best, _, _)| score > best) {
             f.best = Some((score, h, tray_main));
         }
