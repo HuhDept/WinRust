@@ -15,6 +15,17 @@ thread_local! {
     pub(super) static TILT: RefCell<Tilt> = const { RefCell::new(Tilt { hwnd: 0, k: 0.0, frame: Vec::new(), w: 0, h: 0 }) };
 }
 
+/// Drops the cached tilt frame buffer when leaving glass mode.
+pub(super) fn clear_tilt() {
+    TILT.with_borrow_mut(|t| {
+        t.hwnd = 0;
+        t.k = 0.0;
+        t.frame = Vec::new();
+        t.w = 0;
+        t.h = 0;
+    });
+}
+
 /// The dock lies down (`k` towards 1) or stands up (towards 0), turning on its lower edge. The frame on screen is
 /// shown again leaning that far, without a paint; frames painted meanwhile lean as well. One window at a time.
 pub(crate) unsafe fn tilt(hwnd: HWND, k: f32) {

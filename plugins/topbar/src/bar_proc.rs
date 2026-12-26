@@ -22,6 +22,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
+        clear_clock_prefs();
         touchpad::setting_changed(hwnd, lp); // the touchpad swipes changed in Settings
         if wp == SPI_SETNONCLIENTMETRICS as usize && BAR.load(Relaxed) == hwnd as isize { // one style notice: open plugins rebuild their fonts too
             i18n::style::broadcast();
@@ -39,14 +40,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
     if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
         i18n::style::reload();
-        if !style().glass() {
-            liquid::stop();
-        }
-        reload_icons();
-        relook(true);
-        second::invalidate();
-        fly::invalidate();
-        island::update();
+        bar_timer::apply_style_change(hwnd);
     }
     if msg != 0 && msg == SH_MSG.get() {
         if wp == 5 && lp != 0 {
@@ -249,6 +243,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
             tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
+            liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();
@@ -280,6 +275,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
+    if clock_changed { clear_clock_prefs(); }
     snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }

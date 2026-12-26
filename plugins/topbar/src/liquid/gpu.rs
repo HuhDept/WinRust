@@ -86,13 +86,21 @@ pub(crate) fn warm() {
                 return;
             }
         }
+        let mut current = false;
         if_current(mine, |_| {
             READY.store(true, Relaxed);
             STATE.store(2, Relaxed);
+            current = true;
         });
+        if !current {
+            return; // retired while starting: drop Headless immediately without repainting
+        }
         // the dock was painted plain so far: now it can be glass
         unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
         while let Ok((mut job, mut reply)) = rx.recv() {
+            if EPOCH.load(Relaxed) != mine {
+                break;
+            }
             // only the newest is wanted: a surface whose render is dropped here asks again
             while let Ok(newer) = rx.try_recv() {
                 let other = job.hwnd;
@@ -154,17 +162,38 @@ unsafe fn cards() -> usize {
         .count()
 }
 
-/// Lets the GPU go (the style has no glass any more): the worker ends and drops its device. `warm` starts a new one.
-pub(crate) fn stop() {
-    super::capture::CACHE.with_borrow_mut(|c| c.clear()); // the pictures of its surfaces are of no use to another style
-    unsafe { super::fade::stop_if_idle() };
+/// Stops only the GPU worker thread so its device and render targets drop; `warm` starts a new one.
+pub(crate) fn stop_worker() {
     let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = None;
-    EPOCH.fetch_add(1, Relaxed);
+    let had = slot.take().is_some() || STATE.load(Relaxed) != 0 || READY.load(Relaxed);
+    if had {
+        EPOCH.fetch_add(1, Relaxed);
+    }
     READY.store(false, Relaxed);
     STATE.store(0, Relaxed);
     FAILS.store(0, Relaxed);
     PAUSED.store(0, Relaxed);
+}
+
+/// Lets the GPU go (the style has no glass any more) and releases cached surface buffers, tilt frame, and pacer.
+pub(crate) fn stop() {
+    super::capture::CACHE.with_borrow_mut(|c| {
+        c.clear();
+        c.shrink_to_fit();
+    });
+    super::tilt_fill::clear_tilt();
+    unsafe { super::fade::shutdown() };
+    stop_worker();
+}
+
+/// Releases GPU and glass caches whenever the active style or glass settings no longer need them.
+pub(crate) fn sync_gpu() {
+    let style_glass = crate::style().glass();
+    if !style_glass {
+        stop();
+    } else if !needs_gpu(style_glass, winrust_common::style::glass_cfg().liquid) {
+        stop_worker();
+    }
 }
 
 fn if_current(mine: u32, set: impl FnOnce(&mut Option<SyncSender<(Job, SyncSender<Vec<u8>>)>>)) {

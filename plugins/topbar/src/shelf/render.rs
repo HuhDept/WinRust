@@ -7,6 +7,42 @@ thread_local! {
     static OUTER: Cell<FrameBuf> = const { Cell::new(FrameBuf::EMPTY) };
 }
 
+/// Frees the notch's cached DIB back buffers when the notch is disabled or Oxid is exited.
+pub(super) unsafe fn release_buffers() {
+    INNER.replace(FrameBuf::EMPTY).release();
+    OUTER.replace(FrameBuf::EMPTY).release();
+}
+
+/// Destroys the notch window and drops its glass cache without dropping reusable DIB buffers while Oxid is active.
+pub(super) unsafe fn destroy_window(hwnd: HWND) {
+    KillTimer(hwnd, 1);
+    KillTimer(hwnd, 2);
+    liquid::aside(null_mut());
+    ST.with_borrow_mut(|s| {
+        s.hwnd = null_mut();
+        s.glass = false;
+        (s.shown, s.sig, s.drawn, s.fade) = (false, 0, (0, 0), None);
+    });
+    liquid::forget(hwnd);
+    DestroyWindow(hwnd);
+}
+
+/// Tears down the notch window, its cached DIB buffers, and font when leaving Oxid or shutting down.
+pub(crate) unsafe fn release() {
+    let (hwnd, font) = ST.with_borrow_mut(|s| {
+        s.v = 0.0;
+        (s.dc, s.bits, s.w, s.h, s.still) = (null_mut(), null_mut(), 0, 0, 0);
+        (s.hwnd, std::mem::replace(&mut s.font, (null_mut(), 0)).0)
+    });
+    if !hwnd.is_null() {
+        destroy_window(hwnd);
+    }
+    if !font.is_null() {
+        DeleteObject(font);
+    }
+    release_buffers();
+}
+
 pub(super) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
     ((dx * dx + dy * dy).sqrt() - foot + 0.5).clamp(0.0, 1.0)
 }

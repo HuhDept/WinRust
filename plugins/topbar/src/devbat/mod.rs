@@ -70,7 +70,7 @@ pub(crate) fn start() {
             if let Ok(mut d) = DEVS.lock() {
                 *d = v;
             }
-            std::thread::sleep(Duration::from_secs(30));
+            std::thread::sleep(Duration::from_secs(60));
         });
     });
 }
