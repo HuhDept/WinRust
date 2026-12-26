@@ -2,6 +2,8 @@ use super::codec::{Enc, MAX, bad_bytes_preview, decode, encode, mostly_lf, nul_p
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
 use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
+#[cfg(test)]
+use super::close_tests::{info, msg_box, save_file};
 use crate::{gui::*, richedit::*};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::{Graphics::Gdi::InvalidateRect, UI::Shell::SetWindowSubclass};
@@ -53,7 +55,11 @@ pub(super) fn may_discard() -> bool {
     }
 }
 
-pub(super) fn close_tab() {
+pub(super) fn close_tab(i: usize) {
+    let before = CUR.get();
+    if i != before {
+        switch(i); // a cancelled close leaves the document we asked about visible
+    }
     if !may_discard() {
         return;
     }
@@ -65,9 +71,9 @@ pub(super) fn close_tab() {
         unsafe { DestroyWindow(main_h()) };
         return;
     }
-    let d = DOCS.with_borrow_mut(|d| d.remove(CUR.get()));
+    let d = DOCS.with_borrow_mut(|d| d.remove(i));
     // before the windows go: destroying the focused one sends messages that look the current tab up
-    let cur = CUR.get().min(DOCS.with_borrow(Vec::len) - 1);
+    let cur = if i < before { before - 1 } else { before.min(DOCS.with_borrow(Vec::len) - 1) };
     CUR.set(cur);
     unsafe {
         DestroyWindow(d.edit as HWND);

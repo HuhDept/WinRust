@@ -128,7 +128,7 @@ pub(super) fn command(id: usize) {
             send(edit(), EM_SETSEL, 0, -1);
         }
         9 => print(),
-        10 => close_tab(),
+        10 => close_tab(CUR.get()),
         11 => {
             send(edit(), EM_UNDO, 0, 0);
         }
@@ -163,22 +163,10 @@ pub(super) fn command(id: usize) {
     }
 }
 
-const WM_CLOSE_TAB: u32 = WM_APP + 23;
+pub(super) const WM_CLOSE_TAB: u32 = WM_APP + 23;
 
 fn tab_index(tab: isize) -> Option<usize> {
     DOCS.with_borrow(|d| d.iter().position(|d| d.tab == tab))
-}
-
-fn middle_close(tab: isize) {
-    let Some(i) = tab_index(tab) else { return };
-    let before = doc().tab;
-    if i != CUR.get() {
-        switch(i); // it may have to ask about changes
-    }
-    close_tab();
-    if tab_index(tab).is_none() && let Some(back) = tab_index(before) {
-        switch(back);
-    }
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -243,7 +231,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let cross = crate::theme::tab_cross(width, i == CUR.get()); // before it becomes the current one
                     switch(i);
                     if cross && at.x > width - px(30) {
-                        close_tab();
+                        close_tab(i);
                     }
                 }
             }
@@ -257,7 +245,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 unsafe { PostMessageW(h, WM_CLOSE_TAB, hit as usize, 0) };
             }
         }
-        WM_CLOSE_TAB => middle_close(wp as isize),
+        // A modal save prompt can pump a second queued close.
+        WM_CLOSE_TAB if unsafe { IsWindowEnabled(h) } != 0 => {
+            if let Some(i) = tab_index(wp as isize) {
+                close_tab(i);
+            }
+        }
         WM_COPYDATA => return open_request(h, lp),
         WM_SHOW_ME => winrust_common::fg::force_restore(h),
         WM_SESSION_SYNC => on_session_sync(wp != 0),
