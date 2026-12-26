@@ -14,8 +14,10 @@ impl IFileOperationProgressSink_Impl for CopySink_Impl {
     fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, hr: HRESULT, new: Ref<IShellItem>) -> Result<()> {
         if hr.is_ok() && hr != COPYENGINE_S_USER_IGNORED && hr != COPYENGINE_S_MERGE
             && let Some(path) = new.ok().ok().and_then(|it| unsafe { name_of(it, SIGDN_FILESYSPATH) }).map(PathBuf::from)
-            && let Ok(rel) = path.strip_prefix(&self.dir) {
-            self.tracker.copied(rel, &path);
+            {
+            // by the number of parts: `dir` may be spelled short (8.3) and the new path in full
+            let rel: PathBuf = path.components().skip(self.dir.components().count()).collect();
+            self.tracker.copied(&rel, &path);
         }
         Ok(())
     }
