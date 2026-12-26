@@ -277,13 +277,16 @@ unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool
 
 /// A framed maximized window overhangs the monitor (#88). A windowed game can also place its
 /// title bar above the screen, but in that case the client area itself covers the monitor.
+/// Itself, not something larger: a window dragged to a monitor with a higher scale grows with it and can become bigger
+/// than that whole screen (3866x2609 on 2880x1800), and the bar hid under an ordinary window being moved.
 pub(crate) fn covers_monitor(outer: RECT, monitor: RECT, caption: bool, zoomed: bool, client: impl FnOnce() -> Option<RECT>) -> bool {
     let covers = |r: RECT| r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom;
     if !covers(outer) || (caption && zoomed) {
         return false;
     }
-    if caption && (outer.left < monitor.left - 1 || outer.top < monitor.top - 1) {
-        return client().is_some_and(covers);
+    let past = |r: RECT, by: i32| r.left < monitor.left - by || r.top < monitor.top - by || r.right > monitor.right + by || r.bottom > monitor.bottom + by;
+    if caption && past(outer, 1) {
+        return client().is_some_and(|c| covers(c) && !past(c, 2));
     }
     true
 }
