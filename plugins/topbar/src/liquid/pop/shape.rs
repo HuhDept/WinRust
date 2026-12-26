@@ -5,16 +5,17 @@ use super::funnel::Funnel;
 /// left, top, right, bottom
 pub(crate) type Area = [f32; 4];
 
-const OPEN: [(f32, f32); 2] = [(19.0, 0.745), (16.5, 0.8)]; // how fast (1/s) and how damped: the length, then the width
+const OPEN: [(f32, f32); 2] = [(19.0, 0.70), (16.5, 0.74)]; // how fast (1/s) and how damped: the length, then the width
 const CLOSE: [(f32, f32); 2] = [(30.0, 0.98), (31.0, 0.98)]; // quicker, and it swings no more
 const NECK: f32 = 1.75; // how narrow the end at the button stays on the way
+const SWAY: f32 = 1.1; // px its waist gives per speed (1/s) of its length: it stretches thin and squashes wide, like jelly
 const HANG: f32 = 0.35; // how long that end hangs on the button before it follows
 
 /// A spring's place and speed.
-pub(super) type Spring = (f32, f32);
+pub(in crate::liquid) type Spring = (f32, f32);
 
 /// The spring `(x, v)` after `dt` seconds on its way to `to`: exact, so frames of any length lead to the same place.
-pub(super) fn spring((x, v): Spring, to: f32, (w, z): (f32, f32), dt: f32) -> Spring {
+pub(in crate::liquid) fn spring((x, v): Spring, to: f32, (w, z): (f32, f32), dt: f32) -> Spring {
     let d = x - to;
     let wd = w * (1.0 - z * z).max(1e-6).sqrt();
     let e = (-z * w * dt).exp();
@@ -70,10 +71,11 @@ impl Motion {
         };
         if beside {
             let ((left, right), top, bottom) = (span(0), mix(1, s), mix(3, s));
-            return Shape { top, bottom, left: [left; 2], right: [right; 2], s, neck: 0.0, top_near: true, funnel: None };
+            return Shape { top, bottom, left: [left; 2], right: [right; 2], s, neck: 0.0, top_near: true, sway: 0.0, funnel: None };
         }
         let (top, bottom) = span(1);
-        Shape { top, bottom, left: [from[0], to[0]], right: [from[2], to[2]], s, neck: NECK, top_near: near(1), funnel: None }
+        let sway = (self.long.1 * SWAY).clamp(if self.out { -9.0 } else { -0.5 }, 9.0) * crate::smooth(0.7, 1.0, s);
+        Shape { top, bottom, left: [from[0], to[0]], right: [from[2], to[2]], s, neck: NECK, top_near: near(1), sway, funnel: None }
     }
 }
 
@@ -87,13 +89,14 @@ pub(crate) struct Shape {
     s: f32,
     neck: f32,
     top_near: bool,
+    sway: f32, // px its waist is drawn in
     funnel: Option<Funnel>, // a genie's: the rows run between its walls
 }
 
 impl Shape {
     /// A part of the funnel `f`.
     pub(super) fn of(f: Funnel, top: f32, bottom: f32) -> Shape {
-        Shape { top, bottom, left: [0.0; 2], right: [0.0; 2], s: 1.0, neck: 0.0, top_near: false, funnel: Some(f) }
+        Shape { top, bottom, left: [0.0; 2], right: [0.0; 2], s: 1.0, neck: 0.0, top_near: false, sway: 0.0, funnel: Some(f) }
     }
 
     /// The ends of the row at `v` (0 the top one, 1 the last), before its corners are rounded.
@@ -105,7 +108,8 @@ impl Shape {
         let neck = 1.0 - crate::smooth(0.0, 0.75, far);
         let k = (s - (1.0 - s).max(0.0) * s * self.neck * neck).max(0.0);
         let mix = |e: [f32; 2]| e[0] + (e[1] - e[0]) * k;
-        (mix(self.left), mix(self.right))
+        let waist = self.sway * (std::f32::consts::PI * v).sin();
+        (mix(self.left) + waist, mix(self.right) - waist)
     }
 
     /// How far the row `dy` px from the nearer end of the drop is drawn in, for a round tip. `corner`: at rest.

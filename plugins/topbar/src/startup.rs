@@ -155,7 +155,7 @@ pub(super) fn run() {
             }
             let mut msg: MSG = zeroed();
             while winrust_common::msg::next(&mut msg) {
-                if fly::start_admin_key(&msg) { continue; }
+                if liquid::press::note(&msg) || fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -292,7 +292,7 @@ pub(super) fn run() {
         });
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
-            if fly::start_admin_key(&m) { continue; }
+            if liquid::press::note(&m) || fly::start_admin_key(&m) { continue; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

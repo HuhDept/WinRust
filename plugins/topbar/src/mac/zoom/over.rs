@@ -75,6 +75,9 @@ pub(super) fn margins(h: i32) -> (i32, i32) {
 /// Shows the frame of the main dock `hwnd` (`bits`: `w` x `h` pixels) with its icons up, in place of showing the dock.
 /// False when they are down: the dock shows itself.
 pub(crate) unsafe fn cover(hwnd: HWND, bits: *mut u32, w: i32, h: i32) -> bool {
+    if liquid::live::taking() {
+        return true;
+    }
     let win = WIN.get();
     let Some(items) = STAGED.take().filter(|_| !bits.is_null()) else {
         if win.leaving {
@@ -122,12 +125,22 @@ pub(super) unsafe fn compose(frame: &[u32], (w, h): (i32, i32), wave: &Wave, ite
     let (ow, oh) = (w + 2 * side, h + up);
     let px = std::slice::from_raw_parts_mut(out, (ow * oh) as usize);
     px.fill(0);
-    let cols = columns(wave, w, side);
-    for y in 0..h as usize {
-        let src = &frame[y * w as usize..(y + 1) * w as usize];
-        let dst = &mut px[(y + up as usize) * ow as usize..(y + 1 + up as usize) * ow as usize];
-        for (d, c) in dst.iter_mut().zip(&cols).filter_map(|(d, c)| Some((d, (*c)?))) {
-            *d = src[c as usize];
+    let (cols, high) = (columns(wave, w, side), h as f32);
+    // the glass rises a little where the wave is, soft as jelly: each column is that much higher
+    let rise: Vec<f32> = cols.iter().map(|c| c.map_or(0.0, |c| wave.rise(c as f32) * sc(6) as f32)).collect();
+    for y in -up..h {
+        let dst = &mut px[((y + up) * ow) as usize..((y + 1 + up) * ow) as usize];
+        for ((d, c), &r) in dst.iter_mut().zip(&cols).zip(&rise) {
+            let Some(c) = *c else { continue };
+            if r < 0.02 {
+                if y >= 0 { *d = frame[(y * w + c) as usize]; }
+                continue;
+            }
+            let sy = (y as f32 + 0.5 + r) * high / (high + r) - 0.5;
+            if sy <= -1.0 { continue; }
+            let (i, f) = (sy.floor() as i32, (sy.rem_euclid(1.0) * 256.0) as u32);
+            let at = |i: i32| if i < 0 { 0 } else { frame[(i.min(h - 1) * w + c) as usize] };
+            *d = mix(at(i), at(i + 1), f);
         }
     }
     let (mut bmp, mut g): (*mut GpBitmap, *mut GpGraphics) = (null_mut(), null_mut());
@@ -155,6 +168,12 @@ pub(super) unsafe fn compose(frame: &[u32], (w, h): (i32, i32), wave: &Wave, ite
             px[(yy * ow + l) as usize..(yy * ow + r) as usize].iter_mut().filter(|p| **p == 0).for_each(|p| *p = 0x0100_0000);
         }
     }
+}
+
+/// `f` 256ths of the way from the pixel `p` to `q`.
+fn mix(p: u32, q: u32, f: u32) -> u32 {
+    let ch = |m: u32| (((p & m) as u64 * (256 - f) as u64 + (q & m) as u64 * f as u64) >> 8) as u32 & m;
+    ch(0xFF) | ch(0xFF00) | ch(0xFF_0000) | ch(0xFF00_0000)
 }
 
 /// For each column of the window, the column of the dock at rest it shows (None: past the dock's ends).

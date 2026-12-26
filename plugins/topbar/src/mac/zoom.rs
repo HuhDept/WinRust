@@ -38,6 +38,12 @@ impl Wave {
         self.grows.iter().map(|&(a, b)| part(u.clamp(a, b)) - part(a)).sum()
     }
 
+    /// How far the glass has risen at `u`, 0..1.
+    pub(super) fn rise(&self, u: f32) -> f32 {
+        let v = (u - self.at) / self.reach;
+        if v.abs() >= 1.0 { 0.0 } else { (std::f32::consts::FRAC_PI_2 * v).cos().powi(2) * self.add / (MOST - 1.0) }
+    }
+
     /// Where the point `u` of the dock at rest is drawn.
     pub(super) fn x(&self, u: f32) -> f32 {
         if self.add <= 0.0 { u } else { u + self.add * (self.left_of(u) - self.left_of(self.at)) }

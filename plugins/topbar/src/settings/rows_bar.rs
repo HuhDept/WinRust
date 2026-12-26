@@ -138,6 +138,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }));
     }
     if crate::mac_dock() { rows.push(rows_menu_bar::menu_bar_row()); }
+    if crate::mac() { rows.push(rows_menu_bar::live_row()); }
     if crate::menubar::on() { rows.extend([rows_menu_bar::speed_row(), rows_menu_bar::unread_row()]); }
     // Oxid has its own setting for this; a bar that hides keeps no space
     if crate::dock() && !crate::mac_dock() && !st::autohide() {

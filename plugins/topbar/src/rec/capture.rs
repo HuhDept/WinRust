@@ -28,6 +28,7 @@ pub(crate) fn start(r: Rt, sound: Sound) {
     if RUNNING.swap(true, Relaxed) {
         return;
     }
+    crate::liquid::live::pause(); // the glass is in the film
     STOP.store(false, Relaxed);
     PAUSED.store(false, Relaxed);
     TIME.store(0, Relaxed);

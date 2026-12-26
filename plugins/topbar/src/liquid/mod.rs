@@ -45,11 +45,15 @@ pub(crate) enum Mat {
 pub(crate) const STRIP: [(f32, f32); 2] = [(0.05, 0.27), (0.80, 1.0)];
 pub(crate) const PANEL: [(f32, f32); 2] = [(0.02, 0.255), (0.82, 1.0)];
 
+mod bake;
 mod capture;
 mod fade;
 mod gpu;
 mod lens;
+pub(crate) mod live;
 mod miss;
+pub(crate) mod press;
+mod scene;
 pub(crate) mod pop;
 mod strip;
 mod surface;

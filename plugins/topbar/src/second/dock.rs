@@ -290,7 +290,7 @@ pub(crate) unsafe fn tick() {
         let every = own::lend(own::id_of(m), |_, _| i18n::style::glass_cfg().look as u32);
         let now = mac::under(fg, w);
         let was = STATES.with_borrow_mut(|s| std::mem::replace(&mut s.entry(w as isize).or_default().under, now));
-        let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
+        let due = now.0 && !liquid::live::on() && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();
         if due || now.0 != was.0 || (now.0 && now.1 != was.1) {
             refresh(w);
         }

@@ -7,6 +7,8 @@ use super::*;
 /// How bright the glass gets at its edge, before `calm`: on dark glass, then on light.
 pub(super) const EDGE: [(f32, f32); 2] = [(0.05, 0.74), (0.50, 1.0)];
 
+const BEND: f32 = 2.4; // how far a lens bends at its edge, times its band
+
 /// How deep inside a rounded rectangle, `hw` and `hh` half as large, the point (x, y) from its middle is (negative: outside),
 /// and the way to its nearest edge.
 fn depth(x: f32, y: f32, hw: f32, hh: f32, rad: f32) -> (f32, f32, f32) {
@@ -29,8 +31,13 @@ fn smooth(t: f32) -> f32 {
 /// Takes the brightness out of the middle of a surface of `mat`, where its text is: whatever is behind, it stays within
 /// `PANEL` there. The band along the edge keeps the glass as it was drawn.
 pub(super) fn calm(px: &mut [u32], w: i32, h: i32, radius: i32, mat: Mat, light: bool) {
+    calm_by(&calming(w, h, radius, mat, light), px, light);
+}
+
+/// How much of each pixel's brightness `calm` leaves, in 256ths; empty: all of it.
+pub(super) fn calming(w: i32, h: i32, radius: i32, mat: Mat, light: bool) -> Vec<u16> {
     if mat != Mat::Panel {
-        return;
+        return Vec::new();
     }
     let range = PANEL[light as usize];
     let edge = EDGE[light as usize];
@@ -40,21 +47,27 @@ pub(super) fn calm(px: &mut [u32], w: i32, h: i32, radius: i32, mat: Mat, light:
     let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
     let rad = (radius as f32).min(hw).min(hh);
     let band = (hw.min(hh) * 0.13).clamp(6.0 * k, 15.0 * k);
-    let flip = if light { 0x00FF_FFFF } else { 0 };
-    let dim = |p: u32, t: f32| {
-        let f = ((1.0 + (keep - 1.0) * smooth(t)) * 256.0) as u32;
-        let q = p ^ flip;
-        let q = (((q & 0xFF_00FF) * f) >> 8 & 0xFF_00FF) | (((q & 0x00_FF00) * f) >> 8 & 0x00_FF00);
-        0xFF00_0000 | (q ^ flip)
-    };
     let whole = (band.max(rad).ceil() as i32 + 1).min(w / 2);
-    for (y, row) in px.chunks_mut(w as usize).enumerate() {
+    let mut map = vec![((1.0 + (keep - 1.0)) * 256.0) as u16; (w * h) as usize];
+    for (y, row) in map.chunks_mut(w as usize).enumerate() {
         let y = y as f32 + 0.5;
         let inside = (y - hh).abs() < hh - whole as f32;
         for (x, p) in row.iter_mut().enumerate() {
-            let t = if inside && (x as i32) >= whole && (x as i32) < w - whole { 1.0 } else { depth(x as f32 + 0.5 - hw, y - hh, hw, hh, rad).0 / band };
-            *p = dim(*p, t);
+            if inside && (x as i32) >= whole && (x as i32) < w - whole { continue; }
+            let t = depth(x as f32 + 0.5 - hw, y - hh, hw, hh, rad).0 / band;
+            *p = ((1.0 + (keep - 1.0) * smooth(t)) * 256.0) as u16;
         }
+    }
+    map
+}
+
+/// `calm` with its map.
+pub(super) fn calm_by(map: &[u16], px: &mut [u32], light: bool) {
+    let flip = if light { 0x00FF_FFFF } else { 0 };
+    for (p, &f) in px.iter_mut().zip(map) {
+        let (q, f) = (*p ^ flip, f as u32);
+        let q = (((q & 0xFF_00FF) * f) >> 8 & 0xFF_00FF) | (((q & 0x00_FF00) * f) >> 8 & 0x00_FF00);
+        *p = 0xFF00_0000 | ((q ^ flip) & 0xFF_FFFF);
     }
 }
 
@@ -66,7 +79,7 @@ pub(crate) unsafe fn lens(dc: HDC, [x, y, w, h]: [f32; 4], rad: f32, c: u32, a: 
     if fdc != dc as isize || bits.is_null() {
         return false;
     }
-    lens_on(bits, (fw, fh), [x, y, w, h], rad, (c, a), lit);
+    lens_on(bits, (fw, fh), super::press::squeeze([x, y, w, h], (fw, fh), crate::SCALE.get()), rad, (c, a), lit);
     true
 }
 
@@ -80,6 +93,7 @@ pub(crate) unsafe fn lens_on(bits: *mut u32, (fw, fh): (i32, i32), [x, y, w, h]:
     if w < 2.0 || h < 2.0 || xa >= xb || ya >= yb {
         return;
     }
+    live::note_lens(([x, y, w, h], rad, k));
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, (fw * fh) as usize);
     let (cw, ch) = (xb - xa, yb - ya);
@@ -91,7 +105,7 @@ pub(crate) unsafe fn lens_on(bits: *mut u32, (fw, fh): (i32, i32), [x, y, w, h]:
     let (hw, hh) = (w / 2.0, h / 2.0);
     let rad = rad.min(hw).min(hh);
     let band = (11.0 * k).min(hw.min(hh) * 0.6);
-    let bend = 2.4 * band;
+    let bend = BEND * band;
     let shadow = if light { 0.07 } else { 0.20 };
     let deep_in = (band.max(rad) + 1.0).ceil();
     let glow = 0.05 + 0.10 * lit;
@@ -182,6 +196,27 @@ pub(crate) unsafe fn lens_on(bits: *mut u32, (fw, fh): (i32, i32), [x, y, w, h]:
         let (rb, g) = (add[2] << 16 | add[0], add[1] << 8);
         for o in &mut row[ma as usize..mb as usize] {
             *o = 0xFF00_0000 | ((*o & 0xFF_00FF) * keep + rb) >> 8 & 0xFF_00FF | ((*o & 0x00_FF00) * keep + g) >> 8 & 0x00_FF00;
+        }
+    }
+}
+
+/// Where the lens `l` in a picture of `fw` x `fh` px shows glass of another place (see `live::layer`): the pixel, and the
+/// ones it shows in blue, green and red.
+pub(super) fn bends(&([x, y, w, h], rad, k): &live::Lens, (fw, fh): (i32, i32), out: &mut Vec<(u32, [u32; 3])>) {
+    let (hw, hh) = (w / 2.0, h / 2.0);
+    let rad = rad.min(hw).min(hh);
+    let band = (11.0 * k).min(hw.min(hh) * 0.6);
+    for yy in (y as i32).max(0)..((y + h).ceil() as i32).min(fh) {
+        for xx in (x as i32).max(0)..((x + w).ceil() as i32).min(fw) {
+            let (deep, nx, ny) = depth(xx as f32 + 0.5 - (x + hw), yy as f32 + 0.5 - (y + hh), hw, hh, rad);
+            if !(0.0..band).contains(&deep) { continue; }
+            let far = (1.0 - deep / band).powi(2) * BEND * band;
+            if far < 0.5 { continue; }
+            let from = |f: f32| {
+                let (sx, sy) = (xx as f32 + 0.5 - nx * far * f, yy as f32 + 0.5 - ny * far * f);
+                ((sy as i32).clamp(0, fh - 1) * fw + (sx as i32).clamp(0, fw - 1)) as u32
+            };
+            out.push(((yy * fw + xx) as u32, [from(1.18), from(1.0), from(0.82)]));
         }
     }
 }

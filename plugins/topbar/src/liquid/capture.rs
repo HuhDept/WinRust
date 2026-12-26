@@ -27,6 +27,7 @@ pub(super) static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 /// The screen behind `hwnd` changed: its next frame copies it again.
 pub(crate) fn refresh(hwnd: HWND) {
+    if live::again(hwnd) { return; }
     CACHE.with_borrow_mut(|c| {
         if let Some(e) = c.get_mut(&(hwnd as isize)) {
             e.stale = true;
@@ -46,6 +47,7 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
     aside(hwnd, false);
+    live::forget(hwnd);
     super::tilt_fill::forget_tilt(hwnd);
     unsafe { stop_if_idle() };
 }
@@ -130,10 +132,12 @@ pub(super) static ASIDE: Mutex<AsideSet> = Mutex::new(AsideSet::new());
 /// glass).
 pub(crate) fn aside(hwnd: HWND, on: bool) {
     ASIDE.lock().unwrap_or_else(|e| e.into_inner()).set(hwnd as isize, on);
+    if on { live::veil(hwnd); } else { live::unveil(hwnd); }
 }
 
 /// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the windows set aside.
 pub(super) unsafe fn grab_for(hwnd: HWND, shown: bool, r: Area) -> Vec<u32> {
+    if live::veiled() { return grab(r); } // nothing of ours is in it
     static ONE: Mutex<()> = Mutex::new(()); // two at once would put each other's windows back into the picture
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let excluded: Vec<HWND> = ASIDE
@@ -212,7 +216,8 @@ pub(super) fn trace(what: &str, t0: std::time::Instant, w: i32, h: i32) {
     if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok()) {
         use std::io::Write;
         if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
-            let _ = writeln!(o, "[{:>7.1}] {what} {w}x{h} {:.1} ms", since_start(), t0.elapsed().as_secs_f32() * 1000.0);
+            // in one piece: more than one thread writes here
+            let _ = o.write_all(format!("[{:>7.1}] {what} {w}x{h} {:.1} ms\n", since_start(), t0.elapsed().as_secs_f32() * 1000.0).as_bytes());
         }
     }
 }

@@ -8,13 +8,13 @@ mod dib;
 mod funnel;
 pub(crate) mod genie;
 mod inner;
-mod shape;
+pub(super) mod shape;
 mod warp;
 #[cfg(test)]
 mod tests;
 
 use super::*;
-use dib::Dib;
+pub(super) use dib::Dib;
 pub(crate) use inner::{Pane, clear as clear_inner, draw as draw_inner, step as step_inner};
 pub(crate) use shape::Area;
 use shape::Motion;
@@ -247,6 +247,7 @@ unsafe fn show_whole(p: &Pop) {
     if let Some(mut d) = Dib::new([r[0], r[1], r[0] + w, r[1] + h]) {
         d.px().copy_from_slice(px);
         d.show(hwnd);
+        live::settled(hwnd);
     }
 }
 
@@ -257,6 +258,7 @@ pub(crate) unsafe fn leave(owner: HWND) {
         let ready = moves() && IsWindowVisible(owner) != 0 && pops[i].pic.whole().is_some();
         if ready {
             let p = &mut pops[i];
+            if let Some((px, w, h)) = live::last(owner) { p.pic.set(&px, w, h, true); }
             p.at = rect_of(owner).map(|v| v as f32);
             p.pic.halve();
             p.motion.out = false;

@@ -29,7 +29,7 @@ mod capture;
 mod pill;
 
 pub(crate) use capture::{running, stop, finish, start};
-pub(crate) use pill::{stop_text};
+pub(crate) use {gpu::{create_device, output_of}, pill::stop_text};
 pub(crate) use sound::Sound;
 #[cfg(test)]
 use capture::capture;

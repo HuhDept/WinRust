@@ -35,3 +35,12 @@ pub(super) unsafe fn unread_row() -> Row {
         relook(true);
     })
 }
+
+/// The glass follows what moves behind it.
+pub(super) unsafe fn live_row() -> Row {
+    toggle(t!("Живое стекло", "Live glass", ar: "زجاج حي", ja: "ライブガラス", pt: "Vidro ao vivo", zh: "实时玻璃", es: "Cristal en vivo", de: "Live-Glas", fr: "Verre en direct", tr: "Canlı cam", tw: "即時玻璃", uk: "Живе скло", pl: "Szkło na żywo"), crate::opt(Opt::NoLiveGlass) == 0, || {
+        flip(Opt::NoLiveGlass);
+        relook(false);
+    })
+    .hint(t!("Видно всё, что движется позади. В трансляции экрана панель не видна", "Shows what moves behind it at once. The dock is not seen when you share your screen", ar: "يُظهر ما يتحرك خلفه فورًا. لا يظهر الشريط عند مشاركة الشاشة", ja: "背後の動きをすぐに映します。画面共有ではドックは表示されません", pt: "Mostra na hora o que se move atrás. A dock não aparece ao compartilhar a tela", zh: "实时显示后方的变化。共享屏幕时看不到程序坞", es: "Muestra al instante lo que se mueve detrás. El dock no se ve al compartir la pantalla", de: "Zeigt sofort, was sich dahinter bewegt. Beim Teilen des Bildschirms ist das Dock nicht zu sehen", fr: "Montre aussitôt ce qui bouge derrière. Le dock n’est pas visible lors d’un partage d’écran", tr: "Arkasında hareket edeni anında gösterir. Ekran paylaşımında dock görünmez", tw: "即時顯示後方的變化。分享螢幕時看不到 Dock", uk: "Одразу показує, що рухається позаду. Під час показу екрана панель не видно", pl: "Od razu pokazuje ruch w tle. Docka nie widać podczas udostępniania ekranu"))
+}

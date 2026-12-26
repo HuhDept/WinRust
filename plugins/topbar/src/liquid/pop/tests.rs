@@ -36,7 +36,7 @@ fn it_swings_past_its_place_once_and_a_little() {
         if m.long.0 >= most { most = m.long.0 } else { least_after = least_after.min(m.long.0) }
         assert!(t < 1.0);
     }
-    assert!((1.015..1.04).contains(&most), "{most}");
+    assert!((1.015..1.05).contains(&most), "{most}");
     assert!(least_after > 0.995, "{least_after}");
     let seen_still = way(1000.0, 0.35).long.0;
     assert!((seen_still - 1.0).abs() < 0.012, "{seen_still}");

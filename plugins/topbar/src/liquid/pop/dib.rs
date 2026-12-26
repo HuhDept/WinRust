@@ -3,7 +3,7 @@
 use super::*;
 
 /// A picture of a part of the screen that a layered window shows.
-pub(super) struct Dib {
+pub(in crate::liquid) struct Dib {
     pub(super) dc: HDC,
     bmp: HBITMAP,
     old: HGDIOBJ,
@@ -12,7 +12,7 @@ pub(super) struct Dib {
 }
 
 impl Dib {
-    pub(super) unsafe fn new(room: [i32; 4]) -> Option<Dib> {
+    pub(in crate::liquid) unsafe fn new(room: [i32; 4]) -> Option<Dib> {
         let (w, h) = (room[2] - room[0], room[3] - room[1]);
         let dc = CreateCompatibleDC(null_mut());
         let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -27,9 +27,9 @@ impl Dib {
         Some(Dib { dc, bmp, old: SelectObject(dc, bmp), bits: bits as *mut u32, room })
     }
 
-    pub(super) fn size(&self) -> (i32, i32) { (self.room[2] - self.room[0], self.room[3] - self.room[1]) }
+    pub(in crate::liquid) fn size(&self) -> (i32, i32) { (self.room[2] - self.room[0], self.room[3] - self.room[1]) }
 
-    pub(super) unsafe fn px(&mut self) -> &mut [u32] {
+    pub(in crate::liquid) unsafe fn px(&mut self) -> &mut [u32] {
         let (w, h) = self.size();
         std::slice::from_raw_parts_mut(self.bits, (w * h) as usize)
     }
@@ -43,6 +43,14 @@ impl Dib {
 }
 
 impl Dib {
+    /// Shows it where the window is.
+    pub(in crate::liquid) unsafe fn show_there(&self, hwnd: HWND) {
+        let (w, h) = self.size();
+        let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        UpdateLayeredWindow(hwnd, null_mut(), std::ptr::null(), &size, self.dc, &src, 0, &blend, ULW_ALPHA);
+    }
+
     /// Shows the rows `from..to` anew; the others are as they were.
     pub(super) unsafe fn show_rows(&self, hwnd: HWND, [from, to]: [usize; 2]) {
         let (w, h) = self.size();
