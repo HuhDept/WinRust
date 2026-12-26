@@ -19,6 +19,10 @@ fn aurora_switch() -> Option<bool> {
     Some(glass::aurora_enabled())
 }
 
+fn terminal_switch() -> Option<bool> {
+    Some(winrust_common::terminal::enabled())
+}
+
 /// The Aurora backdrop toggle, icon variant, corner and wintools theme rows on Personalization (`Op::Aurora`, `Op::Look(7..=9)`).
 pub(super) fn personal_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
@@ -32,6 +36,14 @@ pub(super) fn personal_rows() -> Vec<Row> {
                 Op::Aurora,
             )),
             t!("Отключите для сплошного цвета фона из «Своих цветов» или темы", "Turn off for a solid background from Your colors or the theme", ja: "オフにするとカスタム カラーまたはテーマの単色背景になります", pt: "Desative para usar a cor sólida de Suas cores ou do tema", zh: "关闭以使用“自定义颜色”或主题的纯色背景", cs: "Vypnutím použijete plnou barvu pozadí z Vašich barev nebo motivu", es: "Desactívalo para usar un color sólido de Tus colores o del tema", de: "Ausschalten für einen einfarbigen Hintergrund aus Eigene Farben oder dem Design", fr: "Désactivez pour un fond uni issu de Vos couleurs ou du thème", tr: "Renkleriniz veya temadan düz bir arka plan için kapatın", tw: "關閉以使用「自訂色彩」或佈景主題的純色背景", ko: "끄면 사용자 색상 또는 테마의 단색 배경을 사용합니다", uk: "Вимкніть для суцільного кольору тла з «Власних кольорів» або теми").into(),
+        ),
+        Row::Hint(
+            Box::new(Row::Switch(
+                t!("Терминал в стиле WinRust", "WinRust look in Terminal", ar: "مظهر WinRust في الطرفية", ja: "ターミナルを WinRust 風に", pt: "Visual WinRust no Terminal", zh: "终端使用 WinRust 外观", cs: "Vzhled WinRust v Terminálu", es: "Estilo WinRust en Terminal", de: "WinRust-Look im Terminal", fr: "Style WinRust dans le Terminal", tr: "Terminalde WinRust görünümü", tw: "終端機使用 WinRust 外觀", ko: "터미널에 WinRust 모양 적용", uk: "Термінал у стилі WinRust").into(),
+                terminal_switch,
+                Op::Terminal,
+            )),
+            t!("Windows Terminal: цвета темы для cmd и PowerShell, логотип при открытии cmd. Перезапустите Терминал", "Windows Terminal: theme colors for cmd and PowerShell, the logo when cmd opens. Restart Terminal", ar: "‏Windows Terminal: ألوان السمة لـ cmd وPowerShell، والشعار عند فتح cmd. أعد تشغيل الطرفية", ja: "Windows Terminal: cmd と PowerShell にテーマの色を適用し、cmd を開くとロゴを表示します。ターミナルを再起動してください", pt: "Windows Terminal: cores do tema no cmd e no PowerShell, o logotipo ao abrir o cmd. Reinicie o Terminal", zh: "Windows 终端：为 cmd 和 PowerShell 使用主题颜色，打开 cmd 时显示徽标。请重启终端", cs: "Windows Terminal: barvy motivu pro cmd a PowerShell, logo při otevření cmd. Restartujte Terminál", es: "Windows Terminal: colores del tema para cmd y PowerShell, el logotipo al abrir cmd. Reinicia Terminal", de: "Windows Terminal: Designfarben für cmd und PowerShell, das Logo beim Öffnen von cmd. Terminal neu starten", fr: "Windows Terminal : couleurs du thème pour cmd et PowerShell, le logo à l’ouverture de cmd. Redémarrez le Terminal", tr: "Windows Terminal: cmd ve PowerShell için tema renkleri, cmd açılınca logo. Terminali yeniden başlatın", tw: "Windows 終端機：為 cmd 和 PowerShell 套用佈景主題色彩，開啟 cmd 時顯示標誌。請重新啟動終端機", ko: "Windows 터미널: cmd와 PowerShell에 테마 색을 적용하고 cmd를 열면 로고를 표시합니다. 터미널을 다시 시작하세요", uk: "Windows Terminal: кольори теми для cmd і PowerShell, логотип під час відкриття cmd. Перезапустіть Термінал").into(),
         ),
         row(t!("Значки программ", "App icons", ar: "أيقونات التطبيقات", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", de: "App-Symbole", fr: "Icônes des applications", tr: "Uygulama simgeleri", tw: "應用程式圖示", ko: "앱 아이콘", uk: "Значки програм"), value::<7>, 7),
         row(t!("Углы", "Corners", ar: "الزوايا", ja: "角の形", pt: "Cantos", zh: "边角", es: "Esquinas", de: "Ecken", fr: "Coins", tr: "Köşeler", tw: "邊角", ko: "모서리", uk: "Кути"), value::<8>, 8),

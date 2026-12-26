@@ -220,6 +220,8 @@ Disk Management formats, resizes, creates and deletes only non-system volumes; n
 
 Settings in Rust: display (resolution, refresh rate), sound (volume), power plan and drive space, per-app volume and device choice, night light, **Topbar** settings (when `topbar` is installed), display arrangement by dragging, network adapters, Wi-Fi on every adapter (password or 802.1X), VPN and proxy, mobile hotspot (name, password), Bluetooth, apps, Windows Update, disk cleanup, theme, shortcuts overview, about. The **Right-click menu** page turns off what programs add to that menu (reversible, takes effect after the file manager restarts). Bluetooth file transfer, data received and sent per adapter, and programs with size and install date. The **Security** page shows the antivirus and firewall state, runs a quick, full or folder scan, updates virus definitions, lists recent detections and the state of SmartScreen, memory integrity, Secure Boot and the TPM; turning protection off opens Windows' own window. **Live wallpapers:** the Personalization page lists your Wallpaper Engine video subscriptions and plays one behind the desktop icons (per display, with volume, speed, fill or fit, pause in games and fullscreen); scenes and web wallpapers are not played. Your own videos too (**Add a video…**).
 
+**Terminal in the WinRust look:** a switch on Personalization gives cmd and PowerShell in Windows Terminal the colors of your style and makes cmd open with the logo and a system summary (through its AutoRun value; turning the switch off removes it).
+
 **What it changes in Windows:** Nothing, apart from the file and a shortcut. Win+I and the bar menus open this window instead of Windows Settings (only a few rare pages still open the system ones)
 
 </details>

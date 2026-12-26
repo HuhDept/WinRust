@@ -1,4 +1,4 @@
-use crate::{hw, net, perf, store, suspect, sys};
+use crate::{hw, net, perf, store, suspect};
 use std::collections::{HashMap, VecDeque};
 use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, gather, push, timestamp};
 
@@ -35,18 +35,29 @@ impl Data {
         (self.cpu_total, self.cpu_kernel) = (cpu.total, cpu.kernel);
         self.cpu_has_prev = cpu.has_prev;
         self.hung = slow.hung;
+        for (num, meta) in slow.disk_meta {
+            if let Some(d) = self.disks.iter_mut().find(|d| d.number == num) {
+                let mut info = meta.0.clone();
+                if let Some(&f) = self.disk_formatted.get(&num) {
+                    info.formatted = f;
+                }
+                d.formatted = if info.formatted > 0 { info.formatted } else { meta.1 };
+                d.info = info;
+            }
+            self.disk_meta.insert(num, meta);
+        }
+        if !self.sample.disks.is_empty() {
+            self.disk_meta.retain(|n, _| self.sample.disks.iter().any(|s| s.number == *n));
+        }
         for g in self.gpus.iter_mut() {
             g.temp = slow.temps.get(&g.adapter.luid).copied();
-        }
-        if let Some(total) = slow.disk_total {
-            self.disk_total = total;
         }
         if let Some(topo) = slow.storage {
             self.disk_formatted = topo.formatted_by_disk;
             for d in &mut self.disks {
                 if let Some(&f) = self.disk_formatted.get(&d.number) {
                     d.info.formatted = f;
-                    d.formatted = if f > 0 { f } else { hw::volumes_total(&d.letters) };
+                    d.formatted = if f > 0 { f } else { self.disk_meta.get(&d.number).map_or(0, |m| m.1) };
                 }
             }
             super::pools::reconcile_pools(&mut self.pools, &topo.pools);
@@ -77,6 +88,7 @@ impl Data {
         let progfiles = winrust_common::launch::program_files_dir();
         let self_pid = std::process::id();
         let lang = lang!();
+        self.user_cache.extend(slow.new_users);
         for p in src.sys.processes().values() {
             let pid = p.pid().as_u32();
             let exe = p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty());
@@ -107,7 +119,7 @@ impl Data {
                 net: self.net.get(&pid).copied().unwrap_or(0.0),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
-                user: self.user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
+                user: self.user_cache.get(&pid).and_then(Option::as_deref).map_or_else(|| system_user().into(), str::to_string),
                 title: titles.remove(&pid),
             });
         }
@@ -168,11 +180,12 @@ impl Data {
                 let i = match self.disks.iter().position(|d| d.number == ds.number) {
                     Some(i) => i,
                     None => {
-                        let info = match self.disk_formatted.get(&ds.number).copied() {
-                            Some(f) => hw::disk_info_for_formatted(ds.number, Some(f)),
-                            None => hw::disk_info_for(ds.number),
-                        };
-                        let formatted = if info.formatted > 0 { info.formatted } else { hw::volumes_total(&ds.letters) };
+                        let (mut info, meta_formatted) = self.disk_meta.get(&ds.number).cloned()
+                            .unwrap_or_else(|| (hw::DiskInfo { number: ds.number, ..Default::default() }, 0));
+                        if let Some(&f) = self.disk_formatted.get(&ds.number) {
+                            info.formatted = f;
+                        }
+                        let formatted = if info.formatted > 0 { info.formatted } else { meta_formatted };
                         self.disks.push(DiskState {
                             number: ds.number,
                             letters: ds.letters.clone(),
@@ -240,7 +253,10 @@ impl Data {
     }
 }
 
-/// Размер системного диска, байт.
+fn system_user() -> &'static str {
+    t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА")
+}
+
 fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {
     fresh.unwrap_or_else(|| old.filter_map(|(pid, title)| title.map(|t| (pid, t))).collect())
 }
@@ -382,5 +398,86 @@ mod tests {
         assert_eq!(p.s_active.back().copied(), Some(80.0));
         assert_eq!(p.s_rd.back().copied(), Some(80.0));
         assert_eq!(p.s_wr.back().copied(), Some(20.0));
+    }
+
+    #[test]
+    fn apply_uses_worker_users_and_disk_meta_across_ticks() {
+        use super::super::cpu::CpuSample;
+        use super::super::slow::SlowSample;
+        let mut d = Data::new(store::Settings::default());
+        let me = std::process::id();
+        let mut g1 = gather(&d.sources());
+        let mk_disk = |number: u32, letters: &str| perf::DiskSample { number, letters: letters.into(), ..Default::default() };
+        let mk_info = |number: u32, model: &str| hw::DiskInfo { number, model: model.into(), ..Default::default() };
+
+        // Tick 1: worker disk_meta survives even though series/disks are skipped on tick 1.
+        g1.cpu.proc_cpu.insert(me, 0.0);
+        g1.sample.disks.clear();
+        g1.slow.storage = None;
+        g1.slow.new_users.insert(me, Some("alice".into()));
+        g1.slow.disk_meta.insert(0, (mk_info(0, "DiskZero"), 1024));
+        d.apply(g1);
+        assert_eq!(d.ticks, 1);
+        assert!(d.disks.is_empty());
+        assert_eq!(d.disk_meta[&0].0.model, "DiskZero");
+        assert_eq!(d.disk_meta[&0].1, 1024);
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().user, "alice");
+
+        // Tick 2: cached user stays when new_users is empty; disk 0 uses tick-1 metadata; disk 2 falls back to defaults.
+        d.apply(Gathered {
+            dt: 1.0,
+            real: 1.0,
+            cpu: CpuSample { proc_cpu: HashMap::from([(me, 0.0)]), ..Default::default() },
+            sample: perf::Sample { disks: vec![mk_disk(0, "C:"), mk_disk(2, "E:")], ..Default::default() },
+            slow: SlowSample::default(),
+        });
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().user, "alice");
+        assert_eq!(d.disks.len(), 2);
+        assert_eq!(d.disks[0].info.model, "DiskZero");
+        assert_eq!(d.disks[0].formatted, 1024);
+        assert_eq!(d.disks[1].number, 2);
+        assert_eq!(d.disks[1].info.number, 2);
+        assert!(d.disks[1].info.model.is_empty());
+        assert_eq!(d.disks[1].formatted, 0);
+        assert!(!d.disk_meta.contains_key(&2));
+
+        // Tick 3: None owner falls back to Russian SYSTEM; updated disk_meta refreshes existing DiskState.
+        let mut slow3 = SlowSample::default();
+        slow3.new_users.insert(me, None);
+        slow3.disk_meta.insert(0, (mk_info(0, "DiskZero-Updated"), 2048));
+        d.apply(Gathered {
+            dt: 1.0,
+            real: 1.0,
+            cpu: CpuSample { proc_cpu: HashMap::from([(me, 0.0)]), ..Default::default() },
+            sample: perf::Sample { disks: vec![mk_disk(0, "C: D:"), mk_disk(2, "E:")], ..Default::default() },
+            slow: slow3,
+        });
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().user, "СИСТЕМА");
+        assert_eq!(d.disks[0].letters, "C: D:");
+        assert_eq!(d.disks[0].info.model, "DiskZero-Updated");
+        assert_eq!(d.disks[0].formatted, 2048);
+
+        // Tick 4: transient empty sample.disks preserves disk_meta.
+        d.apply(Gathered {
+            dt: 1.0,
+            real: 1.0,
+            cpu: CpuSample { proc_cpu: HashMap::from([(me, 0.0)]), ..Default::default() },
+            sample: perf::Sample::default(),
+            slow: SlowSample::default(),
+        });
+        assert_eq!(d.disk_meta[&0].1, 2048);
+
+        // Tick 5: unplugged disks are pruned from both disks and disk_meta.
+        d.apply(Gathered {
+            dt: 1.0,
+            real: 1.0,
+            cpu: CpuSample { proc_cpu: HashMap::from([(me, 0.0)]), ..Default::default() },
+            sample: perf::Sample { disks: vec![mk_disk(1, "F:")], ..Default::default() },
+            slow: SlowSample::default(),
+        });
+        assert!(!d.disk_meta.contains_key(&0));
+        assert_eq!(d.disks.iter().map(|x| x.number).collect::<Vec<_>>(), vec![1]);
+        assert!(d.disks[0].info.model.is_empty());
+        assert_eq!(d.disks[0].formatted, 0);
     }
 }

@@ -11,7 +11,7 @@ const LIMIT: usize = 400; // folders without a sort order or view of their own; 
 const VIEW_LIMIT: usize = 5000; // folders with a saved view: much larger, still bounded
 const HALF_LIFE: f32 = 30.0; // days after which a visit counts half
 const FLUSH_MS: u64 = 300; // visit-only changes are written after a short pause
-const EVERYWHERE: &str = "*"; // no folder has this name: the entry with the order of the folders without one of their own
+const EVERYWHERE: &str = "*"; // no folder has this name: the entry with the order and view of the folders without one of their own
 
 #[derive(Clone, Debug, PartialEq)]
 struct Folder { sort: Option<(usize, bool)>, view: Option<(bool, i32)>, score: f32, day: u32, path: String }
@@ -83,7 +83,7 @@ fn prune(v: &mut Vec<Folder>, keep: &str, today: u32) {
         v.remove(i);
     }
     while v.iter().filter(|f| f.view.is_some()).count() > VIEW_LIMIT {
-        let least = v.iter().enumerate().filter(|(_, f)| f.view.is_some() && !same_path(&f.path, keep))
+        let least = v.iter().enumerate().filter(|(_, f)| f.view.is_some() && f.path != EVERYWHERE && !same_path(&f.path, keep))
             .min_by(|a, b| a.1.score_on(today).total_cmp(&b.1.score_on(today))).map(|(i, _)| i);
         let Some(i) = least else { break };
         v.remove(i);
@@ -220,7 +220,7 @@ fn broadcast(from: HWND, folder: isize) {
 }
 
 /// Whether the `lp` of a `changed_msg` is about `dir` or a folder above it, whose view `dir` may be shown in.
-pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(EVERYWHERE) || dir.ancestors().any(|d| lp == id(&norm(&d.to_string_lossy()))) }
+pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { (!this_pc(dir) && lp == id(EVERYWHERE)) || dir.ancestors().any(|d| lp == id(&norm(&d.to_string_lossy()))) }
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
@@ -233,15 +233,17 @@ fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if s
 
 /// The order and view `dir` is shown in, in one cache lookup.
 /// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to that of
-/// the nearest folder above with one, else `default_view()`, This PC's to details.
-pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
-    let default_view = || if this_pc(dir) { (false, default_view().1) } else { default_view() };
-    let c = synced();
-    let everywhere = c.index.get(EVERYWHERE).and_then(|&i| c.v[i].sort).filter(|_| !this_pc(dir));
-    let default_sort = everywhere.unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
-    let own = c.index.get(&norm(&dir.to_string_lossy())).map(|&i| &c.v[i]);
-    let view = own.and_then(|f| f.view).or_else(|| view_above(dir, |key| c.index.get(key).and_then(|&i| c.v[i].view)));
-    (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or_else(default_view, |v| sized(v, default_view().1)))
+/// the nearest folder above with one, else the one picked for all folders, else `default_view()`, This PC's to details.
+pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) { let c = synced(); resolve(&c.v, &c.index, dir, default_view()) }
+
+fn resolve(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usual: (bool, i32)) -> ((usize, bool), (bool, i32)) {
+    let pc = this_pc(dir);
+    let everywhere = idx.get(EVERYWHERE).filter(|_| !pc).map(|&i| &v[i]);
+    let default_sort = everywhere.and_then(|f| f.sort).unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
+    let own = idx.get(&norm(&dir.to_string_lossy())).map(|&i| &v[i]);
+    let default_v = if pc { (false, usual.1) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
+    let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) });
+    (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, default_v.1)))
 }
 
 /// The view picked for the nearest folder above `dir` that has one. A drive's or share's own root keeps its view to itself:
@@ -263,15 +265,14 @@ pub(super) fn sort_everywhere(from: HWND) {
     edit_entry(from, Path::new(EVERYWHERE), today(), |v, i| only_sort(v, i, sort));
 }
 
-fn only_sort(v: &mut [Folder], i: usize, sort: (usize, bool)) {
-    v.iter_mut().for_each(|f| f.sort = None);
-    v[i].sort = Some(sort);
-}
+fn only_sort(v: &mut [Folder], i: usize, sort: (usize, bool)) { v.iter_mut().for_each(|f| f.sort = None); v[i].sort = Some(sort); }
 
 /// The user picked the view `(thumbs, logical size)` shown now for `dir`.
-pub(super) fn remember_view(from: HWND, dir: &Path, view: (bool, i32)) {
-    edit_entry(from, dir, today(), |v, i| v[i].view = Some(view));
-}
+pub(super) fn remember_view(from: HWND, dir: &Path, view: (bool, i32)) { edit_entry(from, dir, today(), |v, i| v[i].view = Some(view)); }
+
+/// The user wants the view shown now in every folder: those picked for single folders go.
+pub(super) fn view_everywhere(from: HWND, view: (bool, i32)) { edit_entry(from, Path::new(EVERYWHERE), today(), |v, i| only_view(v, i, view)); }
+fn only_view(v: &mut [Folder], i: usize, view: (bool, i32)) { v.iter_mut().for_each(|f| f.view = None); v[i].view = Some(view); }
 
 /// `dir` was opened: score it in memory and write back after a pause.
 pub(super) fn visited(dir: &Path) {
@@ -340,6 +341,7 @@ mod tests {
         assert!(changed_is(lp, Path::new(r"c:\users\me\pictures\")));
         assert!(!changed_is(lp, Path::new(r"C:\Users\Me\Music")));
         assert!(changed_is(id(&norm(EVERYWHERE)), Path::new(r"C:\Users\Me\Music")), "an order for all folders is about each of them");
+        assert!(!changed_is(id(&norm(EVERYWHERE)), Path::new(THIS_PC)), "This PC ignores global changes");
     }
 
     #[test]
@@ -369,6 +371,37 @@ mod tests {
         only_sort(&mut v, 1, (1, false));
         assert_eq!((v[0].sort, v[0].view, v[1].sort), (None, Some((true, 96)), Some((1, false))));
         assert_eq!(parse(&format(&v)), v);
+    }
+
+    #[test]
+    fn a_view_for_all_folders_replaces_the_picked_ones_and_keeps_the_sorts() {
+        let mut v = Vec::new();
+        entry(&mut v, r"C:\a", 1).sort = Some((3, true));
+        entry(&mut v, r"C:\a", 1).view = Some((true, 48));
+        entry(&mut v, EVERYWHERE, 1).sort = Some((1, false));
+        only_view(&mut v, 1, (true, 256));
+        assert_eq!((v[0].sort, v[0].view, v[1].sort, v[1].view), (Some((3, true)), None, Some((1, false)), Some((true, 256))));
+        assert_eq!(parse(&format(&v)), v);
+        let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
+        assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (false, 96)).1, (true, 256));
+        assert_eq!(resolve(&v, &idx, Path::new(r"C:\a"), (false, 96)).1, (true, 256));
+        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (false, 96), "This PC keeps details");
+        entry(&mut v, r"C:\custom", 1).view = Some((false, 0));
+        let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
+        assert_eq!(resolve(&v, &idx, Path::new(r"C:\custom"), (false, 96)).1, (false, 256), "per-folder view overrides global");
+        only_view(&mut v, 1, (false, 0));
+        assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (true, 96)).1, (false, 96), "global details keeps usual icon size");
+    }
+
+    #[test]
+    fn prune_keeps_the_everywhere_view_entry() {
+        let mut v = vec![Folder { sort: None, view: Some((true, 256)), score: 1.0, day: 0, path: EVERYWHERE.to_string() }];
+        for i in 0..=VIEW_LIMIT {
+            v.push(Folder { sort: None, view: Some((true, 48)), score: 10.0, day: 100, path: format!(r"C:\dir_{i}") });
+        }
+        prune(&mut v, r"C:\dir_0", 100);
+        assert_eq!(find(&v, EVERYWHERE).and_then(|f| f.view), Some((true, 256)));
+        assert_eq!(v.iter().filter(|f| f.view.is_some()).count(), VIEW_LIMIT);
     }
 
     #[test]

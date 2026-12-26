@@ -49,7 +49,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             return 0; // rows under an open list do not light up
         }
-        let (changed, on_back) = APP.with_borrow_mut(|a| {
+        let (changed, nav_changed, on_back) = APP.with_borrow_mut(|a| {
             let p = |v: i32| v * a.dpi / 96;
             let nav = if x < p(SIDE) { sidebar::at(a, x, y, rc.bottom) } else { None };
             let now = if x < p(SIDE) || (chrome::on_track(a, rc.right, x, y) && view_max(a, rc.right, rc.bottom) > 0) {
@@ -61,18 +61,20 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
                 topbar_opts::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
-                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder)))
+                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::Detail(menu::Detail::Info(..)))))
             };
             let changed = std::mem::replace(&mut a.hover, now) != now;
             if changed {
                 a.keyed = None;
             }
-            let changed = std::mem::replace(&mut a.nav_hover, nav) != nav || changed;
-            (changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
+            let nav_changed = std::mem::replace(&mut a.nav_hover, nav) != nav;
+            (changed, nav_changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
         });
         let back = fx::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
             InvalidateRect(hwnd, null(), 0);
+        } else if nav_changed {
+            draw::invalidate_sidebar(hwnd, rc);
         }
         0
 }
@@ -186,6 +188,21 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Menu(clsid, on)) => {
                 menu::set(&clsid, on);
                 refresh_page(hwnd);
+            }
+            Some(Act::MenuToggle(clsid)) => {
+                menu::toggle_open(&clsid);
+                refresh_page(hwnd);
+                if menu::is_open(&clsid) {
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    APP.with_borrow_mut(|a| {
+                        let ch = rc.bottom * 96 / a.dpi.max(1);
+                        if let Some(pg) = a.pages.get(a.page) {
+                            a.scroll = reveal_open_menu(&pg.rows, a.scroll, ch);
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
             }
             Some(Act::Wifi(n)) => wifi_click(hwnd, n),
             Some(Act::Adapter(name)) => {

@@ -13,9 +13,11 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFEC
 mod dock; // the Oxid dock on these monitors
 mod dock_anim;
 mod dock_mouse;
+mod notch;
 pub(crate) use dock::{hides, icon_for, lent, tick};
 pub(crate) use dock_anim::is_sliding as dock_sliding;
 pub(crate) use dock_mouse::fly_pos;
+pub(crate) use notch::{notch, notches};
 
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
