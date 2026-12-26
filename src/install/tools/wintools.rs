@@ -94,7 +94,9 @@ fn ifeo(exe: &str) -> String {
 }
 
 fn wt_redirected(key: &str) -> bool {
-    reg_str(key, "Debugger").is_some_and(|d| d.to_lowercase().contains("wintools.exe"))
+    i18n::reg::get_text(key, "Debugger").is_some_and(|d| {
+        d.trim_matches('"').eq_ignore_ascii_case(&wt_dir().join("wintools.exe").to_string_lossy())
+    })
 }
 
 fn restore_one_ifeo(name: &str) -> Result<(), String> {
@@ -121,7 +123,7 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю")));
+            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert")));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
@@ -132,6 +134,14 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"])?;
     }
     Ok(())
+}
+
+pub(crate) fn wt_leftovers() -> bool {
+    // Older installs have no selection file. Restore redirects even when the exe was removed.
+    WT_REPLACES.iter().any(|name| {
+        let key = ifeo(name);
+        wt_redirected(&key) || i18n::reg::get_dword(&key, "WinRustUseFilter") == Some(1)
+    })
 }
 
 fn wt_restore() -> Result<(), String> {
@@ -226,7 +236,6 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_sync_links(WtSelection::EMPTY);
     wt_open_without();
-    let _ = fs::remove_file(wt_selection_file());
-    tool_remove("wintools.exe", &wt_dir(), None);
+    tool_remove("wintools");
     Ok(())
 }

@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust desktop in the Normal style: Rust Explorer and Settings over a blue and orange wallpaper, with the bar along the bottom showing app icons, CPU and memory" width="100%"></p>
 
@@ -136,6 +136,7 @@ If the installer says a file was removed, your antivirus took it: restore it fro
 - **Remove WinRust** on the installer's first page undoes everything: Windows Search, the taskbar, Explorer and the services come back.
 - Without the installer (for example, antivirus deleted it): **Settings → Apps → Installed apps → WinRust → Uninstall** does the same as Remove WinRust.
 - One plugin at a time: `plugin-launcher uninstall <plugin>` (see [Command line](#command-line)).
+- When everything is removed, caches and logs go too, and WinRust asks whether to delete your settings (`--settings` on the command line). Mods, unsaved Notepad text and registry backups always stay.
 - **If the screen is left without a taskbar or desktop:** press Ctrl+Alt+Del → Task Manager → Run new task → `explorer.exe`, then run the installer and press Remove WinRust.
 
 On uninstall, `rust-explorer` restores the service startup values and the svchost grouping threshold saved before installation. Services whose startup settings were changed also return to the running or stopped state recorded before the change. Older installs can only restore the values they saved.
@@ -300,6 +301,8 @@ The optional `%ProgramData%\WinRust\windows-looks.txt` contains `light=<saved lo
 The choice is stored in `%ProgramData%\WinRust\style.txt`.
 
 For a teal floating dock, append the two lines from [Mist Teal](assets/themes/mist-teal.txt) to `%ProgramData%\WinRust\themes.txt` (a UTF-8 text file). Open **Bar settings → Saved looks** and pick **Mist Teal Light** or **Mist Teal Dark**.
+
+[Resource colors](assets/themes/resource-colors.txt) adds ten more the same way: **Resource Blue**, **Purple**, **Green**, **Amber** and **Red**, each in Light and Dark. There is one color for each resource of a PC: CPU, memory, disk, network and GPU. They color the bar, the file manager, search and tools such as Notepad and Calculator; the Task Manager keeps its own colors. For a look of your own, copy a line and change its name and the `RRGGBB` values.
 
 Turn on **Transparent preview background** in the bar settings (transparency section) to make the edges of Alt+Tab and taskbar window previews translucent. Window cards, titles and live thumbnails stay solid. This option is off by default and independent of **Bar opacity**.
 
@@ -485,7 +488,7 @@ plugin-launcher install <plugin>... --yes (one or more names, or `all` for the d
 plugin-launcher install <plugin>...|all --dry-run --json
 plugin-launcher update <plugin>|all        (reinstall from payload\ in a cargo target\release build)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (remove everything)
+plugin-launcher rollback --yes [--settings] (remove everything)
 plugin-launcher try [minutes]            (the bar for 15 min from a temporary folder, then everything as it was)
 plugin-launcher autoupdate               (one update check now: what the WinRust-update task runs)
 ```

@@ -20,6 +20,7 @@ pub mod bt;
 pub mod calm;
 pub mod crash;
 pub mod desktop;
+pub mod deskicons;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
 pub mod eco;
@@ -44,6 +45,7 @@ pub mod motion;
 pub mod msg;
 pub mod place;
 pub mod policy;
+pub mod portal;
 pub mod power;
 pub mod power_mode;
 pub mod proc;
@@ -58,6 +60,7 @@ pub mod search;
 pub mod settings;
 pub mod shell_block;
 pub mod shortcuts;
+pub mod startmenu;
 pub mod startup;
 pub mod store;
 pub mod style;
@@ -73,7 +76,7 @@ pub mod wallpaper;
 pub mod window_list;
 pub mod wintools;
 
-pub use i18n::{Lang, lang, reload_lang, set_lang};
+pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
 #[cfg(test)]
 use i18n::file;
 

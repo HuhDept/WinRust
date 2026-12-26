@@ -234,7 +234,6 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         }
                     } else if !crate::start_mac() {
                         if activate_start_sel(size(Kind::Start).0) {
-                            close();
                             return 0;
                         }
                     } else {

@@ -143,9 +143,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 toggle_show_hidden();
                 reload_kept(h);
             }
-            Action::ExplorerRefresh if ui::recent() => show_recent(h),
+            Action::ExplorerRefresh if ui::recent() => { rowicons::refresh_types(); thumbicons::clear_cache(); show_recent(h); }
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
+                if !desk() { rowicons::refresh_types(); thumbicons::clear_cache(); }
                 forget_sizes();
                 reload_kept(h);
             }
@@ -186,8 +187,12 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         return true;
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
-        if !desk() && matches!(vk, 0x31..=0x34 | 0x36) {
-            if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, viewmode::SMALL][vk as usize - 0x31]); }
+        if !desk() && matches!(vk, 0x31..=0x36) {
+            match vk {
+                0x35 => set_list(h),
+                0x36 => set_thumbs(h, false),
+                _ => set_thumb_size(h, [256, 96, 48, viewmode::SMALL][vk as usize - 0x31]),
+            }
             return true;
         }
         if desk() && matches!(vk, 0x32..=0x34) {

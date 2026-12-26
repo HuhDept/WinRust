@@ -14,7 +14,7 @@ pub(super) enum UndoAction {
     Recycle(Vec<recycle::Item>), // undo: put the $R files back; redo: delete the originals again
     Created { path: PathBuf, dir: bool, made: Made }, // undo: remove; redo: create the same kind again
     Move(Vec<(PathBuf, PathBuf)>), // (original, now): undo moves back; redo moves forward
-    Copy(Vec<(PathBuf, PathBuf)>), // (source, destination): undo deletes destinations; redo copies again
+    Copy(Vec<copies::CopyRecord>), // only unchanged destinations can go to the bin
     Layout { before: String, after: String }, // desktop icon positions: undo applies before; redo applies after
 }
 
@@ -167,10 +167,11 @@ pub(super) fn record_rename(from: &Path, new: Option<&str>) {
 /// `paths` moved / copied into `dir` by the shell; remembers the destinations when the result is unambiguous
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
 pub(super) mod menu;
+pub(crate) mod copies;
 mod ops;
 mod run;
 mod steps;
-pub(super) use ops::{delete_in_background, delete_to_bin, move_to, shell_paste, wait_for_deletes};
+pub(super) use ops::{classify_shell_outcome, delete_in_background, delete_to_bin, paste_plan, wait_for_deletes};
 pub(super) use steps::already_exists_text;
 pub(super) use run::{redo_last, undo_last, warn_busy};
 #[cfg(test)]

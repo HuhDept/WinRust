@@ -4,11 +4,13 @@ use crate::*;
 mod explorer;
 mod journal;
 mod lyrics;
+mod owned;
 mod put;
 mod search;
 mod session;
 mod shell;
 mod sid;
+mod sweep;
 mod taskmgr;
 mod tools;
 mod topbar;
@@ -21,10 +23,19 @@ pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     let owned: Vec<String> = if prog == "reg" { i18n::reg::user_args(args) } else { args.iter().map(|a| a.to_string()).collect() };
     let resolved = winrust_common::launch::system_program(prog);
     let o = child_command(&resolved, &owned).output().map_err(|e| format!("{prog}: {e}"))?;
+    // a console child pipes its bytes in the OEM code page, not UTF-8: decode before parsing or showing them (#1285)
+    let stdout = winrust_common::oem_to_utf8(&o.stdout);
+    let stderr = winrust_common::oem_to_utf8(&o.stderr);
     if o.status.success() {
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        Ok(stdout)
     } else {
-        Err(format!("{prog} {}: {}{}", owned.join(" "), String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim()))
+        let mut e = format!("{prog} {}: {}{}", owned.join(" "), stdout.trim(), stderr.trim());
+        // an IFEO (image-hijack) write refused with access denied is a security-software or policy block, not a WinRust bug: say so (#1285)
+        if prog == "reg" && owned.first().is_some_and(|a| a == "add") && owned.iter().any(|a| a.contains("Image File Execution Options")) {
+            e.push('\n');
+            e.push_str(t!("Windows отказал в записи ключа подмены изображений (IFEO). «Отказано в доступе» обычно значит: запись блокируют антивирус (защита от подделки Defender, Huorong, 360) или политика рабочей/учебной сети — проверьте его журнал блокировок, разрешите и установите снова. Подробности: install.log", "Windows refused this image-hijack (IFEO) key write. Access denied usually means security software (Defender tamper protection, Huorong, 360) or a work/school policy blocks it: check its block log, allow it and install again. Details: install.log", ar: "رفضت Windows كتابة مفتاح اختطاف الصور (IFEO). «تم رفض الوصول» يعني عادةً أن برنامج الأمان (حماية Defender من التلاعب، Huorong، 360) أو سياسة المؤسسة/المدرسة يمنع الكتابة: افحص سجل المنع واسمح ثم أعد التثبيت. التفاصيل في install.log", ja: "Windows がイメージハイジャック(IFEO)キーの書き込みを拒否しました。「アクセスが拒否されました」は、セキュリティソフト（Defender の改ざん防止、Huorong、360）または組織のポリシーが書き込みをブロックしていることを示します。ブロックログを確認して許可し、再インストールしてください。詳細は install.log", pt: "O Windows recusou esta gravação da chave de sequestro de imagem (IFEO). 'Acesso negado' geralmente significa que o software de segurança (proteção contra adulteração do Defender, Huorong, 360) ou uma política corporativa/escolar bloqueia: verifique o registro de bloqueios, permita e instale novamente. Detalhes: install.log", zh: "Windows 拒绝写入映像劫持(IFEO)键值。拒绝访问通常表示安全软件（Defender 篡改防护、火绒、360）或单位/学校策略阻止了写入：请检查其拦截记录，允许后重新安装。详见 install.log", es: "Windows rechazó esta escritura de la clave de secuestro de imágenes (IFEO). 'Acceso denegado' suele significar que el software de seguridad (protección contra manipulación de Defender, Huorong, 360) o una política corporativa/escolar lo bloquea: consulta su registro de bloqueos, permítelo e instala de nuevo. Detalles: install.log", de: "Windows hat diese IFEO-Schreiboperation (Image-Hijack-Schlüssel) abgelehnt. 'Zugriff verweigert' bedeutet meist, dass Sicherheitssoftware (Defender-Schutz vor Manipulation, Huorong, 360) oder eine Firmen-/Schulrichtlinie blockiert: prüfen Sie das Blockierprotokoll, erlauben Sie den Zugriff und installieren Sie erneut. Details: install.log", fr: "Windows a refusé cette écriture de clé d'étournement d'image (IFEO). « Accès refusé » signifie généralement qu'un logiciel de sécurité (protection anti-altération de Defender, Huorong, 360) ou une stratégie d'entreprise/école le bloque : consultez son journal de blocages, autorisez puis réinstallez. Détails : install.log", tr: "Windows, görüntü ele geçirme (IFEO) anahtarının bu yazılmasını reddetti. 'Erişim reddedildi' genellikle güvenlik yazılımının (Defender kurcalama koruması, Huorong, 360) veya iş/okul politikasının yazmayı engellediğini gösterir: engelleme günlüğünü kontrol edip izin verin ve yeniden kurun. Ayrıntılar: install.log", tw: "Windows 拒絕寫入映像劫持(IFEO)機碼。存取拒絕通常表示安全性軟體（Defender 篡改防護、火絨、360）或公司/學校原則封鎖了寫入：請檢查其封鎖記錄，允許後重新安裝。詳見 install.log", uk: "Windows відмовив у записі ключа підміни зображень (IFEO). «Відмовлено в доступі» зазвичай означає, що запис блокують антивірус (захист від підробки Defender, Huorong, 360) або політика робочої/навчальної мережі: перевірте його журнал блокувань, дайте дозвіл і встановіть повторно. Деталі: install.log"));
+        }
+        Err(e)
     }
 }
 
@@ -177,30 +188,71 @@ pub(crate) fn uninstall_plugin(i: usize) -> Result<String, String> {
     Ok(tf!("{} удалён.{note}", "{} removed.{note}", ar: "أُزيل {}.{note}", ja: "{} を削除しました。{note}", pt: "{} removido.{note}", zh: "{} 已移除。{note}", es: "{} quitado.{note}", de: "{} entfernt.{note}", fr: "{} supprimé.{note}", tr: "{} kaldırıldı.{note}", tw: "{} 已移除。{note}", uk: "{} видалено.{note}", p.name))
 }
 
-/// Something of the plugin is still there although its main exe is gone (an antivirus took it): it must stay removable.
-pub(crate) fn leftovers(name: &str) -> bool {
-    let dir = match name {
-        // its uninstall replays the journal; a folder alone proves nothing
-        "rust-search" => return program_files().join(r"WinRust\journal\rust-search.txt").is_file(),
-        "topbar" => bar_dir(),
-        "wiztree" => wz_dir(),
-        "photoview" => pv_dir(),
-        "rust-settings" => st_dir(),
-        "rust-shortcuts" => ks_dir(),
-        "rust-explorer-app" => files_dir(),
-        "wintools" => wt_dir(), // Notepad and the rest are still redirected to the exe that is gone
-        "purge" => pu_dir(),
-        _ => return false,
-    };
-    dir.is_dir()
+fn starts_at_logon(name: &str, exe: &Path, args: &str) -> bool {
+    i18n::reg::get_text(RUN_KEY, name).is_some_and(|s| s.eq_ignore_ascii_case(&format!("\"{}\"{args}", exe.display())))
 }
 
-pub(crate) fn rollback() -> Result<String, String> {
+/// Something of the plugin is still there although its main exe is gone (an antivirus took it): it must stay removable.
+pub(crate) fn leftovers(name: &str) -> bool {
+    match name {
+        "rust-search" => program_files().join(r"WinRust\journal\rust-search.txt").is_file(),
+        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "purge" => {
+            tool_files(name).is_ok_and(|files| !files.is_empty()) || tool_link(name).is_some() || match name {
+                "topbar" => ["topbar", "reshell"].iter().any(|n| {
+                    let exe = bar_dir().join(format!("{n}.exe"));
+                    starts_at_logon(n, &exe, "") || crate::task::launches(n, &exe)
+                }),
+                "rust-settings" => starts_at_logon("WinRustWallpaper", &st_dir().join("rs-wallpaper.exe"), "")
+                    || starts_at_logon("WinRustNightLight", &st_dir().join("rust-settings.exe"), " --nightlight"),
+                "wintools" => wt_leftovers(),
+                "photoview" => i18n::reg::exists(r"HKLM\SOFTWARE\WinRust\PhotoView\Capabilities", Some("ApplicationName")),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// What happens to the settings of the user when everything is removed.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Settings {
+    Keep,
+    Delete,
+    Ask,
+}
+
+/// After the last plugin: its files in the user's folders. Done as the user, who could have put a link there. Undo data
+/// (debloat, purge, the cleaner's quarantine) is not touched: it may still be needed.
+fn sweep(what: Settings) {
+    let (Some(roaming), Some(local)) = (user_roaming_appdata(), user_local_appdata()) else { return };
+    let d = sweep::Folders { roaming, temp: local.join("Temp"), local };
+    let fail = |f: Option<Vec<String>>| f.into_iter().flatten().for_each(|e| WARN.lock().unwrap().push(e));
+    fail(winrust_common::launch::as_user(|| sweep::delete(&d, &sweep::traces(&d))));
+    let ask = || {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let text = t!("Удалить и ваши настройки WinRust, напоминания и историю поиска? Моды, несохранённый текст Блокнота и копии реестра останутся.", "Delete your WinRust settings, reminders and search history too? Mods, unsaved Notepad text and registry backups stay.", ar: "هل تريد أيضًا حذف إعدادات WinRust والتذكيرات وسجل البحث؟ ستبقى التعديلات ونصوص المفكرة غير المحفوظة ونسخ السجل الاحتياطية.", ja: "WinRust の設定、リマインダー、検索履歴も削除しますか? Mod、メモ帳の未保存テキスト、レジストリのバックアップは残ります。", pt: "Excluir também as configurações, os lembretes e o histórico de pesquisa do WinRust? Mods, texto não salvo do Bloco de Notas e backups do registro permanecem.", zh: "是否同时删除 WinRust 的设置、提醒和搜索历史？模组、记事本中未保存的文本和注册表备份会保留。", es: "¿Eliminar también los ajustes, recordatorios e historial de búsqueda de WinRust? Los mods, el texto sin guardar del Bloc de notas y las copias del registro se conservan.", de: "Auch Ihre WinRust-Einstellungen, Erinnerungen und den Suchverlauf löschen? Mods, nicht gespeicherter Editor-Text und Registrierungssicherungen bleiben.", fr: "Supprimer aussi vos réglages WinRust, vos rappels et l’historique de recherche ? Les mods, le texte non enregistré du Bloc-notes et les sauvegardes du registre restent.", tr: "WinRust ayarlarınız, anımsatıcılarınız ve arama geçmişiniz de silinsin mi? Modlar, kaydedilmemiş Not Defteri metni ve kayıt defteri yedekleri kalır.", tw: "是否一併刪除 WinRust 的設定、提醒與搜尋記錄？模組、記事本中未儲存的文字與登錄備份會保留。", uk: "Видалити також ваші налаштування WinRust, нагадування та історію пошуку? Моди, незбережений текст Блокнота й копії реєстру залишаться.");
+        unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
+    };
+    if what == Settings::Keep || what == Settings::Ask && !ask() {
+        return;
+    }
+    fail(winrust_common::launch::as_user(|| sweep::delete(&d, &sweep::settings(&d))));
+    for key in [r"HKCU\Software\WinRust", r"HKCU\Software\rs-shell"] {
+        let _ = run("reg", &["delete", key, "/f"]); // fails when there is none
+    }
+    let shared = program_data().join("WinRust");
+    soft(&shared.display().to_string(), sweep::remove(&shared).map_err(|e| e.to_string()));
+}
+
+pub(crate) fn rollback(settings: Settings) -> Result<String, String> {
     WARN.lock().unwrap().clear();
     init_soft();
     // reverse install order: rust-explorer (which switched Explorer off) goes before topbar, else the session is left with no panel and no shell
     let errs: Vec<String> = PLUGINS.iter().rev().filter(|p| (p.installed)() || leftovers(p.name)).filter_map(|p| p.actions.and_then(|a| a.1().err().map(|e| format!("{}: {e}", p.name)))).collect();
     updater_sync(); // nothing left: the update task and the installer copy go too
+    if errs.is_empty() && !PLUGINS.iter().any(|p| (p.installed)()) {
+        sweep(settings);
+    }
     let warnings = WARN.lock().unwrap().join(" | ");
     let note = if warnings.is_empty() { "" } else {
         log(&format!("rollback: {warnings}"));

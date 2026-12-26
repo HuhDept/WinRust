@@ -104,7 +104,7 @@ fn reveal(rows: &[Row], top: usize, sel: usize, view: i32) -> usize {
 
 /// Start is the Launchpad, a search typed or not.
 pub(in crate::fly) fn on() -> bool {
-    crate::start_mac() && crate::opt(crate::Opt::StartGrid) != 0
+    crate::start_mac() && crate::start_prefs::grid()
 }
 
 fn view() -> i32 { start_h() - list_y() - foot() }

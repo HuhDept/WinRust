@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <b>Português (Brasil)</b> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <b>Português (Brasil)</b> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Área de trabalho do WinRust no estilo Normal: Rust Explorer e Configurações sobre um papel de parede azul e laranja, com a barra embaixo mostrando ícones de apps, CPU e memória" width="100%"></p>
 
@@ -132,6 +132,7 @@ Se o instalador disser que um arquivo foi removido, foi o antivírus: restaure-o
 - **Remover tudo** na janela do instalador desfaz tudo: a Pesquisa do Windows, a barra de tarefas, o Explorer e os serviços voltam.
 - Sem o instalador (por exemplo, se o antivírus o apagou): **Configurações → Aplicativos → Aplicativos instalados → WinRust → Desinstalar** faz o mesmo que Remover WinRust.
 - Um plugin por vez: `plugin-launcher uninstall <plugin>` (veja [Linha de comando](#linha-de-comando)).
+- Ao remover tudo, caches e logs também são apagados, e o WinRust pergunta se deve excluir suas configurações (`--settings` na linha de comando). Mods, texto não salvo do Bloco de Notas e backups do registro sempre permanecem.
 - **Se a tela ficar sem barra de tarefas ou área de trabalho:** pressione Ctrl+Alt+Del → Gerenciador de Tarefas → Executar nova tarefa → `explorer.exe`, depois execute o instalador e clique em Remover tudo.
 
 Na desinstalação, o `rust-explorer` restaura os valores de inicialização dos serviços e o limite de agrupamento do svchost salvos antes da instalação. Instalações antigas sem esses backups mantêm os valores atuais e informam um aviso.
@@ -292,6 +293,8 @@ A janela de configurações também define a posição da barra (embaixo, no top
 A escolha fica em `%ProgramData%\WinRust\style.txt`.
 
 Para um dock flutuante verde-azulado, acrescente as duas linhas de [Mist Teal](assets/themes/mist-teal.txt) em `%ProgramData%\WinRust\themes.txt` (UTF-8) e abra **Configurações da barra → Visuais salvos** para escolher **Mist Teal Light** ou **Mist Teal Dark**.
+
+[Resource colors](assets/themes/resource-colors.txt) traz mais dez, que se acrescentam do mesmo jeito: **Resource Blue**, **Purple**, **Green**, **Amber** e **Red**, cada um em Light e Dark. Há uma cor para cada recurso do PC: CPU, memória, disco, rede e GPU. Elas colorem a barra, o gerenciador de arquivos, a pesquisa e ferramentas como o Bloco de Notas e a Calculadora; o Gerenciador de Tarefas mantém as próprias cores. Para criar o seu, copie uma linha e mude o nome e os valores `RRGGBB`.
 
 Para o visual acompanhar o Windows: **Configurações da barra → Visuais salvos → Seguir o Windows**, escolha um visual salvo para **Light** e **Dark**. A WinRust segue o modo de **aplicativos** do Windows; escolher **Usar visual fixo** ou aplicar um tema diretamente sai da troca automática.
 
@@ -476,7 +479,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (um ou mais nomes, ou `all` para os componentes padrão; sem --yes só mostra avisos)
 plugin-launcher update <plugin>|all        (reinstala a partir de payload\ em uma compilação cargo target\release)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (remove tudo)
+plugin-launcher rollback --yes [--settings] (remove tudo)
 plugin-launcher try [minutos]            (a barra por 15 min a partir de uma pasta temporária, depois tudo como antes)
 plugin-launcher autoupdate               (uma verificação de atualização agora: o que a tarefa WinRust-update executa)
 ```

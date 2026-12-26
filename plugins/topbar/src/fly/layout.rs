@@ -59,8 +59,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 (rm(16, cy + 10, CAL_W - 100, cy + 42), Act::CalToday),
             ];
             let (y, m) = CAL.get();
-            let (first, dim) = cal_grid(y, m);
-            v.extend((1..=dim).map(|d| {
+            // six weeks: the grey days around the month count on from its 1st, before (< 1) and after it (past its last)
+            let first = cal_grid(y, m).0;
+            v.extend((1 - first..=42 - first).map(|d| {
                 let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
                 (rm(18 + 42 * col, cy + 84 + 40 * row, 60 + 42 * col, cy + 120 + 40 * row), Act::CalDay(d))
             }));
@@ -81,11 +82,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Wifi => {
             // the password box covers the list: no row under it takes a click
+            let portal = wifi_portal_shown();
             let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
                 for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
-                    v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
+                    v.push((r(w - 12 - 108, t + 14, w - 24, t + 46), Act::NetOff(i)));
+                    if portal {
+                        v.push((r(12 + 44, b - 28, w - 24, b - 4), Act::Portal));
+                    }
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
@@ -204,7 +209,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     })
                     .collect()
             } else {
-                start_content_rects(w)
+                let mut nodes_v = start_content_rects(w);
+                if !start_letters_active() {
+                    let layout = start_layout(w);
+                    for (i, item) in layout.rail.iter().enumerate() {
+                        let rc = r(item.left, item.top, item.right, item.bottom);
+                        if let Some(rc) = clip_to_vp(rc) { nodes_v.push((rc, Act::StartLetter(i))); }
+                    }
+                }
+                nodes_v
             };
             v.extend(start_bar::strip().map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
             if !crate::start_win7() {
@@ -256,4 +269,3 @@ pub(super) fn act_at(k: Kind, x: i32, y: i32) -> Option<(RECT, Act)> {
 }
 
 // ---------- open / close ----------
-

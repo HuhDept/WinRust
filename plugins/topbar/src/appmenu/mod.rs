@@ -180,7 +180,7 @@ pub(super) unsafe fn pin_menu(hwnd: HWND, wins: Vec<HWND>, pin: Option<usize>, b
     fly::menu(cx, Some((icon, "", name, sub)), items, move |i| {
         match acts.get(i).copied() {
             Some(A::Win(w)) => {
-                bring(w);
+                here::bring_here(w);
             }
             Some(A::Open) => {
                 if let Some(rx) = &manager { open_file_manager(rx, !wins.is_empty()); } else { open(&wide(&launch)); }
@@ -270,6 +270,7 @@ mod drag_hook;
 mod monitor;
 
 pub(crate) use drag_hook::drag_watch;
+pub(crate) use monitor::send_to;
 use monitor::next_monitor;
 #[cfg(test)]
 pub(crate) use monitor::{same_spot, next_spot};

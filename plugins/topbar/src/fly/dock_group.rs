@@ -77,7 +77,6 @@ pub(super) unsafe fn choose_member(path: &str) {
         groups::activate(path, cx);
     } else {
         launch_path(path);
-        close();
     }
 }
 
