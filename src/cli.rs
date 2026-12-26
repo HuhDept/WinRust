@@ -188,10 +188,10 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             }
             return if failed { 1 } else { 0 };
         }
-        // every installed bulk plugin in table order (one UAC prompt for all); extras like purge/debloat are skipped
+        // every installed non-cleanup plugin in table order (one UAC prompt for all); cleanup tools like purge/debloat are skipped
         ["update", "all"] => {
             let mut failed = false;
-            for i in updatable_all((0..PLUGINS.len()).map(|i| (i, PLUGINS[i].actions.is_some(), PLUGINS[i].bulk, (PLUGINS[i].installed)()))) {
+            for i in updatable_all((0..PLUGINS.len()).map(|i| (i, PLUGINS[i].actions.is_some(), PLUGINS[i].group != CLEANUP, (PLUGINS[i].installed)()))) {
                 match install_plugin(i) {
                     Ok(m) => say(&m),
                     Err(e) => {
@@ -205,7 +205,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["update", n] => match plugin_index(n) {
             None => return { say(&tf!("неизвестный плагин: {n}", "unknown plugin: {n}", ar: "مكوّن إضافي غير معروف: {n}", ja: "不明なプラグイン: {n}", pt: "plugin desconhecido: {n}", zh: "未知插件：{n}", es: "plugin desconocido: {n}", de: "unbekanntes Plugin: {n}", fr: "composant inconnu : {n}", tr: "bilinmeyen plugin(sanırım): {n}", tw: "未知的外掛程式：{n}", uk: "невідомий плагін: {n}")); 2 },
             Some(i) if !(PLUGINS[i].installed)() => return { say(&tf!("{n} не установлен (используйте install)", "{n} is not installed (use install)", ar: "{n} غير مثبّت (استخدم install)", ja: "{n} はインストールされていません (install を使用してください)", pt: "{n} não está instalado (use install)", zh: "{n} 未安装（请使用 install）", es: "{n} no está instalado (usa install)", de: "{n} ist nicht installiert (install verwenden)", fr: "{n} n’est pas installé (utilisez install)", tr: "{n} inik değil (indirmeyi kullansana :( )", tw: "{n} 尚未安裝（請使用 install）", uk: "{n} не встановлено (використовуйте install)")); 2 },
-            Some(i) => match update_action(n, PLUGINS[i].bulk, yes) {
+            Some(i) => match update_action(n, PLUGINS[i].group != CLEANUP, yes) {
                 UpdateAction::Confirm => {
                     let warn = if PLUGINS[i].name == "wintools" {
                         wt_warning(wt_sel.unwrap_or_else(wt_effective_selection), PLUGINS[i].warn.get())
