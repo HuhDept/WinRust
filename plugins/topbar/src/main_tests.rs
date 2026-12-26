@@ -400,6 +400,9 @@ mod bar_tests {
         let ok: Vec<bool> = (0..5).map(|i| { let (n, ok) = super::drift_gate(g, 1000 + i); g = n; ok }).collect();
         assert_eq!(ok, [true, true, true, false, false]);
         assert!(super::drift_gate(g, 70_000).1);
+        // an Explorer that never gives in: soon again at first, then ever more seldom
+        let at: Vec<u64> = (1..=300).filter(|&s| { let (n, ok) = super::drift_gate(g, 1000 + s * 1000); g = n; ok }).collect();
+        assert_eq!(at, [3, 7, 15, 31, 63, 95, 127, 159, 191, 223, 255, 287]);
     }
 
     #[test]

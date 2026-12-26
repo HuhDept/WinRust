@@ -204,9 +204,17 @@ pub(super) unsafe fn work_area_drifted() -> bool {
 }
 
 /// Explorer can insist on its own work area and answer every correction with another change: maximized windows then
-/// resized without end (#312). Three corrections a minute, then Explorer's answer stays until the minute is over.
-pub(super) fn drift_gate((start, n): (u64, u32), now: u64) -> ((u64, u32), bool) {
-    if n == 0 || now.saturating_sub(start) > 60_000 { ((now, 1), true) } else { ((start, n.min(3) + 1), n < 3) }
+/// resized without end (#312). Three corrections at once, then after 2, 4, 8... s, at most 32 s apart: leaving Explorer's
+/// answer for the whole minute kept windows under the bar that long. `last` is the last correction, `n` how many so far.
+pub(super) fn drift_gate((last, n): (u64, u32), now: u64) -> ((u64, u32), bool) {
+    let since = now.saturating_sub(last);
+    if n == 0 || since > 60_000 {
+        ((now, 1), true)
+    } else if n < 3 || since >= 2000 << (n - 3).min(4) {
+        ((now, n + 1), true)
+    } else {
+        ((last, n), false)
+    }
 }
 
 pub(super) unsafe fn may_fix_drift() -> bool {
