@@ -112,8 +112,9 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
 
-        // Floating selection action bar (compact icons that expand inline on hover, conditional Undo)
-        if let Some(sb) = current_sel_bar(s)
+        // Floating selection action bar (compact icons + Shapes/Privacy dropdowns, conditional Undo)
+        let sel_bar = current_sel_bar(s);
+        if let Some(sb) = &sel_bar
             && sb.bar.intersects(paint_r)
         {
             draw_bar_frame(hdc, sb.bar, pal.bg, pal.line, bar_rad);
@@ -123,16 +124,33 @@ pub(super) unsafe fn paint(hw: HWND) {
                 }
             }
             let tool_t = s.tool_anim.map_or(1.0, |(_, at)| (at.elapsed().as_secs_f32() * 1000.0 / MODE_ANIM_MS).clamp(0.0, 1.0));
-            let tool_from = s.tool_anim.and_then(|(opt, _)| opt.and_then(|t| ui::sel_tool_rect(&sb, t)));
-            let tool_to = s.tool.and_then(|t| ui::sel_tool_rect(&sb, t));
+            let tool_from = s.tool_anim.and_then(|(opt, _)| opt.and_then(|t| ui::sel_tool_rect(sb, t)));
+            let tool_to = s.tool.and_then(|t| ui::sel_tool_rect(sb, t));
             if let Some(b) = tool_to {
                 draw_rrect_f(hdc, ui::lerp_rect(tool_from.unwrap_or(b), b, tool_t), pal.active, Some(pal.line), btn_rad);
             }
             for &(act, r) in &sb.items {
+                let is_hover = s.hover_sel == Some(act);
+                if let SelAction::Group(g) = act {
+                    let (glyph, _) = sel_item_meta(SelAction::Tool(group_tool(s, g)));
+                    let is_active = s.tool.and_then(ToolGroup::of) == Some(g);
+                    let is_open = s.open_menu == Some(g);
+                    let st = if is_active {
+                        BtnStyle { fg: pal.text, bg: None }
+                    } else if is_open {
+                        BtnStyle { fg: pal.text, bg: Some(pal.active) }
+                    } else if is_hover {
+                        BtnStyle { fg: pal.text, bg: Some(pal.hover) }
+                    } else {
+                        BtnStyle { fg: pal.dim, bg: None }
+                    };
+                    menu::draw_group_btn(hdc, r, glyph, s.f_ico, st, s.scale, is_open);
+                    continue;
+                }
                 let (glyph, label) = sel_item_meta(act);
+                let label = if s.video { label } else { "" };
                 let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
-                let is_hover = s.hover_sel == Some(act);
                 let st = if is_primary {
                     BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
                 } else if is_active {
@@ -149,8 +167,15 @@ pub(super) unsafe fn paint(hw: HWND) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
         }
-        if let Some(palette) = ink::palette(s) {
-            palette.paint(hdc, s.ink, s.hover_ink);
+        if let Some(m) = menu::current(s) {
+            m.paint(hdc, s);
+        } else {
+            if let Some(palette) = ink::palette(s) {
+                palette.paint(hdc, s.ink, s.hover_ink);
+            }
+            if let Some(sb) = &sel_bar {
+                menu::draw_tooltip(hdc, s, sb);
+            }
         }
         lens::paint(hdc, s);
         if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {

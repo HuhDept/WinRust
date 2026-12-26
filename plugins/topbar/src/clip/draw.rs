@@ -101,8 +101,8 @@ pub(super) unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico:
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, st.fg);
     let wg = crate::wide(glyph);
-        let label_visible = !label.is_empty() && r.w() > (36.0 * scale).round() as i32;
-        if !label_visible {
+    let label_visible = !label.is_empty() && r.w() > (36.0 * scale).round() as i32;
+    if !label_visible {
         let old = SelectObject(dc, f_ico);
         let mut tr = RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
         DrawTextW(dc, wg.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -274,23 +274,13 @@ pub(super) fn sel_bounds(s: &St, sel: Rect) -> (Rect, Rect) {
     (m, if s.top_bar.bar.intersects(m) { s.top_bar.bar } else { Rect { right: m.left, bottom: m.top, ..m } })
 }
 
-pub(super) fn sel_hover_state(s: &St) -> SelHover {
-    let t = s.sel_hover_anim.map_or(1.0, |(_, at)| (at.elapsed().as_secs_f32() * 1000.0 / HOVER_ANIM_MS).clamp(0.0, 1.0));
-    let prev = s.sel_hover_anim.and_then(|(a, _)| a).filter(|&a| Some(a) != s.hover_sel && t < 1.0);
-    SelHover { cur: s.hover_sel.map(|a| (a, t)), prev: prev.map(|a| (a, t)) }
-}
-
-pub(super) fn sel_expanded_w(s: &St, act: SelAction) -> i32 {
-    s.sel_widths.iter().find(|(a, _)| *a == act).map_or_else(|| ui::default_sel_width(act, s.scale), |(_, w)| *w)
-}
-
 pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     let sel = s.sel?;
     if matches!(s.drag, Some(DragKind::New(..) | DragKind::Move { .. } | DragKind::Resize { .. })) || sel.w() < 12 || sel.h() < 12 {
         return None;
     }
     let (bounds, top_bar) = sel_bounds(s, sel);
-    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar, sel_hover_state(s), |a| sel_expanded_w(s, a));
+    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
     let dy = s.sel_bar_at.map_or(0, |at| {
         ui::anim_offset(at.elapsed().as_secs_f32() * 1000.0, SEL_ANIM_MS, (10.0 * s.scale).round() as i32 * if sb.above { 1 } else { -1 })
     });

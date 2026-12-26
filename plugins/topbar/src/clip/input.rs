@@ -48,13 +48,22 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         }
         return 0;
     }
+    if let Some(hit) = ST.with_borrow(|slot| slot.as_ref().and_then(menu::current).and_then(|m| m.rect.contains(pt).then(|| m.hit(pt)))) {
+        if let Some(tool) = hit {
+            ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { menu::remember(s, tool); });
+            handle_sel_action(hw, SelAction::Tool(tool));
+        }
+        return 0;
+    }
     let (in_sel_bar, sel_hit) = ST.with_borrow(|slot| {
         slot.as_ref().and_then(current_sel_bar).map_or((false, None), |sb| (sb.bar.contains(pt), ui::hit_sel_bar(&sb, pt)))
     });
     if in_sel_bar {
-        if let Some(act) = sel_hit {
-            handle_sel_action(hw, act);
-        }
+        if let Some(act) = sel_hit { handle_sel_action(hw, act); }
+        return 0;
+    }
+    if ST.with_borrow_mut(|slot| slot.as_mut().is_some_and(menu::dismiss)) {
+        InvalidateRect(hw, null(), 0);
         return 0;
     }
     let ink_hit = ST.with_borrow_mut(|slot| {
@@ -141,16 +150,9 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         s.tool = None;
         need_capture = true;
     });
-    if auto_complete {
-        complete(hw, CompleteKind::AutoCopy);
-        return 0;
-    }
-    if need_capture {
-        SetCapture(hw);
-    }
-    if start_anim {
-        SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
-    }
+    if auto_complete { complete(hw, CompleteKind::AutoCopy); return 0; }
+    if need_capture { SetCapture(hw); }
+    if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     InvalidateRect(hw, null(), 0);
     0
 }
@@ -158,7 +160,6 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
 pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let mut changed = lens::enabled();
-    let mut start_anim = false;
     let mut cursor = IDC_CROSS;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
@@ -208,9 +209,10 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let inside = sb.bar.contains(pt);
             (inside, if inside { ui::hit_sel_bar(&sb, pt) } else { None })
         });
+        let (in_menu, hm) = menu::current(s).map_or((false, None), |m| (m.rect.contains(pt), m.hit(pt)));
         let hi = ink::palette(s).and_then(|p| p.hit(pt));
-        let over_ui = in_top || in_sel || hi.is_some();
-        if ht.is_some() || hs.is_some() || hi.is_some() {
+        let over_ui = in_top || in_sel || in_menu || hi.is_some();
+        if ht.is_some() || hs.is_some() || hm.is_some() || hi.is_some() {
             cursor = IDC_HAND;
         } else if over_ui {
             cursor = IDC_ARROW;
@@ -225,13 +227,10 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
         }
         s.cursor = cursor;
-        if ht != s.hover_top || hs != s.hover_sel || hi != s.hover_ink {
-            if hs != s.hover_sel && !s.video {
-                s.sel_hover_anim = Some((s.hover_sel, Instant::now()));
-                start_anim = true;
-            }
+        if ht != s.hover_top || hs != s.hover_sel || hm != s.hover_menu || hi != s.hover_ink {
             s.hover_top = ht;
             s.hover_sel = hs;
+            s.hover_menu = hm;
             s.hover_ink = hi;
             changed = true;
         }
@@ -244,7 +243,6 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
         }
     });
     set_pointer(cursor);
-    if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     if changed { InvalidateRect(hw, null(), 0); }
     0
 }

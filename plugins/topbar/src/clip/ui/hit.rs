@@ -12,7 +12,8 @@ pub(crate) fn top_rect(layout: &TopBarLayout, act: TopAction) -> Option<Rect> {
 }
 
 pub(crate) fn sel_tool_rect(layout: &SelBarLayout, tool: Tool) -> Option<Rect> {
-    layout.items.iter().find(|(a, _)| *a == SelAction::Tool(tool)).map(|(_, r)| *r)
+    let target = ToolGroup::of(tool).map_or(SelAction::Tool(tool), SelAction::Group);
+    layout.items.iter().find(|(a, _)| *a == target).map(|(_, r)| *r)
 }
 
 /// Hit-tests the 4 corners and 4 edges of `sel` within `radius` pixels.

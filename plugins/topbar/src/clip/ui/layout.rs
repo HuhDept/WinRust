@@ -91,78 +91,41 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     TopBarLayout { bar, items, seps }
 }
 
-/// Expansion factor (`0.0..=1.0`) for one button on the compact Photo selection bar.
-fn sel_button_expand(hover: SelHover, act: SelAction) -> f32 {
-    if let Some((a, t)) = hover.cur && a == act {
-        return ease_out_cubic(t);
+/// Visible tools inside a grouped dropdown, respecting the user's saved toolbar visibility/order.
+pub(crate) fn group_tools(group: ToolGroup, order: &[(SelAction, bool)]) -> Vec<Tool> {
+    let mut tools: Vec<Tool> = group.tools().iter().copied()
+        .filter(|&t| !order.contains(&(SelAction::Tool(t), false)))
+        .collect();
+    if !order.is_empty() {
+        tools.sort_by_key(|&t| order.iter().position(|p| p.0 == SelAction::Tool(t)).unwrap_or(order.len()));
     }
-    if let Some((a, t)) = hover.prev && a == act {
-        return 1.0 - ease_out_cubic(t);
-    }
-    0.0
-}
-
-/// Fallback expanded button width when no font measurement is available (host tests).
-pub(crate) fn default_sel_width(act: SelAction, scale: f32) -> i32 {
-    let base = match act {
-        SelAction::Tool(Tool::Pen | Tool::Rect | Tool::Text) => 68,
-        SelAction::Tool(Tool::Ellipse | Tool::Arrow) => 82,
-        SelAction::Tool(Tool::Blur) => 70,
-        SelAction::Tool(Tool::Redact) => 92,
-        SelAction::Undo | SelAction::Clear => 32,
-        SelAction::Scroll => 96,
-        SelAction::Pin | SelAction::Edit | SelAction::Ocr => 66,
-        SelAction::Save => 72,
-        SelAction::Copy => 76,
-        SelAction::Sound => 122,
-        SelAction::Mic => 136,
-        SelAction::Record => 112,
-    };
-    px(base, scale)
+    tools
 }
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
-/// Photo mode keeps tools and secondary actions as compact icon squares that expand inline on hover,
-/// while keeping `Copy` labeled as the primary action. Video mode stays labeled (Sound, Mic, Record).
+/// Photo mode uses compact icon-only buttons with Shapes (Box/Ellipse/Arrow) and Privacy (Blur/Redact)
+/// grouped into dropdown menus, showing button names in a hover tooltip. Video mode stays labeled.
 pub(crate) fn selection_layout(
-    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32,
-    order: &[(SelAction, bool)], hover: SelHover, label_w: impl Fn(SelAction) -> i32,
+    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
 ) -> SelBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
     let sep = px(13, scale);
     let btn_h = px(32, scale);
-    let compact = px(32, scale);
-    let photo_w = |act: SelAction| -> i32 {
-        match act {
-            SelAction::Undo | SelAction::Clear => compact,
-            SelAction::Copy => label_w(act).max(px(72, scale)),
-            _ => {
-                let k = sel_button_expand(hover, act);
-                let full = label_w(act).max(compact);
-                compact + ((full - compact) as f32 * k).round() as i32
-            }
-        }
-    };
-    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(15);
+    let icon_w = px(32, scale);
+    let group_w = px(44, scale);
+    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(13);
     if video {
-        specs.push((SelAction::Sound, label_w(SelAction::Sound).max(px(96, scale)), false));
-        specs.push((SelAction::Mic, label_w(SelAction::Mic).max(px(96, scale)), true));
-        specs.push((SelAction::Record, label_w(SelAction::Record).max(px(88, scale)), true));
+        specs.push((SelAction::Sound, px(122, scale), false));
+        specs.push((SelAction::Mic, px(136, scale), true));
+        specs.push((SelAction::Record, px(112, scale), true));
     } else {
-        for (act, has_sep) in [
-            (SelAction::Tool(Tool::Pen), false),
-            (SelAction::Tool(Tool::Rect), false),
-            (SelAction::Tool(Tool::Ellipse), false),
-            (SelAction::Tool(Tool::Arrow), false),
-            (SelAction::Tool(Tool::Text), false),
-            (SelAction::Tool(Tool::Blur), false),
-            (SelAction::Tool(Tool::Redact), !has_undo),
-        ] {
-            specs.push((act, photo_w(act), has_sep));
-        }
+        specs.push((SelAction::Tool(Tool::Pen), icon_w, false));
+        specs.push((SelAction::Group(ToolGroup::Shapes), group_w, false));
+        specs.push((SelAction::Tool(Tool::Text), icon_w, false));
+        specs.push((SelAction::Group(ToolGroup::Privacy), group_w, !has_undo));
         if has_undo {
-            specs.push((SelAction::Undo, compact, true));
+            specs.push((SelAction::Undo, icon_w, true));
         }
         for (act, has_sep) in [
             (SelAction::Scroll, false),
@@ -172,21 +135,31 @@ pub(crate) fn selection_layout(
             (SelAction::Ocr, false),
             (SelAction::Copy, true),
         ] {
-            specs.push((act, photo_w(act), has_sep));
+            specs.push((act, icon_w, has_sep));
         }
     }
-    specs.push((SelAction::Clear, compact, false));
+    specs.push((SelAction::Clear, icon_w, false));
     if !video && !order.is_empty() {
-        // Keep Undo with the tools and Clear at the end. New commands remain visible.
+        // Keep Undo with the tools and Clear at the end. Groups appear where their first visible tool sits.
         let group = |act| match act {
-            SelAction::Tool(_) => 0,
+            SelAction::Tool(_) | SelAction::Group(_) => 0,
             SelAction::Undo => 1,
             SelAction::Clear => 3,
             _ => 2,
         };
-        specs.retain(|(act, ..)| !order.contains(&(*act, false)));
-        specs.sort_by_key(|(act, ..)| (group(*act), order.iter().position(|p| p.0 == *act).unwrap_or(order.len())));
-        for i in 0..specs.len() - 1 {
+        let visible = |act| match act {
+            SelAction::Group(g) => !group_tools(g, order).is_empty(),
+            _ => !order.contains(&(act, false)),
+        };
+        let rank = |act| match act {
+            SelAction::Group(g) => group_tools(g, order).into_iter()
+                .filter_map(|t| order.iter().position(|p| p.0 == SelAction::Tool(t)))
+                .min().unwrap_or(order.len()),
+            _ => order.iter().position(|p| p.0 == act).unwrap_or(order.len()),
+        };
+        specs.retain(|(act, ..)| visible(*act));
+        specs.sort_by_key(|(act, ..)| (group(*act), rank(*act)));
+        for i in 0..specs.len().saturating_sub(1) {
             let next = specs[i + 1].0;
             specs[i].2 = (group(specs[i].0) < 2 && group(next) >= 2) || next == SelAction::Clear;
         }
