@@ -103,6 +103,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             InvalidateRect(hw, null(), 0);
             repaint_bar();
         }
+        WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
         WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
             if handle_group_rename_key(hw, wp) {
                 InvalidateRect(hw, null(), 0);
@@ -118,7 +119,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             if ime::composing() {
                 return DefWindowProcW(hw, msg, wp, lp);
             }
-            if ime::query_key(wp as u16) {
+            if ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0) {
                 CHOSEN.set(false);
                 query_changed(hw);
             }

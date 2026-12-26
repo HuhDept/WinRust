@@ -16,6 +16,7 @@ use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
 mod input;
 mod keys;
+mod recent;
 mod state;
 mod symbols;
 use state::*;
@@ -300,6 +301,15 @@ mod tests {
         assert_eq!(r, vec!["🦀"]);
         assert_eq!(filter_items(false, 0, "", &mru), vec!["🔥", "👍"]);
         assert!(filter_items(true, 0, "arrow", &mru).contains(&"→"));
+    }
+
+    #[test]
+    fn the_words_of_a_search_match_in_any_order() {
+        for q in ["red heart", "heart red", "  Red   HEART "] {
+            assert_eq!(filter_items(false, 1, q, &[]), vec!["❤\u{FE0F}"], "{q}");
+        }
+        assert!(filter_items(false, 1, "heart eyes", &[]).contains(&"😍"));
+        assert!(filter_items(false, 1, "heart pizza", &[]).is_empty());
     }
 
     #[test]
