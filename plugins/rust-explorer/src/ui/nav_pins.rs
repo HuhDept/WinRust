@@ -123,13 +123,11 @@ pub(crate) fn pin_rows() -> Vec<NavItem> {
     KNOWN_FOLDERS.with(|cell| {
         let folders = cell.get_or_init(pins::known_folders);
         pins::load(folders).into_iter().map(|path| {
-            let known = folders.iter().find(|f| pins::same_path(&f.path, &path));
-            let (title, glyph) = match known {
-                Some(f) => (f.label.into(), f.glyph),
-                None => (path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
-                    if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" }),
+            let glyph = match folders.iter().find(|f| pins::same_path(&f.path, &path)) {
+                Some(f) => f.glyph,
+                None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
             };
-            NavItem { title, path, glyph, cap: None }
+            NavItem { title: pins::title(&path, folders), path, glyph, cap: None }
         }).collect()
     })
 }
