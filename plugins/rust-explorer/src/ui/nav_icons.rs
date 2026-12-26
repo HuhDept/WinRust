@@ -8,7 +8,6 @@ const FILE: &str = "nav-icons";
 const HOME: &str = "::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}";
 const ONEDRIVE: &str = "::{018D5C66-4533-4307-9B53-224DE2ED1FE6}";
 const PC: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-const NETWORK: &str = "::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
 const LINUX: &str = "::{B2B4A4D1-2754-4140-A2EB-9A76D9D7CDC6}";
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -77,7 +76,7 @@ fn read(path: &Path) -> i32 {
         Source::Glyph => -1,
         Source::Bin => icon_of(&path.to_path_buf(), true),
         Source::Stock(id) => stock_icon(id),
-        Source::Shell(p) if p == path => on_disk(),
+        Source::Shell(p) if p == path && !crate::is_network(path) => on_disk(),
         Source::Shell(p) => match place_icon(&p.to_string_lossy()) {
             -1 if path.is_absolute() && !path.starts_with(r"\\") => on_disk(), // OneDrive's place is there only while it is signed in
             i => i,

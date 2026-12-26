@@ -244,7 +244,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_DESTROY => {
-                cancel_hq(hwnd);
+                cancel_hq(hwnd); winrust_common::window_memory::save(hwnd, "photoview");
                 PostQuitMessage(0);
                 0
             }
