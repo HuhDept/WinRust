@@ -22,6 +22,7 @@ mod feed;
 mod gfx;
 mod layout;
 mod screens;
+mod surface;
 mod tick;
 mod wnd;
 
@@ -32,6 +33,7 @@ use gfx::*;
 use layout::*;
 pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
+use surface::*;
 use tick::*;
 pub(crate) use wnd::wake;
 use wnd::proc;

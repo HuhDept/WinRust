@@ -32,25 +32,6 @@ pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
     result
 }
 
-/// Clicks go through the island (on) or reach it (off).
-pub(super) unsafe fn set_through(h: HWND, on: bool) {
-    if ST.with_borrow_mut(|s| std::mem::replace(&mut s.through, on)) != on {
-        screens::each(h, |h, _| {
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
-        });
-    }
-}
-
-/// The sound goes to the next output in the list (with two of them: to the other one).
-pub(super) fn next_output() {
-    let d = winrust_common::audio::devices(false);
-    if d.len() > 1 {
-        let cur = d.iter().position(|x| x.default).unwrap_or(0);
-        winrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
-    }
-}
-
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     if let Some(found) = card::button_at(x, y) {
