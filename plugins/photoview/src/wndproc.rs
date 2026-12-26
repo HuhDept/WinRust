@@ -133,7 +133,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                             a.immediate_hq = true;
                             (a.img, a.note) = (Some(Arc::new(i)), String::new())
                         }
-                        Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
+                        Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ar: "تعذّر فتح هذه الصورة: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
@@ -293,9 +293,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
 }
 
 /// Skips Windows key auto-repeat (bit 30 of `lParam`) for full-bitmap rotations, keeping repeat for navigation and zoom.
-pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool {
-    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_)))
-}
+pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool { !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_))) }
 
 #[cfg(test)]
 mod tests {
