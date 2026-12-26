@@ -142,6 +142,12 @@ impl CommandDirExt for std::process::Command {
 /// Wallpaper Engine resolve `bin/...` relative to it and misreport "missing file" otherwise. Console programs (cmd.exe,
 /// PowerShell) keep the user home folder instead, as the elevated path started them before.
 fn exe_dir(exe: &Path) -> Option<std::path::PathBuf> {
+    // A resolved Windows script host must still find relative script arguments outside System32.
+    if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("wscript.exe") || n.eq_ignore_ascii_case("mshta.exe"))
+        && exe.parent().is_some_and(|p| p.to_string_lossy().replace('/', "\\").eq_ignore_ascii_case(&system32_dir()))
+    {
+        return None;
+    }
     if console_exe(exe) { return None; }
     exe.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)
 }
@@ -303,6 +309,11 @@ mod tests {
         let cmd = system_program("cmd.exe");
         assert!(console_exe(Path::new(&cmd)), "{cmd} is a console program");
         assert_eq!(exe_dir(Path::new(&cmd)), None, "cmd.exe must not start in System32");
+        for host in ["wscript.exe", "mshta.exe"] {
+            assert_eq!(exe_dir(Path::new(&system_program(host))), None);
+            assert_eq!(exe_dir(Path::new(&system_program(host).replace('\\', "/"))), None);
+            assert_eq!(exe_dir(Path::new(&format!(r"C:\Tools\{host}"))), Some(r"C:\Tools".into()));
+        }
         let explorer = system_program("explorer.exe");
         assert!(!console_exe(Path::new(&explorer)), "{explorer} is a windowed program");
         assert!(exe_dir(Path::new(&explorer)).is_some());
