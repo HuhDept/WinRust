@@ -62,9 +62,14 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
 
 pub(super) enum CompleteKind {
     Copy,
+    AutoCopy,
     Save,
     Edit,
     Pin,
+}
+
+pub(super) fn auto_copy_on(video: bool) -> bool {
+    crate::shot::auto_copy::should_auto_copy(crate::opt(crate::Opt::ShotAutoCopy) != 0, video)
 }
 
 pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
@@ -82,6 +87,9 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
                 }
                 PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::SNIP, 2, 0);
             }
+        }
+        CompleteKind::AutoCopy => {
+            crate::shot::auto_copy::finish(piece);
         }
         CompleteKind::Save => {
             if let Some(path) = crate::save_bitmap(piece, &app, true) {

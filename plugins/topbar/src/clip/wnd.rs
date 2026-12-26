@@ -163,6 +163,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
                 if action == SelAction::Pin { pin_selection(hw); }
+                else if wp == VK_RETURN as usize && auto_copy_on(video) { complete(hw, CompleteKind::AutoCopy); }
                 else { handle_sel_action(hw, action); }
             }
             0
