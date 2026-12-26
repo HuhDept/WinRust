@@ -77,6 +77,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (81, "topbar-cal-no-reminders.txt", false),
     (82, "topbar-cal-no-notifs.txt", false),
     (89, "topbar-shot-autocopy.txt", false),
+    (98, "topbar-no-bar-hibernate.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -472,5 +473,33 @@ mod tests {
         for id in [80u8, 81, 82] {
             assert!(clock.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(x)) if *x == id)), "missing clock toggle {id}");
         }
+    }
+
+    #[test]
+    fn bar_hibernate_flag_is_unique_inverted_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(98, "topbar-no-bar-hibernate.txt", true)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&98));
+        assert_ne!(98, tiler::FLAG);
+        assert!(editors::extra_flag_state(98).is_none());
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(98)))));
+        // Reset in editors.rs deletes every file in FLAGS.
+        assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+        let dir = std::env::temp_dir().join(format!("wr_bar_hibernate_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), None);
+        write_opt_in(&dir, "topbar-no-bar-hibernate.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), Some(1));
+        // Independent of Start menu power bitmask.
+        assert!(start_power_shown_in(&dir, 4));
+        write_opt_in(&dir, "topbar-no-bar-hibernate.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), None);
+        assert!(!dir.join("topbar-no-bar-hibernate.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
