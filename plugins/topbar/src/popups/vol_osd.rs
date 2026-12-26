@@ -14,6 +14,7 @@ pub(super) const OSD_H: i32 = 52;
 pub(super) enum OsdKind {
     Volume,
     Brightness(i32),
+    Desktop,
 }
 
 #[derive(Clone, Copy)]
@@ -128,13 +129,17 @@ pub(super) fn vol_osd_pos(
 
 /// Positions and shows the bottom-center OSD pill for volume or brightness.
 pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
+    show_osd_pill_sized(tw, kind, sc(OSD_W), sc(OSD_H));
+}
+
+/// Positions and shows a `w`x`h` bottom-center OSD pill on `TIPWND`.
+pub(super) unsafe fn show_osd_pill_sized(tw: HWND, kind: OsdKind, w: i32, h: i32) {
     shot::forget_notice();
     thumb_drop();
     TIP_BTNS.set(Vec::new());
     liquid::forget(tw);
     TIP_OSD.set(Some(kind));
     set_tip_transparent(tw, true);
-    let (w, h) = (sc(OSD_W), sc(OSD_H));
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
     } else {
@@ -195,6 +200,7 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
             (vol_osd_glyph(vol, muted), if muted { pal().dim } else { pal().text }, vol, muted)
         }
         OsdKind::Brightness(level) => ("\u{E706}", pal().text, level.clamp(0, 100), false),
+        OsdKind::Desktop => return desk_osd::paint_desktop_osd_content(dc, w, h),
     };
     let layout = vol_osd_layout(w, h, display_scale());
     SetBkMode(dc, TRANSPARENT as i32);

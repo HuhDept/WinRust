@@ -5,7 +5,12 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- layout and hit testing ----------
 
-pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) tabs_prev: RECT, pub(crate) tabs_next: RECT, pub(crate) tab_first: usize, pub(crate) tab_visible: usize, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+
+impl Layout {
+    pub(crate) fn can_prev(&self) -> bool { self.tabs_prev.right > self.tabs_prev.left && self.tab_first > 0 }
+    pub(crate) fn can_next(&self) -> bool { self.tabs_next.right > self.tabs_next.left && self.tab_first + self.tab_visible < self.tabs.len() }
+}
 
 pub(crate) fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
 
@@ -31,33 +36,69 @@ pub(crate) fn new_button_w() -> i32 {
     })
 }
 
+// Allow room for the full command strip and the breadcrumbs before sharing a row.
+// Use only the client width so navigation and search never move the file list vertically.
+fn separate_address(cw: i32) -> bool { cw < sc(1100) }
+
+pub(crate) fn chrome_height(cw: i32) -> i32 {
+    sc(CHROME_H) + if separate_address(cw) { sc(44) } else { 0 }
+}
+
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
-    let (ty0, ty1) = (sc(8), sc(36));
-    let tw = ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(44), sc(220));
-    let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
-    // a tab too narrow for a name beside the cross has one only while it is the active one, as in browsers
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
-    let close = tabs.iter().enumerate().map(|(i, t)| if tw < sc(72) && i != active { rc(0, 0, 0, 0) } else { rc(t.right - sc(26), (t.top + t.bottom) / 2 - sc(10), t.right - sc(6), (t.top + t.bottom) / 2 + sc(10)) }).collect();
-    let px = tabs.last().map_or(sc(12), |t| t.right + sc(4));
-    let plus = rc(px, ty0 + sc(2), px + sc(26), ty1 - sc(2));
+    let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
     let (by0, by1, bs) = (sc(44), sc(80), sc(36));
-    let btn = |i: i32| rc(sc(12) + i * (bs + sc(4)), by0, sc(12) + i * (bs + sc(4)) + bs, by1);
-    // the right-hand buttons: the details pane toggle sits between View and the folder menu, so the address pill
-    // (which ends where Search begins) gets shorter by its width
-    let more = rc(cw - sc(12) - bs, by0, cw - sc(12), by1);
-    let side = rc(more.left - sc(4) - bs, by0, more.left - sc(4), by1);
-    let view = rc(side.left - sc(4) - bs, by0, side.left - sc(4), by1);
-    let search = rc(view.left - sc(4) - bs, by0, view.left - sc(4), by1);
-    let reload = btn(3);
+    let gap = sc(4);
+    let step = bs + gap;
+    let pad = sc(12).min(((cw - bs) / 2).max(0));
+    let slots = (cw - 2 * pad + gap) / step;
+    let hidden = rc(0, 0, 0, 0);
+    let mut left = pad;
+    let mut take_left = |priority| {
+        if slots < priority { return hidden; }
+        let x = left;
+        left += step;
+        rc(x, by0, x + bs, by1)
+    };
+    let back = take_left(2);
+    let fwd = take_left(5);
+    let up = take_left(4);
+    let reload = take_left(6);
+    let mut right = cw - pad;
+    let mut take_right = |priority| {
+        if slots < priority { return hidden; }
+        let x = right;
+        right -= step;
+        rc(x - bs, by0, x, by1)
+    };
+    let more = if slots == 0 { rc(0, by0, cw, by1) } else { take_right(1) };
+    let side = take_right(8);
+    let view = take_right(7);
+    let search = take_right(3);
     let (can_new, drives) = ST.with(|s| s.try_borrow().map_or((false, false), |s| (can_create(&s.dir), this_pc(&s.dir))));
-    let new = if can_new { let l = reload.right + sc(6); rc(l, by0, l + new_button_w(), by1) } else { rc(0, 0, 0, 0) };
-    let start = if can_new { new.right } else { reload.right } + sc(8);
-    // command buttons only while the address pill keeps a usable width
-    let cmds: Vec<RECT> = if cw >= sc(900) && !drives {
-        (0..if cw >= sc(980) { CMD_GLYPHS.len() as i32 } else { 5 }).map(|i| { let l = start + i * (bs + sc(4)); rc(l, by0, l + bs, by1) }).collect()
-    } else { vec![] };
-    let pill = rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1);
-    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, more, cmds }
+    let new_left = reload.right + sc(6);
+    let new = if can_new && slots >= 9 {
+        let room = search.left - new_left - sc(8);
+        let width = if new_button_w() <= room { new_button_w() } else { bs };
+        if width <= room { rc(new_left, by0, new_left + width, by1) } else { hidden }
+    } else { hidden };
+    // A separate address row frees the whole gap between navigation and Search.
+    let start = new.right.max(left - gap) + sc(8);
+    let reserve = if separate_address(cw) { 0 } else { sc(120) + sc(8) };
+    let limit = search.left - sc(8) - reserve;
+    let cmds: Vec<RECT> = if drives || slots < 8 { vec![] } else {
+        (0..CMD_GLYPHS.len() as i32).map(|i| {
+            let x = start + i * step;
+            rc(x, by0, x + bs, by1)
+        }).take_while(|r| r.right <= limit).collect()
+    };
+    let pill = if separate_address(cw) {
+        let left = sc(12).min(cw / 2);
+        rc(left, sc(CHROME_H), cw - left, chrome_height(cw) - sc(8))
+    } else {
+        rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1)
+    };
+    Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back, fwd, up, reload, new, pill, search, view, side, more, cmds }
 }
 
 pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
@@ -68,11 +109,6 @@ pub unsafe fn tab_at(chrome: HWND, x: i32, y: i32) -> Option<usize> {
     GetClientRect(chrome, &mut r);
     let n = ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len()));
     layout(r.right, n).tabs.iter().position(|t| inside(t, x, y))
-}
-
-/// The gap between the tabs (0..=len) nearest to client x: where a dragged tab lands.
-pub(crate) fn tab_gap(tabs: &[RECT], x: i32) -> usize {
-    tabs.iter().position(|t| x < (t.left + t.right) / 2).unwrap_or(tabs.len())
 }
 
 /// The other explorer window under the screen point `sp` (None: empty desktop, another app, or this same window).
@@ -140,7 +176,7 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && l.tabs.len() > 1 { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
-    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
+    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }
@@ -179,11 +215,11 @@ pub fn view_menu_anchor() -> Option<POINT> {
 /// Puts the address box inside the pill.
 pub fn place_edit(chrome: HWND) {
     unsafe {
-        let Some((edit, dir)) = ST.with(|c| c.try_borrow().ok().map(|s| (s.edit, s.dir.clone()))) else { return };
+        let Some((edit, dir, n)) = ST.with(|c| c.try_borrow().ok().map(|s| (s.edit, s.dir.clone(), s.tabs.len()))) else { return };
         if edit.is_null() { return; }
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(chrome, &mut r);
-        let p = layout(r.right, 1).pill;
+        let p = layout(r.right, n.max(1)).pill;
         let eh = sc(20);
         let right_pad = if asking() || searching() {
             scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))

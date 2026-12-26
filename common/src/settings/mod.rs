@@ -107,6 +107,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:display" | "ms-settings:nightlight" => Some(Own::Page("display")),
         "ms-settings:sound" => Some(Own::Page("sound")),
         "ms-settings:personalization" | "ms-settings:colors" | "ms-settings:personalization-colors" | "ms-settings:themes" => Some(Own::Page("personalization")),
+        "ms-settings:lockscreen" => Some(Own::Page("lockscreen")),
         "ms-settings:powersleep" | "ms-settings:storagesense" | "ms-settings:batterysaver" => Some(Own::Page("power")),
         "ms-settings:network" | "ms-settings:network-status" | "ms-settings:network-wifi" | "ms-settings:network-wifisettings" | "ms-settings:network-vpn" | "ms-settings:network-proxy" | "ms-settings:network-mobilehotspot" => Some(Own::Page("network")),
         "ms-settings:bluetooth" | "ms-settings:network-airplanemode" => Some(Own::Page("bluetooth")),
@@ -153,6 +154,7 @@ pub fn native_uri(page: &str) -> &'static str {
         "apps" => "ms-settings:appsfeatures",
         "update" => "ms-settings:windowsupdate",
         "personalization" => "ms-settings:personalization",
+        "lockscreen" => "ms-settings:lockscreen",
         "about" => "ms-settings:about",
         _ => "ms-settings:",
     }
@@ -275,6 +277,8 @@ mod tests {
         assert_eq!(own_page("ms-settings:network"), Some(Own::Page("network"))); // the Win+X menu, the bar's network icon
         assert_eq!(own_page("ms-settings:network-status"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:personalization-background"), None);
+        assert_eq!(own_page("ms-settings:lockscreen"), Some(Own::Page("lockscreen")));
+        assert_eq!(own_page("MS-Settings:LockScreen"), Some(Own::Page("lockscreen")));
         assert_eq!(own_page("ms-settings:network-wifi"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:bluetooth"), Some(Own::Page("bluetooth")));
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some(Own::Page("network")));
@@ -286,7 +290,7 @@ mod tests {
 
     #[test]
     fn every_own_page_has_a_windows_address_that_comes_back_to_it() {
-        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "about"] {
+        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "lockscreen", "about"] {
             assert_eq!(own_page(super::native_uri(page)), Some(Own::Page(page)), "{page}");
         }
         assert_eq!(super::native_uri("nope"), "ms-settings:");

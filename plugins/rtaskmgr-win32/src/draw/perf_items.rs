@@ -1,9 +1,9 @@
 use crate::{data::*, model::*, ui::*};
 use std::collections::{HashMap, VecDeque};
-use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, mem_dimm_facts, perf_names::{conn_name, disk_title}, perf_kinds, ru_date, series_color};
+use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, mem_dimm_facts, perf_names::conn_name, perf_kinds, ru_date, series_color};
 
 pub(super) fn gb(b: u64) -> String {
-    tf!("{} ГБ", "{} GB", ar: "{} GB", ja: "{} GB", pt: "{} GB", zh: "{} GB", es: "{} GB", fr: "{} Go", tw: "{} GB", uk: "{} ГБ", dec(b as f64 / 1_073_741_824.0, 1))
+    tf!("{} ГБ", "{} GB", ar: "{} GB", ja: "{} GB", pt: "{} GB", zh: "{} GB", es: "{} GB", de: "{} GB", fr: "{} Go", tw: "{} GB", uk: "{} ГБ", dec(b as f64 / 1_073_741_824.0, 1))
 }
 
 /// A network rate as Windows' Task Manager writes it: Kbps below 1000, then Mbps, then Gbps. "530544 Kbps" on a gigabit
@@ -27,11 +27,11 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
     let total = d.mem_total;
     let used = d.mem_used;
     let m = &d.meminfo;
-    let ms = |x: f64| tf!("{} МБ/с", "{} MB/s", ar: "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", es: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", tw: "{} MB/s", uk: "{} МБ/с", dec(x / 1_048_576.0, 1));
     let gspec = |label: &str, right: &str, q, color, ymax| GraphSpec { label: label.into(), right: right.into(), series: vec![(q, color)], shade: None, ymax, tag: None };
     let kinds = perf_kinds(d);
     let only = only.map(|k| if kinds.contains(&k) { k } else { PerfKind::Cpu }); // a kind that is gone shows the CPU, as the painter does
     let mut v = vec![];
+    let (mut gpu_num, mut npu_num) = (0usize, 0usize);
 
     // для одинаковых названий подключений добавляем номер: «Wi-Fi», «Wi-Fi 2»
     let nic_titles: Vec<String> = {
@@ -61,10 +61,10 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                 let cached = if d.sample.mem_modified + d.sample.mem_standby > 0 { d.sample.mem_modified + d.sample.mem_standby } else { m.cache };
                 let mut facts: Vec<(String, String)> = vec![];
                 if let Some((kind_txt, mfr)) = mem_dimm_facts(mh).filter(|_| full) {
-                    facts.push((t!("Скорость:", "Speed:", ar: "السرعة:", ja: "速度:", pt: "Velocidade:", zh: "速度：", es: "Velocidad:", de: "Geschwindigkeit:", fr: "Vitesse :", tr: "Hız:", tw: "速度：", uk: "Швидкість:").into(), tf!("{} МТ/с", "{} MT/s", ar: "{} MT/s", ja: "{} MT/秒", pt: "{} MT/s", zh: "{} MT/s", es: "{} MT/s", tr: "{} MT/sn", tw: "{} MT/s", uk: "{} МТ/с", mh.speed())));
+                    facts.push((t!("Скорость:", "Speed:", ar: "السرعة:", ja: "速度:", pt: "Velocidade:", zh: "速度：", es: "Velocidad:", de: "Geschwindigkeit:", fr: "Vitesse :", tr: "Hız:", tw: "速度：", uk: "Швидкість:").into(), tf!("{} МТ/с", "{} MT/s", ar: "{} MT/s", ja: "{} MT/秒", pt: "{} MT/s", zh: "{} MT/s", es: "{} MT/s", tr: "{} MT/sn", tw: "{} MT/s", uk: "{} МТ/с", de: "{} MT/s", mh.speed())));
                     facts.push((t!("Использовано слотов:", "Slots used:", ar: "الفتحات المستخدمة:", ja: "使用中のスロット:", pt: "Slots usados:", zh: "已用插槽：", es: "Ranuras usadas:", de: "Verwendete Steckplätze:", fr: "Emplacements utilisés :", tr: "Kullanılan yuvalar:", tw: "已使用插槽：", uk: "Використано слотів:").into(), tf!("{} из {}", "{} of {}", ar: "{} من {}", ja: "{} / {}", pt: "{} de {}", zh: "{} / {}", es: "{} de {}", de: "{} von {}", fr: "{} sur {}", tr: "{} / {}", tw: "{} / {}", uk: "{} із {}", mh.dimms.len(), mh.slots.max(mh.dimms.len() as u32))));
                     facts.push((t!("Форм-фактор:", "Form factor:", ar: "عامل الشكل:", ja: "フォーム ファクター:", pt: "Formato:", zh: "外形规格：", es: "Factor de forma:", de: "Formfaktor:", fr: "Format :", tr: "Biçim faktörü:", tw: "外型規格：", uk: "Формфактор:").into(), mh.form().into()));
-                    facts.push((t!("Зарезервировано аппаратурой:", "Hardware reserved:", ar: "محجوز للأجهزة:", ja: "ハードウェア予約済み:", pt: "Reservada para hardware:", zh: "硬件保留：", es: "Reservada para hardware:", de: "Von Hardware reserviert:", fr: "Réservée au matériel :", tr: "Donanıma ayrılmış:", tw: "硬體保留：", uk: "Зарезервовано апаратно:").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", dec(reserved as f64 / 1_048_576.0, 0))));
+                    facts.push((t!("Зарезервировано аппаратурой:", "Hardware reserved:", ar: "محجوز للأجهزة:", ja: "ハードウェア予約済み:", pt: "Reservada para hardware:", zh: "硬件保留：", es: "Reservada para hardware:", de: "Von Hardware reserviert:", fr: "Réservée au matériel :", tr: "Donanıma ayrılmış:", tw: "硬體保留：", uk: "Зарезервовано апаратно:").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", de: "{} MB", dec(reserved as f64 / 1_048_576.0, 0))));
                     if !kind_txt.is_empty() {
                         facts.push((t!("Тип:", "Type:", ar: "النوع:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type :", tr: "Tür:", tw: "類型：", uk: "Тип:").into(), kind_txt.into()));
                     }
@@ -82,7 +82,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                 }
                 if full && d.sample.mem_standby > 0 {
                     seg.push(((d.sample.mem_standby.min(avail)) as f32 / t, col(1).lerp(Rgb(128, 128, 128), 0.6)));
-                    parts.push(tf!("В режиме ожидания {}", "Standby {}", ar: "الاستعداد {}", ja: "スタンバイ {}", pt: "Em espera {}", zh: "备用 {}", es: "En espera {}", fr: "En attente {}", tr: "Beklemede {}", tw: "待命 {}", uk: "В очікуванні {}", gb(d.sample.mem_standby)));
+                    parts.push(tf!("В режиме ожидания {}", "Standby {}", ar: "الاستعداد {}", ja: "スタンバイ {}", pt: "Em espera {}", zh: "备用 {}", es: "En espera {}", fr: "En attente {}", tr: "Beklemede {}", tw: "待命 {}", uk: "В очікуванні {}", de: "Standby {}", gb(d.sample.mem_standby)));
                 }
                 if full && d.sample.mem_free > 0 {
                     parts.push(tf!("Свободно {}", "Free {}", ar: "الحر {}", ja: "空き {}", pt: "Livre {}", zh: "可用 {}", es: "Libre {}", de: "Frei {}", fr: "Libre {}", tr: "Boş {}", tw: "可用 {}", uk: "Вільно {}", gb(d.sample.mem_free)));
@@ -101,61 +101,21 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                         (t!("Доступно", "Available", ar: "متوفر", ja: "利用可能", pt: "Disponível", zh: "可用", es: "Disponible", de: "Verfügbar", fr: "Disponible", tr: "Kullanılabilir", tw: "可用", uk: "Доступно").into(), gb(avail)),
                         (t!("Выделено", "Committed", ar: "مُثبّت", ja: "コミット済み", pt: "Confirmada", zh: "已提交", es: "Confirmada", de: "Zugesichert", fr: "Validée", tr: "Taahhüt edilen", tw: "已認可", uk: "Виділено").into(), format!("{}/{}", dec(m.commit_total as f64 / 1_073_741_824.0, 1), gb(m.commit_limit))),
                         (t!("Кэшировано", "Cached", ar: "مخزّن مؤقتًا", ja: "キャッシュ済み", pt: "Em cache", zh: "已缓存", es: "En caché", de: "Zwischengespeichert", fr: "En cache", tr: "Önbelleğe alınmış", tw: "已快取", uk: "Кешовано").into(), gb(cached)),
-                        (t!("Выгружаемый пул", "Paged pool", ar: "تجمع مقسّم إلى صفحات", ja: "ページ プール", pt: "Pool paginado", zh: "分页池", es: "Grupo paginado", de: "Ausgelagerter Pool", fr: "Pool paginé", tr: "Sayfalanabilir havuz", tw: "分頁集區", uk: "Вивантажуваний пул").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", dec(m.paged as f64 / 1_048_576.0, 0))),
-                        (t!("Невыгружаемый пул", "Non-paged pool", ar: "تجمع غير مقسّم إلى صفحات", ja: "非ページ プール", pt: "Pool não paginado", zh: "非分页池", es: "Grupo no paginado", de: "Nicht ausgelagerter Pool", fr: "Pool non paginé", tr: "Sayfalanamayan havuz", tw: "非分頁集區", uk: "Невивантажуваний пул").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", dec(m.nonpaged as f64 / 1_048_576.0, 0))),
+                        (t!("Выгружаемый пул", "Paged pool", ar: "تجمع مقسّم إلى صفحات", ja: "ページ プール", pt: "Pool paginado", zh: "分页池", es: "Grupo paginado", de: "Ausgelagerter Pool", fr: "Pool paginé", tr: "Sayfalanabilir havuz", tw: "分頁集區", uk: "Вивантажуваний пул").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", de: "{} MB", dec(m.paged as f64 / 1_048_576.0, 0))),
+                        (t!("Невыгружаемый пул", "Non-paged pool", ar: "تجمع غير مقسّم إلى صفحات", ja: "非ページ プール", pt: "Pool não paginado", zh: "非分页池", es: "Grupo no paginado", de: "Nicht ausgelagerter Pool", fr: "Pool non paginé", tr: "Sayfalanamayan havuz", tw: "非分頁集區", uk: "Невивантажуваний пул").into(), tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", de: "{} MB", dec(m.nonpaged as f64 / 1_048_576.0, 0))),
                     ] },
                     stat_cols: 2,
                     facts,
                     thumb: None,
                     composition: full.then(|| (tf!("Состав памяти: {}", "Memory composition: {}", ar: "تكوين الذاكرة: {}", ja: "メモリの構成: {}", pt: "Composição da memória: {}", zh: "内存构成：{}", es: "Composición de la memoria: {}", de: "Speicherzusammensetzung: {}", fr: "Composition de la mémoire : {}", tr: "Bellek bileşimi: {}", tw: "記憶體組成：{}", uk: "Склад пам'яті: {}", parts.join(" · ")), seg)),
                     legend: vec![],
+                    indent: 0,
                 });
             }
 
-            PerfKind::Disk(i) => {
-                let dk = &d.disks[i];
-                let info = &dk.info;
-                let model = info.model.replace('_', " ");
-                let kind_txt = match (info.kind.as_str(), info.bus.as_str()) {
-                    ("", "") => "—".to_string(),
-                    (k, "") => k.to_string(),
-                    ("", b) => b.to_string(),
-                    (k, b) => format!("{k} ({b})"),
-                };
-                let title = disk_title(dk.number, dk.letters.trim());
-                let xfer_max = round_max(dk.s_rd.iter().chain(dk.s_wr.iter()).cloned().fold(0.0f32, f32::max), 1.0);
-                let system = dk.letters.to_uppercase().contains("C:");
-                v.push(PerfItem {
-                    kind,
-                    title: title.clone(),
-                    line1: if info.kind.is_empty() { t!("Локальный диск", "Local disk", ar: "قرص محلي", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘", es: "Disco local", de: "Lokaler Datenträger", fr: "Disque local", tr: "Yerel disk", tw: "本機磁碟", uk: "Локальний диск").into() } else { kind_txt.clone() },
-                    line2: format!("{:.0}%", dk.active),
-                    graphs: vec![
-                        gspec(t!("Время активности", "Active time", ar: "وقت النشاط", ja: "アクティブな時間", pt: "Tempo ativo", zh: "活动时间", es: "Tiempo activo", de: "Aktive Zeit", fr: "Temps d’activité", tr: "Etkin süre", tw: "作用時間", uk: "Час активності"), "100%", &dk.s_active, col(2), 100.0),
-                        GraphSpec { label: t!("Скорость передачи данных", "Transfer rate", ar: "معدل النقل", ja: "転送速度", pt: "Taxa de transferência", zh: "传输速率", es: "Velocidad de transferencia", de: "Übertragungsrate", fr: "Débit de transfert", tr: "Aktarım hızı", tw: "傳輸速率", uk: "Швидкість передавання даних").into(), right: tf!("{} МБ/с", "{} MB/s", ar: "{} MB/s", ja: "{} MB/秒", pt: "{} MB/s", zh: "{} MB/s", es: "{} MB/s", fr: "{} Mo/s", tr: "{} MB/sn", tw: "{} MB/s", uk: "{} МБ/с", dec(xfer_max as f64, 0)), series: vec![(&dk.s_rd, col(2)), (&dk.s_wr, col(2).lerp(Rgb(255, 255, 255), 0.45))], shade: None, ymax: xfer_max, tag: None },
-                    ],
-                    layout: GLayout::Stack,
-                    big_title: title,
-                    device: model,
-                    stats: if !full { vec![] } else { vec![
-                        (t!("Время активности", "Active time", ar: "وقت النشاط", ja: "アクティブな時間", pt: "Tempo ativo", zh: "活动时间", es: "Tiempo activo", de: "Aktive Zeit", fr: "Temps d’activité", tr: "Etkin süre", tw: "作用時間", uk: "Час активності").into(), format!("{:.0}%", dk.active)),
-                        (t!("Средний отклик", "Average response time", ar: "متوسط وقت الاستجابة", ja: "平均応答時間", pt: "Tempo médio de resposta", zh: "平均响应时间", es: "Tiempo medio de respuesta", de: "Durchschnittliche Antwortzeit", fr: "Temps de réponse moyen", tr: "Ortalama yanıt süresi", tw: "平均回應時間", uk: "Середній час відгуку").into(), tf!("{} мс", "{} ms", ar: "{} ms", ja: "{} ms", pt: "{} ms", zh: "{} ms", es: "{} ms", tw: "{} 毫秒", uk: "{} мс", dec(dk.ms as f64, 1))),
-                        (t!("Скорость чтения", "Read speed", ar: "سرعة القراءة", ja: "読み取り速度", pt: "Velocidade de leitura", zh: "读取速度", es: "Velocidad de lectura", de: "Lesegeschwindigkeit", fr: "Vitesse de lecture", tr: "Okuma hızı", tw: "讀取速度", uk: "Швидкість читання").into(), ms(dk.rd)),
-                        (t!("Скорость записи", "Write speed", ar: "سرعة الكتابة", ja: "書き込み速度", pt: "Velocidade de gravação", zh: "写入速度", es: "Velocidad de escritura", de: "Schreibgeschwindigkeit", fr: "Vitesse d’écriture", tr: "Yazma hızı", tw: "寫入速度", uk: "Швидкість запису").into(), ms(dk.wr)),
-                    ] },
-                    stat_cols: 2,
-                    facts: if !full { vec![] } else { vec![
-                        (t!("Ёмкость:", "Capacity:", ar: "السعة:", ja: "容量:", pt: "Capacidade:", zh: "容量：", es: "Capacidad:", de: "Kapazität:", fr: "Capacité :", tr: "Kapasite:", tw: "容量：", uk: "Ємність:").into(), gb(info.capacity.max(dk.formatted))),
-                        (t!("Форматированный объём:", "Formatted:", ar: "مُهيّأ:", ja: "フォーマット済み:", pt: "Formatada:", zh: "已格式化：", es: "Formateado:", de: "Formatiert:", fr: "Formaté :", tr: "Biçimlendirilmiş:", tw: "已格式化：", uk: "Відформатований обсяг:").into(), gb(dk.formatted)),
-                        (t!("Системный диск:", "System disk:", ar: "قرص النظام:", ja: "システム ディスク:", pt: "Disco do sistema:", zh: "系统盘：", es: "Disco del sistema:", de: "Systemdatenträger:", fr: "Disque système :", tr: "Sistem diski:", tw: "系統磁碟：", uk: "Системний диск:").into(), if system { t!("Да", "Yes", ar: "نعم", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так") } else { t!("Нет", "No", ar: "لا", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні") }.into()),
-                        (t!("Файл подкачки:", "Page file:", ar: "ملف ترحيل الصفحات:", ja: "ページ ファイル:", pt: "Arquivo de paginação:", zh: "页面文件：", es: "Archivo de paginación:", de: "Auslagerungsdatei:", fr: "Fichier d’échange :", tr: "Sayfalama dosyası:", tw: "分頁檔：", uk: "Файл підкачки:").into(), if crate::hw::has_page_file(&dk.letters) { t!("Да", "Yes", ar: "نعم", ja: "はい", pt: "Sim", zh: "是", es: "Sí", de: "Ja", fr: "Oui", tr: "Evet", tw: "是", uk: "Так") } else { t!("Нет", "No", ar: "لا", ja: "いいえ", pt: "Não", zh: "否", es: "No", de: "Nein", fr: "Non", tr: "Hayır", tw: "否", uk: "Ні") }.into()),
-                        (t!("Тип:", "Type:", ar: "النوع:", ja: "種類:", pt: "Tipo:", zh: "类型：", es: "Tipo:", de: "Typ:", fr: "Type :", tr: "Tür:", tw: "類型：", uk: "Тип:").into(), kind_txt),
-                    ] },
-                    thumb: None,
-                    composition: None,
-                    legend: vec![],
-                });
-            }
+            PerfKind::Disk(i) => v.push(super::perf_disk::disk_item(d, i, None, col(2), full)),
+            PerfKind::Pool(p) => v.push(super::perf_disk::pool_item(d, p, col(2), full)),
+            PerfKind::PoolMember(p, i) => v.push(super::perf_disk::disk_item(d, i, Some(p), col(2), full)),
 
             PerfKind::Nic(i) => {
                 let n = &d.nics[i];
@@ -167,7 +127,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                     kind,
                     title: title.clone(),
                     line1: conn.into(),
-                    line2: tf!("О: {} П: {}", "S: {} R: {}", ar: "S: {} R: {}", ja: "送: {} 受: {}", pt: "E: {} R: {}", zh: "发送：{} 接收：{}", es: "Env.: {} Rec.: {}", fr: "E : {} R : {}", tw: "傳送：{} 接收：{}", uk: "В: {} О: {}", rate(tx), rate(rx)),
+                    line2: tf!("О: {} П: {}", "S: {} R: {}", ar: "S: {} R: {}", ja: "送: {} 受: {}", pt: "E: {} R: {}", zh: "发送：{} 接收：{}", es: "Env.: {} Rec.: {}", fr: "E : {} R : {}", tw: "傳送：{} 接收：{}", uk: "В: {} О: {}", de: "S: {} R: {}", rate(tx), rate(rx)),
                     graphs: vec![GraphSpec { label: t!("Пропускная способность", "Throughput", ar: "الإنتاجية", ja: "スループット", pt: "Taxa de transferência", zh: "吞吐量", es: "Rendimiento", de: "Durchsatz", fr: "Débit", tr: "Verim", tw: "輸送量", uk: "Пропускна здатність").into(), right: rate(ymax), series: vec![(&n.s_rx, col(3)), (&n.s_tx, col(3).lerp(Rgb(255, 255, 255), 0.4))], shade: None, ymax, tag: None }],
                     layout: GLayout::Single,
                     big_title: title,
@@ -178,9 +138,13 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                     thumb: None,
                     composition: None,
                     legend: vec![],
+                    indent: 0,
                 });
             }
-            PerfKind::Gpu(i) if d.gpus[i].adapter.npu => v.push(super::perf_npu::item(d, i, col(4), full)),
+            PerfKind::Gpu(i) if d.gpus[i].adapter.npu => {
+                v.push(super::perf_npu::item(d, i, npu_num, col(4), full));
+                npu_num += 1;
+            }
             PerfKind::Gpu(i) => {
                 let g = &d.gpus[i];
                 let a = &g.adapter;
@@ -188,7 +152,8 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                 let shared_total = a.shared;
                 let temp = g.temp.map(|t| format!("{} °C", dec(t as f64, 0)));
                 let name = a.name.clone();
-                let title = format!("GPU {i}");
+                let title = format!("GPU {gpu_num}");
+                gpu_num += 1;
                 let vram_mb = (vram >> 20).max(1) as f32;
                 v.push(PerfItem {
                     kind,
@@ -229,6 +194,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                     thumb: None,
                     composition: None,
                     legend: vec![],
+                    indent: 0,
                 });
             }
         }

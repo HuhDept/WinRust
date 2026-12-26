@@ -7,8 +7,9 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
     match k {
         Kind::Quick if crate::mac() => (QW, sl_top() + 44 * sliders() + Q_OUT + 6 + 60 + 10 + 36 + QM),
         Kind::Quick => (360, sl_top() + 44 * sliders() + OUTPUT_H + 12 + (MEDIA_H - 8) + 12 + 48),
+        Kind::Volume => draw::volume_size(),
         Kind::Cal if CAL_MINI.get() => (mz(CAL_W), mz(CAL_H)), // the month alone, from the island's date
-        Kind::Cal => (CAL_W, CAL_H + REM_H + NOTES_H),
+        Kind::Cal => (CAL_W, cal_metrics().total_h),
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Bt => (360, bt_rows().2),
         Kind::Start => (start_w(), start_h()),
@@ -85,7 +86,7 @@ pub(super) fn order_file() -> std::path::PathBuf {
 // network), and an arrow to its list where it has one. The others are round buttons with the name under them, five a row.
 // Under them one slider a row, the player, and the battery beside the gear. Everything is a lighter patch of the
 // same glass, never a solid slab. Any switch can be dragged to any place and takes that place's shape.
-const QW: i32 = 408; // the panel's width
+pub(super) const QW: i32 = 408; // the panel's width
 pub(super) const QM: i32 = 14; // its margin
 const Q_WIDE: (i32, i32) = (186, 60); // room for "Mobile hotspot" beside the icon and the arrow
 const Q_ROUND: (i32, i32) = (76, 80);
@@ -115,6 +116,11 @@ pub(super) fn slot_size(p: usize) -> (i32, i32) {
     if !crate::mac() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
 }
 
+/// Non-Oxid tile sub-rectangles at logical top-left `(l, t)`: icon badge, corner button and VPN quit cross.
+pub(super) fn tile_badge_rect(l: i32, t: i32) -> RECT { r(l + 10, t + 10, l + 44, t + 44) }
+pub(super) fn tile_more_rect(l: i32, t: i32) -> RECT { r(l + 66, t + 8, l + 96, t + 38) }
+pub(super) fn tile_vpn_quit_rect(l: i32, t: i32) -> RECT { r(l + 44, t + 12, l + 66, t + 34) }
+
 /// The grid place of a visible tile.
 pub(super) fn place_of(id: u8) -> usize {
     visible_tiles().iter().position(|&x| x == id).unwrap_or(0)
@@ -133,7 +139,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     let p = visible_tiles().iter().position(|&x| x == id)?;
     let (l, t) = slot(p);
     if !crate::mac() {
-        return Some((r(l + 66, t + 8, l + 96, t + 38), a));
+        return Some((tile_more_rect(l, t), a));
     }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
 }
@@ -141,7 +147,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
 pub(super) fn vpn_quit_rect(id: u8) -> Option<(RECT, Act)> {
     let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::mac() && crate::quick::vpn_left_open())?;
-    Some((r(l + 45, t + 12, l + 67, t + 34), Act::VpnQuit))
+    Some((tile_vpn_quit_rect(l, t), Act::VpnQuit))
 }
 
 /// The saved order; unknown and repeated ids are skipped and tiles it does not name follow in their usual order.

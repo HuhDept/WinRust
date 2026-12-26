@@ -80,12 +80,19 @@ fn capacity(root: &str) -> Option<(u64, u64)> {
     (ok != 0 && total > 0).then_some((free, total))
 }
 
-/// Takes the new capacity of each drive that had one, true if any changed. A drive without one is not asked: a network
-/// share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps the old value.
+/// What a drive's capacity looks like: the sizes in words, and the bar. Every program that writes anything moves the free
+/// space, and most of the time none of this changes.
+fn shown(cap: (u64, u64)) -> (String, String, String, u128) {
+    (size_text(cap.0), size_text(cap.1), free_text(cap), cap.0 as u128 * 1000 / cap.1.max(1) as u128)
+}
+
+/// Takes the new capacity of each drive that had one, if it looks different; true if any does. A drive without one is not
+/// asked: a network share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps
+/// the old value.
 fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
     let mut changed = false;
     for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
-        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c)) {
+        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c) && d.cap.map(shown) != Some(shown(c))) {
             d.cap = Some(cap);
             changed = true;
         }
@@ -173,43 +180,6 @@ pub fn drive_text(root: &str, column: i32) -> String {
     }))
 }
 
-pub fn nav_init(h: HWND) {
-    NAVWND.set(h as isize);
-    NAVPINHOT.set(false);
-    let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
-    let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
-    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ar: "الوصول السريع", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ")), NavItem { title: t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
-    let rows = pin_rows();
-    let pin_count = rows.len();
-    v.extend(rows);
-    if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
-        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
-    }
-    if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None }); }
-    let favorites = labels::folders();
-    if !favorites.is_empty() {
-        let folded = labels::folded();
-        v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None });
-        if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None })); }
-    }
-    v.push(NavItem { title: t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
-    v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
-    let drives = drive_inventory();
-    v.extend(drives.iter().map(|d| NavItem {
-        title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" }, cap: d.cap,
-    }));
-    DRIVES.set(drives);
-    v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None });
-    for d in wsl_distros() {
-        v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None });
-    }
-    if !crate::sh::portable_devices().is_empty() {
-        v.push(NavItem { title: crate::sh::PORTABLE.into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None }); // cell phone glyph
-    }
-    NAV.with_borrow_mut(|n| *n = v);
-    PIN_COUNT.set(pin_count);
-}
-
 /// Not a folder: the left-pane row that opens the "Map network drive" dialog.
 pub const MAPDRIVE: &str = "::mapdrive";
 /// Not a folder either: the row that folds and unfolds the labelled folders below it.
@@ -266,6 +236,14 @@ mod capacity_tests {
         assert!(!update_capacity(&mut drives, |_| Some((40, 100)))); // the same: nothing to repaint
         assert!(!update_capacity(&mut drives, |_| None)); // a failed read keeps what is shown
         assert_eq!(drives[0].cap, Some((40, 100)));
+    }
+
+    #[test]
+    fn a_few_bytes_that_no_text_shows_are_no_change() {
+        const GB: u64 = 1 << 30;
+        let mut drives = vec![drive("C:\\", Some((50 * GB, 100 * GB)))];
+        assert!(!update_capacity(&mut drives, |_| Some((50 * GB + 4096, 100 * GB))));
+        assert!(update_capacity(&mut drives, |_| Some((49 * GB, 100 * GB))));
     }
 }
 

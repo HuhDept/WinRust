@@ -4,7 +4,7 @@ use super::{Name, PREV_SCALE, PREV_TOPO, current_dm, name_text, refresh::path_re
 use std::ptr::{null, null_mut};
 
 // ---- scale and HDR of the selected display (DisplayConfig) ----
-// HDR ("advanced color") is documented (Windows 10 1709+). The scale is not: types -3 / -4 of DisplayConfig(Get|Set)DeviceInfo are
+// HDR is in winrust_common::hdr. The scale is not documented: types -3 / -4 of DisplayConfig(Get|Set)DeviceInfo are
 // what Windows' own Settings app uses (stable since Windows 10 1607); the values are steps relative to the recommended scale.
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::{Foundation::{ERROR_INSUFFICIENT_BUFFER, POINT}, Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint}};
@@ -226,40 +226,14 @@ pub fn set_scale_index(i: usize) -> bool {
     true
 }
 
-#[repr(C)]
-struct ColorGet {
-    h: DISPLAYCONFIG_DEVICE_INFO_HEADER,
-    value: u32, // bit 0 supported, bit 1 enabled, bit 2 wide colour enforced, bit 3 force disabled
-    encoding: i32,
-    bits: u32,
-}
-
-#[repr(C)]
-struct ColorSet {
-    h: DISPLAYCONFIG_DEVICE_INFO_HEADER,
-    enable: u32,
-}
-
-/// HDR of the selected display: None = it cannot do HDR (or advanced color is forced off), else on or off.
+/// HDR of the selected display: None = it cannot do HDR, else on or off.
 pub fn hdr() -> Option<bool> {
-    let p = selected_path()?;
-    let mut g = ColorGet { h: header(DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, size_of::<ColorGet>(), &p, true), value: 0, encoding: 0, bits: 0 };
-    if unsafe { DisplayConfigGetDeviceInfo(&mut g.h) } != 0 {
-        return None;
-    }
-    hdr_state(g.value)
-}
-
-pub(super) fn hdr_state(value: u32) -> Option<bool> {
-    (value & 1 != 0 && value & 8 == 0).then_some(value & 2 != 0)
+    winrust_common::hdr::state(&selected_path()?)
 }
 
 pub fn set_hdr(on: bool) -> bool {
-    let Some(p) = selected_path() else { return false };
-    let s = ColorSet { h: header(DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE, size_of::<ColorSet>(), &p, true), enable: on as u32 };
-    unsafe { DisplayConfigSetDeviceInfo(&s.h) == 0 }
+    selected_path().is_some_and(|p| winrust_common::hdr::set(&p, on))
 }
-
 
 /// Sets the scale of the selected display to the raw step `rel` (relative to the recommended scale).
 pub(super) fn set_scale_rel(rel: i32) -> bool {

@@ -147,22 +147,24 @@ pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
             normalized = name.replace('\\', "/");
             normalized.as_str()
         } else { name.as_ref() };
-        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else { return };
+        let (path, direct) = entry_path(name);
+        let Some(rest) = path.strip_prefix(&prefix) else { return };
         let mut parts = rest.splitn(2, '/');
         let Some(first) = parts.next().filter(|n| !n.is_empty()) else { return };
-        let (dir, size, time) = match rows.get_mut(first) {
+        let (dir, size, time, exact) = match rows.get_mut(first) {
             Some(row) => row,
-            None => rows.entry(first.to_owned()).or_insert((false, 0, (0, 0x21))),
+            None => rows.entry(first.to_owned()).or_insert((false, 0, (0, 0x21), false)),
         };
         if let Some(s) = parts.next() {
             *dir = true;
             if s.trim_end_matches('/').is_empty() { *time = e.time; }
-        } else {
+        } else if direct || !*exact {
+            *exact = direct;
             *size = e.usize;
             *time = e.time;
         }
     }).map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|(name, (dir, size, time))| Item { name, dir, size, time }).collect())
+    Ok(rows.into_iter().map(|(name, (dir, size, time, _))| Item { name, dir, size, time }).collect())
 }
 
 /// `C:\a\b.zip\x\y` -> (`C:\a\b.zip`, "x/y"): a path that goes into a .zip FILE (so it is no real folder path). The
@@ -182,7 +184,7 @@ pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
 /// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
 /// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
 pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    extract_where(archive, out, |n| Some(n.to_string()), total, step)
+    extract_where(archive, out, None, total, step)
 }
 
 /// Only the entries under the given archive paths (files or folders, '/' separated): each lands in `out` under its own name,
@@ -193,27 +195,26 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    extract_where(archive, out, chosen(names), total, step)
+    extract_where(archive, out, Some(names), total, step)
 }
 
-fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
     let mut made = Made::default();
-    let r = unpack(archive, out, pick, total, step, &mut made);
+    let r = unpack(archive, out, names, total, step, &mut made);
     if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
     r
 }
 
-fn unpack(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
+fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
-    central_directory(&mut f, |name, e| entries.push((name.into_owned(), e))).map_err(|e| e.to_string())?;
+    chosen(&mut f, names, |name, e| entries.push((name, e))).map_err(|e| e.to_string())?;
     made.add(out);
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    total(entries.iter().filter(|(name, _)| pick(name).is_some()).map(|(_, e)| e.usize).sum());
+    total(entries.iter().map(|(_, e)| e.usize).sum());
     let mut dirs = vec![];
     for (name, e) in entries {
-        let Some(rel) = pick(&name) else { continue };
-        let Some(path) = safe_path(out, &rel)? else { continue };
+        let Some(path) = safe_path(out, &name)? else { continue };
         if name.ends_with('/') || name.ends_with('\\') {
             made.add(&path);
             fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;

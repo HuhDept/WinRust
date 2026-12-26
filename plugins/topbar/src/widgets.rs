@@ -13,7 +13,7 @@ mod draw;
 mod net;
 mod parts;
 pub(crate) use net::island_stats;
-use net::{Rates, net_octets, rates};
+use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -118,19 +118,11 @@ mod gpu_tests {
     }
 }
 
-/// A rate in at most 4 characters ("512B", "34K", "1.2M", "120M"), so the pill never needs more than `sample` gives it.
-fn rate(bytes: u64) -> String {
-    let b = bytes as f64;
-    if bytes < 1000 { format!("{bytes}B") }
-    else if b < 1000.0 * 1024.0 { format!("{:.0}K", b / 1024.0) }
-    else if b < 10.0 * 1048576.0 { format!("{:.1}M", b / 1048576.0) }
-    else { format!("{:.0}M", (b / 1048576.0).min(999.0)) }
-}
-
-fn net_text() -> String {
+fn net_text(mode: u32) -> String {
     static LAST: Mutex<Rates> = Mutex::new(None);
+    let unit = NetUnit::from_opt(mode);
     let (down, up) = rates(&mut LAST.lock().unwrap(), net_octets()).unwrap_or((0, 0));
-    format!("↓{} ↑{}", rate(down), rate(up))
+    format!("↓{} ↑{}", format_rate(down, unit), format_rate(up, unit))
 }
 
 const HISTORY: usize = 6;
@@ -215,8 +207,13 @@ fn own() -> (Vec<String>, bool) {
     if crate::opt(Opt::GpuWidget) != 0 {
         v.push(format!("GPU {}%", gpu_load()));
     }
-    if crate::opt(Opt::NetWidget) != 0 {
-        v.push(net_text());
+    let net_mode = crate::opt(Opt::NetWidget);
+    static LAST_NET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if LAST_NET.swap(net_mode, std::sync::atomic::Ordering::Relaxed) != net_mode {
+        SLOTS.lock().unwrap().clear();
+    }
+    if net_mode != 0 {
+        v.push(net_text(net_mode));
     }
     (v, changed)
 }
@@ -349,13 +346,14 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
 mod tests {
     #[test]
     fn rates_are_short() {
-        assert_eq!(super::rate(0), "0B");
-        assert_eq!(super::rate(999), "999B");
-        assert_eq!(super::rate(1000), "1K");
-        assert_eq!(super::rate(34 * 1024), "34K");
-        assert_eq!(super::rate(1_500_000), "1.4M");
-        assert_eq!(super::rate(120 * 1048576), "120M");
-        assert_eq!(super::rate(u64::MAX), "999M");
+        let rate = |b| super::format_rate(b, super::NetUnit::Auto);
+        assert_eq!(rate(0), "0B");
+        assert_eq!(rate(999), "999B");
+        assert_eq!(rate(1000), "1K");
+        assert_eq!(rate(34 * 1024), "34K");
+        assert_eq!(rate(1_500_000), "1.4M");
+        assert_eq!(rate(120 * 1048576), "120M");
+        assert_eq!(rate(u64::MAX), "999M");
     }
 
     #[test]

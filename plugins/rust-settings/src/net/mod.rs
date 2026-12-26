@@ -1,6 +1,9 @@
 //! Network adapters (Wi-Fi and Ethernet) through GetAdaptersAddresses: addresses, gateway, DNS, MAC, DHCP, link speed, and
-//! whether Windows sees the internet through each (Network List Manager). Read-only: changing IP/DNS needs admin, left to Windows.
-use std::net::{Ipv4Addr, Ipv6Addr};
+//! whether Windows sees the internet through each (Network List Manager), plus DNS configuration in `dns`.
+pub mod dns;
+mod dns_apply;
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use windows_sys::Win32::{
     Foundation::*,
     NetworkManagement::IpHelper::*,
@@ -15,6 +18,9 @@ const OPER_UP: i32 = 1;
 pub struct Adapter {
     pub name: String,
     pub desc: String,
+    pub guid: String,
+    pub if_index: u32,
+    pub ipv6_if_index: u32,
     pub wifi: bool,
     pub up: bool,
     pub speed: u64, // bits per second
@@ -22,6 +28,7 @@ pub struct Adapter {
     pub ipv6: Vec<Ipv6Addr>,       // without the link-local ones
     pub gateway: Vec<String>,
     pub dns: Vec<String>,
+    pub static_dns: Vec<IpAddr>,
     pub mac: String,
     pub traffic: (u64, u64), // bytes received, sent since the adapter came up
     pub dhcp: bool,
@@ -79,7 +86,7 @@ impl Adapter {
             if !self.ipv6.is_empty() {
                 out.push(("IPv6".into(), join(self.ipv6.iter().map(|ip| ip.to_string()).collect())));
             }
-            out.push((t!("Шлюз", "Gateway", ar: "البوابة", ja: "ゲートウェイ", pt: "Gateway", zh: "网关", es: "Puerta de enlace", fr: "Passerelle", tr: "Ağ geçidi", tw: "閘道", uk: "Шлюз").into(), join(self.gateway.clone())));
+            out.push((t!("Шлюз", "Gateway", ar: "البوابة", ja: "ゲートウェイ", pt: "Gateway", zh: "网关", es: "Puerta de enlace", fr: "Passerelle", tr: "Ağ geçidi", tw: "閘道", uk: "Шлюз", de: "Gateway").into(), join(self.gateway.clone())));
             out.push(("DNS".into(), join(self.dns.clone())));
         }
         out.push((t!("Адрес IP", "IP assignment", ar: "تعيين IP", ja: "IP の割り当て", pt: "Atribuição de IP", zh: "IP 分配", es: "Asignación de IP", de: "IP-Zuweisung", fr: "Attribution IP", tr: "IP ataması", tw: "IP 指派", uk: "Призначення IP").into(), if self.dhcp { t!("Автоматически (DHCP)", "Automatic (DHCP)", ar: "تلقائي (DHCP)", ja: "自動 (DHCP)", pt: "Automática (DHCP)", zh: "自动 (DHCP)", es: "Automática (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", uk: "Автоматично (DHCP)").into() } else { t!("Вручную", "Manual", ar: "يدوي", ja: "手動", pt: "Manual", zh: "手动", es: "Manual", de: "Manuell", fr: "Manuelle", tr: "Elle", tw: "手動", uk: "Вручну").into() }));
@@ -97,7 +104,7 @@ fn pwstr(p: *const u16) -> String {
     String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) })
 }
 
-fn sockaddr(a: &SOCKET_ADDRESS) -> Option<std::net::IpAddr> {
+fn sockaddr(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
     let sa = a.lpSockaddr as *const SOCKADDR;
     if sa.is_null() {
         return None;
@@ -186,17 +193,22 @@ pub fn adapters() -> Vec<Adapter> {
                 let mut ipv6 = vec![];
                 for u in walk!(a.FirstUnicastAddress) {
                     match sockaddr(&u.Address) {
-                        Some(std::net::IpAddr::V4(ip)) => ipv4.push((ip, u.OnLinkPrefixLength)),
-                        Some(std::net::IpAddr::V6(ip)) if ip.segments()[0] & 0xffc0 != 0xfe80 => ipv6.push(ip),
+                        Some(IpAddr::V4(ip)) => ipv4.push((ip, u.OnLinkPrefixLength)),
+                        Some(IpAddr::V6(ip)) if ip.segments()[0] & 0xffc0 != 0xfe80 => ipv6.push(ip),
                         _ => {}
                     }
                 }
-                let name = unsafe { std::ffi::CStr::from_ptr(a.AdapterName as _) }.to_string_lossy().into_owned();
-                let id = guid_of(&name);
+                let guid = unsafe { std::ffi::CStr::from_ptr(a.AdapterName as _) }.to_string_lossy().into_owned();
+                let id = guid_of(&guid);
                 let mac = a.PhysicalAddress[..(a.PhysicalAddressLength as usize).min(8)].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+                let if_index = unsafe { a.Anonymous1.Anonymous.IfIndex };
+                let static_dns = dns_apply::read_static_dns(&guid);
                 Adapter {
                     name: pwstr(a.FriendlyName),
                     desc: pwstr(a.Description),
+                    guid,
+                    if_index,
+                    ipv6_if_index: a.Ipv6IfIndex,
                     wifi: a.IfType == IF_WIFI,
                     up: a.OperStatus == OPER_UP,
                     speed: a.TransmitLinkSpeed,
@@ -209,6 +221,7 @@ pub fn adapters() -> Vec<Adapter> {
                         }
                         v
                     }),
+                    static_dns,
                     mac,
                     traffic,
                     dhcp: unsafe { a.Anonymous2.Flags } & IP_ADAPTER_DHCP_ENABLED != 0,
@@ -227,7 +240,12 @@ mod tests {
     use super::*;
 
     fn eth(up: bool, ip: [u8; 4], internet: Option<bool>) -> Adapter {
-        Adapter { name: "Ethernet".into(), desc: String::new(), wifi: false, up, speed: 1_000_000_000, ipv4: vec![(Ipv4Addr::from(ip), 24)], ipv6: vec![], gateway: vec![], dns: vec![], mac: String::new(), traffic: (0, 0), dhcp: true, internet }
+        Adapter {
+            name: "Ethernet".into(), desc: String::new(), guid: "{00000000-0000-0000-0000-000000000001}".into(),
+            if_index: 1, ipv6_if_index: 1, wifi: false, up, speed: 1_000_000_000,
+            ipv4: vec![(Ipv4Addr::from(ip), 24)], ipv6: vec![], gateway: vec![], dns: vec![], static_dns: vec![],
+            mac: String::new(), traffic: (0, 0), dhcp: true, internet,
+        }
     }
 
     #[test]

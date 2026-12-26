@@ -196,11 +196,8 @@ fn strip_tags(xml: &str, out: &mut String) {
         if matches!(tag, "/w:p" | "/a:p" | "/si" | "w:tab/" | "w:br/") {
             out.push('\n');
         }
-        if text.contains('&') {
-            out.push_str(&text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"));
-        } else {
-            out.push_str(text);
-        }
+        // Decode named and numeric references once, so &amp;#233; stays literal.
+        out.push_str(&quick_xml::escape::unescape(text).unwrap_or_else(|_| text.into()));
     }
 }
 
@@ -330,6 +327,14 @@ mod tests {
         ping.args(["-n", "30", "127.0.0.1"]);
         assert_eq!(run(ping, Duration::from_millis(200)), None, "not cached as empty");
         assert!(t.elapsed() < long);
+    }
+
+    #[test]
+    fn office_text_decodes_numeric_character_references_once() {
+        for part in ["word/document.xml", "ppt/slides/slide1.xml", "xl/sharedStrings.xml"] {
+            let doc = zip(part, b"<t>caf&#233; &#x1F600; &amp;#233; &lt;3</t>");
+            assert_eq!(ooxml(&doc).as_deref(), Some("café 😀 &#233; <3"), "{part}");
+        }
     }
 
     #[test]

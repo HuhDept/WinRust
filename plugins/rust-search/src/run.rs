@@ -258,8 +258,10 @@ mod tests {
     #[test]
     fn programs_come_from_path_without_exe() {
         let p = programs();
+        let apps = winrust_common::apps::catalog();
         assert!(p.iter().any(|n| n.eq_ignore_ascii_case("cmd")), "System32 is on PATH");
-        assert!(p.iter().all(|n| !n.to_lowercase().ends_with(".exe")));
+        // Start Menu shortcuts may legitimately end in ".exe" (e.g. "Example.exe.lnk").
+        assert!(p.iter().all(|n| !n.to_lowercase().ends_with(".exe") || apps.iter().any(|a| same_name(&a.name, n))));
         assert!(p.windows(2).all(|w| w[0].to_lowercase() < w[1].to_lowercase()), "sorted, no duplicates");
     }
 

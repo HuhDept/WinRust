@@ -336,4 +336,48 @@ mod tests {
         let edited = format!("{txt}\nsearch.open = Ctrl+Space\n");
         assert_eq!(parse_table(&edited)[Action::SearchOpen as usize], sc(C, 0x20));
     }
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn set_keeps_a_binding_written_since_the_cache() {
+        // #2612: `set` used to build from the up-to-a-second-old cache, so a binding written to the file
+        // by another editor in between was silently reverted by the next save.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = std::env::temp_dir().join(format!("winrust-shortcuts-set-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_file(&f);
+        unsafe { std::env::set_var("WINRUST_SHORTCUTS", &f) };
+        super::store::reload(); // cache the (empty) file
+        std::fs::write(&f, "topbar.emoji = none\n").unwrap(); // another editor, no reload in between
+        super::store::set(Action::SearchOpen, NONE).unwrap();
+        let t = parse_table(&std::fs::read_to_string(&f).unwrap());
+        assert_eq!(t[Action::BarEmoji as usize], NONE, "the other editor's change must survive");
+        assert_eq!(t[Action::SearchOpen as usize], NONE);
+        unsafe { std::env::remove_var("WINRUST_SHORTCUTS") };
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn concurrent_sets_from_two_threads_keep_both_bindings() {
+        // #2612: two writers reading the same file and replacing it in turn used to lose the first one's
+        // binding; the cross-process lock in `save` must keep both.
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let f = std::env::temp_dir().join(format!("winrust-shortcuts-concurrent-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let _ = std::fs::remove_file(&f);
+        unsafe { std::env::set_var("WINRUST_SHORTCUTS", &f) };
+        super::store::reload();
+        let (a, b) = (Action::SearchOpen, Action::BarEmoji);
+        let mut handles = Vec::new();
+        for action in [a, b] {
+            handles.push(std::thread::spawn(move || super::store::set(action, NONE)));
+        }
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        let t = parse_table(&std::fs::read_to_string(&f).unwrap());
+        assert_eq!(t[a as usize], NONE, "first writer's binding must survive");
+        assert_eq!(t[b as usize], NONE, "second writer's binding must survive");
+        unsafe { std::env::remove_var("WINRUST_SHORTCUTS") };
+        let _ = std::fs::remove_file(&f);
+    }
 }

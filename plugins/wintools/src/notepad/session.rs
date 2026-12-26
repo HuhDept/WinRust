@@ -62,6 +62,10 @@ pub(super) fn claim_session_owner() -> Option<SessionLock> {
     Some(SessionLock(h))
 }
 
+#[cfg(test)]
+use super::close_tests::session_dir;
+
+#[cfg(not(test))]
 fn session_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("WinRust").join("notepad-session"))
 }

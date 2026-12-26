@@ -84,7 +84,7 @@ pub(crate) unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> 
     if header_h <= 0 { header_h = sc(26); }
     HDR_H.set(header_h);
     // small icons have no blank strip above their first row, as the pictures do: the heading keeps to its own band
-    heading_rows(found, columns_right(cr.right), cr.bottom, if viewmode::small() { header_h } else { sc(ROW_H) })
+    heading_rows(found, grid_right(cr.right), cr.bottom, if viewmode::small() { header_h } else { sc(ROW_H) })
 }
 
 /// Builds the heading rows from the groups' boxes: `found` holds (bucket, group top, folded, band bottom) in any order.
@@ -140,6 +140,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(list, &mut cr);
             draw_link_arrows(list, dc, cr, false);
+            if !desk() && type_badges::on() { type_badges::draw_all(list, dc, cr); }
             checks::draw_all(list, dc);
             CDRF_DODEFAULT as isize
         }
@@ -163,5 +164,4 @@ pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32
 thread_local! {
     pub(crate) static COL_W: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // current widths of Date modified, Type, Size (0: not measured yet)
     pub(crate) static COL_MIN: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // their smallest widths: the header and the widest value must fit
-    pub(crate) static COLDIM: Cell<Option<(usize, i32)>> = const { Cell::new(None) }; // divider drag: column and its left edge
 }

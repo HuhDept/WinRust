@@ -2,8 +2,9 @@
 //! версия DirectX через D3D12 и физическое расположение через SetupAPI.
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
+use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryExW};
 
+pub mod filter;
 mod npu;
 pub use npu::npus;
 
@@ -21,6 +22,7 @@ pub struct Adapter {
     pub dx: String,       // «DirectX 12 (FL 12.1)»
     pub location: String, // «PCI-шина 1, устройство 0, функция 0»
     pub npu: bool,        // a compute-only adapter from `npus`, not a video card
+    pub software: bool,   // DXGI_ADAPTER_FLAG_SOFTWARE or DXGI_ADAPTER_FLAG_REMOTE
 }
 
 #[repr(C)]
@@ -74,7 +76,7 @@ unsafe fn release(obj: *mut c_void) {
 /// Наивысший поддерживаемый уровень возможностей Direct3D для адаптера.
 fn directx_level(adapter: *mut c_void) -> String {
     unsafe {
-        let lib = LoadLibraryW(wide("d3d12.dll").as_ptr());
+        let lib = LoadLibraryExW(wide("d3d12.dll").as_ptr(), null_mut(), 0x800 /* System32 only */);
         if lib.is_null() {
             return "DirectX 11".into();
         }
@@ -237,6 +239,7 @@ pub fn adapters() -> Vec<Adapter> {
                         shared: u64_at(288),
                         name,
                         npu: false,
+                        software: (flags & 3) != 0,
                     });
                 }
             }

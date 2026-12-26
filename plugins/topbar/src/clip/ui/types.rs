@@ -13,6 +13,7 @@ pub(crate) enum Tool {
     Rect,
     Ellipse,
     Arrow,
+    Text,
     Blur,
     Redact,
 }
@@ -25,16 +26,41 @@ pub(crate) enum TopAction {
     Close,
 }
 
-/// Action on the floating selection toolbar (Icons + Labels).
+/// Grouped dropdown menus on the compact Photo selection toolbar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ToolGroup {
+    Shapes,
+    Privacy,
+}
+
+impl ToolGroup {
+    pub(crate) const fn tools(self) -> &'static [Tool] {
+        match self {
+            Self::Shapes => &[Tool::Rect, Tool::Ellipse, Tool::Arrow],
+            Self::Privacy => &[Tool::Blur, Tool::Redact],
+        }
+    }
+
+    pub(crate) const fn of(tool: Tool) -> Option<Self> {
+        match tool {
+            Tool::Rect | Tool::Ellipse | Tool::Arrow => Some(Self::Shapes),
+            Tool::Blur | Tool::Redact => Some(Self::Privacy),
+            Tool::Pen | Tool::Text => None,
+        }
+    }
+}
+
+/// Action on the floating selection toolbar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SelAction {
     Tool(Tool),
+    Group(ToolGroup),
     Undo,
     Scroll,
     Pin,
     Edit,
     Save,
-    Text,
+    Ocr,
     Copy,
     Clear,
     Sound, // Video: record what the computer plays too
@@ -58,6 +84,7 @@ pub(crate) enum Handle {
 /// Active mouse drag state on the overlay.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DragKind {
+    PendingNew(i32, i32),
     New(i32, i32),
     Move { start: (i32, i32), orig: Rect },
     Resize { handle: Handle, orig: Rect },
@@ -132,6 +159,7 @@ pub(crate) enum Stroke {
     Rect((i32, i32), (i32, i32)),
     Ellipse((i32, i32), (i32, i32)),
     Arrow((i32, i32), (i32, i32)),
+    Text((i32, i32), String),
     Blur((i32, i32), (i32, i32)),
     Redact((i32, i32), (i32, i32), std::hash::RandomState),
 }
@@ -143,6 +171,7 @@ impl Stroke {
             Tool::Rect => Self::Rect(p, p),
             Tool::Ellipse => Self::Ellipse(p, p),
             Tool::Arrow => Self::Arrow(p, p),
+            Tool::Text => Self::Text(p, String::new()),
             Tool::Blur => Self::Blur(p, p),
             Tool::Redact => Self::Redact(p, p, std::hash::RandomState::new()),
         }
@@ -164,6 +193,7 @@ impl Stroke {
             Self::Ellipse(_, b) => *b = p,
             Self::Pen(v) => v.push(p),
             Self::Rect(_, b) | Self::Arrow(_, b) | Self::Blur(_, b) => *b = p,
+            Self::Text(..) => {}
             Self::Redact(_, b, _) => *b = p,
         }
     }

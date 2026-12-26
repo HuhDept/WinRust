@@ -2,6 +2,11 @@
 
 use super::*;
 
+pub(crate) unsafe fn is_open() -> bool {
+    let w = WIN.get();
+    !w.is_null() && IsWindow(w) != 0 && IsWindowVisible(w) != 0 && IsIconic(w) == 0
+}
+
 pub(crate) unsafe fn bar_settings() {
     let w = WIN.get();
     if !w.is_null() && IsWindow(w) != 0 {
@@ -70,8 +75,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             point(h, x, false);
             ReleaseCapture();
         }
+        WM_LBUTTONUP if scroll::release(h) => {}
         WM_MOUSEMOVE => {
             track_pointer(h, x, y);
+            if scroll::drag(h, y) {
+                return 0;
+            }
             if SELECTING.get() {
                 point(h, x, false);
                 return 0;
@@ -91,6 +100,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             KEYS.set(false);
             autoscroll(h, false, x, y);
             let clicked = hit(x, y);
+            if clicked == Some(Hit::Scroll) {
+                scroll::press(h, y); // an open text box stays open
+                return 0;
+            }
             if FIELD.with(|f| f.borrow().is_some()) {
                 let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(page().get(i).map(|r| &r.kind), Some(Kind::Field)));
                 if !on_field {
@@ -137,7 +150,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, Some(k));
                 }
-                None => {
+                Some(Hit::Scroll) | None => {
                     SEARCH_F.set(false); // a click outside the field blurs it
                     InvalidateRect(h, null(), 0);
                 }
@@ -152,6 +165,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CAPTURECHANGED => {
             SELECTING.set(false);
+            scroll::forget();
             MID_ON.set(false);
             KillTimer(h, MID_TIMER);
             InvalidateRect(h, null(), 0);
@@ -237,6 +251,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             KillTimer(h, SLIDE_TIMER);
             SLIDE_T.set(false);
             stop_glide(h);
+            scroll::forget();
             WIN.set(null_mut());
             HITS.set(Vec::new());
             SELECTING.set(false);

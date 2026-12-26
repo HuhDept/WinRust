@@ -155,6 +155,8 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
 
         for style in [Style::Win11Light, Style::Win11Dark, Style::Normal] {
             set_own_style(OwnStyle::Fixed(style));
+            // The hover drawn for the previous style fades out over time: without this its rest looks like a pill.
+            crate::HV.with_borrow_mut(|m| m.clear());
             let f_glyph = bar_fonts()[2];
             let prev = SelectObject(dc, f_glyph);
             let keys = power_keys();
@@ -173,7 +175,8 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
                     RECT { left: 6, top: l.power.0, right: 46, bottom: l.power.1 }, true),
             ] {
                 fill(dc, cr, pal().bg, 0);
-                let bg = background(bits, w, h);
+                let mut bg = Vec::new();
+                background(bits, w, h, &mut bg);
                 if is_vert { paint_power(dc, &l, NONE, f_glyph, vert_cell); } else { paint_power(dc, &l, NONE, f_glyph, horiz); }
                 GdiFlush();
                 let px = std::slice::from_raw_parts(bits, (w * h) as usize);
@@ -191,7 +194,8 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
 
             // Hovering one power button highlights only its cell; the neighbouring resting cell keeps the translucent bar.
             fill(dc, cr, pal().bg, 0);
-            let bg = background(bits, w, h);
+            let mut bg = Vec::new();
+            background(bits, w, h, &mut bg);
             paint_power(dc, &l, keys[0], f_glyph, horiz);
             GdiFlush();
             let px = std::slice::from_raw_parts(bits, (w * h) as usize);
@@ -250,7 +254,8 @@ fn widget_pills_respect_bar_opacity_and_glass() {
 
         // Translucent bar: skip the opaque resting widget pill so corners fade with the bar, while text still renders.
         fill(dc, cr, pal().bg, 0);
-        let bg = background(bits, w, h);
+        let mut bg = Vec::new();
+        background(bits, w, h, &mut bg);
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
         widgets::paint_for(dc, 8, 4, 44, false, 128);
         GdiFlush();
@@ -265,7 +270,8 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         // Opaque bar: keep the resting pill backdrop.
         drop(_pm);
         fill(dc, cr, pal().bg, 0);
-        let bg_opaque = background(bits, w, h);
+        let mut bg_opaque = Vec::new();
+        background(bits, w, h, &mut bg_opaque);
         widgets::paint_for(dc, 8, 4, 44, false, 255);
         GdiFlush();
         let px_opaque = std::slice::from_raw_parts(bits, (w * h) as usize);
@@ -288,5 +294,68 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
+    }
+}
+
+#[test]
+fn bar_alpha_and_ulw_error_predicate() {
+    use super::surface::{bar_alpha_of, should_reset_layered_on_ulw_err};
+    assert_eq!(bar_alpha_of(100), 255);
+    assert_eq!(bar_alpha_of(85), 216);
+    assert_eq!(bar_alpha_of(70), 178);
+    assert_eq!(bar_alpha_of(55), 140);
+    assert_eq!(bar_alpha_of(40), 102);
+    assert_eq!(bar_alpha_of(0), 1); // stays clickable at 0 %
+    assert_eq!(bar_alpha_of(150), 255);
+    assert!(should_reset_layered_on_ulw_err(87)); // ERROR_INVALID_PARAMETER
+    assert!(!should_reset_layered_on_ulw_err(0));
+    assert!(!should_reset_layered_on_ulw_err(5));
+}
+
+#[test]
+fn present_recovers_from_silent_opacity_switches_without_calling_layer() {
+    use super::surface::{back_buffer, background, bar_alpha_of, composite_pixel, layer, layer_matches, present};
+    use crate::{RECT, wide};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_POPUP,
+    };
+    unsafe {
+        let w = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            wide("STATIC").as_ptr(), null_mut(), WS_POPUP, -30000, -30000, 64, 24,
+            null_mut(), null_mut(), null_mut(), null_mut(),
+        );
+        assert!(!w.is_null());
+        ShowWindow(w, SW_SHOWNOACTIVATE);
+        // Start in constant-alpha mode (100 %), exactly like startup -> place -> layer(false).
+        layer(w, false);
+        assert!(layer_matches(w, false));
+        let wdc = GetDC(w);
+        let dc = CreateCompatibleDC(wdc);
+        let (bmp, bits) = back_buffer(wdc, 64, 24, true);
+        assert!(!wdc.is_null() && !dc.is_null() && !bmp.is_null() && !bits.is_null());
+        let old = SelectObject(dc, bmp);
+        let cr = RECT { left: 0, top: 0, right: 64, bottom: 24 };
+        // Cycle opacity without calling layer(): simulates dropped WinRustStyleChanged / stale cache refresh.
+        for pct in [100u8, 85, 70, 55, 40, 0, 100, 0, 100] {
+            let alpha = bar_alpha_of(pct);
+            let per_pixel = alpha < 255;
+            std::slice::from_raw_parts_mut(bits, 64 * 24).fill(0x0012_3456);
+            let mut bg = Vec::new();
+            background(bits, 64, 24, &mut bg);
+            *bits = 0x00EE_F2FF; // simulated drawn icon/text pixel
+            assert!(present(w, wdc, dc, bits, &bg, cr, alpha, per_pixel, 0), "pct={pct} present failed");
+            assert!(layer_matches(w, per_pixel), "pct={pct} layered mode mismatch");
+            if pct == 0 {
+                assert_eq!(composite_pixel(0x0012_3456, 0x0012_3456, alpha) >> 24, 1);
+                assert_eq!(composite_pixel(0x0012_3456, 0x00EE_F2FF, alpha) >> 24, 255);
+            }
+        }
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        ReleaseDC(w, wdc);
+        DestroyWindow(w);
     }
 }

@@ -54,7 +54,7 @@ pub unsafe fn restyle(h: HWND) {
     else {
         style_browser_list(list, edit);
         measure_columns(list, false);
-        if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { thumb_spacing(list); InvalidateRect(list, ptr::null(), 1); }
+        if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { if !viewmode::list() { thumb_spacing(list); } InvalidateRect(list, ptr::null(), 1); }
         if !glist.is_null() {
             style_browser_list(glist, edit);
             // a new style or DPI changes the row height (and the border's colour): re-fit the date group boxes
@@ -86,52 +86,6 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         if !hdr.is_null() { SetWindowSubclass(hdr, Some(hdr_sub), 2, 0); } // divider drags go through `resize_column`
     }
-}
-
-/// The column dividers are dragged here, not by the header itself: the header's own drag draws a tracking line and
-/// sets the widths too, which ghosts on fast moves. The header's own hit test (HDM_HITTEST) says what is a divider,
-/// so no press on a divider, however close to it, falls through to the header; a drag moves the divider right of
-/// column `k` through `resize_column`; the right edge of the last column does not move, so the columns always fill
-/// the list.
-unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    match m {
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let mut ht: HDHITTESTINFO = std::mem::zeroed();
-            ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-            SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
-            if ht.flags & HHT_ONDIVIDER != 0 {
-                let list = GetParent(h);
-                let k = ht.iItem;
-                if m == WM_LBUTTONDOWN && (0..3).contains(&k) && columns_resizable(list) {
-                    let kleft: i32 = (0..k).map(|j| SendMessageW(list, LVM_GETCOLUMNWIDTH, j as usize, 0) as i32).sum();
-                    COLDIM.set(Some((k as usize, kleft)));
-                    SetCapture(h);
-                }
-                return 0; // a divider: the header itself must not start a drag
-            }
-            if checks::press_all(GetParent(h), h, ht.pt) { return 0; } // the box over the list: no sorting
-        }
-        WM_MOUSEMOVE => {
-            if let Some((k, kleft)) = COLDIM.get() {
-                resize_column(GetParent(h), k, (lp & 0xFFFF) as i16 as i32 - kleft);
-                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-                return 0;
-            }
-        }
-        WM_LBUTTONUP => {
-            if COLDIM.replace(None).is_some() {
-                ReleaseCapture();
-                return 0;
-            }
-        }
-        WM_CAPTURECHANGED => { COLDIM.set(None); }
-        WM_SETCURSOR if COLDIM.get().is_some() => {
-            SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-            return 1;
-        }
-        _ => {}
-    }
-    DefSubclassProc(h, m, wp, lp)
 }
 
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {

@@ -48,7 +48,7 @@ pub(super) fn session_donors() -> Vec<u32> {
 
 /// Whether the token is elevated (an administrator's full token, as every process has with UAC turned off); None when
 /// Windows would not say.
-fn token_elevation(tok: windows_sys::Win32::Foundation::HANDLE) -> Option<bool> {
+pub(super) fn token_elevation(tok: windows_sys::Win32::Foundation::HANDLE) -> Option<bool> {
     use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TokenElevation};
     let mut elev = TOKEN_ELEVATION { TokenIsElevated: 0 };
     let mut len = 0u32;

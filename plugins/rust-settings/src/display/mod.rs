@@ -277,7 +277,7 @@ pub fn make_primary() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::config::{hdr_state, percent};
+    use super::config::percent;
 
     #[test]
     fn scale_steps_are_relative_to_the_recommended_one() {
@@ -294,14 +294,6 @@ mod tests {
             assert_eq!(Topo::of(t.id()), Some(t));
         }
         assert_eq!(Topo::of(0), None);
-    }
-
-    #[test]
-    fn hdr_needs_support_and_no_force_disable() {
-        assert_eq!(hdr_state(0), None);
-        assert_eq!(hdr_state(1), Some(false));
-        assert_eq!(hdr_state(3), Some(true));
-        assert_eq!(hdr_state(1 | 8), None);
     }
 
     #[test]

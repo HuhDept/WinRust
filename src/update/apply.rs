@@ -4,20 +4,15 @@ use super::*;
 /// Leftovers of earlier swaps whose program has exited since.
 pub(super) fn sweep() {
     let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
-    names.clone().flat_map(targets).for_each(|t| super::swap::recover(&t));
-    let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
-    for d in dirs {
-        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
-            let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.contains(".exe.old") || n.ends_with(".exe.new") {
-                let _ = fs::remove_file(e.path());
-            }
-        }
+    for t in names.flat_map(targets) {
+        swap::sweep_target(&t, true);
     }
+    // Settings deliberately retires the standalone updater by renaming it to .old.
+    swap::sweep_target(&i18n::install::updater_exe(), !i18n::install::settings_installed());
     let _ = fs::remove_dir_all(home().join("update")); // legacy fixed staging dir
     // staging dirs of updates that were cut short; ours is made later and the lock keeps others out (not `update-self-*`)
     for e in fs::read_dir(home()).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().strip_prefix("update-").is_some_and(|pid| pid.parse::<u32>().is_ok()) {
+        if swap::is_staging_dir(&e.file_name().to_string_lossy()) {
             let _ = fs::remove_dir_all(e.path());
         }
     }
@@ -64,7 +59,7 @@ pub(super) fn run_self_apply() -> Result<String, String> {
 
 /// The answer of `autoupdate` and `autoupdate apply` when another run holds the UpdateLock.
 fn already_running() -> String {
-    t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується").into()
+    t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується", de: "Auto-Update: läuft bereits").into()
 }
 
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
@@ -90,7 +85,7 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
 /// Only the version explicitly approved by the user may override the scheduled update preference.
 pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     if approved.is_none() && !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", tw: "自動更新：已停用", uk: "автооновлення: вимкнено").into());
+        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", tw: "自動更新：已停用", uk: "автооновлення: вимкнено", de: "autoupdate: deaktiviert").into());
     }
     let Some(lock) = UpdateLock::acquire() else {
         return Ok(already_running());
@@ -156,6 +151,25 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     outcome
 }
 
+/// The Spotify widget next to the user's own files: looked at and replaced with the user's rights, never with ours. True: it was
+/// replaced. None: nobody is signed in, so it is not known whether it is there.
+fn update_widget(work: &Path) -> Option<Result<bool, String>> {
+    const NAME: &str = "view-bar-spotify.exe";
+    let Some((_, bytes)) = PAYLOAD.iter().find(|(n, _)| *n == NAME).filter(|_| bar_dir().join("topbar.exe").is_file()) else { return Some(Ok(false)) };
+    let (exe, tmp) = (crate::install::vbs_exe()?, work.join(NAME));
+    if let Err(e) = fs::write(&tmp, bytes) {
+        return Some(Err(format!("{NAME}: {e}")));
+    }
+    i18n::launch::as_user(|| {
+        super::swap::recover(&exe);
+        let stale = needs_update(NAME, &exe, &sha256_hex(bytes))?;
+        if stale {
+            apply_targets(&tmp, std::slice::from_ref(&exe), &put)?;
+        }
+        Ok(stale)
+    })
+}
+
 /// A release may ship WinRust.exe alone (the plugins ride inside it). Once the auto-updater has put such a release in
 /// (version.txt is this copy's own version), this copy replaces installed plugins that differ from the ones it carries,
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
@@ -190,9 +204,17 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
             Err(e) => errs.push(e),
         }
     }
+    let widget = update_widget(work);
+    match &widget {
+        Some(Ok(true)) => done.push("view-bar-spotify.exe"),
+        Some(Err(e)) => errs.push(e.clone()),
+        _ => {}
+    }
     let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", done.join(", ")) };
     if errs.is_empty() {
-        let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
+        if widget.is_some() { // else the next run looks again
+            let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
+        }
         sync_arp_version(&own);
         Ok(msg)
     } else { Err(format!("{msg}; {}", errs.join("; "))) }
