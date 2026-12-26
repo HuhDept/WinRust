@@ -137,6 +137,29 @@ fn a_win_key_the_remote_client_leaves_opens_our_start() {
 }
 
 #[test]
+fn a_win_release_over_a_remote_client_clears_only_its_swallowed_press() {
+    use super::*;
+    // Both Win presses and K were swallowed locally. Focus moved to a VM before the Win releases.
+    let k = KBDLLHOOKSTRUCT { vkCode: b'K' as u32, ..Default::default() };
+    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
+    REMOTE_FG.store(true, Relaxed);
+    SWALLOWED_WIN.store(3, Relaxed);
+    let remaining = [VK_LWIN, VK_RWIN].map(|vk| {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk as u32, flags: LLKHF_UP, ..Default::default() };
+        unsafe { kb_hook(0, WM_KEYUP as _, &k as *const _ as LPARAM) };
+        SWALLOWED_WIN.load(Relaxed)
+    });
+    REMOTE_FG.store(false, Relaxed);
+    SWALLOWED_WIN.store(0, Relaxed);
+    assert_eq!(remaining, [2, 0]);
+
+    // Win was released first. Don't pass a repeat to the app and then swallow its key-up.
+    let pair = [WM_KEYDOWN, WM_KEYUP].map(|msg| unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) });
+    assert_eq!(pair, [1, 1]);
+    assert!(SWALLOWED_KEYS.with_borrow(|keys| keys.is_empty()));
+}
+
+#[test]
 fn stock_start_suppress_window_arms_when_blocked_or_fullscreen() {
     assert_eq!(arm_suppress(1000, true, false), 0);
     assert_eq!(arm_suppress(1000, false, false), 2200);

@@ -117,12 +117,16 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     return 1;
                 }
             }
+            let win_bit = match k.vkCode as u16 { VK_LWIN => 1, VK_RWIN => 2, _ => 0 };
             // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
             // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
+                // A press swallowed locally can end here. Leaving its bit set would swallow later keys, even Scroll Lock.
+                if !down0 && win_bit != 0 {
+                    SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
+                }
                 let r = CallNextHookEx(null_mut(), n, w, l);
-                let win = matches!(k.vkCode as u16, VK_LWIN | VK_RWIN);
-                let (alone, start) = remote_win(r != 0, win, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
+                let (alone, start) = remote_win(r != 0, win_bit != 0, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
                 WIN_ALONE.store(alone, Relaxed);
                 if start && queue_release(k.vkCode as u16, true) {
                     note_suppress(true);
@@ -215,8 +219,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
-            if k.vkCode == VK_LWIN as u32 || k.vkCode == VK_RWIN as u32 {
-                let win_bit = if k.vkCode == VK_LWIN as u32 { 1 } else { 2 };
+            if win_bit != 0 {
                 if down {
                     let already_down = prev_win & win_bit != 0;
                     if !already_down {
@@ -265,12 +268,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             } else if down {
                 WIN_ALONE.store(false, Relaxed); // Win+something else: a shortcut, not a Start press
+                // Win can come up first. Keep swallowing repeats until the matching key-up.
+                if SWALLOWED_KEYS.with_borrow(|keys| keys.contains(&k.vkCode)) {
+                    return 1;
+                }
                 if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) {
-                    SWALLOWED_KEYS.with_borrow_mut(|keys| {
-                        if !keys.contains(&k.vkCode) {
-                            keys.push(k.vkCode);
-                        }
-                    });
+                    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
                     return 1; // prevent unhandled Win+key (e.g. Win+Tab, Win+G) from leaking a bare key into the game
                 }
             }
