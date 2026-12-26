@@ -6,6 +6,34 @@ const MAX: u32 = 3;
 const WINDOW: Duration = Duration::from_secs(120);
 /// How long the desktop is left alone after that.
 pub(crate) const PAUSE: Duration = Duration::from_secs(300);
+/// How long a surface (topbar or desktop) must stay continuously absent before a respawn is attempted.
+/// Measuring elapsed time instead of loop ticks keeps the 1 s pre-handoff poll from burning through
+/// `Restarts` in 8 s while a freshly installed unsigned exe is scanned on first start.
+pub(crate) const MISS_WAIT: Duration = Duration::from_secs(6);
+
+pub(crate) struct MissTimer { since: Option<Instant> }
+
+impl MissTimer {
+    pub(crate) fn new() -> Self { Self { since: None } }
+
+    /// Records whether the surface is currently missing at `now`. Returns `true` once it has stayed
+    /// continuously absent for at least `MISS_WAIT` and resets the timer for the next attempt.
+    pub(crate) fn due(&mut self, missing: bool, now: Instant) -> bool {
+        if !missing {
+            self.since = None;
+            return false;
+        }
+        let first = *self.since.get_or_insert(now);
+        if now.duration_since(first) >= MISS_WAIT {
+            self.since = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn reset(&mut self) { self.since = None; }
+}
 
 pub(crate) struct Restarts { starts: u32, since: Instant }
 
@@ -39,5 +67,25 @@ mod tests {
         let t = Instant::now();
         let mut r = Restarts::new(t);
         assert!((1..20).all(|i| r.allow(t + Duration::from_secs(i * 60 * 10))));
+    }
+
+    #[test]
+    fn miss_timer_waits_full_grace_even_at_one_second_poll() {
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut m = MissTimer::new();
+        // 1 s pre-handoff ticks: must not fire before MISS_WAIT (6 s) has elapsed since first miss.
+        for s in 1..=6 {
+            assert!(!m.due(true, at(s)), "must not trigger at {s}s");
+        }
+        assert!(m.due(true, at(7)), "triggers after 6 s continuous absence");
+        // Resets after firing so the next attempt waits another full window.
+        assert!(!m.due(true, at(8)));
+        // Returning briefly clears the absence window.
+        assert!(!m.due(false, at(9)));
+        for s in 10..=15 {
+            assert!(!m.due(true, at(s)));
+        }
+        assert!(m.due(true, at(16)));
     }
 }
