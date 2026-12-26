@@ -38,11 +38,12 @@ fn file() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default())
 
 fn parse(text: &str) -> Vec<Label> {
     let mut v: Vec<Label> = Vec::new();
+    let mut seen = pins::SeenPaths::default();
     for l in text.trim_start_matches('\u{feff}').lines() {
         let Some((name, path)) = l.split_once('\t') else { continue };
         let Some(color) = COLORS.iter().position(|c| c.0 == name) else { continue };
         let Some(path) = pins::normalize(Path::new(path)) else { continue };
-        if !v.iter().any(|(_, p)| pins::same_path(p, &path)) { v.push((color, path)); }
+        if seen.insert(&path) { v.push((color, path)); }
     }
     v
 }
