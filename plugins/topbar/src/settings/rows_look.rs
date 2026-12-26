@@ -40,10 +40,11 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
             t!("Акцент", "Accent", ar: "لون التمييز", ja: "アクセント", pt: "Destaque", zh: "强调色", es: "Énfasis", de: "Akzent", fr: "Accentuation", tr: "Vurgu", tw: "強調色", ko: "강조색", uk: "Акцент"),
             t!("Текст", "Text", ar: "النص", ja: "テキスト", pt: "Texto", zh: "文本", es: "Texto", fr: "Texte", tr: "Metin", tw: "文字", ko: "글자 크기", uk: "Текст", de: "Text"),
             t!("Второстепенный текст", "Secondary text", ar: "النص الثانوي", ja: "補助テキスト", pt: "Texto secundário", zh: "次要文本", es: "Texto secundario", de: "Sekundärer Text", fr: "Texte secondaire", tr: "İkincil metin", tw: "次要文字", ko: "보조 텍스트", uk: "Другорядний текст"),
+            t!("Значки", "Icons", ar: "الأيقونات", ja: "アイコン", pt: "Ícones", zh: "图标", cs: "Ikony", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘", uk: "Значки"),
         ];
-        let cur = st::custom_colors().unwrap_or([u32::MAX; 7]);
+        let cur = st::custom_colors().unwrap_or([u32::MAX; 8]);
         let p = st::pal();
-        let now = [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim]; // what is shown now: the dialog starts there
+        let now = [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim, st::icon_ink()]; // what is shown now: the dialog starts there
         for (i, n) in names.into_iter().enumerate() {
             let mine = if cur[i] != u32::MAX { t!("свой", "custom", ar: "مخصص", ja: "カスタム", pt: "personalizada", zh: "自定义", es: "personalizado", de: "eigene", fr: "personnalisé", tr: "özel", tw: "自訂", ko: "사용자 지정", uk: "власний") } else { "" };
             v.push(Row::new(n, Kind::Action, move |_| pick_color(i, now[i])).swatch(now[i]).hint(mine));

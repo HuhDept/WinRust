@@ -65,7 +65,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                 BUSY.set(true);
             } else {
                 SelectObject(dc, f_glyph);
-                text(dc, "\u{E72C}", b, pal().text, DT_CENTER);
+                text(dc, "\u{E72C}", b, icon_ink(), DT_CENTER);
             }
         }
         // switch: the track fades to the accent, a white knob glides across

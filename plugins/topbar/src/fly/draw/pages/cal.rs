@@ -39,8 +39,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             }
         }
         SelectObject(dc, f_glyph);
-        text(dc, "\u{E70E}", rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), pal().text, DT_CENTER);
-        text(dc, "\u{E70D}", rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), pal().text, DT_CENTER);
+        text(dc, "\u{E70E}", rm(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), icon_ink(), DT_CENTER);
+        text(dc, "\u{E70D}", rm(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), icon_ink(), DT_CENTER);
         SelectObject(dc, f_small);
         let n = crate::rem::now();
         let picked = pick_day();

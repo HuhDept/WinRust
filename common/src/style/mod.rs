@@ -45,7 +45,7 @@ pub use glass::{
 pub use menus::{high_contrast, menus, set_menu_theme, uxtheme_mode};
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
 pub use palette::{
-    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
+    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
@@ -257,6 +257,14 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn icons_have_a_colour_of_their_own() {
+        let c = parse_colors("text=FF0000;icon=00FF00");
+        assert_eq!((c[5], c[7]), (rgb(255, 0, 0), rgb(0, 255, 0)));
+        assert_eq!(colors_text(&c, ";"), "text=FF0000;icon=00FF00;");
+        assert_eq!(parse_colors("text=FF0000")[7], u32::MAX); // a look saved before this: its icons still follow the text
+    }
+
+    #[test]
     fn starts_links_and_recent_apps_are_kept_in_the_settings_file() {
         let on: Vec<&str> = start_links(GLASS_DEFAULT.links).into_iter().map(|i| START_LINKS[i].2).collect();
         assert_eq!(on, ["File Explorer", "Downloads", "Documents", "Settings", "Microsoft Store", "Installed apps", "Terminal", "Task Manager"]);
@@ -331,7 +339,7 @@ mod tests {
 
     #[test]
     fn theme_line_round_trips() {
-        let mut c = [u32::MAX; 7];
+        let mut c = [u32::MAX; 8];
         c[0] = rgb(1, 2, 3);
         c[4] = rgb(250, 128, 0);
         let t = Theme { name: "Ночь\tтест".into(), style: Style::Ruby, colors: c, opacity: 70 };
@@ -340,18 +348,18 @@ mod tests {
         assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
         assert_eq!(Theme::parse("a\tnormal\t150\t").unwrap().opacity, 100);
         assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
-        let mut one = [u32::MAX; 7];
+        let mut one = [u32::MAX; 8];
         one[0] = rgb(1, 2, 3);
         assert_eq!(parse_colors("bg=010203\nzz=1;text=GG"), one);
     }
 
     #[test]
     fn a_file_of_looks_round_trips_through_text() {
-        let mut c = [u32::MAX; 7];
+        let mut c = [u32::MAX; 8];
         c[4] = rgb(250, 128, 0);
         let looks = vec![
             Theme { name: "Ночь".into(), style: Style::Ruby, colors: c, opacity: 70 },
-            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 7], opacity: 100 },
+            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 8], opacity: 100 },
         ];
         let text = themes_text(&looks);
         assert_eq!(themes_from_text(&text), looks);
@@ -363,7 +371,7 @@ mod tests {
 
     #[test]
     fn theme_share_code_round_trips() {
-        let mut c = [u32::MAX; 7];
+        let mut c = [u32::MAX; 8];
         c[0] = rgb(1, 2, 3);
         c[6] = rgb(200, 100, 50);
         let t = Theme { name: "Ночь 🌙".into(), style: Style::Mac, colors: c, opacity: 70 };

@@ -78,7 +78,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
         let kr = keyboard_rect(h);
         glow(dc, 1_009_900, search_hot, sr, field_base, p.hover, sc(8));
         SelectObject(dc, f_glyph);
-        text(dc, "\u{E765}", kr, if search_hot { p.text } else { p.dim }, DT_CENTER | DT_VCENTER);
+        text(dc, "\u{E765}", kr, if search_hot { icon_ink() } else { p.dim }, DT_CENTER | DT_VCENTER);
     }
     // ---- Right column: system links ----
     for (j, &li) in crate::fly::win7_links(h).iter().enumerate() {
@@ -121,7 +121,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
                     fill(dc, rc, mix(p.bg, p.accent, 0.24), sc(6));
                 }
                 SelectObject(dc, f_glyph);
-                text(dc, power_face(pwr).0, RECT { left: rc.left + sc(8), right: rc.left + sc(38), ..rc }, if hot { p.text } else { p.dim }, DT_CENTER | DT_VCENTER);
+                text(dc, power_face(pwr).0, RECT { left: rc.left + sc(8), right: rc.left + sc(38), ..rc }, if hot { icon_ink() } else { p.dim }, DT_CENTER | DT_VCENTER);
                 SelectObject(dc, f_txt);
                 text(dc, crate::power_verb(pwr), RECT { left: rc.left + sc(44), right: rc.right - sc(8), ..rc }, p.text, DT_LEFT | DT_VCENTER);
             }
@@ -151,11 +151,11 @@ unsafe fn paint_shutdown_button(dc: HDC, w: i32, h: i32, over: Option<Act>, p: &
     let gap = sc(8);
     fill(dc, RECT { left: arrow.left, top: full.top + gap, right: arrow.left + sc(1).max(1), bottom: full.bottom - gap }, mix(p.bg, p.text, 0.16), 0);
     SelectObject(dc, f_glyph);
-    text(dc, "\u{F04D}", RECT { left: main.left + sc(10), top: main.top, right: main.left + sc(40), bottom: main.bottom }, p.text, DT_CENTER | DT_VCENTER);
+    text(dc, "\u{F04D}", RECT { left: main.left + sc(10), top: main.top, right: main.left + sc(40), bottom: main.bottom }, icon_ink(), DT_CENTER | DT_VCENTER);
     SelectObject(dc, f_txt);
     text(dc, crate::power_verb(3), RECT { left: main.left + sc(46), top: main.top, right: main.right - sc(4), bottom: main.bottom }, p.text, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     SelectObject(dc, f_glyph);
-    text(dc, "\u{E70E}", arrow, p.text, DT_CENTER | DT_VCENTER);
+    text(dc, "\u{E70E}", arrow, icon_ink(), DT_CENTER | DT_VCENTER);
 }
 
 /// Draw one row of the left column: highlight when selected or hovered.
@@ -218,7 +218,7 @@ unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, p: &Pal, f_txt:
         fill(dc, rc, mix(p.bg, p.text, 0.08), sc(6));
     }
     SelectObject(dc, f_glyph);
-    text(dc, glyph, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(34), bottom: rc.bottom }, ink, DT_CENTER | DT_VCENTER);
+    text(dc, glyph, RECT { left: rc.left + sc(8), top: rc.top, right: rc.left + sc(34), bottom: rc.bottom }, if hot { icon_ink() } else { ink }, DT_CENTER | DT_VCENTER);
     SelectObject(dc, f_txt);
     text(dc, label, RECT { left: rc.left + sc(44), top: rc.top, right: rc.right - sc(8), bottom: rc.bottom }, ink, DT_LEFT | DT_VCENTER);
 }
@@ -271,6 +271,6 @@ pub(crate) unsafe fn paint_tools(dc: HDC, w: i32, h: i32, f_glyph: HFONT) {
             TRASH => "\u{E74D}",
             _ => continue,
         };
-        text(dc, glyph, rc, if hot { p.text } else { mix(p.dim, p.text, 0.45) }, DT_CENTER | DT_VCENTER);
+        text(dc, glyph, rc, if hot { icon_ink() } else { mix(p.dim, icon_ink(), 0.45) }, DT_CENTER | DT_VCENTER);
     }
 }

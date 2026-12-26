@@ -7,7 +7,7 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
 pub(super) const GALLERY_SLOTS: u8 = (ALL.len().div_ceil(GALLERY_COLS) * 2) as u8;
-pub(super) const SWATCHES: usize = 7;
+pub(super) const SWATCHES: usize = 8;
 /// The looks offered for wintools: the bar's, or light / dark with Windows' apps.
 const TOOLS_STYLES: [st::OwnStyle; 2] = [st::OwnStyle::Bar, st::OwnStyle::Windows];
 
@@ -185,7 +185,7 @@ pub(super) fn reset_colors() {
 
 fn shown() -> [u32; SWATCHES] {
     let p = st::pal();
-    [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim]
+    [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim, st::icon_ink()]
 }
 
 fn color_name(i: usize) -> &'static str {
@@ -196,7 +196,8 @@ fn color_name(i: usize) -> &'static str {
         3 => t!("Нажатие", "Pressed", ar: "مضغوط", ja: "押下", pt: "Pressionado", zh: "按下", es: "Presionado", de: "Gedrückt", fr: "Enfoncé", tr: "Basılı", tw: "按下", ko: "눌림", uk: "Натискання"),
         4 => t!("Акцент", "Accent", ar: "لون التمييز", ja: "アクセント", pt: "Destaque", zh: "强调色", es: "Énfasis", de: "Akzent", fr: "Accent", tr: "Vurgu", tw: "強調色", ko: "강조색", uk: "Акцент"),
         5 => t!("Текст", "Text", ar: "النص", ja: "テキスト", pt: "Texto", zh: "文本", es: "Texto", fr: "Texte", tr: "Metin", tw: "文字", ko: "텍스트", uk: "Текст", de: "Text"),
-        _ => t!("Подписи", "Captions", ar: "التسميات", ja: "補助テキスト", pt: "Legendas", zh: "次要文本", es: "Secundario", de: "Nebentext", fr: "Secondaire", tr: "İkincil", tw: "次要文字", ko: "보조 텍스트", uk: "Підписи"),
+        6 => t!("Подписи", "Captions", ar: "التسميات", ja: "補助テキスト", pt: "Legendas", zh: "次要文本", es: "Secundario", de: "Nebentext", fr: "Secondaire", tr: "İkincil", tw: "次要文字", ko: "보조 텍스트", uk: "Підписи"),
+        _ => t!("Значки", "Icons", ar: "الأيقونات", ja: "アイコン", pt: "Ícones", zh: "图标", cs: "Ikony", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘", uk: "Значки"),
     }
 }
 
