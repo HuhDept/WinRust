@@ -26,7 +26,7 @@ impl Stamp {
 
 /// Keep the volume and file IDs as well as the name. NTFS change time catches same-size edits
 /// even if an editor restores the write time. For folders, compare children instead of timestamps.
-fn entry(path: &Path) -> Option<(u64, bool, i64)> {
+fn entry(path: &Path, rel: &Path) -> Option<(u64, bool, i64)> {
     if fs::beyond_shell(path) { return None; }
     let (file, id) = desk::rename_entry(path)?;
     let mut info = FILE_BASIC_INFO::default();
@@ -35,7 +35,7 @@ fn entry(path: &Path) -> Option<(u64, bool, i64)> {
         || info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return None; }
     let md = file.metadata().ok()?;
     let mut hash = DefaultHasher::new();
-    path.as_os_str().hash(&mut hash);
+    rel.hash(&mut hash); // not the whole path: the shell may spell a short (8.3) folder in full
     id.hash(&mut hash);
     md.is_dir().hash(&mut hash);
     if !md.is_dir() {
@@ -51,19 +51,20 @@ fn snapshot(root: &Path, running: &impl Fn() -> bool) -> Option<Stamp> {
     let mut folders = Vec::new();
     while let Some(path) = pending.pop() {
         if !running() { return None; }
-        let (hash, dir, changed) = entry(&path)?;
+        let rel = path.strip_prefix(root.parent()?).ok()?;
+        let (hash, dir, changed) = entry(&path, rel)?;
         stamp = stamp.add(hash);
         if dir {
             for child in fs::read_dir(&path).ok()? {
                 if !running() { return None; }
                 pending.push(path.join(child.ok()?.file_name()));
             }
-            folders.push((path, hash, changed));
+            folders.push((rel.to_owned(), path, hash, changed));
         }
     }
     // A file may have arrived in an already enumerated folder while checking its descendants.
-    for (path, hash, changed) in folders.into_iter().rev() {
-        if !running() || entry(&path)? != (hash, true, changed) { return None; }
+    for (rel, path, hash, changed) in folders.into_iter().rev() {
+        if !running() || entry(&path, &rel)? != (hash, true, changed) { return None; }
     }
     Some(stamp)
 }
@@ -77,7 +78,7 @@ pub(crate) struct Tracker(std::sync::Arc<std::sync::Mutex<Stamps>>);
 impl Tracker {
     pub(crate) fn copied(&self, relative: &Path, dst: &Path) {
         let Some(top) = relative.iter().next() else { return };
-        let hash = entry(dst);
+        let hash = entry(dst, relative);
         let mut stamps = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let stamp = stamps.entry(top.to_owned()).or_insert(Some(Stamp::default()));
         *stamp = stamp.zip(hash).map(|(s, (hash, _, _))| s.add(hash));
