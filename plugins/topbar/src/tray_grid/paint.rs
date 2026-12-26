@@ -49,7 +49,7 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
     let gap_px = sc(g.gap);
     let pct_px = sc(g.pct);
     if pct >= 0 {
-        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
+        let col = crate::paint::atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), pal().text));
         if !(themed && crate::status::themes::battery(dc, x + slot_px / 2, mid, icon_side, col)) {
             ink_glyph(dc, bat_glyph(pct, ac), cell(x, slot_px), col);
         }
@@ -109,7 +109,7 @@ pub(crate) unsafe fn paint_system_v(dc: HDC, l: &Layout, hot: i32, lft: i32, rgt
     }
     if pct >= 0 {
         let slot_px = sc(g.slot);
-        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
+        let col = crate::paint::atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), pal().text));
         if !(themed && crate::status::themes::battery(dc, cx, y + slot_px / 2, icon_side, col)) {
             ink_glyph(dc, bat_glyph(pct, ac), cell(y, slot_px), col);
         }
