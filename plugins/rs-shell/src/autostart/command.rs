@@ -143,8 +143,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     if !file_command(&first) { return Target::Other; }
     let is_script = script(&first);
     // A metadata query on an offline share can block every later RunOnce entry.
-    let possible_path_tail = !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root();
-    if is_script && unc(&first) && (cmd.starts_with('"') || args.is_empty() || !possible_path_tail) {
+    if is_script && unc(&first) {
         return script_command(&first, raw, args);
     }
     if is_script && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
@@ -161,6 +160,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     {
         if let Some(full) = unquoted_target(cmd) { return full; }
         // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
+        let possible_path_tail = !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root();
         if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail {
             if let Some((exe, args)) = split_explicit_exe(cmd) {
                 return Target::Exe(exe, args);
@@ -350,6 +350,8 @@ mod tests {
             Target::Script(r#"/d /s /c ""\\server\share\finish.cmd" cleanup""#.into()));
         assert_eq!(parse(r"\\server\share\finish.vbs /quiet"),
             Target::Script(r#"/d /c start "" "\\server\share\finish.vbs" /quiet"#.into()));
+        assert_eq!(parse(r"\\offline\share\finish.cmd cleanup C:\Temp\old.exe"),
+            Target::Script(r#"/d /s /c ""\\offline\share\finish.cmd" cleanup C:\Temp\old.exe""#.into()));
     }
 
     #[test]
