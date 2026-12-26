@@ -11,7 +11,8 @@ use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 /// multi-item move cancelled during its final delete phase.
 #[derive(Debug)]
 pub(super) enum Copied {
-    Done(Vec<(PathBuf, PathBuf)>),
+    Moved(Vec<(PathBuf, PathBuf)>),
+    Copies(Vec<crate::undo::copies::CopyRecord>),
     Cancelled,
     /// A move cancelled after the copy finished: `moved` items were already removed from the source and stay at the
     /// destination; every other item is still at its source and its destination copy was removed again.
@@ -146,7 +147,7 @@ pub(super) fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p
     if cancelled {
         return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
     }
-    Ok(Copied::Done(moved))
+    Ok(Copied::Moved(moved))
 }
 
 fn keep_attributes(src: &Path, dst: &Path) {
@@ -185,13 +186,16 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     }
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
+    let tracker = crate::undo::copies::Tracker::default();
     for (_, rel, size) in &entries {
         if !p.wait() {
             rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if size.is_none() {
-            fs::create_dir_all(to.join(rel)).map_err(|e| format!("{}: {e}", to.join(rel).display()))?;
+            let dst = to.join(rel);
+            fs::create_dir(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+            if !then_delete { tracker.copied(rel, &dst); }
             mutated.store(true, Relaxed);
         }
     }
@@ -214,6 +218,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
                     match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p)) {
                         Ok(true) => {
                             mutated.store(true, Relaxed);
+                            if !then_delete { tracker.copied(&e.1, &dst); }
                             _ = p.files.fetch_add(1, Relaxed);
                         }
                         Ok(false) => {
@@ -275,7 +280,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
         }
         return finish_move(&tops, &entries, p);
     }
-    Ok(Copied::Done(tops))
+    Ok(Copied::Copies(tracker.finish(tops)))
     })();
     result.map_err(|MoveError { message, moved }| CopyError { message, invalidate_undo: mutated.load(Relaxed), moved })
 }

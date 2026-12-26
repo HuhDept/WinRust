@@ -255,7 +255,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal};
+pub(crate) use delete::{recycle_modal, undo_copies};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]
@@ -596,7 +596,7 @@ mod tests {
         assert!(!free.exists());
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
-        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        assert!(matches!(result, Copied::Moved(paths) if paths == vec![(free, moved)]));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -624,7 +624,7 @@ mod tests {
         fs::write(src.join(&deep).join(&name), b"deep").unwrap();
         let p = Progress::new(String::new());
         let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
-        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        assert!(matches!(result, Ok(Copied::Copies(_))), "{result:?}");
         let copied = dst.join("src").join(&deep).join(&name);
         assert!(copied.as_os_str().len() > 260);
         assert_eq!(fs::read(&copied).unwrap(), b"deep");

@@ -202,7 +202,8 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
 
 pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) -> Result<JobProduct, JobError> {
     let pairs = match result {
-        Ok(Copied::Done(pairs)) => pairs,
+        Ok(Copied::Copies(items)) => return Ok(if items.is_empty() { JobProduct::None } else { JobProduct::Undo(UndoAction::Copy(items)) }),
+        Ok(Copied::Moved(pairs)) => pairs,
         Ok(Copied::Cancelled) => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
         Ok(Copied::PartiallyMoved(moved)) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
         Err(e) if !e.moved.is_empty() => return Ok(JobProduct::Partial(UndoAction::Move(e.moved), e.message, e.invalidate_undo)),
@@ -211,7 +212,7 @@ pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) 
     if pairs.is_empty() { return Ok(JobProduct::None); }
     Ok(match cut {
         Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
-        None => JobProduct::Undo(UndoAction::Copy(pairs)),
+        None => JobProduct::Undo(UndoAction::Move(pairs)),
     })
 }
 
