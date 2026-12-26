@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) unsafe fn windows_rows() -> Vec<Row> {
     use i18n::style as st;
+    use i18n::task::topbar as admin;
     let group_clicks = [
         (0u32, t!("Обычно", "Default", ar: "افتراضي", ja: "既定", pt: "Padrão", zh: "默认", es: "Por defecto", de: "Standard", fr: "Par défaut", tr: "Varsayılan", tw: "預設", ko: "기본값", uk: "Типово").to_string()),
         (1, t!("Свернуть", "Minimize", ar: "تصغير", ja: "最小化", pt: "Minimizar", zh: "最小化", es: "Minimizar", de: "Minimieren", fr: "Réduire", tr: "Küçült", tw: "最小化", ko: "최소화", uk: "Згорнути").to_string()),
@@ -29,6 +30,9 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         relook(true);
     });
     let mut v = vec![
+    head(admin::heading()),
+    Row { search: admin::warning(), ..Row::new(admin::label(), Kind::Toggle(admin::value()), |_| admin::toggle(WIN.get())) },
+    Row::new(format!("{}\n{}\n{}", admin::status(), admin::warning(), admin::timing()).trim_start(), Kind::Note, |_| {}),
     head(t!("Окна", "Windows", ar: "النوافذ", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창", uk: "Вікна")),
     toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ar: "اسحب نافذة إلى حافة الشاشة لإرسائها", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤", uk: "Розгортати й ділити екран перетягуванням до краю"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),
     toggle(t!("Прилипают к краям экрана и друг к другу", "Snap to screen edges and to each other", ar: "الإرساء إلى حواف الشاشة وإلى بعضها بعضًا", ja: "画面の端やほかのウィンドウに吸着", pt: "Grudam nas bordas da tela e umas nas outras", zh: "吸附到屏幕边缘和其他窗口", es: "Ajustar a los bordes de la pantalla y entre sí", de: "An Bildschirmränder und aneinander andocken", fr: "Ancrer aux bords de l’écran et entre elles", tr: "Ekran kenarlarına ve birbirine yasla", tw: "貼齊螢幕邊緣與其他視窗", ko: "창을 화면 가장자리 및 서로 맞춰 붙이기", uk: "Прилипають до країв екрана й одне до одного"), crate::stick(), || crate::set_stick(!crate::stick())),

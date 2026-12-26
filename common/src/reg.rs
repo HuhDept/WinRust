@@ -18,7 +18,12 @@ pub fn exists(path: &str, name: Option<&str>) -> bool {
 
 /// A REG_DWORD read natively; None when missing or of another type.
 pub fn get_dword(path: &str, name: &str) -> Option<u32> {
-    raw(path, Some(name)).and_then(|(ty, b)| (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap())))
+    try_get_dword(path, name).ok().flatten()
+}
+
+/// `get_dword` that does not mistake a failed read for a missing value.
+pub(crate) fn try_get_dword(path: &str, name: &str) -> Result<Option<u32>, u32> {
+    Ok(try_raw(path, Some(name))?.and_then(|(ty, b)| (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap()))))
 }
 
 fn w(s: &str) -> Vec<u16> {
@@ -171,26 +176,32 @@ pub fn user_path(path: &str) -> String {
 }
 
 pub(crate) fn raw(path: &str, name: Option<&str>) -> Option<(u32, Vec<u8>)> {
-    use windows_sys::Win32::System::Registry::*;
-    let (root, sub) = split(path)?;
+    try_raw(path, name).ok().flatten()
+}
+
+/// `raw` that tells a missing key or value (`Ok(None)`) from one that could not be read (the Win32 error code).
+fn try_raw(path: &str, name: Option<&str>) -> Result<Option<(u32, Vec<u8>)>, u32> {
+    use windows_sys::Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::*};
+    let Some((root, sub)) = split(path) else { return Ok(None) };
+    let failed = |code| if code == ERROR_FILE_NOT_FOUND { Ok(None) } else { Err(code) };
     unsafe {
         let mut k = std::ptr::null_mut();
-        if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut k) != 0 {
-            return None;
+        let code = RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut k);
+        if code != 0 {
+            return failed(code);
         }
         let r = match name {
-            None => Some((0, vec![])),
+            None => Ok(Some((0, vec![]))),
             Some(n) => {
                 let n = w(n);
                 let (mut ty, mut len) = (0u32, 0u32);
-                if RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, std::ptr::null_mut(), &mut len) != 0 {
-                    None
-                } else {
-                    let mut b = vec![0u8; len as usize];
-                    let ok = RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, b.as_mut_ptr(), &mut len) == 0;
-                    b.truncate(len as usize);
-                    ok.then_some((ty, b))
+                let mut code = RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, std::ptr::null_mut(), &mut len);
+                let mut b = vec![0u8; len as usize];
+                if code == 0 {
+                    code = RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), &mut ty, b.as_mut_ptr(), &mut len);
                 }
+                b.truncate(len as usize);
+                if code == 0 { Ok(Some((ty, b))) } else { failed(code) }
             }
         };
         RegCloseKey(k);
@@ -235,6 +246,13 @@ pub fn user_args(args: &[&str]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only SYSTEM may read HKLM\SAM\SAM, so this is a real refused read even for an administrator.
+    #[test]
+    fn a_refused_read_is_not_a_missing_value() {
+        assert_eq!(try_get_dword(r"HKLM\SAM\SAM", "x"), Err(5));
+        assert_eq!(try_get_dword(r"HKLM\SOFTWARE\WinRust.test.missing", "x"), Ok(None));
+    }
 
     #[test]
     fn splits_a_multi_string() {

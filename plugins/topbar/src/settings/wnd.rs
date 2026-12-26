@@ -49,7 +49,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
         m if m == WM_APP + 86 => commit_key(h, wp as u32),
-        about::CHECKED => {
+        WM_ACTIVATE if wp & 0xffff != 0 => {
+            i18n::task::topbar::refresh(h);
+            invalidate();
+            return DefWindowProcW(h, msg, wp, lp);
+        }
+        about::CHECKED | i18n::task::topbar::CHANGED => {
             refresh_page();
             InvalidateRect(h, null(), 0);
         }

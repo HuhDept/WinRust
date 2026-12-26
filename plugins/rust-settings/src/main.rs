@@ -113,9 +113,9 @@ fn main() {
             std::process::exit(2);
         }
         let r = if target == "all" {
-            winrust_common::install::restart_all_stale_components(|_| false, |_| 0).map(|_| ())
+            winrust_common::install::restart_all_stale_components(|t| winrust_common::task::run(t).is_ok(), winrust_common::task::run_prefix).map(|_| ())
         } else {
-            winrust_common::install::restart_stale_component(target, |_| false, |_| 0)
+            winrust_common::install::restart_stale_component(target, |t| winrust_common::task::run(t).is_ok(), winrust_common::task::run_prefix)
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }

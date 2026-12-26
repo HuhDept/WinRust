@@ -120,13 +120,15 @@ pub(super) unsafe fn paint_rows(
                 }
                 rx -= sc(30);
             }
-            Kind::Toggle(on) => {
+            Kind::Toggle(value) => {
+                let on = value.unwrap_or(false);
+                if value.is_none() { label_c = p.dim; }
                 let (w, th) = (sc(40), sc(22));
                 let tr = RECT { left: rx - w, top: cy - th / 2, right: rx, bottom: cy - th / 2 + th };
-                fill(dc, tr, if *on { p.accent } else { mix(card, p.text, 0.2) }, th);
+                fill(dc, tr, if on { p.accent } else { mix(card, p.text, 0.2) }, th);
                 let k = th - sc(6);
-                let kx = if *on { tr.right - k - sc(3) } else { tr.left + sc(3) };
-                fill(dc, RECT { left: kx, top: tr.top + sc(3), right: kx + k, bottom: tr.top + sc(3) + k }, if *on { on_accent() } else { p.text }, k);
+                let kx = if on { tr.right - k - sc(3) } else { tr.left + sc(3) };
+                fill(dc, RECT { left: kx, top: tr.top + sc(3), right: kx + k, bottom: tr.top + sc(3) + k }, if on { on_accent() } else { label_c }, k);
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {

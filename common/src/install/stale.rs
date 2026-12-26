@@ -222,16 +222,14 @@ pub fn restart_stale_component(
     if let Some(exe) = night_light {
         crate::launch::executable_args(&exe, &["--nightlight"]);
     }
+    let mut failed = None;
     for (exe, task) in relaunch {
-        let started = task.is_some_and(&run_task);
-        if !started {
-            if matches!(task, Some("topbar")) {
-                // Keep topbar elevated if task launch is unavailable (e.g. from Settings helper).
-                let _ = std::process::Command::new(&exe).spawn();
-            } else {
-                let _ = crate::launch::program(&exe.to_string_lossy());
-            }
+        if !task.is_some_and(&run_task) && !crate::launch::program(&exe.to_string_lossy()) {
+            failed = Some(exe);
         }
+    }
+    if let Some(exe) = failed {
+        return Err(tf!("Не удалось запустить {}", "Could not start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", cs: "Nelze spustit {}", es: "No se pudo iniciar {}", de: "{} konnte nicht gestartet werden", fr: "Impossible de lancer {}", tr: "{} başlatılamadı", tw: "無法啟動 {}", ko: "{} 시작 실패", uk: "Не вдалося запустити {}", ar: "تعذّر تشغيل {}", exe.display()));
     }
     // Verify no stale process survived (e.g. access denied when terminating an elevated process).
     std::thread::sleep(std::time::Duration::from_millis(200));
