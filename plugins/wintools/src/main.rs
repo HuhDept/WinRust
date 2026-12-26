@@ -30,7 +30,8 @@ fn main() {
     // started by Windows in place of one of its own programs (IFEO): the first argument is that program
     let tool = if let Some(program) = redirect::program(&tool) {
         let args: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        match redirect::route(&program, &args) {
+        let enabled = winrust_common::wintools::load_beside_exe();
+        match redirect::route_with(&program, &args, enabled) {
             redirect::To::Tool(t, f) => {
                 file = f.map(Into::into);
                 t.to_string()
