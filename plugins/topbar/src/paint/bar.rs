@@ -192,6 +192,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     draw_widgets(dc, &l, top, bot);
     argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
+    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
@@ -276,13 +277,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         KillTimer(hwnd, 4);
     }
-    // the charging icon pulses: a repaint per step, only while charging
+    // the charging icon pulses: a repaint per step, only while charging, visible, and animations are on
     let (pct, ac) = BAT.get();
-    if battery_moves(pct, ac) {
+    if battery_moves(pct, ac) && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
-    } else {
-        KillTimer(hwnd, 9);
-    }
+    } else { KillTimer(hwnd, 9); }
     EndPaint(hwnd, &ps);
 }
 

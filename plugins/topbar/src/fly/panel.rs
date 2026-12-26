@@ -17,6 +17,7 @@ pub fn close() {
 }
 
 pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+    unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
     unsafe {
@@ -29,7 +30,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
     }
-    START_HW.store(0, Relaxed);
+    START_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
@@ -149,13 +150,28 @@ pub(super) unsafe fn anim_step(hw: HWND) {
     }
 }
 
+pub(super) fn should_suppress_toggle_click(
+    open_kind: Option<Kind>,
+    open_alive: bool,
+    deact: (Option<Kind>, u64),
+    target: Kind,
+    island_month: bool,
+    now: u64,
+) -> bool {
+    if open_kind == Some(target) && open_alive {
+        return false; // clicking the button of a live open panel must always close it
+    }
+    deact.0 == Some(target) && !island_month && now.saturating_sub(deact.1) < 400
+}
+
 /// toggle() for a click on the panel's own bar button. The click can deactivate the panel first (closing it), and a
 /// plain toggle then opened it again with its animation (#140): a panel of this kind closed that way just now stays closed.
 pub fn toggle_click(k: Kind) {
-    let (dk, t) = DEACT.replace((None, 0));
+    let deact = DEACT.replace((None, 0));
     // the island's month closed by this click is not this button's panel: the bar's clock opens the whole calendar
     let island_month = k == Kind::Cal && CAL_MINI.get();
-    if dk == Some(k) && !island_month && unsafe { now_ms() }.saturating_sub(t) < 400 {
+    let open_alive = !FH.get().is_null() && unsafe { IsWindow(FH.get()) } != 0;
+    if should_suppress_toggle_click(FLY.get(), open_alive, deact, k, island_month, unsafe { now_ms() }) {
         return;
     }
     toggle(k);

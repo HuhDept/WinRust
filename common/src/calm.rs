@@ -196,6 +196,7 @@ mod tests {
         use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
         let mut child = Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap();
         let h = open(child.id()).unwrap();
+        set_memory_priority(h, MEMORY_PRIORITY_NORMAL); // a CI runner starts its processes below normal
         let start = (memory_priority(h), throttled(h));
         calm(h);
         let slowed = (memory_priority(h), throttled(h));
