@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use super::*;
 use super::actions::*;
-use super::draw::sel_bounds;
+use super::draw::{sel_bounds, sel_expanded_w, sel_hover_state};
 use super::input::*;
 use super::paint_view::paint;
 
@@ -68,23 +68,35 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 let top_press_done = s.top_press_anim.is_none_or(|(_, _, t)| t.elapsed().as_secs_f32() * 1000.0 >= PRESS_ANIM_MS);
                 let sel_press_active = s.sel_press_anim.is_some();
                 let sel_press_done = s.sel_press_anim.is_none_or(|(_, _, t)| t.elapsed().as_secs_f32() * 1000.0 >= PRESS_ANIM_MS);
+                let hover_active = s.sel_hover_anim.is_some();
+                let hover_done = s.sel_hover_anim.is_none_or(|(_, t)| t.elapsed().as_secs_f32() * 1000.0 >= HOVER_ANIM_MS);
+                if hover_done {
+                    s.sel_hover_anim = None;
+                }
 
                 if !top_done || mode_active || video_active || top_press_active {
                     let b = s.top_bar.bar;
                     dirty[0] = Some(RECT { left: b.left - pad, top: (b.top - top_slide).max(0), right: b.right + pad, bottom: b.bottom + pad });
                 }
-                if (!sel_done || tool_active || sel_press_active)
+                if (!sel_done || tool_active || sel_press_active || hover_active)
                     && let Some(sel) = s.sel
                     && s.drag.is_none()
                     && sel.w() >= 12
                     && sel.h() >= 12
                 {
                     let (bounds, top_bar) = sel_bounds(s, sel);
-                    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
+                    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar, sel_hover_state(s), |a| sel_expanded_w(s, a));
                     let b = sb.bar;
-                    dirty[1] = Some(RECT { left: b.left - pad, top: (b.top - sel_slide).max(0), right: b.right + pad, bottom: b.bottom + sel_slide });
+                    let prev = s.last_sel_bar.unwrap_or(b);
+                    s.last_sel_bar = Some(b);
+                    dirty[1] = Some(RECT {
+                        left: b.left.min(prev.left) - pad,
+                        top: (b.top.min(prev.top) - sel_slide).max(0),
+                        right: b.right.max(prev.right) + pad,
+                        bottom: b.bottom.max(prev.bottom) + sel_slide,
+                    });
                 }
-                top_done && sel_done && mode_done && video_done && tool_done && top_press_done && sel_press_done
+                top_done && sel_done && mode_done && video_done && tool_done && top_press_done && sel_press_done && hover_done
             });
             if done {
                 KillTimer(hw, ANIM_TIMER);

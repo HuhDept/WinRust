@@ -59,9 +59,17 @@ pub(crate) enum Handle {
 /// Active mouse drag state on the overlay.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DragKind {
+    PendingNew(i32, i32),
     New(i32, i32),
     Move { start: (i32, i32), orig: Rect },
     Resize { handle: Handle, orig: Rect },
+}
+
+/// Hover-expand animation state for the floating selection toolbar (`0.0..=1.0` elapsed progress).
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub(crate) struct SelHover {
+    pub cur: Option<(SelAction, f32)>,
+    pub prev: Option<(SelAction, f32)>,
 }
 
 /// Axis-aligned pixel rectangle (right/bottom exclusive), in overlay-local coordinates.

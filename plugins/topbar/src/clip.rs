@@ -41,7 +41,7 @@ pub(crate) use actions::text_notice;
 pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
-use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
+use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, SelHover, Stroke, Tool, TopAction, TopBarLayout};
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -79,6 +79,8 @@ pub(in crate::clip) const TOP_ANIM_MS: f32 = 160.0;
 pub(in crate::clip) const SEL_ANIM_MS: f32 = 140.0;
 pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
+pub(in crate::clip) const HOVER_ANIM_MS: f32 = 150.0;
+pub(in crate::clip) const DRAG_THRESHOLD_PX: i32 = 6;
 
 pub(in crate::clip) struct St {
     toolbar: Vec<(SelAction, bool)>,
@@ -107,6 +109,10 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) hover_win: Option<Rect>,
     pub(in crate::clip) hover_top: Option<TopAction>,
     pub(in crate::clip) hover_sel: Option<SelAction>,
+    pub(in crate::clip) hover_ink: Option<usize>,
+    pub(in crate::clip) sel_hover_anim: Option<(Option<SelAction>, Instant)>,
+    pub(in crate::clip) sel_widths: Vec<(SelAction, i32)>,
+    pub(in crate::clip) last_sel_bar: Option<Rect>,
     pub(in crate::clip) top_bar: TopBarLayout,
     pub(in crate::clip) open_at: Instant,
     pub(in crate::clip) sel_bar_at: Option<Instant>,

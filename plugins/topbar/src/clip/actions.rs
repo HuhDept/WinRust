@@ -169,6 +169,10 @@ pub(super) unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.mode = mode;
         s.tool = None;
         s.tool_anim = None;
+        s.hover_sel = None;
+        s.sel_hover_anim = None;
+        s.hover_ink = None;
+        s.last_sel_bar = None;
         s.sel_pressed = false;
         s.sel_press_anim = None;
         s.strokes.clear();
@@ -219,6 +223,10 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                     s.active_stroke = None;
                     s.tool = None;
                     s.tool_anim = None;
+                    s.hover_sel = None;
+                    s.sel_hover_anim = None;
+                    s.hover_ink = None;
+                    s.last_sel_bar = None;
                     s.sel_pressed = false;
                     s.sel_press_anim = None;
                 }

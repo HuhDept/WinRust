@@ -60,7 +60,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             let (bounds, keep) = sel_bounds(s, r);
             let chip = ui::dim_chip_rect(r, bounds, keep, s.scale);
             if chip.intersects(paint_r) {
-                draw_rrect(hdc, chip, pal.bg, Some(pal.line), (8.0 * s.scale).round() as i32);
+                draw_bar_frame(hdc, chip, pal.bg, pal.line, (8.0 * s.scale).round() as i32);
                 SetBkMode(hdc, TRANSPARENT as i32);
                 SetTextColor(hdc, pal.text);
                 let old_f = SelectObject(hdc, s.f_dim);
@@ -78,7 +78,7 @@ pub(super) unsafe fn paint(hw: HWND) {
 
         // Top segmented capture bar (Photo | Video, Region | Window | Full, Close)
         if top_bar.bar.intersects(paint_r) {
-            draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), bar_rad);
+            draw_bar_frame(hdc, top_bar.bar, pal.bg, pal.line, bar_rad);
             for sx in top_bar.seps {
                 draw_divider(hdc, sx, top_bar.bar, pal.line, s.scale);
             }
@@ -112,11 +112,11 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
 
-        // Floating selection action bar (Icons + Labels, conditional Undo)
+        // Floating selection action bar (compact icons that expand inline on hover, conditional Undo)
         if let Some(sb) = current_sel_bar(s)
             && sb.bar.intersects(paint_r)
         {
-            draw_rrect(hdc, sb.bar, pal.bg, Some(pal.line), bar_rad);
+            draw_bar_frame(hdc, sb.bar, pal.bg, pal.line, bar_rad);
             for sx in sb.seps {
                 if sx > 0 {
                     draw_divider(hdc, sx, sb.bar, pal.line, s.scale);
@@ -150,7 +150,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
         if let Some(palette) = ink::palette(s) {
-            palette.paint(hdc, s.ink);
+            palette.paint(hdc, s.ink, s.hover_ink);
         }
         lens::paint(hdc, s);
         if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {

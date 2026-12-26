@@ -54,6 +54,39 @@ unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
     Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }.offset(-vx, -vy).clamp_to(bounds)
 }
 
+/// Measures the expanded width of every selection bar button in the active UI language.
+unsafe fn measure_sel_widths(f_ico: HFONT, f_ui: HFONT, scale: f32) -> Vec<(SelAction, i32)> {
+    const ALL: [SelAction; 17] = [
+        SelAction::Tool(Tool::Pen), SelAction::Tool(Tool::Rect), SelAction::Tool(Tool::Ellipse),
+        SelAction::Tool(Tool::Arrow), SelAction::Tool(Tool::Text), SelAction::Tool(Tool::Blur),
+        SelAction::Tool(Tool::Redact), SelAction::Undo, SelAction::Scroll, SelAction::Pin,
+        SelAction::Edit, SelAction::Save, SelAction::Ocr, SelAction::Copy, SelAction::Clear,
+        SelAction::Sound, SelAction::Mic,
+    ];
+    let dc = CreateCompatibleDC(null_mut());
+    let gap = (5.0 * scale).round() as i32;
+    let pad = (18.0 * scale).round() as i32;
+    let compact = (32.0 * scale).round() as i32;
+    let mut out = Vec::with_capacity(ALL.len() + 1);
+    for act in ALL.into_iter().chain(std::iter::once(SelAction::Record)) {
+        let (glyph, label) = sel_item_meta(act);
+        if label.is_empty() {
+            out.push((act, compact));
+            continue;
+        }
+        let (wg, wl) = (crate::wide(glyph), crate::wide(label));
+        let (mut gs, mut ls): (SIZE, SIZE) = (zeroed(), zeroed());
+        let old = SelectObject(dc, f_ico);
+        GetTextExtentPoint32W(dc, wg.as_ptr(), wg.len().saturating_sub(1) as i32, &mut gs);
+        SelectObject(dc, f_ui);
+        GetTextExtentPoint32W(dc, wl.as_ptr(), wl.len().saturating_sub(1) as i32, &mut ls);
+        SelectObject(dc, old);
+        out.push((act, (gs.cx + gap + ls.cx + pad).max(compact)));
+    }
+    DeleteDC(dc);
+    out
+}
+
 /// The overlay from opening to the end. `topbar --clip` calls it directly.
 pub(crate) unsafe fn run(video: bool) {
     run_with_key(video, 0);
@@ -99,6 +132,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     let f_ui = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
     let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(icon_face()).as_ptr());
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
+    let sel_widths = measure_sel_widths(f_ico, f_ui, scale);
 
     let initial = if video { Mode::Region } else { modes::load() };
     ST.set(Some(St {
@@ -128,6 +162,10 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         hover_win: None,
         hover_top: None,
         hover_sel: None,
+        hover_ink: None,
+        sel_hover_anim: None,
+        sel_widths,
+        last_sel_bar: None,
         top_bar,
         open_at: Instant::now(),
         sel_bar_at: None,

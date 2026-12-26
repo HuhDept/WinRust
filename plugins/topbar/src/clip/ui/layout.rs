@@ -91,40 +91,91 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     TopBarLayout { bar, items, seps }
 }
 
+/// Expansion factor (`0.0..=1.0`) for one button on the compact Photo selection bar.
+pub(crate) fn sel_button_expand(hover: SelHover, act: SelAction) -> f32 {
+    if let Some((a, t)) = hover.cur && a == act {
+        return ease_out_cubic(t);
+    }
+    if let Some((a, t)) = hover.prev && a == act {
+        return 1.0 - ease_out_cubic(t);
+    }
+    0.0
+}
+
+/// Fallback expanded button width when no font measurement is available (host tests).
+pub(crate) fn default_sel_width(act: SelAction, scale: f32) -> i32 {
+    let base = match act {
+        SelAction::Tool(Tool::Pen | Tool::Rect | Tool::Text) => 68,
+        SelAction::Tool(Tool::Ellipse | Tool::Arrow) => 82,
+        SelAction::Tool(Tool::Blur) => 70,
+        SelAction::Tool(Tool::Redact) => 92,
+        SelAction::Undo | SelAction::Clear => 32,
+        SelAction::Scroll => 96,
+        SelAction::Pin | SelAction::Edit | SelAction::Ocr => 66,
+        SelAction::Save => 72,
+        SelAction::Copy => 76,
+        SelAction::Sound => 122,
+        SelAction::Mic => 136,
+        SelAction::Record => 112,
+    };
+    px(base, scale)
+}
+
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
-/// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
-/// With `video` it offers only what a recording needs: sound and microphone on or off, and Record.
+/// Photo mode keeps tools and secondary actions as compact icon squares that expand inline on hover,
+/// while keeping `Copy` labeled as the primary action. Video mode stays labeled (Sound, Mic, Record).
 pub(crate) fn selection_layout(
-    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
+    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32,
+    order: &[(SelAction, bool)], hover: SelHover, label_w: impl Fn(SelAction) -> i32,
 ) -> SelBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
     let sep = px(13, scale);
     let btn_h = px(32, scale);
-    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(14);
-    if video {
-        specs.push((SelAction::Sound, px(122, scale), false));
-        specs.push((SelAction::Mic, px(136, scale), true));
-        specs.push((SelAction::Record, px(112, scale), true));
-    } else {
-        specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
-        specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
-        specs.push((SelAction::Tool(Tool::Ellipse), px(80, scale), false));
-        specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
-        specs.push((SelAction::Tool(Tool::Text), px(64, scale), false));
-        specs.push((SelAction::Tool(Tool::Blur), px(68, scale), false));
-        specs.push((SelAction::Tool(Tool::Redact), px(117, scale), !has_undo));
-        if has_undo {
-            specs.push((SelAction::Undo, px(32, scale), true));
+    let compact = px(32, scale);
+    let photo_w = |act: SelAction| -> i32 {
+        match act {
+            SelAction::Undo | SelAction::Clear => compact,
+            SelAction::Copy => label_w(act).max(px(72, scale)),
+            _ => {
+                let k = sel_button_expand(hover, act);
+                let full = label_w(act).max(compact);
+                compact + ((full - compact) as f32 * k).round() as i32
+            }
         }
-        specs.push((SelAction::Scroll, px(100, scale), false));
-        specs.push((SelAction::Pin, px(62, scale), false));
-        specs.push((SelAction::Edit, px(64, scale), false));
-        specs.push((SelAction::Save, px(70, scale), false));
-        specs.push((SelAction::Ocr, px(64, scale), false));
-        specs.push((SelAction::Copy, px(76, scale), true));
+    };
+    let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(15);
+    if video {
+        specs.push((SelAction::Sound, label_w(SelAction::Sound).max(px(96, scale)), false));
+        specs.push((SelAction::Mic, label_w(SelAction::Mic).max(px(96, scale)), true));
+        specs.push((SelAction::Record, label_w(SelAction::Record).max(px(88, scale)), true));
+    } else {
+        for (act, has_sep) in [
+            (SelAction::Tool(Tool::Pen), false),
+            (SelAction::Tool(Tool::Rect), false),
+            (SelAction::Tool(Tool::Ellipse), false),
+            (SelAction::Tool(Tool::Arrow), false),
+            (SelAction::Tool(Tool::Text), false),
+            (SelAction::Tool(Tool::Blur), false),
+            (SelAction::Tool(Tool::Redact), !has_undo),
+        ] {
+            specs.push((act, photo_w(act), has_sep));
+        }
+        if has_undo {
+            specs.push((SelAction::Undo, compact, true));
+        }
+        for (act, has_sep) in [
+            (SelAction::Scroll, false),
+            (SelAction::Pin, false),
+            (SelAction::Edit, false),
+            (SelAction::Save, false),
+            (SelAction::Ocr, false),
+            (SelAction::Copy, true),
+        ] {
+            specs.push((act, photo_w(act), has_sep));
+        }
     }
-    specs.push((SelAction::Clear, px(32, scale), false));
+    specs.push((SelAction::Clear, compact, false));
     if !video && !order.is_empty() {
         // Keep Undo with the tools and Clear at the end. New commands remain visible.
         let group = |act| match act {
