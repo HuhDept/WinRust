@@ -1,5 +1,6 @@
 //! Background headless GPU worker thread for Liquid Glass rendering.
 use super::*;
+pub(super) use super::miss::{GpuMiss, miss_action};
 pub(super) struct Job {
     /// The surface it is for: painted again when the answer is there.
     pub(super) hwnd: isize,
@@ -20,6 +21,8 @@ static EPOCH: AtomicU32 = AtomicU32::new(0);
 /// Set once a GPU device has been created: lets a lost-device failure pause and retry instead of giving up.
 static HAD_GPU: AtomicBool = AtomicBool::new(false);
 pub(super) static READY: AtomicBool = AtomicBool::new(false);
+/// The windows painted plain because there was no GPU yet: they are painted again once there is one.
+pub(super) static PLAIN: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 /// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
 pub(super) static STATE: AtomicU8 = AtomicU8::new(0);
 pub(super) static FAILS: AtomicU32 = AtomicU32::new(0); // ms waited in a row for renders the GPU did not answer
@@ -92,6 +95,9 @@ pub(crate) fn warm() {
             return; // retired while starting: drop Headless immediately without repainting
         }
         // the dock was painted plain so far: now it can be glass
+        for w in std::mem::take(&mut *PLAIN.lock().unwrap_or_else(|e| e.into_inner())) {
+            unsafe { invalidate_if_visible(w as HWND) };
+        }
         unsafe { invalidate_if_visible(crate::BAR.load(Relaxed) as HWND) };
         while let Ok((mut job, mut reply)) = rx.recv() {
             if EPOCH.load(Relaxed) != mine {
@@ -207,32 +213,6 @@ pub(super) unsafe fn invalidate_if_visible(hwnd: HWND) {
     }
 }
 
-/// Reason a glass render job did not produce usable pixels on this paint.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum GpuMiss {
-    Pending { hung: bool, waited_ms: u32 },
-    Superseded,
-    QueueFull,
-    BadReply,
-    Unavailable,
-}
-
-/// Computes `(next_fails, pause_gpu, retry_paint)` after a missed GPU render.
-/// Only a superseded job on a healthy, visible window triggers an immediate repaint;
-/// a full queue, invalid reply, or paused GPU never spins in a tight `WM_PAINT` loop.
-pub(super) fn miss_action(miss: GpuMiss, prev_fails: u32, worker_ready: bool, visible: bool) -> (u32, bool, bool) {
-    let (cost, hung, retry_candidate) = match miss {
-        GpuMiss::Pending { hung, waited_ms } => (waited_ms.saturating_add(1), hung, false),
-        GpuMiss::Superseded => (1, false, true),
-        GpuMiss::QueueFull | GpuMiss::BadReply => (250, false, false),
-        GpuMiss::Unavailable => (1000, true, false),
-    };
-    let next_fails = prev_fails.saturating_add(cost);
-    let pause = hung || next_fails >= 1000;
-    let retry = retry_candidate && !pause && worker_ready && visible;
-    (if pause { 0 } else { next_fails }, pause, retry)
-}
-
 struct Scene {
     img: Option<ImageId>,
     next: Option<(u32, u32, Vec<u8>)>,
@@ -288,10 +268,13 @@ impl App for Scene {
                 ..r
             }
         } else {
-            let mut m = Material::THICK;
-            m.blur *= 1.35 - 0.7 * k;
-            m
+            let ([dark, light], blur) = if self.mat == Mat::Strip { (STRIP, 1.6) } else { (PANEL, 1.7 - 0.5 * k) };
+            Material { blur: Material::THICK.blur * blur, dark_range: dark, light_range: light, ..Material::THICK }
         };
+        if self.mat == Mat::Strip {
+            // nothing is bent and no edge is lit: the strip runs along the screen's edge and is no thicker than a line of text
+            (m.refraction, m.outer_refraction, m.dispersion, m.rim, m.inner_glow, m.inner_shadow, m.dark_edge) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        }
         m.shadow = 0.0;
         m.light_spill = 0.0;
         Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});

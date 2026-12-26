@@ -17,12 +17,19 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
         let cm = cal_metrics();
         let cy = cm.clock_h;
+        let glass = style().glass();
+        if glass && !CAL_MINI.get() {
+            // the clock with the month, the reminders and the notifications, each that is shown on a pane of its own
+            plate(dc, r(6, 6, w - 6, cm.rem_y - 5), card, sc(30));
+            if cm.show_rem { plate(dc, r(6, cm.rem_y + 1, w - 6, cm.note_y - 4), card, sc(30)); }
+            if cm.show_notifs { plate(dc, r(6, cm.note_y + 2, w - 6, cm.note_y + NOTES_H - 6), card, sc(30)); }
+        }
         if cm.show_clock {
             let now = display_now();
             SelectObject(dc, f_big);
             text(dc, &cal_clock_time(&now), r(18, 10, w - 18, 48), pal().text, DT_LEFT);
             SelectObject(dc, f_small);
-            text(dc, &cal_clock_date(&now), r(18, 48, w - 18, 68), pal().accent, DT_LEFT);
+            text(dc, &cal_clock_date(&now), r(18, 48, w - 18, 68), accent_ink(), DT_LEFT);
             fill(dc, r(16, CAL_CLOCK_H - 2, w - 16, CAL_CLOCK_H - 1), pal().line, 0);
         }
         let (y, m) = CAL.get();
@@ -44,7 +51,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let picked = pick_day();
         if (picked.0, picked.1) == (y, m) {
             if let Some(label) = day_distance((n.0, n.1, n.2), picked) {
-                text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), pal().accent, DT_LEFT);
+                text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), accent_ink(), DT_LEFT);
             }
         }
         for (i, d) in weekday_initials().iter().enumerate() {
@@ -54,10 +61,11 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         // week numbers left of the rows, with the clock's; a row is one week only where weeks start on Monday
         let rule = week_rule();
         if settings::clock_format::shows_week() && rule.first_day == 0 {
+            let aside = if glass && !CAL_MINI.get() { 4 } else { 0 }; // clear of the pane's edge
             SelectObject(dc, f_tiny);
             for row in 0..=(first + dim - 1) / 7 {
                 let week = crate::week::number(y, m, (7 * row - first + 1).max(1), rule);
-                text(dc, &week.to_string(), rm(2, cy + 84 + 40 * row, 18, cy + 120 + 40 * row), pal().dim, DT_CENTER);
+                text(dc, &week.to_string(), rm(2 + aside, cy + 84 + 40 * row, 18 + aside, cy + 120 + 40 * row), pal().dim, DT_CENTER);
             }
         }
         let page = calendar_page();
@@ -75,13 +83,13 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             if today {
                 fill(dc, cell, pal().accent, round);
             } else if picked == (y, m, d) {
-                fill(dc, cell, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
+                tint(dc, cell, pal().bg, mix(pal().bg, pal().text, 0.14), round); // the day the reminders below are for
             } else {
                 g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
             }
             let off = mark.is_some_and(|x| x.off);
-            let red = mix(BAD, pal().text, 0.2); // a day off, readable on the light and the dark ground
-            let ink = if today { pal().bg } else if off { red } else { pal().text };
+            let red = readable(mix(BAD, pal().text, 0.2)); // a day off, readable on the light and the dark ground
+            let ink = if today { over_accent() } else if off { red } else { pal().text };
             if mark.is_some() && !off {
                 // a working day: a short bar above the number
                 let (cx, top) = ((cell.left + cell.right) / 2, cell.top + sc(mz(2)));
@@ -104,7 +112,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                     ((cell.left + cell.right) / 2, cell.bottom - sc(mz(5)))
                 };
                 let dot = sc(mz(2));
-                fill(dc, RECT { left: cx - dot, top: cy_dot - dot, right: cx + dot, bottom: cy_dot + dot }, if today { pal().bg } else { pal().accent }, 2 * dot);
+                fill(dc, RECT { left: cx - dot, top: cy_dot - dot, right: cx + dot, bottom: cy_dot + dot }, if today { over_accent() } else { accent_ink() }, 2 * dot);
             }
         }
         if !cm.show_rem && !cm.show_notifs {
@@ -113,7 +121,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         if cm.show_rem {
             // reminders for the picked day
             let ry = cm.rem_y;
-            fill(dc, r(16, ry - 2, w - 16, ry - 1), pal().line, 0);
+            if !glass { fill(dc, r(16, ry - 2, w - 16, ry - 1), pal().line, 0); }
             SelectObject(dc, f_semi);
             let (rems, first, total) = &page.reminders;
             if REM_PAST.get() { // in place of the day: the reminders are right under the field
@@ -123,7 +131,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 } else {
                     t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший", fr: "Cette heure est déjà passée : choisissez-en une plus tard", de: "Diese Zeit ist schon vorbei: Wählen Sie eine spätere", tr: "Bu saat geçti: daha geç bir saat seçin")
                 };
-                text(dc, why, r(20, ry + 6, w - 20, ry + 34), WARN, DT_LEFT);
+                text(dc, why, r(20, ry + 6, w - 20, ry + 34), readable(WARN), DT_LEFT);
             } else {
                 text(dc, &day_heading(picked, page.picked_day.as_ref()), RECT { right: rem_every(w).left - sc(4), ..r(20, ry + 6, w, ry + 34) }, pal().text, DT_LEFT);
                 g(Act::RemEvery, rem_every(w), pal().bg, pal().hover, sc(8));
@@ -134,12 +142,12 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                     }
                     label => {
                         SelectObject(dc, f_small);
-                        text(dc, label, rem_every(w), pal().accent, DT_CENTER);
+                        text(dc, label, rem_every(w), accent_ink(), DT_CENTER);
                     }
                 }
             }
             let (inp, add) = (rem_input(w), rem_add(w));
-            fill(dc, inp, mix(card, pal().text, 0.06), sc(10));
+            tint(dc, inp, card, mix(card, pal().text, 0.06), sc(10));
             SelectObject(dc, f_small);
             let typed = REM_TEXT.with_borrow(|t| t.clone());
             let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
@@ -148,11 +156,11 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             }
             fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
             g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
-            text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Neu", tr: "Ekle"), add, pal().bg, DT_CENTER);
+            text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Neu", tr: "Ekle"), add, over_accent(), DT_CENTER);
             for (i, rm) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
-                fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
-                text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), r(20, top, 64, top + 26), if crate::rem::missed(rm.at, crate::rem::now()) { WARN } else { pal().accent }, DT_LEFT);
+                tint(dc, rem_del(w, i as i32), card, mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
+                text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), r(20, top, 64, top + 26), if crate::rem::missed(rm.at, crate::rem::now()) { readable(WARN) } else { accent_ink() }, DT_LEFT);
                 let label = every_label(rm.every);
                 text(dc, &if label.is_empty() { rm.text.clone() } else { format!("{label} · {}", rm.text) }, r(66, top, w - 48, top + 26), pal().text, DT_LEFT);
                 let x = rem_del(w, i as i32);
@@ -170,7 +178,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         }
         // notifications
         let ny = cm.note_y;
-        fill(dc, r(16, ny - 2, w - 16, ny - 1), pal().line, 0);
+        if !glass { fill(dc, r(16, ny - 2, w - 16, ny - 1), pal().line, 0); }
         SelectObject(dc, f_semi);
         text(dc, t!("Уведомления", "Notifications", ar: "الإشعارات", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення", fr: "Notifications", ar: "الإشعارات", de: "Benachrichtigungen", tr: "Bildirimler"), r(20, ny + 6, w - 120, ny + 34), pal().text, DT_LEFT);
         let list = &page.notes;
@@ -184,7 +192,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                     scroll_mark(dc, w, ny + 40, NOTES_H - 48, crate::notif::ROWS, page.first, page.total);
                 }
                 for (n, rect, x) in note_cards(notes, w) {
-                    g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
+                    if glass { tint(dc, rect, card, mix(card, pal().text, 0.04), sc(20)); }
+                    g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), if glass { sc(20) } else { sc(10) });
                     SelectObject(dc, f_label);
                     let title = RECT { left: sc(24), top: rect.top + sc(6), right: sc(w - 56), bottom: rect.top + sc(24) };
                     text(dc, &n.app, title, pal().text, DT_LEFT);

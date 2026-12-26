@@ -59,7 +59,7 @@ unsafe fn covered_on_monitor(w: HWND, bar: HWND, monitor: RECT) -> bool {
         if above.is_null() || !seen.insert(above) {
             return false;
         }
-        if above == bar || second::is_bar(above) || IsWindowVisible(above) == 0 || IsIconic(above) != 0 {
+        if above == bar || second::is_bar(above) || menubar::window() == Some(above) || IsWindowVisible(above) == 0 || IsIconic(above) != 0 {
             continue;
         }
         let mut cloaked = 0u32;

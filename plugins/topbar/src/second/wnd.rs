@@ -43,7 +43,15 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
+            fly::pressed();
             if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
+            if let Some(g) = crate::mac::groups::at(i) {
+                if msg == WM_LBUTTONDOWN && let Some(cx) = at_monitor(hwnd, || dock::button_cx(hwnd, i)) {
+                    fly::click_dock_group(g.idx, cx);
+                    fly::move_menu(cx, hwnd, at_top());
+                }
+                return;
+            }
             if msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 2 { return; }
             if (shift_click(msg, wp) || (msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 1)) && let Some(button) = button_key(i) {
                 launch_instance(button);
@@ -244,3 +252,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     0
 }
 
+/// Frees the back buffer of the window `w`, which closed.
+pub(crate) unsafe fn drop_frame(w: HWND) {
+    if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
+        slot.get().release();
+    }
+}

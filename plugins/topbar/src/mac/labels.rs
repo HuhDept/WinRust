@@ -82,6 +82,9 @@ pub(crate) unsafe fn label(i: i32) -> String {
     if i == 0 {
         return t!("Пуск", "Start", ar: "ابدأ", ja: "スタート", pt: "Iniciar", zh: "开始", es: "Iniciar", tw: "開始", uk: "Пуск", fr: "Démarrer", de: "Start", tr: "Başlat").into();
     }
+    if let Some(g) = groups::at(i) {
+        return g.name;
+    }
     let Some((exe, w, pin_id, stem)) = button_app(i as usize) else { return String::new() };
     let name = real_name(&exe, w, &pin_id);
     if !name.is_empty() {

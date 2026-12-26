@@ -262,6 +262,7 @@ pub(crate) unsafe fn update(main: HWND) {
 }
 
 pub(crate) unsafe fn invalidate() {
+    crate::menubar::invalidate();
     for (w, _) in bars() {
         InvalidateRect(w, null(), 0);
     }
@@ -281,9 +282,7 @@ pub(crate) unsafe fn release() {
         KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
         dock::forget(w);
         DestroyWindow(w);
-        if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
-            slot.get().release();
-        }
+        drop_frame(w);
     }
     restore_work_areas();
 }

@@ -130,6 +130,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             });
             v
         }
+        Kind::Group => group_rects(w, h),
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
             let mut v = if crate::start_win7() {
@@ -174,10 +175,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 nodes_v
+            } else if grid() {
+                start::launchpad::tiles(w).into_iter().map(|(rc, i)| (rc, Act::App(i))).collect()
             } else if crate::mac() {
                 let f = filtered();
                 let s = SCROLL.get();
-                let indent = if grid() { 0 } else { sc(FOLDER_HALF_ICON) };
+                let indent = sc(FOLDER_HALF_ICON);
                 let rows_n = (s + start_rows()).min(f.len()).saturating_sub(s);
                 // worked out before app_rect(): it reaches favourites(), which takes APPS again (a second lock would deadlock)
                 let mut indented = vec![false; rows_n];
@@ -224,43 +227,31 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
-                    if let Some((og, _, members)) = open_group_snapshot() {
-                        let vis_rows = group_visible_rows(h, members.len());
-                        let card = group_card_rect(w, h, members.len());
-                        v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
-                        v.push((card, Act::PinGroupCard));
-                        v.push((group_title_rect(card), Act::PinGroupTitle));
-                        for j in 0..members.len() {
-                            if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
-                                v.push((mrc, Act::PinGroupMember(j)));
-                            }
-                        }
-                    }
+                if (!crate::mac() || start::launchpad::on()) && QUERY.with_borrow(|q| q.is_empty()) {
+                    v.extend(group_rects(w, h));
                 }
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
             if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
-                if let Some((og, _, members)) = open_group_snapshot() {
-                    let vis_rows = group_visible_rows(h, members.len());
-                    let card = group_card_rect(w, h, members.len());
-                    v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
-                    v.push((card, Act::PinGroupCard));
-                    v.push((group_title_rect(card), Act::PinGroupTitle));
-                    for j in 0..members.len() {
-                        if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
-                            v.push((mrc, Act::PinGroupMember(j)));
-                        }
-                    }
-                }
+                v.extend(group_rects(w, h));
             }
             v
         }
     }
 }
 
+/// The open group's card in a panel `w` by `h`: what is behind it, the card, its title and its apps.
+fn group_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
+    let Some((og, _, members)) = open_group_snapshot() else { return vec![] };
+    let (rows, card) = (group_visible_rows(h, members.len()), group_card_rect(w, h, members.len()));
+    let mut v = vec![(r(0, 0, w, h), Act::PinGroupBackdrop), (card, Act::PinGroupCard), (group_title_rect(card), Act::PinGroupTitle)];
+    v.extend((0..members.len()).filter_map(|j| Some((group_member_rect(card, j, members.len(), og.scroll_row, rows)?, Act::PinGroupMember(j)))));
+    v
+}
+
 pub(super) fn act_at(k: Kind, x: i32, y: i32) -> Option<(RECT, Act)> {
     if k == Kind::Cal { return calendar_hit(x, y); }
+    if k == Kind::Start && start::ctx::is_open() { return start::ctx::hit(x, y); } // nothing behind the open menu
     rects(k).into_iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 

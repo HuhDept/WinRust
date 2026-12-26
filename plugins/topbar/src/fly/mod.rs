@@ -17,7 +17,7 @@ mod uninstall;
 pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
-pub(crate) use draw::win7;
+pub(crate) use draw::{tint, win7};
 mod hover;
 mod ime;
 mod reads;
@@ -27,6 +27,7 @@ mod actions_panel;
 mod layout;
 mod menu_keys;
 mod open;
+mod dock_group;
 mod panel;
 mod panel_keys;
 mod pos;
@@ -45,6 +46,7 @@ use hover::*;
 use layout::*;
 use open::*;
 pub(crate) use open::preview_start_settings;
+pub(crate) use dock_group::*;
 use panel::*;
 use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
@@ -56,8 +58,7 @@ pub(crate) use wnd::on_external_foreground;
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
-pub use state::{MItem, sleep_now};
-pub(crate) use state::{menu_row_h, menu_width};
+pub(crate) use state::{MItem, menu_row_h, menu_width, sleep_now};
 pub(crate) use sync::{bt_changed, radios_changed, wifi_changed};
 use reads::ReadSlot;
 pub(crate) use appicons::*;
@@ -65,7 +66,7 @@ pub(crate) use start::*;
 use radio::*;
 use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
-use start_pins_ui::*;
+pub(crate) use start_pins_ui::{default_group_name, *};
 use calendar::*;
 use cal_clock::*;
 use tiles::*;
@@ -87,6 +88,7 @@ pub enum Kind {
     Cal,
     Start,
     Menu, // right-click menu of the bar
+    Group, // the open group of the Oxid dock
     Tools, // Win7: the dropdown strip of Search, Task View, Recycle Bin and the gear
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -192,7 +194,6 @@ const START_FOOT: i32 = 112;
 const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
 
-
 const GROUP: &str = "group:";
 static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
 
@@ -240,9 +241,9 @@ pub fn any_open() -> bool {
     FLY.get().is_some()
 }
 
-/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
+/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one (one that hangs from the top bar does not call the dock up).
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
-    current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
+    !(FIN_TOP.get() && crate::menubar::on()) && current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
 }
 
 pub(crate) fn current_hwnd() -> Option<HWND> {
@@ -291,7 +292,6 @@ pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { gla
 pub fn note(s: &str) {
     NOTE.set(s.to_string());
 }
-
 
 /// Shared by the projection tile and Win+P.
 pub(super) unsafe fn project() {

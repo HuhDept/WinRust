@@ -93,17 +93,12 @@ pub(super) unsafe fn start_menu(cx: i32) {
     let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", fr: "Démarrer", tr: "Başlat", tw: "開始", uk: "Пуск").to_string(), String::new());
     fly::menu(cx, Some(head), items, move |i| {
         let Some(&to) = targets.get(i) else { return };
-        let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
         match to {
             "!term" => open_terminal(),
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
-            "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
-            "!sleep" => if ask_power(1) { fly::sleep_now() },
-            "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
-            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
-            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
+            "!lock" | "!sleep" | "!hibernate" | "!restart" | "!shutdown" => power_target(to),
             _ => open(&wide(to)),
         }
     });
@@ -117,6 +112,21 @@ pub(crate) fn winrust_settings() -> Option<PathBuf> {
 pub(crate) unsafe fn open_bar_settings() {
     if !winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &["topbar"])) {
         bar_settings();
+    }
+}
+
+/// Leaves the PC as `to` says (a "!" target of the Win+X menu), after its question. A Windows update that waits goes with it.
+pub(crate) unsafe fn power_target(to: &str) {
+    let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
+    let update = crate::mac() && crate::mac::update_waits();
+    match to {
+        "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
+        "!sleep" => if ask_power(1) { fly::sleep_now() },
+        "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
+        "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
+        "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
+        "!signout" => if ask_power(5) { _ = winrust_common::power::Action::SignOut.run() },
+        _ => {}
     }
 }
 

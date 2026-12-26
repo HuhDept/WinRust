@@ -34,14 +34,20 @@ pub(crate) enum Mat {
     Bar,
     /// Start, menus and panels: thicker, so text over busy windows stays legible.
     Panel,
+    /// The bar at the top of the screen: frosted and even, so its small text reads over any wallpaper.
+    Strip,
     /// Small labels over the dock: a plain fill, no glass (they come and go with the pointer).
     Label,
 }
 
+/// How dark and how bright the glass of small text may get, whatever is behind it: on dark glass, then on light.
+pub(crate) const STRIP: [(f32, f32); 2] = [(0.05, 0.27), (0.80, 1.0)];
+pub(crate) const PANEL: [(f32, f32); 2] = [(0.08, 0.25), (0.84, 1.0)];
 
 mod capture;
 mod fade;
 mod gpu;
+mod miss;
 mod strip;
 mod surface;
 mod tilt_fill;

@@ -22,6 +22,7 @@ unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
 
 unsafe fn point_in_any_bar(pt: POINT) -> bool {
     point_in_window(BAR.load(Relaxed) as HWND, pt)
+        || crate::menubar::window().is_some_and(|w| point_in_window(w, pt))
         || crate::second::bars().into_iter().any(|(b, _)| point_in_window(b, pt))
 }
 
@@ -241,6 +242,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             end_group_rename_drag();
             cancel_pin_drag(false);
             start_bar::forget();
+            start::hold::cancel();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             InvalidateRect(hw, null(), 0);
         }

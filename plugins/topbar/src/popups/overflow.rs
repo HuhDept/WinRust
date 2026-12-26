@@ -115,8 +115,12 @@ unsafe fn fly_layout(w: HWND, start: u64) -> (i32, i32, i32, i32) {
     let (_, fw, fh) = fly_size();
     let (x, y) = fly_pos(fw, fh);
     TF_ANIM.set((start, x, y));
-    let radius = rr(12).min(fly_px(12));
-    SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, radius, radius), 1);
+    if mac() {
+        SetWindowRgn(w, null_mut(), 0); // the glass has its own corners
+    } else {
+        let radius = rr(12).min(fly_px(12));
+        SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, radius, radius), 1);
+    }
     (x, y, fw, fh)
 }
 
@@ -124,6 +128,7 @@ unsafe fn fly_layout(w: HWND, start: u64) -> (i32, i32, i32, i32) {
 pub(crate) unsafe fn fly_refresh() {
     let bar = BAR.load(Relaxed) as HWND;
     InvalidateRect(bar, null(), 0);
+    menubar::invalidate();
     let w = TRAYFLY.get();
     if IsWindowVisible(w) == 0 {
         return;
@@ -145,14 +150,16 @@ pub(crate) unsafe fn fly_toggle() {
     }
     TRAY_MENU_OWNER.set(0);
     FHOT.set(-1);
-    FLY_OVER.set((null_mut(), 0));
+    FLY_OVER.set(menubar::chevron_at().unwrap_or((null_mut(), 0)));
     let (x, y, fw, fh) = fly_layout(w, now_ms());
     let animate = winrust_common::motion::enabled();
-    SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
+    mac_glass(w);
+    if !mac() { SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); } // tf_step fades it in; opaque at once with animation effects off
     let slide = if animate { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     crate::fullscreen::keep_bar_awake();
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+    menubar::invalidate();
     if animate {
         winrust_common::frames::next(w, 1);
     }
@@ -174,51 +181,10 @@ pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
 }
 
-/// Deduplicates tray menu entries by process key (`toggle_shown` acts on the exe key), keeping first-seen order and
-/// preferring a non-empty tooltip if a later icon for the same process provides one (#615).
-pub(crate) fn dedup_tray_entries<I>(entries: I) -> Vec<(String, String)>
-where
-    I: IntoIterator<Item = (String, String)>,
-{
-    let mut out: Vec<(String, String)> = Vec::new();
-    for (key, tip) in entries {
-        if let Some(existing) = out.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(&key)) {
-            if existing.1.is_empty() && !tip.is_empty() {
-                existing.1 = tip;
-            }
-        } else {
-            out.push((key, tip));
-        }
-    }
-    out
-}
-
-/// Right-click on the chevron: checked list of which tray icons stay on the bar (touchpad-friendly: two-finger tap).
-pub(crate) unsafe fn choose_shown() {
-    let shown = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
-    let all: Vec<(String, String)> = TAPPS.with_borrow(|t| {
-        dedup_tray_entries(t.iter().filter(|x| !x.hidden).map(|x| (x.key.clone(), x.tip.lines().next().unwrap_or("").trim().to_string())))
-    });
-    let items = all.iter().map(|(key, tip)| fly::MItem::new(if tip.is_empty() { key.clone() } else { tip.clone() }).on(shown.contains(key))).collect();
-    let head = (
-        null_mut(),
-        "\u{E7F4}",
-        t!("Значки на панели", "Icons on the bar", ja: "バー上のアイコン", pt: "Ícones na barra", zh: "任务栏上的图标", es: "Iconos en la barra", fr: "Icônes de la barre", tw: "工作列上的圖示", uk: "Значки на панелі", ar: "الأيقونات على الشريط").to_string(),
-        t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıklayın", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати", ar: "انقر للإظهار أو الإخفاء").to_string(),
-    );
-    let bar = BAR.load(Relaxed) as HWND;
-    fly::menu(tip_cx(&bar_layout(bar), TAPP), Some(head), items, move |i| {
-        if let Some((key, _)) = all.get(i) {
-            toggle_shown(key);
-            unsafe { fly_refresh() };
-        }
-    });
-}
-
 /// How far the tray flyout still is from its place at opening progress `e` (0..1): it rises toward the bar's far side.
 pub(super) unsafe fn tf_slide(e: f32) -> i32 {
     let d = ((1.0 - e) * sc(14) as f32) as i32;
-    if at_top() { -d } else { d }
+    if at_top() || menubar::window() == Some(FLY_OVER.get().0) { -d } else { d }
 }
 
 /// Opening progress 0..1 of the tray flyout, eased, and of its icon `n` (each one starts 25 ms after the previous).

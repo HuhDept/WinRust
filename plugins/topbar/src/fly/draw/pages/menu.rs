@@ -45,7 +45,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
         });
         let rs = rects(k);
         if crate::mac() {
-            mac_menu_rows(dc, &rs, &hot, [f_txt, f_small, f_gs, f_semi]);
+            mac_menu_rows(dc, &rs, &hot, [f_txt, f_small, f_gs, f_semi, f_glyph]);
         } else {
             menu_heads(dc, f_small, pal().line);
         }

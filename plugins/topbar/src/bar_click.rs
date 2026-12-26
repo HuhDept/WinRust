@@ -109,6 +109,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         0 if left => if !start_program::open_chosen() { fly::toggle_click(fly::Kind::Start) },
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
+            if let Some(g) = mac::groups::at(h) {
+                if left { fly::click_dock_group(g.idx, tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), h)); }
+                return;
+            }
             if mid && opt(Opt::MidNew) == 2 { return; }
             if mid && opt(Opt::MidNew) == 1 {
                 if let Some(button) = button_key(h) {
@@ -119,42 +123,12 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             let (wins, pin) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
-                (None, true) => {
+                (None, true) => if let Some(p) = pin {
                     clear_toggle();
-                    let launch = PINS.with_borrow_mut(|pins| pin.and_then(|i| pins.get_mut(i)).map(|p| {
-                        if !p.file_manager {
-                            p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
-                        }
-                        (p.file_manager, p.lnk.clone(), p.target.clone())
-                    }));
-                    if let Some((manager, lnk, target)) = launch {
-                        if mac_dock() {
-                            // the Mac's launch bounce, until the app's window shows up
-                            if let Some(p) = pin {
-                                mac::bounce(-(p as isize) - 1, false);
-                            }
-                        }
-                        if manager {
-                            if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
-                        } else {
-                            // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
-                            // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
-                            // restores its own real window (#1787, #1405, #1607). Exception (#1948): when the hidden window
-                            // is that tray app's real main window it is shown directly, because launching only forwards to
-                            // the hidden instance and shows nothing.
-                            let hidden = hidden_window_of(&target);
-                            let tray = app_has_tray_icon(&target, 0);
-                            if hidden_pin_action(hidden.is_some(), tray, hidden.is_some_and(|(_, tray_main)| tray_main)) == PinAction::ShowHidden {
-                                if let Some((w, _)) = hidden {
-                                    let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
-                                    ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
-                                    bring(w);
-                                }
-                            } else {
-                                open(&lnk);
-                            }
-                        }
+                    if mac_dock() {
+                        mac::bounce(-(p as isize) - 1, false); // the Mac's launch bounce, until the app's window shows up
                     }
+                    launch_pin(p);
                 }
                 (Some(&w), false) => close_window(w), // right / middle click
                 // several windows of one app: pick which one (the same list the right-click menu opens with)
@@ -179,6 +153,38 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         }
         _ => {}
+    }
+}
+
+/// Starts the pinned app `pin`, or shows the window it hid.
+pub(crate) unsafe fn launch_pin(pin: usize) {
+    let launch = PINS.with_borrow_mut(|pins| pins.get_mut(pin).map(|p| {
+        if !p.file_manager {
+            p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
+        }
+        (p.file_manager, p.lnk.clone(), p.target.clone())
+    }));
+    if let Some((manager, lnk, target)) = launch {
+        if manager {
+            if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
+        } else {
+            // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
+            // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
+            // restores its own real window (#1787, #1405, #1607). Exception (#1948): when the hidden window
+            // is that tray app's real main window it is shown directly, because launching only forwards to
+            // the hidden instance and shows nothing.
+            let hidden = hidden_window_of(&target);
+            let tray = app_has_tray_icon(&target, 0);
+            if hidden_pin_action(hidden.is_some(), tray, hidden.is_some_and(|(_, tray_main)| tray_main)) == PinAction::ShowHidden {
+                if let Some((w, _)) = hidden {
+                    let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
+                    ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
+                    bring(w);
+                }
+            } else {
+                open(&lnk);
+            }
+        }
     }
 }
 

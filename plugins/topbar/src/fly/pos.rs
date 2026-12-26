@@ -91,11 +91,12 @@ pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     }
 }
 
-/// The bar of the other monitor the open panel is on, None on the main bar's monitor.
+/// The bar of the other monitor the open panel is on, or the top bar it hangs from; None over the main bar.
 pub(super) unsafe fn second_bar() -> Option<HWND> {
     let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
     let here = monitor(FH.get());
     crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+        .or_else(|| crate::menubar::window().filter(|_| FIN_TOP.get())) // a panel under the top bar
 }
 
 /// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
@@ -194,17 +195,17 @@ unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let edge = crate::second::current_edge();
+    let edge = crate::second::edge_of(bar_hwnd);
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
-    let start_left = crate::mac_dock() || i18n::style::align_left();
+    let start_left = crate::mac_dock() && !start::launchpad::on() || i18n::style::align_left();
     let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
     let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
     FIN.set((x, y));
-    FIN_TOP.set(top);
+    FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
     settle(k, x, y, w, h);
 }
 
@@ -224,21 +225,23 @@ unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
 /// Moves the just opened menu next to another monitor's bar and centres it on screen x `cx` (in that monitor's real
 /// pixels): a right click on that bar opens its menu over the click, the way a right click on the primary bar does.
 pub(crate) fn move_menu(cx: i32, bar: HWND, top: bool) {
-    if is_open(Kind::Menu) {
-        unsafe { at_bar(bar, |b| place_menu(cx, b, top)) };
+    if matches!(open_kind(), Some(Kind::Menu | Kind::Group)) {
+        unsafe { at_bar(bar, |b| place_menu(cx, bar, b, top)) };
     }
 }
 
-unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
-    let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
+unsafe fn place_menu(cx: i32, bar_hwnd: HWND, bar: RECT, top: bool) {
+    let edge = crate::second::edge_of(bar_hwnd);
+    let k = open_kind().unwrap_or(Kind::Menu);
+    let (w, h) = (sc(size(k).0), sc(size(k).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), edge);
     FIN.set((x, y));
-    FIN_TOP.set(top);
-    settle(Kind::Menu, x, y, w, h);
+    FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
+    settle(k, x, y, w, h);
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -275,7 +278,7 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
 
 /// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
 pub(super) fn opens_at_left(k: Kind) -> bool {
-    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock())
+    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock() && !start::launchpad::on())
 }
 
 pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_left: bool, menu_x: i32, margin: i32) -> i32 {
@@ -283,7 +286,7 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
     let raw = match k {
         Kind::Start | Kind::Tools if start_left => bar_x,
         Kind::Start | Kind::Tools => bar_x + (bar_w - w) / 2,
-        Kind::Menu => menu_x,
+        Kind::Menu | Kind::Group => menu_x,
         Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)

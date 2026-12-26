@@ -5,6 +5,9 @@ use pages::*;
 pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
+pub(super) use mac::{mac_menu_head, mac_menu_row};
+mod glass;
+pub(crate) use glass::*;
 pub(crate) mod win7;
 pub(crate) use win7::*;
 use super::*;
@@ -17,6 +20,12 @@ pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
     }
     fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
+}
+
+/// A card of a panel with corners of `rad` px across: a pane on the glass, a raised surface elsewhere. What lies over
+/// other things (a menu in a panel) is a `surface` everywhere.
+pub(super) unsafe fn plate(dc: HDC, rc: RECT, base: u32, rad: i32) {
+    if style().glass() { crate::mac::glass_card(dc, rc, 0.0, rad / 2) } else { surface(dc, rc, base, rad) }
 }
 
 /// The hairline edge of a card: the light style draws a line, the dark one lifts the base a little.
@@ -168,15 +177,15 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
+        Kind::Group => {} // `folders` draws it
         Kind::Start if crate::start_win7() => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
-    if k == Kind::Start {
-        start_bar::paint(dc);
-    }
-
+    if k == Kind::Start { start_bar::paint(dc); }
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
+    if matches!(k, Kind::Start | Kind::Group) { folders(dc, bits, (cr.right, cr.bottom), [f_small, f_title]); }
+    if k == Kind::Start { start::ctx::paint(dc, bits, (cr.right, cr.bottom), [f_txt, f_small, f_glyph]); }
     panel_keys::ring(dc, k);
     drop(_pc);
     if glass {
@@ -269,15 +278,6 @@ unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
     let kr = sc(10);
     fill(dc, RECT { left: x - kr - 1, top: m - kr, right: x + kr + 1, bottom: m + kr + sc(2) }, mix(card(), 0, 0.22), 2 * kr + 2);
     fill(dc, RECT { left: x - kr, top: m - kr, right: x + kr, bottom: m + kr }, if style().light() { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
-}
-
-/// Corner radius of a panel of glass: menus are tighter, like a Mac's.
-fn glass_radius(k: Kind) -> i32 {
-    match k {
-        Kind::Menu => sc(12),
-        Kind::Quick => sc(28), // rounder: what is in it is capsules and circles
-        _ => sc(20),
-    }
 }
 
 #[test]

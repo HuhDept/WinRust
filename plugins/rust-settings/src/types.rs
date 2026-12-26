@@ -234,8 +234,7 @@ pub(crate) enum Prompt {
     /// The network and whether it is a hidden one (then an empty password means an open network).
     Key(wifi::Net, bool),
     /// The mobile hotspot's network name / password.
-    HotName,
-    HotPass,
+    HotName, HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
@@ -255,6 +254,7 @@ pub(crate) struct Theme {
     pub(crate) square: bool,
     pub(crate) glass: bool, // translucent cards over the aurora, see glass.rs
     pub(crate) light: bool,
+    pub(crate) liquid: bool, // cards of liquid glass on the desktop's picture
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

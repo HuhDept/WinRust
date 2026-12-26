@@ -22,6 +22,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
     reset_start_wheel();
     unsafe {
         close_start_letters();
+        closing();
         close_pin_group(h, true);
         cancel_pin_drag(true);
     }

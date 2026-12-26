@@ -252,7 +252,7 @@ pub fn context_menu(x: i32) {
             Some(B::SideBySide) => crate::arrange::arrange(B::SideBySide),
             Some(B::ShowDesktop) => winrust_common::desktop::toggle(),
             // with rtaskmgr-win32 installed this is our task manager; a full path because explorer.exe does not search PATH
-            Some(B::TaskMgr) => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
+            Some(B::TaskMgr) => open_task_manager(),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
@@ -267,16 +267,22 @@ pub fn context_menu(x: i32) {
                 i18n::style::set_bar_opacity(steps[next]);
                 crate::settings::relook(false);
             }
-            Some(B::Oxid) => {
-                let glass = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists());
-                if let Some(exe) = glass.as_ref() {
-                    let _ = winrust_common::launch::executable_args(exe, &[]); // as the session user when the bar runs elevated
-                }
-            }
+            Some(B::Oxid) => open_oxid(),
             Some(B::Purge) => crate::open_purge(),
             Some(B::CloseBar) => crate::close_bar(), // quits the bar, brings the Windows taskbar back
         }
     });
+}
+
+pub(crate) unsafe fn open_task_manager() {
+    open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))));
+}
+
+/// Oxid's own settings, a program beside the bar.
+pub(crate) unsafe fn open_oxid() {
+    if let Some(exe) = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists()) {
+        let _ = winrust_common::launch::executable_args(&exe, &[]); // as the session user when the bar runs elevated
+    }
 }
 
 pub(crate) fn admin_label() -> &'static str {
@@ -285,7 +291,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, location_label, open_mixer, output_title, pin_label, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
 pub(in crate::fly) use actions::{output_items};

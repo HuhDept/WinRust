@@ -8,7 +8,7 @@ mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, LANG_TRY, OWN_SWITCH, takes_win_space};
+pub(crate) use layouts::{lang_short_of as short_of, layouts, layout_names, CAN_SWITCH, LANG_TRY, OWN_SWITCH, takes_win_space};
 #[cfg(test)]
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};

@@ -6,9 +6,14 @@ use windows_sys::Win32::Graphics::GdiPlus::*;
 use winrust_common::style::{self, Style};
 
 mod back;
+mod lens;
+mod wall;
 pub(super) use back::{aurora_enabled, backdrop, dib, fade, reload_aurora, set_aurora_enabled, solid_base_color, use_aurora};
+pub(super) use wall::{forget as forget_wall, wall_color};
 
 const WHITE: u32 = 0xFF_FFFF;
+const CARD: (f32, f32) = (0.045, 0.085); // the film of a card on the Oxid glass, below and at its top
+const CARD_LIGHT: (f32, f32) = (0.42, 0.60);
 
 pub(super) fn argb(color: u32, a: f32) -> u32 {
     ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (color & 255) << 16 | (color & 0xFF00) | (color >> 16 & 255)
@@ -117,10 +122,32 @@ pub(super) unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, wi
     }
 }
 
+/// The light along the edge of a small piece of glass: strong above, weak at its sides, some of it thrown back below.
+unsafe fn rim(g: *mut GpGraphics, r: RECT, d: i32, a: f32) {
+    unsafe {
+        let (top, bottom) = (PointF { X: 0.0, Y: r.top as f32 - 1.0 }, PointF { X: 0.0, Y: r.bottom as f32 + 1.0 });
+        let (mut br, mut pen) = (null_mut(), null_mut());
+        if GdipCreateLineBrush(&top, &bottom, argb(WHITE, a), argb(WHITE, a * 0.45), WrapModeTileFlipXY, &mut br) != Ok || br.is_null() {
+            return;
+        }
+        let (c, at) = ([argb(WHITE, a), argb(WHITE, a * 0.2), argb(WHITE, a * 0.45)], [0.0f32, 0.55, 1.0]);
+        GdipSetLinePresetBlend(br, c.as_ptr(), at.as_ptr(), 3);
+        if GdipCreatePen2(br as _, 1.1, UnitPixel, &mut pen) == Ok && !pen.is_null() {
+            let path = rounded(r.left as f32 + 0.5, r.top as f32 + 0.5, (r.right - r.left) as f32 - 1.0, (r.bottom - r.top) as f32 - 1.0, d as f32 - 1.0);
+            GdipDrawPath(g, pen, path);
+            GdipDeletePath(path);
+            GdipDeletePen(pen);
+        }
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+}
+
 /// A card on the picture. Glass: a white film, denser at the top, with a hairline edge; other styles get their own surface.
 pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
     unsafe {
-        if !t.glass {
+        if back::liquid(g, r, d, t.light) {
+            // it is glass already
+        } else if !t.glass {
             fill_rounded_on(g, r, t.card, 1.0, d);
             outline(g, r, t.sep, 1.0, 1.0, d);
         } else if t.light {
@@ -136,6 +163,11 @@ pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
 /// A field, a button or a tile inside a card; `lit` 0..1 brightens it under the pointer.
 pub(super) unsafe fn field(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32, lit: f32) {
     unsafe {
+        if t.liquid {
+            gradient(g, r, argb(WHITE, if t.light { 0.62 } else { 0.15 + 0.08 * lit }), argb(WHITE, if t.light { 0.40 } else { 0.07 + 0.07 * lit }), d, false);
+            if t.light { fill_rounded_on(g, r, t.fg, 0.03 + 0.05 * lit, d); }
+            return rim(g, r, d, if t.light { 0.9 } else { 0.42 + 0.2 * lit });
+        }
         fill_rounded_on(g, r, t.fg, if t.light { 0.045 } else { 0.085 } + 0.06 * lit, d);
         outline(g, r, t.fg, 0.12 + 0.14 * lit, 1.0, d);
     }
@@ -145,6 +177,10 @@ pub(super) unsafe fn field(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32, lit: 
 pub(super) unsafe fn chosen(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
     let glow = if t.light { t.accent } else { mix(t.accent, WHITE, 0.35) };
     unsafe {
+        if t.liquid {
+            gradient(g, r, argb(mix(t.accent, WHITE, 0.25), 0.62), argb(t.accent, 0.42), d, false);
+            return rim(g, r, d, 0.75);
+        }
         if !t.square {
             // the edge glows outwards
             for (k, a) in [(3, 0.05), (2, 0.08), (1, 0.12)] {

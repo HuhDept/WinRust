@@ -239,6 +239,8 @@ pub(super) fn flat(mat: Mat, light: bool) -> u32 {
     match (mat, light) {
         (Mat::Bar, true) => 0xECEEF2,
         (Mat::Bar, false) => 0x1E1E22,
+        (Mat::Strip, true) => 0xEEF0F4,
+        (Mat::Strip, false) => 0x202024,
         (Mat::Panel, true) => 0xF2F3F6,
         (Mat::Panel, false) => 0x1C1C1F,
         (Mat::Label, true) => 0xFBFBFC,

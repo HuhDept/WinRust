@@ -61,6 +61,21 @@ pub fn for_exe(exe: &str) -> Vec<Group> {
     if exe.ends_with(".exe") { worker::ask(&exe) } else { vec![] }
 }
 
+/// The caption over an app's tasks, which its list does not name.
+pub fn tasks_label() -> &'static str {
+    t!("Задачи", "Tasks", ar: "المهام", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання")
+}
+
+/// Opens what an item stands for.
+pub unsafe fn run(target: &str, args: &str) {
+    crate::AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the window it opens may come to the front
+    if args.trim().is_empty() {
+        crate::open(&crate::wide(target));
+    } else {
+        winrust_common::launch::executable_cmdline(std::path::Path::new(target), args);
+    }
+}
+
 fn u32_at(d: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(d.get(o..o + 4)?.try_into().ok()?))
 }

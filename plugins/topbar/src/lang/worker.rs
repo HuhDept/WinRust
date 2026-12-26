@@ -191,6 +191,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
     if changed { LANG_SOURCE.set(None); }
     if update_language_label(&result) || changed {
         InvalidateRect(bar, null(), 0);
+        menubar::invalidate();
     }
 }
 

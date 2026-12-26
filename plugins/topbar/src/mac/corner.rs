@@ -23,6 +23,7 @@ pub(crate) fn corner_wanted(full_screen: bool, dock_up: bool, dock: bool, pickin
 }
 
 pub(crate) unsafe fn corner_hide() {
+    zoom::hide(); // what else stands over the dock goes with it
     let c = CORNER.load(Relaxed) as HWND;
     if !c.is_null() {
         ShowWindow(c, SW_HIDE);
@@ -100,7 +101,7 @@ unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
-    let (ml, mt) = (crate::barmon::left(), crate::barmon::top());
+    let (ml, mt) = (crate::barmon::left(), crate::barmon::top() + menubar::height());
     let frame = ml - r.left;
     ((0..=sc(16)).contains(&frame) && r.right == ml + crate::barmon::width() + frame && r.top == mt - frame).then_some((r, frame))
 }

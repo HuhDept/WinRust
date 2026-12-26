@@ -16,7 +16,10 @@ thread_local! {
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
-            WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_SETTINGCHANGE => frame::forget_rate(),
+            WM_DISPLAYCHANGE | WM_DEVICECHANGE | WM_SETTINGCHANGE => {
+                frame::forget_rate();
+                if msg == WM_SETTINGCHANGE { glass::forget_wall(); } // the wallpaper may be another one
+            }
             WM_SIZE if wp as u32 == SIZE_MINIMIZED => {
                 // There may be no final paint to stop the animation thread.
                 // Leave the display rollback countdown and operation timeouts alone.
@@ -48,6 +51,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
             glass::reload_aurora();
+            glass::forget_wall();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             sync_ui_font_row(hwnd);

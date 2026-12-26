@@ -32,20 +32,74 @@ pub(crate) unsafe fn fill_round(dc: HDC, x: f32, y: f32, w: f32, h: f32, rad: f3
     if g.is_null() {
         return;
     }
+    fill_on(g, [x, y, w, h], rad, c, a);
+    GdipDeleteGraphics(g);
+}
+
+/// `fill_round` on a canvas the caller has.
+pub(super) unsafe fn fill_on(g: *mut GpGraphics, [x, y, w, h]: [f32; 4], rad: f32, c: u32, a: f32) {
     let path = round_path(x, y, w, h, rad);
     let mut br: *mut GpSolidFill = null_mut();
     GdipCreateSolidFill(argb(c, a), &mut br);
     GdipFillPath(g, br as *mut GpBrush, path);
     GdipDeleteBrush(br as *mut GpBrush);
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
+}
+
+/// The colour and opacity of a wash of strength `a`.
+pub(super) fn wash_of(a: f32) -> (u32, f32) {
+    if style().light() { (rgb(20, 24, 34), a * 0.62) } else { (rgb(255, 255, 255), a) }
 }
 
 /// A soft rounded wash over the glass (hover, the app in front, the open panel's item) of strength `a`: a veil of
 /// white on dark glass, of black on light glass.
 pub(crate) unsafe fn wash(dc: HDC, r: RECT, a: f32, rad: i32) {
-    let (c, a) = if style().light() { (rgb(20, 24, 34), a * 0.62) } else { (rgb(255, 255, 255), a) };
+    let (c, a) = wash_of(a);
     fill_round(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32, c, a);
+}
+
+/// A card on a glass panel: a soft veil, the light caught by its upper edge. `lit`: 0 at rest, 1 under the pointer.
+pub(crate) unsafe fn glass_card(dc: HDC, r: RECT, lit: f32, rad: i32) {
+    let (x, y, w, h, rad) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32);
+    let (e, white) = (sc(1).max(1) as f32, rgb(255, 255, 255));
+    if style().light() {
+        fill_round(dc, x, y + e, w, h, rad, rgb(20, 24, 34), 0.05);
+        return fill_round(dc, x, y, w, h, rad, white, 0.55 + 0.25 * lit);
+    }
+    fill_round(dc, x, y, w, h, rad, white, 0.055 + 0.05 * lit);
+    let side = (rad * 0.75).min(w / 2.0); // the light ends where the corners turn
+    fill_round(dc, x + side, y, w - 2.0 * side, e, 0.0, white, 0.16);
+}
+
+/// A drop of glass with round ends (the name of a group): bright above, clear in the middle, light along its rim.
+pub(crate) unsafe fn glass_pill(dc: HDC, r: RECT, lit: f32) {
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateLineBrush, GdipCreatePen2, GdipDrawPath, GdipSetLinePresetBlend, PointF, WrapModeTileFlipXY};
+    let g = canvas(dc);
+    if g.is_null() {
+        return;
+    }
+    let (x, y, w, h) = (r.left as f32 + 0.5, r.top as f32 + 0.5, (r.right - r.left) as f32 - 1.0, (r.bottom - r.top) as f32 - 1.0);
+    let (white, light) = (rgb(255, 255, 255), style().light());
+    let k = if light { 2.6 } else { 1.0 + 0.5 * lit };
+    let path = round_path(x, y, w, h, h / 2.0);
+    let mut pen: *mut GpPen = null_mut();
+    for (stops, rim) in [([0.24, 0.07, 0.13], false), ([0.62, 0.12, 0.34], true)] {
+        let mut br = null_mut();
+        let (a, b) = (PointF { X: 0.0, Y: y - 1.0 }, PointF { X: 0.0, Y: y + h + 1.0 });
+        if GdipCreateLineBrush(&a, &b, 0, 0, WrapModeTileFlipXY, &mut br) != 0 || br.is_null() {
+            continue;
+        }
+        GdipSetLinePresetBlend(br, stops.map(|s: f32| argb(white, (s * k).min(0.95))).as_ptr(), [0.0f32, 0.5, 1.0].as_ptr(), 3);
+        if !rim {
+            GdipFillPath(g, br as *mut GpBrush, path);
+        } else if GdipCreatePen2(br as *mut GpBrush, sc(1).max(1) as f32, UnitPixel, &mut pen) == 0 {
+            GdipDrawPath(g, pen, path);
+            GdipDeletePen(pen);
+        }
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
 }
 
 /// A field on the glass (the search pill): lighter than the glass around it.
@@ -55,13 +109,19 @@ pub(crate) unsafe fn field(dc: HDC, r: RECT, lit: f32, rad: i32) {
 }
 
 /// Start: four rounded squares in the text colour.
-pub(super) unsafe fn start_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
-    let gap = (s * 0.1).round().max(1.0);
-    let q = ((s - gap) / 2.0).round();
-    let (x, y) = ((cx - q - gap / 2.0).round(), (cy - q - gap / 2.0).round());
-    for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-        fill_round(dc, x + i as f32 * (q + gap), y + j as f32 * (q + gap), q, q, q * 0.22, c, a);
+pub(crate) unsafe fn start_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
+    for [x, y, q] in start_tiles(cx, cy, s, true) {
+        fill_round(dc, x, y, q, q, q * 0.22, c, a);
     }
+}
+
+/// The four squares of `start_mark` (left, top, size); `whole`: on whole pixels.
+pub(super) fn start_tiles(cx: f32, cy: f32, s: f32, whole: bool) -> [[f32; 3]; 4] {
+    let on = |v: f32| if whole { v.round() } else { v };
+    let gap = on(s * 0.1).max(1.0);
+    let q = on((s - gap) / 2.0);
+    let (x, y) = (on(cx - q - gap / 2.0), on(cy - q - gap / 2.0));
+    [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j)| [x + i * (q + gap), y + j * (q + gap), q])
 }
 
 /// Task View: a window with another behind it, in outline.

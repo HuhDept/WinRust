@@ -1,0 +1,87 @@
+//! The network speed in the top bar: "↓ 1.2M  ↑ 34K", read once a second, in a room that keeps its width.
+
+use super::*;
+
+const W: i32 = 118; // logical px: an arrow and room for "888M", twice
+
+/// Where it stands (`Opt::BarSpeed`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Place { Off, Tray, Network, Clock, Name }
+
+thread_local! {
+    static SHOWN: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+    static LAST: RefCell<widgets::Rates> = const { RefCell::new(None) };
+    static NAME_END: Cell<i32> = const { Cell::new(0) }; // where the app's name ended when it was drawn
+}
+#[cfg(test)]
+thread_local! { pub(super) static TEST_PLACE: Cell<Place> = const { Cell::new(Place::Off) }; }
+
+fn place() -> Place {
+    #[cfg(test)]
+    return TEST_PLACE.get(); // not this PC's own setting
+    #[cfg(not(test))]
+    match opt(Opt::BarSpeed) {
+        1 => Place::Tray,
+        2 => Place::Network,
+        3 => Place::Clock,
+        4 => Place::Name,
+        _ => Place::Off,
+    }
+}
+
+/// The px the right group's layout keeps free for it at `at`.
+pub(crate) fn room(at: Place) -> i32 {
+    if part() == Part::Group && place() == at { sc(W) + mac::group_gap() } else { 0 }
+}
+
+/// Its left and right edges in the bar laid out as `l`.
+pub(super) fn at(l: &Layout) -> Option<(i32, i32)> {
+    let before = |x: i32| (x - mac::group_gap() - sc(W), x - mac::group_gap());
+    match place() {
+        Place::Off => None,
+        Place::Tray => Some(before(l.apps.0)),
+        Place::Network => Some(before(l.sys.0)),
+        Place::Clock => Some(before(l.clock.0)),
+        Place::Name => Some((NAME_END.get() + sc(10), NAME_END.get() + sc(10) + sc(W))),
+    }
+}
+
+/// How far to the right the app's name may go, and the speed behind it.
+pub(super) fn name_limit(l: &Layout) -> i32 {
+    l.apps.0 - sc(12) - match place() { Place::Tray => sc(W) + mac::group_gap(), Place::Name => sc(W) + sc(10), _ => 0 }
+}
+
+pub(super) fn name_ends(x: i32) { NAME_END.set(x); }
+
+fn rate(bytes: u64) -> String { widgets::format_rate(bytes, widgets::NetUnit::Auto) } // the short one: the room is small
+
+/// Once a second: reads the traffic. Whether the numbers changed.
+pub(super) fn read() -> bool {
+    if place() == Place::Off {
+        return false;
+    }
+    let Some((down, up)) = LAST.with_borrow_mut(|l| widgets::rates(l, widgets::net_octets())) else { return false };
+    let now = (rate(down), rate(up));
+    SHOWN.with_borrow_mut(|s| {
+        let changed = *s != now;
+        *s = now;
+        changed
+    })
+}
+
+/// Draws it; `air`: how far its wash stays from the bar's edges.
+pub(super) unsafe fn paint(dc: HDC, cr: RECT, l: &Layout, font: HFONT, air: i32) {
+    let Some((left, right)) = at(l) else { return };
+    let lit = hv(SPEED, HOT.get() == SPEED) * 0.1 + press_t(SPEED) * 0.07;
+    mac::wash(dc, RECT { left, right, top: air, bottom: cr.bottom - air }, lit, sc(8));
+    SelectObject(dc, font);
+    SHOWN.with_borrow(|s| {
+        for (x, arrow, n) in [(left + sc(8), "↓", &s.0), (left + sc(62), "↑", &s.1)] {
+            text(dc, arrow, RECT { left: x, right: x + sc(12), ..cr }, pal().dim, DT_LEFT);
+            text(dc, if n.is_empty() { "–" } else { n }, RECT { left: x + sc(12), right: x + sc(48), ..cr }, pal().text, DT_LEFT);
+        }
+    });
+}
+
+/// For the preview: numbers to show without waiting for two readings.
+pub(super) fn sample() { SHOWN.set(("1.2M".into(), "34K".into())); }

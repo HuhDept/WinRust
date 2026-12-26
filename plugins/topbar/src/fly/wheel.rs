@@ -78,16 +78,13 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
     if delta == 0 {
         return;
     }
-    if crate::start_mac() {
+    if is_on() && OPEN_PIN_GROUP.get().is_none() {
+    } else if crate::start_mac() && OPEN_PIN_GROUP.get().is_none() {
         let steps = start_wheel_steps(delta);
         if steps == 0 {
             return;
         }
-        let st = (if grid() { GRID_COLS } else { 2 }).saturating_mul(steps.unsigned_abs() as usize);
-        let cur = SCROLL.get();
-        let next = if steps > 0 { cur.saturating_sub(st) } else { cur.saturating_add(st).min(scroll_max()) };
-        if next != cur {
-            SCROLL.set(next);
+        if scroll_mac(-steps) {
             InvalidateRect(hw, null(), 0);
         }
     } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {

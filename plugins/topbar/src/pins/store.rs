@@ -13,7 +13,7 @@ pub(crate) unsafe fn store_window_id(w: HWND) -> Option<String> {
 }
 
 /// An app's display name as a file name.
-fn file_name_of(name: &str) -> String {
+pub(super) fn file_name_of(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
     s.trim().trim_end_matches('.').to_string()
 }
@@ -30,6 +30,12 @@ unsafe fn write_link(id: &str, item: &IShellItem, file: &std::path::Path) -> win
     ps.SetValue(&key, &PROPVARIANT::from(id))?;
     ps.Commit()?;
     sl.cast::<IPersistFile>()?.Save(PCWSTR(wide(&file.to_string_lossy()).as_ptr()), true)
+}
+
+/// Writes a shortcut to the Store app `id` into `file`.
+pub(super) unsafe fn link_to(id: &str, file: &std::path::Path) -> bool {
+    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&format!(r"shell:AppsFolder\{id}")).as_ptr()), None)
+        .is_ok_and(|item| write_link(id, &item, file).is_ok())
 }
 
 /// Pins the Store app `id` under its own name. Already pinned = nothing.

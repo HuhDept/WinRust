@@ -4,7 +4,7 @@ use super::*;
 /// The rows sit where rects() puts them, so clicks, keys and scrolling work as in the other styles.
 /// The Control Center on glass (the layout is described at QW).
 pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
-    use crate::mac::{fill_round, wash};
+    use crate::mac::{fill_round, glass_card, wash};
     let rs = rects(Kind::Quick);
     let at = |a: Act| rs.iter().find(|x| x.1 == a).map(|x| x.0);
     let (q, states, tiles) = { let _t = crate::liquid::Span::new("    q-state"); tile_faces() };
@@ -58,7 +58,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         };
         if p < 4 {
             let full = r(tl, tt, tl + tw, tt + th);
-            wash(dc, full, if up { 0.22 } else if over { 0.14 } else { 0.09 }, sc(20));
+            glass_card(dc, full, if up { 2.5 } else { over as i32 as f32 }, sc(20));
             let b = r(tl + 10, tt + 12, tl + 46, tt + 48);
             badge(b, on, false);
             icon(b);
@@ -121,7 +121,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     slider(y, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {
-        wash(dc, row, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (row.bottom - row.top) / 2);
+        glass_card(dc, row, hot(Act::Outputs) as i32 as f32, (row.bottom - row.top) / 2);
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E7F5}", RECT { right: row.left + sc(38), ..row }, soft, DT_CENTER);
         SelectObject(dc, f_small);
@@ -135,7 +135,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
 
     // the player: what plays now, previous / play or pause / next
     let mc = media_card(w);
-    wash(dc, mc, 0.09, sc(20));
+    glass_card(dc, mc, 0.0, sc(20));
     let m = crate::quick::MEDIA.lock().unwrap().clone();
     let tr = RECT { left: mc.left + sc(16), top: mc.top + sc(11), right: mc.right - sc(12 + 40 * 3 + 6), bottom: mc.top + sc(31) };
     match &m {
@@ -166,14 +166,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let pill = r(QM, h - QM - 36, QM + 94, h - QM);
-        wash(dc, pill, 0.09, sc(18));
+        glass_card(dc, pill, 0.0, sc(18));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), pal().text), DT_CENTER);
         SelectObject(dc, f_semi);
         text(dc, &format!("{pct}%"), r(QM + 44, h - QM - 36, QM + 90, h - QM), pal().text, DT_LEFT);
     }
     if let Some(gear) = at(Act::Settings("ms-settings:")) {
-        wash(dc, gear, if hot(Act::Settings("ms-settings:")) { 0.18 } else { 0.09 }, sc(18));
+        glass_card(dc, gear, hot(Act::Settings("ms-settings:")) as i32 as f32, sc(18));
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, "\u{E713}", gear, pal().text, DT_CENTER);
     }

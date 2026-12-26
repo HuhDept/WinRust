@@ -9,20 +9,34 @@ pub(super) fn pt_in_rect(rc: RECT, x: i32, y: i32) -> bool {
 
 /// Number of visible rows inside an open Pinned Group card, clamped to fit `h` even at 175%-200% DPI.
 pub(in crate::fly) fn group_visible_rows(h: i32, member_count: usize) -> usize {
-    let max_fit = ((h - 48 - GROUP_TITLE_H - 16) / GRID_H).clamp(1, 4) as usize;
-    member_count.div_ceil(GROUP_COLS).max(1).min(max_fit)
+    let max_fit = if is_on() { 4 } else { ((h - 48 - GROUP_TITLE_H - 16) / GRID_H).clamp(1, 4) as usize };
+    member_count.div_ceil(group_cols(member_count)).max(1).min(max_fit)
 }
 
 fn group_max_scroll_row(h: i32, member_count: usize) -> usize {
-    let total_rows = member_count.div_ceil(GROUP_COLS).max(1);
+    let total_rows = member_count.div_ceil(group_cols(member_count)).max(1);
     total_rows.saturating_sub(group_visible_rows(h, member_count))
 }
 
+/// Apps in a row of the open card: four, on glass no more than there are.
+pub(in crate::fly) fn group_cols(member_count: usize) -> usize {
+    if is_on() || start::launchpad::on() { group_card_cols(member_count) } else { GROUP_COLS }
+}
+
+/// The same on glass.
+pub(in crate::fly) fn group_card_cols(member_count: usize) -> usize { member_count.clamp(2, GROUP_COLS) }
+
+/// The width of a card with `cols` apps in a row.
+pub(in crate::fly) fn group_card_w(cols: usize) -> i32 { 32 + (GROUP_CARD_W - 32) / GROUP_COLS as i32 * cols as i32 }
+
 /// Centered 4-column card rect for an open Pinned Group (in physical client px), never overflowing `h`.
 pub(in crate::fly) fn group_card_rect(w: i32, h: i32, member_count: usize) -> RECT {
+    if is_on() {
+        return r(0, 0, w, h); // the panel is the card
+    }
     let rows = group_visible_rows(h, member_count) as i32;
     let card_h = GROUP_TITLE_H + rows * GRID_H + 16;
-    let card_w = GROUP_CARD_W.min((w - 24).max(200));
+    let card_w = group_card_w(group_cols(member_count)).min((w - 24).max(200));
     let left = (w - card_w) / 2;
     let top = ((h - card_h) / 2).max(16);
     r(left, top, left + card_w, (top + card_h).min(h - 16))
@@ -33,13 +47,14 @@ pub(in crate::fly) fn group_title_rect(card: RECT) -> RECT {
 }
 
 /// Visible rect of member `j` inside the open Pinned Group card, taking vertical row scroll into account.
-pub(in crate::fly) fn group_member_rect(card: RECT, j: usize, scroll_row: usize, visible_rows: usize) -> Option<RECT> {
-    let (col, row) = (j % GROUP_COLS, j / GROUP_COLS);
+pub(in crate::fly) fn group_member_rect(card: RECT, j: usize, member_count: usize, scroll_row: usize, visible_rows: usize) -> Option<RECT> {
+    let cols = group_cols(member_count);
+    let (col, row) = (j % cols, j / cols);
     if row < scroll_row || row >= scroll_row + visible_rows {
         return None;
     }
     let vis_row = (row - scroll_row) as i32;
-    let cw = (card.right - card.left - sc(32)) / GROUP_COLS as i32;
+    let cw = (card.right - card.left - sc(32)) / cols as i32;
     let left = card.left + sc(16) + col as i32 * cw;
     let top = card.top + sc(GROUP_TITLE_H) + vis_row * sc(GRID_H);
     Some(RECT { left, top, right: left + cw, bottom: top + sc(GRID_H) })
@@ -47,10 +62,10 @@ pub(in crate::fly) fn group_member_rect(card: RECT, j: usize, scroll_row: usize,
 
 pub(in crate::fly) fn open_group_snapshot() -> Option<(OpenPinGroup, String, Vec<String>)> {
     let mut og = OPEN_PIN_GROUP.get()?;
-    let layout = lock_pins();
+    let layout = lock_groups();
     match layout.items.get(og.idx) {
         Some(crate::start_pins::StartItem::Group { name, apps }) => {
-            let h = size(Kind::Start).1;
+            let h = card_room().1;
             let max_sr = group_max_scroll_row(h, apps.len());
             let clamped_sr = og.scroll_row.min(max_sr);
             let clamped_sel = og.sel.min(apps.len().saturating_sub(1));
@@ -67,7 +82,7 @@ pub(in crate::fly) fn open_group_snapshot() -> Option<(OpenPinGroup, String, Vec
 
 pub(in crate::fly) fn scroll_pin_group(up: bool) -> bool {
     let Some((mut og, _, members)) = open_group_snapshot() else { return false };
-    let h = size(Kind::Start).1;
+    let h = card_room().1;
     let max_sr = group_max_scroll_row(h, members.len());
     if max_sr == 0 {
         return false;
@@ -89,16 +104,17 @@ pub(in crate::fly) fn move_pin_group_sel(wp: usize) -> bool {
         return false;
     }
     let cur = og.sel.min(n - 1);
+    let cols = group_cols(n);
     let next = match wp as u16 {
         VK_LEFT => cur.saturating_sub(1),
         VK_RIGHT => (cur + 1).min(n - 1),
-        VK_UP => cur.saturating_sub(GROUP_COLS),
-        VK_DOWN => (cur + GROUP_COLS).min(n - 1),
+        VK_UP => cur.saturating_sub(cols),
+        VK_DOWN => (cur + cols).min(n - 1),
         _ => return false,
     };
-    let h = size(Kind::Start).1;
+    let h = card_room().1;
     let vis = group_visible_rows(h, n);
-    let row = next / GROUP_COLS;
+    let row = next / cols;
     if row < og.scroll_row {
         og.scroll_row = row;
     } else if row >= og.scroll_row + vis {
@@ -112,7 +128,7 @@ pub(in crate::fly) fn move_pin_group_sel(wp: usize) -> bool {
 pub(in crate::fly) unsafe fn activate_pin_group_sel() -> bool {
     let Some((og, _, members)) = open_group_snapshot() else { return false };
     if let Some(path) = members.get(og.sel) {
-        launch_path(path);
+        choose_member(path);
         return true;
     }
     false

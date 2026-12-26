@@ -230,6 +230,7 @@ pub(crate) fn prune_eject_icons() {
         if removed {
             fly_refresh();
             InvalidateRect(BAR.load(Relaxed) as HWND, std::ptr::null(), 0);
+            menubar::invalidate();
         }
     }
 }

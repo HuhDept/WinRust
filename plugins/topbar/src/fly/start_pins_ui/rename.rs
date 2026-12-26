@@ -27,7 +27,14 @@ pub(in crate::fly) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32
     }
 }
 
-pub(super) unsafe fn cancel_group_rename(hw: HWND) {
+/// Renames the open group from the start: its whole `name` is chosen.
+pub(in crate::fly) unsafe fn begin_group_rename(hw: HWND, name: String) {
+    let end = name.chars().count();
+    GROUP_RENAME.set(Some(GroupRename { buf: name, cursor: end, anchor: 0, dragging: false }));
+    reset_caret_timer(hw);
+}
+
+pub(in crate::fly) unsafe fn cancel_group_rename(hw: HWND) {
     end_group_rename_drag();
     GROUP_RENAME.set(None);
     stop_caret_timer(hw);
@@ -38,9 +45,9 @@ pub(in crate::fly) unsafe fn commit_group_rename(hw: HWND) {
     stop_caret_timer(hw);
     let Some(r) = GROUP_RENAME.take() else { return };
     let Some(og) = OPEN_PIN_GROUP.get() else { return };
-    let mut layout = lock_pins();
+    let mut layout = lock_groups();
     if layout.rename_group(og.idx, &r.buf) {
-        save_pins(&layout);
+        save_groups(&layout);
     }
 }
 
@@ -51,7 +58,7 @@ pub(in crate::fly) unsafe fn handle_group_rename_move(hw: HWND, wp: WPARAM, x: i
     if (wp & 1) == 0 /* MK_LBUTTON */ {
         end_group_rename_drag();
     } else if let Some((_, _, members)) = open_group_snapshot() {
-        let (sw, sh) = size(Kind::Start);
+        let (sw, sh) = card_room();
         let title_rc = group_title_rect(group_card_rect(sw, sh, members.len()));
         let buf = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()).unwrap_or_default());
         let hit = group_rename_hit_char(hw, title_rc, &buf, x);

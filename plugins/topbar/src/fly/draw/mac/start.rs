@@ -1,11 +1,40 @@
 use super::*;
+
+/// The caption over a part of the list: 0 the pinned apps, 1 the recent ones, 2 all.
+pub(super) fn caption(part: u8) -> &'static str {
+    match part {
+        0 => t!("Закреплённые", "Pinned", ar: "المثبتة", tw: "已釘選", zh: "已固定", es: "Fijado", uk: "Закріплені", fr: "Épinglées", de: "Angeheftet", tr: "Sabitlenenler"),
+        1 => t!("Недавние", "Recent", ar: "الأخيرة", tw: "最近使用", zh: "最近使用", es: "Recientes", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar"),
+        _ => t!("Все приложения", "All apps", ar: "جميع التطبيقات", tw: "所有應用程式", zh: "所有应用", es: "Todas las aplicaciones", uk: "Усі програми", fr: "Toutes les applications", de: "Alle Apps", tr: "Tüm uygulamalar"),
+    }
+}
+
+/// 1..0: how much of the flash is left of an app just added to Start.
+pub(super) unsafe fn pulse(app: &AppEntry) -> f32 {
+    let left = JUST.with_borrow(|j| {
+        if !winrust_common::motion::enabled() {
+            return 0.0; // no pulse with animation effects off
+        }
+        let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
+        if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
+    });
+    if left > 0.0 {
+        BUSY.set(true);
+    }
+    left
+}
+
 pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
     let k = Kind::Start;
     let rs = rects(k);
     let white = rgb(255, 255, 255);
     let line = crate::mac::hair();
     let q = QUERY.with_borrow(|q| q.clone());
-    if show_start_search() {
+    let pad = crate::fly::start::launchpad::on();
+    let hint = t!("Поиск приложений", "Search apps", ar: "البحث في التطبيقات", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", es: "Buscar aplicaciones", tw: "搜尋應用程式", uk: "Пошук програм", fr: "Rechercher des applications", de: "Apps suchen", tr: "Uygulama ara");
+    if show_start_search() && pad {
+        launchpad::search_field(dc, w, hint, f_gs);
+    } else if show_start_search() {
         // the search line
         let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
         let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
@@ -14,17 +43,17 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         SelectObject(dc, big);
         let field = r(58, 18, w - 64, 58);
         if !ime::paint(dc, &q, field) {
-            text(dc, t!("Поиск приложений", "Search apps", ar: "البحث في التطبيقات", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", es: "Buscar aplicaciones", tw: "搜尋應用程式", uk: "Пошук програм", fr: "Rechercher des applications", de: "Apps suchen", tr: "Uygulama ara"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
+            text(dc, hint, field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
         }
         SelectObject(dc, f_txt);
         DeleteObject(big);
         DeleteObject(gbig);
-        if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
-            crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
-            SelectObject(dc, f_gs);
-            text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
-        }
         fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
+    }
+    if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
+        crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
+        SelectObject(dc, f_gs);
+        text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
     }
     let sel = SEL.get();
     // the mod store: a row like an app's, its tile in the accent
@@ -73,14 +102,10 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     // the recent apps lead the list: a caption says which part is on top, a hairline closes it
     let seg = SEG.get();
     let top = SCROLL.get();
-    if cap_h() > 0 && !f.is_empty() {
-        let cap = if top < seg.at {
-            t!("Закреплённые", "Pinned", ar: "المثبتة", tw: "已釘選", zh: "已固定", es: "Fijado", uk: "Закріплені", fr: "Épinglées", de: "Angeheftet", tr: "Sabitlenenler")
-        } else if top < seg.at + seg.n {
-            t!("Недавние", "Recent", ar: "الأخيرة", tw: "最近使用", zh: "最近使用", es: "Recientes", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar")
-        } else {
-            t!("Все приложения", "All apps", ar: "جميع التطبيقات", tw: "所有應用程式", zh: "所有应用", es: "Todas las aplicaciones", uk: "Усі програми", fr: "Toutes les applications", de: "Alle Apps", tr: "Tüm uygulamalar")
-        };
+    if grid() {
+        launchpad::draw(dc, w, hot, (CHOSEN.get()).then_some(sel), [f_small, f_semi]);
+    } else if cap_h() > 0 && !f.is_empty() {
+        let cap = caption(if top < seg.at { 0 } else if top < seg.at + seg.n { 1 } else { 2 });
         SelectObject(dc, f_small);
         text(dc, cap, r(24, list_y() - cap_h() + 4, w - 24, list_y() - 2), pal().dim, DT_LEFT);
     }
@@ -104,7 +129,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     }
     let apps = APPS.lock().unwrap();
     let open_group = OPEN_GROUP.lock().unwrap().clone();
-    for (rc, a) in &rs {
+    for (rc, a) in rs.iter().filter(|_| !grid()) {
         let Act::App(i) = *a else { continue };
         let Some(app) = f.get(i).and_then(|&ai| apps.get(ai)) else { continue };
         if q.is_empty() && i > top && (i == seg.at || i == seg.at + seg.n) {
@@ -113,16 +138,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         let fresh = q.is_empty() && i >= seg.at && i < seg.at + seg.new; // installed lately, not opened yet
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
-        let pulse = JUST.with_borrow(|j| {
-            if !winrust_common::motion::enabled() {
-                return 0.0; // no pulse with animation effects off
-            }
-            let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
-            if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
-        });
-        if pulse > 0.0 {
-            BUSY.set(true);
-        }
+        let pulse = pulse(app);
         if chosen {
             fill(dc, rc, mix(pal().accent, white, 0.25 * pulse), sc(12));
         } else {
@@ -164,7 +180,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         if armed {
             fill(dc, *rc, BAD, sc(10));
         } else {
-            crate::mac::wash(dc, *rc, if hot(*a) { 0.1 } else { 0.0 }, sc(10));
+            crate::mac::wash(dc, *rc, if crate::fly::start::hold::pressed(*a) { 0.2 } else if hot(*a) { 0.1 } else { 0.0 }, sc(10));
         }
         SelectObject(dc, f_glyph);
         text(dc, power_face(p).0, *rc, if armed { white } else if hot(*a) { pal().text } else { pal().dim }, DT_CENTER);
@@ -210,59 +226,4 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     let who = if named { crate::mac::user_name() } else { hint };
     // Hide the avatar while a power hint or confirmation is shown so long translations fit without truncation.
     text(dc, &who, r(if named { 58 } else { 20 }, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
-}
-
-/// The menu rows of the macOS style: plain text on the glass; the row under the pointer filled in the system blue with
-/// white text (at once, as on a Mac), a check mark in front of the current choice, shortcuts in grey at the right. A row of
-/// two lines has its icon where the check mark would be, so it is lit when current, as in the other styles.
-pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_gs, f_semi]: [HFONT; 4]) {
-    menu_heads(dc, f_small, crate::mac::hair());
-    MITEMS.with_borrow(|items| {
-        let checks = items.iter().any(|it| it.on && it.sub.is_empty());
-        let (ground, rim) = lit(card());
-        for (rc, a) in rs.iter() {
-            let Act::Menu(i) = *a else { continue };
-            let it = &items[i as usize];
-            let rc = RECT { left: rc.left, right: rc.right, top: rc.top + sc(1), bottom: rc.bottom - sc(1) };
-            if it.sep {
-                fill(dc, RECT { left: rc.left + sc(8), top: rc.top - sc(5), right: rc.right - sc(8), bottom: rc.top - sc(5) + sc(1).max(1) }, crate::mac::hair(), 0);
-            }
-            let lit = hot(*a) || hot(Act::MenuClose(i));
-            if lit {
-                fill(dc, rc, if it.danger { BAD } else { pal().accent }, sc(10));
-            } else if it.on && !it.sub.is_empty() {
-                panel(dc, rc, ground, rim, sc(10));
-            }
-            let ink = |c: u32| if lit { rgb(255, 255, 255) } else { c };
-            if !it.sub.is_empty() {
-                let dim = if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else if it.on { lit_dim(pal().dim, pal().text) } else { pal().dim };
-                menu_two_lines(dc, rc, it, (ink(pal().text), dim), [f_semi, f_small]);
-                continue;
-            }
-            let mut lx = rc.left + if checks { sc(26) } else { sc(12) };
-            if it.on {
-                SelectObject(dc, f_gs);
-                text(dc, "\u{E73E}", RECT { left: rc.left + sc(6), right: rc.left + sc(24), ..rc }, ink(pal().text), DT_CENTER);
-            }
-            if !it.icon.is_null() {
-                crate::mac::draw_icon(dc, it.icon, lx as f32, ((rc.top + rc.bottom) / 2 - sc(8)) as f32, sc(16) as f32, 0.0);
-                lx += sc(24);
-            }
-            let mut rx = rc.right - sc(12);
-            if let Some(&(xr, xa)) = rs.iter().find(|(_, b)| *b == Act::MenuClose(i)) {
-                if lit {
-                    SelectObject(dc, f_gs);
-                    text(dc, "\u{E711}", xr, if hot(xa) { rgb(255, 255, 255) } else { mix(rgb(255, 255, 255), pal().accent, 0.35) }, DT_CENTER);
-                }
-                rx = xr.left - sc(6);
-            }
-            SelectObject(dc, f_small);
-            if !it.hint.is_empty() {
-                text(dc, &it.hint, RECT { left: lx, right: rx, ..rc }, if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else { pal().dim }, DT_RIGHT);
-            }
-            SelectObject(dc, f_txt);
-            let col = if it.danger { BAD } else { pal().text };
-            text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..rc }, ink(col), DT_LEFT);
-        }
-    });
 }

@@ -160,10 +160,10 @@ fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strengt
     }
 }
 
-type Key = (i32, i32, i32, u32, u32, Style, bool);
+type Key = (i32, i32, i32, u32, u32, Style, bool, u32);
 
 fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, style: Style, aurora_on: bool) -> Key {
-    (cw, ch, dpi, t.bg, t.fg, style, aurora_on)
+    (cw, ch, dpi, t.bg, t.fg, style, aurora_on, super::wall::wall().map_or(0, |w| w.id))
 }
 
 struct Back {
@@ -171,6 +171,8 @@ struct Back {
     bmp: HBITMAP,
     old: HGDIOBJ,
     key: Key,
+    bits: *mut u32,
+    frost: Vec<u32>, // the frosted picture at half the size; empty: no liquid glass
 }
 
 impl Drop for Back {
@@ -202,7 +204,7 @@ pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
 }
 
 unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
-    let (cw, ch, dpi, _, _, style, aurora_on) = key;
+    let (cw, ch, dpi, _, _, style, aurora_on, _) = key;
     if cw <= 0 || ch <= 0 {
         return None;
     }
@@ -210,10 +212,24 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
     unsafe {
         let (bmp, bits) = dib(like, cw, ch)?;
         let dc = CreateCompatibleDC(like);
-        let back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key };
+        let mut back = Back { dc, bmp, old: SelectObject(dc, bmp as _), key, bits, frost: vec![] };
         let all = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
-        write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on);
+        match super::wall::wall() {
+            Some(w) => {
+                let (w0, h0) = (cw as usize, ch as usize);
+                w.fill(dst, (w0, h0), false);
+                back.frost = vec![0; w0.div_ceil(2) * h0.div_ceil(2)];
+                w.fill(&mut back.frost, (w0.div_ceil(2), h0.div_ceil(2)), true);
+                // the sidebar floats over it
+                let (r, m) = (RECT { left: p(8), top: p(4), right: p(SIDE - 6), bottom: ch - p(8) }, lens::room(dpi));
+                let under = lens::Under { clear: dst, frost: &back.frost, w: w0, h: h0 };
+                let px = lens::glass(&under, r, p(32), film(t.light), t.light, dpi);
+                lens::lay(dst, w0, &px, (r.right - r.left + 2 * m) as usize, (r.left - m, r.top - m));
+                return Some(back);
+            }
+            None => write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on),
+        }
         if !aurora_style_for(style) {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, p(SIDE), 0, cw, ch);
@@ -230,6 +246,20 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
         GdiFlush(); // the pixels are read back by the copies below
         Some(back)
     }
+}
+
+fn film(light: bool) -> (f32, f32) { if light { CARD_LIGHT } else { CARD } }
+
+/// Draws a card of liquid glass; false when the picture behind is not made for it.
+pub(super) unsafe fn liquid(g: *mut GpGraphics, r: RECT, d: i32, light: bool) -> bool {
+    BACK.with_borrow(|b| {
+        let Some(b) = b.as_ref().filter(|b| !b.frost.is_empty() && r.right > r.left && r.bottom > r.top) else { return false };
+        let ((w, h, dpi, ..), m) = (b.key, lens::room(b.key.2));
+        let clear = unsafe { std::slice::from_raw_parts(b.bits, w as usize * h as usize) };
+        let mut px = lens::glass(&lens::Under { clear, frost: &b.frost, w: w as usize, h: h as usize }, r, d, film(light), light, dpi);
+        unsafe { lens::put(g, &mut px, r.right - r.left + 2 * m, (r.left - m, r.top - m)) };
+        true
+    })
 }
 
 /// Fades what is drawn in `r` back into the picture behind it: `a` 0 leaves it alone, 1 hides it.
@@ -327,7 +357,7 @@ mod tests {
 
     #[test]
     fn back_key_invalidates_when_aurora_toggles_even_with_same_bg() {
-        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false };
+        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, liquid: false };
         let k_on = back_key(1010, 740, 96, &t, Style::Normal, true);
         let k_off = back_key(1010, 740, 96, &t, Style::Normal, false);
         assert_ne!(k_on, k_off);

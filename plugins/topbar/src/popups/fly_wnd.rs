@@ -23,6 +23,7 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     TRAY_MENU_UNTIL.set(0);
     KillTimer(window, 1);
     ShowWindow(window, SW_HIDE);
+    liquid::forget(window); // new glass for what is behind it next time
     if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() {
@@ -55,6 +56,75 @@ pub(crate) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
     }
 }
 
+/// The flyout on its own ground.
+unsafe fn paint_flat(wdc: HDC, r: RECT) {
+    // drawn off screen first: painting every animation frame straight to the window flickered (#199)
+    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, r.right, r.bottom));
+    let screen_bmp = SelectObject(dc, bmp);
+    fill(dc, r, pal().line, fly_px(12));
+    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, fly_px(12));
+    paint_icons(dc, r);
+    BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, screen_bmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
+/// The flyout on glass (the macOS style).
+pub(crate) unsafe fn paint_glass(hwnd: HWND, wdc: HDC, r: RECT) {
+    let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
+    let dc = CreateCompatibleDC(wdc);
+    if !dc.is_null() && !bmp.is_null() && !bits.is_null() {
+        let old = SelectObject(dc, bmp);
+        let frame = liquid::frame(dc, bits, r.right, r.bottom);
+        let (_, x, y) = TF_ANIM.get();
+        liquid::home(Some((x, y))); // made once, for where it stands when it has slid in
+        liquid::base(hwnd, bits, r.right, r.bottom, fly_px(16), liquid::Mat::Panel, false);
+        liquid::home(None);
+        paint_icons(dc, r);
+        drop(frame);
+        liquid::present(hwnd, dc, bits, r.right, r.bottom);
+        SelectObject(dc, old);
+    }
+    if !bmp.is_null() { DeleteObject(bmp); }
+    if !dc.is_null() { DeleteDC(dc); }
+}
+
+/// The hidden icons and the hint under them.
+unsafe fn paint_icons(dc: HDC, r: RECT) {
+    let over = over_idx();
+    let cols = fly_cols(over.len());
+    let f = hint_font(fly_px(12));
+    let of = SelectObject(dc, f);
+    SetBkMode(dc, TRANSPARENT as i32);
+    let tip = fly_hint(over.is_empty());
+    TAPPS.with_borrow(|t| {
+        for (n, &ix) in over.iter().enumerate() {
+            let ti = &t[ix];
+            let (x, y) = (fly_px(8) + (n % cols) as i32 * fly_px(FCELL), fly_px(8) + (n / cols) as i32 * fly_px(FCELL));
+            if FHOT.get() == n as i32 {
+                fly::tint(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, pal().bg, tray::hover::color(), fly_px(if mac() { 16 } else { 6 }));
+            }
+            if !ti.icon.is_null() {
+                // 16 logical px, the small-icon size apps make theirs for: any other size gets resampled and blurs
+                let r = tray::overflow_icon_bounds(n, cols);
+                let size = r.right - r.left;
+                icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
+                tray_attention(dc, ix, r.left, r.top, size);
+            }
+        }
+    });
+    // the same footer band fly_size measured the hint wrapped into: below the icon grid (plus its pad gap), above the bottom pad (#677)
+    let tr = if over.is_empty() {
+        RECT { left: fly_px(10), top: fly_px(4), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
+    } else {
+        RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
+    };
+    winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+    SelectObject(dc, of);
+    DeleteObject(f);
+}
+
 pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == winrust_common::fg::WM_FORCE {
         winrust_common::fg::take_foreground(hwnd);
@@ -69,46 +139,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let wdc = BeginPaint(hwnd, &mut ps);
             let mut r: RECT = zeroed();
             GetClientRect(hwnd, &mut r);
-            // drawn off screen first: painting every animation frame straight to the window flickered (#199)
-            let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, r.right, r.bottom));
-            let screen_bmp = SelectObject(dc, bmp);
-            fill(dc, r, pal().line, fly_px(12));
-            fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, fly_px(12));
-            let over = over_idx();
-            let cols = fly_cols(over.len());
-            let f = hint_font(fly_px(12));
-            let of = SelectObject(dc, f);
-            SetBkMode(dc, TRANSPARENT as i32);
-            let tip = fly_hint(over.is_empty());
-            TAPPS.with_borrow(|t| {
-                for (n, &ix) in over.iter().enumerate() {
-                    let ti = &t[ix];
-                    let (x, y) = (fly_px(8) + (n % cols) as i32 * fly_px(FCELL), fly_px(8) + (n / cols) as i32 * fly_px(FCELL));
-                    if FHOT.get() == n as i32 {
-                        fill(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, tray::hover::color(), fly_px(6));
-                    }
-                    if !ti.icon.is_null() {
-                        // 16 logical px, the small-icon size apps make theirs for: any other size gets resampled and blurs
-                        let r = tray::overflow_icon_bounds(n, cols);
-                        let size = r.right - r.left;
-                        icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
-                        tray_attention(dc, ix, r.left, r.top, size);
-                    }
-                }
-            });
-            // the same footer band fly_size measured the hint wrapped into: below the icon grid (plus its pad gap), above the bottom pad (#677)
-            let tr = if over.is_empty() {
-                RECT { left: fly_px(10), top: fly_px(4), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
-            } else {
-                RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
-            };
-            winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
-            SelectObject(dc, of);
-            DeleteObject(f);
-            BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-            SelectObject(dc, screen_bmp);
-            DeleteObject(bmp);
-            DeleteDC(dc);
+            if mac() { paint_glass(hwnd, wdc, r); } else { paint_flat(wdc, r); }
             EndPaint(hwnd, &ps);
             0
         }
@@ -181,7 +212,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_TIMER => {
             let (_, x, y) = TF_ANIM.get();
             let e = tf_progress(0);
-            SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA);
+            if !mac() { SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA); } // glass slides in, unfaded
             SetWindowPos(hwnd, null_mut(), x, y + tf_slide(e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             InvalidateRect(hwnd, null(), 0);
             if e >= 1.0 {

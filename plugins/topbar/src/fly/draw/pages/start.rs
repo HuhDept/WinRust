@@ -1,7 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, accent_argb, draw_stack_on_outline, draw_store_banner, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
+use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, draw_stack_on_outline, draw_store_banner, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
@@ -213,57 +213,17 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
     let clip = inset(cur, sc(2));
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     let title_rc = group_title_rect(target);
-    let rename = GROUP_RENAME.with_borrow(|r| r.clone());
-    let renaming = rename.is_some();
-    if let Some(ren) = rename {
-        fill(dc, title_rc, mix(card, pal().text, 0.06), sc(8));
-        let line_h = sc(2).max(2);
-        let us = SaveDC(dc);
-        IntersectClipRect(dc, title_rc.left, title_rc.bottom - line_h, title_rc.right, title_rc.bottom);
-        fill(dc, title_rc, pal().accent, sc(8));
-        RestoreDC(dc, us);
-        SelectObject(dc, f_title);
-        let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
-        let mut full_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        if !ren.buf.is_empty() {
-            DrawTextW(dc, wide(&ren.buf).as_ptr(), -1, &mut full_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        }
-        let tx = ((inner.left + inner.right - full_rc.right) / 2).max(inner.left);
-        let (lo, hi) = ren.sel_range();
-        if lo < hi {
-            let measure = |ci: usize| -> i32 {
-                if ci == 0 {
-                    return 0;
-                }
-                let b = char_byte_idx(&ren.buf, ci);
-                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-                rc.right
-            };
-            let (x0, x1) = ((tx + measure(lo)).max(inner.left), (tx + measure(hi)).min(inner.right));
-            fill_alpha(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, accent_argb(0x48), sc(4));
-        }
-        text(dc, &ren.buf, RECT { left: tx, right: inner.right, ..title_rc }, pal().text, DT_LEFT);
-        if lo == hi && CARET_ON.get() {
-            let b = char_byte_idx(&ren.buf, ren.cursor.min(ren.buf.chars().count()));
-            let mut pre_rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            if b > 0 {
-                DrawTextW(dc, wide(&ren.buf[..b]).as_ptr(), -1, &mut pre_rc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            let caret_x = (tx + pre_rc.right).min(inner.right - sc(2));
-            fill(dc, RECT { left: caret_x, top: title_rc.top + sc(6), right: caret_x + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
-        }
-    } else {
+    let renaming = GROUP_RENAME.with_borrow(|r| r.is_some());
+    if !renaming {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
-        SelectObject(dc, f_title);
-        text(dc, &gname, title_rc, pal().text, DT_CENTER);
     }
+    group_title(dc, title_rc, &gname, card, f_title);
     fill(dc, RECT { left: target.left + sc(16), top: target.top + sc(45), right: target.right - sc(16), bottom: target.top + sc(46) }, mix(card, pal().text, 0.08), 0);
 
     let vis_rows = group_visible_rows(h, members.len());
     let total_rows = members.len().div_ceil(GROUP_COLS).max(1);
     for (j, mpath) in members.iter().enumerate() {
-        let Some(mrc) = group_member_rect(target, j, og.scroll_row, vis_rows) else { continue };
+        let Some(mrc) = group_member_rect(target, j, members.len(), og.scroll_row, vis_rows) else { continue };
         if active_drag.is_some_and(|d| d.src == PinDragSrc::Member { group: og.idx, member: j }) {
             continue;
         }

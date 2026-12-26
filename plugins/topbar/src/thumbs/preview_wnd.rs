@@ -33,7 +33,7 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, mut wins: Vec<HWND
     wins.retain(|&w| IsWindow(w) != 0);
     crate::buttons::in_seen_order(&mut wins);
     let pv = PVWND.get();
-    if wins.is_empty() || pv.is_null() || btn <= 0 {
+    if wins.is_empty() || pv.is_null() || btn <= 0 || mac::groups::at(btn).is_some() {
         return false;
     }
     let groups = snap_group::groups_for_windows(&wins);
@@ -99,7 +99,7 @@ unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: V
         SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else {
         let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) - crate::mac::zoom::headroom() }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, &media);
     if PV_GEN.get() == epoch {

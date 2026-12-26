@@ -29,13 +29,13 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if launchpad::on() { launchpad::W } else if crate::mac() { 500 } else { 560 } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
 pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { START_FOOT } }
 /// The caption over the list ("Recent", "All apps").
-pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
+pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && !launchpad::on() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
 pub(super) const CAP_H: i32 = 26;
 /// Rows of the list the macOS style is as tall as, with nothing typed.
 const MAC_ROWS: i32 = 8;
@@ -143,6 +143,10 @@ pub(in crate::fly) fn start_h() -> i32 {
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
     if crate::mac() {
+        if launchpad::on() {
+            let top = 66 + if store_on() { 62 } else { 0 }; // the same with the search hidden until something is typed
+            return room.min(top + launchpad::VIEW + foot()).max(top + launchpad::CAP + launchpad::TILE + foot());
+        }
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
@@ -151,22 +155,14 @@ pub(in crate::fly) fn start_h() -> i32 {
     room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
 }
 
-/// App rows that fit in Start; in the grid, the tiles that fit.
+/// App rows that fit in Start.
 pub(in crate::fly) fn start_rows() -> usize {
-    if grid() {
-        return GRID_COLS * ((start_h() - list_y() - foot()) / GRID_H).max(1) as usize;
-    }
     rows_in(start_h(), list_y())
 }
 
-/// Start as a grid of tiles, like Windows 11's (Settings), while nothing is typed: search results stay a list.
+/// The Launchpad shows its tiles: search results are a list.
 pub(in crate::fly) fn grid() -> bool {
-    crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty())
-}
-
-/// Apps per step of the arrow keys and the wheel: a row of tiles in the grid, one row of the list.
-pub(in crate::fly) fn start_step() -> usize {
-    if grid() { GRID_COLS } else { 1 }
+    launchpad::on() && QUERY.with_borrow(|q| q.is_empty())
 }
 
 /// Whether `app` is listed under the expanded Start folder `open`.
@@ -179,17 +175,26 @@ pub(in crate::fly) const FOLDER_HALF_ICON: i32 = 12;
 
 /// Where the `i`th row of the macOS style's Start list sits.
 pub(in crate::fly) fn app_rect(w: i32, i: usize) -> RECT {
-    if grid() {
-        let (c, row, cw) = ((i % GRID_COLS) as i32, (i / GRID_COLS) as i32, (w - 24) / GRID_COLS as i32);
-        return r(12 + c * cw, list_y() + row * GRID_H, 12 + (c + 1) * cw, list_y() + (row + 1) * GRID_H);
-    }
     r(12, list_y() + row_h() * i as i32, list_right(w), list_y() + row_h() * (i as i32 + 1))
 }
 
-/// The furthest Start can scroll: whole rows of tiles in the grid.
-pub(in crate::fly) fn scroll_max() -> usize {
-    let st = start_step();
-    filtered().len().saturating_sub(start_rows()).div_ceil(st) * st
+/// The furthest the list can scroll.
+fn scroll_max() -> usize {
+    filtered().len().saturating_sub(start_rows())
+}
+
+/// The furthest first row, and how many rows are in view.
+pub(in crate::fly) fn scroll_span() -> (usize, usize) {
+    if grid() { launchpad::span() } else { (scroll_max(), start_rows()) }
+}
+
+/// The wheel or a finger moved the apps by `steps`, down when positive. Whether they moved.
+pub(in crate::fly) fn scroll_mac(steps: i32) -> bool {
+    if grid() {
+        return launchpad::scroll(steps);
+    }
+    let next = SCROLL.get().saturating_add_signed(2 * steps as isize).min(scroll_max());
+    SCROLL.replace(next) != next
 }
 
 pub(in crate::fly) fn rows_in(h: i32, top: i32) -> usize {

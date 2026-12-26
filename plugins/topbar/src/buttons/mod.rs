@@ -24,7 +24,7 @@ pub(crate) use status::{refresh, refresh_windows, refresh_status, prune_eject_ic
 pub(crate) use status::win_meta;
 #[cfg(test)]
 pub(crate) use status::announce_due;
-pub(crate) use drag::{slot_key, compute_widths, glide_frame, slide_x, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};
+pub(crate) use drag::{slot_key, compute_widths, glide_frame, slide_x, slide_to, put_at, forget_slides, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};
 #[cfg(test)]
 pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, layout_with_inset, hit};

@@ -88,6 +88,7 @@ impl BarDropT {
         let quoted: Vec<String> = files.iter().map(|f| format!(r#""{f}""#)).collect();
         match h {
             NONE => {} // empty space: nothing of a file's is to happen there
+            _ if mac::groups::at(h).is_some() => return, // which app of the group?
             0 => {
                 for f in &files {
                     fly::start_pin(f);

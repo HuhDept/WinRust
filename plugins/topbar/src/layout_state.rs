@@ -185,7 +185,9 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+    (if vert() { crate::barmon::top() } else if menubar::part() == menubar::Part::Group { crate::barmon::left() } else { bar_x_w().0 }) + match h {
+        // the volume's readout and the like, while the dock's right group is in the top bar: over the dock's middle
+        CLOCK | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | BELL | CPU_METER if menubar::part() == menubar::Part::Dock => bar_x_w().1 / 2,
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
@@ -207,7 +209,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         }
         DEV_I => l.sys.1 - sc(SYS_END + SYS_DEV * devbat::list().len() as i32) / 2,
         t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24) + sc(12),
-        i => l.btn_pos(i) + l.btn_width(i) / 2,
+        i => mac::zoom::place(l.btn_pos(i) + l.btn_width(i) / 2),
     }
 }
 

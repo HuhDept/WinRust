@@ -191,7 +191,7 @@ pub(super) unsafe fn top_y() -> i32 {
 
 /// The y the island's zone starts at: the screen's top edge, or the lower edge of a bar that is there.
 pub(super) unsafe fn edge_y() -> i32 {
-    crate::barmon::top() + if at_top() { bar_h() } else { 0 }
+    crate::barmon::top() + if at_top() { bar_h() } else { crate::menubar::height() }
 }
 
 /// The open island's buttons, in window px. With a player: its position line and previous, play / pause, next at the

@@ -116,12 +116,13 @@ pub(super) unsafe fn screen_bounds(window: HWND, rect: RECT) -> Option<RECT> {
 unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let slot = bar_idx().iter().position(|&i| i == index);
     let bar = BAR.load(Relaxed) as HWND;
-    let main = client_bounds(bar).and_then(|client| {
+    let on_top = menubar::tray_rect(index).and_then(|(window, rect)| screen_bounds(window, rect));
+    let main = on_top.or_else(|| client_bounds(bar).and_then(|client| {
         let axis = if vert() { client.bottom } else { client.right };
         let tray_start = layout(axis).apps.0;
         let along = tray_start + sc(24) * slot.map_or(0, |i| tray_slot(i, chevron_shown()) as i32);
         screen_bounds(bar, main_icon_bounds(client, along))
-    });
+    }));
     let fly = TRAYFLY.get();
     let overflow = if slot.is_none() && IsWindowVisible(fly) != 0 {
         let icons = over_idx();

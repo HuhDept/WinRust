@@ -14,6 +14,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Bt => (360, bt_rows().2),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
+        Kind::Group => dock_group_size(),
         Kind::Tools => crate::fly::draw::tools_size(),
     }
 }

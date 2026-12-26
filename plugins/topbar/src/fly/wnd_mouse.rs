@@ -23,7 +23,7 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
-            if start_bar::drag(hw, y) {
+            if start_bar::drag(hw, y) || start::launch_drag::moved(hw, wp, x, y) {
                 return 0;
             }
             handle_group_rename_move(hw, wp, x);
@@ -42,6 +42,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     let started = !d.active && drag_crossed(d.down, d.cur);
                     if started {
                         d.active = true;
+                    }
+                    if start::launch_drag::lift_out(hw, d, x, y) {
+                        return 0;
                     }
                     if d.active {
                         live_pin_drag(&mut d);
@@ -88,7 +91,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Start && start_letters_active() && !matches!(hit, Some((_, Act::JumpLetter(_)))) {
                 close_start_letters(); // a click beside the letter grid closes it
             }
-            if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
+            if k == Kind::Start && hit.is_none() && start::ctx::is_open() {
+                if !start::ctx::on_pane(x, y) { start::ctx::dismiss(); } // a click beside the menu only closes it
+            } else if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
                 CTX.set(None); // a click beside the open menu only closes it
             } else if let Some((rc, a)) = hit {
                 // a tile acts when the button comes up: until then it may be a drag
@@ -108,6 +113,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     if let Some(og) = OPEN_PIN_GROUP.get() {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
                     }
+                } else if k == Kind::Start && start::hold::press(a) {
+                    start::launch_drag::press(a, x, y);
+                    SetCapture(hw); // it acts when the button comes up over it
                 } else {
                     run_act(a, rc, x);
                 }
@@ -120,7 +128,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 InvalidateRect(hw, null(), 0);
             }
         }
+        WM_RBUTTONUP if k == Kind::Group => if let Some((_, Act::PinGroupMember(m))) = act_at(k, x, y) { member_menu(m); }
         WM_RBUTTONUP => {
+            if k == Kind::Start && !start::ctx::on_pane(x, y) { start::ctx::dismiss(); } // the menu of what is there now
             match (k, act_at(k, x, y)) {
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
@@ -174,10 +184,17 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_LBUTTONUP => {
-            if start_bar::release(hw) {
+            if start_bar::release(hw) || start::launch_drag::finish(hw) {
                 return 0;
             }
             end_group_rename_drag();
+            if start::hold::any() {
+                let at = act_at(k, x, y);
+                let click = start::hold::release(at.map(|a| a.1));
+                ReleaseCapture();
+                if let Some((rc, a)) = at.filter(|_| click) { run_act(a, rc, x); }
+                if FLY.get().is_some() { InvalidateRect(hw, null(), 0); }
+            }
             if let Some(d) = PIN_DRAG.take() {
                 finish_pin_drag(hw, d, x, y);
             }
@@ -221,7 +238,8 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             } else if k == Kind::Volume {
                 let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
-            } else if k == Kind::Start {
+            } else if matches!(k, Kind::Start | Kind::Group) {
+                start::ctx::dismiss();
                 wheel_start(hw, delta);
             }
         }
@@ -231,17 +249,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
             let step = crate::sc(28).max(1);
-            if crate::start_mac() {
+            if crate::start_mac() && OPEN_PIN_GROUP.get().is_none() {
                 if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
-                    if steps != 0 {
-                        let st = if grid() { GRID_COLS } else { 2 };
-                        let cur = SCROLL.get();
-                        let next = if steps < 0 {
-                            cur.saturating_sub(steps.unsigned_abs() as usize * st)
-                        } else {
-                            (cur + steps as usize * st).min(scroll_max())
-                        };
-                        SCROLL.set(next);
+                    if steps != 0 && scroll_mac(steps) {
                         InvalidateRect(hw, null(), 0);
                     }
                     return 0;

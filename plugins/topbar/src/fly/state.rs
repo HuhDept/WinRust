@@ -90,12 +90,13 @@ pub struct MItem {
     pub danger: bool,
     pub sep: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
+    pub sym: &'static str, // a symbol of the icon font in place of an icon (the macOS style)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, sym: "", head: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -110,6 +111,10 @@ impl MItem {
     }
     pub fn two_lines(mut self, sub: String, icon: HICON, tag: (String, String)) -> Self {
         (self.sub, self.icon, self.tag) = (sub, icon, tag);
+        self
+    }
+    pub fn sym(mut self, sym: &'static str) -> Self {
+        self.sym = sym;
         self
     }
     pub fn on(mut self, on: bool) -> Self {

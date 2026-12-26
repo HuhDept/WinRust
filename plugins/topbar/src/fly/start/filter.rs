@@ -94,7 +94,7 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
     if !crate::start_mac() {
         (all, seg) = windows_recent(all);
     }
-    if !(crate::start_mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
+    if !(crate::start_mac() && i18n::style::glass_cfg().favorites) || launchpad::on() || !QUERY.with_borrow(|q| q.is_empty()) {
         SEG.set(seg);
         return all;
     }
@@ -114,28 +114,31 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let start_mac = crate::start_mac();
     let recent = if start_mac { cfg.recent as usize } else { 0 };
-    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64);
+    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 10 | (launchpad::on() as u64) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64);
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
     let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
-    let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
+    let tiles = if recent > 0 && q.is_empty() && cfg.favorites && !launchpad::on() { favorites() } else { vec![] };
     let mut seg = Seg { at: 0, n: 0, new: 0 };
     let mut apps = lock_apps();
     let res: Vec<usize> = if q.is_empty() {
         // Windows Start renders pinned apps in its dedicated Pinned grid above All; macOS/Oxid Start keeps them at the top of the list.
         let v: Vec<usize> = if start_mac {
-            lock_pins()
-                .all_paths()
-                .into_iter()
-                .filter(|p| pin_alive(p))
-                .map(|p| {
-                    let w = wide(p);
-                    apps.iter().position(|a| a.path == w).unwrap_or_else(|| {
-                        apps.push(AppEntry::new(pin_name(p), w, false));
+            // on the Launchpad a pinned group is a tile of its own
+            let pins = if launchpad::on() { launch_drag::leading() } else { lock_pins().all_paths().into_iter().filter(|p| pin_alive(p)).map(|p| (p.to_string(), None)).collect() };
+            pins.into_iter()
+                .map(|(p, group)| {
+                    let w = wide(&p);
+                    let i = apps.iter().position(|a| a.path == w).unwrap_or_else(|| {
+                        apps.push(AppEntry::new(group.clone().unwrap_or_else(|| pin_name(&p)), w.clone(), false));
                         apps.len() - 1
-                    })
+                    });
+                    if let Some(name) = group.filter(|n| apps[i].name != *n) {
+                        apps[i] = AppEntry::new(name, w, false); // renamed, or another group has its place now
+                    }
+                    i
                 })
                 .collect()
         } else {
@@ -145,7 +148,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         let mut v = v;
         if recent > 0 {
             // the macOS style: the recent apps lead the list, after what is pinned
-            let taken: Vec<&str> = v.iter().chain(&tiles).filter_map(|&i| apps.get(i).map(|a| a.lower.as_str())).collect();
+            let taken: Vec<&str> = v.iter().chain(&tiles).filter_map(|&i| apps.get(i).filter(|a| !a.is_group).map(|a| a.lower.as_str())).collect();
             let born = BORN.lock().unwrap();
             let known: Vec<(usize, u64, u64, u32)> = apps
                 .iter()
@@ -163,7 +166,9 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         }
         let first = v.len();
         // the programs only a search found are no part of the list, unless pinned
-        grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
+        // on the Launchpad a program pinned from the dock and its Start menu shortcut are one app
+        let lead: Vec<&str> = if launchpad::on() { v.iter().filter(|&&i| !apps[i].is_group).map(|&i| apps[i].lower.as_str()).collect() } else { vec![] };
+        grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose && launch_drag::folder(&apps[i].path_str).is_none() && !lead.contains(&apps[i].lower.as_str())).map(|(_, i)| i).collect()
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);

@@ -203,6 +203,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     } else if fs && popups::tip_is_osd() && popups::osd_suppressed() {
         hide_tip(hwnd);
     }
+    menubar::show(!fs);
     // Keep the 250 ms watch on while auto-hide/dock/desktop-hide or a fullscreen window is active,
     // so web fullscreen exit is caught promptly even without ABN_FULLSCREENAPP (#3148).
     let poll = needs_fs_poll(i18n::style::autohide(), dock(), DESK_HIDE.load(Relaxed), fs, FS_OFF.get() != 0);

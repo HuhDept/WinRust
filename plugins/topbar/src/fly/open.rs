@@ -33,6 +33,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     unsafe {
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
         CTX.set(None);
+        start::ctx::dismiss();
+        start::hold::cancel();
         ime::reset();
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
@@ -125,7 +127,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let (sw, sh) = (mr - ml, mb - mt);
             let bh = bar_h();
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
-            let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
+            let (under, hangs) = (crate::menubar::height(), crate::menubar::holds(k)); // the top bar, and whether this opens from it
+            let room = if vert() { sh - sc(16) } else if hangs { sh - under - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - under - sc(16) };
             BAR_ROOM.set(room.max(1));
             let (w, h) = size(k);
             let (w, h) = (sc(w), sc(h));
@@ -134,7 +137,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             } else {
                 let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
                 let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
-                let bw = (br - bx).max(1);
+                let (bx, bw) = if hangs { (ml, sw) } else { (bx, (br - bx).max(1)) };
                 let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
                 // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
                 ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
@@ -148,10 +151,12 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
+            } else if hangs {
+                mt + under + sc(8)
             } else if at_top() {
                 mt + bh + if w7 { 0 } else { sc(8) }
             } else {
-                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + sc(8))
+                (bar_top_y - if w7 { 0 } else { sc(8) } - h).max(mt + under + sc(8))
             };
             let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if hw.is_null() { return null_mut(); }
@@ -177,7 +182,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 }
             }
             FIN.set((x, fy));
-            FIN_TOP.set(at_top());
+            FIN_TOP.set(at_top() || hangs);
             T0.set(now_ms());
             ICON_WAIT.set(false);
             if !glass {
@@ -186,6 +191,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             FH.set(hw);
             FLY.set(Some(k));
+            if k == Kind::Group { open_pin_group_at(DOCK_GROUP.get().0, r(0, 0, 0, 0)); }
             if k == Kind::Cal { refresh_calendar(); }
             if k == Kind::Start {
                 start_changed();

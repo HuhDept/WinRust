@@ -31,6 +31,7 @@ pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
     if tick && mac_dock() {
         mac::tick(hwnd);
         second::tick();
+        menubar::tick();
     } else if tick {
         mac::corner_hide();
     }

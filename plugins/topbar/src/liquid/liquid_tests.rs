@@ -309,6 +309,31 @@ fn oxid_teardown_releases_gpu_cache_and_tilt_and_reenters_cleanly() {
     assert!(CACHE.with_borrow(|c| c.is_empty()));
 }
 
+#[test]
+fn small_text_reads_on_the_glass_over_anything() {
+    use winrust_common::style::{ALL, MAC_LIGHT, PALS, Pal, Style};
+    let lum = |r: f32, g: f32, b: f32| {
+        let part = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b)
+    };
+    let of = |c: u32| lum((c & 255) as f32 / 255.0, (c >> 8 & 255) as f32 / 255.0, (c >> 16 & 255) as f32 / 255.0);
+    let check = |p: &Pal, light: usize| {
+        for (lo, hi) in [STRIP[light], PANEL[light]] {
+            for bits in 0..8 {
+                let at = |n: u32| if bits >> n & 1 == 1 { hi } else { lo }; // black, white and the strong colours between
+                let ground = lum(at(0), at(1), at(2));
+                for ink in [p.text, p.dim] {
+                    let (a, b) = (of(ink), ground);
+                    let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(contrast >= 4.5, "{contrast:.2} for {ink:06x} on {bits:03b}");
+                }
+            }
+        }
+    };
+    check(&PALS[ALL.iter().position(|&s| s == Style::Mac).unwrap()], 0);
+    check(&MAC_LIGHT, 1);
+}
+
 /// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`
 #[test]
 #[ignore]

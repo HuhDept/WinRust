@@ -13,7 +13,7 @@ mod draw;
 mod net;
 mod parts;
 pub(crate) use net::island_stats;
-use net::{NetUnit, Rates, format_rate, net_octets, rates};
+pub(crate) use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());

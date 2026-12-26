@@ -201,6 +201,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 KillTimer(hwnd, 9);
             } else {
                 InvalidateRect(hwnd, null(), 0); // the next charging pulse
+                menubar::invalidate();
             }
         }
         _ if wp == 4 => {

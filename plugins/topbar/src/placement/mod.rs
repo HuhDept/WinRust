@@ -60,6 +60,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // windows slide under the bar and, covering the whole monitor, count as "fullscreen" and hide the bar.
     // Also with Explorer: it does not always honour the appbar when its own taskbar is hidden (#89).
     let work = if vert() { if ab.uEdge == ABE_LEFT { RECT { left: ab.rc.right, top: my, right: mx + cx, bottom: my + cy } } else { RECT { left: mx, top: my, right: ab.rc.left, bottom: my + cy } } } else if at_top() { RECT { left: mx, top: ab.rc.bottom, right: mx + cx, bottom: my + cy } } else { RECT { left: mx, top: my, right: mx + cx, bottom: ab.rc.top } };
+    let work = menubar::below(work, my);
     BAR_SCREEN.set([mx, my, mr, mb]);
     BAR_WORK.set((work.left, work.top, work.right, work.bottom));
     set_work_area(work);
@@ -81,6 +82,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOPMOST, x, bar_y(), w, bar_h(), SWP_NOACTIVATE | SWP_NOZORDER);
     }
     InvalidateRect(hwnd, null(), 0);
+    menubar::sync();
     second::sync();
 }
 

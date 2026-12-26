@@ -3,8 +3,14 @@
 
 use super::*;
 
+mod folder;
+mod launchpad;
+mod menu;
 mod quick;
 mod start;
 
 pub(in crate::fly::draw) use quick::{mac_quick};
-pub(in crate::fly::draw) use start::{mac_start, mac_menu_rows};
+pub(in crate::fly::draw) use menu::mac_menu_rows;
+pub(in crate::fly::draw) use folder::paint as folders;
+pub(in crate::fly) use menu::{mac_menu_head, mac_menu_row};
+pub(in crate::fly::draw) use start::mac_start;

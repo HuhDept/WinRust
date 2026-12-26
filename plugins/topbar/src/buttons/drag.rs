@@ -56,7 +56,12 @@ fn a_glide_takes_the_same_time_at_any_frame_rate() {
 /// The x to draw `key` at when its slot is at `target`: a step of the glide from where it was; asks for another frame until it arrives.
 /// With Windows' animation effects off it sits at the target at once.
 pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
-    let Some(key) = key else { return target };
+    slide_to(key, target).round() as i32
+}
+
+/// `slide_x` between two pixels.
+pub(crate) fn slide_to(key: &Option<DragButton>, target: i32) -> f32 {
+    let Some(key) = key else { return target as f32 };
     if !winrust_common::motion::enabled() {
         SLIDE.with_borrow_mut(|v| {
             if let Some(i) = v.iter().position(|(k, _)| k == key) {
@@ -65,7 +70,7 @@ pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
                 v.push((key.clone(), target as f32));
             }
         });
-        return target;
+        return target as f32;
     }
     SLIDE.with_borrow_mut(|v| {
         let at = match v.iter_mut().find(|(k, _)| k == key) {
@@ -75,8 +80,24 @@ pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
         let d = target as f32 - at.1;
         at.1 = if d.abs() < 1.0 { target as f32 } else { at.1 + d * GLIDE.get().1 };
         if at.1 != target as f32 { BUSY.set(true); }
-        at.1.round() as i32
+        at.1
     })
+}
+
+/// `key` is held at `x`: from there it glides to its slot once it is let go.
+pub(crate) fn put_at(key: &Option<DragButton>, x: f32) -> f32 {
+    SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|e| Some(&e.0) == key.as_ref()) { e.1 = x });
+    x
+}
+
+/// Lets go of the places of buttons that are gone.
+pub(crate) fn forget_slides(btns: &[Btn]) {
+    SLIDE.with_borrow_mut(|v| {
+        if v.len() >= btns.len() {
+            let keys: Vec<_> = btns.iter().filter_map(key_for_button).collect();
+            v.retain(|(k, _)| keys.contains(k));
+        }
+    });
 }
 
 pub(crate) fn move_item<T>(items: &mut Vec<T>, from: usize, to: usize) -> bool {

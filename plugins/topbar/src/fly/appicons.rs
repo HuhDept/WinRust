@@ -62,6 +62,11 @@ fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     })
 }
 
+/// The size Start's icons are loaded at: on the Launchpad exactly the one they are drawn at, so they stay sharp.
+pub(super) fn start_icon_px() -> i32 {
+    if start::launchpad::on() { sc(start::launchpad::ICON) } else { icon_px().max(sc(48)) }
+}
+
 pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
     let (lock, cvar) = icon_worker();
     let mut q = lock.lock().unwrap();
@@ -75,7 +80,7 @@ pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
 /// Queues every app icon that is not cached yet (UI thread only: `ICONS` is thread-local). Opening Start warms the
 /// whole list in the background, so scrolling down finds the icons already there instead of iconless rows.
 pub(super) fn enqueue_missing_icons() {
-    let px = icon_px().max(sc(48));
+    let px = start_icon_px();
     let apps = lock_apps();
     let pin_paths: Vec<Vec<u16>> = lock_pins().all_paths().into_iter().map(wide).collect();
     ICONS.with_borrow_mut(|m| {

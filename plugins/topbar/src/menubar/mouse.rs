@@ -1,0 +1,162 @@
+//! The mouse on the top bar: the dock's own actions, with the menus they open brought under this bar.
+
+use super::*;
+
+thread_local! {
+    static HELD: RefCell<Option<String>> = const { RefCell::new(None) }; // the tray icon pressed
+}
+
+/// The element at `x`.
+pub(super) unsafe fn hit(hwnd: HWND, x: i32) -> i32 {
+    if (0..left::logo().1).contains(&x) {
+        return LOGO; // it reaches the screen's corner
+    }
+    as_group(|| {
+        let l = group_layout(hwnd);
+        if speed::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
+            return SPEED;
+        }
+        // so does the clock at the other end
+        crate::buttons::hit(hwnd, if x >= l.clock.1 { l.clock.1 - 1 } else { x }, 0)
+    })
+}
+
+/// The cell of the element `h`, for its tip.
+pub(super) unsafe fn cell(hwnd: HWND, h: i32) -> Option<RECT> {
+    let mut c: RECT = zeroed();
+    GetClientRect(hwnd, &mut c);
+    as_group(|| {
+        let l = layout(c.right);
+        let st = mac::status().0;
+        let end = st.dev_cut.min(st.w);
+        let sys = |a: i32, b: i32| (l.sys.0 + a, l.sys.0 + b);
+        let (left, right) = match h {
+            LANG => sys(0, st.lang),
+            WIFI_I => sys(st.pill, st.cuts.0),
+            VOL_I => sys(st.cuts.0.max(st.pill), st.cuts.1.min(end)),
+            BAT_I => sys(st.cuts.1.min(end), end),
+            DEV_I => sys(end, st.w),
+            BELL => (mac::bell_x(&l), mac::bell_x(&l) + mac::bell_w()),
+            CLOCK => l.clock,
+            SPEED => return None, // it says itself what it is
+            TAPP..=-900 => {
+                let left = l.apps.0 + (h - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24);
+                (left, left + sc(24))
+            }
+            _ => return None,
+        };
+        Some(RECT { left, right, ..c })
+    })
+}
+
+unsafe fn hover(hwnd: HWND, h: i32) {
+    if STATE.with_borrow_mut(|s| std::mem::replace(&mut s.hot, h)) == h {
+        return tray::hover::moved(hwnd);
+    }
+    tray::hover::leave(hwnd);
+    InvalidateRect(hwnd, null(), 0);
+    if fly::any_open() {
+        return;
+    }
+    let Some(cell) = cell(hwnd, h) else { return };
+    let icon = usize::try_from(h - TAPP - 1).ok().and_then(|k| tray::bar_idx().get(k).copied()).filter(|_| h < TAPP + 100);
+    tray::hover::start(hwnd, icon, if icon.is_none() { h } else { NONE }, cell);
+}
+
+unsafe fn press(hwnd: HWND, h: i32) {
+    STATE.with_borrow_mut(|s| s.press = (h, now_ms()));
+    InvalidateRect(hwnd, null(), 0);
+}
+
+unsafe fn press_at(hwnd: HWND, x: i32, left: bool) {
+    let h = hit(hwnd, x);
+    HELD.set(None);
+    if h == NONE {
+        if left && fly::any_open() { fly::close(); }
+        return;
+    }
+    press(hwnd, h);
+    // a tray icon's click waits for the release, as on the dock
+    if let Some(key) = tray_key(h).filter(|_| left) {
+        if fly::any_open() { fly::close(); }
+        return HELD.set(Some(key));
+    }
+    let cx = barmon::left() + x;
+    if h == SPEED {
+        if left { fly::toggle(fly::Kind::Quick); } else { fly::context_menu(cx); }
+    } else if h != LOGO {
+        click(h, left, !left);
+    } else if fly::is_open(fly::Kind::Menu) {
+        return fly::close(); // a second click closes it
+    } else if left {
+        left::menu(barmon::left() + left::logo().0);
+    }
+    bring_menu(hwnd, cx);
+}
+
+unsafe fn right_click(hwnd: HWND, x: i32) {
+    let (h, cx) = (hit(hwnd, x), barmon::left() + x);
+    if h != NONE {
+        press(hwnd, h);
+    }
+    match h {
+        NONE | SPEED => fly::context_menu(cx),
+        LOGO => start_menu(cx),
+        CLOCK | BELL => clock_menu(cx),
+        _ => click(h, false, false),
+    }
+    bring_menu(hwnd, cx);
+}
+
+/// A menu opens at the dock: it comes under this bar. (The panels and the tray overflow open here by themselves.)
+unsafe fn bring_menu(hwnd: HWND, cx: i32) {
+    if fly::is_open(fly::Kind::Menu) {
+        fly::move_menu(cx, hwnd, true);
+    }
+}
+
+pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let x = (lp & 0xffff) as i16 as i32;
+    if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) {
+        tray::hover::leave(hwnd);
+    }
+    if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { thumbs::hide_preview(); }
+    match msg {
+        WM_PAINT => draw::paint(hwnd),
+        WM_ERASEBKGND => return 1,
+        WM_MOUSEACTIVATE => return 3, // MA_NOACTIVATE: the app in use keeps the focus
+        WM_TIMER if wp == FRAME_TIMER => {
+            KillTimer(hwnd, wp);
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_TIMER if wp == WALL_TIMER => refresh(hwnd),
+        WM_SETTINGCHANGE if wp == 0x14 => _ = SetTimer(hwnd, WALL_TIMER, 700, None), // the wallpaper, once it is on screen
+        WM_DISPLAYCHANGE => refresh(hwnd),
+        WM_MOUSEMOVE => {
+            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            TrackMouseEvent(&mut tme);
+            hover(hwnd, hit(hwnd, x));
+        }
+        WM_MOUSELEAVE => {
+            STATE.with_borrow_mut(|s| s.hot = NONE);
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_LBUTTONDOWN | WM_MBUTTONDOWN => press_at(hwnd, x, msg == WM_LBUTTONDOWN),
+        WM_LBUTTONUP => {
+            let h = hit(hwnd, x);
+            if HELD.take().is_some_and(|k| tray_key(h) == Some(k)) {
+                click(h, true, false);
+            }
+        }
+        WM_RBUTTONDOWN => right_click(hwnd, x),
+        WM_MOUSEWHEEL => {
+            let steps = bar_input::wheel_notches(NONE, wp);
+            if steps != 0 {
+                add_volume(2 * steps);
+                press(hwnd, VOL_I);
+            }
+        }
+        _ => return DefWindowProcW(hwnd, msg, wp, lp),
+    }
+    0
+}

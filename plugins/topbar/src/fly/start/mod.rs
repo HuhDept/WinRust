@@ -66,7 +66,7 @@ impl AppEntry {
         let path_str = wstr(&path);
         let path_folded = if path_str.is_ascii() { None } else { Some(path_str.to_lowercase()) };
         let is_store = path_str.starts_with("shell:");
-        let is_group = path_str.starts_with(GROUP);
+        let is_group = path_str.starts_with(GROUP) || path_str.starts_with(launch_drag::FOLDER);
         let group = catalog::group_of(&path_str).map(str::to_string);
         Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, group }
     }
@@ -123,8 +123,13 @@ pub fn touch_keyboard() {
 }
 
 mod catalog;
+pub(in crate::fly) mod ctx;
+pub(crate) use ctx::{folder_labels, take_out_label};
+pub(in crate::fly) mod hold;
 mod favorites;
 mod filter;
+pub(in crate::fly) mod launch_drag;
+pub(in crate::fly) mod launchpad;
 mod layout;
 mod loader;
 mod pins_io;
@@ -136,7 +141,7 @@ pub use loader::load_apps;
 pub use pins_io::{start_pin, start_pinned, start_toggle};
 pub(in crate::fly) use favorites::{FAV_H, FAV_N, FAV_ROW, fav_on, favorites, favs_lead};
 pub(in crate::fly) use filter::{EnterHover, EnterTarget, arrow_row, clear_windows_recent, enter_choice, filtered, note_windows_recent_launch};
-pub(in crate::fly) use layout::{FOLDER_HALF_ICON, LINK_H, LINK_PAD, SIDE_W, Seg, app_rect, cap_h, fav_h, fav_y, foot, grid, is_open_folder_child, link_go, links, links_on, list_right, list_y, scroll_max, show_start_search, start_h, start_rows, start_step, start_top, start_w, store_on, win7_links};
+pub(in crate::fly) use layout::{FOLDER_HALF_ICON, LINK_H, LINK_PAD, SIDE_W, Seg, app_rect, cap_h, fav_h, fav_y, foot, grid, is_open_folder_child, link_go, links, links_on, list_right, list_y, scroll_mac, scroll_span, show_start_search, start_h, start_rows, start_top, start_w, store_on, win7_links};
 pub(in crate::fly) use pins_io::{find_loose_exes, on_files, pinned_load, save_pins};
 #[cfg(test)]
 pub(in crate::fly) use pins_io::score;

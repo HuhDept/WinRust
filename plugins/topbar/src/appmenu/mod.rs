@@ -15,6 +15,24 @@ pub(super) unsafe fn app_menu(hwnd: HWND, h: i32) {
 /// The same menu for another monitor's bar: `on` is `(screen x, bar, bar at the top)`, and the menu opens there, over
 /// that bar, instead of above the primary bar's button.
 pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool)>) {
+    let cx = match on {
+        Some((cx, ..)) => cx,
+        None => tip_cx(&bar_layout(hwnd), h),
+    };
+    if let Some(g) = mac::groups::at(h) {
+        mac::groups::menu(g, cx);
+    } else {
+        let (wins, pin, icon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
+        pin_menu(hwnd, wins, pin, icon, cx, on.is_some());
+    }
+    if let Some((cx, bar, top)) = on {
+        fly::move_menu(cx, bar, top);
+    }
+}
+
+/// The menu of the app with the windows `wins` and the pin `pin`, over screen x `cx`. `away`: not over a button of the
+/// primary bar, which alone has previews.
+pub(super) unsafe fn pin_menu(hwnd: HWND, wins: Vec<HWND>, pin: Option<usize>, bicon: HICON, cx: i32, away: bool) {
     #[derive(Clone, Copy)]
     enum A {
         Win(HWND),
@@ -23,6 +41,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         DiffUser,
         CopyPath,
         Pin,
+        Out,
         Left,
         Right,
         Start,
@@ -34,7 +53,6 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         Jump(usize),
         Caption,
     }
-    let (wins, pin, bicon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
     let exe = wins.first().map(|&w| exe_of(w)).unwrap_or_default();
     let store = wins.first().filter(|_| is_app_frame(&exe)).and_then(|&w| store_window_id(w));
     // Snapshot the pin before calling the shell. A pin can move or disappear while the menu is open.
@@ -88,7 +106,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     let mut jumps: Vec<_> = Vec::new();
     if !jexe.is_empty() {
         for g in jump::for_exe(&jexe) {
-            let caption = g.name.clone().unwrap_or_else(|| t!("Задачи", "Tasks", ar: "المهام", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання").to_string());
+            let caption = g.name.clone().unwrap_or_else(|| jump::tasks_label().into());
             let head = fly::MItem::head(caption);
             items.push((if items.is_empty() { head } else { head.sep() }, A::Caption));
             for it in g.items.into_iter().take(if g.name.is_some() { 5 } else { 8 }) {
@@ -118,7 +136,11 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     } else if !exe.is_empty() && (store.is_some() || !is_app_frame(&exe)) {
         items.push((fly::MItem::new(t!("Закрепить на панели", "Pin to the bar", ar: "تثبيت على الشريط", ja: "バーに固定する", pt: "Fixar na barra", zh: "固定到任务栏", es: "Anclar a la barra", de: "An Leiste anheften", fr: "Épingler à la barre", tr: "Çubuğa sabitle", tw: "釘選到工作列", uk: "Закріпити на панелі")), A::Pin));
     }
-    if let Some(p) = pin.filter(|_| !lnk.is_empty()) {
+    let grouped = !lnk.is_empty() && mac::groups::holds(&lnk);
+    if grouped {
+        items.push((fly::MItem::new(fly::take_out_label()), A::Out));
+    }
+    if let Some(p) = pin.filter(|_| !lnk.is_empty() && !grouped) {
         let n = PINS.with_borrow(|p| p.len());
         let movable = !crate::arrange::locked(); // locked: the pins stand where they stand
         if p > 0 && movable {
@@ -155,10 +177,6 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     let first_pid = wins.first().map_or(0, |&w| { let mut pid = 0; GetWindowThreadProcessId(w, &mut pid); pid });
     let preview_wins = wins.clone();
     thumbs::hide_preview();
-    let cx = match on {
-        Some((cx, ..)) => cx,
-        None => tip_cx(&bar_layout(hwnd), h),
-    };
     fly::menu(cx, Some((icon, "", name, sub)), items, move |i| {
         match acts.get(i).copied() {
             Some(A::Win(w)) => {
@@ -195,6 +213,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 }
                 refresh_buttons(); // the buttons hold indices into PINS: a stale one would index past the end on the next paint
             }
+            Some(A::Out) => mac::groups::take_out(&lnk),
             Some(a @ (A::Left | A::Right)) => {
                 // by path again; the new order is saved and load_pins takes it
                 if let Some(p) = PINS.with_borrow(|p| p.iter().position(|x| wstr_of(&x.lnk) == lnk)) {
@@ -216,12 +235,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
             Some(A::NoColor) => set_mark_color(&exe, None),
             Some(A::Jump(j)) => {
                 if let Some((target, args, _)) = jumps.get(j) {
-                    AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the window it opens may come to the front
-                    if args.trim().is_empty() {
-                        open(&wide(target));
-                    } else {
-                        winrust_common::launch::executable_cmdline(std::path::Path::new(target), args);
-                    }
+                    jump::run(target, args);
                 }
             }
             Some(A::Caption) => {}
@@ -232,9 +246,6 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
         second::invalidate(); // another monitor's bar shows the same pins and marks
     });
-    if let Some((cx, bar, top)) = on {
-        fly::move_menu(cx, bar, top);
-    }
     // the × on a window's row closes just that one: a window gone black hides its own close box (#401)
     fly::menu_closer(move |i| {
         if let Some(&Some(w)) = rows.get(i) {
@@ -242,7 +253,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         }
     });
     // the window preview header belongs to the primary bar: another monitor's bar has no previews
-    if on.is_none() && !preview_wins.is_empty() {
+    if !away && !preview_wins.is_empty() {
         fly::menu_header(move || {
             // look up by window handle rather than the old index: BTNS may have shifted while the menu was open (#713)
             let btn = BTNS.with_borrow(|b| b.iter().enumerate().skip(1).find(|(_, x)| preview_wins.iter().any(|w| x.wins.contains(w))).map(|(i, _)| i as i32));

@@ -3,7 +3,7 @@
 use super::*;
 use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
-use super::gpu::{FAILS, GpuMiss, Job, PAUSED, READY, STATE, TX, invalidate_if_visible, miss_action};
+use super::gpu::{FAILS, GpuMiss, Job, PAUSED, PLAIN, READY, STATE, TX, invalidate_if_visible, miss_action};
 use super::tilt_fill::{TILT, show_tilted};
 
 /// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels) with its glass: the whole client area is one shape
@@ -31,6 +31,10 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
     let want = bar_capture_area(need, id == crate::BAR.load(Relaxed), crate::barmon::rect());
     let use_gpu = gpu && ready();
+    if gpu && !use_gpu {
+        let mut plain = PLAIN.lock().unwrap_or_else(|e| e.into_inner());
+        if !plain.contains(&id) { plain.push(id); }
+    }
     CACHE.with_borrow_mut(|c| {
         if !c.contains_key(&id) {
             c.retain(|&k, _| IsWindow(k as HWND) != 0); // closed windows: each keeps about 5 MB of pictures

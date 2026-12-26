@@ -183,6 +183,7 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
         words.push((time, p_.text));
     }
     let sig = hs.finish() | 1;
+    if menubar::on() && !apps.is_empty() { words.clear(); } // the top bar shows all of them
     // the glass looks behind itself again when more than the time changed, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
     let (fresh, look) = st(key, |s| (s.sig != sig, s.sig != 0 && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));

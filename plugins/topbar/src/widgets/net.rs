@@ -3,7 +3,7 @@ use super::{busy, cpu_times, mem_load};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum NetUnit {
+pub(crate) enum NetUnit {
     Auto,
     MegaBytes,
     MegaBits,
@@ -20,7 +20,7 @@ impl NetUnit {
 }
 
 /// Format a transfer rate (bytes/sec) in the chosen unit, keeping width bounded for `sample`.
-pub(super) fn format_rate(bytes: u64, unit: NetUnit) -> String {
+pub(crate) fn format_rate(bytes: u64, unit: NetUnit) -> String {
     let b = bytes as f64;
     match unit {
         NetUnit::Auto => {
@@ -42,11 +42,11 @@ pub(super) fn format_rate(bytes: u64, unit: NetUnit) -> String {
     }
 }
 
-pub(super) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
-pub(super) type Rates = Option<(Octets, Option<(u64, u64)>)>; // a reader's last octets and the rates (in, out) it showed with them
+pub(crate) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
+pub(crate) type Rates = Option<(Octets, Option<(u64, u64)>)>; // a reader's last octets and the rates (in, out) it showed with them
 
 /// The last octets. Windows takes 20 to 35 ms to list the adapters: a worker does it, and this asks it for the next ones.
-pub(super) fn net_octets() -> Option<Octets> {
+pub(crate) fn net_octets() -> Option<Octets> {
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static LAST: Mutex<Option<Octets>> = Mutex::new(None);
     crate::shared::spawn_one(&BUSY, || {
@@ -57,7 +57,7 @@ pub(super) fn net_octets() -> Option<Octets> {
 }
 
 /// Bytes a second since the reader's last look; None until there were two. No newer octets yet: the same rates again.
-pub(super) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)> {
+pub(crate) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)> {
     let (t, rx, tx) = now?;
     match *last {
         Some(((t0, r0, x0), _)) if t > t0 => {
