@@ -20,6 +20,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
 | `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, OCR, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
 | `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
+| `clip/text.rs`, `clip/text/tesseract.rs`, `clip/pick.rs` | OCR of the selection: the OCR button, or Win+Shift+T (`Action::BarTextSnip`, `St::text`), which reads the selection as soon as it is made. The words lie over the picture and the mouse marks them (`pick.rs`); Shift held at the end of a selection copies at once. Windows' engine; Tesseract, when installed, for a language of the user Windows has no engine for (Ukrainian). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |

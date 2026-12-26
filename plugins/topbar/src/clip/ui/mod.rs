@@ -13,7 +13,7 @@ mod tests {
     use super::*;
 
     fn sel_bar_layout(sel: Rect, bounds: Rect, top: Rect, video: bool, undo: bool, scale: f32) -> SelBarLayout {
-        selection_layout(sel, bounds, top, video, undo, scale, &[])
+        selection_layout(sel, bounds, top, video, false, undo, scale, &[])
     }
 
     #[test]
@@ -51,14 +51,21 @@ mod tests {
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
         let top = top_bar_layout(screen, 1.0).bar;
         let order = [(Copy, true), (Edit, false), (Pin, true)];
-        let bar = selection_layout(screen, screen, top, false, false, 1.0, &order);
+        let bar = selection_layout(screen, screen, top, false, false, false, 1.0, &order);
         assert!(!bar.items.iter().any(|p| p.0 == Edit));
         let i = bar.items.iter().position(|p| p.0 == Copy).unwrap();
         assert_eq!(bar.items[i + 1].0, Pin);
         let r = bar.items[i].1;
         assert_eq!(hit_sel_bar(&bar, (r.left + 1, r.top + 1)), Some(Copy));
-        assert_eq!(selection_layout(screen, screen, top, true, false, 1.0, &order).items,
+        assert_eq!(selection_layout(screen, screen, top, true, false, false, 1.0, &order).items,
                    sel_bar_layout(screen, screen, top, true, false, 1.0).items);
+    }
+
+    #[test]
+    fn the_text_of_a_selection_has_its_own_buttons() {
+        let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
+        let bar = selection_layout(screen, screen, top_bar_layout(screen, 1.0).bar, false, true, true, 1.0, &[(SelAction::Copy, false)]);
+        assert_eq!(bar.items.iter().map(|i| i.0).collect::<Vec<_>>(), [SelAction::AllText, SelAction::CopyText, SelAction::Clear]);
     }
 
     #[test]
@@ -86,7 +93,7 @@ mod tests {
 
         let hide_privacy = [(SelAction::Tool(Tool::Blur), false), (SelAction::Tool(Tool::Redact), false)];
         assert!(group_tools(ToolGroup::Privacy, &hide_privacy).is_empty());
-        let pruned = selection_layout(sel, bounds, top, false, false, 1.0, &hide_privacy);
+        let pruned = selection_layout(sel, bounds, top, false, false, false, 1.0, &hide_privacy);
         assert!(!pruned.items.iter().any(|(a, _)| *a == SelAction::Group(ToolGroup::Privacy)));
     }
 

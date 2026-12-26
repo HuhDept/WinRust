@@ -47,6 +47,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                 if !s.video {
                     redact::masks(hdc, s, 0, 0);
                 }
+                if let Some(pick) = &s.pick { pick::paint(hdc, pick, pal.accent, s.scale); }
                 SelectClipRgn(hdc, null_mut());
                 DeleteObject(clip_rgn);
             }
@@ -64,7 +65,8 @@ pub(super) unsafe fn paint(hw: HWND) {
                 SetBkMode(hdc, TRANSPARENT as i32);
                 SetTextColor(hdc, pal.text);
                 let old_f = SelectObject(hdc, s.f_dim);
-                let txt = crate::wide(&format!("{} \u{00D7} {}", r.w(), r.h()));
+                let reading = s.pick.as_ref().is_some_and(|p| p.reading());
+                let txt = crate::wide(&if reading { t!("Читаю…", "Reading…", uk: "Читаю…", pl: "Odczytuję…", tw: "辨識中…", zh: "识别中…").to_string() } else { format!("{} \u{00D7} {}", r.w(), r.h()) });
                 let mut tr = to_win_rect(chip);
                 DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 SelectObject(hdc, old_f);
@@ -94,7 +96,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                 }
             }
             for (act, r) in top_bar.items {
-                let (glyph, label) = top_item_meta(act);
+                let (glyph, label) = top_item_meta(act, s.text);
                 let is_active = act == TopAction::Mode(s.mode) || act == TopAction::Video(s.video);
                 let is_hover = s.hover_top == Some(act);
                 let st = if is_active {
@@ -148,8 +150,8 @@ pub(super) unsafe fn paint(hw: HWND) {
                     continue;
                 }
                 let (glyph, label) = sel_item_meta(act);
-                let label = if s.video { label } else { "" };
-                let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
+                let label = if s.video || s.text { label } else { "" };
+                let is_primary = matches!(act, SelAction::Copy | SelAction::CopyText | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let st = if is_primary {
                     BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
@@ -183,7 +185,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
         lens::paint(hdc, s);
-        if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {
+        if let (Some(message), Some(sel)) = (s.scroll_hint.map(str::to_string).or_else(|| s.pick.as_ref()?.message()), s.sel) {
             let width = (410.0 * s.scale) as i32;
             let (cx, cy) = ((sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2);
             let half = (20.0 * s.scale) as i32;
@@ -193,7 +195,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             let prev = SelectObject(hdc, s.f_ui);
             SetTextColor(hdc, pal.text);
             SetBkMode(hdc, TRANSPARENT as i32);
-            DrawTextW(hdc, crate::wide(message).as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(hdc, crate::wide(&message).as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(hdc, prev);
         }
     });

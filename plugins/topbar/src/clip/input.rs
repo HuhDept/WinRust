@@ -1,8 +1,7 @@
 //! Snipping overlay mouse input handlers (down, move, up).
 
 use super::*;
-use super::actions::*;
-use super::draw::*;
+use super::{actions::*, draw::*, pick::{at_once, finish}};
 use windows_sys::Win32::System::SystemServices::MK_SHIFT;
 
 pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
@@ -25,9 +24,9 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 }
                 TopAction::Video(video) => set_video(hw, video),
                 TopAction::Mode(m) => {
-                    if m == Mode::Full && ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| auto_copy_on(s.video))) {
+                    if m == Mode::Full && ST.with_borrow(|slot| slot.as_ref().is_some_and(at_once)) {
                         set_mode(hw, m);
-                        complete(hw, CompleteKind::AutoCopy);
+                        finish(hw);
                         return 0;
                     }
                     ST.with_borrow_mut(|slot| {
@@ -83,6 +82,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         InvalidateRect(hw, null(), 0);
         return 0;
     }
+    if pick::mouse(hw, WM_LBUTTONDOWN, pt) { return 0; }
     let mut need_capture = false;
     let mut start_anim = false;
     let mut auto_complete = false;
@@ -103,7 +103,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         if text_tool::commit(s) {
             return;
         }
-        if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && auto_copy_on(s.video) {
+        if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && at_once(s) {
             auto_complete = true;
             return;
         }
@@ -111,6 +111,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
             let radius = (8.0 * s.scale).round() as i32;
             if let Some(handle) = ui::hit_handle(sel, pt, radius) {
                 s.drag = Some(DragKind::Resize { handle, orig: sel });
+                s.pick = None;
                 s.sel_bar_at = None;
                 need_capture = true;
                 return;
@@ -128,7 +129,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 s.strokes.clear();
                 s.undone.clear();
                 s.tool = None;
-                if auto_copy_on(s.video) {
+                if at_once(s) {
                     auto_complete = true;
                 } else {
                     s.sel_bar_at = Some(Instant::now());
@@ -143,6 +144,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
             return;
         }
         s.drag = Some(DragKind::New(pt.0, pt.1));
+        s.pick = None;
         s.sel = Some(Rect::from_corners(pt, pt));
         s.sel_bar_at = None;
         s.strokes.clear();
@@ -150,7 +152,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         s.tool = None;
         need_capture = true;
     });
-    if auto_complete { complete(hw, CompleteKind::AutoCopy); return 0; }
+    if auto_complete { finish(hw); return 0; }
     if need_capture { SetCapture(hw); }
     if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     InvalidateRect(hw, null(), 0);
@@ -159,6 +161,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+    if pick::mouse(hw, WM_MOUSEMOVE, pt) { return 0; }
     let mut changed = lens::enabled();
     let mut cursor = IDC_CROSS;
     ST.with_borrow_mut(|slot| {
@@ -220,7 +223,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let radius = (8.0 * s.scale).round() as i32;
             if let Some(handle) = ui::hit_handle(sel, pt, radius) {
                 cursor = handle_cursor(handle);
-            } else if s.tool == Some(Tool::Text) && sel.contains(pt) {
+            } else if (s.tool == Some(Tool::Text) || s.pick.is_some()) && sel.contains(pt) {
                 cursor = IDC_IBEAM;
             } else if s.tool.is_none() && sel.contains(pt) {
                 cursor = IDC_SIZEALL;
@@ -248,6 +251,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
 }
 
 pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
+    if pick::mouse(hw, WM_LBUTTONUP, (0, 0)) { return 0; }
     if !wnd::rbtn_cancel_armed() { ReleaseCapture(); }
     let (mut changed, mut start_anim, mut auto_complete) = (false, false, false);
     ST.with_borrow_mut(|slot| {
@@ -277,7 +281,7 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
                 s.sel = None;
                 s.sel_bar_at = None;
             } else if s.sel.is_some() {
-                if matches!(drag, DragKind::New(..)) && auto_copy_on(s.video) {
+                if (s.text || matches!(drag, DragKind::New(..))) && at_once(s) {
                     auto_complete = true;
                 } else {
                     s.sel_bar_at = Some(Instant::now());
@@ -287,7 +291,7 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
             changed = true;
         }
     });
-    if auto_complete { complete(hw, CompleteKind::AutoCopy); return 0; }
+    if auto_complete { finish(hw); return 0; }
     if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     if changed { InvalidateRect(hw, null(), 0); }
     0

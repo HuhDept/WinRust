@@ -35,7 +35,7 @@ unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)>
 }
 
 /// The selection with redactions only, as top-down BGRA rows for the OCR engine.
-unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
+pub(super) unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let r = s.sel?;
     let (w, h) = (r.w(), r.h());
     if w < 3 || h < 3 { return None; }
@@ -123,6 +123,8 @@ pub(super) unsafe fn set_video(hw: HWND, video: bool) {
         let Some(s) = slot.as_mut() else { return };
         if s.video == video { return; }
         s.video = video;
+        s.text = false;
+        s.pick = None;
         s.video_anim = Some(Instant::now());
         text_tool::commit(s);
         s.tool = None;
@@ -158,6 +160,7 @@ pub(super) unsafe fn set_mode(hw: HWND, mode: Mode) {
             start_anim = true;
         }
         s.mode = mode;
+        s.pick = None;
         s.tool = None;
         s.tool_anim = None;
         s.hover_sel = None;
@@ -209,6 +212,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             ST.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
                     s.sel = None;
+                    s.pick = None;
                     s.drag = None;
                     s.sel_bar_at = None;
                     s.strokes.clear();
@@ -238,17 +242,13 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         SelAction::Edit => complete(hw, CompleteKind::Edit),
         SelAction::Scroll => scroll::start(hw),
         SelAction::Pin => complete(hw, CompleteKind::Pin),
-        SelAction::Ocr => {
-            let pixels = ST.with_borrow(|slot| slot.as_ref().and_then(|s| unsafe { selection_pixels(s) }));
-            DestroyWindow(hw);
-            if let Some((px, w, h)) = pixels {
-                text::start(crate::BAR.load(Relaxed) as HWND, w, h, px);
-            }
-        }
+        SelAction::Ocr => pick::start(hw, false),
+        SelAction::AllText => pick::all(hw),
+        SelAction::CopyText => pick::copy(hw),
     }
 }
 
-/// OCR of the selection is done: the bar says above the taskbar how it went (the text is already on the clipboard).
+/// The bar says above the taskbar whether the text was copied.
 pub(crate) unsafe fn text_notice(bar: HWND) {
     text::notice(bar);
 }

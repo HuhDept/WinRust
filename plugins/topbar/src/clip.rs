@@ -21,6 +21,7 @@ mod stitch;
 mod ink;
 mod menu;
 mod paint_view;
+mod pick;
 mod wnd;
 
 static OVERLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -94,6 +95,8 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) scale: f32,
     pub(in crate::clip) mode: Mode,
     pub(in crate::clip) video: bool, // record the selection instead of taking a picture of it
+    pub(in crate::clip) text: bool,  // read the text of the selection as soon as there is one
+    pick: Option<pick::Pick>,        // that text, being marked with the mouse
     pub(in crate::clip) mon: Rect,   // the monitor the pointer was on: what Full records (all of them at once would be too much for a video)
     pub(in crate::clip) film: Option<(Rect, isize)>, // record this once the overlay is gone, with this window (0: none) brought forward
     pub(in crate::clip) scroll_hint: Option<&'static str>,
@@ -141,13 +144,13 @@ pub fn running() -> bool {
     BUSY.load(Relaxed)
 }
 
-/// `video`: opened to record (Win+Shift+R).
-pub fn start(video: bool, key: u32) {
+/// `video`: opened to record (Win+Shift+R). `text`: to copy the text of the selection (Win+Shift+T).
+pub fn start(video: bool, text: bool, key: u32) {
     if running() {
         if !video && key != 0 { modes::request(key); }
         return;
     }
-    crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, key) });
+    crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, text, key) });
 }
 
 pub(in crate::clip) fn sound_on() -> bool {
@@ -166,8 +169,9 @@ pub(in crate::clip) fn argb(c: u32, alpha: u8) -> u32 {
     ((alpha as u32) << 24) | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
 }
 
-pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static str) {
+pub(in crate::clip) fn top_item_meta(act: TopAction, text: bool) -> (&'static str, &'static str) {
     match act {
+        TopAction::Video(false) if text => ("\u{E8FE}", sel_item_meta(SelAction::Tool(Tool::Text)).1),
         TopAction::Video(false) => ("\u{E722}", t!("Снимок", "Photo", ar: "صورة", ja: "静止画", pt: "Foto", zh: "截图", cs: "Snímek", es: "Foto", de: "Foto", fr: "Photo", tr: "Fotoğraf", tw: "截圖", ko: "캡처", uk: "Знімок", pl: "Zdjęcie")),
         TopAction::Video(true) if crate::rec::running() => ("\u{E71A}", crate::rec::stop_text()),
         TopAction::Video(true) => ("\u{E714}", t!("Видео", "Video", ar: "الفيديو", ja: "動画", pt: "Vídeo", zh: "视频", cs: "Video", es: "Vídeo", de: "Video", fr: "Vidéo", tr: "Video", tw: "影片", ko: "동영상", uk: "Відео", pl: "Wideo")),
@@ -202,6 +206,8 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", ar: "حفظ", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet", pl: "Zapisz")),
         SelAction::Ocr => ("\u{E8FE}", "OCR"),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", ar: "نسخ", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala", pl: "Kopiuj")),
+        SelAction::AllText => ("\u{E8B3}", t!("Выделить всё", "Select all", ar: "تحديد الكل", ja: "すべて選択", pt: "Selecionar tudo", zh: "全选", cs: "Vybrat vše", es: "Seleccionar todo", de: "Alles auswählen", fr: "Tout sélectionner", tr: "Tümünü seç", tw: "全選", ko: "모두 선택", uk: "Виділити все", pl: "Zaznacz wszystko")),
+        SelAction::CopyText => ("\u{E8C8}", t!("Копировать", "Copy", ar: "نسخ", ja: "コピー", pt: "Copiar", zh: "复制", cs: "Kopírovat", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", ko: "복사", uk: "Копіювати", pl: "Kopiuj")),
         SelAction::Clear => ("\u{E8BB}", ""),
         SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ar: "الصوت يعمل", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком", pl: "Dźwięk wł.")),
         SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ar: "الصوت متوقف", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено", pl: "Dźwięk wył.")),

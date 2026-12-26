@@ -59,7 +59,7 @@ unsafe fn sample(s: &St, f: impl FnOnce(POINT, i32, i32, HDC, u32)) {
 }
 
 fn visible(s: &St, x: i32, y: i32) -> bool {
-    enabled() && !s.video && s.mode == Mode::Region && s.tool.is_none()
+    enabled() && !s.video && s.mode == Mode::Region && s.tool.is_none() && s.pick.is_none()
         && s.hover_top.is_none() && s.hover_sel.is_none()
         && !current_top_bar(s).bar.contains((x, y))
         && !current_sel_bar(s).is_some_and(|sb| sb.bar.contains((x, y)))

@@ -80,6 +80,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
+        // Win+Shift+T: copy the text of a part of the screen
+        if is(Action::BarTextSnip) {
+            if first_press(&WIN_HELD, k.vkCode, down0) {
+                eat_win();
+                PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 15, k.vkCode as LPARAM);
+            }
+            return true;
+        }
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
             if is(action) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {

@@ -62,6 +62,8 @@ pub(crate) enum SelAction {
     Save,
     Ocr,
     Copy,
+    AllText,  // Text: mark all of it
+    CopyText, // Text: copy what is marked
     Clear,
     Sound, // Video: record what the computer plays too
     Mic,   // Video: record the microphone too

@@ -5,6 +5,7 @@ use super::*;
 use super::actions::*;
 use super::draw::sel_bounds;
 use super::input::*;
+use super::pick::{at_once, finish};
 use super::paint_view::paint;
 
 thread_local! {
@@ -80,7 +81,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                     && sel.h() >= 12
                 {
                     let (bounds, top_bar) = sel_bounds(s, sel);
-                    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
+                    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, s.text, !s.strokes.is_empty(), s.scale, &s.toolbar);
                     let b = sb.bar;
                     dirty[1] = Some(RECT { left: b.left - pad, top: (b.top - sel_slide).max(0), right: b.right + pad, bottom: b.bottom + sel_slide });
                 }
@@ -94,6 +95,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             for r in dirty.into_iter().flatten() {
                 InvalidateRect(hw, &r, 0);
             }
+            0
+        }
+        pick::READ => {
+            pick::read(hw, wp);
             0
         }
         PIN_SELECTION => {
@@ -132,8 +137,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
             let shift = GetKeyState(VK_SHIFT as i32) < 0;
             let alt = GetKeyState(VK_MENU as i32) < 0;
-            let (video, selected, editing_text) = ST.with_borrow(|slot| {
-                slot.as_ref().map_or((false, false, false), |s| (s.video, s.sel.is_some(), text_tool::active(s)))
+            let (video, at_once, selected, editing_text) = ST.with_borrow(|slot| {
+                slot.as_ref().map_or((false, false, false, false), |s| (s.video, at_once(s), s.sel.is_some(), text_tool::active(s)))
             });
             if editing_text {
                 if wp == VK_ESCAPE as usize {
@@ -153,6 +158,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 } else {
                     DestroyWindow(hw);
                 }
+            } else if pick::key(hw, wp as u16, ctrl) {
             } else if video {
                 if wp == VK_RETURN as usize {
                     record(hw);
@@ -165,7 +171,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
                 if action == SelAction::Pin { pin_selection(hw); }
-                else if wp == VK_RETURN as usize && auto_copy_on(video) { complete(hw, CompleteKind::AutoCopy); }
+                else if wp == VK_RETURN as usize && at_once { finish(hw); }
                 else { handle_sel_action(hw, action); }
             }
             0

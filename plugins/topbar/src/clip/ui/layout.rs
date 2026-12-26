@@ -106,8 +106,9 @@ pub(crate) fn group_tools(group: ToolGroup, order: &[(SelAction, bool)]) -> Vec<
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Photo mode uses compact icon-only buttons with Shapes (Box/Ellipse/Arrow) and Privacy (Blur/Redact)
 /// grouped into dropdown menus, showing button names in a hover tooltip. Video mode stays labeled.
+/// With `text`: mark all of it, and copy; labeled too.
 pub(crate) fn selection_layout(
-    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
+    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, text: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
 ) -> SelBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
@@ -116,7 +117,10 @@ pub(crate) fn selection_layout(
     let icon_w = px(32, scale);
     let group_w = px(44, scale);
     let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(13);
-    if video {
+    if text {
+        specs.push((SelAction::AllText, px(152, scale), false));
+        specs.push((SelAction::CopyText, px(112, scale), true));
+    } else if video {
         specs.push((SelAction::Sound, px(122, scale), false));
         specs.push((SelAction::Mic, px(136, scale), true));
         specs.push((SelAction::Record, px(112, scale), true));
@@ -140,7 +144,7 @@ pub(crate) fn selection_layout(
         }
     }
     specs.push((SelAction::Clear, icon_w, false));
-    if !video && !order.is_empty() {
+    if !video && !text && !order.is_empty() {
         // Keep Undo with the tools and Clear at the end. Groups appear where their first visible tool sits.
         let group = |act| match act {
             SelAction::Tool(_) | SelAction::Group(_) => 0,
