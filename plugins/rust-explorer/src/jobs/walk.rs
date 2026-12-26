@@ -21,7 +21,7 @@ impl From<String> for JobError {
 pub(super) fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     if RUNNING.swap(true, Relaxed) {
         // one job at a time; a confirmed delete or pack must not just vanish
-        crate::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。", uk: "Дочекайтеся завершення поточної операції та повторіть спробу."));
+        crate::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ar: "انتظر انتهاء العملية الجارية، ثم حاول مرة أخرى.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。", uk: "Дочекайтеся завершення поточної операції та повторіть спробу."));
         return None;
     }
     let p = Progress::new(what);
@@ -93,11 +93,6 @@ pub fn is_folder_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()))
 }
 
-/// The first junction or folder link directly inside `dir` (walk skips them: following could loop or copy a whole drive).
-pub(super) fn folder_link_in(dir: &Path) -> Option<PathBuf> {
-    fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| is_folder_link(p))
-}
-
 /// Everything under `src`, folders before their contents. Links and junctions to folders are not followed (no loops).
 pub(super) fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::Result<()> {
     walk_in(src, rel, out, None, false)
@@ -106,11 +101,24 @@ pub(super) fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::R
 /// Like `walk`, but stops early (returning no error) as soon as `stop` is set, so cancelling a huge tree is quick.
 /// `links`: folder links are listed as folders (never entered), so a delete removes the link itself.
 pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicBool>, links: bool) -> std::io::Result<()> {
+    walk_in_with(src, rel, out, stop, links, None)
+}
+
+/// Like `walk_in`, and records the first skipped directory link into `skipped_link` when `links` is false.
+pub(super) fn walk_in_with(
+    src: &Path,
+    rel: PathBuf,
+    out: &mut Vec<Entry>,
+    stop: Option<&AtomicBool>,
+    links: bool,
+    mut skipped_link: Option<&mut Option<PathBuf>>,
+) -> std::io::Result<()> {
     if stop.is_some_and(|s| s.load(Relaxed)) {
         return Ok(());
     }
     let md = fs::symlink_metadata(src)?;
-    if links && std::os::windows::fs::FileTypeExt::is_symlink_dir(&md.file_type()) {
+    let is_dir_link = std::os::windows::fs::FileTypeExt::is_symlink_dir(&md.file_type());
+    if links && is_dir_link {
         out.push((src.to_path_buf(), rel, None));
     } else if md.is_dir() {
         out.push((src.to_path_buf(), rel.clone(), None));
@@ -119,11 +127,13 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
             if stop.is_some_and(|s| s.load(Relaxed)) {
                 break;
             }
-            walk_in(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links)?;
+            walk_in_with(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links, skipped_link.as_deref_mut())?;
         }
-    } else if !links && (std::os::windows::fs::FileTypeExt::is_symlink_dir(&md.file_type())
-        || (md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()))) {
+    } else if !links && (is_dir_link || (md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()))) {
         // a directory link (including a broken or inaccessible junction): skipped on purpose
+        if let Some(slot) = skipped_link {
+            if slot.is_none() { *slot = Some(src.to_path_buf()); }
+        }
     } else {
         // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
         let size = if links { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };
@@ -180,19 +190,21 @@ pub(super) fn outermost(paths: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Whether `to` is `src` or lies under it, comparing both lexical spellings and canonical targets (junctions, mapped
 /// drives, UNC aliases, `\\?\` prefixes).
-fn same_or_inside(to: &Path, src: &Path) -> bool {
+fn same_or_inside(to: &Path, to_c: Option<&Path>, src: &Path) -> bool {
     if path_inside(to, src) {
         return true;
     }
-    fs::canonicalize(to)
-        .ok()
-        .zip(fs::canonicalize(src).ok())
-        .is_some_and(|(to_c, src_c)| path_inside(&to_c, &src_c))
+    to_c.zip(fs::canonicalize(src).ok())
+        .is_some_and(|(to_c, src_c)| path_inside(to_c, &src_c))
 }
 
 /// Plain paths on a drive (not shell items like a phone or a library), and the destination not inside a source.
 pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
-    fs::is_dir(to) && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !same_or_inside(to, p))
+    if !(fs::is_dir(to) && to.has_root() && !from.is_empty()) {
+        return false;
+    }
+    let to_c = fs::canonicalize(to).ok();
+    from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !same_or_inside(to, to_c.as_deref(), p))
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
