@@ -14,17 +14,7 @@ pub(crate) fn svc_key(name: &str) -> String {
 /// A value as the journal stores it: (type, data), DWORD data in decimal. None = no such value.
 /// Err = the value may be there but could not be read: taken for absent, uninstall would delete it.
 pub(crate) fn reg_get(key: &str, name: &str) -> Result<Option<(String, String)>, String> {
-    let path = i18n::reg::user_path(key);
-    let o = match out("reg", &["query", key, "/v", name]) {
-        Ok(o) => o,
-        Err(e) if i18n::reg::exists(&path, Some(name)) => return Err(e),
-        Err(_) => return Ok(None),
-    };
-    let bad = || format!("reg query {key} /v {name}: {}", o.trim());
-    let (ty, d) = i18n::reg::value(&o).ok_or_else(bad)?;
-    // text is read natively: reg.exe prints it in the OEM code page, which garbles anything but Latin letters
-    let d = if ty == "REG_DWORD" { i18n::reg::dword(&o).ok_or_else(bad)?.to_string() } else { i18n::reg::get_text(&path, name).unwrap_or_else(|| d.to_string()) };
-    Ok(Some((ty.to_string(), d)))
+    i18n::reg::query_typed(key, name).map_err(|rc| format!("reg query {key} /v {name}: {}", std::io::Error::from_raw_os_error(rc as i32)))
 }
 
 impl Journal {
@@ -37,13 +27,13 @@ impl Journal {
 
     pub(crate) fn set_reg(&self, key: &str, name: &str, ty: &str, data: &str) -> Result<(), String> {
         let entry = Entry::Reg { key: key.into(), name: name.into(), old: reg_get(key, name)? };
-        ops::record_and_apply(&self.0, entry, || run("reg", &["add", key, "/v", name, "/t", ty, "/d", data, "/f"]))
+        ops::record_and_apply(&self.0, entry, || reg_add_typed(key, name, ty, data))
     }
 
     pub(crate) fn set_svc(&self, name: &str, mode: &str) -> Result<(), String> {
         let k = svc_key(name);
         let old = svc_mode(reg_dword(&k, "Start"), reg_dword(&k, "DelayedAutostart")).ok_or(tf!("служба {name}: неизвестный тип запуска", "service {name}: unknown start type", ar: "الخدمة {name}: نوع بدء غير معروف", ja: "サービス {name}: 開始の種類が不明です", pt: "serviço {name}: tipo de início desconhecido", zh: "服务 {name}：未知的启动类型", es: "servicio {name}: tipo de inicio desconocido", de: "Dienst {name}: unbekannter Starttyp", fr: "service {name} : type de démarrage inconnu", tr: "servis {name}: bilinemeyen başlangıç tipi", tw: "服務 {name}：未知的啟動類型", uk: "служба {name}: невідомий тип запуску"))?;
-        ops::record_and_apply(&self.0, Entry::Svc { name: name.into(), mode: old.into() }, || run("sc.exe", &["config", name, "start=", mode]))
+        ops::record_and_apply(&self.0, Entry::Svc { name: name.into(), mode: old.into() }, || svc_config_start(name, mode))
     }
 
     /// Puts everything back while the plugin stays installed. The journal stays too, empty: a missing one would be taken
@@ -60,5 +50,16 @@ impl Journal {
 }
 
 fn restore(e: &Entry) -> Result<(), String> {
-    ops::restore_with(e, run, reg_get, soft)
+    ops::restore_with(
+        e,
+        |prog, args| match (prog, args) {
+            ("reg", ["delete", key, "/v", name, "/f"]) => reg_del_val(key, name),
+            ("reg", ["add", key, "/v", name, "/t", ty, "/d", d, "/f"]) => reg_add_typed(key, name, ty, d),
+            ("sc.exe", ["config", name, "start=", mode]) => svc_config_start(name, mode),
+            ("sc.exe", ["query", name]) => if i18n::svc::exists(name) { Ok(()) } else { Err(format!("{name}: missing")) },
+            _ => run(prog, args),
+        },
+        reg_get,
+        soft,
+    )
 }
