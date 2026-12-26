@@ -81,11 +81,15 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Wifi => {
             // the password box covers the list: no row under it takes a click
+            let portal = wifi_portal_shown();
             let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
                 for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
-                    v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
+                    v.push((r(w - 12 - 108, t + 14, w - 24, t + 46), Act::NetOff(i)));
+                    if portal {
+                        v.push((r(12 + 44, b - 28, w - 24, b - 4), Act::Portal));
+                    }
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));

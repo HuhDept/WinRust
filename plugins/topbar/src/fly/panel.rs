@@ -16,15 +16,11 @@ pub fn close() {
     close_with(crate::mac(), winrust_common::motion::enabled());
 }
 
-pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe {
-        close_start_letters();
-        close_pin_group(h, true);
-        cancel_pin_drag(true);
-    }
+    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
@@ -32,12 +28,16 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         _ => {}
     }
     START_HW.store(0, Release);
+    FLY_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
+    h
+}
+
+pub(super) fn close_with(glass: bool, motion_enabled: bool) {
+    let h = detach_active();
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {
-        if !fade {
-            unsafe { kill_ghost() };
-        }
+        if !fade { unsafe { kill_ghost() }; }
         return;
     }
     unsafe {
@@ -72,13 +72,29 @@ pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool {
     !glass && motion_enabled
 }
 
+/// Detaches the current flyout for seamless replacement without destroying it yet, keeping foreground ownership on this thread.
+pub(super) fn detach_for_replace() -> HWND {
+    let h = detach_active();
+    MPICK.take(); MCLOSE.take(); MHEAD_ACT.take();
+    unsafe {
+        kill_ghost();
+        if h.is_null() || IsWindow(h) == 0 { return null_mut(); }
+        let bar_held = start_bar::forget();
+        if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h { ReleaseCapture(); }
+        KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3);
+        crate::liquid::aside(h, true);
+        REPLACING.set(h);
+        h
+    }
+}
+
 /// Closes without the fade (another flyout replaces it, or a fullscreen app needs the screen).
 pub fn close_now() {
     close();
     unsafe { kill_ghost() };
 }
 
-unsafe fn kill_ghost() {
+pub(super) unsafe fn kill_ghost() {
     let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
     if !g.is_null() {
         crate::liquid::forget(g);
@@ -193,22 +209,6 @@ pub(crate) fn move_over_pill(x: i32) {
             FIN.set((x, y));
             let rise = if fly_glass(Kind::Start) || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        });
-    }
-}
-
-/// `move_over_pill` for another monitor's `bar`: the just opened Start over its search field, whose left edge is at screen
-/// `x` (in that monitor's real pixels).
-pub(crate) fn move_over_second_pill(bar: HWND, x: i32, top: bool) {
-    if !is_open(Kind::Start) { return; }
-    unsafe {
-        at_bar(bar, |b| {
-            place_at_bar(Kind::Start, bar, b, top);
-            let (w, h) = (sc(size(Kind::Start).0), sc(size(Kind::Start).1));
-            // the bar is as wide as its monitor
-            let (x, y) = (x.min(b.right - w - sc(8)).max(b.left + sc(8)), FIN.get().1);
-            FIN.set((x, y));
-            settle(Kind::Start, x, y, w, h);
         });
     }
 }

@@ -4,10 +4,13 @@ use super::*;
 
 /// The picture of "Small icons": a 16 px icon with the name beside it, no thumbnail.
 pub(super) const SMALL: i32 = 16;
-/// Menu ids: `FIRST + i` is `VIEWS[i]`, then Details and the View toggles (kept strictly below `ownstyle::FIRST`
+/// Saved size sentinel for "List" view (`l` in folders.txt): never collides with `THUMB_SIZES`.
+pub(super) const LIST_SIZE: i32 = 0;
+/// Menu ids: `FIRST + i` is `VIEWS[i]`, then List, Details and the View toggles (kept strictly below `ownstyle::FIRST`
 /// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `CHECKS` stays last so `FIRST..=CHECKS` covers all View items).
 pub(super) const FIRST: usize = 200;
-pub(super) const DETAILS: usize = FIRST + VIEWS.len();
+pub(super) const LIST: usize = FIRST + VIEWS.len();
+pub(super) const DETAILS: usize = LIST + 1;
 /// Menu id of "Apply to all folders" (#2947).
 pub(super) const APPLY_ALL: usize = DETAILS + 1;
 /// Menu id of "Decrease space between items (compact view)" (#1786).
@@ -28,10 +31,21 @@ pub(super) const CHECKS: usize = ICONS_ONLY + 1;
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
 static SMALL_ON: AtomicBool = AtomicBool::new(false);
+static LIST_ON: AtomicBool = AtomicBool::new(false);
 /// The icon view shows small icons (no pictures).
 pub(super) fn small() -> bool { SMALL_ON.load(Relaxed) }
+/// The folder window is in List view (16 px icon + name, top to bottom in columns).
+pub(super) fn list() -> bool { LIST_ON.load(Relaxed) }
+/// True for Small icons or List view (16 px system icon, single-line name, no thumbnails).
+pub(super) fn compact_icon() -> bool { small() || list() }
 /// The icon view's picture size, in logical pixels, is now `size`.
 pub(super) fn size_set(size: i32) { SMALL_ON.store(size == SMALL, Relaxed); }
+pub(super) fn list_set(on: bool) { LIST_ON.store(on, Relaxed); }
+/// The current view in `folders.txt` representation.
+pub(super) fn current_view() -> (bool, i32) {
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if thumbs && list() { (true, LIST_SIZE) } else { (thumbs, view_size()) }
+}
 
 /// Which named view a picture of `size` logical pixels is: Ctrl+wheel also stops between the named sizes.
 fn named(size: i32) -> usize {
@@ -42,19 +56,21 @@ pub(super) fn title() -> &'static str { t!("Просмотр", "View", ar: "عر
 pub(super) fn large_label() -> &'static str { t!("Крупные значки", "Large icons", ar: "أيقونات كبيرة", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘", uk: "Великі значки") }
 pub(super) fn medium_label() -> &'static str { t!("Обычные значки", "Medium icons", ar: "أيقونات متوسطة", ja: "中アイコン", pt: "Ícones médios", zh: "中等图标", es: "Íconos medianos", de: "Mittelgroße Symbole", fr: "Icônes moyennes", tr: "Orta boy simgeler", tw: "中圖示", ko: "보통 아이콘", uk: "Звичайні значки") }
 pub(super) fn small_label() -> &'static str { t!("Мелкие значки", "Small icons", ar: "أيقونات صغيرة", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘", uk: "Дрібні значки") }
+pub(super) fn list_label() -> &'static str { t!("Список", "List", ar: "قائمة", ja: "一覧", pt: "Lista", zh: "列表", es: "Lista", de: "Liste", fr: "Liste", tr: "Liste", tw: "清單", ko: "목록", uk: "Список") }
 
 /// Adds the views to menu `m`, the one shown now ticked.
 pub(super) unsafe fn append(m: HMENU) {
     let size = view_size();
-    let now = if ST.with_borrow(|st| st.thumbs) { FIRST + named(size) } else { DETAILS };
+    let now = if ST.with_borrow(|st| st.thumbs) { if list() { LIST } else { FIRST + named(size) } } else { DETAILS };
     let rows = [
         (0, "\u{E91B}", t!("Огромные значки", "Extra large icons", ar: "أيقونات كبيرة جدًا", ja: "特大アイコン", pt: "Ícones extra grandes", zh: "超大图标", es: "Íconos muy grandes", de: "Extra große Symbole", fr: "Très grandes icônes", tr: "Çok büyük simgeler", tw: "超大圖示", ko: "아주 큰 아이콘", uk: "Величезні значки")),
         (1, "\u{E80A}", large_label()),
         (2, "\u{E8A9}", medium_label()),
         (3, "\u{E8FD}", small_label()),
-        (4, "\u{EA37}", t!("Таблица", "Details", ar: "التفاصيل", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
+        (4, "\u{E8FD}", list_label()),
+        (5, "\u{EA37}", t!("Таблица", "Details", ar: "التفاصيل", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
-    for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
+    for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", i + 1), FIRST + i == now) }; }
     unsafe {
         if can_apply_all() {
             menu::sep(m);
@@ -83,10 +99,11 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 pub(super) fn pick(h: HWND, id: usize) {
     if id == APPLY_ALL {
         if can_apply_all() {
-            folders::view_everywhere(h, (ST.with_borrow(|st| st.thumbs), view_size()));
+            folders::view_everywhere(h, current_view());
         }
         return;
     }
+    if id == LIST { return set_list(h); }
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
@@ -124,7 +141,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

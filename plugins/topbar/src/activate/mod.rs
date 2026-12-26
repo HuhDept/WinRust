@@ -6,6 +6,7 @@ use super::*;
 // windows topbar itself minimized while maximized: they must come back maximized even if the placement flags lost it (#268)
 
 mod focus;
+pub(crate) mod here;
 mod launch;
 mod wheel;
 

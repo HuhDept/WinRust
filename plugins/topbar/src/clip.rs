@@ -19,6 +19,7 @@ mod redact;
 mod scroll;
 mod stitch;
 mod ink;
+mod menu;
 mod paint_view;
 mod wnd;
 
@@ -41,7 +42,7 @@ pub(crate) use actions::text_notice;
 pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
-use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
+use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, ToolGroup, TopAction, TopBarLayout};
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -79,6 +80,7 @@ pub(in crate::clip) const TOP_ANIM_MS: f32 = 160.0;
 pub(in crate::clip) const SEL_ANIM_MS: f32 = 140.0;
 pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
+pub(in crate::clip) const DRAG_THRESHOLD_PX: i32 = 6;
 
 pub(in crate::clip) struct St {
     toolbar: Vec<(SelAction, bool)>,
@@ -107,6 +109,11 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) hover_win: Option<Rect>,
     pub(in crate::clip) hover_top: Option<TopAction>,
     pub(in crate::clip) hover_sel: Option<SelAction>,
+    pub(in crate::clip) hover_ink: Option<usize>,
+    pub(in crate::clip) open_menu: Option<ToolGroup>,
+    pub(in crate::clip) hover_menu: Option<Tool>,
+    pub(in crate::clip) shape_tool: Tool,
+    pub(in crate::clip) privacy_tool: Tool,
     pub(in crate::clip) top_bar: TopBarLayout,
     pub(in crate::clip) open_at: Instant,
     pub(in crate::clip) sel_bar_at: Option<Instant>,
@@ -171,8 +178,16 @@ pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static 
     }
 }
 
+pub(in crate::clip) fn group_tool(s: &St, group: ToolGroup) -> Tool {
+    let pref = match group { ToolGroup::Shapes => s.shape_tool, ToolGroup::Privacy => s.privacy_tool };
+    let visible = ui::group_tools(group, &s.toolbar);
+    if visible.contains(&pref) { pref } else { visible.first().copied().unwrap_or(pref) }
+}
+
 pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
     match act {
+        SelAction::Group(ToolGroup::Shapes) => sel_item_meta(SelAction::Tool(Tool::Rect)),
+        SelAction::Group(ToolGroup::Privacy) => sel_item_meta(SelAction::Tool(Tool::Blur)),
         SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", ar: "قلم", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜")),
         SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", ar: "مربع", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형")),
         SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", t!("Овал", "Ellipse", ar: "بيضاوي", zh: "椭圆", tw: "橢圓", ja: "楕円", pt: "Elipse", cs: "Elipsa", es: "Elipse", de: "Ellipse", fr: "Ellipse", tr: "Elips", ko: "타원", uk: "Овал")),

@@ -34,7 +34,8 @@ pub(super) fn unversioned(exe: &str) -> String {
 }
 
 /// A window of `exe` (with AppUserModelID `id`) belongs to a pin of another exe (#198): the same AppUserModelID, a pin of
-/// Squirrel's launcher (`Update.exe --processStart App.exe`) or of an older version folder. All lower-case but `args`.
+/// Squirrel's launcher (`Update.exe --processStart App.exe`), of an older version folder, or of Steam for its own windows.
+/// All lower-case but `args`.
 pub(super) fn pin_of_other_exe(target: &str, args: &str, aumid: &str, exe: &str, id: &str) -> bool {
     if !aumid.is_empty() && aumid == id {
         return true;
@@ -43,6 +44,10 @@ pub(super) fn pin_of_other_exe(target: &str, args: &str, aumid: &str, exe: &str,
     if let (Some(dir), Some(at)) = (target.strip_suffix(r"\update.exe"), args.find("--processstart")) {
         let name = args[at + "--processstart".len()..].trim_start_matches(['=', ' ', '"']).split(['"', ' ']).next().unwrap_or("");
         return !name.is_empty() && exe.strip_prefix(dir).is_some_and(|r| r.starts_with('\\') && r.rsplit('\\').next() == Some(name));
+    }
+    // Steam's windows are its browser helper's, deep in its own folder; its games lie elsewhere and stay their own programs
+    if let Some(dir) = target.strip_suffix(r"\steam.exe") {
+        return exe.ends_with(r"\steamwebhelper.exe") && exe.strip_prefix(dir).is_some_and(|r| r.starts_with(r"\bin\"));
     }
     !exe.is_empty() && unversioned(target) == unversioned(exe)
 }
