@@ -8,6 +8,8 @@
 use std::path::PathBuf;
 
 mod i18n;
+#[cfg(any(feature = "apps", feature = "task"))]
+mod apartment;
 #[cfg(feature = "audio")]
 pub mod audio;
 pub mod apps;

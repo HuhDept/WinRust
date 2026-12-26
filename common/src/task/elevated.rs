@@ -22,6 +22,7 @@ pub fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32,
     if !exe.is_file() {
         return Err(ElevatedErr::Missing);
     }
+    let _com = crate::apartment::Apartment::new(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     let verb = wide("runas");
     let file = wide(&exe.to_string_lossy());
     let args = wide(args_str);

@@ -1,33 +1,19 @@
+use crate::apartment::Apartment;
 use super::App;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ};
+use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ};
 use windows::Win32::UI::Shell::{
     ACTIVATEOPTIONS, AO_NOERRORUI, AO_NONE, ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, IApplicationActivationManager, IEnumShellItems, IShellItem, IShellLinkW,
     KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellLink,
 };
 use windows::core::{Interface, PCWSTR};
 
-// Shell objects belong to the thread that made them; the apartment is left on every return.
-struct Apartment(bool);
-impl Apartment {
-    fn new() -> Self {
-        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() })
-    }
-}
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
 /// (display name, app id) of everything in the shell's Apps folder (what the Windows Start menu lists).
 pub fn apps_folder() -> Vec<(String, String)> {
     let mut out = vec![];
     unsafe {
-        let _com = Apartment::new();
+        let _com = Apartment::new(COINIT_APARTMENTTHREADED);
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
         let Ok(en) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return out };
         loop {
@@ -84,7 +70,7 @@ fn activate_with(aumid: &str, args: &str, options: ACTIVATEOPTIONS) -> Result<u3
     let args: Vec<u16> = args.encode_utf16().chain([0]).collect();
     let params = if args.len() == 1 { PCWSTR::null() } else { PCWSTR(args.as_ptr()) };
     unsafe {
-        let _com = Apartment::new();
+        let _com = Apartment::new(COINIT_APARTMENTTHREADED);
         CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
             .and_then(|m| m.ActivateApplication(PCWSTR(id.as_ptr()), params, options))
             .map_err(|e| e.code().0)
@@ -157,7 +143,7 @@ pub fn drop_gone(found: &mut Vec<String>) {
 /// was uninstalled.
 pub fn load() -> Vec<App> {
     let (gone, shortcuts): (Vec<_>, Vec<_>) = {
-        let _com = Apartment::new();
+        let _com = Apartment::new(COINIT_APARTMENTTHREADED);
         start_menu_shortcuts().into_iter().partition(|p| shortcut_file(p).is_some_and(|f| super::is_gone(&f)))
     };
     *GONE.lock().unwrap() = gone.iter().map(|p| p.to_lowercase()).collect();

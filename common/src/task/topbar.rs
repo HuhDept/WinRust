@@ -53,7 +53,11 @@ fn executable() -> std::path::PathBuf {
 fn matches_task(sid: Option<&str>, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
     logon == TASK_LOGON_INTERACTIVE_TOKEN && count == 1 && args.is_empty() && cwd.is_empty()
         && executable().to_str().is_some_and(|p| path.eq_ignore_ascii_case(p))
-        && !user.is_empty() && !user.contains('\0')
+        && matches_user(sid, user)
+}
+
+fn matches_user(sid: Option<&str>, user: &str) -> bool {
+    !user.is_empty() && !user.contains('\0')
         && sid.is_none_or(|sid| !sid.is_empty() && (user == sid || (!user.starts_with("S-") && account::name_sid(user).as_deref() == Some(sid))))
 }
 
@@ -110,6 +114,13 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
         if !matches_task(sid, &user, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
             return Err(E_INVALIDARG.into());
         }
+        let triggers = definition.Triggers()?;
+        triggers.Count(&mut count)?;
+        if count != 1 { return Err(E_INVALIDARG.into()); }
+        let trigger: ILogonTrigger = triggers.get_Item(1)?.cast()?;
+        let mut target = BSTR::new();
+        trigger.UserId(&mut target)?;
+        if !matches_user(sid, &target.to_string()) { return Err(E_INVALIDARG.into()); }
         Ok((principal, logon))
     }
 }
@@ -123,12 +134,16 @@ fn restart_owner(session: Option<u32>) -> Result<Option<String>> {
 }
 
 /// A restart runs the task only if it starts the bar: `--restore` would exit and leave none.
-pub(super) fn check_before_run(task: &IRegisteredTask) -> Result<()> {
+pub(super) fn check_before_run(task: &IRegisteredTask, installed_for: Option<&str>) -> Result<()> {
+    let definition = unsafe { task.Definition()? };
+    if let Some(sid) = installed_for {
+        return installed_principal(&definition, Some(sid)).map(|_| ());
+    }
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut session = 0;
     let known = unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } != 0;
     let sid = restart_owner(known.then_some(session))?;
-    installed_principal(&unsafe { task.Definition()? }, sid.as_deref()).map(|_| ())
+    installed_principal(&definition, sid.as_deref()).map(|_| ())
 }
 
 // Read and change the same definition. Never register a task supplied by the calling process.
@@ -199,7 +214,7 @@ mod tests {
     #[test]
     fn installation_and_restart_require_the_expected_owner_and_plain_action() {
         use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-        root().unwrap(); // initializes COM
+        let _folder = root().unwrap(); // keeps COM initialized
         let sid = "S-1-5-21-1-2-3-1000";
         unsafe {
             let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -211,6 +226,11 @@ mod tests {
             principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN).unwrap();
             let action: IExecAction = definition.Actions().unwrap().Create(TASK_ACTION_EXEC).unwrap().cast().unwrap();
             action.SetPath(&BSTR::from(executable().to_str().unwrap())).unwrap();
+            assert!(installed_principal(&definition, Some(sid)).is_err()); // on demand only
+            let trigger: ILogonTrigger = definition.Triggers().unwrap().Create(TASK_TRIGGER_LOGON).unwrap().cast().unwrap();
+            trigger.SetUserId(&BSTR::from("S-1-5-18")).unwrap();
+            assert!(installed_principal(&definition, Some(sid)).is_err());
+            trigger.SetUserId(&BSTR::from(sid)).unwrap();
             // None is a restart from session 0, which has no user
             for sid in [Some(sid), None] {
                 assert!(installed_principal(&definition, sid).is_ok());

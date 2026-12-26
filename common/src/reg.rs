@@ -23,7 +23,14 @@ pub fn get_dword(path: &str, name: &str) -> Option<u32> {
 
 /// `get_dword` that does not mistake a failed read for a missing value.
 pub(crate) fn try_get_dword(path: &str, name: &str) -> Result<Option<u32>, u32> {
-    Ok(try_raw(path, Some(name))?.and_then(|(ty, b)| (ty == 4 && b.len() >= 4).then(|| u32::from_le_bytes(b[..4].try_into().unwrap()))))
+    try_raw(path, Some(name))?.map(|(ty, b)| decode_dword(ty, &b)).transpose()
+}
+
+fn decode_dword(ty: u32, bytes: &[u8]) -> Result<u32, u32> {
+    match (ty, bytes.try_into()) {
+        (4, Ok(b)) => Ok(u32::from_le_bytes(b)),
+        _ => Err(windows_sys::Win32::Foundation::ERROR_INVALID_DATA),
+    }
 }
 
 fn w(s: &str) -> Vec<u16> {
@@ -246,6 +253,14 @@ pub fn user_args(args: &[&str]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_dwords_are_read_errors() {
+        assert_eq!(decode_dword(4, &[0; 4]), Ok(0));
+        assert!(decode_dword(4, &[0; 3]).is_err());
+        assert!(decode_dword(4, &[0; 5]).is_err());
+        assert!(decode_dword(1, &[0; 4]).is_err());
+    }
 
     /// Only SYSTEM may read HKLM\SAM\SAM, so this is a real refused read even for an administrator.
     #[test]
