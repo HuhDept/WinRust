@@ -170,7 +170,7 @@ impl Perms {
             v.push(t!("клавиатура: нажимать клавиши и печатать текст, сокращения", "keyboard: press keys and type text, text expansions", ja: "キーボード: キー入力と文字入力、テキスト展開", pt: "teclado: pressionar teclas e digitar texto, expansões", zh: "键盘：按键和输入文字、文本扩展", es: "teclado: pulsar teclas, escribir texto y expansiones de texto", de: "Tastatur: Tasten drücken und Text eingeben, Textkürzel", fr: "clavier : appuyer sur des touches, saisir du texte et développer du texte", tr: "klavye: tuşlara bas, yazı yaz, metin genişlet", tw: "鍵盤：按鍵與輸入文字、文字擴展").to_string());
         }
         if self.folder_sizes {
-            v.push(t!("размеры папок: выбрать источник данных для Проводника", "folder sizes: choose a data provider for Rust Explorer").to_string());
+            v.push(t!("размеры папок: выбрать источник данных для Проводника", "folder sizes: choose a data provider for Rust Explorer", tw: "資料夾大小：選擇 Rust Explorer 的資料提供者").to_string());
         }
         if !self.net.is_empty() {
             v.push(tf!("сеть: только {}", "network: only {}", ja: "ネットワーク: {} のみ", pt: "rede: apenas {}", zh: "网络：仅 {}", es: "red: solo {}", de: "Netzwerk: nur {}", fr: "réseau : uniquement {}", tr: "ağ: yalnızca {}", tw: "網路：僅限 {}", self.net.join(", ")));
