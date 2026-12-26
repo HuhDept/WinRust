@@ -54,8 +54,7 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
     s.read_processes(usage);
     let sample = s.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
     s.read_nets(sample.net.is_none());
-    let disk_nums: Vec<u32> = sample.disks.iter().map(|d| d.number).collect();
-    let slow = s.slow.read(dt, &s.sys, &disk_nums);
+    let slow = s.slow.read(dt, &s.sys, &sample.disks);
     Gathered { dt, real, cpu, sample, slow }
 }
 
@@ -96,7 +95,7 @@ impl Data {
     pub fn sources(&mut self) -> Arc<Mutex<Sources>> {
         self.take_warm();
         let temps = self.want_gpu_temp || self.cfg.gpu_temp_always;
-        let of = self.gpus.iter().filter(|_| temps).map(|g| (g.adapter.luid, g.adapter.vendor)).collect();
+        let of = self.gpus.iter().filter(|g| temps && !crate::gpu::filter::is_hidden(g, &self.cfg)).map(|g| (g.adapter.luid, g.adapter.vendor)).collect();
         self.src().slow.temps_of = of;
         self.src.clone()
     }

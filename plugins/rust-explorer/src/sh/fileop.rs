@@ -135,6 +135,10 @@ pub fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Option<Vec<b
 /// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
 /// name people open (#433).
 pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome {
+    tracked_fileop(h, op, from, to, None)
+}
+
+pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf, tracker: Option<&crate::undo::copies::Tracker>) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -166,7 +170,7 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
+            Ok(fo) => super::copy_sink::run(fo, to, tracker),
             Err(e) => failed(e),
         }
     }
@@ -195,6 +199,10 @@ pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 
 /// Copies one item to an exact destination path through the shell (used when redoing a paste).
 pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+    tracked_copy_as(h, from, to, None)
+}
+
+pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: Option<&crate::undo::copies::Tracker>) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -207,7 +215,7 @@ pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
+            Ok(fo) => super::copy_sink::run(fo, to.parent().unwrap(), tracker),
             Err(e) => Outcome::Failed(e.message()),
         }
     }

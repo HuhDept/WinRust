@@ -170,14 +170,14 @@ pub struct Data {
     pub is_admin: bool,
     pub efficiency: std::collections::HashSet<u32>, // процессы, которым мы включили режим эффективности
     pub suspended: std::collections::HashSet<u32>,  // процессы, которые мы приостановили
-    pub disk_total: u64,
     pub hw_mem: hw::MemHw,
     pub gpus: Vec<GpuState>,
     pub disks: Vec<DiskState>,
     pub pools: Vec<PoolState>,
     pub(super) disk_formatted: HashMap<u32, u64>,
     pub nics: Vec<NicState>,
-    user_cache: HashMap<u32, String>,
+    user_cache: HashMap<u32, Option<String>>,
+    disk_meta: HashMap<u32, (hw::DiskInfo, u64)>,
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
     pub want_gpu_temp: bool,
@@ -267,7 +267,6 @@ impl Data {
             is_admin,
             efficiency: Default::default(),
             suspended: Default::default(),
-            disk_total: 0,
             hw_mem: hw::memory_hw(),
             gpus: vec![],
             disks: vec![],
@@ -275,6 +274,7 @@ impl Data {
             disk_formatted: HashMap::new(),
             nics: vec![],
             user_cache: HashMap::new(),
+            disk_meta: HashMap::new(),
             want_gpu_temp: false,
             cpu_has_prev: false,
             dpc_pct: 0.0,
