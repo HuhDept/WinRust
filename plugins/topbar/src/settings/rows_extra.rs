@@ -81,6 +81,11 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
             }),
         ]);
     }
+    v.push(choice(t!("Приложение на панели", "Clicking an app on a monitor's bar", ar: "النقر على تطبيق", ja: "バーのアプリをクリック", pt: "Clicar num app da barra", zh: "点击某显示器任务栏上的应用", cs: "Kliknutí na aplikaci na liště", es: "Clic en una app de la barra", de: "Klick auf eine App der Leiste", fr: "Clic sur une app d'une barre", tr: "Çubukta uygulamaya tıklama", tw: "按一下某顯示器工作列上的應用程式", ko: "표시줄에서 앱 클릭", uk: "Клік по програмі на панелі"), &[
+        (0u32, t!("Обычно", "As usual", ar: "كالمعتاد", ja: "通常どおり", pt: "Como sempre", zh: "照常", cs: "Obvykle", es: "Como siempre", de: "Wie üblich", fr: "Habituel", tr: "Normal", tw: "照常", ko: "평소대로", uk: "Звичайно").to_string()),
+        (1, t!("Открыть здесь", "Open it here", ar: "فتحه هنا", ja: "ここで開く", pt: "Abrir aqui", zh: "在此打开", cs: "Otevřít zde", es: "Abrirla aquí", de: "Hier öffnen", fr: "L'ouvrir ici", tr: "Burada aç", tw: "在此開啟", ko: "여기에서 열기", uk: "Відкрити тут").to_string()),
+        (2, t!("Открыть/перенести", "Open or bring it here", ar: "فتحه أو نقله إلى هنا", ja: "開く/ここへ移動", pt: "Abrir ou trazer para cá", zh: "在此打开或移到此处", cs: "Otevřít/přesunout sem", es: "Abrirla o traerla aquí", de: "Öffnen oder herholen", fr: "L'ouvrir ou l'amener ici", tr: "Aç veya buraya getir", tw: "在此開啟或移至此處", ko: "열기/여기로 이동", uk: "Відкрити/перенести").to_string()),
+    ], crate::opt(Opt::OpenHere), |v| crate::set_opt(Opt::OpenHere, v)));
     v.push(toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ar: "يعرض Alt+Tab نوافذ شاشته فقط", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())));
     // which monitor that is: only while Alt+Tab keeps to one
     if st::alttab_per_monitor() {

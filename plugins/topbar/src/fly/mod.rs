@@ -52,7 +52,7 @@ use state::*;
 use sync::*;
 use wheel::*;
 use wnd::{proc, unfocused_unwatch, unfocused_watch};
-pub(crate) use wnd::on_external_foreground;
+pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
