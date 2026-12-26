@@ -135,7 +135,7 @@ pub(crate) fn run_shell() {
     if !session_markers().commands_handled {
         let list = autostart();
         log(&format!("autostart: {} entries", list.len()));
-        for entry in list { launch(&entry.cmd); }
+        for entry in list { launch(entry); }
         mark_autostart_done(DIRECT_DONE);
     }
     crate::runonce::start_hkcu_run_once(true);

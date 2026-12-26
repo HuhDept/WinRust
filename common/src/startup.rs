@@ -83,13 +83,6 @@ pub fn parse_disabled(vals: &[(String, u32, Vec<u8>)]) -> HashSet<String> {
         .collect()
 }
 
-/// Deduplicates startup commands case-insensitively while preserving the first occurrence.
-pub fn dedup_commands(mut cmds: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    cmds.retain(|c| seen.insert(c.to_lowercase()));
-    cmds
-}
-
 pub fn is_approved(scope: Scope, name: &str) -> bool {
     let flag = crate::reg::raw(&scope.approved_path(), Some(name))
         .filter(|(ty, _)| *ty == REG_BINARY)
@@ -166,11 +159,5 @@ mod tests {
         let off = parse_disabled(&vals);
         assert!(off.contains("discord") && off.contains("spotify web"));
         assert!(!off.contains("onedrive") && !off.contains("odd") && !off.contains("junk") && !off.contains("sz"));
-    }
-
-    #[test]
-    fn dedup_commands_keeps_first_case_insensitively() {
-        let cmds = vec!["App.exe --a".to_string(), "APP.EXE --a".to_string(), "Other.exe".to_string(), "other.exe".to_string()];
-        assert_eq!(dedup_commands(cmds), ["App.exe --a", "Other.exe"]);
     }
 }
