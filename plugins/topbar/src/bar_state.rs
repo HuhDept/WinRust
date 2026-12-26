@@ -64,7 +64,7 @@ pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + 
 pub(crate) const START_CHANGED: u32 = WM_APP + 22;
 pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
-pub(crate) const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
+pub(crate) const WIN_TAB: u32 = WM_APP + 90; pub(crate) const BAR_TOGGLE: u32 = WM_APP + 91; // hook: Win+Tab (#1424) / toggle bar (#2950)
 pub(crate) const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 pub(crate) static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 pub(crate) static HOT_TASKVIEW: AtomicBool = AtomicBool::new(false); // pointer is on the bar's Task View button (outside-click hook reads it)
@@ -120,7 +120,6 @@ pub(crate) struct Btn {
     pub(crate) mon: isize, // the other monitor whose bar alone shows it; 0 = the main bar
     pub(crate) title: String,
 }
-
 /// One notification-area icon, as an app registered it through Shell_NotifyIcon (we own the "Shell_TrayWnd" they talk to).
 pub(crate) struct TIcon {
     pub(crate) hwnd: HWND, // the app's callback window
@@ -142,11 +141,10 @@ pub(crate) struct Cds {
     pub(crate) cb: u32,
     pub(crate) p: *const u8,
 }
-
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide }
-pub(crate) const OPTS: [(Opt, &str); 101] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs }
+pub(crate) const OPTS: [(Opt, &str); 107] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -246,8 +244,13 @@ pub(crate) const OPTS: [(Opt, &str); 101] = [
     (Opt::NoVolKeys, "topbar-no-volume-keys.txt"), // 1: the volume keys reach Volume2 and the like first (#3235)
     (Opt::WheelVolIcon, "topbar-wheel-volume-icon.txt"), // 1: the wheel changes the volume only over the sound icon (#3244)
     (Opt::HideSlide, "topbar-hide-slide.txt"), // auto-hide slide animation: 0 normal, 1 fast, 2 off
+    (Opt::NoPowerConfirm, "topbar-no-power-confirm.txt"), // 1: skip confirmation before power actions (#2905)
+    (Opt::StartLogo, "topbar-start-icon.txt"),
+    (Opt::ClassicFlyouts, "topbar-classic-flyouts.txt"), // 1: separate Windows 10-style volume and network flyouts (#2709)
+    (Opt::CalClock, "topbar-cal-clock.txt"), // 1: large live digital clock with seconds in Calendar flyout (#2709)
+    (Opt::CalNoReminders, "topbar-cal-no-reminders.txt"), // 1: hide Reminders section in Calendar flyout (#2709)
+    (Opt::CalNoNotifs, "topbar-cal-no-notifs.txt"), // 1: hide Notifications section in Calendar flyout (#2709)
 ];
-
 thread_local! {
     pub(crate) static HOST: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(crate) static SKIP: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows their app took off the taskbar (ITaskbarList::DeleteTab)
@@ -280,11 +283,8 @@ thread_local! {
     pub(crate) static FLASH: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows asking for attention (FlashWindowEx) until activated (#129)
     pub(crate) static FLASH_ON: Cell<bool> = const { Cell::new(true) }; // blink phase of the flashing buttons/tray icons, toggled by FLASH_TIMER
 }
-
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
-
 // ---------- taskbar / appbar ----------
-
 pub(crate) const FCELL: i32 = 38;
 
 /// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.

@@ -71,6 +71,11 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (85, "topbar-no-volume-keys.txt", true),
     (79, "topbar-no-device-battery.txt", true),
     (86, "topbar-wheel-volume-icon.txt", false),
+    (87, "topbar-no-power-confirm.txt", true),
+    (88, "topbar-classic-flyouts.txt", false),
+    (80, "topbar-cal-clock.txt", false),
+    (81, "topbar-cal-no-reminders.txt", false),
+    (82, "topbar-cal-no-notifs.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -401,5 +406,54 @@ mod tests {
         }
         assert!(editors::extra_choices(29).is_none());
         assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
+    }
+
+    #[test]
+    fn power_confirm_flag_is_unique_and_inverted() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(87, "topbar-no-power-confirm.txt", true)));
+    }
+
+    #[test]
+    fn start_logo_choices_match_persisted_values() {
+        let (labels, _) = choices(30);
+        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11"]);
+        assert_eq!(sections::start_logo_index(0), 0);
+        assert_eq!(sections::start_logo_index(1), 1);
+        assert_eq!(sections::start_logo_index(2), 2);
+        assert_eq!(sections::start_logo_index(3), 0);
+        assert_eq!(sections::start_logo_index(u32::MAX), 0);
+        let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, "topbar-start-icon.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(1));
+        write_opt_in(&dir, "topbar-start-icon.txt", 2);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(2));
+        write_opt_in(&dir, "topbar-start-icon.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classic_flyout_and_calendar_flags_exist_default_off_and_reset() {
+        let want = [
+            (88usize, "topbar-classic-flyouts.txt"),
+            (80, "topbar-cal-clock.txt"),
+            (81, "topbar-cal-no-reminders.txt"),
+            (82, "topbar-cal-no-notifs.txt"),
+        ];
+        for (id, file) in want {
+            assert!(FLAGS.contains(&(id, file, false)), "missing or inverted flag ({id}, {file})");
+        }
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(88))))));
+        let clock = sections::rows_for(cards::TopbarView::Clock);
+        for id in [80u8, 81, 82] {
+            assert!(clock.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(x)) if *x == id)), "missing clock toggle {id}");
+        }
     }
 }

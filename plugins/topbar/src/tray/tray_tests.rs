@@ -598,5 +598,18 @@ mod tray_cases {
         assert!(!taskband(&mut skip, 1, b, alive));
         assert!(skip.is_empty(), "closed windows are forgotten");
     }
+
+    #[test]
+    fn host_raise_and_rect_change_skip_redundant_swp() {
+        assert!(!host_needs_raise(false, false));
+        assert!(!host_needs_raise(false, true));
+        assert!(!host_needs_raise(true, true));
+        assert!(host_needs_raise(true, false));
+
+        let rc = [0, 1032, 1920, 1080];
+        assert!(rect_changed(None, rc));
+        assert!(!rect_changed(Some(rc), rc));
+        assert!(rect_changed(Some(rc), [0, 1032, 1920, 1079]));
+    }
 }
 

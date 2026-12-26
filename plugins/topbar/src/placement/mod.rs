@@ -93,7 +93,11 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         let square: i32 = 1;
         DwmSetWindowAttribute(hwnd, 33, &square as *const i32 as _, 4);
         liquid::adopt(hwnd);
-        liquid::warm();
+        if liquid::enabled() {
+            liquid::warm();
+        } else {
+            liquid::sync_gpu();
+        }
     } else if !GetPropW(hwnd, wide("liquid").as_ptr()).is_null() {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);

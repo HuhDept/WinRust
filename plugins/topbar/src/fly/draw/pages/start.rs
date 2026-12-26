@@ -1,7 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, accent_argb, draw_stack_on_outline, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
+use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, accent_argb, draw_stack_on_outline, draw_store_banner, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
@@ -29,36 +29,35 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         SelectObject(dc, f_txt);
     }
     // Optional mod store banner
-    if store_on() && RectVisible(dc, &r(20, start_top(), w - 20, start_top() + 52)) != 0 {
-        let (sr, sa) = (r(20, start_top(), w - 20, start_top() + 52), Act::Store);
-        let tint = mix(card, pal().accent, 0.16);
-        g(sa, sr, tint, mix(tint, pal().accent, 0.12), sc(12));
-        fill(dc, RECT { left: sr.left, top: sr.top + sc(12), right: sr.left + sc(3), bottom: sr.bottom - sc(12) }, pal().accent, sc(3));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E719}", RECT { left: sr.left + sc(14), right: sr.left + sc(46), ..sr }, pal().accent, DT_CENTER);
-        SelectObject(dc, f_txt);
-        text(dc, t!("Магазин модов", "Mod store", ar: "متجر الإضافات", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", de: "Mod-Store", fr: "Boutique de mods", tr: "Mod mağazası", tw: "模組商店", uk: "Магазин модів"), RECT { left: sr.left + sc(56), top: sr.top + sc(6), right: sr.right - sc(40), bottom: sr.top + sc(28) }, pal().text, DT_LEFT);
-        SelectObject(dc, f_small);
-        text(dc, t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ar: "ميزات من المجتمع، فحصها مشرف", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором"), RECT { left: sr.left + sc(56), top: sr.top + sc(27), right: sr.right - sc(40), bottom: sr.bottom - sc(6) }, pal().dim, DT_LEFT);
-        SelectObject(dc, f_txt);
-        text(dc, "›", RECT { left: sr.right - sc(36), right: sr.right - sc(12), ..sr }, pal().dim, DT_CENTER);
+    if store_on() {
+        draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small);
+    }
+
+    let vp_top = list_y();
+    let vp_bot = start_vp_bottom();
+    let hov = subtle_hover();
+
+    let saved = SaveDC(dc);
+    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
+
+    if start_letters_active() {
+        paint_start_letters(dc, w, over, hov, f_title, f_semi, f_txt);
+        RestoreDC(dc, saved);
+        if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 {
+            draw_start_footer(dc, w, h, f_glyph, f_small, over);
+        }
+        return;
     }
 
     let active_drag = PIN_DRAG.get().filter(|d| d.active);
     let drag_on = active_drag.is_some();
     let sy = SCROLL_Y.get();
     let layout = start_layout(w);
-    let vp_top = list_y();
-    let vp_bot = start_vp_bottom();
-    let hov = subtle_hover();
     let f = &layout.filtered;
     let pin_items = lock_pins().items.clone();
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
     warm_pin_names(&pin_items);
     let apps = lock_apps();
-
-    let saved = SaveDC(dc);
-    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
 
     if layout.pin_count == 0 && layout.app_count == 0 {
         if q.is_empty() {
@@ -71,7 +70,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     }
 
     let now = std::time::Instant::now();
-    for node in &layout.nodes {
+    for (node_idx, node) in layout.nodes.iter().enumerate() {
         match node {
             StartNode::SectionHeader { text: heading, top, bottom } => {
                 let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
@@ -82,10 +81,12 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                 }
             }
             StartNode::LetterHeader { label, top, bottom } => {
-                let rc = start_node_rect(24, *top, w - 24, *bottom, sy);
-                if RectVisible(dc, &rc) != 0 {
+                let row_rc = start_node_rect(12, *top, w - 12, *bottom, sy);
+                if RectVisible(dc, &row_rc) != 0 {
+                    let is_hot = !drag_on && over == Some(Act::LetterHeader(node_idx));
+                    row_glow(dc, 5_000_000 + node_idx as i32, is_hot, row_rc, pal().bg, hov, sc(6));
                     SelectObject(dc, f_label);
-                    text(dc, label, rc, pal().text, DT_LEFT);
+                    text(dc, label, start_node_rect(24, *top, w - 24, *bottom, sy), pal().text, DT_LEFT);
                     SelectObject(dc, f_txt);
                 }
             }

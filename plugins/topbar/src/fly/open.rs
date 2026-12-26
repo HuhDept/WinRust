@@ -28,6 +28,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     // No debounce here: a Win press right after the panel closed (or while it is still fading out) must open it. The bar is
     // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
     close();
+    DEACT.set((None, 0));
     crate::liquid::note("open: start");
     unsafe {
         HV.with_borrow_mut(|m| m.retain(|k, _| *k < 1_000_000)); // flyout keys are >= 1_000_000: no stale glow from the last panel
@@ -45,6 +46,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
+        close_start_letters();
         OVER.set(None);
         if k == Kind::Cal {
             let t = display_now();
@@ -80,9 +82,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
+            Kind::Volume => read_volume(),
             Kind::Cal => {
                 reset_notes();
-                crate::notif::opened();
+                if cal_notifs_on() { crate::notif::opened(); }
                 crate::days::refresh();
             }
             Kind::Start => {
@@ -167,7 +170,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 for m in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */, WM_COPYDATA] {
                     ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
                 }
-                START_HW.store(hw as isize, Relaxed);
+                START_HW.store(hw as isize, Release);
                 if catalog.is_none() {
                     drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
                     enqueue_missing_icons();
@@ -209,6 +212,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         if activate && !quiet {
             force_fg(hw);
+            if GetForegroundWindow() != hw {
+                unfocused_watch();
+            }
         }
         crate::liquid::note("open: focused");
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {

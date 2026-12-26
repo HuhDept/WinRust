@@ -8,6 +8,7 @@ mod bt;
 mod cal_keys;
 mod cal_wheel;
 mod calendar;
+mod cal_clock;
 mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
@@ -50,7 +51,8 @@ use pos::ORDER; // ours, not the bar's of the same name
 use state::*;
 use sync::*;
 use wheel::*;
-use wnd::proc;
+use wnd::{proc, unfocused_unwatch, unfocused_watch};
+pub(crate) use wnd::on_external_foreground;
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
@@ -65,6 +67,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 use start_pins_ui::*;
 use calendar::*;
+use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
 use menus::app_menu; // ours, not the bar's of the same name
@@ -75,10 +78,10 @@ use std::sync::{
     Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::{Acquire, Relaxed, Release}},
 };
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Quick,
+    Volume,
     Wifi,
     Bt,
     Cal,
@@ -86,7 +89,6 @@ pub enum Kind {
     Menu, // right-click menu of the bar
     Tools, // Win7: the dropdown strip of Search, Task View, Recycle Bin and the gear
 }
-
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     VolSlide,
@@ -126,6 +128,8 @@ enum Act {
     NoteClear,
     App(usize), // index into the filtered list
     StartScroll, // the strip of Start's scrollbar
+    LetterHeader(usize), // clickable Start All-apps letter header: opens the letter-jump grid
+    JumpLetter(usize), // enabled cell in the Start letter-jump grid
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
     PinGroupBackdrop, // dimmed area behind an open Pinned Group card
     PinGroupCard, // empty area inside an open Pinned Group card
@@ -143,7 +147,6 @@ enum Act {
     Link(u8),   // a place or a tool at the right of Start (macOS style): index into START_LINKS
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
 }
-
 struct Net {
     ssid: String, // the label shown: unique per SSID, see ssid_label
     raw: Vec<u8>, // the SSID bytes themselves: identity, and what a new profile's SSID block needs
@@ -157,13 +160,11 @@ struct Net {
     ways: Vec<Way>, // the adapters that see it and are not connected to it
     conn: Option<Conn>,
 }
-
 /// The adapter to disconnect for the Disconnect action on network `i`: only that network's adapter,
 /// never every Wi-Fi adapter (a second adapter may carry another connection, #1335).
 fn disconnect_target(nets: &[Net], i: usize) -> Option<windows_sys::core::GUID> {
     nets.get(i).map(|n| n.g)
 }
-
 struct Conn {
     ssid: String,
     raw: Vec<u8>,
@@ -173,7 +174,6 @@ struct Conn {
     tx: u32,
     phy: &'static str,
 }
-
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
@@ -187,7 +187,6 @@ const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
-
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
 const GRID_COLS: usize = 6;
@@ -251,6 +250,10 @@ pub(crate) fn current_hwnd() -> Option<HWND> {
     (!h.is_null() && FLY.get().is_some()).then_some(h)
 }
 
+pub(crate) fn start_hwnd() -> HWND {
+    START_HW.load(Acquire) as HWND
+}
+
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
     if !h.is_null() { InvalidateRect(h, null(), 0); }
@@ -262,6 +265,7 @@ pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
 pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
     crate::set_opt(crate::Opt::StartRecent, layout as u32);
     if is_open(Kind::Start) && !crate::start_mac() {
+        close_start_letters();
         clamp_start_scroll(size(Kind::Start).0);
         unsafe { invalidate() };
     }
@@ -272,6 +276,7 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     if !is_open(Kind::Start) || crate::start_mac() {
         return;
     }
+    close_start_letters();
     close_pin_group(FH.get(), false);
     cancel_pin_drag(true);
     clamp_start_scroll(size(Kind::Start).0);

@@ -124,11 +124,27 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             if lp as HWND != hw { RBTN_CANCEL.set(false); }
             0
         }
+        WM_CHAR => {
+            text_tool::on_char(hw, wp);
+            0
+        }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
             let shift = GetKeyState(VK_SHIFT as i32) < 0;
             let alt = GetKeyState(VK_MENU as i32) < 0;
-            let (video, selected) = ST.with_borrow(|slot| slot.as_ref().map_or((false, false), |s| (s.video, s.sel.is_some())));
+            let (video, selected, editing_text) = ST.with_borrow(|slot| {
+                slot.as_ref().map_or((false, false, false), |s| (s.video, s.sel.is_some(), text_tool::active(s)))
+            });
+            if editing_text {
+                if wp == VK_ESCAPE as usize {
+                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::cancel(s); });
+                    InvalidateRect(hw, null(), 0);
+                } else if wp == VK_RETURN as usize {
+                    ST.with_borrow_mut(|slot| if let Some(s) = slot.as_mut() { text_tool::commit(s); });
+                    InvalidateRect(hw, null(), 0);
+                }
+                return 0;
+            }
             if wp == VK_ESCAPE as usize {
                 if selected {
                     handle_sel_action(hw, SelAction::Clear);
