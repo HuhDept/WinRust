@@ -14,11 +14,16 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
     ui::drive_columns(list, drives);
     let thumbs = ST.with_borrow(|st| st.thumbs);
     if !(thumbs && drives) { unsafe { ui::drive_tiles::leave(list) }; }
-    let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
+    let mode = if thumbs && !drives && view_size() == 17 { LV_VIEW_LIST } else if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);
         put(list, LVM_SETVIEW, mode as usize, 0);
     }
+    if thumbs && !desk() {
+        put(list, LVM_SETTEXTCOLOR, 0, winrust_common::style::pal().text as isize);
+        put(list, LVM_SETTEXTBKCOLOR, 0, CLR_NONE as isize);
+    }
+    if mode == LV_VIEW_LIST { put(list, LVM_SETCOLUMNWIDTH, 0, ui::sc(235) as isize); return; }
     if thumbs { small_columns(list); }
     if thumbs { unsafe { ui::thumb_spacing(list) }; } // labels and cell height follow this folder's names
 }

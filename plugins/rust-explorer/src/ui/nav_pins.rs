@@ -5,12 +5,12 @@ use std::path::Path;
 
 // ---------- navigation pane (left): quick access folders and the drives, like Explorer's ----------
 
-pub const NAV_W: i32 = 232;
-pub(crate) const NAV_MIN_W: i32 = 140;
+pub const NAV_W: i32 = 184;
+pub(crate) const NAV_MIN_W: i32 = 64;
 pub(crate) const NAV_MAX_W: i32 = 480;
-pub(crate) const NAV_GRIP: i32 = 6; // right-edge drag zone in DIP
-pub(crate) const NAV_ROW: i32 = 34;
-pub(crate) const NAV_HEAD: i32 = 32;
+pub(crate) const NAV_GRIP: i32 = 9; // right-edge drag zone in DIP
+pub(crate) const NAV_ROW: i32 = 30;
+pub(crate) const NAV_HEAD: i32 = 6;
 
 pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
     let max_for_win = if scale > 0.0 { ((cw as f32 / scale).round() as i32 - 320).clamp(NAV_MIN_W, NAV_MAX_W) } else { NAV_MAX_W };
@@ -39,8 +39,6 @@ thread_local! {
     pub(crate) static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
     pub(crate) static NAV_W_CUR: Cell<i32> = const { Cell::new(-1) };
     pub(crate) static NAV_W_VIS: Cell<f32> = const { Cell::new(-1.0) };
-    pub(crate) static NAV_ANIM_ON: Cell<bool> = const { Cell::new(false) };
-    pub(crate) static NAV_ANIM_T: Cell<u64> = const { Cell::new(0) };
     pub(crate) static NAV_LAST_NW: Cell<i32> = const { Cell::new(-1) };
     pub(crate) static NAV_LAST_DW: Cell<i32> = const { Cell::new(-1) };
     pub(crate) static NAV_DRAG: Cell<Option<(i32, i32)>> = const { Cell::new(None) }; // (screen x at drag start, nav width px at drag start)

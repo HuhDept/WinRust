@@ -110,6 +110,21 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
         // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+        if viewmode::checks() && custom_rows(h) && (sc(10)..=sc(32)).contains(&x) {
+            let mut ht: LVHITTESTINFO = std::mem::zeroed();
+            ht.pt = POINT { x, y };
+            let idx = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
+            if idx >= 0 && ST.with_borrow(|s| s.rows.get(idx as usize).is_some_and(|r| !r.hdr)) {
+                if m == WM_LBUTTONDOWN {
+                    SetFocus(h);
+                    let mut item: LVITEMW = std::mem::zeroed();
+                    item.stateMask = LVIS_SELECTED;
+                    item.state = (SendMessageW(h, LVM_GETITEMSTATE, idx as usize, LVIS_SELECTED as isize) as u32) ^ LVIS_SELECTED;
+                    SendMessageW(h, LVM_SETITEMSTATE, idx as usize, &item as *const _ as isize);
+                }
+                return 0;
+            }
+        }
         if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) {
             if let Some(b) = heading_at(h, x, y) {
                 if m == WM_LBUTTONDOWN { SetFocus(h); toggle_icon_group(h, b); }
@@ -176,13 +191,20 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if nm.hdr.hwndFrom == hdr && nm.hdr.code == NM_CUSTOMDRAW {
             return match nm.dwDrawStage {
                 CDDS_PREPAINT => {
-                    fill_rect_solid(nm.hdc, &nm.rc, pal().bg); // the bar behind the columns too
+                    let b = CreateSolidBrush(listbg()); // the bar behind the columns too
+                    FillRect(nm.hdc, &nm.rc, b);
+                    DeleteObject(b);
                     CDRF_NOTIFYITEMDRAW as isize
                 }
                 CDDS_ITEMPREPAINT => {
                     let (dc, r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
-                    fill_rect_solid(dc, &r, pal().bg);
-                    fill(dc, rc(r.right - 1, r.top + sc(8), r.right, r.bottom - sc(8)), pal().line, 0);
+                    let hover = nm.uItemState & CDIS_HOT != 0;
+                    let b = CreateSolidBrush(if hover { mix(listbg(), pal().text, 0.06) } else { listbg() });
+                    FillRect(dc, &r, b);
+                    DeleteObject(b);
+                    let rule = mix(listbg(), pal().text, 0.13);
+                    fill(dc, rc(r.left, r.bottom - 1, r.right, r.bottom), rule, 0);
+                    if hover { fill(dc, rc(r.right - 1, r.top + sc(8), r.right, r.bottom - sc(8)), rule, 0); }
                     let mut buf = [0u16; 128];
                     let mut it: HDITEMW = std::mem::zeroed();
                     it.mask = HDI_TEXT;
@@ -191,14 +213,17 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     SendMessageW(hdr, HDM_GETITEMW, i, &mut it as *mut _ as isize);
                     let drives = ST.with(|s| s.try_borrow().is_ok_and(|s| this_pc(&s.dir))) && !searching();
                     let sorted = !drives && SORT_COL.load(Relaxed) == i;
-                    let arrow = if !sorted { "" } else if SORT_ASC.load(Relaxed) { "  \u{2191}" } else { "  \u{2193}" };
-                    let f = kept_font(13, if sorted { 600 } else { 400 }, ui_face()) as HFONT;
+                    let arrow = if SORT_ASC.load(Relaxed) { "\u{E70E}" } else { "\u{E70D}" };
+                    let f = kept_font(14, 400, ui_face()) as HFONT;
                     let of = SelectObject(dc, f);
                     SetBkMode(dc, TRANSPARENT as i32);
-                    let all = if i == 0 { checks::all_box(r) } else { None };
-                    if let Some(b) = all { checks::draw(dc, b, checks::all_marked(h)); }
-                    let left = all.map_or(r.left + sc(10), |b| b.right + sc(8));
-                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - sc(12), r.bottom), if sorted { pal().text } else { pal().dim }, DT_LEFT);
+                    let ink = if hover { pal().text } else { detail_ink() };
+                    text(dc, &wstr(buf.as_ptr()), rc(r.left + sc(if i == 0 {16} else {10}), r.top + sc(2), r.right - sc(8), r.bottom), ink, if i == 3 { DT_RIGHT } else { DT_LEFT });
+                    if sorted {
+                        let glyph=kept_font(9,400,winrust_common::style::icon_face()) as HFONT;
+                        SelectObject(dc,glyph);
+                        text(dc,arrow,rc(r.left,r.top,r.right,r.top+sc(12)),pal().text,DT_CENTER);
+                    }
                     SelectObject(dc, of);
                     CDRF_SKIPDEFAULT as isize
                 }

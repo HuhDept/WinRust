@@ -157,6 +157,32 @@ pub(crate) unsafe fn resize_column(list: HWND, from: [i32; 4], k: usize, target:
     ValidateRect(list, ptr::null());
     if waiting { InvalidateRect(list, &old, 0); }
     InvalidateRect(list, &rc(left, 0, cr.right, cr.bottom), 0);
+
+}
+
+/// Computes a divider position without moving or repainting any columns.
+pub(crate) unsafe fn column_resize(list: HWND, k: usize, width: i32) -> Option<[i32; 4]> {
+    if k > 2 || !columns_resizable(list) { return None; }
+    let mut client: RECT = std::mem::zeroed();
+    GetClientRect(list, &mut client);
+    let min_name = sc(200);
+    let (want, min) = (COL_W.get(), COL_MIN.get());
+    let current = column_widths(columns_right(client.right), want, min, min_name, column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching()));
+    resized(current, [min_name, min[0], min[1], min[2]], k, width)
+}
+
+pub unsafe fn commit_column_width(list: HWND, k: usize, target: i32) {
+    if let Some(next) = column_resize(list, k, target) {
+        let widths = [next[1], next[2], next[3]];
+        COL_W.set(widths);
+        if searching() || !ST.with_borrow(|st| this_pc(&st.dir)) {
+            let scale = SCALE.get().max(0.01);
+            if let Err(error) = places::save_column_widths(widths.map(|px| (px as f32 / scale).round() as i32)) {
+                eprintln!("Could not save Details column widths: {error}");
+            }
+        }
+        fit_browser_columns(list);
+    }
 }
 
 /// `cur` with no column but Name below its minimum; Name gives the room.
@@ -176,7 +202,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
     if hdr.is_null() { return; }
     let dc = GetDC(list);
-    let (f_reg, f_bold) = (list_fonts().1 as HFONT, font(13, 600, ui_face()) as HFONT); // the detail font is cached
+    let (f_reg, f_bold) = (list_fonts().1 as HFONT, font(14, 400, ui_face()) as HFONT); // the detail font is cached
     let search = searching();
     let drives = ST.with_borrow(|st| this_pc(&st.dir)) && !search;
     let sorted = if drives { 4 } else { SORT_COL.load(Relaxed).min(3) }; // This PC draws no sort arrow
@@ -200,8 +226,8 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         let width = label_width(dc, s) + sc(pad);
         min[k] = min[k].max(width.min(sc(280)));
     };
-    let mut with_bar = 0; // free space with the bar beside it: wanted, and the first thing to go in a narrow list
-    let days = days_now(); // one "today" for every row measured
+
+    let mut with_bar = 0;
     ST.with_borrow(|st| {
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             if drives {
@@ -211,9 +237,9 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(1, &drive_text(&r.name, 2), 18);
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {
-                fit(0, &friendly_date_in(date_text(r.shown_time()), &days), 18);
+                fit(0, &detail_date(r.shown_time()), 18);
                 fit(1, &type_text(&r.name, r.dir), 18);
-                if r.size != SIZE_UNKNOWN { fit(2, &size_text(r.size), 24); }
+                if r.size != SIZE_UNKNOWN { fit(2, &detail_size(r.size), 24); }
             }
         }
     });
@@ -221,9 +247,17 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     ReleaseDC(list, dc);
     DeleteObject(f_bold as HGDIOBJ);
     let prev = COL_W.with(|c| c.get());
+    min[2] = min[2].max(sc(84));
     COL_MIN.set(min);
-    let want = [min[0].max(with_bar), min[1], min[2]];
-    COL_W.set(if keep { [prev[0].max(want[0]), prev[1].max(want[1]), prev[2].max(want[2])] } else { want });
+    let defaults = [sc(206), sc(160), sc(112)];
+    let preferred = if keep {
+        prev
+    } else if drives {
+        [defaults[0].max(with_bar), defaults[1], defaults[2]]
+    } else {
+        places::load_column_widths().map_or(defaults, |widths| widths.map(sc))
+    };
+    COL_W.set(std::array::from_fn(|i| preferred[i].max(min[i])));
     fit_browser_columns(list);
 }
 

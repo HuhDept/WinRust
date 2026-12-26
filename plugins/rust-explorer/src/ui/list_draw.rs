@@ -95,7 +95,7 @@ pub(crate) const USAGE_W: i32 = 110;
 /// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
 pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
     match (sel, focus) {
-        (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
+        (true, true) => mix(listbg(), pal().text, if hot { 0.24 } else { 0.18 }),
         (true, false) => mix(listbg(), pal().text, 0.10),
         _ if hot => mix(listbg(), pal().text, 0.055),
         _ => listbg(),
@@ -109,11 +109,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let list = cd.nmcd.hdr.hwndFrom;
     let (drives, thumbs, grouped_icons) = ST.with(|c| c.try_borrow().map_or((false, true, false), |s| (this_pc(&s.dir) && !searching(), s.thumbs, s.grouped_icons && s.glist == list)));
     if grouped_icons { return grouped_icons_draw(lp); } // the system list's date headings, repainted like the details ones
-    if thumbs && drives { return drive_tiles::draw(cd); }
+    if thumbs && (drives || drive_tiles::on(list)) { return drive_tiles::draw(cd); }
     if thumbs {
         // the list paints the pictures and labels; the drag box sits above them
         return match cd.nmcd.dwDrawStage {
-            CDDS_PREPAINT => CDRF_NOTIFYPOSTPAINT as isize,
+            CDDS_PREPAINT => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize,
+            CDDS_ITEMPREPAINT => super::frame::native_label(lp),
             CDDS_POSTPAINT => {
                 let list = cd.nmcd.hdr.hwndFrom;
                 let mut cr: RECT = std::mem::zeroed();
@@ -232,18 +233,28 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let card = if bg != base { bg } else { row_bg };
             if clip == clipcue::COPY {
                 // a copied file waiting to be pasted: a thin accent outline round the row
-                fill(dc, pill, mix(base, pal().accent, 0.55), sc(10));
-                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), card, sc(10) - 2);
-            } else if bg != base { fill(dc, pill, bg, sc(10)); }
-            if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
-            if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
-            // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
-            let (_, cw, himl, iw, ih) = get_metrics();
-            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
-            let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
-            let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
-            if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
-            else if icon_seen { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
+                fill(dc, pill, mix(listbg(), pal().accent, 0.55), sc(10));
+                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), bg, sc(10) - 2);
+            } else if bg != listbg() { fill(dc, pill, bg, sc(10)); }
+            if sel && !dark11() { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
+            // columns from the header widths (left of the row = minus the horizontal scroll)
+            let cw: Vec<i32> = (0..4).map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).collect();
+            let x: Vec<i32> = (0..4).map(|k| r.left + cw[..k].iter().sum::<i32>()).collect();
+            let mut x = x;
+            if viewmode::checks() {
+                let y = (pill.top + pill.bottom)/2;
+                fill(dc, rc(sc(14),y-sc(7),sc(28),y+sc(7)), if sel { pal().accent } else { pal().dim }, sc(3));
+                fill(dc, rc(sc(15),y-sc(6),sc(27),y+sc(6)), bg, sc(2));
+                if sel { fill(dc, rc(sc(17),y-sc(4),sc(25),y+sc(4)), pal().accent, sc(1)); }
+                x[0] += sc(22);
+            }
+            let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+            let (mut iw, mut ih) = (0, 0);
+            ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
+            if icon >= 0 && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + sc(16), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
+            else if !drives && !is_dir && document_icon(dc, &name, x[0] + sc(16) + iw/2, (pill.top + pill.bottom)/2) {
+                // A format-specific glyph replaces the generic document icon.
+            } else if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + sc(16), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
             let of = SelectObject(dc, f_name as HFONT);
@@ -251,7 +262,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let hit_of_search = p.is_absolute(); // search hits are absolute paths: the name column shows only the file name
             let shown = if drives { drive_text(&name, 0) } else {
                 let raw = if hit_of_search { p.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) } else { name.clone() };
-                crate::shown_name(&raw, false)
+                viewmode::label(&raw, is_dir)
             };
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
@@ -259,12 +270,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 fill(dc, frame, pal().line, sc(5));
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
-            } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), pal().text, DT_LEFT);
+            } else {
+                text(dc, &shown, rc(x[0] + sc(16) + iw + sc(13), pill.top, x[1] - sc(8), pill.bottom), pal().text, DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);
-            let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
-            let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
+            let dim = if sel { pal().text } else { detail_ink() };
+            let details = if drives { drive_text(&name, 1) } else { detail_date(time) };
             text(dc, &details, rc(x[1] + sc(10), pill.top, x[2] - sc(8), pill.bottom), dim, DT_LEFT);
             if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
                 // how full the drive is, right of its free space; a column too narrow for both keeps the number
@@ -276,12 +287,71 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
             text(dc, &kind, rc(x[2] + sc(10), pill.top, x[3] - sc(8), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
             if drives || size != SIZE_UNKNOWN { // folders show their size once the background walk has found it
-                let capacity = if drives { drive_text(&name, 3) } else { size_text(size) };
-                text(dc, &capacity, rc(x[3] + sc(10), pill.top, x[3] + cw[3] - sc(14), pill.bottom), dim, DT_LEFT);
+                let capacity = if drives { drive_text(&name, 3) } else { detail_size(size) };
+                text(dc, &capacity, rc(x[3] + sc(10), pill.top, x[3] + cw[3] - sc(8), pill.bottom), dim, DT_RIGHT);
             }
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,
     }
+}
+
+pub(crate) fn detail_date(ft: u64) -> String {
+    let s = date_text(ft);
+    if s.len() != 16 { return s; }
+    let sep = if lang!() == Lang::Tr { "." } else { "/" };
+    format!("{}{sep}{}{sep}{}{}", &s[8..10], &s[5..7], &s[..4], &s[10..])
+}
+
+pub(crate) fn detail_size(bytes: u64) -> String {
+    if bytes < 1024 { format!("{bytes} B") } else { size_text(bytes) }
+}
+
+pub(crate) fn detail_ink() -> u32 {
+    mix(listbg(), pal().text, if winrust_common::style::style().light() { 0.64 } else { 0.73 })
+}
+
+unsafe fn document_icon(dc: HDC, name: &str, cx: i32, cy: i32) -> bool {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    let Some((_, ext)) = name.rsplit_once('.') else { return false };
+    let light = winrust_common::style::style().light();
+    let (color, code) = if ext.eq_ignore_ascii_case("json") {
+        (if light {0xffd97900} else {0xffffb43c}, true)
+    } else if ext.eq_ignore_ascii_case("md") {
+        (if light {0xff5351ee} else {0xff9495ff}, true)
+    } else if ext.eq_ignore_ascii_case("txt") {
+        (if light {0xff607593} else {0xffaec6e8}, false)
+    } else { return false };
+    let mut g = std::ptr::null_mut();
+    if GdipCreateFromHDC(dc, &mut g) != 0 { return false; }
+    let mut pen = std::ptr::null_mut();
+    let scale = sc(20) as f32 / 20.;
+    if GdipCreatePen1(color, 1.5 * scale, UnitPixel, &mut pen) != 0 {
+        GdipDeleteGraphics(g);
+        return false;
+    }
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetPenLineJoin(pen, LineJoinRound);
+    let line = |points: &[(i32,i32)]| {
+        for pair in points.windows(2) {
+            let (x,y) = pair[0];
+            let (a,b) = pair[1];
+            GdipDrawLine(g, pen, cx as f32+x as f32*scale, cy as f32+y as f32*scale,
+                         cx as f32+a as f32*scale, cy as f32+b as f32*scale);
+        }
+    };
+    line(&[(-5,-9),(2,-9),(7,-4),(7,7),(6,9),(-6,9),(-7,7),(-7,-7),(-5,-9)]);
+    line(&[(2,-9),(2,-5),(3,-4),(7,-4)]);
+    if code {
+        line(&[(-1,0),(-4,3),(-1,6)]);
+        line(&[(1,0),(4,3),(1,6)]);
+    } else {
+        line(&[(-4,-4),(-1,-4)]);
+        line(&[(-4,0),(4,0)]);
+        line(&[(-4,4),(4,4)]);
+    }
+    GdipDeletePen(pen);
+    GdipDeleteGraphics(g);
+    true
 }

@@ -3,10 +3,10 @@ use super::*;
 use std::cell::{Cell};
 
 pub const ROW_H: i32 = 36;
-pub const DETAILS_ROW_H: i32 = 40; // details row pitch: the row card plus its top and bottom margins
+pub const DETAILS_ROW_H: i32 = 37; // details row pitch: the row card plus its top and bottom margins
 pub(crate) const CARD_X: i32 = 6; // inset of a details row card from the left edge and from the last column
-pub(crate) const CARD_TOP: i32 = 6; // margin above each details row card, also under the header
-pub(crate) const CARD_BOTTOM: i32 = 2; // margin below each details row card (8 px between two cards)
+pub(crate) const CARD_TOP: i32 = 2;
+pub(crate) const CARD_BOTTOM: i32 = 2;
 pub(crate) const GRID_GAP_X: i32 = 12; // extra margin between thumbnail grid cells
 pub(crate) const GRID_GAP_Y: i32 = 6; // extra margin between thumbnail grid rows
 pub(crate) const GRID_CARD_X: i32 = 6; // margin between a grid item card and its cell side
@@ -188,7 +188,7 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-    let left = r.left + icon_x() + iw + sc(12);
+    let left = r.left + sc(16) + iw + sc(13) + if viewmode::checks() { sc(22) } else { 0 };
     let right = (r.left + cw0 - sc(12)).max(left + sc(48));
     let eh = sc(20).min((r.bottom - r.top - sc(8)).max(sc(16)));
     let top = (r.top + r.bottom - eh) / 2;
@@ -221,6 +221,6 @@ pub unsafe fn end_rename(list: HWND) {
 }
 
 pub(crate) fn list_fonts() -> (isize, isize) {
-    if FONTS.get().0 == 0 { FONTS.set((font(14, 400, ui_face()), font(13, 400, ui_face()))); }
+    if FONTS.get().0 == 0 { FONTS.set((font(14, 400, ui_face()), font(14, 400, ui_face()))); }
     FONTS.get()
 }

@@ -28,12 +28,23 @@ thread_local! { static IMAGES: Cell<isize> = const { Cell::new(0) }; } // the em
 
 /// `list` shows This PC as tiles now.
 pub(crate) fn on(list: HWND) -> bool {
-    ST.with(|c| c.try_borrow().is_ok_and(|s| s.thumbs && s.main_list == list && this_pc(&s.dir))) && !searching()
+    ST.with(|c| c.try_borrow().is_ok_and(|s| s.thumbs && s.main_list == list && (this_pc(&s.dir) || matches!(view_size(), 40 | 41)))) && !searching()
+}
+
+unsafe fn current_tile(list: HWND) -> Tile {
+    let mut t = tile(view_size());
+    if view_size() == 41 {
+        let mut r: RECT = std::mem::zeroed();
+        GetClientRect(list, &mut r);
+        t.w = ((r.right - sc(24 + compact::cur().grid_gap_x)) as f32 / sc(100) as f32 * 100.0) as i32;
+        t.w = t.w.max(120);
+    }
+    t
 }
 
 /// Gives `list` cells of the current tile size.
 pub(crate) unsafe fn lay_out(list: HWND, line_h: i32) {
-    let t = tile(view_size());
+    let t = current_tile(list);
     let (cw, ch) = (sc(t.w), sc(t.h));
     let new = ImageList_Create(cw, (ch - line_h).max(1), ILC_COLOR32, 1, 1) as isize;
     if new == 0 { return; }
@@ -56,8 +67,9 @@ pub(crate) unsafe fn leave(list: HWND) {
 
 /// The usage bar of a drive like Windows' "This PC": accent, red once the drive is more than 90 % full.
 pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u64, u64)) {
-    let (h, used) = (bar.bottom - bar.top, 1.0 - free as f32 / total as f32);
+    let (h, used) = (bar.bottom - bar.top, total.saturating_sub(free) as f32 / total.max(1) as f32);
     fill(dc, bar, mix(back, pal().text, 0.12), h);
+    if used<=0.0 {return;}
     let w = ((bar.right - bar.left) as f32 * used) as i32;
     fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, h);
 }
@@ -86,8 +98,12 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
         }
         CDDS_ITEMPREPAINT => {
             let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| (r.name.clone(), r.icon))));
-            let Some((name, icon)) = row else { return CDRF_DODEFAULT as isize };
-            let t = tile(view_size());
+            let Some((name, mut icon)) = row else { return CDRF_DODEFAULT as isize };
+            if icon < 0 && !this_pc(&cur_dir()) {
+                let is_dir = ST.with_borrow(|s| s.rows.get(i).is_some_and(|r| r.dir));
+                icon = icon_soon(GetParent(list), &cur_dir(), i, &name, is_dir);
+            }
+            let t = current_tile(list);
             let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let mid = (r.left + r.right) / 2;
@@ -96,15 +112,26 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
-            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
+            draw_tile(dc, i, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,
     }
 }
 
-unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
-    let Some((title, kind, cap)) = drive_info(root) else { return };
+unsafe fn draw_tile(dc: HDC, index: usize, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
+    let (title, kind, cap) = if matches!(view_size(), 40 | 41) && !this_pc(&cur_dir()) {
+        let info = ST.with_borrow(|s| s.rows.get(index).map(|r| {
+            let mut note = type_text(&r.name, r.dir);
+            if !r.dir && r.size != SIZE_UNKNOWN { note.push_str(&format!("  ·  {}", size_text(r.size))); }
+            if view_size() == 41 { note.push_str(&format!("  ·  {}", date_text(r.shown_time()))); }
+            note
+        })).unwrap_or_default();
+        (viewmode::label(root, ST.with_borrow(|s| s.rows.get(index).is_some_and(|r| r.dir))), info, None)
+    } else {
+        let Some((title, kind, cap)) = drive_info(root) else { return };
+        (title.to_string(), kind.to_string(), cap)
+    };
     if back != listbg() { fill(dc, card, back, sc(10)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
     let text_h = sc(if cap.is_some() { TEXT_H } else { TITLE_H + NOTE_H }); // a drive without a known capacity has no bar

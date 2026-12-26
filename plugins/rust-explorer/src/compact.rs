@@ -45,14 +45,31 @@ pub(crate) const NORMAL: Spacing = Spacing {
 pub(crate) const COMPACT_SPACING: Spacing = Spacing {
     details_row_h: 28, card_top: 4, card_bottom: 2,
     grid_gap_x: 6, grid_gap_y: 2, label_gap: 2,
-    nav_head: 24, nav_row: 26, nav_drive: 46, nav_bar: 24,
+    nav_head: 6, nav_row: 26, nav_drive: 46, nav_bar: 24,
 };
 
 /// The spacing of the switch's position `compact`.
 pub(crate) fn metrics(compact: bool) -> Spacing { if compact { COMPACT_SPACING } else { NORMAL } }
 
-/// The spacing in effect now.
-pub(crate) fn cur() -> Spacing { metrics(on()) }
+// Extra spacing is stored per profile.
+thread_local! {
+    static EXTRA: std::cell::Cell<i32> = std::cell::Cell::new(std::fs::read_to_string(crate::mixed_marker().with_file_name("shs11-spacing"))
+        .ok().and_then(|v| v.parse().ok()).filter(|v| matches!(v, 6 | 12)).unwrap_or(0));
+}
+pub(crate) fn extra() -> i32 { EXTRA.get() }
+pub(crate) fn set_extra(v: i32) {
+    EXTRA.set(v);
+    let file = crate::mixed_marker().with_file_name("shs11-spacing");
+    if let Some(p) = file.parent() { let _ = std::fs::create_dir_all(p); }
+    let _ = std::fs::write(file, v.to_string());
+}
+pub(crate) fn cur() -> Spacing {
+    let mut s = metrics(on());
+    s.details_row_h += extra();
+    s.grid_gap_x += extra();
+    s.grid_gap_y += extra();
+    s
+}
 
 /// Held by the tests that switch the spacing or measure rows by it: they run at the same time.
 #[cfg(test)]

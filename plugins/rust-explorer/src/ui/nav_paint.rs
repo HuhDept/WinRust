@@ -1,7 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use super::nav_pins::NAV;
-use super::timer_precise;
+use windows_sys::Win32::UI::Shell::SIID_DESKTOPPC;
 use super::WM_MOUSELEAVE;
 use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
@@ -18,7 +18,8 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    let bg = CreateSolidBrush(pal().bg);
+    let panel=if dark11() {0x262220} else {pal().bg};
+    let bg = CreateSolidBrush(panel);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
@@ -35,13 +36,22 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let gap = NAVGAP.get().filter(|_| dragged.is_some());
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     let spacing = compact::cur();
-    let right = cr.right - sc(8) - nav_bar::room(&cr); // where the rows end
+    let narrow = cr.right < sc(116);
+    let right = cr.right - sc(8) - nav_bar::room(&cr);
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
         for (i, it) in n.iter().enumerate() {
             if it.path.as_os_str().is_empty() {
-                paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
+                let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
+                if drop { fill(dc, rc(sc(8), y, cr.right - sc(8), y + sc(spacing.nav_head)), pal().hover, sc(8)); }
+                if !drop || i!=0 {
+                    if i!=0 { fill(dc,rc(sc(16),y+sc(4),cr.right-sc(16),y+sc(4)+1),pal().line,0); }
+                    y+=sc(spacing.nav_head);
+                    continue;
+                }
+                SelectObject(dc, f_head);
+                text(dc, &it.title, rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
                 y += sc(spacing.nav_head);
                 continue;
             }
@@ -49,49 +59,61 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let r = rc(sc(8), y, right, y + hgt);
             let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
             let p = press_t(5000 + i as i32);
-            if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
+            if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(panel, pal().hover, th), if dark11() {0x38312e} else {pal().active}, ta), pal().accent, 0.3 * p), sc(4)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
+            if it.path == std::path::Path::new(crate::BIN) {
+                fill(dc,rc(sc(16),y,cr.right-sc(16),y+1),pal().line,0);
+            }
             let label = labels::color(&it.path);
-            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
+            let inset = if !narrow && it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
-            // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
-            let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon));
-            let icon = own.unwrap_or_else(|| if inset > 0 { -1 } else { nav_icons::icon(&it.path) });
+            // a drive shows its own coloured icon, as in Explorer; other rows keep their glyph
+            let icon = if it.path == std::path::Path::new(crate::BIN) { crate::icon_of(&it.path,true) } else if this_pc(&it.path) { stock_icon(SIID_DESKTOPPC) } else { DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map_or(-1, drive_icon)) };
             let himl = if icon >= 0 { small_icons() } else { 0 };
-            if himl != 0 {
+            if i==1 {
+                SelectObject(dc,f_glyph);
+                text(dc,"\u{E80F}",rc(line.left+sc(10),line.top,line.left+sc(40),line.bottom),pal().accent,DT_CENTER);
+            } else if icon<0 && it.path.is_absolute() && !command_row(&it.path) && sys_icon(dc,&it.path,line.left+sc(25),(line.top+line.bottom)/2) {
+                // Known folders use their Windows shell icons.
+            } else if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
                 ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
                 ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
             } else {
                 SelectObject(dc, f_glyph);
-                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
+                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| if i == 1 {0x659cff} else {pal().accent});
                 text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
-            let mut end = r.right - sc(8);
-            if own.is_none() && icon >= 0 && is_pin(i) {
-                // its icon no longer says that it is pinned: a small pin at the end does, as in Explorer
-                SelectObject(dc, f_pin);
-                text(dc, "\u{E840}", rc(end - sc(16), line.top, end, line.bottom), pal().dim, DT_CENTER);
-                SelectObject(dc, f_txt);
-                end -= sc(18);
+            if !narrow {
+            let dot = label.filter(|_| inset == 0);
+            if let Some(c) = dot { spot(dc, r.right - sc(16), (line.top + line.bottom) / 2, c); }
+            text(dc, &it.title, rc(line.left + sc(48), line.top, r.right - sc(if dot.is_some() || (is_pin(i) && cr.right>=sc(174)) { 22 } else { 8 }), line.bottom), pal().text, DT_LEFT);
+            if is_pin(i) && dot.is_none() && cr.right>=sc(174) {
+                SelectObject(dc,kept_font(11,400,winrust_common::style::icon_face()) as HFONT);
+                text(dc,"\u{E718}",rc(r.right-sc(20),line.top,r.right,line.bottom),pal().dim,DT_CENTER);
             }
-            if let Some(c) = label.filter(|_| inset == 0) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
-            text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+            }
             if let Some(drive) = it.cap {
-                let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
-                usage_bar(dc, bar, pal().bg, drive);
+                let bar = rc(r.left + sc(if narrow { 5 } else { 48 }), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
+                usage_bar(dc, bar, panel, drive);
                 SelectObject(dc, f_small);
-                text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
+                if !narrow { text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(4), y + hgt - sc(2)), mix(pal().dim,pal().text,0.40), DT_LEFT); }
             }
             if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
             if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
             y += hgt;
         }
     });
-    nav_bar::paint(dc, &cr);
+    let content = NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16);
+    if content>cr.bottom && cr.bottom>sc(40) {
+        let track=cr.bottom-sc(12);
+        let len=((track as i64 * cr.bottom as i64 / content as i64) as i32).max(sc(22));
+        let start=sc(6)+((track-len) as i64*NAVSCROLL.get() as i64/(content-cr.bottom) as i64) as i32;
+        fill(dc,rc(cr.right-sc(6),start,cr.right-sc(4),start+len),pal().dim,sc(2));
+    }
     let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());
-    let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
+    let gw = if grip > 0.05 { sc(3).max(2) } else { 1 };
     fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
@@ -99,32 +121,19 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     EndPaint(hwnd, &ps);
 }
 
-pub(crate) unsafe fn stop_nav_anim(h: HWND) {
-    NAV_ANIM_T.set(0);
-    if NAV_ANIM_ON.replace(false) {
-        KillTimer(h, 5);
-        timer_precise(false);
-    }
+thread_local! {
+    static NAV_GUIDE: Cell<HWND> = const { Cell::new(ptr::null_mut()) };
 }
 
-pub(crate) unsafe fn step_nav_anim(h: HWND) {
-    let t = now();
-    let prev = NAV_ANIM_T.replace(t);
-    let dt = if prev == 0 { 0.008 } else { ((t.saturating_sub(prev)) as f32 / 1000.0).clamp(0.002, 0.05) };
-    let target = nav_w_cur() as f32;
-    let cur = nav_w_vis();
-    let diff = target - cur;
-    if diff.abs() <= 0.6 {
-        NAV_W_VIS.set(target);
-        stop_nav_anim(h);
-    } else {
-        let alpha = 1.0 - (-dt * 42.0).exp();
-        NAV_W_VIS.set(cur + diff * alpha);
-        winrust_common::frames::next(h, 5);
-    }
-    let mut pr: RECT = std::mem::zeroed();
-    GetClientRect(GetParent(h), &mut pr);
-    layout_nav_and_list(pr.right, pr.bottom);
+unsafe fn release_nav_guide() {
+    let guide = NAV_GUIDE.replace(ptr::null_mut());
+    if !guide.is_null() { DestroyWindow(guide); }
+}
+
+fn drag_width(start_x: i32, start_w: i32, x: i32, parent_w: i32) -> i32 {
+    let scale = SCALE.get().max(0.01);
+    let width = ((start_w + x - start_x) as f32 / scale).round() as i32;
+    clamp_nav_w(width, parent_w, scale)
 }
 
 pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -133,9 +142,8 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
     match m {
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
-        WM_DESTROY => stop_nav_anim(h),
+        WM_DESTROY => { NAV_DRAG.take(); release_nav_guide(); }
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
-        WM_TIMER if wp == 5 => step_nav_anim(h),
         WM_SETCURSOR => {
             if (lp & 0xFFFF) as u32 == HTCLIENT {
                 let mut pt: POINT = std::mem::zeroed();
@@ -150,17 +158,15 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_MOUSEMOVE => {
             if let Some((start_x, start_w)) = NAV_DRAG.get() {
-                let mut pt: POINT = std::mem::zeroed();
-                GetCursorPos(&mut pt);
-                let mut pr: RECT = std::mem::zeroed();
-                GetClientRect(GetParent(h), &mut pr);
-                let new_w = ((start_w + (pt.x - start_x)) as f32 / SCALE.get().max(0.01)).round() as i32;
-                let clamped = clamp_nav_w(new_w, pr.right, SCALE.get());
-                if NAV_W_CUR.replace(clamped) != clamped && !NAV_ANIM_ON.replace(true) {
-                    timer_precise(true);
-                    NAV_ANIM_T.set(now());
-                    SetTimer(h, 5, 8, None);
-                    step_nav_anim(h);
+                let parent = GetParent(h);
+                let mut bounds: RECT = std::mem::zeroed();
+                GetClientRect(parent, &mut bounds);
+                let width = drag_width(start_x, start_w, x, bounds.right);
+                let guide = NAV_GUIDE.get();
+                if !guide.is_null() {
+                    let top = chrome_height(bounds.right);
+                    SetWindowPos(guide, HWND_TOP, sc(width) - sc(2), top, sc(2).max(1),
+                        (bounds.bottom - top - sc(STATUS_H)).max(0), SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 }
                 return 0;
             }
@@ -228,12 +234,15 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_LBUTTONDOWN => {
             if nav_on_grip(h, x) {
-                let mut pt: POINT = std::mem::zeroed();
-                GetCursorPos(&mut pt);
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut cr);
-                NAV_DRAG.set(Some((pt.x, cr.right)));
+                NAV_DRAG.set(Some((x, cr.right)));
                 SetCapture(h);
+                // SS_GRAYRECT paints a narrow guide without moving the pane or list.
+                let guide = CreateWindowExW(WS_EX_NOPARENTNOTIFY, w("STATIC").as_ptr(), ptr::null(),
+                    WS_CHILD | WS_DISABLED | 5, 0, 0, 0, 0, GetParent(h), ptr::null_mut(),
+                    windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()), ptr::null());
+                NAV_GUIDE.set(guide);
                 SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
                 InvalidateRect(h, ptr::null(), 0);
             } else if nav_bar::hit(h, x) {
@@ -258,9 +267,16 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_LBUTTONUP => {
             if nav_bar::release(h) { return 0; }
-            if NAV_DRAG.take().is_some() {
+            if let Some((start_x, start_w)) = NAV_DRAG.take() {
+                release_nav_guide();
                 ReleaseCapture();
-                places::save_nav_w(nav_w_cur());
+                let mut bounds: RECT = std::mem::zeroed();
+                GetClientRect(GetParent(h), &mut bounds);
+                let width = drag_width(start_x, start_w, x, bounds.right);
+                NAV_W_CUR.set(width);
+                NAV_W_VIS.set(width as f32);
+                layout_nav_and_list(bounds.right, bounds.bottom);
+                places::save_nav_w(width);
                 InvalidateRect(h, ptr::null(), 0);
             } else if let Some((i, _, moving)) = NAVDRAG.take() {
                 let gap = NAVGAP.take().filter(|_| in_pane(h, x));
@@ -279,7 +295,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_CAPTURECHANGED => {
             nav_bar::forget();
             if NAV_DRAG.take().is_some() {
-                places::save_nav_w(nav_w_cur());
+                release_nav_guide();
                 InvalidateRect(h, ptr::null(), 0);
             }
             if NAVDRAG.take().is_some() {

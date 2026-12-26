@@ -50,7 +50,7 @@ pub unsafe fn paint_status(h: HWND) {
     }
 
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
-    let bg = CreateSolidBrush(pal().bg);
+    let bg = CreateSolidBrush(if dark11() {0x2b221e} else {pal().bg});
     FillRect(dc, &strip, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, strip, sc(100) as f32 / 100.0);
@@ -78,19 +78,19 @@ pub unsafe fn paint_status(h: HWND) {
             (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
         };
         let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
-        let by = [
-            t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"),
-            t!("Дата", "Date", ar: "التاريخ", ja: "日付", pt: "Data", zh: "日期", es: "Fecha", de: "Datum", tr: "Tarih", tw: "日期", ko: "날짜", uk: "Дата"),
-            t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형", uk: "Тип"),
-            t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір"),
-        ][SORT_COL.load(Relaxed).min(3)];
-        let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
         let f = font(12, 400, ui_face()) as HFONT;
         let of = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
         text(dc, &left, rc(strip.left + sc(14), strip.top, strip.right / 2, strip.bottom), pal().dim, DT_LEFT);
         if !drives {
-            text(dc, &right, rc(strip.right / 2, strip.top, strip.right - sc(14), strip.bottom), pal().dim, DT_RIGHT);
+            let glyph=kept_font(14,400,winrust_common::style::icon_face()) as HFONT;
+            SelectObject(dc,glyph);
+            let thumbs=ST.with_borrow(|s|s.thumbs);
+            for (i,g,active) in [(2,"\u{E8FD}",!thumbs),(1,"\u{E91B}",thumbs)] {
+                let rect=rc(cr.right-sc(6+27*i),strip.top+sc(2),cr.right-sc(7+27*(i-1)),strip.bottom-sc(2));
+                if active { fill(dc,rect,pal().active,sc(3)); }
+                text(dc,g,rect,pal().text,DT_CENTER);
+            }
         }
         SelectObject(dc, of);
         DeleteObject(f);

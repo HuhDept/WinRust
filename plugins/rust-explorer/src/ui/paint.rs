@@ -107,7 +107,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    fill_rect_solid(dc, &cr, pal().bg);
+    let bg = CreateSolidBrush(if dark11() {0x241d1a} else {pal().bg});
+    FillRect(dc, &cr, bg);
+    DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
@@ -115,23 +117,32 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
 
+    let rail=if dark11() {0x2d2d2d} else {pal().active};
+    fill(dc,rc(0,sc(40),cr.right,sc(85)),rail,0);
+    if dark11() {
+        fill(dc,rc(0,sc(85),cr.right,cr.bottom),0x2d231f,0);
+        fill(dc,rc(0,sc(85),cr.right,sc(85)+1),0x3d3533,0);
+    }
+    let paths=ST.with_borrow(|s| s.tabs.iter().map(|t|t.dir.clone()).collect::<Vec<_>>());
     // tabs
     let drag = TABDRAG.get().filter(|d| d.moved);
     for (i, t) in l.tabs.iter().enumerate() {
+        if t.right > cr.right-sc(138) { continue; }
         let on = i == active;
         let (th, ta) = (hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32), hv(1000 + i as i32, on));
         let p = press_t(TAB + i as i32);
-        let base = mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.35 * p);
+        let base = mix(mix(mix(pal().bg, pal().hover, th), rail, if on {1.0} else {ta}), pal().accent, 0.35 * p);
         let (picked, pulled) = drag.map_or((false, false), |d| (d.from == i, d.from == i && d.outside && (l.tabs.len() > 1 || !d.target.is_null())));
         // the dragged tab is dimmed in its old place (or lit while it is being pulled out into a new window)
         fill(dc, *t, if pulled { mix(base, pal().accent, 0.45) } else if picked { mix(base, pal().bg, 0.55) } else { base }, sc(8));
-        if ta > 0.01 { fill(dc, rc(t.left + (t.right - t.left) / 2 - sc(12), t.bottom - sc(3), t.left + (t.right - t.left) / 2 + sc(12), t.bottom), mix(pal().active, pal().accent, ta), sc(3)); }
+        if on { fill(dc,rc(t.left,t.bottom-sc(8),t.right,t.bottom+1),rail,0); }
         SelectObject(dc, f_txt);
-        if let Some(c) = colors[i] { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); }
-        text(dc, &labels[i], rc(t.left + sc(if colors[i].is_some() { 26 } else { 14 }), t.top, t.right - sc(if labels.len() > 1 && l.close[i].right > 0 { 30 } else { 10 }), t.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
-        if labels.len() > 1 && l.close[i].right > 0 && (on || th > 0.05) {
+        if let Some(c) = colors[i] { spot(dc,t.left+sc(18),(t.top+t.bottom)/2,c); }
+        else if t.right-t.left > sc(70) { sys_icon(dc,&paths[i],t.left+sc(18),(t.top+t.bottom)/2); }
+        text(dc, &labels[i], rc(t.left + sc(34), t.top, t.right - sc(if l.close[i].right > 0 { 30 } else { 10 }), t.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+        if l.close[i].right > 0 && (on || th > 0.05 || t.right-t.left > sc(120)) {
             let c = l.close[i];
-            glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
+            glow(dc, CLOSE + i as i32, c, mix(pal().bg, rail, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
             SelectObject(dc, f_small);
             text(dc, "\u{E711}", c, mix(pal().dim, pal().text, if hot == CLOSE + i as i32 { 1.0 } else { 0.4 }), DT_CENTER);
         }
@@ -161,53 +172,78 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             text(dc, &labels[d.from], rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
         }
     }
+    if l.plus.right < cr.right-sc(138) {
     glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
     SelectObject(dc, f_small);
     text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
 
+    }
+    caption(dc,hwnd,cr.right,hot);
     // toolbar buttons
     SelectObject(dc, f_glyph);
-    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (SORT_BUTTON, l.sort, "\u{E8CB}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
-        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
+        if k == SEARCH && r.right - r.left > sc(100) {
+            fill(dc, r, if hot == SEARCH { pal().hover } else { pill() }, sc(5));
+            text(dc, g, rc(r.right-sc(36),r.top,r.right,r.bottom), pal().dim, DT_CENTER);
+            SelectObject(dc, f_txt);
+            text(dc, &if winrust_common::lang() == winrust_common::Lang::Tr {format!("{} klasöründe ara",label(&dir))} else {format!("Search {}",label(&dir))}, rc(r.left+sc(12),r.top,r.right-sc(40),r.bottom), pal().dim, DT_LEFT);
+            SelectObject(dc, f_glyph);
+            continue;
+        }
+        if matches!(k, VIEW | SORT_BUTTON) && r.right - r.left >= sc(90) {
+            glow(dc, k, r, pal().bg, pal().hover, sc(5), hot == k);
+            text(dc, g, rc(r.left, r.top, r.left + sc(30), r.bottom), pal().text, DT_CENTER);
+            SelectObject(dc, f_txt);
+            text(dc, if k == VIEW { if winrust_common::lang() == winrust_common::Lang::Tr { "Görünüm" } else { "View" } } else { if winrust_common::lang() == winrust_common::Lang::Tr { "Sırala" } else { "Sort" } }, rc(r.left + sc(30), r.top, r.right - sc(20), r.bottom), pal().text, DT_LEFT);
+            SelectObject(dc, f_glyph);
+            text(dc, "\u{E70D}", rc(r.right - sc(22), r.top, r.right, r.bottom), pal().dim, DT_CENTER);
+            continue;
+        }
+        if enabled { glow(dc, k, r, if r.top<sc(85) {rail} else {pal().bg}, pal().hover, sc(4), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
     // the details pane toggle: lit while the pane is shown
-    if l.side.right > l.side.left {
-        let side_on = crate::details::enabled();
-        let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
-        if side_on { fill(dc, l.side, side_base, sc(8)); }
-        glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
-        text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
+    let side_on = crate::details::enabled();
+    let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
+    if side_on { fill(dc, l.side, side_base, sc(8)); }
+    glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
+    text(dc,"\u{E946}",rc(l.side.left,l.side.top,l.side.left+sc(34),l.side.bottom),if side_on {pal().accent} else {pal().text},DT_CENTER);
+    if l.side.right-l.side.left>sc(60) {
+        SelectObject(dc,f_txt);
+        text(dc,if winrust_common::lang() == winrust_common::Lang::Tr { "Ayrıntılar" } else { "Details" },rc(l.side.left+sc(35),l.side.top,l.side.right,l.side.bottom),pal().text,DT_LEFT);
+        SelectObject(dc,f_glyph);
     }
 
     // New button with its drop-down chevron
     if l.new.right > l.new.left {
         glow(dc, NEW, l.new, pal().bg, pal().hover, sc(8), hot == NEW);
         SelectObject(dc, f_glyph);
-        text(dc, "\u{E710}", rc(l.new.left + sc(10), l.new.top, l.new.left + sc(26), l.new.bottom), pal().text, DT_CENTER);
-        if l.new.right - l.new.left > sc(36) {
-            SelectObject(dc, f_txt);
-            text(dc, new_label(), rc(l.new.left + sc(30), l.new.top, l.new.right - sc(20), l.new.bottom), pal().text, DT_LEFT);
-            SelectObject(dc, f_small);
-            text(dc, "\u{E70D}", rc(l.new.right - sc(20), l.new.top, l.new.right - sc(6), l.new.bottom), pal().dim, DT_CENTER);
-            SelectObject(dc, f_glyph);
-        }
+        let x=l.new.left+sc(18);
+        let y=(l.new.top+l.new.bottom)/2;
+        fill(dc,rc(x-sc(8),y-sc(8),x+sc(8),y+sc(8)),pal().accent,sc(16));
+        fill(dc,rc(x-sc(4),y,x+sc(4),y+1),pal().bg,0);
+        fill(dc,rc(x,y-sc(4),x+1,y+sc(4)),pal().bg,0);
+        SelectObject(dc, f_txt);
+        text(dc, new_label(), rc(l.new.left + sc(30), l.new.top, l.new.right - sc(20), l.new.bottom), pal().text, DT_LEFT);
+        SelectObject(dc, f_small);
+        text(dc, "\u{E70D}", rc(l.new.right - sc(20), l.new.top, l.new.right - sc(6), l.new.bottom), pal().dim, DT_CENTER);
+        SelectObject(dc, f_glyph);
     }
 
-    for (i, r) in l.cmds.iter().enumerate() {
-        glow(dc, CMD + i as i32, *r, pal().bg, pal().hover, sc(8), hot == CMD + i as i32);
-        text(dc, CMD_GLYPHS[i], *r, pal().text, DT_CENTER);
-    }
+    paint_commands(dc,&l,hot);
 
     // address pill: accent outline while it is being edited
     let focused = !edit.is_null() && GetFocus() == edit;
     let f = hv(2000, focused);
-    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(18));
-    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
+    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(6));
+    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(5));
+    fill(dc, rc(0, sc(131), cr.right, sc(132)), pal().line, 0);
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
-    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    if !asking() && searching.is_none() {
+        sys_icon(dc,&dir,l.pill.left+sc(22),(l.pill.top+l.pill.bottom)/2);
+    } else { text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E7F4}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER); }
     let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
         let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
         SCOPE_RECT.set(sr);
@@ -248,7 +284,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
                 let r = rc(x, t, (x + wd).min(x1), b);
                 glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
                 SelectObject(dc, f_txt);
-                text(dc, &label, r, if i == last { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) }, DT_CENTER);
+                text(dc, &label, r, if i == last { pal().text } else { pal().text }, DT_CENTER);
                 crumbs.push((r, path));
                 x = r.right;
                 if i < last {

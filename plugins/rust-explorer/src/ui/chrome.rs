@@ -40,7 +40,21 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         GetClientRect(h, &mut r);
         layout(r.right, ST.with(|c| c.try_borrow().map_or(1, |s| s.tabs.len())))
     };
+    let hit_here = |l:&Layout| {
+        let cap = caption_hit(l.side.right + sc(12),x,y);
+        if cap != NONE {cap} else {hit(l,x,y)}
+    };
     match m {
+        WM_NCHITTEST => {
+            let mut p=POINT{x,y};
+            ScreenToClient(h,&mut p);
+            if p.y<sc(5) && IsZoomed(GetParent(h))==0 {return HTTRANSPARENT as isize;}
+            let l=layout_now();
+            if p.y<sc(40) && caption_hit(l.side.right+sc(12),p.x,p.y)==NONE && hit(&l,p.x,p.y)==NONE {
+                return HTTRANSPARENT as isize;
+            }
+            return HTCLIENT as isize;
+        }
         WM_PAINT => paint_chrome(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => { hide_tip(h); place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
@@ -84,7 +98,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             let l = layout_now();
-            let k = match hit(&l, x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
+            let k = match hit_here(&l) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k {
@@ -101,7 +115,18 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             hide_tip(h);
             let l = layout_now();
-            let k = hit(&l, x, y);
+            let k = hit_here(&l);
+            if (MIN_BTN..=EXIT_BTN).contains(&k) {
+                if m==WM_LBUTTONDOWN {
+                    PRESS.set((k,now()));
+                    SetCapture(h);
+                }
+                return 0;
+            }
+            if k==CLOSE && l.tabs.len()==1 {
+                PostMessageW(GetParent(h),WM_CLOSE,0,0);
+                return 0;
+            }
             if k == NONE {
                 if let Some(i) = crumb_at(x, y) {
                     if m == WM_MBUTTONDOWN { // as on a folder in the list
@@ -134,13 +159,25 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let k = if k == MORE { overflow(GetParent(h), &l) } else { k };
             if k == 0 { return 0; } // dismissed the overflow menu
             let (act, idx) = match k {
-                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
+                k if k==CMD+4 => (31,0), k if k==CMD+5 => (14,0), k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), SORT_BUTTON => (32, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if k >= CLOSE => (2, (k - CLOSE) as isize),
                 k => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
             };
             PostMessageW(GetParent(h), WM_UI, act, idx);
         }
         WM_LBUTTONUP => {
+            let k=PRESS.get().0;
+            if (MIN_BTN..=EXIT_BTN).contains(&k) {
+                PRESS.set((NONE,0));
+                if GetCapture()==h { ReleaseCapture(); }
+                let parent=GetParent(h);
+                if hit_here(&layout_now())==k {
+                    let cmd=match k { MIN_BTN=>SC_MINIMIZE, EXIT_BTN=>SC_CLOSE,
+                        _ if IsZoomed(parent)!=0 => SC_RESTORE, _=>SC_MAXIMIZE };
+                    PostMessageW(parent,WM_SYSCOMMAND,cmd as usize,0);
+                }
+                return 0;
+            }
             if let Some(d) = TABDRAG.take() {
                 if GetCapture() == h { ReleaseCapture(); }
                 HOT.set(NONE);

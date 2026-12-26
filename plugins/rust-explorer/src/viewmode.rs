@@ -31,22 +31,35 @@ static SMALL_ON: AtomicBool = AtomicBool::new(false);
 /// The icon view shows small icons (no pictures).
 pub(super) fn small() -> bool { SMALL_ON.load(Relaxed) }
 /// The icon view's picture size, in logical pixels, is now `size`.
-pub(super) fn size_set(size: i32) { SMALL_ON.store(size == SMALL, Relaxed); }
+pub(super) fn size_set(size: i32) { SMALL_ON.store(matches!(size, SMALL | 17), Relaxed); }
 
 /// Which named view a picture of `size` logical pixels is: Ctrl+wheel also stops between the named sizes.
 fn named(size: i32) -> usize {
     match size { 192.. => 0, 81.. => 1, 17.. => 2, _ => 3 }
 }
 
-pub(super) fn title() -> &'static str { t!("Просмотр", "View", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", ko: "보기", uk: "Перегляд") }
-pub(super) fn large_label() -> &'static str { t!("Крупные значки", "Large icons", ar: "أيقونات كبيرة", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘", uk: "Великі значки") }
-pub(super) fn medium_label() -> &'static str { t!("Обычные значки", "Medium icons", ar: "أيقونات متوسطة", ja: "中アイコン", pt: "Ícones médios", zh: "中等图标", es: "Íconos medianos", de: "Mittelgroße Symbole", fr: "Icônes moyennes", tr: "Orta boy simgeler", tw: "中圖示", ko: "보통 아이콘", uk: "Звичайні значки") }
-pub(super) fn small_label() -> &'static str { t!("Мелкие значки", "Small icons", ar: "أيقونات صغيرة", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘", uk: "Дрібні значки") }
+fn preference(key: &str) -> PathBuf { mixed_marker().with_file_name(key) }
+thread_local! {
+    static NO_NAV: std::cell::Cell<bool> = std::cell::Cell::new(preference("shs11-no-nav").exists());
+    static HIDE_EXT: std::cell::Cell<bool> = std::cell::Cell::new(preference("shs11-hide-ext").exists());
+}
+pub(crate) fn no_nav() -> bool { NO_NAV.get() }
+pub(crate) fn checks() -> bool { ui::checks::on() }
+pub(crate) fn label(name: &str, is_dir: bool) -> String {
+    let label = shown_name(name, desk());
+    if desk() || is_dir || !HIDE_EXT.get() { return label; }
+    Path::new(&label).file_stem().and_then(|v| v.to_str()).unwrap_or(&label).to_owned()
+}
+
+pub(super) fn title() -> &'static str { t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", ko: "보기", uk: "Перегляд") }
+pub(super) fn large_label() -> &'static str { t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘", uk: "Великі значки") }
+pub(super) fn medium_label() -> &'static str { t!("Обычные значки", "Medium icons", ja: "中アイコン", pt: "Ícones médios", zh: "中等图标", es: "Íconos medianos", de: "Mittelgroße Symbole", fr: "Icônes moyennes", tr: "Orta boy simgeler", tw: "中圖示", ko: "보통 아이콘", uk: "Звичайні значки") }
+pub(super) fn small_label() -> &'static str { t!("Мелкие значки", "Small icons", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘", uk: "Дрібні значки") }
 
 /// Adds the views to menu `m`, the one shown now ticked.
 pub(super) unsafe fn append(m: HMENU) {
     let size = view_size();
-    let now = if ST.with_borrow(|st| st.thumbs) { FIRST + named(size) } else { DETAILS };
+    let now = if ST.with_borrow(|st| st.thumbs) { match size {17 => 56, 40 => 59, 41 => 67, _ => FIRST + named(size)} } else { DETAILS };
     let rows = [
         (0, "\u{E91B}", t!("Огромные значки", "Extra large icons", ar: "أيقونات كبيرة جدًا", ja: "特大アイコン", pt: "Ícones extra grandes", zh: "超大图标", es: "Íconos muy grandes", de: "Extra große Symbole", fr: "Très grandes icônes", tr: "Çok büyük simgeler", tw: "超大圖示", ko: "아주 큰 아이콘", uk: "Величезні значки")),
         (1, "\u{E80A}", large_label()),
@@ -56,20 +69,33 @@ pub(super) unsafe fn append(m: HMENU) {
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
     unsafe {
-        if can_apply_all() {
-            menu::sep(m);
-            menu::item(m, APPLY_ALL, "\u{E8B3}", apply_all_label(), false);
+        if !this_pc(&cur_dir()) {
+            for (id, label) in [(56, if winrust_common::lang() == winrust_common::Lang::Tr { "Liste\tCtrl+Shift+5" } else { "List\tCtrl+Shift+5" }), (59, if winrust_common::lang() == winrust_common::Lang::Tr { "Kutucuklar\tCtrl+Shift+7" } else { "Tiles\tCtrl+Shift+7" }), (67, if winrust_common::lang() == winrust_common::Lang::Tr { "İçerik\tCtrl+Shift+8" } else { "Content\tCtrl+Shift+8" })] {
+                menu::item(m, id, "\u{E8FD}", label, id == now);
+            }
         }
         menu::sep(m);
-        menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
-        menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
+        let show = CreatePopupMenu();
+        menu::item(show, 89, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Gezinti bölmesi" } else { "Navigation pane" }, !no_nav());
+        menu::item(show, 86, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Dosya adı uzantıları" } else { "File name extensions" }, !HIDE_EXT.get());
+        menu::item(show, 87, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Öğe onay kutuları (Ayrıntılar)" } else { "Item check boxes (Details)" }, checks());
+        menu::submenu(m, "\u{E890}", if winrust_common::lang() == winrust_common::Lang::Tr { "Göster" } else { "Show" }, show);
+        let spacing = CreatePopupMenu();
+        for (id, label) in [(92,if winrust_common::lang() == winrust_common::Lang::Tr { "Standart" } else { "Standard" }),(93,if winrust_common::lang() == winrust_common::Lang::Tr { "Geniş" } else { "Wide" }),(94,if winrust_common::lang() == winrust_common::Lang::Tr { "Çok geniş" } else { "Extra wide" })] {
+            menu::item(spacing, id, "", label, compact::extra() == (id-92) as i32 * 6);
+        }
+        menu::submenu(m, "\u{E8FD}", if winrust_common::lang() == winrust_common::Lang::Tr { "Satır ve simge aralığı" } else { "Row and icon spacing" }, spacing);
+        menu::item(m, 68, "\u{E946}", if winrust_common::lang() == winrust_common::Lang::Tr { "Ayrıntılar bölmesi" } else { "Details pane" }, details::enabled());
+        menu::item(m, 69, "\u{E91B}", if winrust_common::lang() == winrust_common::Lang::Tr { "Üzerine gelince önizle" } else { "Preview on hover" }, !preview::off_marker().exists());
+        menu::item(m, 88, "\u{E7B3}", if winrust_common::lang() == winrust_common::Lang::Tr { "Gizli öğeler" } else { "Hidden items" }, SHOW_HIDDEN.load(Relaxed));
+    }
+    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); if can_apply_all() { menu::item(m, APPLY_ALL, "\u{E8B3}", apply_all_label(), false); }
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
-        ownstyle::append(m);
-    }
+        ownstyle::append(m); }
 }
 
 fn can_apply_all() -> bool { !ui::searching() && !this_pc(&cur_dir()) && !in_zip() }
@@ -86,6 +112,34 @@ pub(super) fn pick(h: HWND, id: usize) {
             folders::view_everywhere(h, (ST.with_borrow(|st| st.thumbs), view_size()));
         }
         return;
+    }
+    match id {
+        89 => {
+            let path = preference("shs11-no-nav");
+            flip_marker(&path);
+            NO_NAV.set(path.exists());
+            let list = ST.with_borrow(|s| s.main_list);
+            if !list.is_null() { unsafe { ui::relayout_pane(list) }; }
+            return;
+        }
+        92..=94 => {
+            compact::set_extra((id-92) as i32 * 6);
+            return crate::navigate::refresh_spacing();
+        }
+        86 => {
+            let path = preference("shs11-hide-ext");
+            flip_marker(&path);
+            HIDE_EXT.set(path.exists());
+            return reload(h);
+        }
+        87 => return ui::checks::toggle(),
+        56 => return set_thumb_size(h, 17),
+        59 => return set_thumb_size(h, 40),
+        67 => return set_thumb_size(h, 41),
+        68 => return unsafe { details::toggle(h) },
+        69 => return flip_marker(&preview::off_marker()),
+        88 => { toggle_show_hidden(); return reload(h); }
+        _ => {}
     }
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
@@ -107,7 +161,54 @@ pub(super) fn drop_down(h: HWND) {
         append(m);
         menu::track_at(h, m, ui::view_menu_anchor())
     };
-    if id as usize >= ownstyle::FIRST { ownstyle::pick(h, id as usize) } else if id > 0 { pick(h, id as usize); }
+    if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) { ownstyle::pick(h, id as usize) } else if id > 0 { pick(h, id as usize); }
+}
+
+pub(super) fn sort_menu(h: HWND) {
+    let dir = cur_dir();
+    if this_pc(&dir) { return drop_down(h); }
+    let col = SORT_COL.load(Relaxed);
+    let asc = SORT_ASC.load(Relaxed);
+    let id = unsafe {
+        let m = CreatePopupMenu();
+        for (i, name) in [if winrust_common::lang() == winrust_common::Lang::Tr { "Ad" } else { "Name" }, if winrust_common::lang() == winrust_common::Lang::Tr { "Değiştirme tarihi" } else { "Date modified" }, if winrust_common::lang() == winrust_common::Lang::Tr { "Tür" } else { "Type" }, if winrust_common::lang() == winrust_common::Lang::Tr { "Boyut" } else { "Size" }].iter().enumerate() {
+            menu::item(m, 20+i, "", name, col == i);
+        }
+        menu::sep(m);
+        menu::item(m, 30, "\u{E74A}", if winrust_common::lang() == winrust_common::Lang::Tr { "Artan" } else { "Ascending" }, asc);
+        menu::item(m, 31, "\u{E74B}", if winrust_common::lang() == winrust_common::Lang::Tr { "Azalan" } else { "Descending" }, !asc);
+        if !ui::searching() {
+            menu::sep(m);
+            menu::item(m, 14, "\u{E8B7}", if winrust_common::lang() == winrust_common::Lang::Tr { "Önce klasörler" } else { "Folders first" }, !mixed_marker().exists());
+            let group = CreatePopupMenu();
+            let by = group_by(&dir);
+            menu::item(group, 32, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Yok" } else { "None" }, by.is_none());
+            menu::item(group, 13, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Tarih" } else { "Date" }, by == Some(Group::Date));
+            menu::item(group, 58, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Tür" } else { "Type" }, by == Some(Group::Type));
+            menu::submenu(m, "\u{E81C}", if winrust_common::lang() == winrust_common::Lang::Tr { "Gruplandırma ölçütü" } else { "Group by" }, group);
+            menu::item(m, 65, "", if winrust_common::lang() == winrust_common::Lang::Tr { "Bu sırayı tüm klasörlere uygula" } else { "Use this order in all folders" }, false);
+        }
+        menu::track_at(h, m, ui::dropdown(true))
+    };
+    match id {
+        20..=23 | 30 | 31 => {
+            let (c, up) = if id < 30 { (id as usize-20, asc) } else { (col, id==30) };
+            if ui::searching() { return sort_column(h, ST.with_borrow(|s| s.list), c, up); }
+            SORT_COL.store(c, Relaxed);
+            SORT_ASC.store(up, Relaxed);
+            folders::remember_sort(h, &dir);
+        }
+        14 => flip_marker(&mixed_marker()),
+        13 | 58 => {
+            let wanted = if id == 13 { Group::Date } else { Group::Type };
+            if group_by(&dir) != Some(wanted) { flip_group(&dir, wanted); }
+        }
+        32 => if let Some(old) = group_by(&dir) { flip_group(&dir, old); },
+        65 => folders::sort_everywhere(h),
+        _ => return,
+    }
+    reload(h);
+    if id == 23 { calc_dir_folder_sizes(h, true, None); }
 }
 
 #[cfg(test)]

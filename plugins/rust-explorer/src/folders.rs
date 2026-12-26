@@ -23,7 +23,7 @@ impl Folder {
 fn parse_view(s: &str) -> Option<(bool, i32)> {
     if s == "d" { return Some((false, 0)); }
     let size: i32 = s.strip_prefix('t')?.parse().ok()?;
-    THUMB_SIZES.contains(&size).then_some((true, size))
+    (THUMB_SIZES.contains(&size) || matches!(size, 17 | 40 | 41)).then_some((true, size))
 }
 
 fn format_view(v: Option<(bool, i32)>) -> String {

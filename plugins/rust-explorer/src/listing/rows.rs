@@ -67,7 +67,12 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
 pub(crate) fn type_text(name: &str, dir: bool) -> String {
     if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
+    if let Some((_, ext)) = file.rsplit_once('.').filter(|(s,_)| !s.is_empty()) {
+        let tr = winrust_common::lang() == winrust_common::Lang::Tr;
+        if ext.eq_ignore_ascii_case("md") { return (if tr { "Markdown dosyası" } else { "Markdown File" }).into(); }
+        if ext.eq_ignore_ascii_case("txt") { return (if tr { "Metin belgesi" } else { "Text Document" }).into(); }
+    }
+    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.

@@ -3,6 +3,24 @@ use super::*;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if !desk() && m == WM_NCCALCSIZE && wp != 0 && lp != 0 {
+            // Preserve standard side and bottom resize borders and the maximized work area.
+            let before = *(lp as *const RECT);
+            DefWindowProcW(h,m,wp,lp);
+            let client = &mut *(lp as *mut RECT);
+            client.top = before.top + if IsZoomed(h)!=0 { (client.left-before.left).max(0) } else { 1 };
+            return 0;
+        }
+        if !desk() && m == WM_NCHITTEST {
+            let hit=DefWindowProcW(h,m,wp,lp);
+            let mut p = POINT { x:lp as i16 as i32, y:(lp>>16) as i16 as i32 };
+            ScreenToClient(h,&mut p);
+            if p.y >= 0 && p.y < ui::sc(5) && IsZoomed(h)==0 { return HTTOP as isize; }
+            if p.y >= 0 && p.y < ui::sc(40) && p.x>=0 && (hit==HTCLIENT as isize || hit==HTCAPTION as isize) {
+                return if ui::in_title(h,p) { HTCAPTION } else { HTCLIENT } as isize;
+            }
+            return hit;
+        }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {
@@ -346,6 +364,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             // a left press in the list margins starts the drag in the list, like a drag inside the list
             WM_LBUTTONDOWN if !desk() => {
+                let mut r: RECT=std::mem::zeroed();
+                GetClientRect(h,&mut r);
+                let dx=r.right-lp as i16 as i32;
+                let y=(lp>>16) as i16 as i32;
+                if y>=r.bottom-ui::sc(ui::STATUS_H) && dx>=ui::sc(6) && dx<ui::sc(60) && !this_pc(&cur_dir()) {
+                    if dx<ui::sc(33) {set_thumb_size(h,96);} else {set_thumbs(h,false);}
+                    return 0;
+                }
                 if ui::forward_margin_press(h, wp, lp) { 0 } else { DefWindowProcW(h, m, wp, lp) }
             }
             // the list margins belong to the window, not the list: right-clicking them opens the folder's own menu

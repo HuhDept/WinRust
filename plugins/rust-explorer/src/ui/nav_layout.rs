@@ -17,7 +17,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         rest = (1..4).map(|k| SendMessageW(main_list, LVM_GETCOLUMNWIDTH, k, 0) as i32).sum();
         old_client_w = lr.right;
     }
-    let mut nw = if cw > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
+    let mut nw = if cw > sc(420) && !viewmode::no_nav() { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
     if nw > 0 && !main_list.is_null() {
         let max_nw = (cw - rest - nc_w - sc(80) - sc(LIST_MARGIN)).max(sc(NAV_MIN_W));
         nw = nw.min(max_nw);
@@ -28,7 +28,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw);
     let new_list_w = (cw - lx - dw).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
-    let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();
+    let live = crate::details::dragging();
     let (prev_nw, prev_dw) = (NAV_LAST_NW.get(), NAV_LAST_DW.get());
     if live && prev_nw == nw && prev_dw == dw {
         return;

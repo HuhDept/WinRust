@@ -186,8 +186,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         return true;
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
-        if !desk() && matches!(vk, 0x31..=0x34 | 0x36) {
-            if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, viewmode::SMALL][vk as usize - 0x31]); }
+        if !desk() && matches!(vk, 0x31..=0x38) {
+            viewmode::pick(h, [50,51,52,53,56,54,59,67][vk as usize - 0x31]);
             return true;
         }
         if desk() && matches!(vk, 0x32..=0x34) {

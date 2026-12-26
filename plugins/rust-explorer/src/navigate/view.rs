@@ -61,12 +61,15 @@ pub(crate) fn toggle_compact() {
     } else {
         let _ = fs::remove_file(&f);
     }
-    if desk() { return; } // the desktop lays its icons out itself
+    refresh_spacing();
+}
+pub(crate) fn refresh_spacing() {
+    if desk() { return; }
     let (main_list, glist, active) = ST.with_borrow(|st| (st.main_list, st.glist, st.list));
     if main_list.is_null() { return; }
     unsafe {
         let details = put(main_list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
-        if details { repitch_details(main_list); } else { ui::row_height(main_list, false); }
+        if details { repitch_details(main_list); } else { ui::row_height(main_list, false); ui::thumb_spacing(main_list); }
         if !glist.is_null() { ui::thumb_spacing(glist); InvalidateRect(glist, ptr::null(), 0); } // grouped icons: cells follow the spacing
         if active != glist { InvalidateRect(main_list, ptr::null(), 0); }
     }

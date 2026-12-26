@@ -91,6 +91,21 @@ pub(super) fn save_nav_w(w: i32) {
     let _ = fs::write(f, w.to_string());
 }
 
+/// Global Details widths in device-independent pixels: date, type, and size.
+pub(super) fn load_column_widths() -> Option<[i32; 3]> {
+    let text = fs::read_to_string(place_file().with_file_name("details-columns.txt")).ok()?;
+    let mut parts = text.split_whitespace();
+    let [date, kind, size] = [parts.next()?, parts.next()?, parts.next()?].map(str::parse::<i32>);
+    let widths = [date.ok()?, kind.ok()?, size.ok()?];
+    (parts.next().is_none() && widths.iter().all(|w| (1..=32767).contains(w))).then_some(widths)
+}
+
+pub(super) fn save_column_widths([date, kind, size]: [i32; 3]) -> std::io::Result<()> {
+    let path = place_file().with_file_name("details-columns.txt");
+    if let Some(dir) = path.parent() { fs::create_dir_all(dir)?; }
+    winrust_common::style::write_atomic_bytes(&path, format!("{date} {kind} {size}\n").as_bytes())
+}
+
 /// A folder's sort order in folders.txt: `column ascending` (columns of sort_rows, 1 = ascending).
 pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     let (c, a) = s.trim().split_once(' ')?;

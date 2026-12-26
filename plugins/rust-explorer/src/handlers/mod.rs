@@ -157,6 +157,16 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
             7 => { clear_shares(); forget_sizes(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload_kept(h) } }
             8 => viewmode::drop_down(h),
+            32 => viewmode::sort_menu(h),
+            31 => {
+                let (_,_,paths)=selected();
+                if !paths.is_empty() {
+                    let menu=CreatePopupMenu();
+                    let entries=crate::share::append_submenu(menu,&paths);
+                    let id=menu::track(h,menu);
+                    crate::share::execute(h,id as u32,&entries,&paths);
+                }
+            }
             9 => search_focus(),
             10..=14 => {
                 let (_, dir, paths) = selected();

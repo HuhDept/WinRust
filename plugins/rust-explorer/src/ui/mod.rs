@@ -24,6 +24,9 @@ mod paint;
 mod status;
 mod tips;
 mod chrome;
+mod shs;
+use shs::*;
+pub(crate) use shs::in_title;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -50,7 +53,7 @@ pub(crate) use marquee::*;
 pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
 pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
-pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
+pub use layout::{clear_remote_tab_drag, dropdown, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
 pub use paint::{gdiplus_start};
 pub(crate) use paint::*;
@@ -75,11 +78,11 @@ pub use winrust_common::style::{pal, ui_face};
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
-pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
-pub fn pill() -> u32 { if own_bg() { mix(pal().bg, pal().text, 0.06) } else if winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
+pub fn listbg() -> u32 { if dark11() { return 0x1a1a1a; } if winrust_common::style::style() == winrust_common::style::Style::Win11Light && !own_bg() { return 0xfcfcfc; } if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
+pub fn pill() -> u32 { if dark11() { return 0x383838; } if own_bg() { mix(pal().bg, pal().text, 0.06) } else if winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
-pub const CHROME_H: i32 = 88;
+pub const CHROME_H: i32 = 132;
 pub const STATUS_H: i32 = 26;
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and after Size, inside the scrollbar
 
@@ -92,6 +95,7 @@ pub(crate) const FWD: i32 = 2;
 pub(crate) const UP: i32 = 3;
 pub(crate) const RELOAD: i32 = 4;
 pub(crate) const SEARCH: i32 = 5;
+pub(crate) const SORT_BUTTON: i32 = 17;
 pub(crate) const VIEW: i32 = 6;
 pub(crate) const PLUS: i32 = 7;
 pub(crate) const MORE: i32 = 8; // the folder menu

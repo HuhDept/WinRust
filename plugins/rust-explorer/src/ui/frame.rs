@@ -1,5 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
+use super::columns::commit_column_width;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 // ---------- window frame ----------
@@ -87,6 +88,97 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
     }
 }
 
+thread_local! {
+    static COLDIM: Cell<Option<(usize, i32)>> = const { Cell::new(None) };
+    static COLUMN_GUIDE: Cell<HWND> = const { Cell::new(ptr::null_mut()) };
+}
+
+unsafe fn end_column_drag() -> Option<(usize, i32)> {
+    let guide = COLUMN_GUIDE.replace(ptr::null_mut());
+    if !guide.is_null() { DestroyWindow(guide); }
+    COLDIM.replace(None)
+}
+
+/// Tracks a divider with a guide and commits the layout when the pointer is released.
+unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match m {
+        HDM_LAYOUT if lp != 0 => {
+            let result = DefSubclassProc(h, m, wp, lp);
+            let layout = &*(lp as *const HDLAYOUT);
+            if result != 0 && !layout.pwpos.is_null() && !layout.prc.is_null() {
+                let pos = &mut *layout.pwpos;
+                let height = sc(if compact::cur().details_row_h < 32 { 30 } else { 39 });
+                (*layout.prc).top += height - pos.cy;
+                pos.cy = height;
+            }
+            return result;
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            let mut ht: HDHITTESTINFO = std::mem::zeroed();
+            ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+            SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
+            if ht.flags & HHT_ONDIVIDER != 0 {
+                let list = GetParent(h);
+                let k = ht.iItem;
+                if m == WM_LBUTTONDBLCLK && (0..3).contains(&k) && columns_resizable(list) {
+                    let width = if k == 0 {
+                        let dc = GetDC(list);
+                        let prev = SelectObject(dc, list_fonts().0 as HFONT);
+                        let measured = ST.with_borrow(|st| st.rows.iter().filter(|r| !r.hdr).take(2000)
+                            .map(|r| label_width(dc, &viewmode::label(&r.name, r.dir))).max().unwrap_or(0));
+                        SelectObject(dc, prev);
+                        ReleaseDC(list, dc);
+                        measured + sc(if viewmode::checks() { 82 } else { 60 })
+                    } else { COL_MIN.get()[k as usize - 1] };
+                    commit_column_width(list, k as usize, width);
+                }
+                if m == WM_LBUTTONDOWN && (0..3).contains(&k) && columns_resizable(list) {
+                    let kleft: i32 = (0..k).map(|j| SendMessageW(list, LVM_GETCOLUMNWIDTH, j as usize, 0) as i32).sum();
+                    COLDIM.set(Some((k as usize, kleft)));
+                    SetCapture(h);
+                    // SS_GRAYRECT paints a narrow guide. Only the guide moves until the mouse is released.
+                    let guide = CreateWindowExW(WS_EX_NOPARENTNOTIFY, w("STATIC").as_ptr(), ptr::null(),
+                        WS_CHILD | WS_DISABLED | 5, 0, 0, 0, 0, list, ptr::null_mut(),
+                        windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()), ptr::null());
+                    COLUMN_GUIDE.set(guide);
+                }
+                return 0; // a divider: the header itself must not start a drag
+            }
+        }
+        WM_MOUSEMOVE => {
+            if let Some((k, kleft)) = COLDIM.get() {
+                let list = GetParent(h);
+                let target = (lp & 0xFFFF) as i16 as i32 - kleft;
+                let x = super::columns::column_resize(list, k, target)
+                    .map_or_else(|| kleft + SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32,
+                        |widths| widths[..=k].iter().sum());
+                let mut client: RECT = std::mem::zeroed();
+                GetClientRect(list, &mut client);
+                let guide = COLUMN_GUIDE.get();
+                if !guide.is_null() {
+                    SetWindowPos(guide, HWND_TOP, x, 0, sc(2).max(1), client.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
+                return 0;
+            }
+        }
+        WM_LBUTTONUP => {
+            if let Some((k, kleft)) = end_column_drag() {
+                ReleaseCapture();
+                commit_column_width(GetParent(h), k, (lp & 0xFFFF) as i16 as i32 - kleft);
+                return 0;
+            }
+        }
+        WM_CAPTURECHANGED | WM_DESTROY => { end_column_drag(); }
+        WM_SETCURSOR if COLDIM.get().is_some() => {
+            SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
+            return 1;
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, m, wp, lp)
+}
+
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
         let light = winrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
@@ -98,4 +190,18 @@ pub(crate) fn style_list_with_font(list: HWND, body: isize) {
         row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
         SetWindowSubclass(list, Some(list_sub), 1, 0); // paints the column header (the theme alone leaves it dim)
     }
+}
+
+/// Comctl32 can reset its colours after changing list views or the OS theme.
+pub(super) unsafe fn native_label(lp: LPARAM) -> LRESULT {
+    let cd = unsafe { &mut *(lp as *mut NMLVCUSTOMDRAW) };
+    let bg = listbg();
+    let ink = pal().text;
+    let luma = |c: u32| (c & 255) * 299 + ((c >> 8) & 255) * 587 + ((c >> 16) & 255) * 114;
+    let fg = if luma(ink).abs_diff(luma(bg)) >= 105_000 { ink }
+        else if luma(bg) < 128_000 { 0xffffff } else { 0 };
+    cd.clrText = fg;
+    cd.clrTextBk = CLR_NONE as u32;
+    unsafe { SetTextColor(cd.nmcd.hdc, fg); SetBkMode(cd.nmcd.hdc, TRANSPARENT as i32); }
+    CDRF_NEWFONT as isize
 }
