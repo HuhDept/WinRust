@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Робочий стіл WinRust у стилі «Звичайний»: Rust Explorer і Параметри на синьо-помаранчевих шпалерах, унизу панель зі значками програм, завантаженням ЦП і пам'яті" width="100%"></p>
 
@@ -135,6 +135,7 @@
 - **Видалити WinRust** на першій сторінці інсталятора повертає все назад: пошук Windows, панель завдань, Провідник і служби.
 - Без інсталятора (наприклад, якщо його видалив антивірус): **Параметри → Програми → Інстальовані програми → WinRust → Видалити** робить те саме, що й «Видалити WinRust».
 - По одному плагіну за раз: `plugin-launcher uninstall <plugin>` (див. [Командний рядок](#командний-рядок)).
+- Коли видаляється все, зникають і кеш із журналами, а WinRust запитує, чи видалити ваші налаштування (у командному рядку `--settings`). Моди, незбережений текст Блокнота й копії реєстру залишаються завжди.
 - **Якщо екран залишився без панелі завдань або робочого столу:** натисніть Ctrl+Alt+Del → Диспетчер завдань → Запустити нове завдання → `explorer.exe`, потім запустіть інсталятор і натисніть «Видалити WinRust».
 
 Під час видалення `rust-explorer` відновлює параметри запуску служб і поріг групування `svchost`, збережені перед встановленням. Служби, параметри запуску яких змінювалися, також повертаються до стану запуску або зупинки, зафіксованого до зміни. Старіші інсталяції можуть відновити лише ті значення, які вони зберегли.
@@ -370,7 +371,7 @@ plugin-launcher install <plugin>... --yes (одна чи кілька назв �
 plugin-launcher install <plugin>...|all --dry-run --json
 plugin-launcher update <plugin>|all        (перевстановлення з payload\ у збірці target\release)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (видалити все)
+plugin-launcher rollback --yes [--settings] (видалити все)
 plugin-launcher try [minutes]            (панель на 15 хв із тимчасової теки, потім повертає все назад)
 plugin-launcher autoupdate               (одноразова перевірка оновлення зараз)
 ```

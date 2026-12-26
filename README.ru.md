@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Рабочий стол WinRust в стиле «Обычный»: Rust Explorer и Параметры на сине-оранжевых обоях, внизу панель со значками программ, загрузкой ЦП и памяти" width="100%"></p>
 
@@ -132,6 +132,7 @@
 - **Удалить WinRust** на первой странице установщика откатывает всё: возвращаются поиск Windows, панель задач, Проводник и службы.
 - Без установщика (например, его удалил антивирус): **Параметры → Приложения → Установленные приложения → WinRust → Удалить** делает то же, что «Удалить WinRust».
 - По одному плагину: `plugin-launcher uninstall <плагин>` (см. [Командная строка](#командная-строка)).
+- Когда удаляется всё, исчезают и кэш с журналами, а WinRust спрашивает, удалить ли ваши настройки (в командной строке `--settings`). Моды, несохранённый текст Блокнота и копии реестра остаются всегда.
 - **Если на экране не осталось панели или рабочего стола:** Ctrl+Alt+Del → Диспетчер задач → Запустить новую задачу → `explorer.exe`, затем откройте установщик и нажмите «Удалить WinRust».
 
 При удалении `rust-explorer` восстанавливает настройки запуска служб и порог группировки svchost, сохранённые перед установкой. Службы, у которых менялись настройки запуска, также возвращаются в сохранённое состояние: запущена или остановлена. Старые установки восстанавливают только те значения, которые были сохранены.
@@ -296,6 +297,8 @@
 Выбор хранится в `%ProgramData%\WinRust\style.txt`.
 
 Бирюзовый плавающий док: допишите две строки из [Mist Teal](assets/themes/mist-teal.txt) в `%ProgramData%\WinRust\themes.txt` (UTF-8), затем **Настройки панели → Сохранённые виды** и выберите **Mist Teal Light** или **Mist Teal Dark**.
+
+В [Resource colors](assets/themes/resource-colors.txt) есть ещё десять видов, они добавляются так же: **Resource Blue**, **Purple**, **Green**, **Amber** и **Red**, каждый в вариантах Light и Dark. На каждый ресурс ПК свой цвет: процессор, память, диск, сеть и видеокарта. Они окрашивают панель, файловый менеджер, поиск и инструменты вроде Блокнота и Калькулятора; у диспетчера задач остаются свои цвета. Чтобы сделать свой вид, скопируйте строку и поменяйте имя и значения `RRGGBB`.
 
 Включите **Прозрачный фон превью окон** в настройках панели (раздел прозрачности), чтобы края превью Alt+Tab и панели задач стали полупрозрачными; карточки, заголовки и живые миниатюры остаются непрозрачными. По умолчанию выключено и не зависит от **Непрозрачности панели**.
 
@@ -480,7 +483,7 @@ plugin-launcher list
 plugin-launcher install <плагин>... --yes (одно или несколько имён, либо `all` для компонентов по умолчанию; без --yes только покажет предупреждения)
 plugin-launcher update <плагин>|all        (переустановить из payload\ в сборке cargo target\release)
 plugin-launcher uninstall <плагин>
-plugin-launcher rollback --yes           (удалить всё)
+plugin-launcher rollback --yes [--settings] (удалить всё)
 plugin-launcher try [минут]              (панель на 15 мин из временной папки, потом всё как было)
 plugin-launcher autoupdate               (проверить обновления сейчас: это же запускает задача WinRust-update)
 ```

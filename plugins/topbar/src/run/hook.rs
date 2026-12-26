@@ -115,18 +115,15 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return r;
             }
-            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys
+            // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys and the letters of its search
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
             // (Start's search box, an input field) does not act on the same press.
             if down0
                 && crate::hist::is_open()
                 && GetAsyncKeyState(VK_LWIN as i32) >= 0
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
-                && GetAsyncKeyState(VK_CONTROL as i32) >= 0
-                && GetAsyncKeyState(VK_MENU as i32) >= 0
-                && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE | VK_ESCAPE)
+                && crate::hist::hook_key(k.vkCode as u16, k.scanCode as u16)
             {
-                crate::hist::forward_key(k.vkCode as u16);
                 return 1;
             }
             if down0
@@ -194,8 +191,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
             if down && k.vkCode == VK_ESCAPE as u32 && held_mods(k) == 0 {
-                let start = crate::fly::start_hwnd();
-                if !start.is_null() && GetForegroundWindow() != start && PostMessageW(start, WM_KEYDOWN, VK_ESCAPE as usize, 0) != 0 { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }); return 1; }
+                let fly = crate::fly::active_hwnd();
+                if !fly.is_null() && GetForegroundWindow() != fly && PostMessageW(fly, WM_KEYDOWN, VK_ESCAPE as usize, 0) != 0 { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }); return 1; }
             }
             if win_bit != 0 {
                 if down {

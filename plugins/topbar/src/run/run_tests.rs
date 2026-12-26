@@ -330,6 +330,21 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
 }
 
 #[test]
+fn win_digits_are_ours_until_turned_off() {
+    use super::hook_match::win_digit;
+    use crate::i18n::shortcuts as sc;
+    for (i, vk) in (b'1'..=b'9').enumerate() {
+        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, false), Some(i));
+        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, true), None);
+        for more in [sc::MOD_CONTROL, sc::MOD_ALT, sc::MOD_SHIFT] {
+            assert_eq!(win_digit(sc::MOD_WIN | more, vk as u32, false), None);
+        }
+        assert_eq!(win_digit(0, vk as u32, false), None);
+    }
+    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false), None);
+}
+
+#[test]
 fn volume_keys_are_ours_until_turned_off() {
     use super::hook_match::volume_key;
     use super::{VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP};
@@ -513,6 +528,7 @@ fn bar_toggle_shortcut_is_unbound_by_default_and_matches_custom_binding() {
 }
 
 #[test]
+#[test]
 fn stuck_win_and_alt_recovery_never_freezes_when_blocked_or_swallows_modifiers() {
     use super::hook_match::{
         chord_needs_masked_release, drop_streak_blocks, should_swallow_on_recovery, should_swallow_win_down,
@@ -582,4 +598,23 @@ fn synth_cmd_dispatches_chord_mask_and_recover_release() {
         |_| unreachable!(),
     ));
     assert_eq!(seen, ["mask:0".to_string(), format!("recover:{VK_LWIN}:true")]);
+}
+
+#[test]
+fn panel_keys_include_game_bar_and_yield_to_explorer_and_remaps() {
+    use super::hook_match::panel_key;
+    use crate::i18n::shortcuts::{self as sc, Action, Shortcut};
+    let mut table = sc::ALL.map(|a| a.default());
+    for key in [0x41, 0x47, 0x4E, 0x50] {
+        assert!(panel_key(&table, sc::MOD_WIN, key, false), "key {key:#x} should match without Explorer");
+        assert!(!panel_key(&table, sc::MOD_WIN, key, true), "key {key:#x} should yield to Explorer");
+        assert!(!panel_key(&table, sc::MOD_WIN | sc::MOD_SHIFT, key, false));
+        assert!(!panel_key(&table, sc::MOD_WIN | sc::MOD_ALT, key, false));
+        assert!(!panel_key(&table, sc::MOD_WIN | sc::MOD_CONTROL, key, false));
+    }
+    table[Action::BarClip as usize] = Shortcut::new(sc::MOD_WIN, 0x41);
+    assert!(!panel_key(&table, sc::MOD_WIN, 0x41, false));
+    table[Action::BarEmoji as usize] = Shortcut::new(sc::MOD_WIN, 0x47);
+    assert!(!panel_key(&table, sc::MOD_WIN, 0x47, false));
+}
 }

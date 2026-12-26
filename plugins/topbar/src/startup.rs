@@ -161,6 +161,7 @@ pub(super) fn run() {
             }
             return;
         }
+        init_dpi_awareness(); // before any User32/GDI/GDI+ call so monitor rects and GetCursorPos share one DPI space
         // Atomic single-instance guard (FindWindow alone raced when two launchers started us at once); the handle lives until exit.
         let m = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, wide("Local\\topbar-single").as_ptr());
         if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
@@ -182,7 +183,6 @@ pub(super) fn run() {
         GdiplusStartup(&mut gtok, &gin, null_mut()); // anti-aliased shapes; fill() falls back to GDI if this failed
         winrust_common::style::load_private_fonts(); // Inter for the macOS style, when it ships next to the exe
         SH_MSG.set(RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()));
-        init_dpi_awareness();
         barmon::apply(); // the monitor chosen for the main bar (default: the primary one)
         let s = main_bar_scale();
         SCALE.set(s);
@@ -245,7 +245,7 @@ pub(super) fn run() {
         touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
-        hist::init(hwnd);
+        hist::init(hwnd); popups::start_desktop_watch();
         island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
         mac::welcome(); // a first install of Oxid: its welcome page, once

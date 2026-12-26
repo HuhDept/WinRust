@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <b>Français</b> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <b>Français</b> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Bureau WinRust dans le style Normal : Rust Explorer et les Paramètres sur un fond d’écran bleu et orange, avec en bas la barre, ses icônes d’applications, le CPU et la mémoire" width="100%"></p>
 
@@ -132,6 +132,7 @@ Si l’installateur indique qu’un fichier a été supprimé, c’est l’antiv
 - **Remove WinRust** sur la première page de l’installateur annule toutes les modifications : Windows Search, la barre des tâches, Explorer et les services sont rétablis.
 - Sans l’installateur (par exemple si l’antivirus l’a supprimé) : **Paramètres → Applications → Applications installées → WinRust → Désinstaller** produit le même résultat que Remove WinRust.
 - Un module à la fois : `plugin-launcher uninstall <plugin>` (voir [Ligne de commande](#ligne-de-commande)).
+- Quand tout est supprimé, les caches et les journaux partent aussi, et WinRust demande s’il faut supprimer vos réglages (`--settings` en ligne de commande). Les mods, le texte non enregistré du Bloc-notes et les sauvegardes du registre restent toujours.
 - **Si l’écran n’affiche plus de barre des tâches ni de bureau :** appuyez sur Ctrl+Alt+Suppr → Gestionnaire des tâches → Exécuter une nouvelle tâche → `explorer.exe`, puis lancez l’installateur et cliquez sur Remove WinRust.
 
 À la désinstallation, `rust-explorer` restaure les valeurs de démarrage des services et le seuil de regroupement svchost sauvegardés avant l’installation. Les services dont les paramètres de démarrage ont été modifiés retrouvent également l’état (en cours d’exécution ou arrêté) enregistré avant le changement. Les anciennes installations ne peuvent restaurer que les valeurs qu’elles avaient sauvegardées.
@@ -296,6 +297,8 @@ Le fichier facultatif `%ProgramData%\WinRust\windows-looks.txt` contient `light=
 Le choix est enregistré dans `%ProgramData%\WinRust\style.txt`.
 
 Pour un dock flottant turquoise, ajoutez les deux lignes de [Mist Teal](assets/themes/mist-teal.txt) à `%ProgramData%\WinRust\themes.txt` (fichier texte UTF-8). Ouvrez **Bar settings → Saved looks**, puis choisissez **Mist Teal Light** ou **Mist Teal Dark**.
+
+[Resource colors](assets/themes/resource-colors.txt) en ajoute dix autres de la même façon : **Resource Blue**, **Purple**, **Green**, **Amber** et **Red**, chacune en Light et Dark. Il y a une couleur par ressource d’un PC : processeur, mémoire, disque, réseau et GPU. Elles colorent la barre, le gestionnaire de fichiers, la recherche et des outils comme le Bloc-notes et la Calculatrice ; le Gestionnaire des tâches garde ses propres couleurs. Pour créer la vôtre, copiez une ligne et changez son nom et les valeurs `RRGGBB`.
 
 Activez **Transparent preview background** dans les paramètres de la barre (section transparence) pour rendre translucides les bords d’Alt+Tab et des aperçus de fenêtres de la barre des tâches. Les cartes, titres et miniatures restent opaques. Cette option est désactivée par défaut et indépendante de **Bar opacity**.
 
@@ -481,7 +484,7 @@ plugin-launcher install <plugin>... --yes (un ou plusieurs noms, ou `all` pour l
 plugin-launcher install <plugin>...|all --dry-run --json
 plugin-launcher update <plugin>|all        (réinstalle depuis payload\ dans une compilation cargo target\release)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (tout supprimer)
+plugin-launcher rollback --yes [--settings] (tout supprimer)
 plugin-launcher try [minutes]            (barre pendant 15 min depuis un dossier temporaire, puis retour à l’état initial)
 plugin-launcher autoupdate               (vérification immédiate : commande exécutée par la tâche WinRust-update)
 ```

@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Kod imzalama politikası</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal stilinde WinRust masaüstü. Mavi ve turuncu duvar kâğıdının üzerinde Rust Explorer ve Ayarlar, altta uygulama simgelerini, işlemciyi ve belleği gösteren çubuk" width="100%"></p>
 
@@ -129,6 +129,7 @@ Kurulum programı bir dosyanın kaldırıldığını bildirirse proje ekibi anti
 - Kurulum programının ilk sayfasındaki **WinRust’ı kaldır (Remove WinRust)** seçeneği Windows Search’ü, görev çubuğunu, Explorer’ı ve hizmetleri eski hâline getirir.
 - Kurulum programı yoksa (örneğin antivirüs sildiyse) **Ayarlar → Uygulamalar → Yüklü uygulamalar → WinRust → Kaldır** yolunu izleyin.
 - Tek bir eklentiyi kaldırmak için `plugin-launcher uninstall <plugin>` komutunu kullanın. [Komut satırı bölümüne bakın](#komut-satırı).
+- Her şey kaldırıldığında önbellekler ve günlükler de silinir; WinRust ayarlarınızın silinip silinmeyeceğini sorar (komut satırında `--settings`). Modlar, kaydedilmemiş Not Defteri metni ve kayıt defteri yedekleri her zaman kalır.
 - **Görev çubuğu veya masaüstü kaybolursa** Ctrl+Alt+Del → Görev Yöneticisi → Yeni görevi çalıştır yolunu izleyip `explorer.exe` yazın. Ardından kurulum programını açıp **WinRust’ı kaldır** düğmesine basın.
 
 Kaldırma sırasında `rust-explorer`, hizmetlerin başlangıç ayarlarını ve svchost gruplama eşiğini kurulumdan önce kaydedilen değerlere döndürür. Başlangıç ayarları değişen hizmetler de önceki çalışma durumuna göre başlatılır veya durdurulur. Eski sürümler yalnızca kaydettikleri değerleri geri yükleyebilir.
@@ -313,6 +314,8 @@ Görünümün Windows ile birlikte değişmesi için **Kayıtlı görünümler �
 Stil seçimi `%ProgramData%\WinRust\style.txt` dosyasına kaydedilir.
 
 Turkuaz tonlarında yüzen bir çubuk için [Mist Teal](assets/themes/mist-teal.txt) dosyasındaki iki satırı UTF-8 biçimindeki `%ProgramData%\WinRust\themes.txt` dosyasının sonuna ekleyin. **Çubuk ayarları → Kayıtlı görünümler** bölümünden **Mist Teal Light** veya **Mist Teal Dark** seçin.
+
+[Resource colors](assets/themes/resource-colors.txt) aynı şekilde eklenen on görünüm daha sunar: **Resource Blue**, **Purple**, **Green**, **Amber** ve **Red**, her biri Light ve Dark olarak. Bilgisayarın her kaynağı için bir renk vardır: işlemci, bellek, disk, ağ ve GPU. Çubuğu, dosya yöneticisini, aramayı ve Not Defteri ile Hesap Makinesi gibi araçları renklendirirler; Görev Yöneticisi kendi renklerini korur. Kendi görünümünüz için bir satırı kopyalayıp adını ve `RRGGBB` değerlerini değiştirin.
 
 Alt+Tab ve görev çubuğu pencere önizlemelerinin kenarlarını yarı saydam yapmak için çubuk ayarlarının saydamlık bölümünde **Saydam önizleme arka planı** seçeneğini açın. Pencere kartları, başlıklar ve canlı küçük resimler opak kalır. Bu seçenek varsayılan olarak kapalıdır ve **Çubuk opaklığı** ayarından bağımsızdır.
 
@@ -504,7 +507,7 @@ plugin-launcher install <plugin>... --yes
 plugin-launcher install <plugin>...|all --dry-run --json
 plugin-launcher update <plugin>|all
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes
+plugin-launcher rollback --yes [--settings]
 plugin-launcher try [minutes]
 plugin-launcher autoupdate
 ```
