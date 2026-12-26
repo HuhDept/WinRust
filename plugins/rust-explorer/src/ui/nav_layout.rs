@@ -94,11 +94,15 @@ pub(crate) fn nav_clamp(cur: i32, by: i32, content: i32, view: i32) -> i32 {
     (cur + by).min(content - view).max(0)
 }
 
+/// The height of all the rows with the space around them (px).
+pub(crate) fn nav_content() -> i32 {
+    NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16)
+}
+
 pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
-    let content = NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16);
-    let s = nav_clamp(NAVSCROLL.get(), by, content, cr.bottom);
+    let s = nav_clamp(NAVSCROLL.get(), by, nav_content(), cr.bottom);
     if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
 }
 

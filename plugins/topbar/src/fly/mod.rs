@@ -27,6 +27,7 @@ mod menu_keys;
 mod open;
 mod panel;
 mod pos;
+mod start_bar;
 mod state;
 mod sync;
 mod wheel;
@@ -122,6 +123,7 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
+    StartScroll, // the strip of Start's scrollbar
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
     PinGroupBackdrop, // dimmed area behind an open Pinned Group card
     PinGroupCard, // empty area inside an open Pinned Group card

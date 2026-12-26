@@ -51,6 +51,7 @@ pub mod radios;
 pub mod reg;
 pub mod content;
 pub mod extract;
+pub mod scrollbar;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;
