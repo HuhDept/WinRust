@@ -14,7 +14,13 @@ pub(super) fn sample(s: &str) -> &str {
     } else if s.starts_with("GPU ") {
         "GPU 100%"
     } else if s.starts_with('↓') {
-        "↓999M ↑999M"
+        if s.contains("Mb/s") {
+            "↓9999Mb/s ↑9999Mb/s"
+        } else if s.contains("MB/s") {
+            "↓999MB/s ↑999MB/s"
+        } else {
+            "↓999M ↑999M"
+        }
     } else {
         s // a mod's own text: no pattern to widen it to, the latch below keeps it from wobbling
     }
@@ -74,5 +80,12 @@ mod tests {
         assert_eq!(pos, vec![(0, 56), (66, 9)]);
         assert_eq!(w, 75);
         assert_eq!(layout(&[], |_| 0, |v| v), (vec![], 0));
+    }
+
+    #[test]
+    fn network_sample_matches_unit_width() {
+        assert_eq!(sample("↓34K ↑12K"), "↓999M ↑999M");
+        assert_eq!(sample("↓1.4MB/s ↑0.2MB/s"), "↓999MB/s ↑999MB/s");
+        assert_eq!(sample("↓12Mb/s ↑1.6Mb/s"), "↓9999Mb/s ↑9999Mb/s");
     }
 }

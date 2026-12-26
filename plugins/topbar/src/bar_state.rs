@@ -173,7 +173,7 @@ pub(crate) const OPTS: [(Opt, &str); 97] = [
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
-    (Opt::NetWidget, "topbar-widget-network.txt"), // download and upload speed (#507)
+    (Opt::NetWidget, "topbar-widget-network.txt"), // download and upload speed (#507): 0 off, 1 auto, 2 MB/s, 3 Mb/s
     (Opt::NoSnip, "topbar-no-snip.txt"), // 1: Win+Shift+S / PrtSc reach Windows and other capture tools
     (Opt::FitContent, "topbar-fit-content.txt"),
     (Opt::IslandKeepOpen, "topbar-island-keep-open.txt"),

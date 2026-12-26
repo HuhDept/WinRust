@@ -1,6 +1,46 @@
 //! topbar: widgets: the network speed, read away from the bar's thread.
-use super::{busy, cpu_times, mem_load, rate};
+use super::{busy, cpu_times, mem_load};
 use std::sync::Mutex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NetUnit {
+    Auto,
+    MegaBytes,
+    MegaBits,
+}
+
+impl NetUnit {
+    pub(super) fn from_opt(v: u32) -> Self {
+        match v {
+            2 => Self::MegaBytes,
+            3 => Self::MegaBits,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Format a transfer rate (bytes/sec) in the chosen unit, keeping width bounded for `sample`.
+pub(super) fn format_rate(bytes: u64, unit: NetUnit) -> String {
+    let b = bytes as f64;
+    match unit {
+        NetUnit::Auto => {
+            if bytes < 1000 { format!("{bytes}B") }
+            else if b < 1000.0 * 1024.0 { format!("{:.0}K", b / 1024.0) }
+            else if b < 10.0 * 1048576.0 { format!("{:.1}M", b / 1048576.0) }
+            else { format!("{:.0}M", (b / 1048576.0).min(999.0)) }
+        }
+        NetUnit::MegaBytes => {
+            let mb = b / 1_048_576.0;
+            if mb < 9.95 { format!("{mb:.1}MB/s") }
+            else { format!("{:.0}MB/s", mb.min(999.0)) }
+        }
+        NetUnit::MegaBits => {
+            let mbps = b * 8.0 / 1_000_000.0;
+            if mbps < 9.95 { format!("{mbps:.1}Mb/s") }
+            else { format!("{:.0}Mb/s", mbps.min(9999.0)) }
+        }
+    }
+}
 
 pub(super) type Octets = (std::time::Instant, u64, u64); // when, bytes in, bytes out
 pub(super) type Rates = Option<(Octets, Option<(u64, u64)>)>; // a reader's last octets and the rates (in, out) it showed with them
@@ -75,8 +115,41 @@ pub(crate) fn island_stats() -> String {
     let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
     // a rate needs two readings
     let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
-    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
+    let unit = NetUnit::from_opt(crate::opt(crate::Opt::NetWidget));
+    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (format_rate(d, unit), format_rate(u, unit)));
     let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
     *last = Some((now, cpu, text.clone()));
     text
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::{NetUnit, format_rate};
+
+    #[test]
+    fn net_unit_opt_mapping_preserves_legacy_on_value() {
+        assert_eq!(NetUnit::from_opt(0), NetUnit::Auto);
+        assert_eq!(NetUnit::from_opt(1), NetUnit::Auto);
+        assert_eq!(NetUnit::from_opt(2), NetUnit::MegaBytes);
+        assert_eq!(NetUnit::from_opt(3), NetUnit::MegaBits);
+        assert_eq!(NetUnit::from_opt(99), NetUnit::Auto);
+    }
+
+    #[test]
+    fn format_rate_supports_auto_mb_per_s_and_mbits_per_s() {
+        assert_eq!(format_rate(0, NetUnit::MegaBytes), "0.0MB/s");
+        assert_eq!(format_rate(524_288, NetUnit::MegaBytes), "0.5MB/s");
+        assert_eq!(format_rate(1_500_000, NetUnit::MegaBytes), "1.4MB/s");
+        assert_eq!(format_rate(10_433_331, NetUnit::MegaBytes), "9.9MB/s");
+        assert_eq!(format_rate(10_433_332, NetUnit::MegaBytes), "10MB/s");
+        assert_eq!(format_rate(120 * 1_048_576, NetUnit::MegaBytes), "120MB/s");
+        assert_eq!(format_rate(u64::MAX, NetUnit::MegaBytes), "999MB/s");
+
+        assert_eq!(format_rate(0, NetUnit::MegaBits), "0.0Mb/s");
+        assert_eq!(format_rate(500_000, NetUnit::MegaBits), "4.0Mb/s");
+        assert_eq!(format_rate(1_243_749, NetUnit::MegaBits), "9.9Mb/s");
+        assert_eq!(format_rate(1_243_750, NetUnit::MegaBits), "10Mb/s");
+        assert_eq!(format_rate(125_000_000, NetUnit::MegaBits), "1000Mb/s");
+        assert_eq!(format_rate(u64::MAX, NetUnit::MegaBits), "9999Mb/s");
+    }
 }
