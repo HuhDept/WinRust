@@ -13,7 +13,7 @@ mod process;
 pub use process::{mark_ready, stop_and_wait, wait_for_bar};
 mod restart;
 pub(crate) use restart::restart_stale;
-pub use restart::{require_restartable, run_installed_bar, run_reshell};
+pub use restart::run_installed_bar;
 pub use settings::*;
 
 fn lock(name: windows_sys::core::PCWSTR) -> Option<OwnedHandle> {
@@ -157,6 +157,10 @@ fn logon_enabled(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
 // A manual start on AC cannot prove that the task will start at sign-in on battery.
 fn replaces_run(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
     if !logon_enabled(definition, enabled)? { return Ok(false); }
+    unrestricted(definition)
+}
+
+fn unrestricted(definition: &ITaskDefinition) -> Result<bool> {
     let mut restricted = [VARIANT_FALSE; 4];
     unsafe {
         let settings = definition.Settings()?;
@@ -267,6 +271,7 @@ mod tests {
             assert!(logon_enabled(&definition, true).unwrap());
             let settings = definition.Settings().unwrap();
             settings.SetDisallowStartIfOnBatteries(VARIANT_TRUE).unwrap();
+            assert!(!unrestricted(&definition).unwrap());
             assert!(!replaces_run(&definition, true).unwrap());
             settings.SetDisallowStartIfOnBatteries(VARIANT_FALSE).unwrap();
             settings.SetStopIfGoingOnBatteries(VARIANT_FALSE).unwrap();

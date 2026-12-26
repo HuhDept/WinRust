@@ -5,23 +5,29 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
-    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject},
 };
 
-fn open(pid: u32, rights: u32) -> Option<OwnedHandle> {
+fn open(pid: u32, rights: u32) -> Result<OwnedHandle, u32> {
     let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | rights, 0, pid) };
-    (!h.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(h) })
+    if h.is_null() { Err(unsafe { GetLastError() }) } else { Ok(unsafe { OwnedHandle::from_raw_handle(h) }) }
 }
 
 /// Keep the process object alive while verifying its image and waiting for its exit.
-pub fn stop_and_wait(pid: u32, path: &Path, session: Option<u32>) -> Result<(), String> {
+pub fn stop_and_wait(pid: u32, path: &Path, session: u32) -> Result<(), String> {
     let failed = || format!("{} ({pid}): {}", path.display(), text::failed());
-    let process = open(pid, PROCESS_TERMINATE).ok_or_else(failed)?;
-    let image = exe_path(pid).ok_or_else(failed)?.to_lowercase();
-    if !crate::install::matches_exe_or_old(&image, &path.to_string_lossy().to_lowercase())
-        || session.is_some_and(|s| session_id(pid) != Some(s)) {
-        return Err(failed());
+    // A hook client can exit between the snapshot and opening its handle.
+    let process = match open(pid, PROCESS_TERMINATE) {
+        Ok(process) => process,
+        Err(ERROR_INVALID_PARAMETER) if pid != 0 && !crate::proc::list().iter().any(|&(p, _)| p == pid) => return Ok(()),
+        Err(_) => return Err(failed()),
+    };
+    let exited = || unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_OBJECT_0 };
+    if exited() { return Ok(()); }
+    let matches = exe_path(pid).is_some_and(|image| crate::install::matches_exe_or_old(&image.to_lowercase(), &path.to_string_lossy().to_lowercase()));
+    if !matches || session_id(pid) != Some(session) {
+        return if exited() { Ok(()) } else { Err(failed()) };
     }
     unsafe {
         let h = process.as_raw_handle();
@@ -72,7 +78,7 @@ pub(super) fn wait_for_image(exe: &Path, target: u32) -> bool {
     let mut deadline = started + Duration::from_secs(8);
     while Instant::now() < deadline {
         for pid in pids(name) {
-            let Some(process) = open(pid, 0) else { continue };
+            let Ok(process) = open(pid, 0) else { continue };
             let Some(path) = exe_path(pid) else { continue };
             if !is_bar(&path, &exe.to_string_lossy(), session_id(pid), target) { continue; }
             // At sign-in the bar itself can wait 45 seconds for Explorer.
@@ -89,6 +95,16 @@ pub(super) fn wait_for_image(exe: &Path, target: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helper_that_already_exited_does_not_abort_recovery() {
+        let mut child = std::process::Command::new(crate::launch::system_program("cmd.exe")).args(["/d", "/c", "exit"]).spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        drop(child);
+        assert!(stop_and_wait(pid, &executable(), 1).is_ok());
+        assert!(stop_and_wait(0, &executable(), 1).is_err());
+    }
 
     #[test]
     fn a_helper_without_the_bar_window_or_marker_is_not_ready() {

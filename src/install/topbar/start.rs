@@ -2,15 +2,9 @@
 use super::*;
 use windows::Win32::System::TaskScheduler::TASK_CREATE;
 
-pub(super) fn target_session(sid: &str) -> Result<u32, String> {
-    let caller = i18n::proc::session_id(std::process::id()).ok_or("topbar")?;
-    let session = if caller == 0 {
-        unsafe { windows_sys::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId() }
-    } else { caller };
-    if i18n::task::session_sid(session).as_deref() != Some(sid) {
-        return Err(format!("topbar: {session}"));
-    }
-    // One manual update can only restart one desktop's bar and ReShell.
+// Manual install and removal both run --restore in this desktop. Deployment restarts use RunEx separately.
+pub(super) fn target_session() -> Result<u32, String> {
+    let session = crate::task::desktop_session(i18n::proc::session_id(std::process::id())).ok_or("topbar --restore")?;
     let mut targets = i18n::install::component_exe_paths("topbar");
     targets.extend(vbs_exe());
     let targets: Vec<_> = targets.iter().map(|t| t.to_string_lossy().to_lowercase()).collect();
@@ -24,18 +18,13 @@ pub(super) fn target_session(sid: &str) -> Result<u32, String> {
 }
 
 // An offline scheduler permits Run on a fresh install or an existing Run installation only.
-pub(super) fn register_bar(dst: &Path, sid: &str, allow_run: bool, require_task: bool) -> Result<BarStartup, String> {
+pub(super) fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<BarStartup, String> {
     let folder = match crate::task::root() {
         Ok(folder) => folder,
         Err(_) if allow_run => return Ok(BarStartup::Run),
         Err(e) => return Err(e),
     };
     // Reuse a verified task verbatim, including its enabled state and run level.
-    if require_task {
-        // Session zero cannot directly restart a Run-only bar, including during rollback.
-        i18n::task::topbar::require_restartable(&folder, sid)?;
-        return Ok(BarStartup::Existing);
-    }
     if bar_task_level(&folder)?.is_some() { return Ok(BarStartup::Existing); }
     let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest: true, when: crate::task::When::Logon };
     match task.register_with(TASK_CREATE) {
@@ -45,11 +34,11 @@ pub(super) fn register_bar(dst: &Path, sid: &str, allow_run: bool, require_task:
     }
 }
 
-pub(super) fn stop_bar(exe: &Path, session: Option<u32>) -> Result<(), String> {
+pub(super) fn stop_bar(exe: &Path, session: u32) -> Result<(), String> {
     // A swap can leave the running process under an .old name while its image name stays topbar.exe.
     let target = exe.to_string_lossy().to_lowercase();
     for (pid, path, _) in i18n::install::running_exe_snapshot() {
-        if i18n::install::matches_exe_or_old(&path, &target) && session.is_none_or(|id| i18n::proc::session_id(pid) == Some(id)) {
+        if i18n::install::matches_exe_or_old(&path, &target) && i18n::proc::session_id(pid) == Some(session) {
             i18n::task::topbar::stop_and_wait(pid, exe, session)?;
         }
     }
@@ -58,7 +47,7 @@ pub(super) fn stop_bar(exe: &Path, session: Option<u32>) -> Result<(), String> {
 
 pub(super) fn replace_bar(src: &Path, dst: &Path, sid: &str, session: u32, startup: BarStartup, installed: bool) -> Result<(), String> {
     let start = |restored| {
-        stop_bar(dst, Some(session))?;
+        stop_bar(dst, session)?;
         run(dst.to_str().unwrap(), &["--restore"])?;
         if restored && startup != BarStartup::Existing {
             return direct(dst, session);
@@ -76,7 +65,6 @@ pub(super) fn replace_bar(src: &Path, dst: &Path, sid: &str, session: u32, start
                 Ok(())
             }
             Err(err) => {
-                if i18n::proc::session_id(std::process::id()) != Some(session) { return Err(err); }
                 direct(dst, session)?;
                 soft("topbar", Err(err));
                 Ok(())
@@ -86,7 +74,7 @@ pub(super) fn replace_bar(src: &Path, dst: &Path, sid: &str, session: u32, start
     if installed {
         crate::update::swap_and_start(src, dst, |restored| {
             let result = start(restored);
-            if !restored && result.is_err() { stop_bar(dst, Some(session))?; }
+            if !restored && result.is_err() { stop_bar(dst, session)?; }
             result
         })
     } else {

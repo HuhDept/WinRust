@@ -76,12 +76,16 @@ impl Task<'_> {
     }
 }
 
+pub fn desktop_session(session: Option<u32>) -> Option<u32> {
+    session.filter(|&id| id > 0 && id <= i32::MAX as u32)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum BarStartup { Existing, Created, Run }
 
 impl BarStartup {
-    pub fn allow_run(installed: bool, had_run: bool, interactive: bool) -> bool {
-        interactive && (!installed || had_run)
+    pub fn allow_run(installed: bool, had_run: bool) -> bool {
+        !installed || had_run
     }
 
     /// Only undo our new task on update. A first install also restores the desktop if deletion fails.
@@ -134,11 +138,17 @@ mod tests {
 
     #[test]
     fn only_a_first_install_can_introduce_a_run_entry() {
-        assert!(BarStartup::allow_run(false, false, true));
-        assert!(BarStartup::allow_run(true, true, true));
-        assert!(!BarStartup::allow_run(true, false, true));
-        assert!(!BarStartup::allow_run(true, true, false));
-        assert!(!BarStartup::allow_run(false, false, false));
+        assert!(BarStartup::allow_run(false, false));
+        assert!(BarStartup::allow_run(true, true));
+        assert!(!BarStartup::allow_run(true, false));
+    }
+
+    #[test]
+    fn manual_restore_and_rollback_need_the_callers_desktop() {
+        assert_eq!(desktop_session(Some(7)), Some(7));
+        for unknown in [Some(0), None, Some(u32::MAX)] {
+            assert_eq!(desktop_session(unknown), None);
+        }
     }
 
     #[test]
