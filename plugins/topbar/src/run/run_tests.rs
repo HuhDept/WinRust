@@ -330,6 +330,21 @@ fn detects_remote_desktop_and_vm_windows_without_catching_dialogs_or_local_apps(
 }
 
 #[test]
+fn win_digits_are_ours_until_turned_off() {
+    use super::hook_match::win_digit;
+    use crate::i18n::shortcuts as sc;
+    for (i, vk) in (b'1'..=b'9').enumerate() {
+        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, false), Some(i));
+        assert_eq!(win_digit(sc::MOD_WIN, vk as u32, true), None);
+        for more in [sc::MOD_CONTROL, sc::MOD_ALT, sc::MOD_SHIFT] {
+            assert_eq!(win_digit(sc::MOD_WIN | more, vk as u32, false), None);
+        }
+        assert_eq!(win_digit(0, vk as u32, false), None);
+    }
+    assert_eq!(win_digit(sc::MOD_WIN, b'0' as u32, false), None);
+}
+
+#[test]
 fn volume_keys_are_ours_until_turned_off() {
     use super::hook_match::volume_key;
     use super::{VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP};

@@ -69,6 +69,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
     (85, "topbar-no-volume-keys.txt", true),
+    (100, "topbar-no-win-num.txt", true),
     (79, "topbar-no-device-battery.txt", true),
     (86, "topbar-wheel-volume-icon.txt", false),
     (87, "topbar-no-power-confirm.txt", true),

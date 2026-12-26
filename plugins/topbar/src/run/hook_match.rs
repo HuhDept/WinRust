@@ -140,6 +140,11 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
+/// The app button (`WIN_NUM`'s wParam) that Win and a digit alone stand for; None leaves the key to other programs.
+pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool) -> Option<usize> {
+    (!disabled && mods == sc::MOD_WIN && (0x31..=0x39).contains(&vk)).then(|| vk as usize - 0x31)
+}
+
 /// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.
 pub(super) fn volume_key(vk: u32, disabled: bool) -> Option<usize> {
     if disabled { return None; }
