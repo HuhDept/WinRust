@@ -71,6 +71,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             _ => return 0,
         }
         sync_attention(hwnd);
+        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {

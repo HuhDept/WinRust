@@ -196,9 +196,9 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     } else if fs && popups::tip_is_osd() && popups::osd_suppressed() {
         hide_tip(hwnd);
     }
-    // the 250 ms watch is only needed while the pointer decides (auto-hide, dock, bar away); otherwise
-    // the foreground event, ABN_FULLSCREENAPP and the 1 s tick call this
-    let poll = i18n::style::autohide() || dock() || DESK_HIDE.load(Relaxed) || FS_OFF.get() != 0;
+    // Keep the 250 ms watch on while auto-hide/dock/desktop-hide or a fullscreen window is active,
+    // so web fullscreen exit is caught promptly even without ABN_FULLSCREENAPP (#3148).
+    let poll = needs_fs_poll(i18n::style::autohide(), dock(), DESK_HIDE.load(Relaxed), fs, FS_OFF.get() != 0);
     if FS_POLL.replace(poll) != poll {
         if poll {
             SetTimer(hwnd, 3, 250, None);

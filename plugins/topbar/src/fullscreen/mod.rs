@@ -20,6 +20,7 @@ pub(crate) use detect::{fullscreen_now, fullscreen_monitors, bare, covers_monito
 pub(crate) use exclusive::{exclusive_fullscreen, quns_exclusive_fullscreen, quns_fullscreen};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;
+pub(crate) use rules::{needs_fs_poll, shell_hook_checks_fullscreen};
 #[cfg(test)]
 pub(crate) use rules::{back_to_own_window, left_for_real};
 #[cfg(test)]
