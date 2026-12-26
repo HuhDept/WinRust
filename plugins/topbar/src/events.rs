@@ -174,17 +174,21 @@ pub(super) unsafe fn view_sig() -> u64 {
     h.finish()
 }
 
-/// Presses the keys in order, releases them in reverse (e.g. Win+A).
+/// Builds one atomic press-then-reverse-release batch so a mid-chord focus change never leaves a modifier stuck down.
+pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
+    let ext = |vk: u16| if matches!(vk, VK_LWIN | VK_RWIN | VK_RMENU | VK_RCONTROL | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) { KEYEVENTF_EXTENDEDKEY } else { 0 };
+    let mut seq = Vec::with_capacity(vks.len() * 2);
+    for &v in vks { seq.push(key_input(v, ext(v), 0)); }
+    for &v in vks.iter().rev() { seq.push(key_input(v, KEYEVENTF_KEYUP | ext(v), 0)); }
+    seq
+}
+
+/// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
-    let send = |vk: u16, up: bool| {
-        let mut i: INPUT = zeroed();
-        i.r#type = INPUT_KEYBOARD;
-        i.Anonymous.ki.wVk = vk;
-        i.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
-        SendInput(1, &i, size_of::<INPUT>() as i32);
-    };
-    vks.iter().for_each(|&v| send(v, false));
-    vks.iter().rev().for_each(|&v| send(v, true));
+    let seq = build_chord_inputs(vks);
+    if !seq.is_empty() {
+        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
+    }
 }
 
 #[cfg(test)]
@@ -237,5 +241,18 @@ mod tests {
         assert!(win_event_relevant(0x800C, false, true, true, false, false));
         assert!(!win_event_relevant(0x800C, false, true, false, false, false));
         assert!(!win_event_relevant(0x800C, false, true, true, true, false));
+    }
+
+    #[test]
+    fn chord_inputs_batch_downs_and_reverse_ups_with_extended_flags() {
+        let seq = build_chord_inputs(&[VK_LWIN, VK_TAB]);
+        let items: Vec<(u16, u32)> = seq.iter().map(|i| unsafe { (i.Anonymous.ki.wVk, i.Anonymous.ki.dwFlags) }).collect();
+        assert_eq!(items, [
+            (VK_LWIN, KEYEVENTF_EXTENDEDKEY),
+            (VK_TAB, 0),
+            (VK_TAB, KEYEVENTF_KEYUP),
+            (VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+        ]);
+        assert!(build_chord_inputs(&[]).is_empty());
     }
 }

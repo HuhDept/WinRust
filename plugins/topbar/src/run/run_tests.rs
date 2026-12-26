@@ -511,3 +511,75 @@ fn bar_toggle_shortcut_is_unbound_by_default_and_matches_custom_binding() {
     custom[Action::BarToggle as usize] = NONE;
     assert!(!matches_bar_toggle(&custom, MOD_CONTROL | MOD_ALT, b'B' as u32));
 }
+
+#[test]
+fn stuck_win_and_alt_recovery_never_freezes_when_blocked_or_swallows_modifiers() {
+    use super::hook_match::{
+        chord_needs_masked_release, drop_streak_blocks, should_swallow_on_recovery, should_swallow_win_down,
+        uipi_blocks_send_input, win_recovery_mask,
+    };
+
+    // Win recovery mirrors Alt recovery: detects stuck bits, skips genuinely held, stale, and remote desktop.
+    assert_eq!(win_recovery_mask(0, 1, false), 1);
+    assert_eq!(win_recovery_mask(0, 2, false), 2);
+    assert_eq!(win_recovery_mask(0, 3, false), 3);
+    assert_eq!(win_recovery_mask(1, 1, false), 0);
+    assert_eq!(win_recovery_mask(2, 3, false), 1);
+    assert_eq!(win_recovery_mask(1, 0, false), 0);
+    assert_eq!(win_recovery_mask(0, 1, true), 0);
+
+    // #3152: never swallow a key when SendInput is blocked (queued == false) or when the key is a modifier.
+    assert!(should_swallow_on_recovery(true, false));
+    assert!(!should_swallow_on_recovery(false, false));
+    assert!(!should_swallow_on_recovery(true, true));
+    assert!(!should_swallow_on_recovery(false, true));
+
+    // #3152: if SendInput is blocked AND Windows already holds Win stuck down, let hardware Win pass through to clear it.
+    assert!(should_swallow_win_down(true, false));
+    assert!(!should_swallow_win_down(true, true));
+    assert!(!should_swallow_win_down(false, false));
+    assert!(!should_swallow_win_down(false, true));
+
+    // Fast Win+R / Win+Tab chord release before kb-synth finishes 0xE8 needs atomic masked release; once confirmed it passes through.
+    assert!(chord_needs_masked_release(true, 1, 0));
+    assert!(!chord_needs_masked_release(true, 1, 1));
+    assert!(chord_needs_masked_release(true, 2, 1));
+    assert!(!chord_needs_masked_release(false, 2, 1));
+    assert!(!chord_needs_masked_release(true, 0, 0));
+
+    // Silent-drop circuit breaker (anti-cheat/UIPI returning success from SendInput while dropping key-up).
+    assert_eq!(drop_streak_blocks(false, 1), (0, false));
+    assert_eq!(drop_streak_blocks(true, 0), (1, false));
+    assert_eq!(drop_streak_blocks(true, 1), (2, true));
+    assert_eq!(drop_streak_blocks(true, 2), (3, true));
+
+    // UIPI SendInput rules: higher IL or same-IL UIAccess blocks non-UIAccess caller.
+    const MED: u32 = 0x2000;
+    const MED_PLUS: u32 = 0x2100;
+    const HIGH: u32 = 0x3000;
+    assert!(!uipi_blocks_send_input(MED, false, MED, false));
+    assert!(!uipi_blocks_send_input(HIGH, false, MED, false));
+    assert!(!uipi_blocks_send_input(HIGH, false, MED, true));
+    assert!(uipi_blocks_send_input(MED, false, MED_PLUS, false));
+    assert!(uipi_blocks_send_input(MED, false, HIGH, false));
+    assert!(uipi_blocks_send_input(MED, false, MED, true));
+    assert!(!uipi_blocks_send_input(MED, true, MED, true));
+}
+
+#[test]
+fn synth_cmd_dispatches_chord_mask_and_recover_release() {
+    let mut seen = Vec::new();
+    assert!(run_synth_cmd(
+        SynthKey::ChordMask { session: 7 },
+        |tag| { seen.push(format!("mask:{tag}")); true },
+        |_, _| unreachable!(),
+        |_| unreachable!(),
+    ));
+    assert!(run_synth_cmd(
+        SynthKey::RecoverRelease { vk: VK_LWIN, extended: true },
+        |_| unreachable!(),
+        |vk, ext| { seen.push(format!("recover:{vk}:{ext}")); true },
+        |_| unreachable!(),
+    ));
+    assert_eq!(seen, ["mask:0".to_string(), format!("recover:{VK_LWIN}:true")]);
+}
