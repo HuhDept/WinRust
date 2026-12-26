@@ -127,12 +127,23 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else {
                     over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
                 };
-                let c = s.hover != hover || s.hot != hot;
+                let mut c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
                 if asking {
-                    (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
+                    (s.hover, s.pinned, s.hot, s.fg, s.fg_set) = (false, false, None, null_mut(), false); // the card is all there is until it is answered
+                } else if s.hover || s.pinned {
+                    let fg = GetForegroundWindow();
+                    if !s.fg_set {
+                        (s.fg, s.fg_set) = (fg, true); // remember which app the open island belongs to
+                    } else if foreground_switched(s.fg as isize, fg as isize) {
+                        // the user went to another window or app: fold back and wait for the pointer to leave the strip
+                        (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+                        c = true;
+                    }
+                } else {
+                    (s.fg, s.fg_set) = (null_mut(), false);
                 }
-                (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
+                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {

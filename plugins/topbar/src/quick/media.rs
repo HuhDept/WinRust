@@ -2,7 +2,6 @@
 
 #[derive(Clone, Default)]
 pub struct Media {
-    session: Option<Session>,
     pub title: String,
     pub artist: String,
     pub playing: bool,
@@ -20,8 +19,28 @@ pub fn wall_ms() -> u64 {
 }
 
 pub static MEDIA: std::sync::Mutex<Option<Media>> = std::sync::Mutex::new(None);
+/// The session `MEDIA` was read from. Kept apart from `Media` so cloning the displayed track (on every island tick and
+/// preview paint) does not add and release a COM reference each time.
+static SESSION: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
 
 use windows::Media::Control::{GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager};
+use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
+
+/// A session that still owns a playable track. Closed and Stopped are left by players when playback ends (Telegram
+/// videos, browser players): keeping them showed the last track forever and sent the play button to a dead session.
+pub(super) fn live_status(status: Option<Status>) -> bool {
+    !matches!(status, Some(Status::Closed) | Some(Status::Stopped))
+}
+
+/// A paused track sitting at the end of its timeline has finished too; some players (notably video players in chats)
+/// leave it Paused instead of reporting Stopped. Allow half a second of player rounding at the tail.
+pub(super) fn ended(playing: bool, pos: i64, len: i64) -> bool {
+    !playing && len > 0 && pos >= len.saturating_sub(500)
+}
+
+fn status_of(s: &Session) -> Option<Status> {
+    s.GetPlaybackInfo().ok().and_then(|i| i.PlaybackStatus().ok())
+}
 
 pub(super) fn choose<T: PartialEq>(current: Option<T>, previous: Option<T>, sessions: impl IntoIterator<Item = T>, playing: impl Fn(&T) -> bool) -> Option<T> {
     if current.as_ref().is_some_and(&playing) {
@@ -41,16 +60,18 @@ pub(super) fn choose<T: PartialEq>(current: Option<T>, previous: Option<T>, sess
 }
 
 fn displayed_session() -> Option<Session> {
-    MEDIA.lock().ok()?.as_ref()?.session.clone()
+    SESSION.lock().ok()?.clone()
 }
 
 pub(crate) fn preferred_session(manager: &Manager) -> Option<Session> {
-    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
     let sessions = manager.GetSessions().ok();
-    let all = sessions.iter().flat_map(|list| (0..list.Size().unwrap_or(0)).filter_map(|i| list.GetAt(i).ok()));
-    choose(manager.GetCurrentSession().ok(), displayed_session(), all, |s| {
-        s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|v| v == Status::Playing)
-    })
+    let current = manager.GetCurrentSession().ok().filter(|s| live_status(status_of(s)));
+    let previous = displayed_session().filter(|s| live_status(status_of(s)));
+    let all = sessions
+        .iter()
+        .flat_map(|list| (0..list.Size().unwrap_or(0)).filter_map(|i| list.GetAt(i).ok()))
+        .filter(|s| live_status(status_of(s)));
+    choose(current, previous, all, |s| status_of(s) == Some(Status::Playing))
 }
 
 /// Windows' media session manager, asked for once and kept: every new one leaves about 5 KB behind, and the Dynamic Island
@@ -73,10 +94,13 @@ fn session() -> Option<Session> {
 }
 
 pub(crate) fn read_media() {
-    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as S;
     let m = session().and_then(|s| {
+        let status = status_of(&s);
+        if !live_status(status) {
+            return None;
+        }
+        let playing = status == Some(Status::Playing);
         let p = s.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-        let playing = s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|st| st == S::Playing);
         let at = wall_ms();
         let (pos, len) = s
             .GetTimelineProperties()
@@ -94,10 +118,18 @@ pub(crate) fn read_media() {
                 Some((pos.clamp(0, (end - start).max(0)) / 10_000, (end - start).max(0) / 10_000))
             })
             .unwrap_or((0, 0));
+        if ended(playing, pos, len) {
+            return None;
+        }
         let app_id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-        Some(Media { session: Some(s), title: p.Title().map(|t| t.to_string()).unwrap_or_default(), artist: p.Artist().map(|t| t.to_string()).unwrap_or_default(), playing, app_id, pos, len, at })
+        Some((Media { title: p.Title().map(|t| t.to_string()).unwrap_or_default(), artist: p.Artist().map(|t| t.to_string()).unwrap_or_default(), playing, app_id, pos, len, at }, s))
     });
-    *MEDIA.lock().unwrap() = m;
+    let (media, session) = match m {
+        Some((media, s)) => (Some(media), Some(s)),
+        None => (None, None),
+    };
+    *MEDIA.lock().unwrap() = media;
+    *SESSION.lock().unwrap() = session;
 }
 
 /// True when an SMTC `SourceAppUserModelId` belongs to the window's executable or AppUserModelID.
@@ -130,7 +162,8 @@ pub fn media(cmd: u8) {
             _ => {}
         }
     }
-    let selected = displayed_session();
+    // Do not hand a command to an ended session: pick a live one again if the displayed one died meanwhile.
+    let selected = displayed_session().filter(|s| live_status(status_of(s)));
     crate::shared::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let Some(s) = selected.or_else(session) {

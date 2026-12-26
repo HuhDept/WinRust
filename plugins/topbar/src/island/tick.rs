@@ -82,6 +82,7 @@ pub(super) unsafe fn watch(t: u64) {
 /// One frame: the spring, the fade, the window's place, the drawing; returns whether anything still moves.
 pub(super) unsafe fn step(screen: Screen) -> bool {
     let m = media();
+    let has_media = m.is_some();
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
     if ST.with_borrow(|s| t < s.out_until) {
@@ -90,6 +91,16 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     let cov = covered();
     let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
+        // the player closed or finished its track: fold away so the island never stays open with a dead session
+        if s.had_media && !has_media {
+            if s.hover || s.pinned {
+                (s.hover, s.pinned, s.hot, s.block, s.fg, s.fg_set) = (false, false, None, true, null_mut(), false);
+            }
+            s.had_media = false;
+            s.dirty = true;
+        } else {
+            s.had_media = has_media;
+        }
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
