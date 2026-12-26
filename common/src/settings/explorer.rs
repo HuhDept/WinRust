@@ -170,11 +170,16 @@ pub(super) fn wait(n: u32, mut done: impl FnMut() -> bool) {
 pub fn mark_autostart_done() {
     use windows_sys::Win32::System::{Registry::*, RemoteDesktop::ProcessIdToSessionId};
     let mut sid = 0u32;
-    unsafe { ProcessIdToSessionId(std::process::id(), &mut sid) };
+    if unsafe { ProcessIdToSessionId(std::process::id(), &mut sid) } == 0 { return; }
     for name in ["RunStuffHasBeenRun", "StartupHasBeenRun"] {
         let key = w(&format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}\{name}"));
         let mut h: HKEY = std::ptr::null_mut();
-        if unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut()) } == 0 {
+        let mut disposition = 0;
+        if unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, &mut disposition) } == 0 {
+            // A borrowed Explorer skips both passes. Keep any marker Explorer already made intact.
+            if disposition == REG_CREATED_NEW_KEY {
+                unsafe { RegSetValueExW(h, w(super::AUTOSTART_SUPPRESSED).as_ptr(), 0, REG_DWORD, 1u32.to_le_bytes().as_ptr(), 4) };
+            }
             unsafe { RegCloseKey(h) };
         }
     }

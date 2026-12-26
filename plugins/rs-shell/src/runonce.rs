@@ -1,5 +1,5 @@
-use crate::autostart::{launch, mark_session_value, session_value, split_exe_command, Values};
-use crate::autostart::command::{exe_exists, expand_env, find_in_path, first_arg};
+use crate::autostart::{dispatch_shell, mark_session_value, session_value, Values};
+use crate::autostart::command::{self, Target, exe_exists, expand_env, find_in_path, first_arg};
 use crate::shell::log;
 use winrust_common::{reg, startup};
 
@@ -24,7 +24,7 @@ pub(crate) enum LaunchTarget {
     Exe { exe: String, args: String },
     /// Bare command without `.exe` resolved via `PATH` (e.g. `cmd /c ...`, `msiexec /i ...`, `rundll32 ...`).
     ResolvedExe { exe: String, args: String },
-    /// Original script or shell command. The startup launcher handles quoting and elevation.
+    /// Prepared cmd.exe arguments, including the script or shortcut.
     ShellCmd(String),
 }
 
@@ -87,10 +87,11 @@ pub(crate) fn resolve_command(cmd: &str, mut lookup_path: impl FnMut(&str) -> Op
             }
         }
     }
-    if let Some((exe, args)) = split_exe_command(trimmed) {
-        return LaunchTarget::Exe { exe, args };
+    match command::parse(trimmed) {
+        Target::Exe(exe, args) => LaunchTarget::Exe { exe, args },
+        Target::Script(args) => LaunchTarget::ShellCmd(args),
+        Target::Other => LaunchTarget::ShellCmd(command::start_args(trimmed)),
     }
-    LaunchTarget::ShellCmd(trimmed.into())
 }
 
 /// Executes planned `RunOnce` entries using injected registry/existence/launch hooks.
@@ -165,7 +166,7 @@ fn launch_target(target: &LaunchTarget) -> bool {
         LaunchTarget::Exe { exe, args } | LaunchTarget::ResolvedExe { exe, args } => {
             winrust_common::launch::new_instance(exe, args, "")
         }
-        LaunchTarget::ShellCmd(cmd) => launch(cmd).is_some(),
+        LaunchTarget::ShellCmd(args) => dispatch_shell(args).is_some(),
     }
 }
 
@@ -227,9 +228,10 @@ mod tests {
         assert_eq!(resolve_command(cmd, sys_path), LaunchTarget::Exe {
             exe: expand_env(r"%SystemRoot%\System32\cmd.exe"), args: r"/c del C:\Temp\old.exe".into()
         });
-        for line in [r"%TEMP%\finish.bat C:\Temp\old.exe", r"C:\Temp\finish.ps1 C:\Temp\old.exe"] {
-            assert_eq!(resolve_command(line, sys_path), LaunchTarget::ShellCmd(line.into()));
-        }
+        assert_eq!(resolve_command(r"%TEMP%\finish.bat C:\Temp\old.exe", sys_path),
+            LaunchTarget::ShellCmd(r#"/d /s /c ""%TEMP%\finish.bat" C:\Temp\old.exe""#.into()));
+        assert_eq!(resolve_command(r"C:\Temp\finish.ps1 C:\Temp\old.exe", sys_path),
+            LaunchTarget::ShellCmd(r#"/d /c start "" C:\Temp\finish.ps1 C:\Temp\old.exe"#.into()));
     }
 
     #[test]
@@ -372,16 +374,17 @@ mod tests {
 
     #[test]
     fn deferred_shell_commands_are_deleted_only_on_dispatch() {
-        let entries = [entry("!Batch", r"C:\Setup\finish.cmd"), entry("!Link", r#""C:\My Apps\finish.lnk""#)];
+        let entries = [entry("!Link", r#""\\server\My Apps\finish.lnk""#), entry("!Batch", r"C:\Setup\finish.cmd")];
         for success in [false, true] {
             let mut deleted = vec![];
+            let mut args = [r#"/d /c start "" "\\server\My Apps\finish.lnk""#, r#"/d /s /c ""C:\Setup\finish.cmd"""#].into_iter();
             let results = run_once_with(&entries, false, |name| { deleted.push(name.to_owned()); Ok(true) },
                 |_| unreachable!(), sys_path, |target| {
-                    assert!(matches!(target, LaunchTarget::ShellCmd(_)));
+                    assert_eq!(target, &LaunchTarget::ShellCmd(args.next().unwrap().into()));
                     success
                 });
             if success {
-                assert_eq!(deleted, ["!Batch", "!Link"]);
+                assert_eq!(deleted, ["!Link", "!Batch"]);
                 assert!(results.iter().all(|(_, outcome)| *outcome == Outcome::Launched));
             } else {
                 assert!(deleted.is_empty());
@@ -436,8 +439,8 @@ mod tests {
                 LaunchTarget::ResolvedExe { exe: r"C:\Windows\System32\cmd.exe".into(), args: r"/c del /f C:\Temp\installer.exe".into() },
                 LaunchTarget::ResolvedExe { exe: r"C:\Windows\System32\msiexec.exe".into(), args: r#"/i "C:\Temp\app.msi" /qn"#.into() },
                 LaunchTarget::ResolvedExe { exe: r"C:\Windows\System32\rundll32.exe".into(), args: r"advpack.dll,DelNodeRunDLL32 C:\Temp\old.exe".into() },
-                LaunchTarget::ShellCmd(r"C:\Temp\finish.bat C:\Temp\old.exe".into()),
-                LaunchTarget::ShellCmd(r#""C:\My Scripts\finish.vbs" /s"#.into()),
+                LaunchTarget::ShellCmd(r#"/d /s /c ""C:\Temp\finish.bat" C:\Temp\old.exe""#.into()),
+                LaunchTarget::ShellCmd(r#"/d /c start "" "C:\My Scripts\finish.vbs" /s"#.into()),
             ]
         );
     }

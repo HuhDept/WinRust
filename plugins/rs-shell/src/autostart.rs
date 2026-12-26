@@ -43,19 +43,23 @@ pub(crate) struct Entry {
     folder: bool,
 }
 
-/// Keep the first spelling and order. Startup folders always quote the path, Run may omit the quotes.
+/// Keep Run order. A shared shortcut needs the folder's quoted absolute path for target and argument reads.
 pub(crate) fn entries(run: Vec<String>, folder: Vec<String>) -> Vec<Entry> {
-    let mut indices = HashMap::new();
+    let mut indices = HashMap::<String, usize>::new();
     let mut list: Vec<Entry> = Vec::new();
     for (commands, from_run) in [(run, true), (folder, false)] {
         for cmd in commands {
             let path = cmd.strip_prefix('"').and_then(|s| s.strip_suffix('"')).filter(|s| !s.contains('"')).unwrap_or(&cmd);
             let key = command::expand_env(path).to_lowercase();
-            let i = *indices.entry(key).or_insert_with(|| {
-                list.push(Entry { cmd, run: false, folder: false });
-                list.len() - 1
-            });
-            if from_run { list[i].run = true; } else { list[i].folder = true; }
+            if let Some(&i) = indices.get(&key) {
+                if !from_run {
+                    list[i].folder = true;
+                    if key.ends_with(".lnk") { list[i].cmd = cmd; }
+                }
+            } else {
+                indices.insert(key, list.len());
+                list.push(Entry { cmd, run: from_run, folder: !from_run });
+            }
         }
     }
     list
@@ -92,7 +96,8 @@ pub(crate) fn autostart() -> Vec<Entry> {
 
 /// True once Explorer has begun this session's Run keys and Startup folder (`RunStuffHasBeenRun` and `StartupHasBeenRun`).
 pub(crate) fn startup_run() -> bool {
-    session_value("RunStuffHasBeenRun") && session_value("StartupHasBeenRun")
+    let markers = session_markers();
+    markers.run && markers.folder
 }
 
 fn session_id(pid: u32) -> Option<u32> {
@@ -137,27 +142,44 @@ pub(crate) struct Markers {
 }
 
 pub(crate) fn session_markers() -> Markers {
+    let Some(info) = session_info() else { return Markers::default() };
+    read_markers(|name, value| reg::exists(&format!(r"HKCU\{info}\{name}"), value))
+}
+
+fn read_markers(exists: impl Fn(&str, Option<&str>) -> bool) -> Markers {
+    let ran = |name: &str| exists(name, None) && !exists(name, Some(winrust_common::settings::AUTOSTART_SUPPRESSED));
     Markers {
-        run: session_value("RunStuffHasBeenRun"),
-        folder: session_value("StartupHasBeenRun"),
-        handled: session_value("WinRustAutostartDone"),
+        run: ran("RunStuffHasBeenRun"),
+        folder: ran("StartupHasBeenRun"),
+        handled: exists("WinRustAutostartDone", None),
     }
 }
 
-// A manually elevated overlay must send user-controlled scripts through new_instance's session token path.
-fn launch_target(c: &str, elevated: bool) -> Target {
-    let args = match command::parse(c) {
-        exe @ Target::Exe(..) => return exe,
-        Target::Script(args) => args,
-        Target::Other => format!("/d /c start \"\" {c}"),
-    };
-    if elevated { Target::Exe(winrust_common::launch::system_program("cmd"), args) } else { Target::Script(args) }
+// Report dispatch immediately. Only the Store replay needs a shortcut's target afterwards.
+pub(crate) fn dispatch_shell(args: &str) -> Option<String> {
+    dispatch_shell_with(args, winrust_common::proc::elevated(), |cmd, args| {
+        let ok = winrust_common::launch::new_instance(cmd, args, "");
+        log(&format!("start {cmd} -> {ok}"));
+        ok
+    }, |cmd, args| {
+        let r = quiet(cmd).raw_arg(args).creation_flags(NO_WINDOW).spawn();
+        log(&format!("start shell command -> {:?}", r.as_ref().map(|_| ())));
+        r.is_ok()
+    })
+}
+
+fn dispatch_shell_with(args: &str, elevated: bool, as_user: impl FnOnce(&str, &str) -> bool,
+    direct: impl FnOnce(&str, &str) -> bool) -> Option<String> {
+    let cmd = winrust_common::launch::system_program("cmd");
+    // Never pass user-controlled commands to an elevated child.
+    let ok = if elevated { as_user(&cmd, args) } else { direct(&cmd, args) };
+    ok.then_some(cmd)
 }
 
 /// Return the dispatched program for Store deduplication, including a shortcut's target when known.
 pub(crate) fn launch(c: &str) -> Option<(String, String)> {
-    let target = launch_target(c, winrust_common::proc::elevated());
-    let (exe, args) = if let Target::Exe(exe, args) = target {
+    let target = command::parse(c);
+    if let Target::Exe(exe, args) = target {
         let is_we = std::path::Path::new(&exe).file_name().map(|n| {
             let n = n.to_string_lossy().to_lowercase();
             n == "wallpaper32.exe" || n == "wallpaper64.exe"
@@ -177,17 +199,11 @@ pub(crate) fn launch(c: &str) -> Option<(String, String)> {
         // Uses CreateProcessW -> ShellExecuteW (or as_session_user when elevated), avoiding `cmd /c start` space/metacharacter parsing
         let ok = winrust_common::launch::new_instance(&exe, &args, "");
         log(&format!("start {exe} -> {ok}"));
-        if !ok { return None; }
-        (exe, args)
-    } else {
-        let Target::Script(args) = target else { unreachable!() };
-        let cmd = winrust_common::launch::system_program("cmd");
-        let r = quiet(&cmd).raw_arg(&args).creation_flags(NO_WINDOW).spawn();
-        log(&format!("start shell command -> {:?}", r.as_ref().map(|_| ())));
-        r.ok()?;
-        (cmd, args)
-    };
-    Some(lnk_target(c).unwrap_or((exe, args)))
+        return ok.then_some((exe, args));
+    }
+    let args = if let Target::Script(args) = target { args } else { command::start_args(c) };
+    let cmd = dispatch_shell(&args)?;
+    Some(lnk_target(c).unwrap_or((cmd, args)))
 }
 
 
@@ -270,13 +286,38 @@ mod tests {
     }
 
     #[test]
+    fn borrowing_explorer_preserves_only_the_passes_explorer_started() {
+        let run = "cmd /c echo ready";
+        let folder = r#""C:\Startup\sync.cmd""#;
+        let list = entries(vec![run.into()], vec![folder.into()]);
+        for (ran, started, expected) in [
+            (false, false, vec![run, folder]), (true, false, vec![folder]),
+            (false, true, vec![run]), (true, true, vec![]),
+        ] {
+            let markers = read_markers(|name, value| match name {
+                "RunStuffHasBeenRun" => value.is_none() || !ran,
+                "StartupHasBeenRun" => value.is_none() || !started,
+                _ => false,
+            });
+            assert_eq!(fallback_commands(&list, &HashSet::new(), markers), expected);
+        }
+        assert!(fallback_commands(&list, &HashSet::new(), read_markers(|_, _| true)).is_empty());
+    }
+
+    #[test]
     fn elevated_scripts_use_the_session_user_launcher() {
-        let script = r#""C:\My Scripts\sync.cmd" a.exe"#;
-        let args = r#"/d /s /c ""C:\My Scripts\sync.cmd" a.exe""#;
-        assert_eq!(launch_target(script, false), Target::Script(args.into()));
-        assert_eq!(launch_target(script, true), Target::Exe(winrust_common::launch::system_program("cmd"), args.into()));
-        assert_eq!(launch_target(r#""C:\My Apps\start.lnk""#, true),
-            Target::Exe(winrust_common::launch::system_program("cmd"), r#"/d /c start "" "C:\My Apps\start.lnk""#.into()));
+        let cmd = winrust_common::launch::system_program("cmd");
+        for args in [r#"/d /s /c ""C:\My Scripts\sync.cmd" a.exe""#, r#"/d /c start "" "\\server\share\start.lnk""#] {
+            for success in [true, false] {
+                let result = dispatch_shell_with(args, true, |exe, line| {
+                    assert_eq!((exe, line), (cmd.as_str(), args));
+                    success
+                }, |_, _| unreachable!());
+                assert_eq!(result.as_deref(), success.then_some(cmd.as_str()));
+                let result = dispatch_shell_with(args, false, |_, _| unreachable!(), |_, _| success);
+                assert_eq!(result.as_deref(), success.then_some(cmd.as_str()));
+            }
+        }
     }
 
     #[test]
@@ -287,6 +328,16 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert!(list[0].run && list[0].folder);
         assert!(list[1].run && !list[1].folder);
+    }
+
+    #[test]
+    fn shared_shortcut_keeps_run_order_and_the_readable_folder_path() {
+        let link = r#""%APPDATA%\Startup\Store Helper.lnk""#;
+        let absolute = format!(r#""{}\Startup\Store Helper.lnk""#, std::env::var("APPDATA").unwrap());
+        let list = entries(vec![link.into(), "cmd /c echo next".into()], vec![absolute.clone()]);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].cmd, absolute);
+        assert!(list[0].run && list[0].folder);
     }
 
     #[test]
