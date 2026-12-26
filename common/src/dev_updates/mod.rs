@@ -195,7 +195,7 @@ pub fn map_http_status(status: u16, headers: &[(String, String)], body_hint: &st
             if exhausted {
                 DevError::RateLimited(hdr("X-RateLimit-Reset").map(str::to_string))
             } else {
-                DevError::Forbidden(if body_hint.len() > 160 { body_hint[..160].to_string() } else { body_hint.to_string() })
+                DevError::Forbidden(body_hint.chars().take(160).collect())
             }
         }
         _ => DevError::Network(format!("HTTP {status}")),
