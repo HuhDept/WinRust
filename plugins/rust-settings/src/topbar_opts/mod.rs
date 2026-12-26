@@ -38,7 +38,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (19, "topbar-start-all-shortcuts.txt", true),
     (20, "topbar-no-discord-count.txt", true),
     (21, "topbar-keyboard.txt", false),
-    (22, "topbar-no-lang.txt", true),
+    (22, "topbar-no-lang.txt", true), (108, "topbar-plain-lang.txt", false),
     (23, "topbar-no-network.txt", true),
     (24, "topbar-no-gear.txt", true),
     (25, "topbar-recycle-bin.txt", false),

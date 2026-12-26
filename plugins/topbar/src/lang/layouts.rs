@@ -57,11 +57,16 @@ thread_local! {
 }
 use windows_sys::Win32::{System::SystemServices::LANG_CHINESE, UI::Input::Ime::ImmGetDefaultIMEWnd};
 
-/// The installed keyboard layouts and the one the app in front uses.
-pub(crate) unsafe fn layouts() -> (Vec<HKL>, HKL) {
+/// The installed keyboard layouts.
+unsafe fn installed() -> Vec<HKL> {
     let mut l: [HKL; 32] = [null_mut(); 32];
     let n = GetKeyboardLayoutList(32, l.as_mut_ptr()).clamp(0, 32) as usize;
-    (l[..n].to_vec(), GetKeyboardLayout(input_thread(app_window())))
+    l[..n].to_vec()
+}
+
+/// The installed keyboard layouts and the one the app in front uses.
+pub(crate) unsafe fn layouts() -> (Vec<HKL>, HKL) {
+    (installed(), GetKeyboardLayout(input_thread(app_window())))
 }
 
 /// The thread whose layout window `w` types with. A console window reports the thread of the program inside it, which has no
@@ -163,6 +168,13 @@ pub(crate) fn layout_short(klid: &str, lang_short: &str) -> String {
     keyboard_tag(klid).unwrap_or_else(|| lang_short.to_string())
 }
 
+/// With the plain labels (`Opt::PlainLang`) the language alone names `k`: it is that language's only installed keyboard, so "Ukrainian (Enhanced)" is `UKR` and not
+/// `UR1` after KBDUR1.DLL. A script Windows has no language for (ADLaM, Ogham: primary language 0) keeps the keyboard's tag,
+/// as asking for its language answers with the user's own.
+pub(super) fn named_by_language(installed: &[usize], k: usize) -> bool {
+    k & 0x3ff != 0 && !installed.iter().any(|&h| h != k && h as u16 == k as u16)
+}
+
 /// A keyboard's short tag from its layout DLL: `KBDUK` → `UK`, `KBDROPR` → `ROP`.
 pub(super) fn keyboard_tag(klid: &str) -> Option<String> {
     let file = winrust_common::reg::get_text(&klid_path(klid), "Layout File").unwrap_or_default();
@@ -173,11 +185,28 @@ pub(super) fn keyboard_tag(klid: &str) -> Option<String> {
     (tag.len() >= 2).then_some(tag)
 }
 
-pub(super) fn lang_short_of(lang: u32) -> String {
+fn locale_text(lang: u32, what: u32) -> String {
     let mut b = [0u16; 16];
-    let n = unsafe { GetLocaleInfoW(lang, 3, b.as_mut_ptr(), 16) }.max(1) as usize - 1; // LOCALE_SABBREVLANGNAME
-    let s = String::from_utf16_lossy(&b[..n]).to_uppercase();
+    let n = unsafe { GetLocaleInfoW(lang, what, b.as_mut_ptr(), 16) }.max(1) as usize - 1;
+    String::from_utf16_lossy(&b[..n]).to_uppercase()
+}
+
+pub(super) fn lang_short_of(lang: u32) -> String {
+    let s = locale_text(lang, 3); // LOCALE_SABBREVLANGNAME
     if s == "ENU" { "ENG".into() } else { s }
+}
+
+/// The language's letters with the plain labels (`Opt::PlainLang`): `UKR`, `POL`, `US`.
+pub(super) fn plain_short_of(lang: u32) -> String {
+    if lang == 0x409 { "US".into() } else { lang_code(lang as u16, lang_short_of(lang), locale_text(lang, 0x67)) } // LOCALE_SISO639LANGNAME2
+}
+
+/// Windows' own abbreviation (`PLK`, `CSY`) names a region as much as a language, so a language's main region goes by
+/// the ISO code. Spanish, Swedish and Norwegian keep Windows' (`ESP`, `SVE`, `NOR`: their own names for themselves), Chinese
+/// and Portuguese need it to tell their regions apart. Newer languages have none, only `ZZZ`.
+pub(super) fn lang_code(lang: u16, windows: String, iso: String) -> String {
+    let own = matches!(lang & 0x3ff, 0x04 | 0x0a | 0x14 | 0x16 | 0x1d);
+    if iso.len() == 3 && (windows == "ZZZ" || (lang >> 10 == 1 && !own)) { iso } else { windows }
 }
 
 /// The language's name as Windows' own switcher says it: by the tag it has in the user's language list, where a language
@@ -195,17 +224,19 @@ pub(super) fn language_name(lang: u16) -> String {
     String::from_utf16_lossy(&b[..n.max(1) as usize - 1])
 }
 
-static LAYOUT_NAMES: Mutex<Vec<(usize, String, String)>> = Mutex::new(Vec::new());
+static LAYOUT_NAMES: Mutex<Vec<((usize, bool, bool), String, String)>> = Mutex::new(Vec::new());
 
 /// Keyboard layout name and its short tag ("ROP", "ITA", …), cached per HKL so polling never hits the registry.
 pub(crate) unsafe fn layout_names(k: HKL) -> (String, String) {
-    let key = k as usize;
+    let plain = crate::opt(crate::Opt::PlainLang) != 0;
+    let alone = plain && named_by_language(&installed().iter().map(|&h| h as usize).collect::<Vec<_>>(), k as usize);
+    let key = (k as usize, plain, alone); // a second keyboard of the language may be added later
     if let Some((_, name, short)) = LAYOUT_NAMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(h, _, _)| *h == key) {
         return (name.clone(), short.clone());
     }
-    let bits = key as u32;
+    let bits = k as usize as u32;
     let lang = bits & 0xffff;
-    let lang_short = lang_short_of(lang);
+    let lang_short = if plain { plain_short_of(lang) } else { lang_short_of(lang) };
     let get_lang_name = || {
         let mut b = [0u16; 96];
         let n = GetLocaleInfoW(lang, 2, b.as_mut_ptr(), 96).max(1) as usize - 1; // LOCALE_SLOCALIZEDDISPLAYNAME
@@ -214,7 +245,7 @@ pub(crate) unsafe fn layout_names(k: HKL) -> (String, String) {
     let pair = match klid_of(bits) {
         Some(id) => {
             let name = layout_label(&id).unwrap_or_else(get_lang_name);
-            let short = layout_short(&id, &lang_short);
+            let short = if alone { lang_short } else { layout_short(&id, &lang_short) };
             (name, short)
         }
         None => (get_lang_name(), lang_short),

@@ -10,7 +10,7 @@ mod worker;
 
 pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, LANG_TRY, OWN_SWITCH, takes_win_space};
 #[cfg(test)]
-use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
+use layouts::{KlidHint, keyboard_tag, klid_hint, lang_code, lang_short_of, layout_short, named_by_language, plain_short_of, one_service_each};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
 use menu::row_to_mark;
@@ -24,7 +24,7 @@ use worker::{IMC_GETCONVERSIONMODE, IMC_GETOPENSTATUS, LANG_MISS_LIMIT, LANG_SOU
 
 #[cfg(test)]
 mod tests {
-    use super::{KlidHint, keyboard_tag, klid_hint, layout_short};
+    use super::{KlidHint, keyboard_tag, klid_hint, lang_code, lang_short_of, layout_short, named_by_language, plain_short_of};
 
     #[test]
     fn only_a_chinese_ime_or_a_polled_drag_needs_the_fast_tick() {
@@ -54,6 +54,25 @@ mod tests {
         assert_eq!(layout_short("00020418", "ROM"), "ROP");
         assert_eq!(layout_short("00010418", "ROM"), "ROS");
         assert_eq!(layout_short("00000410", "ITA"), "ITA");
+    }
+
+    #[test]
+    fn a_language_with_one_keyboard_is_named_by_the_language() {
+        let (us_intl, ua_enhanced, ua) = (0xf001_0409, 0xf0a8_0422, 0x0422_0422);
+        assert!(named_by_language(&[us_intl, ua_enhanced], ua_enhanced) && named_by_language(&[us_intl, ua_enhanced], us_intl));
+        assert!(!named_by_language(&[us_intl, ua_enhanced, ua], ua_enhanced), "two Ukrainian keyboards need tags of their own");
+        assert!(!named_by_language(&[0xf0c0_0c00], 0xf0c0_0c00), "ADLaM has no language in Windows");
+    }
+
+    #[test]
+    fn plain_labels_have_the_letters_people_know() {
+        for (lang, code) in [(0x409, "US"), (0x809, "ENG"), (0x422, "UKR"), (0x415, "POL"), (0x405, "CES"), (0x425, "EST"), (0x407, "DEU"),
+            (0x40a, "ESP"), (0x41d, "SVE"), (0x414, "NOR"), (0x404, "CHT"), (0x804, "CHS"), (0x416, "PTB"), (0x816, "PTG"), (0x807, "DES")] {
+            assert_eq!(plain_short_of(lang), code);
+        }
+        assert!(lang_short_of(0x409) == "ENG" && lang_short_of(0x415) == "PLK", "without the option as before");
+        assert_eq!(lang_code(0xc51, "ZZZ".into(), "DZO".into()), "DZO");
+        assert_eq!(lang_code(0x415, "PLK".into(), String::new()), "PLK", "no ISO code: Windows' own");
     }
 
     #[test]
