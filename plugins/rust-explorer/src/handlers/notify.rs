@@ -30,7 +30,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if it.mask & LVIF_TEXT != 0 && it.cchTextMax > 0 {
                         let s = if drives { ui::drive_text(&r.name, it.iSubItem) }
                             else if r.hdr { if it.iSubItem == 0 { r.name[1..].to_string() } else { String::new() } }
-                            else { match it.iSubItem { 0 if *thumbs && !viewmode::small() => {
+                            else { match it.iSubItem { 0 if *thumbs && !viewmode::compact_icon() => {
                                 // thumbnail labels are built only for the items the list asks for (visible ones)
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
@@ -43,7 +43,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return None; }
                     // the thumbnail view's own drawing dims a cut file's picture (LVIS_CUT); the details rows are painted by hand (ui.rs)
                     if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&crate::exact::row_path(dir, &r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
-                    if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::small() {
+                    if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::compact_icon() {
                         let no_thumbs = icons_only::on();
                         if !no_thumbs {
                             if r.thumb < 0 { look_soon(list, i); }

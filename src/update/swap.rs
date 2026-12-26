@@ -15,6 +15,15 @@ fn aside(dst: &Path) -> PathBuf {
     with_ext(dst, &format!("old{}", t.max(last.saturating_add(1)))) // the newest also when the clock was set back
 }
 
+// Integer parsing alone also accepts a leading plus and padding, which the updater never writes.
+fn positive_decimal(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub(crate) fn is_staging_dir(name: &str) -> bool {
+    name.strip_prefix("update-").is_some_and(|pid| positive_decimal(pid) && pid.parse::<u32>().is_ok())
+}
+
 /// The files `aside` has made for `dst`, the newest last.
 fn olds(dst: &Path) -> Vec<(u64, PathBuf)> {
     let (Some(dir), Some(name)) = (dst.parent(), dst.file_name()) else { return vec![] };
@@ -22,6 +31,8 @@ fn olds(dst: &Path) -> Vec<(u64, PathBuf)> {
     let mut v: Vec<(u64, PathBuf)> = fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().to_lowercase();
         let t = n.strip_prefix(&prefix)?;
+        // aside writes only a bare .old or a positive decimal number without padding.
+        if (!t.is_empty() && !positive_decimal(t)) || !e.file_type().ok()?.is_file() { return None; }
         Some((if t.is_empty() { 0 } else { t.parse().ok()? }, e.path()))
     }).collect();
     v.sort();
@@ -30,11 +41,20 @@ fn olds(dst: &Path) -> Vec<(u64, PathBuf)> {
 
 /// A swap cut between its two renames leaves no exe, only `.old*` and `.new`: puts the version it had just moved aside back.
 pub(crate) fn recover(t: &Path) {
-    if t.try_exists().is_ok_and(|e| !e) {
-        if let Some((_, old)) = olds(t).pop() {
-            let _ = fs::rename(old, t);
-        }
+    if t.try_exists().is_ok_and(|e| !e) && let Some((_, old)) = olds(t).pop() {
+        let _ = fs::rename(old, t);
     }
+}
+
+/// Only remove leftovers belonging to this target. Keep the backups if recovery failed.
+pub(crate) fn sweep_target(t: &Path, restore: bool) {
+    if restore { recover(t); }
+    let backups = olds(t);
+    if restore && !backups.is_empty() && !t.is_file() { return; }
+    for (_, old) in backups {
+        let _ = fs::remove_file(old);
+    }
+    let _ = fs::remove_file(with_ext(t, "new"));
 }
 
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
@@ -195,6 +215,48 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         Dir(d)
+    }
+
+    #[test]
+    fn only_plain_process_ids_name_staging_directories() {
+        assert!(is_staging_dir("update-123"));
+        for name in ["update-", "update-0", "update-+123", "update-00123", "update-4294967296", "update-self-123"] {
+            assert!(!is_staging_dir(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn sweep_only_removes_the_targets_own_swap_files() {
+        let d = dir("sweep");
+        let t = d.join("app.exe");
+        let keep = ["app.exe", "app.exe.older", "app.exe.old.notes", "other.exe.old", "other.exe.new",
+                    "my.exe.old.zip", "app.exe.old+1", "app.exe.old01"];
+        let remove = ["app.exe.old", "APP.EXE.OLD123", "app.exe.new"];
+        for name in keep.into_iter().chain(remove) { fs::write(d.join(name), name).unwrap(); }
+        sweep_target(&t, true);
+        for name in keep { assert_eq!(fs::read_to_string(d.join(name)).unwrap(), name); }
+        for name in remove { assert!(!d.join(name).exists(), "{name}"); }
+    }
+
+    #[test]
+    fn sweep_keeps_backups_until_recovery_succeeds_and_respects_retired_updaters() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("sweep-recover");
+        let t = d.join("app.exe");
+        let old = with_ext(&t, "old");
+        let newest = with_ext(&t, "old42");
+        fs::write(&old, "v1").unwrap();
+        fs::write(&newest, "v2").unwrap();
+        let busy = fs::OpenOptions::new().read(true).share_mode(1).open(&newest).unwrap();
+        sweep_target(&t, true);
+        assert!(!t.exists() && old.exists() && newest.exists());
+        drop(busy);
+        sweep_target(&t, true);
+        assert_eq!(fs::read_to_string(&t).unwrap(), "v2");
+        assert!(!old.exists() && !newest.exists());
+        fs::rename(&t, &old).unwrap();
+        sweep_target(&t, false);
+        assert!(!t.exists() && !old.exists());
     }
 
     #[test]

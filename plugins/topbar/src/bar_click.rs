@@ -170,9 +170,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 (Some(&w), true) => {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
                     let fg = GetForegroundWindow();
-                    // the button's cached list can miss a window the app made or swapped while in front (#2211):
-                    // when it does, ask whether the foreground window is still the button's app by identity
-                    let active = wins.contains(&fg) || (!fg.is_null() && same_app_window(fg, w));
+                    let active = fg == w || (
+                        BTNS.with_borrow(|buttons| can_infer_active_window(fg, uncombine(), buttons))
+                        && same_app_window(fg, w)
+                    );
                     toggle_window(w, fg, active && IsIconic(fg) == 0);
                 }
                 _ => {}
@@ -180,6 +181,12 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         _ => {}
     }
+}
+
+/// A grouped button's cached list can miss a foreground window the app just made or swapped (#2211).
+/// A window with its own button, including on another monitor, already belongs to that button.
+fn can_infer_active_window(fg: HWND, uncombined: bool, buttons: &[Btn]) -> bool {
+    !fg.is_null() && !uncombined && !buttons.iter().any(|b| b.wins.contains(&fg))
 }
 
 /// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
@@ -216,5 +223,31 @@ mod tray_click_tests {
         assert_eq!(tray_click_kind(BAT_I, true), Some(fly::Kind::Quick));
         assert_eq!(tray_click_kind(CLOCK, true), None);
         assert_eq!(tray_click_kind(NONE, false), None);
+    }
+}
+
+#[cfg(test)]
+mod window_click_tests {
+    use super::*;
+
+    fn button(w: HWND, mon: isize) -> Btn {
+        Btn { pin: None, wins: vec![w], icon: null_mut(), mon, title: String::new() }
+    }
+
+    #[test]
+    fn a_foreground_window_on_another_button_cannot_activate_this_one() {
+        let clicked = 1usize as HWND;
+        let foreground = 2usize as HWND;
+        assert!(!can_infer_active_window(foreground, true, &[button(clicked, 0), button(foreground, 0)]));
+        assert!(!can_infer_active_window(foreground, false, &[button(clicked, 0), button(foreground, 1)]));
+    }
+
+    #[test]
+    fn only_grouped_buttons_can_infer_membership_of_unlisted_windows() {
+        let foreground = 2usize as HWND;
+        let buttons = [button(1usize as HWND, 0)];
+        assert!(can_infer_active_window(foreground, false, &buttons));
+        assert!(!can_infer_active_window(foreground, true, &buttons));
+        assert!(!can_infer_active_window(null_mut(), false, &buttons));
     }
 }

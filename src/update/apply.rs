@@ -4,20 +4,15 @@ use super::*;
 /// Leftovers of earlier swaps whose program has exited since.
 pub(super) fn sweep() {
     let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
-    names.clone().flat_map(targets).for_each(|t| super::swap::recover(&t));
-    let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
-    for d in dirs {
-        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
-            let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.contains(".exe.old") || n.ends_with(".exe.new") {
-                let _ = fs::remove_file(e.path());
-            }
-        }
+    for t in names.flat_map(targets) {
+        swap::sweep_target(&t, true);
     }
+    // Settings deliberately retires the standalone updater by renaming it to .old.
+    swap::sweep_target(&i18n::install::updater_exe(), !i18n::install::settings_installed());
     let _ = fs::remove_dir_all(home().join("update")); // legacy fixed staging dir
     // staging dirs of updates that were cut short; ours is made later and the lock keeps others out (not `update-self-*`)
     for e in fs::read_dir(home()).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().strip_prefix("update-").is_some_and(|pid| pid.parse::<u32>().is_ok()) {
+        if swap::is_staging_dir(&e.file_name().to_string_lossy()) {
             let _ = fs::remove_dir_all(e.path());
         }
     }

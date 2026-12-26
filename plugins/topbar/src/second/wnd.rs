@@ -9,10 +9,14 @@ use super::layout::hit;
 
 const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 
+fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
+    (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
+}
+
 /// The previews of the windows behind the button the pointer rests on (#2550).
 unsafe fn preview(hwnd: HWND) {
-    let (on, h) = HOT.get();
-    if on != hwnd || h <= 0 || h >= TAPP || fly::any_open() {
+    let Some(h) = preview_target(hwnd, HOT.get()) else { return };
+    if fly::any_open() {
         return;
     }
     let cx = at_monitor(hwnd, || if crate::mac_dock() { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
@@ -242,5 +246,17 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+#[test]
+fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+    let bar = std::ptr::without_provenance_mut(1);
+    let other = std::ptr::without_provenance_mut(2);
+    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+    assert_eq!(preview_target(bar, (other, 1)), None);
+    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+        assert_eq!(preview_target(bar, (bar, hit)), None);
+    }
 }
 
