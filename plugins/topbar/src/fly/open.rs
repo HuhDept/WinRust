@@ -44,9 +44,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
     if FLY.get() == Some(k) && unsafe { IsWindow(FH.get()) } != 0 {
         return close();
     }
-    // No debounce here: a Win press right after the panel closed (or while it is still fading out) must open it. The bar is
-    // WS_EX_NOACTIVATE, so the click that closes the panel never comes back as a second toggle of its own.
-    close();
+    // Close any previous flyout immediately when another replaces it so two panels never overlap.
+    close_now();
     DEACT.set((None, 0));
     crate::liquid::note("open: start");
     unsafe {
