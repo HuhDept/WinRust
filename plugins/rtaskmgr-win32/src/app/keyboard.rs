@@ -19,6 +19,9 @@ impl App {
         if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().page == Page::Performance {
             return self.do_act(Act::CopyPerf);
         }
+        if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().sel.is_some() {
+            return self.do_act(Act::CopyRow);
+        }
         if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
             unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
             return;
@@ -249,7 +252,7 @@ impl App {
         if !notes.is_empty() {
             let msg = notes.join("; ");
             self.toast(&msg);
-            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
+            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
         }
         if self.hidden() {
             return; // the table, the page lists and the repaint wait until the window is shown
