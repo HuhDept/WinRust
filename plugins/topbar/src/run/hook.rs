@@ -4,7 +4,7 @@ use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{InjectedAction, held_after, match_touchpad_gesture, step_injected_gesture};
 use super::hook_shortcuts::handle_shortcuts;
-use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
+use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after, win_reset_if_stale};
 
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -96,11 +96,17 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             // The opposite stale state: our hook still thinks Win is down, but Windows has both Win keys up (a Win
             // release the hook missed or swallowed). Without this, every later letter would be read as Win+letter
-            // (i -> Settings, e -> file manager, arrows -> snap) until the user presses Win again.
-            if next_win != 0 && sys == 0 {
-                WIN_DOWN.store(0, Relaxed);
-                WIN_ALONE.store(false, Relaxed);
-                WIN_HELD.store(0, Relaxed);
+            // (i -> Settings, e -> file manager, arrows -> snap) until the user presses Win again. The swallow bits
+            // (#3098) belong to the same stale state: a lost Win release inside a protected fullscreen game left
+            // SWALLOWED_WIN set and the hook then ate every key - the "keyboard dead inside the game" report.
+            if let Some(reset) = win_reset_if_stale(next_win, sys) {
+                WIN_DOWN.store(reset.win_down, Relaxed);
+                WIN_ALONE.store(reset.win_alone, Relaxed);
+                WIN_HELD.store(reset.win_held, Relaxed);
+                SWALLOWED_WIN.store(reset.swallowed_win, Relaxed);
+                if reset.clear_swallowed_keys {
+                    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.clear());
+                }
             }
         }
         if k.flags & LLKHF_INJECTED == 0 {
