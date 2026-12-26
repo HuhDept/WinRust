@@ -47,6 +47,7 @@ pub fn dark_mode() {
 
 /// The WinRust style changed (the topbar's broadcast): the lists take the new colours and font, everything repaints.
 pub unsafe fn restyle(h: HWND) {
+    file_preview::restyle();
     unsafe extern "system" fn each(c: HWND, _: LPARAM) -> i32 {
         let mut cls = [0u16; 32];
         let n = GetClassNameW(c, cls.as_mut_ptr(), 32).max(0) as usize;

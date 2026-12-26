@@ -23,18 +23,22 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         nw = nw.min(max_nw);
     }
     let h = (ch - top - status).max(0);
+    let preview = file_preview::window();
+    let pw = file_preview::pane_w(cw - nw - sc(LIST_MARGIN));
     let lx = nw + sc(LIST_MARGIN);
     let side = crate::details::window();
     let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw);
-    let new_list_w = (cw - lx - dw).max(0);
+    // Preview and Details share the right edge. The file list always starts after navigation.
+    let pane = dw.max(pw);
+    let new_list_w = (cw - lx - pane).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
-    let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();
+    let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging() || file_preview::dragging();
     let (prev_nw, prev_dw) = (NAV_LAST_NW.get(), NAV_LAST_DW.get());
-    if live && prev_nw == nw && prev_dw == dw {
+    if live && prev_nw == nw && prev_dw == pane {
         return;
     }
     NAV_LAST_NW.set(nw);
-    NAV_LAST_DW.set(dw);
+    NAV_LAST_DW.set(pane);
     // Live resize (drag / animation): the list moves sideways by the same amount its Name column changes, so Date, Type and
     // Size stay put on screen. Two blits used to break that: SetWindowPos copied the old picture to the new origin (the
     // columns jumped by the move) and LVM_SETCOLUMNWIDTH scrolled them back. Freeze the list, move it without copying its
@@ -42,10 +46,13 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     if live && !active_list.is_null() { SendMessageW(active_list, WM_SETREDRAW, 0, 0); }
     if !main_list.is_null() && new_client_w < old_client_w { fit_browser_columns_w(main_list, new_client_w); }
     let list_flags = SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 };
-    let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32) + (!side.is_null() as i32);
+    let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32) + (!side.is_null() as i32) + (!preview.is_null() as i32);
     let mut hdwp = BeginDeferWindowPos(count);
     if !hdwp.is_null() {
         hdwp = DeferWindowPos(hdwp, nav, ptr::null_mut(), 0, top, nw, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        if !hdwp.is_null() && !preview.is_null() {
+            hdwp = DeferWindowPos(hdwp, preview, ptr::null_mut(), cw - pw, top, pw, h, list_flags);
+        }
         if !hdwp.is_null() && !side.is_null() {
             hdwp = DeferWindowPos(hdwp, side, ptr::null_mut(), cw - dw, top, dw, h, SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 });
         }
@@ -58,6 +65,7 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         if !hdwp.is_null() { EndDeferWindowPos(hdwp); }
     } else {
         MoveWindow(nav, 0, top, nw, h, 1);
+        if !preview.is_null() { MoveWindow(preview, cw - pw, top, pw, h, 1); }
         if !side.is_null() { MoveWindow(side, cw - dw, top, dw, h, 1); }
         if !main_list.is_null() { MoveWindow(main_list, lx, top, new_list_w, h, 1); }
         if !glist.is_null() { MoveWindow(glist, lx, top, new_list_w, h, 1); }
@@ -71,7 +79,8 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         // repaint only what moved, in the same frame as the list: the navigation pane stays put during a details pane drag,
         // and the pane repaints right away instead of waiting behind the pointer messages
         if prev_nw != nw { RedrawWindow(nav, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
-        if prev_dw != dw && !side.is_null() { RedrawWindow(side, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
+        if prev_dw != pane && !preview.is_null() { RedrawWindow(preview, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
+        if prev_dw != pane && !side.is_null() { RedrawWindow(side, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
     }
 }
 

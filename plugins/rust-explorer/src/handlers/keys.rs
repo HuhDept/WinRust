@@ -65,12 +65,16 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
     None
 }
 
-/// Alt+P (the preview pane of Windows' Explorer) and Alt+Shift+P (its details pane): here one pane is both. A shortcut the
+/// Alt+P is the preview pane and Alt+Shift+P is the details pane. A shortcut the
 /// user has put on the key goes first.
 fn details_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> bool {
     use winrust_common::shortcuts::{ALL, MOD_ALT, MOD_SHIFT, Tool};
     vk == 0x50 && (mods == MOD_ALT || mods == MOD_ALT | MOD_SHIFT)
         && !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(mods, vk))
+}
+
+pub(crate) fn pane_key(vk: u32, mods: u32) -> bool {
+    details_key(&winrust_common::shortcuts::snapshot(), vk, mods)
 }
 
 /// The tab a key opens, as in Explorer and the browsers: Shift with the "Next tab" key goes back, Ctrl+1 to Ctrl+8 go to that
@@ -177,8 +181,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         unsafe { keyboard_menu(h, list) };
         return true;
     }
-    if !desk() && details_key(&sc::snapshot(), vk, mods) {
-        details::toggle(h);
+    if !desk() && pane_key(vk, mods) {
+        if mods == sc::MOD_ALT { file_preview::toggle(h); } else { details::toggle(h); }
         return true;
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
@@ -223,7 +227,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn alt_p_is_the_details_pane_unless_the_user_took_it() {
+    fn pane_keys_yield_to_configured_shortcuts() {
         use super::details_key;
         use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
         let mut t = defaults();

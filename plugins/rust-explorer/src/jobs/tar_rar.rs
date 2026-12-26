@@ -48,6 +48,7 @@ library! {
     fn archive_entry_hardlink_w(Entry) -> *const u16;
     fn archive_entry_filetype(Entry) -> u16;
     fn archive_entry_mtime(Entry) -> i64;
+    fn archive_entry_size(Entry) -> i64;
 }
 
 fn lib() -> Option<&'static Lib> {
@@ -179,3 +180,53 @@ fn links_left_out(n: u32) -> String {
 #[cfg(test)]
 #[path = "tar_rar_tests.rs"]
 mod tests;
+
+/// Read the directory on the preview worker. No entry is written or executed.
+pub(crate) fn preview_headers(path: &Path, stale: impl Fn() -> bool) -> Result<(Vec<ArchiveItem>, bool), String> {
+    let reader = Reader::open(path, true)?;
+    let mut rows = Vec::new();
+    let mut budget = 256 * 1024usize;
+    let start = std::time::Instant::now();
+    loop {
+        if stale() || start.elapsed() > Duration::from_secs(3) { return Ok((rows, true)); }
+        let Some(e) = reader.next()? else { return Ok((rows, false)); };
+        if rows.len() >= 500 { return Ok((rows, true)); }
+        if e.is_null() { return Err(reader.error()); }
+        let name = unsafe { text((reader.0.archive_entry_pathname_w)(e)) }.ok_or_else(|| reader.error())?;
+        if name.len() > budget { return Ok((rows, true)); }
+        budget -= name.len();
+        let dir = unsafe { (reader.0.archive_entry_filetype)(e) } & 0xF000 == 0x4000;
+        let size = u64::try_from(unsafe { (reader.0.archive_entry_size)(e) }).ok();
+        let clean = name.replace(['\n', '\r', '\t'], " ").replace('\\', "/");
+        rows.push(ArchiveItem { name: clean.trim_end_matches('/').to_owned(), dir, size });
+    }
+}
+
+pub(crate) struct ArchiveItem { pub name: String, pub dir: bool, pub size: Option<u64> }
+
+/// Read at most a prefix of one text file inside a browsed ZIP. Ignore links
+/// and use no paths from the archive to access the filesystem.
+pub(crate) fn preview_member(path: &Path, inner: &str, limit: usize, stale: impl Fn() -> bool) -> Option<Vec<u8>> {
+    let reader = Reader::open(path, true).ok()?;
+    let start = std::time::Instant::now();
+    while !stale() && start.elapsed() < Duration::from_secs(3) {
+        let e = reader.next().ok()??;
+        if e.is_null() { break; }
+        let name = unsafe { text((reader.0.archive_entry_pathname_w)(e)) }?;
+        if name.replace('\\', "/").trim_start_matches('/') != inner { continue; }
+        let kind = unsafe { (reader.0.archive_entry_filetype)(e) } & 0xF000;
+        if !matches!(kind, 0x8000 | 0) || !unsafe { (reader.0.archive_entry_hardlink_w)(e) }.is_null() { return None; }
+        let mut bytes = vec![0; limit];
+        let mut got = 0;
+        while got < limit && !stale() {
+            let buf = &mut bytes[got..];
+            let n = unsafe { (reader.0.archive_read_data)(reader.1, buf.as_mut_ptr().cast(), buf.len()) };
+            if n < 0 { return None; }
+            if n == 0 { break; }
+            got += n as usize;
+        }
+        bytes.truncate(got);
+        return Some(bytes);
+    }
+    None
+}

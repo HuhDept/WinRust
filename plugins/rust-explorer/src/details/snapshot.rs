@@ -174,7 +174,7 @@ pub(super) unsafe fn paint_icon(dc: HDC, icon: i32, x: i32, y: i32, px: i32) {
 
 /// Draws a preview bitmap (the picture's content) fitted and centered in the `bw` × `bh` box at (x, y), scaled down
 /// if needed.
-pub(super) unsafe fn paint_image(dc: HDC, bmp: HBITMAP, x: i32, y: i32, bw: i32, bh: i32) {
+pub(crate) unsafe fn paint_image(dc: HDC, bmp: HBITMAP, x: i32, y: i32, bw: i32, bh: i32) {
     let mut bm: BITMAP = std::mem::zeroed();
     if GetObjectW(bmp as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 { return; }
     let (w, h) = (bm.bmWidth, bm.bmHeight);
