@@ -39,7 +39,7 @@ thread_local! {
     pub(super) static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
     pub(super) static SEL_ALL: Cell<bool> = const { Cell::new(false) };
     pub(super) static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
-    pub(super) static MRU: RefCell<Vec<&'static str>> = RefCell::new(vec!["🔥", "👍", "😂", "🎉", "❤️", "🦀", "🚀"]);
+    pub(super) static MRU: RefCell<Vec<&'static str>> = RefCell::new(super::recent::load());
     pub(super) static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -61,8 +61,8 @@ pub(super) fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'st
         return pool
             .iter()
             .enumerate()
-            .filter(|(i, e)| e.name.contains(&q) || e.kw.contains(&q) ||
-                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(&q) || kw.contains(&q))))
+            .filter(|(i, e)| q.split_whitespace().all(|word| e.name.contains(word) || e.kw.contains(word) ||
+                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(word) || kw.contains(word)))))
             .map(|(_, e)| e.ch)
             .collect();
     }
@@ -174,7 +174,7 @@ pub(super) unsafe fn pick_char(ch: &'static str) {
         return;
     }
     if !SYM_MODE.get() && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.is_empty())) {
-        MRU.with_borrow_mut(|v| push_mru(v, ch));
+        MRU.with_borrow_mut(|v| { push_mru(v, ch); super::recent::save(v); });
         let hw = HW.get();
         if !hw.is_null() { InvalidateRect(hw, null(), 0); }
     }

@@ -236,17 +236,23 @@ mod fly_tests {
             let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE, -32000, -32000, 100, 100, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             assert!(!hwnd.is_null());
             FH.set(hwnd);
+            reset_start_wheel();
             FLY.set(Some(Kind::Quick));
-            SCROLL_Y.set(80);
+            SCROLL_Y.set(START_WHEEL_STEP_PX);
             ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL_Y.get(), 80);
+            assert_eq!(SCROLL_Y.get(), START_WHEEL_STEP_PX);
             assert_eq!(GetUpdateRect(hwnd, null_mut(), 0), 0);
 
             FLY.set(Some(Kind::Start));
+            proc(hwnd, WM_MOUSEWHEEL, 10 << 16, 0);
+            assert_eq!(SCROLL_Y.get(), START_WHEEL_STEP_PX - 5);
+            assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
+            ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
             assert_eq!(SCROLL_Y.get(), 0);
             assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
+            reset_start_wheel();
             FH.set(null_mut());
             FLY.set(None);
             DestroyWindow(hwnd);
@@ -335,13 +341,23 @@ mod tile_tests {
     }
 
     #[test]
+    fn fly_glass_is_disabled_for_win7_start_only() {
+        assert!(!fly_glass_of(false, Kind::Start, false));
+        assert!(!fly_glass_of(false, Kind::Start, true));
+        assert!(fly_glass_of(true, Kind::Start, false));
+        assert!(!fly_glass_of(true, Kind::Start, true));
+        assert!(fly_glass_of(true, Kind::Quick, true));
+        assert!(fly_glass_of(true, Kind::Cal, true));
+    }
+
+    #[test]
     fn each_start_power_icon_offers_cancel_and_returns_to_the_row() {
         use super::{Act, CONFIRM, power_order, rects, run_act};
         if crate::mac() {
             return; // that style arms the button instead of asking
         }
-        if crate::win7() {
-            return; // the Win7 style keeps power actions behind its power menu
+        if crate::start_win7() {
+            return; // the two-column Win7 Start layout keeps power actions behind its power menu
         }
         let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _guard = HideStartPowerGuard::set(0);
