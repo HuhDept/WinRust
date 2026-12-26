@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
@@ -16,7 +17,7 @@ use winit::window::Theme as WinitTheme;
 use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::color::Color;
-use crate::context::{Context, Cursor, HostCommand, Waker};
+use crate::context::{Context, Cursor, HostCommand, ImageUpload, Waker};
 use crate::geometry::{Rect, vec2};
 pub use crate::gpu::{FrameStats, Quality};
 use crate::gpu::{Gpu, Renderer};
@@ -219,6 +220,40 @@ pub(crate) fn run_ui(
     }
 }
 
+/// Picks the surface format, preferring non-sRGB 8-bit formats.
+fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    formats
+        .iter()
+        .copied()
+        .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
+        .or_else(|| formats.first().copied())
+}
+
+/// The device, surface and renderer for `window`.
+fn graphics(
+    window: &Arc<Window>,
+    o: &Options,
+) -> Result<(Gpu, wgpu::Surface<'static>, wgpu::SurfaceConfiguration, Renderer), String> {
+    let instance = Gpu::instance();
+    let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
+    let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
+    let caps = surface.get_capabilities(&gpu.adapter);
+    let format =
+        pick_surface_format(&caps.formats).ok_or("the surface is not supported by the adapter")?;
+    let size = window.inner_size();
+    let mut config = surface
+        .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
+        .ok_or("the surface is not supported by the adapter")?;
+    config.format = format;
+    config.present_mode =
+        if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
+    config.desired_maximum_frame_latency = 1;
+    surface.configure(&gpu.device, &config);
+    let renderer = Renderer::new(&gpu, format);
+    log::info!("rendering on {}", gpu.describe());
+    Ok((gpu, surface, config, renderer))
+}
+
 struct Live {
     window: Arc<Window>,
     gpu: Gpu,
@@ -242,6 +277,8 @@ struct Host<A: App> {
     last: Instant,
     info: FrameInfo,
     clipboard: Option<arboard::Clipboard>,
+    /// Images on the GPU, kept to upload them again after a device loss.
+    images: Vec<ImageUpload>,
     redraw: bool,
     was_animating: bool,
     error: Option<String>,
@@ -271,6 +308,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         last: Instant::now(),
         info: FrameInfo::default(),
         clipboard: None,
+        images: Vec::new(),
         redraw: true,
         was_animating: false,
         error: None,
@@ -313,28 +351,28 @@ impl<A: App> Host<A> {
         // Must exist before the window is shown.
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         fit_on_screen(&window);
-        let instance = Gpu::instance();
-        let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
-        let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
-        let caps = surface.get_capabilities(&gpu.adapter);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
-            .unwrap_or(caps.formats[0]);
-        let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&gpu.adapter, size.width.max(1), size.height.max(1))
-            .ok_or("the surface is not supported by the adapter")?;
-        config.format = format;
-        config.present_mode =
-            if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
-        config.desired_maximum_frame_latency = 1;
-        surface.configure(&gpu.device, &config);
-        let renderer = Renderer::new(&gpu, format);
-        log::info!("rendering on {}", gpu.describe());
+        let (gpu, surface, config, renderer) = graphics(&window, o)?;
         Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
+    }
+
+    /// A lost device never works again: make a new one for the same window and
+    /// upload the images and glyphs again.
+    fn recover(&mut self) -> Result<(), String> {
+        if !self.live.as_ref().is_some_and(|l| l.gpu.lost.load(Ordering::Relaxed)) {
+            return Ok(());
+        }
+        let Some(Live { window, gpu, surface, config, renderer, cursor, access, ime }) = self.live.take()
+        else {
+            return Ok(());
+        };
+        let next = renderer.next_image();
+        // A window can have only one surface, so the old one goes first.
+        drop((renderer, surface, config, gpu));
+        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options)?;
+        renderer.restore_images(&self.images, next);
+        self.ctx.text.rebuild();
+        self.live = Some(Live { window, gpu, surface, config, renderer, cursor, access, ime });
+        Ok(())
     }
 
     fn frame(&mut self) {
@@ -395,8 +433,12 @@ impl<A: App> Host<A> {
         for u in self.ctx.uploads.drain(..) {
             let id = live.renderer.add_image(u.w, u.h, &u.rgba);
             debug_assert_eq!(id, u.id);
+            // shortcut: a copy of every live image stays in memory for device
+            // loss; let the app supply them again if that gets heavy.
+            self.images.push(u);
         }
         for id in self.ctx.removed_images.drain(..) {
+            self.images.retain(|u| u.id != id);
             live.renderer.remove_image(id);
         }
         live.renderer.upload_atlas(&mut self.ctx.text);
@@ -613,6 +655,11 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::RedrawRequested => {
                 self.redraw = false;
+                if let Err(e) = self.recover() {
+                    self.error = Some(e);
+                    el.exit();
+                    return;
+                }
                 self.frame();
                 dirty = false;
             }
@@ -760,5 +807,23 @@ fn open_url(u: &str) {
     let r = std::process::Command::new("xdg-open").arg(u).spawn();
     if let Err(e) = r {
         log::warn!("could not open {u}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_surface_format_handles_empty_and_prefers_unorm() {
+        assert_eq!(pick_surface_format(&[]), None);
+        assert_eq!(
+            pick_surface_format(&[wgpu::TextureFormat::Bgra8UnormSrgb, wgpu::TextureFormat::Rgba8Unorm]),
+            Some(wgpu::TextureFormat::Rgba8Unorm),
+        );
+        assert_eq!(
+            pick_surface_format(&[wgpu::TextureFormat::Bgra8UnormSrgb]),
+            Some(wgpu::TextureFormat::Bgra8UnormSrgb),
+        );
     }
 }

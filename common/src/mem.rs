@@ -42,7 +42,8 @@ pub struct Lists {
     pub standby: u64,
 }
 
-fn enable_privilege(name: &str) -> bool {
+/// Turns on a privilege this process already holds; false when it does not hold it.
+pub fn enable_privilege(name: &str) -> bool {
     unsafe {
         let mut tok: HANDLE = std::ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut tok) == 0 {
@@ -95,7 +96,7 @@ pub fn should_purge(l: Lists, total: u64) -> bool {
 
 /// The switch file of the auto purge (rtaskmgr's Speed page writes it, topbar's thread acts on it).
 pub fn auto_file() -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join(r"WinRust\autopurge.txt"))
+    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\autopurge.txt"))
 }
 
 pub fn auto_on() -> bool {
