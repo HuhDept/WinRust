@@ -48,10 +48,52 @@ fn unc_server_root(text: &str) -> Option<&str> {
     Some(server)
 }
 
+fn wide_path(path: &Path) -> Vec<u16> { path.as_os_str().encode_wide().collect() }
+
+fn compare(a: &[u16], b: &[u16]) -> Option<std::cmp::Ordering> {
+    let (na, nb) = (i32::try_from(a.len()).ok()?, i32::try_from(b.len()).ok()?);
+    // SAFETY: Both slices stay alive for the call and the lengths count UTF-16 units.
+    let order = unsafe { CompareStringOrdinal(a.as_ptr(), na, b.as_ptr(), nb, 1) };
+    (order != 0).then(|| order.cmp(&CSTR_EQUAL))
+}
+
 /// Compare paths that have already been normalized at input.
 pub fn same_path(a: &Path, b: &Path) -> bool {
-    let (a, b): (Vec<u16>, Vec<u16>) = (a.as_os_str().encode_wide().collect(), b.as_os_str().encode_wide().collect());
-    unsafe { CompareStringOrdinal(a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32, 1) == CSTR_EQUAL }
+    compare(&wide_path(a), &wide_path(b)) == Some(std::cmp::Ordering::Equal)
+}
+
+/// Keep a sorted index for duplicate checks, leaving the actual list in file order.
+#[derive(Default)]
+pub(crate) struct SeenPaths {
+    keys: Vec<Vec<u16>>,
+    linear: bool,
+}
+
+impl SeenPaths {
+    pub(crate) fn insert(&mut self, path: &Path) -> bool {
+        self.insert_with(wide_path(path), compare)
+    }
+
+    fn insert_with(
+        &mut self, key: Vec<u16>, cmp: impl Fn(&[u16], &[u16]) -> Option<std::cmp::Ordering>,
+    ) -> bool {
+        use std::cmp::Ordering::Equal;
+        if !self.linear {
+            let pos = self.keys.binary_search_by(|old| cmp(old, &key).unwrap_or_else(|| {
+                self.linear = true;
+                Equal
+            }));
+            if !self.linear {
+                let Err(i) = pos else { return false };
+                self.keys.insert(i, key);
+                return true;
+            }
+        }
+        // If Windows could not order a pair, use the old equality scan for this list.
+        if self.keys.iter().any(|old| cmp(old, &key) == Some(Equal)) { return false; }
+        self.keys.push(key);
+        true
+    }
 }
 
 fn defaults(folders: &[KnownFolder]) -> Vec<PathBuf> {
@@ -73,9 +115,11 @@ fn decode(text: &str, folders: &[KnownFolder]) -> io::Result<Vec<PathBuf>> {
     } else {
         defaults(folders)
     };
+    let mut seen = SeenPaths::default();
+    for path in &paths { seen.insert(path); }
     for line in lines {
         let Some(path) = normalize(Path::new(if explicit { line } else { line.trim() })) else { continue };
-        if !paths.iter().any(|p| same_path(p, &path)) { paths.push(path); }
+        if seen.insert(&path) { paths.push(path); }
     }
     Ok(paths)
 }
@@ -227,6 +271,23 @@ mod tests {
     fn folders() -> [KnownFolder; 2] {
         [KnownFolder { path: r"C:\Users\ex\Desktop".into(), label: "Desktop", glyph: "" },
             KnownFolder { path: r"D:\My Pictures".into(), label: "Pictures", glyph: "" }]
+    }
+
+    #[test]
+    fn duplicate_pins_keep_the_first_spelling_and_file_order() {
+        let text = format!("{HEADER}\nD:\\Z\nC:\\École\nc:/éCOLE/\nD:\\A\nd:\\z\n");
+        let paths = decode(&text, &folders()).unwrap();
+        assert_eq!(paths, [r"D:\Z", r"C:\École", r"D:\A"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_failed_comparison_falls_back_to_equality_checks() {
+        let mut seen = SeenPaths::default();
+        assert!(seen.insert(Path::new(r"D:\Z")));
+        assert!(seen.insert_with(wide_path(Path::new(r"D:\A")), |_, _| None));
+        assert!(!seen.insert(Path::new(r"d:\a")));
+        assert!(!seen.insert(Path::new(r"d:\z")));
+        assert!(seen.insert(Path::new(r"D:\B")));
     }
 
     #[test]
