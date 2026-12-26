@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod bar_style;
+pub(crate) use bar_style::*;
+
 pub(super) static OPT_VALS: std::sync::OnceLock<[std::sync::atomic::AtomicU32; OPTS.len()]> = std::sync::OnceLock::new();
 
 pub(super) fn appdata_file(name: &str) -> PathBuf {
@@ -42,12 +45,47 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
             raw[Opt::IslandSlim as usize],
             raw[Opt::IslandKeepOpen as usize],
         );
+        vals[Opt::Attention as usize] = attention::Mode::from_opt(vals[Opt::Attention as usize]) as u32;
         vals.map(Into::into)
     })
 }
 
 pub(crate) fn opt(o: Opt) -> u32 {
     opt_vals()[o as usize].load(Relaxed)
+}
+
+/// Windows-style Start's Recent layout. The original toggle saved 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum StartRecentLayout {
+    Off = 0,
+    Vertical = 1,
+    Horizontal = 2,
+}
+
+impl StartRecentLayout {
+    fn from_opt(value: u32) -> Self {
+        match value {
+            1 => Self::Vertical,
+            2 => Self::Horizontal,
+            _ => Self::Off,
+        }
+    }
+}
+
+pub(crate) fn start_recent_layout() -> StartRecentLayout {
+    StartRecentLayout::from_opt(opt(Opt::StartRecent))
+}
+
+#[cfg(test)]
+#[test]
+fn start_recent_layout_preserves_the_legacy_flag() {
+    use StartRecentLayout::*;
+    assert_eq!(StartRecentLayout::from_opt(0), Off);
+    assert_eq!(StartRecentLayout::from_opt(1), Vertical);
+    assert_eq!(StartRecentLayout::from_opt(2), Horizontal);
+    assert_eq!(StartRecentLayout::from_opt(3), Off);
+    assert_eq!([Off as u32, Vertical as u32, Horizontal as u32], [0, 1, 2]);
 }
 
 /// The air on each side of an app icon, in logical px, by the Spacing option: normal, tight, tighter, wide, very wide.
@@ -78,11 +116,12 @@ pub(crate) fn prtsc_region_of(set: u32) -> bool {
 }
 
 pub(crate) fn uncombine() -> bool {
-    opt(Opt::NeverCombine) != 0
+    opt(Opt::NeverCombine) != 0 || side_titles()
 }
 
-pub(super) fn show_labels() -> bool {
-    uncombine() && !vert()
+/// The wide side bar: a row with the title for every window.
+pub(crate) fn side_titles() -> bool {
+    opt(Opt::SideTitles) != 0 && vert()
 }
 
 pub(super) fn fit_mode() -> bool {
@@ -101,9 +140,28 @@ pub(crate) unsafe fn win_title(w: HWND) -> String {
 }
 
 pub(crate) fn set_opt(o: Opt, v: u32) {
+    // StartGrid moved into the typed shared Start preferences; keep this old entry point as a compatible writer.
+    if matches!(o, Opt::StartGrid) {
+        crate::start_prefs::set_grid(v != 0);
+        return;
+    }
     opt_vals()[o as usize].store(v, Relaxed);
+    if matches!(o, Opt::Attention) {
+        let bar = BAR.load(Relaxed) as HWND;
+        if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
+    }
+    if matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) {
+        let bar = BAR.load(Relaxed) as HWND;
+        if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
+    }
     let f = appdata_file(OPTS[o as usize].1);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
+    if matches!(o, Opt::StartProgram) { start_program::forget(); }
+    // The global reset uses the same setting path as the explicit Off choice.
+    if matches!(o, Opt::StartRecent) && StartRecentLayout::from_opt(v) == StartRecentLayout::Off {
+        crate::fly::clear_windows_recent();
+    }
     // Clear legacy Dynamic Island files once the user saves the new rest setting so 0 is not overridden on next start.
     if matches!(o, Opt::IslandRest) {
         for legacy in [Opt::IslandSlim, Opt::IslandKeepOpen] {

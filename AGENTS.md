@@ -14,22 +14,23 @@ Nested `AGENTS.md` files are loaded by most tools when you work in that folder; 
 | `src/install/` | `src/install/AGENTS.md` |
 | adding or changing keyboard shortcuts | `docs/agents/shortcuts.md` |
 | `common/` (texts, style, registry, MFT) | `common/AGENTS.md` |
-| `plugins/topbar`, `plugins/rust-explorer`, `plugins/rust-search`, `plugins/rtaskmgr-win32`, `plugins/rust-settings`, `plugins/wintools`, `plugins/chrome-rs` | the `AGENTS.md` in that folder |
+| `plugins/topbar`, `plugins/rust-explorer`, `plugins/rust-search`, `plugins/rtaskmgr-win32`, `plugins/rust-settings`, `plugins/wintools` | the `AGENTS.md` in that folder |
 | `mods/` | `mods/README.md` |
 
 ## Check every change
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\check.ps1            # clippy (warnings are errors) + tests, all three projects
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1            # clippy (warnings are errors) + tests, both projects
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p topbar  # one workspace package
 powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings out.png   # look at a window
 ```
 
 - Do **not** run `cargo fmt` expecting anything: the code is hand-formatted and `rustfmt.toml` disables it. Match the lines around yours.
 - `cargo test` alone tests only the installer's test targets. Use `--workspace`, or `check.ps1`.
+- `python -X utf8 scripts/check-adr-lines.py` (CI) enforces the ADR-0001 300-line ceiling; files already over it are
+  listed in `GRANDFATHERED` there and may shrink, not grow.
 - The installer has `test = false` (its manifest demands admin). A testable installer module gets its own `[[test]]` in `Cargo.toml`.
 - In unit tests texts are always Russian: use `lang!()` / `en!()` there, not `lang()`.
-- One chrome-rs HTTP test (`cookies_redirects_and_methods_over_http`) fails now and then; rerun before blaming your change.
 
 ## Never without a person asking
 
@@ -48,7 +49,7 @@ start the installer through `explorer.exe` (details in `docs/agents/gotchas.md`)
 |---|---|
 | `src/main.rs` | the `PLUGINS` table and shared state |
 | `src/install/` | what each plugin changes and how it is undone, a file per plugin |
-| `src/cli.rs`, `src/ui.rs`, `src/update/` | command line, window, self update |
+| `src/cli.rs`, `src/ui.rs`, `src/update/` | command line, window (`ui/desk.rs` draws the desktop of components, `ui/layout.rs` places them), self update |
 | `common/` | `winrust-common`: `t!`/`tf!` translations, style, registry, services, processes, MFT. Look here before writing a helper |
 | `plugins/*`, `ReShell/` | the programs; the big ones have their own `AGENTS.md` (see the table above) |
 | `vendor/rust-glass/` | glass renderer, an own Cargo project |
@@ -57,18 +58,19 @@ start the installer through `explorer.exe` (details in `docs/agents/gotchas.md`)
 | `scripts/` | build, check, update and screenshot scripts (PowerShell) |
 | `payload.txt` | the only list of embedded exes |
 
-One Cargo workspace (`target\`), except `plugins/rust-search`, `plugins/chrome-rs` and `vendor/rust-glass`: they need `panic = "unwind"`
+One Cargo workspace (`target\`), except `plugins/rust-search` and `vendor/rust-glass`: they need `panic = "unwind"`
 or are separate projects. More in `docs/agents/gotchas.md`.
 
 Full build: `scripts\build-all.ps1`. Adding a plugin: `docs/agents/build-and-test.md`.
 
 ## Code shape
 
-- A large program is `main.rs` (types, shared state, entry point) plus modules by feature that start with `use super::*;`.
+- Follow `docs/adr/0001-module-size-and-structure.md` (ADR-0001): keep new and refactored Rust source files at or below 300 lines (excluding `#[cfg(test)]`, static/generated data tables, and necessary cohesive tables or FFI/Win32 glue), and group multi-file features into submodules rather than flat files in `src/`.
+- A large program is `main.rs` (types, shared state, entry point) plus modules by feature (using `use super::*;` or `use crate::*;` in nested submodules).
   Put a new function in the module of its feature, not in `main.rs`. State used by one module lives in that module.
 - A long `match` arm of a window procedure or painter becomes its own function (`handlers.rs`, `pages.rs`).
 - Keep logic that needs no Windows call in small pure modules with tests (see `plugins/topbar/src/pinmatch.rs`, `fit.rs`).
 - User-visible texts go through `t!` / `tf!` (12 languages, see `common/AGENTS.md`).
 - Configurable shortcuts go through `common::shortcuts` (see `docs/agents/shortcuts.md`), not hardcoded VK checks.
 - `README*.md` and `ROADMAP*.md` exist in several languages: change them together.
-- Rust 1.85 MSRV (edition 2024): avoid post-1.85 syntax such as `if let ... && ...` let-chains (Rust 1.88); use nested `if` blocks.
+- Rust 1.95 or later (edition 2024): the locked dependencies need it (`sysinfo`).

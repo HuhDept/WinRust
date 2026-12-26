@@ -8,9 +8,9 @@ pub(super) fn rr(v: i32) -> i32 {
     if style().square() { 0 } else { sc(v) }
 }
 
-/// The bar sits at the top of the screen (by position setting or tiling theme).
+/// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
 pub(super) fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || (style() == Style::Tiling && !dock()))
+    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
 }
 
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
@@ -18,18 +18,20 @@ pub(super) fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
 
-/// Whether the bottom-edge bar uses the floating layout (always for Dock and the macOS style; otherwise only when autohide and the option are on).
-pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || (autohide && enabled))
+/// Whether the bottom-edge bar uses the floating layout: always for Dock and the macOS style, with the floating dock
+/// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
+/// option are on.
+pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
+    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 
 /// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
 pub(super) fn dock() -> bool {
-    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating())
+    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 /// The macOS style.
 pub(super) fn mac() -> bool {
@@ -89,10 +91,9 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
         return None;
     }
-    let size = i18n::style::bar_size() as usize % 4;
-    let label_max = sc(160 + [-12, 0, 20, -24][size]);
+    let (_, icon_slot, label_max) = bar_button_limits();
     let start_left = i18n::style::start_left();
-    let gap = sc(4);
+    let gap = bar_gap();
     let (compact_n, labeled_n) = if show_labels() {
         let n = primary_n();
         BTNS.with_borrow(|buttons| {
@@ -104,22 +105,23 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     } else {
         ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
     };
-    // An icon-only button is drawn at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), not at the bar-size icon slot:
-    // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
-    // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
-    // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
-    let compact_w = fit::compact_width(icon_px(), icon_air());
+    // What one icon-only button takes depends on the row: a row with labels draws them at the bar-size icon slot,
+    // a row without them at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), which the icon size setting moves.
+    // Reserving the wrong one left the bar narrower than the row it holds and its last buttons under the tray
+    // chevron and the widget pills (#540, #1915). Labeled buttons are accounted for separately below.
+    let compact_w = fit::compact_reserve(show_labels(), icon_slot, fit::compact_width(icon_px(), icon_air()));
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
-        + if opt(Opt::NoGear) == 0 { sc(GEAR_X.1 + 6) } else { 0 };
+        + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
-        + sc(4) + sys_w() + widgets::width() + sc(24) * tray_count() as i32 + sc(16);
+        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
+        + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_y() -> i32 {
-    if at_top() { -bar_off() } else { bar_top() + bar_off() }
+    if at_top() { barmon::top() - bar_off() } else { bar_top() + bar_off() }
 }
 
 /// Screen y of a popup of height `h` next to the bar: above it, or below it when the bar is at the top.
@@ -134,12 +136,13 @@ pub(super) unsafe fn pop_room() -> i32 {
 }
 
 pub(super) fn display_scale() -> f32 {
-    let s = SCALE.get();
-    if (s - 1.0).abs() > 0.001 {
-        s
-    } else {
-        f32::from_bits(SCALE_BITS.load(Relaxed))
-    }
+    pick_scale(SCALE.get(), f32::from_bits(SCALE_BITS.load(Relaxed)))
+}
+
+/// This thread's scale; a thread that never set one (a worker, 0.0) takes the main bar's. A monitor at 100% is a scale
+/// too: taking it for "not set" drew its bar at the primary monitor's scale (#1267).
+fn pick_scale(own: f32, shared: f32) -> f32 {
+    if own > 0.0 { own } else { shared }
 }
 
 pub(super) fn sc(v: i32) -> i32 {
@@ -154,12 +157,17 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
 
+/// Network, volume, battery and the tray arrow: the size of the tray icons they stand next to (`v` is for 16 px).
+pub(super) fn status_sc(v: i32) -> i32 {
+    sc((v as f32 * tray::tray_px() as f32 / 16.0).round() as i32).max(1)
+}
+
 pub(super) fn bar_h() -> i32 {
     if mac_dock() {
         return mac::bar_height();
     }
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vert() { sc(60 + d) } else { sc(BAR_H + d) }
+    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d) }
 }
 
 pub(super) fn lang_slot() -> i32 {
@@ -171,13 +179,25 @@ pub(super) fn lang_slot() -> i32 {
     if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
 }
 
+/// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
+pub(super) fn net_slot() -> i32 {
+    if opt(Opt::NoNet) != 0 { 0 } else { SYS_WIFI }
+}
+
+/// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
+pub(super) fn vol_slot() -> i32 {
+    if opt(Opt::NoSound) != 0 { 0 } else { SYS_VOL }
+}
+
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
     if mac_dock() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
-    sc(lang_slot() + SYS_WIFI + SYS_VOL + SYS_END + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })
+    let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
+    let pill = net_slot() + vol_slot() + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 };
+    sc(lang_slot() + if pill > 0 { pill + SYS_END } else { 0 })
 }
 
 /// Width and height of `s` in the font `f` of `dc`.
@@ -186,13 +206,24 @@ pub(super) unsafe fn text_size(dc: HDC, f: HFONT, s: &str) -> (i32, i32) {
     winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX)
 }
 
-/// The clock cell: the wider of the time and the date in the bar's own fonts (the ones it paints them with), with the
-/// same air on both sides, so a narrow clock ("9:05") and a wide date sit the same in it.
+/// The clock cell: along a horizontal bar, the wider of the time and the date in the bar's own fonts (with equal air on
+/// both sides); along a vertical side bar, the stacked clock height.
 pub(super) fn clock_w() -> i32 {
+    if opt(Opt::NoClock) != 0 || second::hides().clock {
+        return 0;
+    }
+    if vert() {
+        return paint::vert_clock_h();
+    }
+    clock_width_for(mac_dock())
+}
+
+// Secondary bars always paint the two-line clock, even if the primary uses the dock.
+pub(super) fn clock_width_for(dock: bool) -> i32 {
     unsafe {
         let [f_txt, f_small, _, f_bold] = bar_fonts();
         let dc = CreateCompatibleDC(null_mut());
-        if mac_dock() {
+        if dock {
             let w = text_size(dc, f_txt, &mac::clock_line()).0 + 2 * sc(10);
             DeleteDC(dc);
             return w;
@@ -212,4 +243,14 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
 /// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
     if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    #[test]
+    fn a_monitor_at_100_percent_keeps_its_own_scale() {
+        assert_eq!(super::pick_scale(1.0, 1.5), 1.0);
+        assert_eq!(super::pick_scale(2.0, 1.5), 2.0);
+        assert_eq!(super::pick_scale(0.0, 1.5), 1.5);
+    }
 }
