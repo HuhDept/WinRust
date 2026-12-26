@@ -22,6 +22,7 @@ mod rem_rows;
 mod actions;
 mod actions_panel;
 mod layout;
+mod menu_keys;
 mod open;
 mod panel;
 mod pos;
