@@ -6,7 +6,7 @@ use command::{Target, exe_exists, host};
 use crate::lnk::lnk_target;
 use crate::shell::{log, wide};
 use crate::{NO_WINDOW, quiet};
-use std::{collections::{HashMap, HashSet}, os::windows::process::CommandExt, path::{Path, PathBuf}, ptr};
+use std::{collections::HashSet, os::windows::process::CommandExt, ptr};
 use winrust_common::{reg, startup};
 
 pub(crate) type Values = [(String, u32, Vec<u8>)];
@@ -17,10 +17,8 @@ pub(crate) fn night_light_cmd(run: &Values, approved: &Values) -> Option<(String
     let off = startup::parse_disabled(approved);
     let (_, cmd) = startup::parse_run_values(run).into_iter()
         .find(|(n, _)| n.eq_ignore_ascii_case("WinRustNightLight") && !off.contains(&n.to_lowercase()))?;
-    // Only the actual colour filter may run ahead of the session markers.
-    split_exe_command(&cmd).filter(|(exe, args)| {
-        *args == "--nightlight" && std::path::Path::new(exe).file_name().is_some_and(|n| n.eq_ignore_ascii_case("rust-settings.exe"))
-    })
+    // Only the colour filter may run ahead of the session markers.
+    split_exe_command(&cmd).filter(|(_, args)| args == "--nightlight")
 }
 
 /// The colour filter came up some 30 s after sign-in, with the rest of the Run keys once the bar and the desktop are up (or
@@ -34,45 +32,18 @@ pub(crate) fn start_night_light() {
 pub(crate) struct Entry {
     pub(crate) cmd: String,
     target: Target,
-    run: bool,
     folder: bool,
 }
 
-/// Keep Run order and use the quoted folder spelling for shared entries.
+/// Run commands in order, then the Startup folder.
 pub(crate) fn entries(run: Vec<String>, folder: Vec<String>) -> Vec<Entry> {
-    entries_with(run, folder, command::expand_env)
-}
-
-fn entries_with(run: Vec<String>, folder: Vec<String>, expand: impl Fn(&str) -> String) -> Vec<Entry> {
-    // Only compare whole folder paths as Windows paths. Slashes and dots in arguments are significant.
-    let paths: HashSet<_> = folder.iter().map(|c| PathBuf::from(c.trim_matches('"').to_lowercase())).collect();
-    let mut indices = HashMap::<String, usize>::new();
-    let mut list: Vec<(String, bool, bool)> = Vec::new();
-    for (commands, from_run) in [(run, true), (folder, false)] {
-        for cmd in commands {
-            let expanded = from_run.then(|| expand(&cmd));
-            let line = expanded.as_deref().unwrap_or(&cmd);
-            let mut key = line.strip_prefix('"').and_then(|s| s.strip_suffix('"')).filter(|s| !s.contains('"')).unwrap_or(line).to_lowercase();
-            if let Some(folder_path) = paths.get(Path::new(&key)) {
-                key = folder_path.to_string_lossy().into_owned();
-            }
-            if let Some(&i) = indices.get(&key) {
-                if !from_run {
-                    let (line, _, folder) = &mut list[i];
-                    *folder = true;
-                    *line = cmd;
-                }
-            } else {
-                indices.insert(key, list.len());
-                list.push((cmd, from_run, !from_run));
-            }
-        }
-    }
+    // the same program in the 64- and 32-bit keys starts once
+    let run = startup::dedup_commands(run).into_iter().map(|c| (c, false));
     // topbar's own helper (reshell) is started from our folder, not from its Run entry.
-    list.into_iter().filter(|(cmd, _, _)| {
+    run.chain(folder.into_iter().map(|c| (c, true))).filter(|(cmd, _)| {
         let low = cmd.to_lowercase();
         !low.contains("rs-shell") && !low.contains(r"\topbar\")
-    }).map(|(cmd, run, folder)| Entry { target: command::parse(&cmd), cmd, run, folder }).collect()
+    }).map(|(cmd, folder)| Entry { target: command::parse(&cmd), cmd, folder }).collect()
 }
 
 /// Everything the shell should start at logon (Run commands and Startup folder entries).
@@ -106,50 +77,40 @@ pub(crate) fn startup_run() -> bool {
 
 fn session_id(pid: u32) -> Option<u32> {
     let mut sid = 0;
-    (unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(pid, &mut sid) } != 0).then_some(sid)
+    let ok = unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(pid, &mut sid) };
+    (ok != 0).then_some(sid)
 }
 
 pub(crate) fn same_session(pid: u32) -> bool {
     session_id(pid).is_some_and(|id| Some(id) == session_id(std::process::id()))
 }
 
-fn session_info() -> Option<String> {
-    let sid = session_id(std::process::id())?;
-    Some(format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}"))
+fn session_info() -> String {
+    let sid = session_id(std::process::id()).unwrap_or_default();
+    format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}")
 }
 
-/// Only the creator dispatches. If the registry is unavailable, keep startup best effort.
-pub(crate) fn claim_session_value(name: &str) -> bool {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_WRITE, REG_CREATED_NEW_KEY, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW};
-    let Some(info) = session_info() else { return true };
-    let key = wide(&format!(r"{info}\{name}"));
+/// Writes a volatile value in this session's Explorer key: it must be gone at the next sign-in.
+pub(crate) fn mark_session_value(name: &str) {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW};
+    let key = wide(&format!(r"{}\{name}", session_info()));
     let mut h = ptr::null_mut();
-    let mut disposition = 0;
-    let rc = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, ptr::null(), &mut h, &mut disposition) };
-    if rc != 0 {
-        log(&format!("session marker {name} not written: {rc}"));
-        return !session_value(name);
-    }
-    unsafe { RegCloseKey(h) };
-    disposition == REG_CREATED_NEW_KEY
+    let rc = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, ptr::null(), &mut h, ptr::null_mut()) };
+    if rc == 0 { unsafe { RegCloseKey(h) }; } else { log(&format!("session marker {name} not written: {rc}")); }
 }
 
 pub(crate) fn session_value(name: &str) -> bool {
-    session_info().is_some_and(|info| reg::exists(&format!(r"HKCU\{info}\{name}"), None))
+    reg::exists(&format!(r"HKCU\{}\{name}", session_info()), None)
 }
 
-const COMMANDS_DONE: &str = "WinRustDirectAutostartDone";
-pub(crate) const OVERLAY_DONE: &str = "WinRustAutostartDone";
+/// Our own marker: a later shell or overlay start in this session must not reopen apps the user closed (#1296).
+pub(crate) const AUTOSTART_DONE: &str = "WinRustAutostartDone";
 
-/// Sample Explorer before suppression. Both shells compete for the same command pass.
+/// Reads what Explorer ran before suppressing it, then marks the session as handled.
 pub(crate) fn claim_autostart() -> Markers {
-    let markers = claim_commands(session_markers(), claim_session_value);
+    let markers = session_markers();
+    mark_session_value(AUTOSTART_DONE);
     winrust_common::settings::mark_autostart_done();
-    markers
-}
-
-fn claim_commands(mut markers: Markers, claim: impl FnOnce(&str) -> bool) -> Markers {
-    if !markers.commands_handled { markers.commands_handled = !claim(COMMANDS_DONE); }
     markers
 }
 
@@ -157,27 +118,21 @@ fn claim_commands(mut markers: Markers, claim: impl FnOnce(&str) -> bool) -> Mar
 pub(crate) struct Markers {
     run: bool,
     folder: bool,
-    pub(crate) commands_handled: bool,
-    pub(crate) store_handled: bool,
+    pub(crate) handled: bool,
 }
 
 fn session_markers() -> Markers {
-    let Some(info) = session_info() else { return Markers::default() };
+    let info = session_info();
     read_markers(|name, value| reg::exists(&format!(r"HKCU\{info}\{name}"), value))
 }
 
 fn read_markers(exists: impl Fn(&str, Option<&str>) -> bool) -> Markers {
     let ran = |name: &str| exists(name, None) && !exists(name, Some(winrust_common::settings::AUTOSTART_SUPPRESSED));
-    let store_handled = exists(OVERLAY_DONE, None);
-    Markers {
-        run: ran("RunStuffHasBeenRun"),
-        folder: ran("StartupHasBeenRun"),
-        commands_handled: store_handled || exists(COMMANDS_DONE, None),
-        store_handled,
-    }
+    Markers { run: ran("RunStuffHasBeenRun"), folder: ran("StartupHasBeenRun"), handled: exists(AUTOSTART_DONE, None) }
 }
 
 // Report dispatch immediately. Only the Store replay needs a shortcut's target afterwards.
+// A batch file needs a visible console of its own (prompts, `timeout`): the launcher gives it one, a hidden child cannot.
 pub(crate) fn dispatch_shell(args: &str) -> Option<String> {
     dispatch_shell_with(args, winrust_common::proc::elevated(), |cmd, args| {
         let ok = winrust_common::launch::new_instance(cmd, args, "");
@@ -194,7 +149,7 @@ fn dispatch_shell_with(args: &str, elevated: bool, as_user: impl FnOnce(&str, &s
     direct: impl FnOnce(&str, &str) -> bool) -> Option<String> {
     let cmd = winrust_common::launch::system_program("cmd");
     // Never pass user-controlled commands to an elevated child.
-    let ok = if elevated { as_user(&cmd, args) } else { direct(&cmd, args) };
+    let ok = if elevated || args.starts_with(command::BATCH) { as_user(&cmd, args) } else { direct(&cmd, args) };
     ok.then_some(cmd)
 }
 
@@ -287,12 +242,11 @@ pub(crate) fn missing_autostart<'a>(expected: &'a [String], seen: &HashSet<Strin
 
 /// A later overlay start must not reopen apps the user closed (#1296).
 pub(crate) fn fallback_commands(mut list: Vec<Entry>, seen: &HashSet<String>, markers: Markers) -> Vec<Entry> {
-    if markers.commands_handled { return Vec::new(); }
+    if markers.handled { return Vec::new(); }
     list.retain(|e| match watch(e) {
         Watch::Process(name) => !seen.contains(&name),
         Watch::Other if !e.folder => false,
-        // A shared command may already have run through either source.
-        Watch::HostOrScript | Watch::Other => !(e.run && markers.run || e.folder && markers.folder),
+        Watch::HostOrScript | Watch::Other => !(if e.folder { markers.folder } else { markers.run }),
     });
     list
 }
@@ -309,12 +263,6 @@ mod tests {
     fn run_commands_keep_first_spelling_and_order_case_insensitively() {
         let cmds = ["App.exe --a", "APP.EXE --a", "Other.exe", "other.exe"].map(String::from);
         assert_eq!(commands(entries(cmds.into(), vec![])), ["App.exe --a", "Other.exe"]);
-    }
-
-    #[test]
-    fn markers_use_the_calling_session() {
-        let sid = session_id(std::process::id()).unwrap();
-        assert_eq!(session_info().unwrap(), format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}"));
     }
 
     #[test]
@@ -337,84 +285,30 @@ mod tests {
     }
 
     #[test]
-    fn only_one_shell_dispatches_even_when_both_saw_empty_markers() {
-        let mut claimed = HashSet::new();
-        let direct = claim_commands(Markers::default(), |name| claimed.insert(name.to_owned()));
-        let overlay = claim_commands(Markers::default(), |name| claimed.insert(name.to_owned()));
-        assert!(!direct.commands_handled);
-        assert!(overlay.commands_handled);
-        assert!(!overlay.store_handled && !claimed.contains(OVERLAY_DONE));
+    fn a_handled_session_replays_nothing() {
+        let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
+        let markers = read_markers(|name, value| name == "RunStuffHasBeenRun" || (name == AUTOSTART_DONE && value.is_none()));
+        assert!(!markers.run); // our own suppression marker
+        assert!(markers.handled);
+        assert!(fallback_commands(list, &HashSet::new(), markers).is_empty());
     }
 
     #[test]
-    fn direct_startup_prevents_repeat_commands_but_leaves_store_for_the_overlay() {
-        for (done, store_handled) in [(COMMANDS_DONE, false), (OVERLAY_DONE, true)] {
-            let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
-            let markers = read_markers(|name, value| name == "RunStuffHasBeenRun" || (name == done && value.is_none()));
-            assert!(!markers.run); // ShellAppRuntime's suppression marker
-            assert!(markers.commands_handled);
-            assert_eq!(markers.store_handled, store_handled);
-            assert!(fallback_commands(list, &HashSet::new(), markers).is_empty());
-        }
-    }
-
-    #[test]
-    fn elevated_scripts_use_the_session_user_launcher() {
+    fn batch_files_and_elevated_scripts_use_the_session_user_launcher() {
         let cmd = winrust_common::launch::system_program("cmd");
-        for args in [r#"/d /s /c ""C:\My Scripts\sync.cmd" a.exe""#, r#"/d /c start "" "\\server\share\start.lnk""#] {
-            for success in [true, false] {
-                let result = dispatch_shell_with(args, true, |exe, line| {
+        let batch = r#"/d /s /c ""C:\My Scripts\sync.cmd" a.exe""#;
+        let link = r#"/d /c start "" "\\server\share\start.lnk""#;
+        for success in [true, false] {
+            for (args, elevated) in [(batch, true), (batch, false), (link, true)] {
+                let result = dispatch_shell_with(args, elevated, |exe, line| {
                     assert_eq!((exe, line), (cmd.as_str(), args));
                     success
                 }, |_, _| unreachable!());
                 assert_eq!(result.as_deref(), success.then_some(cmd.as_str()));
-                let result = dispatch_shell_with(args, false, |_, _| unreachable!(), |_, _| success);
-                assert_eq!(result.as_deref(), success.then_some(cmd.as_str()));
             }
+            let result = dispatch_shell_with(link, false, |_, _| unreachable!(), |_, _| success);
+            assert_eq!(result.as_deref(), success.then_some(cmd.as_str()));
         }
-    }
-
-    #[test]
-    fn folder_and_run_share_a_script_but_arguments_stay_distinct() {
-        let script = r"%TEMP%\shared.cmd";
-        let folder = format!(r#""{}\Shared.cmd""#, std::env::var("TEMP").unwrap());
-        let list = entries(vec![script.into(), format!("{script} -extra")], vec![folder]);
-        assert_eq!(list.len(), 2);
-        assert!(list[0].run && list[0].folder);
-        assert!(list[1].run && !list[1].folder);
-    }
-
-    #[test]
-    fn variable_with_a_quoted_startup_path_merges_only_without_arguments() {
-        let folder = r#""C:\My Startup\sync.cmd""#;
-        let list = entries_with(vec!["%JOB%".into(), r#"%JOB% "extra""#.into()], vec![folder.into()],
-            |cmd| cmd.replace("%JOB%", folder));
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].cmd, folder);
-        assert!(list[0].run && list[0].folder);
-        assert_eq!(list[1].cmd, r#"%JOB% "extra""#);
-        assert!(list[1].run && !list[1].folder);
-    }
-
-    #[test]
-    fn shared_script_normalizes_only_the_folder_path() {
-        let folder = r#""C:\My Startup\Sync.cmd""#;
-        let a = r#""C:\My Startup\sync.cmd" a/./b"#;
-        let b = r#""C:\My Startup\sync.cmd" a/b"#;
-        let list = entries([a, r"C:\My Startup\.\sync.cmd", b, r#""C:/My Startup/sync.cmd""#].map(String::from).into(), vec![folder.into()]);
-        assert_eq!(list.iter().map(|e| e.cmd.as_str()).collect::<Vec<_>>(), [a, folder, b]);
-        assert!(list[1].run && list[1].folder);
-        assert_eq!(commands(fallback_commands(list, &HashSet::new(), Markers::default())), [a, folder, b]);
-    }
-
-    #[test]
-    fn shared_shortcut_keeps_run_order_and_the_readable_folder_path() {
-        let link = r#""%APPDATA%\Startup\Store Helper.lnk""#;
-        let absolute = format!(r#""{}\Startup\Store Helper.lnk""#, std::env::var("APPDATA").unwrap());
-        let list = entries(vec![link.into(), "cmd /c echo next".into()], vec![absolute.clone()]);
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].cmd, absolute);
-        assert!(list[0].run && list[0].folder);
     }
 
     #[test]
@@ -423,20 +317,21 @@ mod tests {
         let script = r#""C:\My Scripts\start.VBS" C:\tools\sync.exe"#;
         let both = r#""D:\Autostart\Shared.cmd""#;
         let shortcut = r#""D:\Autostart\missing.lnk""#;
+        let shared = r#""D:\Autostart\shared.cmd""#;
         let unseen = r"C:\b\y.exe /bg";
         let list = || entries(
-            [cmd, r"C:\a\x.exe", script, r#""D:\Autostart\shared.cmd""#, unseen, r#"CMD /C MKDIR "%TEMP%\WR-RAN""#].map(String::from).into(),
+            [cmd, r"C:\a\x.exe", script, shared, unseen, r#"CMD /C MKDIR "%TEMP%\WR-RAN""#].map(String::from).into(),
             vec![both.into(), shortcut.into()],
         );
         let seen = HashSet::from(["x.exe".into(), "cmd.exe".into(), "sync.exe".into()]);
         for (run, folder, expected) in [
-            (false, false, vec![cmd, script, both, unseen, shortcut]),
-            (false, true, vec![cmd, script, unseen]),
-            (true, false, vec![unseen, shortcut]),
+            (false, false, vec![cmd, script, shared, unseen, both, shortcut]),
+            (false, true, vec![cmd, script, shared, unseen]),
+            (true, false, vec![unseen, both, shortcut]),
             (true, true, vec![unseen]),
         ] {
             assert_eq!(commands(fallback_commands(list(), &seen, Markers { run, folder, ..Markers::default() })), expected);
-            assert!(fallback_commands(list(), &seen, Markers { run, folder, commands_handled: true, store_handled: true }).is_empty());
+            assert!(fallback_commands(list(), &seen, Markers { run, folder, handled: true }).is_empty());
         }
     }
 

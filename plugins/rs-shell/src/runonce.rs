@@ -1,4 +1,4 @@
-use crate::autostart::{claim_session_value, dispatch_shell, Values};
+use crate::autostart::{dispatch_shell, mark_session_value, session_value, Values};
 use crate::autostart::command::{self, Target, exe_exists, expand_env, find_in_path, first_arg};
 use crate::shell::log;
 use winrust_common::{reg, startup};
@@ -144,8 +144,8 @@ pub(crate) fn run_once_with(
     out
 }
 
-fn should_run_once(replace: bool, claim: impl FnOnce(&str) -> bool) -> bool {
-    replace && claim(SESSION_MARKER)
+fn should_run_once(replace: bool, handled: bool) -> bool {
+    replace && !handled
 }
 
 pub(crate) fn pending_hkcu_run_once() -> Vec<RunOnceEntry> {
@@ -189,9 +189,10 @@ pub(crate) fn run_hkcu_run_once() {
 
 /// Marks this session's `HKCU\...\RunOnce` pass as handled and runs pending entries on a background thread.
 pub(crate) fn start_hkcu_run_once(replace: bool) {
-    if !should_run_once(replace, claim_session_value) {
+    if !should_run_once(replace, session_value(SESSION_MARKER)) {
         return;
     }
+    mark_session_value(SESSION_MARKER);
     std::thread::spawn(run_hkcu_run_once);
 }
 
@@ -498,9 +499,8 @@ mod tests {
 
     #[test]
     fn only_runs_when_replacing_and_not_yet_handled() {
-        assert!(!should_run_once(false, |_| unreachable!()));
-        let mut claimed = std::collections::HashSet::new();
-        assert!(should_run_once(true, |name| claimed.insert(name.to_owned())));
-        assert!(!should_run_once(true, |name| claimed.insert(name.to_owned())));
+        assert!(!should_run_once(false, false));
+        assert!(should_run_once(true, false));
+        assert!(!should_run_once(true, true));
     }
 }

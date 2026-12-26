@@ -132,7 +132,7 @@ pub(crate) fn run_shell() {
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
     if desktop.exists() && !desktop_up() { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop spawn (user token) -> {ok}")); }
-    if !claim_autostart().commands_handled {
+    if !claim_autostart().handled {
         let list = autostart();
         log(&format!("autostart: {} entries", list.len()));
         for entry in list { launch(entry); }
