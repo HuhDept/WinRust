@@ -51,6 +51,7 @@ pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: ope
 pub(crate) const WM_FENCE_EDIT_KILL: u32 = WM_APP + 53; // fence name box lost focus: commit on the next loop turn
 pub(crate) const WM_SHELL_TRANSFER: u32 = WM_APP + 54; // background shell copy/move/paste worker -> UI
 pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -> UI (next loop turn so Drop returns immediately)
+pub(crate) const WM_DESK_SHELL: u32 = WM_APP + 57; // shell desktop notification (SHChangeNotify) for Desktop Icon Settings sync
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -183,6 +184,7 @@ mod tests {
             ("WM_FENCE_EDIT_KILL", WM_FENCE_EDIT_KILL),
             ("WM_SHELL_TRANSFER", WM_SHELL_TRANSFER),
             ("WM_DROP_TRANSFER", WM_DROP_TRANSFER),
+            ("WM_DESK_SHELL", WM_DESK_SHELL),
             ("WM_ROWS", WM_ROWS),
             ("WM_LINK_MADE", WM_LINK_MADE),
             ("WM_THUMB_ICON", WM_THUMB_ICON),
