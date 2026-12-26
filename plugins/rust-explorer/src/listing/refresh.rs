@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_gone_only_while_its_drive_is_there() {
-        let dir = env::temp_dir().join(format!("rx-gone-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("rx-gone-refresh-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         assert!(!gone(&dir));
         fs::remove_dir(&dir).unwrap();
