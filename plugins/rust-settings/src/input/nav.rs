@@ -87,7 +87,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
         fx::FX.with_borrow_mut(|f| f.enter());
         match i {
             APPS_PAGE => {
-                open_app_search(hwnd);
+                if !mini::active() { open_app_search(hwnd); }
                 ext::read_programs(ping);
             }
             0 => bright::refresh(ping),
@@ -150,6 +150,7 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
         if close_subview(hwnd) {
             return;
         }
+        if mini::back() { mini::restore_mini(hwnd); return; }
         close_prompt(hwnd);
         let search = GetDlgItem(hwnd, APP_SEARCH);
         if !search.is_null() {
