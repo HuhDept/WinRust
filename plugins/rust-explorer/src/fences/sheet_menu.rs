@@ -72,27 +72,27 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     // Only a mapped folder can be restored. On an ordinary storage sheet this command would wipe its membership.
     if is_mirror { menu::item(m, M_UNMAP, "\u{E892}", t!("恢复为收纳格", "Back to an items sheet", ja: "収納に戻す", pt: "Voltar a cerca", zh: "恢复为收纳格", es: "Volver a cerca", de: "Zurück zum Fence", fr: "Revenir à la fence", tr: "Çite dön", tw: "恢復為收納格", ko: "펜스로 돌아가기"), false); }
     menu::sep(m);
-    menu::item(m, M_ICONS, "\u{E8A9}", t!("图标视图", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标视图", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示檢視", ko: "아이콘 보기"), FENCES.lock().map(|f| f.get(i).is_some_and(|f| f.sheets.get(f.active).is_some_and(|s| s.view == View::Icons))).unwrap_or(false));
+    menu::item(m, M_ICONS, "\u{E8A9}", t!("图标视图", "Icons", lo: "ໄອຄອນ", ja: "アイコン", pt: "Ícones", zh: "图标视图", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示檢視", ko: "아이콘 보기"), FENCES.lock().map(|f| f.get(i).is_some_and(|f| f.sheets.get(f.active).is_some_and(|s| s.view == View::Icons))).unwrap_or(false));
     menu::item(m, M_LIST, "\u{EA37}", t!("列表视图", "List", ja: "リスト", pt: "Lista", zh: "列表视图", es: "Lista", de: "Liste", fr: "Liste", tr: "Liste", tw: "清單檢視", ko: "목록 보기"), FENCES.lock().map(|f| f.get(i).is_some_and(|f| f.sheets.get(f.active).is_some_and(|s| s.view == View::List))).unwrap_or(false));
     // the icon size: the desktop's own presets, so a fence matches the desktop's icons step for step
     let sizes = CreatePopupMenu();
     let cur_scale = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.scale)).unwrap_or(100);
     for (id, preset) in SIZES {
         let label = match preset {
-            75 => t!("小图标", "Small icons", ja: "小アイコン", pt: "Ícones pequenos", zh: "小图标", es: "Iconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘"),
+            75 => t!("小图标", "Small icons", lo: "ໄອຄອນນ້ອຍ", ja: "小アイコン", pt: "Ícones pequenos", zh: "小图标", es: "Iconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘"),
             85 => t!("紧凑", "Compact", ja: "コンパクト", pt: "Compacto", zh: "紧凑", es: "Compacto", de: "Kompakt", fr: "Compact", tr: "Kompakt", tw: "緊密", ko: "컴팩트"),
-            125 => t!("大图标", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Iconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘"),
-            _ => t!("中图标", "Medium icons", ja: "中アイコン", pt: "Ícones médios", zh: "中图标", es: "Iconos medianos", de: "Mittlere Symbole", fr: "Icônes moyennes", tr: "Orta simgeler", tw: "中圖示", ko: "중간 아이콘"),
+            125 => t!("大图标", "Large icons", lo: "ໄອຄອນໃຫຍ່", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Iconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘"),
+            _ => t!("中图标", "Medium icons", lo: "ໄອຄອນກາງ", ja: "中アイコン", pt: "Ícones médios", zh: "中图标", es: "Iconos medianos", de: "Mittlere Symbole", fr: "Icônes moyennes", tr: "Orta simgeler", tw: "中圖示", ko: "중간 아이콘"),
         };
         menu::item(sizes, id, "\u{E740}", label, preset == cur_scale);
     }
-    menu::submenu(m, "\u{E740}", t!("图标大小", "Icon size", ja: "アイコンのサイズ", pt: "Tamanho dos ícones", zh: "图标大小", es: "Tamaño de los iconos", de: "Symbolgröße", fr: "Taille des icônes", tr: "Simge boyutu", tw: "圖示大小", ko: "아이콘 크기"), sizes);
+    menu::submenu(m, "\u{E740}", t!("图标大小", "Icon size", lo: "ຂະໜາດໄອຄອນ", ja: "アイコンのサイズ", pt: "Tamanho dos ícones", zh: "图标大小", es: "Tamaño de los iconos", de: "Symbolgröße", fr: "Taille des icônes", tr: "Simge boyutu", tw: "圖示大小", ko: "아이콘 크기"), sizes);
     // The desktop background menu's own three arrange commands, applied to this sheet's item order.
     let sort = CreatePopupMenu();
-    menu::item(sort, M_SORT_NAME, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", es: "Ordenar íconos por nombre", de: "Symbole nach Name sortieren", fr: "Trier les icônes par nom", tr: "Simgeleri ada göre sırala", tw: "依名稱排列圖示"), false);
-    menu::item(sort, M_SORT_DATE, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示"), false);
-    menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示"), false);
-    menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式"), sort);
+    menu::item(sort, M_SORT_NAME, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", lo: "ຈັດລຽງໄອຄອນຕາມຊື່", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", es: "Ordenar íconos por nombre", de: "Symbole nach Name sortieren", fr: "Trier les icônes par nom", tr: "Simgeleri ada göre sırala", tw: "依名稱排列圖示"), false);
+    menu::item(sort, M_SORT_DATE, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", lo: "ຈັດລຽງໄອຄອນຕາມວັນທີ", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示"), false);
+    menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", lo: "ຈັດລຽງໄອຄອນຕາມຂະໜາດ", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示"), false);
+    menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", lo: "ຈັດລຽງຕາມ", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式"), sort);
     menu::sep(m);
     let dissolve = t!("Расформировать фенс", "Dissolve fence", ja: "フェンスを解散", pt: "Dissolver cerca", zh: "解散格子", es: "Disolver valla", de: "Fence auflösen", fr: "Dissoudre la fence", tr: "Çiti dağıt", tw: "解散收納格", ko: "펜스 해산");
     menu::item(m, M_DELETE, "\u{E74D}", dissolve, false);

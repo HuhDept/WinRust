@@ -79,7 +79,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
             }
             CONNECTING.set(None);
-            NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
+            NOTE.set(t!("Отключено", "Disconnected", lo: "ຕັດການເຊື່ອມຕໍ່ແລ້ວ", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
             networks_changed();
         }
         Act::Portal => {

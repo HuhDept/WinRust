@@ -46,9 +46,9 @@ fn switch(name: &'static str, key: &'static str, menu: bool, on: bool) -> Opt {
 
 fn pause(secs: u64) -> String {
     match secs {
-        0 => t!("Никогда", "Never", ja: "なし", pt: "Nunca", zh: "从不", cs: "Nikdy", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", ko: "안 함", uk: "Ніколи").into(),
+        0 => t!("Никогда", "Never", lo: "ບໍ່ເຄີຍ", ja: "なし", pt: "Nunca", zh: "从不", cs: "Nikdy", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", ko: "안 함", uk: "Ніколи").into(),
         60 => t!("1 минута", "1 minute", ja: "1 分", pt: "1 minuto", zh: "1 分钟", cs: "1 minuta", es: "1 minuto", de: "1 Minute", fr: "1 minute", tr: "1 dakika", tw: "1 分鐘", ko: "1분", uk: "1 хвилина").into(),
-        n => tf!("{} с", "{} seconds", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", cs: "{} s", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", ko: "{}초", uk: "{} с", n),
+        n => tf!("{} с", "{} seconds", lo: "{} ວິນາທີ", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", cs: "{} s", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", ko: "{}초", uk: "{} с", n),
     }
 }
 
@@ -74,15 +74,15 @@ pub fn all(s: &Settings) -> Vec<(&'static str, Vec<Opt>)> {
                 pick(t!("Рядом с треем", "Beside the tray", ja: "トレイの隣", pt: "Ao lado da bandeja", zh: "托盘旁边", cs: "Vedle oznamovací oblasti", es: "Junto a la bandeja", de: "Neben dem Infobereich", fr: "À côté de la zone de notification", tr: "Tepsinin yanında", tw: "系統匣旁邊", ko: "트레이 옆", uk: "Поруч із треєм"), "right", !s.left),
             ]),
             choice(t!("Показывать на", "Show on", ja: "表示するモニター", pt: "Mostrar em", zh: "显示在", cs: "Zobrazit na", es: "Mostrar en", de: "Anzeigen auf", fr: "Afficher sur", tr: "Gösterileceği yer", tw: "顯示在", ko: "표시할 모니터", uk: "Показувати на"), "monitors", true, vec![
-                monitors(t!("Все мониторы", "All monitors", ja: "すべてのモニター", pt: "Todos os monitores", zh: "所有显示器", cs: "Všechny monitory", es: "Todos los monitores", de: "Alle Monitore", fr: "Tous les écrans", tr: "Tüm monitörler", tw: "所有顯示器", ko: "모든 모니터", uk: "Усі монітори"), "all", Monitors::All),
-                monitors(t!("Только основной монитор", "Primary monitor only", ja: "メイン モニターのみ", pt: "Apenas o monitor principal", zh: "仅主显示器", cs: "Jen hlavní monitor", es: "Solo el monitor principal", de: "Nur Hauptmonitor", fr: "Écran principal uniquement", tr: "Yalnızca ana monitör", tw: "僅主要顯示器", ko: "주 모니터만", uk: "Лише основний монітор"), "primary", Monitors::Primary),
+                monitors(t!("Все мониторы", "All monitors", lo: "ທຸກໜ້າຈໍ", ja: "すべてのモニター", pt: "Todos os monitores", zh: "所有显示器", cs: "Všechny monitory", es: "Todos los monitores", de: "Alle Monitore", fr: "Tous les écrans", tr: "Tüm monitörler", tw: "所有顯示器", ko: "모든 모니터", uk: "Усі монітори"), "all", Monitors::All),
+                monitors(t!("Только основной монитор", "Primary monitor only", lo: "ໜ້າຈໍຫຼັກເທົ່ານັ້ນ", ja: "メイン モニターのみ", pt: "Apenas o monitor principal", zh: "仅主显示器", cs: "Jen hlavní monitor", es: "Solo el monitor principal", de: "Nur Hauptmonitor", fr: "Écran principal uniquement", tr: "Yalnızca ana monitör", tw: "僅主要顯示器", ko: "주 모니터만", uk: "Лише основний монітор"), "primary", Monitors::Primary),
                 monitors(t!("Только остальные мониторы", "Other monitors only", ja: "メイン以外のモニターのみ", pt: "Apenas os outros monitores", zh: "仅其他显示器", cs: "Jen ostatní monitory", es: "Solo los demás monitores", de: "Nur andere Monitore", fr: "Autres écrans uniquement", tr: "Yalnızca diğer monitörler", tw: "僅其他顯示器", ko: "다른 모니터만", uk: "Лише інші монітори"), "others", Monitors::Others),
             ]),
         ]),
-        (t!("Текст", "Text", ja: "文字", pt: "Texto", zh: "文字", cs: "Text", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字", ko: "텍스트", uk: "Текст"), vec![
-            choice(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", cs: "Velikost", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір"), "size", false, numbers(&[80, 90, 100, 110, 120, 130], s.size, |n| format!("{n} %"))),
+        (t!("Текст", "Text", lo: "ຂໍ້ຄວາມ", ja: "文字", pt: "Texto", zh: "文字", cs: "Text", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字", ko: "텍스트", uk: "Текст"), vec![
+            choice(t!("Размер", "Size", lo: "ຂະໜາດ", ja: "サイズ", pt: "Tamanho", zh: "大小", cs: "Velikost", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір"), "size", false, numbers(&[80, 90, 100, 110, 120, 130], s.size, |n| format!("{n} %"))),
             choice(t!("Ширина", "Width", ja: "幅", pt: "Largura", zh: "宽度", cs: "Šířka", es: "Ancho", de: "Breite", fr: "Largeur", tr: "Genişlik", tw: "寬度", ko: "너비", uk: "Ширина"), "width", false, numbers(&[200, 240, 300, 360, 420, 500, 600], s.width, |n| format!("{n} px"))),
-            choice(t!("Строки", "Lines", ja: "行数", pt: "Linhas", zh: "行数", cs: "Řádky", es: "Líneas", de: "Zeilen", fr: "Lignes", tr: "Satırlar", tw: "行數", ko: "줄 수", uk: "Рядки"), "lines", false, vec![
+            choice(t!("Строки", "Lines", lo: "ເສັ້ນ", ja: "行数", pt: "Linhas", zh: "行数", cs: "Řádky", es: "Líneas", de: "Zeilen", fr: "Lignes", tr: "Satırlar", tw: "行數", ko: "줄 수", uk: "Рядки"), "lines", false, vec![
                 pick(t!("Только текущая", "Only the current one", ja: "現在の行のみ", pt: "Só a atual", zh: "仅当前行", cs: "Jen aktuální", es: "Solo la actual", de: "Nur die aktuelle", fr: "Seulement l’actuelle", tr: "Yalnızca geçerli satır", tw: "僅目前這行", ko: "현재 줄만", uk: "Лише поточний"), "1", s.one),
                 pick(t!("Текущая и следующая", "Current and next", ja: "現在の行と次の行", pt: "Atual e próxima", zh: "当前行和下一行", cs: "Aktuální a další", es: "Actual y siguiente", de: "Aktuelle und nächste", fr: "Actuelle et suivante", tr: "Geçerli ve sonraki", tw: "目前與下一行", ko: "현재 줄과 다음 줄", uk: "Поточний і наступний"), "2", !s.one),
             ]),
@@ -97,7 +97,7 @@ pub fn all(s: &Settings) -> Vec<(&'static str, Vec<Opt>)> {
             switch(t!("Скрывать, если текста нет", "Hide when there are no lyrics", ja: "歌詞がないときは隠す", pt: "Ocultar quando não houver letra", zh: "没有歌词时隐藏", cs: "Skrýt, když chybí text", es: "Ocultar si no hay letra", de: "Ausblenden, wenn es keine Lyrics gibt", fr: "Masquer s’il n’y a pas de paroles", tr: "Söz yoksa gizle", tw: "沒有歌詞時隱藏", ko: "가사가 없으면 숨기기", uk: "Ховати, якщо немає тексту"), "hide_no_lyrics", true, s.hide_no_lyrics),
         ]),
         (t!("Мышь", "Mouse", ja: "マウス", pt: "Mouse", zh: "鼠标", cs: "Myš", es: "Ratón", de: "Maus", fr: "Souris", tr: "Fare", tw: "滑鼠", ko: "마우스", uk: "Миша"), vec![
-            switch(t!("Карточка при наведении", "Preview on hover", ja: "マウスを置くとプレビュー", pt: "Prévia ao passar o mouse", zh: "悬停时显示预览", cs: "Náhled po najetí myší", es: "Vista previa al pasar el ratón", de: "Vorschau beim Darüberfahren", fr: "Aperçu au survol", tr: "Üzerine gelince önizleme", tw: "停留時顯示預覽", ko: "마우스를 올리면 미리 보기", uk: "Картка при наведенні"), "card", true, s.card),
+            switch(t!("Карточка при наведении", "Preview on hover", lo: "ເບິ່ງຕົວຢ່າງເມື່ອຊີ້ເມົາສ໌", ja: "マウスを置くとプレビュー", pt: "Prévia ao passar o mouse", zh: "悬停时显示预览", cs: "Náhled po najetí myší", es: "Vista previa al pasar el ratón", de: "Vorschau beim Darüberfahren", fr: "Aperçu au survol", tr: "Üzerine gelince önizleme", tw: "停留時顯示預覽", ko: "마우스를 올리면 미리 보기", uk: "Картка при наведенні"), "card", true, s.card),
             choice(t!("Левый клик", "Left click", ja: "左クリック", pt: "Clique esquerdo", zh: "左键点击", cs: "Levé kliknutí", es: "Clic izquierdo", de: "Linksklick", fr: "Clic gauche", tr: "Sol tıklama", tw: "左鍵點擊", ko: "왼쪽 클릭", uk: "Ліве клацання"), "click", true, vec![
                 click(t!("Ничего не делает", "Does nothing", ja: "何もしない", pt: "Não faz nada", zh: "无操作", cs: "Nedělá nic", es: "No hace nada", de: "Macht nichts", fr: "Ne fait rien", tr: "Hiçbir şey yapmaz", tw: "無動作", ko: "아무 동작 안 함", uk: "Нічого не робить"), "nothing", Click::Nothing),
                 click(t!("Открывает Spotify", "Opens Spotify", ja: "Spotify を開く", pt: "Abre o Spotify", zh: "打开 Spotify", cs: "Otevře Spotify", es: "Abre Spotify", de: "Öffnet Spotify", fr: "Ouvre Spotify", tr: "Spotify’ı açar", tw: "開啟 Spotify", ko: "Spotify 열기", uk: "Відкриває Spotify"), "spotify", Click::Spotify),

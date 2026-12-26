@@ -63,7 +63,7 @@ fn load() {
             name = property(set, &d, SPDRP_DEVICEDESC);
         }
         if name.is_empty() {
-            name = t!("Неизвестное устройство", "Unknown device", ar: "جهاز غير معروف", ja: "不明なデバイス", pt: "Dispositivo desconhecido", zh: "未知设备", es: "Dispositivo desconocido", de: "Unbekanntes Gerät", fr: "Périphérique inconnu", tr: "Bilinmeyen aygıt", tw: "未知的裝置", ko: "알 수 없는 장치", uk: "Невідомий пристрій").into();
+            name = t!("Неизвестное устройство", "Unknown device", lo: "ອຸປະກອນທີ່ບໍ່ຮູ້ຈັກ", ar: "جهاز غير معروف", ja: "不明なデバイス", pt: "Dispositivo desconhecido", zh: "未知设备", es: "Dispositivo desconocido", de: "Unbekanntes Gerät", fr: "Périphérique inconnu", tr: "Bilinmeyen aygıt", tw: "未知的裝置", ko: "알 수 없는 장치", uk: "Невідомий пристрій").into();
         }
         let (mut status, mut problem) = (0, 0);
         // no status at all = the device is not there now
@@ -83,7 +83,7 @@ fn load() {
     for (i, d) in devs.iter().enumerate() {
         let mut b = [0u16; 256];
         let ok = unsafe { SetupDiGetClassDescriptionW(&d.data.ClassGuid, b.as_mut_ptr(), 256, null_mut()) } != 0;
-        groups.entry(if ok { from_w(&b) } else { t!("Другие устройства", "Other devices", ar: "أجهزة أخرى", tw: "其他裝置", uk: "Інші пристрої", es: "Otros dispositivos", fr: "Autres périphériques", de: "Andere Geräte", tr: "Diğer aygıtlar").into() }).or_default().push(i);
+        groups.entry(if ok { from_w(&b) } else { t!("Другие устройства", "Other devices", lo: "ອຸປະກອນອື່ນໆ", ar: "أجهزة أخرى", tw: "其他裝置", uk: "Інші пристрої", es: "Otros dispositivos", fr: "Autres périphériques", de: "Andere Geräte", tr: "Diğer aygıtlar").into() }).or_default().push(i);
     }
     DEVS.set(devs.clone());
     for (class, mut ids) in groups {
@@ -95,7 +95,7 @@ fn load() {
             let d = &devs[i];
             unfold |= d.problem != 0;
             let label = match (d.absent, d.problem) {
-                (true, _) => format!("{} ({})", d.name, t!("отсутствует", "not connected", ar: "غير متصل", tw: "未連線", uk: "відсутнє", es: "no conectado", fr: "non connecté", de: "nicht angeschlossen", tr: "bağlı değil")),
+                (true, _) => format!("{} ({})", d.name, t!("отсутствует", "not connected", lo: "ບໍ່ໄດ້ເຊື່ອມຕໍ່", ar: "غير متصل", tw: "未連線", uk: "відсутнє", es: "no conectado", fr: "non connecté", de: "nicht angeschlossen", tr: "bağlı değil")),
                 (false, 0) => d.name.clone(),
                 _ => format!("⚠ {}", d.name),
             };
@@ -122,17 +122,17 @@ fn selected_dev() -> Option<Dev> {
 
 fn problem_text(code: u32) -> String {
     match code {
-        0 => t!("Работает нормально", "Working properly", ar: "يعمل بشكل صحيح", tw: "運作正常", uk: "Працює нормально", es: "Funciona correctamente", fr: "Fonctionne correctement", de: "Funktioniert einwandfrei", tr: "Düzgün çalışıyor").into(),
-        22 => t!("Отключено (код 22)", "Disabled (code 22)", ar: "معطّل (الرمز 22)", tw: "已停用 (代碼 22)", uk: "Вимкнено (код 22)", es: "Deshabilitado (código 22)", fr: "Désactivé (code 22)", de: "Deaktiviert (Code 22)", tr: "Devre dışı (kod 22)").into(),
-        28 => t!("Нет драйвера (код 28)", "No driver (code 28)", ar: "لا يوجد برنامج تشغيل (الرمز 28)", tw: "沒有驅動程式 (代碼 28)", uk: "Немає драйвера (код 28)", es: "Sin controlador (código 28)", fr: "Aucun pilote (code 28)", de: "Kein Treiber (Code 28)", tr: "Sürücü yok (kod 28)").into(),
-        c => tf!("Ошибка, код {c}", "Problem, code {c}", ar: "مشكلة، الرمز {c}", tw: "發生問題，代碼 {c}", uk: "Помилка, код {c}", es: "Problema, código {c}", fr: "Problème, code {c}", de: "Problem, Code {c}", tr: "Sorun, kod {c}"),
+        0 => t!("Работает нормально", "Working properly", lo: "ເຮັດວຽກປົກກະຕິ", ar: "يعمل بشكل صحيح", tw: "運作正常", uk: "Працює нормально", es: "Funciona correctamente", fr: "Fonctionne correctement", de: "Funktioniert einwandfrei", tr: "Düzgün çalışıyor").into(),
+        22 => t!("Отключено (код 22)", "Disabled (code 22)", lo: "ປິດຢູ່ (ລະຫັດ 22)", ar: "معطّل (الرمز 22)", tw: "已停用 (代碼 22)", uk: "Вимкнено (код 22)", es: "Deshabilitado (código 22)", fr: "Désactivé (code 22)", de: "Deaktiviert (Code 22)", tr: "Devre dışı (kod 22)").into(),
+        28 => t!("Нет драйвера (код 28)", "No driver (code 28)", lo: "ບໍ່ມີໄດຣເວີ (ລະຫັດ 28)", ar: "لا يوجد برنامج تشغيل (الرمز 28)", tw: "沒有驅動程式 (代碼 28)", uk: "Немає драйвера (код 28)", es: "Sin controlador (código 28)", fr: "Aucun pilote (code 28)", de: "Kein Treiber (Code 28)", tr: "Sürücü yok (kod 28)").into(),
+        c => tf!("Ошибка, код {c}", "Problem, code {c}", lo: "ມີບັນຫາ, ລະຫັດ {c}", ar: "مشكلة، الرمز {c}", tw: "發生問題，代碼 {c}", uk: "Помилка, код {c}", es: "Problema, código {c}", fr: "Problème, code {c}", de: "Problem, Code {c}", tr: "Sorun, kod {c}"),
     }
 }
 
 fn describe() {
     let s = selected_dev().map_or(String::new(), |d| {
-        let status = if d.absent { t!("Не подключено", "Not connected", ar: "غير متصل", tw: "未連線", uk: "Не підключено", es: "No conectado", fr: "Non connecté", de: "Nicht angeschlossen", tr: "Bağlı değil").into() } else { problem_text(d.problem) };
-        format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\nID: {}", d.name, t!("Состояние", "Status", ar: "الحالة", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum"), status, t!("Изготовитель", "Manufacturer", ar: "الشركة المصنّعة", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici"), d.maker, t!("Класс", "Class", ar: "الفئة", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf"), d.class, d.hwid)
+        let status = if d.absent { t!("Не подключено", "Not connected", lo: "ບໍ່ໄດ້ເຊື່ອມຕໍ່", ar: "غير متصل", tw: "未連線", uk: "Не підключено", es: "No conectado", fr: "Non connecté", de: "Nicht angeschlossen", tr: "Bağlı değil").into() } else { problem_text(d.problem) };
+        format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\nID: {}", d.name, t!("Состояние", "Status", lo: "ສະຖານະ", ar: "الحالة", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum"), status, t!("Изготовитель", "Manufacturer", lo: "ຜູ້ຜະລິດ", ar: "الشركة المصنّعة", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici"), d.maker, t!("Класс", "Class", lo: "ປະເພດ", ar: "الفئة", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf"), d.class, d.hwid)
     });
     set_text(ctl_h(1), &s);
 }
@@ -141,9 +141,9 @@ fn change(h: HWND, enable: bool) {
     let Some(d) = selected_dev() else { return };
     if !enable {
         if PROTECTED.contains(&d.class.to_lowercase().as_str()) {
-            return info(h, t!("Это устройство нужно самой системе, отключать его здесь нельзя", "Windows needs this device; it cannot be disabled here", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن تعطيله هنا", tw: "Windows 需要此裝置，無法在此停用", uk: "Цей пристрій потрібен самій системі, вимикати його тут не можна", es: "Windows necesita este dispositivo; no se puede deshabilitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être désactivé ici", de: "Windows braucht dieses Gerät; es kann hier nicht deaktiviert werden", tr: "Windows'un bu aygıta ihtiyacı var; burada devre dışı bırakılamaz"));
+            return info(h, t!("Это устройство нужно самой системе, отключать его здесь нельзя", "Windows needs this device; it cannot be disabled here", lo: "Windows ຕ້ອງການອຸປະກອນນີ້; ບໍ່ສາມາດປິດຢູ່ບ່ອນນີ້ໄດ້", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن تعطيله هنا", tw: "Windows 需要此裝置，無法在此停用", uk: "Цей пристрій потрібен самій системі, вимикати його тут не можна", es: "Windows necesita este dispositivo; no se puede deshabilitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être désactivé ici", de: "Windows braucht dieses Gerät; es kann hier nicht deaktiviert werden", tr: "Windows'un bu aygıta ihtiyacı var; burada devre dışı bırakılamaz"));
         }
-        if !confirm(h, &tf!("Отключить «{}»?", "Disable '{}'?", ar: "تعطيل '{}'؟", tw: "要停用「{}」嗎？", uk: "Вимкнути «{}»?", es: "¿Deshabilitar «{}»?", fr: "Désactiver « {} » ?", de: "„{}“ deaktivieren?", tr: "\"{}\" devre dışı bırakılsın mı?", d.name)) {
+        if !confirm(h, &tf!("Отключить «{}»?", "Disable '{}'?", lo: "ປິດ '{}' ບໍ?", ar: "تعطيل '{}'؟", tw: "要停用「{}」嗎？", uk: "Вимкнути «{}»?", es: "¿Deshabilitar «{}»?", fr: "Désactiver « {} » ?", de: "„{}“ deaktivieren?", tr: "\"{}\" devre dışı bırakılsın mı?", d.name)) {
             return;
         }
     }
@@ -158,7 +158,7 @@ fn change(h: HWND, enable: bool) {
         load();
     } else {
         let code = std::io::Error::last_os_error();
-        info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.")));
+        info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", lo: "ຕ້ອງການສິດຜູ້ດູແລລະບົບ: ເບິ່ງທີ່ເມນູ ການດຳເນີນການ.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.")));
     }
 }
 
@@ -174,12 +174,12 @@ fn driver(h: HWND, what: Driver) {
     let Some(d) = selected_dev() else { return };
     let guard = if what == Driver::Uninstall { removal(&d.class, d.absent) } else { Guard::Free };
     if guard == Guard::Refuse {
-        return info(h, t!("Это устройство нужно самой системе, удалять его здесь нельзя", "Windows needs this device; it cannot be removed here", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن إزالته هنا", tw: "Windows 需要此裝置，無法在此移除", uk: "Цей пристрій потрібен самій системі, видаляти його тут не можна", es: "Windows necesita este dispositivo; no se puede quitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être supprimé ici", de: "Windows braucht dieses Gerät; es kann hier nicht entfernt werden", tr: "Windows'un bu aygıta ihtiyacı var; buradan kaldırılamaz"));
+        return info(h, t!("Это устройство нужно самой системе, удалять его здесь нельзя", "Windows needs this device; it cannot be removed here", lo: "Windows ຕ້ອງການອຸປະກອນນີ້; ບໍ່ສາມາດລຶບອອກຢູ່ບ່ອນນີ້ໄດ້", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن إزالته هنا", tw: "Windows 需要此裝置，無法在此移除", uk: "Цей пристрій потрібен самій системі, видаляти його тут не можна", es: "Windows necesita este dispositivo; no se puede quitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être supprimé ici", de: "Windows braucht dieses Gerät; es kann hier nicht entfernt werden", tr: "Windows'un bu aygıta ihtiyacı var; buradan kaldırılamaz"));
     }
     let ask = match what {
         Driver::Update => None,
-        Driver::Rollback => Some(tf!("Откатить драйвер «{}» к предыдущему?", "Roll '{}' back to its previous driver?", ar: "استرجاع '{}' إلى برنامج تشغيله السابق؟", tw: "要將「{}」回復至先前的驅動程式嗎？", uk: "Відкотити драйвер «{}» до попередньої версії?", es: "¿Volver «{}» a su controlador anterior?", fr: "Restaurer le pilote précédent de « {} » ?", de: "Den vorherigen Treiber von „{}“ wiederherstellen?", tr: "\"{}\" önceki sürücüsüne döndürülsün mü?", d.name)),
-        Driver::Uninstall => Some(tf!("Удалить устройство «{}»?", "Remove the device '{}'?", ar: "إزالة الجهاز '{}'؟", tw: "要移除裝置「{}」嗎？", uk: "Видалити пристрій «{}»?", es: "¿Quitar el dispositivo «{}»?", fr: "Supprimer le périphérique « {} » ?", de: "Das Gerät „{}“ entfernen?", tr: "\"{}\" aygıtı kaldırılsın mı?", d.name)),
+        Driver::Rollback => Some(tf!("Откатить драйвер «{}» к предыдущему?", "Roll '{}' back to its previous driver?", lo: "ຍ້ອນ '{}' ກັບໄປໃຊ້ໄດຣເວີເກົ່າບໍ?", ar: "استرجاع '{}' إلى برنامج تشغيله السابق؟", tw: "要將「{}」回復至先前的驅動程式嗎？", uk: "Відкотити драйвер «{}» до попередньої версії?", es: "¿Volver «{}» a su controlador anterior?", fr: "Restaurer le pilote précédent de « {} » ?", de: "Den vorherigen Treiber von „{}“ wiederherstellen?", tr: "\"{}\" önceki sürücüsüne döndürülsün mü?", d.name)),
+        Driver::Uninstall => Some(tf!("Удалить устройство «{}»?", "Remove the device '{}'?", lo: "ລຶບອຸປະກອນ '{}' ອອກບໍ?", ar: "إزالة الجهاز '{}'؟", tw: "要移除裝置「{}」嗎？", uk: "Видалити пристрій «{}»?", es: "¿Quitar el dispositivo «{}»?", fr: "Supprimer le périphérique « {} » ?", de: "Das Gerät „{}“ entfernen?", tr: "\"{}\" aygıtı kaldırılsın mı?", d.name)),
     };
     if ask.is_some_and(|q| !confirm(h, &q)) {
         return;
@@ -199,12 +199,12 @@ fn driver(h: HWND, what: Driver) {
         let code = std::io::Error::last_os_error();
         // the wizard reports "cancelled" when it is just closed
         if code.raw_os_error() != Some(ERROR_CANCELLED as i32) {
-            info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.")));
+            info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", lo: "ຕ້ອງການສິດຜູ້ດູແລລະບົບ: ເບິ່ງທີ່ເມນູ ການດຳເນີນການ.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.")));
         }
         return;
     }
     if reboot != 0 {
-        info(h, t!("Изменения вступят в силу после перезагрузки", "The change takes effect after a restart", ar: "يسري التغيير بعد إعادة التشغيل", tw: "變更將於重新啟動後生效", uk: "Зміни набудуть чинності після перезавантаження", es: "El cambio surte efecto tras reiniciar", fr: "Le changement prendra effet après un redémarrage", de: "Die Änderung wird nach einem Neustart wirksam", tr: "Değişiklik yeniden başlatınca geçerli olur"));
+        info(h, t!("Изменения вступят в силу после перезагрузки", "The change takes effect after a restart", lo: "ການປ່ຽນແປງຈະມີຜົນຫຼັງຈາກຣີສະຕາດ", ar: "يسري التغيير بعد إعادة التشغيل", tw: "變更將於重新啟動後生效", uk: "Зміни набудуть чинності після перезавантаження", es: "El cambio surte efecto tras reiniciar", fr: "Le changement prendra effet après un redémarrage", de: "Die Änderung wird nach einem Neustart wirksam", tr: "Değişiklik yeniden başlatınca geçerli olur"));
     }
     load();
 }
@@ -225,18 +225,18 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let tree = tree(h, 1);
             let info = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 2);
             CTL.set([tree as isize, info as isize]);
-            menu(h, &[(t!("Действие", "Action", ar: "الإجراء", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem"), &[
-                (1, t!("Включить", "Enable", ar: "تمكين", tw: "啟用", uk: "Увімкнути", es: "Habilitar", fr: "Activer", de: "Aktivieren", tr: "Etkinleştir")),
-                (2, t!("Отключить…", "Disable…", ar: "تعطيل…", tw: "停用…", uk: "Вимкнути…", es: "Deshabilitar…", fr: "Désactiver…", de: "Deaktivieren…", tr: "Devre dışı bırak…")),
+            menu(h, &[(t!("Действие", "Action", lo: "ການດຳເນີນການ", ar: "الإجراء", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem"), &[
+                (1, t!("Включить", "Enable", lo: "ເປີດໃຊ້ງານ", ar: "تمكين", tw: "啟用", uk: "Увімкнути", es: "Habilitar", fr: "Activer", de: "Aktivieren", tr: "Etkinleştir")),
+                (2, t!("Отключить…", "Disable…", lo: "ປິດໃຊ້ງານ…", ar: "تعطيل…", tw: "停用…", uk: "Вимкнути…", es: "Deshabilitar…", fr: "Désactiver…", de: "Deaktivieren…", tr: "Devre dışı bırak…")),
                 (0, ""),
-                (6, t!("Обновить драйвер…", "Update driver…", ar: "تحديث برنامج التشغيل…", tw: "更新驅動程式…", uk: "Оновити драйвер…", es: "Actualizar controlador…", fr: "Mettre à jour le pilote…", de: "Treiber aktualisieren…", tr: "Sürücüyü güncelleştir…")),
-                (7, t!("Откатить драйвер…", "Roll back driver…", ar: "استرجاع برنامج التشغيل…", tw: "回復驅動程式…", uk: "Відкотити драйвер…", es: "Volver al controlador anterior…", fr: "Restaurer le pilote précédent…", de: "Vorherigen Treiber wiederherstellen…", tr: "Sürücüyü geri al…")),
-                (8, t!("Удалить устройство…", "Uninstall device…", ar: "إلغاء تثبيت الجهاز…", tw: "解除安裝裝置…", uk: "Видалити пристрій…", es: "Desinstalar dispositivo…", fr: "Désinstaller le périphérique…", de: "Gerät deinstallieren…", tr: "Aygıtı kaldır…")),
+                (6, t!("Обновить драйвер…", "Update driver…", lo: "ອັບເດດໄດຣເວີ…", ar: "تحديث برنامج التشغيل…", tw: "更新驅動程式…", uk: "Оновити драйвер…", es: "Actualizar controlador…", fr: "Mettre à jour le pilote…", de: "Treiber aktualisieren…", tr: "Sürücüyü güncelleştir…")),
+                (7, t!("Откатить драйвер…", "Roll back driver…", lo: "ຍ້ອນກັບໄດຣເວີ…", ar: "استرجاع برنامج التشغيل…", tw: "回復驅動程式…", uk: "Відкотити драйвер…", es: "Volver al controlador anterior…", fr: "Restaurer le pilote précédent…", de: "Vorherigen Treiber wiederherstellen…", tr: "Sürücüyü geri al…")),
+                (8, t!("Удалить устройство…", "Uninstall device…", lo: "ຖອນການຕິດຕັ້ງອຸປະກອນ…", ar: "إلغاء تثبيت الجهاز…", tw: "解除安裝裝置…", uk: "Видалити пристрій…", es: "Desinstalar dispositivo…", fr: "Désinstaller le périphérique…", de: "Gerät deinstallieren…", tr: "Aygıtı kaldır…")),
                 (0, ""),
-                (9, t!("Показать или скрыть отсутствующие", "Show or hide absent devices", ar: "إظهار الأجهزة الغائبة أو إخفاؤها", tw: "顯示或隱藏未連線的裝置", uk: "Показати або приховати відсутні", es: "Mostrar u ocultar dispositivos ausentes", fr: "Afficher ou masquer les périphériques absents", de: "Nicht angeschlossene Geräte ein- oder ausblenden", tr: "Bağlı olmayan aygıtları göster veya gizle")),
-                (3, t!("Искать новое оборудование", "Scan for hardware changes", ar: "البحث عن تغييرات الأجهزة", tw: "掃描硬體變更", uk: "Шукати нове обладнання", es: "Buscar cambios de hardware", fr: "Rechercher les modifications du matériel", de: "Nach geänderter Hardware suchen", tr: "Donanım değişikliklerini tara")),
-                (4, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5")),
-                (5, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat")),
+                (9, t!("Показать или скрыть отсутствующие", "Show or hide absent devices", lo: "ສະແດງ ຫຼື ເຊື່ອງອຸປະກອນທີ່ບໍ່ໄດ້ເຊື່ອມຕໍ່", ar: "إظهار الأجهزة الغائبة أو إخفاؤها", tw: "顯示或隱藏未連線的裝置", uk: "Показати або приховати відсутні", es: "Mostrar u ocultar dispositivos ausentes", fr: "Afficher ou masquer les périphériques absents", de: "Nicht angeschlossene Geräte ein- oder ausblenden", tr: "Bağlı olmayan aygıtları göster veya gizle")),
+                (3, t!("Искать новое оборудование", "Scan for hardware changes", lo: "ສະແກນຫາການປ່ຽນແປງຮາດແວ", ar: "البحث عن تغييرات الأجهزة", tw: "掃描硬體變更", uk: "Шукати нове обладнання", es: "Buscar cambios de hardware", fr: "Rechercher les modifications du matériel", de: "Nach geänderter Hardware suchen", tr: "Donanım değişikliklerini tara")),
+                (4, t!("Обновить\tF5", "Refresh\tF5", lo: "ໂຫຼດຄືນໃໝ່\tF5", ar: "تحديث\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5")),
+                (5, t!("Перезапустить от администратора", "Restart as administrator", lo: "ຣີສະຕາດໃນສິດຜູ້ດູແລລະບົບ", ar: "إعادة التشغيل كمسؤول", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat")),
             ])]);
             load();
         }
@@ -274,7 +274,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", ar: "إدارة الأجهزة", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", fr: "Gestionnaire de périphériques", de: "Geräte-Manager", tr: "Aygıt Yöneticisi"), 860, 600, proc, MAIN, 0);
+    let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", lo: "ຕົວຈັດການອຸປະກອນ", ar: "إدارة الأجهزة", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", fr: "Gestionnaire de périphériques", de: "Geräte-Manager", tr: "Aygıt Yöneticisi"), 860, 600, proc, MAIN, 0);
     keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }
