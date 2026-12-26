@@ -10,7 +10,7 @@ pub(crate) fn enabled() -> bool { ACTIVE.get() }
 pub(crate) fn load() { ACTIVE.set(place_file().with_file_name("win11-layout").is_file()); }
 pub(super) fn height() -> i32 { sc(if enabled() { 136 } else { CHROME_H }) }
 pub(crate) fn title() -> &'static str {
-    t!("Макет Windows 11", "Windows 11 layout", ja: "Windows 11 レイアウト", pt: "Layout do Windows 11", zh: "Windows 11 布局", cs: "Rozložení Windows 11", es: "Diseño de Windows 11", de: "Windows 11-Layout", fr: "Disposition Windows 11", tr: "Windows 11 düzeni", tw: "Windows 11 版面配置", ko: "Windows 11 레이아웃", uk: "Макет Windows 11")
+    t!("Макет Windows 11", "Windows 11 layout", ar: "تخطيط Windows 11", ja: "Windows 11 レイアウト", pt: "Layout do Windows 11", zh: "Windows 11 布局", cs: "Rozložení Windows 11", es: "Diseño de Windows 11", de: "Windows 11-Layout", fr: "Disposition Windows 11", tr: "Windows 11 düzeni", tw: "Windows 11 版面配置", ko: "Windows 11 레이아웃", uk: "Макет Windows 11")
 }
 
 pub(crate) fn toggle(h: HWND) {
@@ -40,15 +40,15 @@ pub(crate) unsafe fn build_sort_menu() -> HMENU {
     let (col, asc) = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
     // columns of sort_rows: 0 name, 1 modified, 2 type, 3 size
     let cols = [
-        (0usize, "\u{E8D2}", t!("По имени", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", uk: "За назвою")),
-        (1, "\u{E787}", t!("По дате изменения", "Date modified", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "За датою зміни")),
-        (2, "\u{E7C3}", t!("По типу", "Type", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", uk: "За типом")),
-        (3, "\u{E9D9}", t!("По размеру", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", uk: "За розміром")),
+        (0usize, "\u{E8D2}", t!("По имени", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", uk: "За назвою")),
+        (1, "\u{E787}", t!("По дате изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "За датою зміни")),
+        (2, "\u{E7C3}", t!("По типу", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", uk: "За типом")),
+        (3, "\u{E9D9}", t!("По размеру", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", uk: "За розміром")),
     ];
     for (c, glyph, lbl) in cols { menu::item(sort, 20 + c, glyph, lbl, col == c); }
     menu::sep(sort);
-    menu::item(sort, 30, "\u{E74A}", t!("По возрастанию", "Ascending", ja: "昇順", pt: "Crescente", zh: "升序", es: "Ascendente", de: "Aufsteigend", fr: "Croissant", tr: "Artan", tw: "遞增", uk: "За зростанням"), asc);
-    menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減", uk: "За спаданням"), !asc);
+    menu::item(sort, 30, "\u{E74A}", t!("По возрастанию", "Ascending", ar: "تصاعدي", ja: "昇順", pt: "Crescente", zh: "升序", es: "Ascendente", de: "Aufsteigend", fr: "Croissant", tr: "Artan", tw: "遞增", uk: "За зростанням"), asc);
+    menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ar: "تنازلي", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減", uk: "За спаданням"), !asc);
     sort
 }
 
@@ -211,7 +211,7 @@ pub(super) unsafe fn commands(dc: HDC, l: &Layout, can_back: bool, can_fwd: bool
     dropdown(dc, NEW, l.new, "\u{E710}", new_label());
     dropdown(dc, SORT, l.sort, "\u{E8CB}", tip_text(SORT));
     dropdown(dc, VIEW, l.view, "\u{E8FD}", viewmode::title());
-    dropdown(dc, SIDE, l.side, "\u{E8A1}", t!("Сведения", "Details", de: "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", uk: "Відомості"));
+    dropdown(dc, SIDE, l.side, "\u{E8A1}", t!("Сведения", "Details", ar: "التفاصيل", de: "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", uk: "Відомості"));
     if let Some(first) = l.cmds.first() {
         for x in [first.left - sc(10), l.sort.left - sc(12)] {
             fill(dc, rc(x, sc(102), x + 1, sc(122)), pal().line, 0);
