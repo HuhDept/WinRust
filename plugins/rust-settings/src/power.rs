@@ -180,9 +180,9 @@ fn secs_text(s: u32) -> String {
     }
     let (h, m, s) = (s / 3600, s % 3600 / 60, s % 60);
     let mut parts = vec![];
-    if h > 0 { parts.push(tf!("{} ч", "{} h", ja: "{} 時間", de: "{} Std.", tr: "{} sa", tw: "{} 小時", uk: "{} год", h)); }
-    if m > 0 { parts.push(tf!("{} мин", "{} min", ja: "{} 分", de: "{} Min.", tr: "{} dk", tw: "{} 分鐘", uk: "{} хв", m)); }
-    if s > 0 { parts.push(tf!("{} с", "{} s", ja: "{} 秒", de: "{} Sek.", tr: "{} sn", tw: "{} 秒", uk: "{} с", s)); }
+    if h > 0 { parts.push(tf!("{} ч", "{} h", ar: "{} ح", ja: "{} 時間", de: "{} Std.", tr: "{} sa", tw: "{} 小時", uk: "{} год", h)); }
+    if m > 0 { parts.push(tf!("{} мин", "{} min", ar: "{} دقيقة", ja: "{} 分", de: "{} Min.", tr: "{} dk", tw: "{} 分鐘", uk: "{} хв", m)); }
+    if s > 0 { parts.push(tf!("{} с", "{} s", ar: "{} s", ja: "{} 秒", de: "{} Sek.", tr: "{} sn", tw: "{} 秒", uk: "{} с", s)); }
     parts.join(" ")
 }
 

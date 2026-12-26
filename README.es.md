@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Política de firma de código</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Español</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Español</b> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Escritorio de WinRust con el estilo Normal: Rust Explorer y Configuración sobre un fondo azul y naranja, con la barra en la parte inferior mostrando iconos de aplicaciones, CPU y memoria" width="100%"></p>
 

@@ -447,3 +447,28 @@ mod tests {
         assert_eq!(super::win11(), super::windows_build() >= 22000);
     }
 }
+
+/// True when the first strong character is Arabic or Hebrew. Keep Latin paths,
+/// numbers and keyboard shortcuts LTR even while the interface is Arabic.
+pub fn starts_rtl(text: &str) -> bool {
+    for c in text.chars() {
+        if c.is_alphabetic() {
+            return matches!(c, '\u{0590}'..='\u{08ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+        }
+    }
+    false
+}
+
+/// DT_RTLREADING for Win32 text without mirroring the surrounding controls.
+pub fn rtl_reading_flags(text: &str) -> u32 {
+    if starts_rtl(text) { 0x0002_0000 } else { 0 }
+}
+
+#[test]
+fn bidirectional_text_keeps_paths_and_shortcuts_readable() {
+    assert!(starts_rtl("العربية"));
+    assert!(starts_rtl("123 ملف"));
+    assert!(!starts_rtl("Ctrl+Shift+Esc"));
+    assert!(!starts_rtl("C:\\Windows"));
+    assert!(!starts_rtl("123"));
+}

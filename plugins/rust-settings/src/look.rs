@@ -31,11 +31,11 @@ pub(super) fn personal_rows() -> Vec<Row> {
     vec![
         Row::Hint(
             Box::new(Row::Switch(
-                t!("Фон «Аврора»", "Aurora background", ja: "オーロラ背景", pt: "Fundo Aurora", zh: "极光背景", cs: "Pozadí Aurora", es: "Fondo Aurora", de: "Aurora-Hintergrund", fr: "Arrière-plan Aurora", tr: "Aurora arka planı", tw: "極光背景", ko: "오로라 배경", uk: "Тло «Аврора»").into(),
+                t!("Фон «Аврора»", "Aurora background", ar: "خلفية الشفق", ja: "オーロラ背景", pt: "Fundo Aurora", zh: "极光背景", cs: "Pozadí Aurora", es: "Fondo Aurora", de: "Aurora-Hintergrund", fr: "Arrière-plan Aurora", tr: "Aurora arka planı", tw: "極光背景", ko: "오로라 배경", uk: "Тло «Аврора»").into(),
                 aurora_switch,
                 Op::Aurora,
             )),
-            t!("Отключите для сплошного цвета фона из «Своих цветов» или темы", "Turn off for a solid background from Your colors or the theme", ja: "オフにするとカスタム カラーまたはテーマの単色背景になります", pt: "Desative para usar a cor sólida de Suas cores ou do tema", zh: "关闭以使用“自定义颜色”或主题的纯色背景", cs: "Vypnutím použijete plnou barvu pozadí z Vašich barev nebo motivu", es: "Desactívalo para usar un color sólido de Tus colores o del tema", de: "Ausschalten für einen einfarbigen Hintergrund aus Eigene Farben oder dem Design", fr: "Désactivez pour un fond uni issu de Vos couleurs ou du thème", tr: "Renkleriniz veya temadan düz bir arka plan için kapatın", tw: "關閉以使用「自訂色彩」或佈景主題的純色背景", ko: "끄면 사용자 색상 또는 테마의 단색 배경을 사용합니다", uk: "Вимкніть для суцільного кольору тла з «Власних кольорів» або теми").into(),
+            t!("Отключите для сплошного цвета фона из «Своих цветов» или темы", "Turn off for a solid background from Your colors or the theme", ar: "عطّلها لاستخدام خلفية ثابتة من ألوانك أو النسق", ja: "オフにするとカスタム カラーまたはテーマの単色背景になります", pt: "Desative para usar a cor sólida de Suas cores ou do tema", zh: "关闭以使用“自定义颜色”或主题的纯色背景", cs: "Vypnutím použijete plnou barvu pozadí z Vašich barev nebo motivu", es: "Desactívalo para usar un color sólido de Tus colores o del tema", de: "Ausschalten für einen einfarbigen Hintergrund aus Eigene Farben oder dem Design", fr: "Désactivez pour un fond uni issu de Vos couleurs ou du thème", tr: "Renkleriniz veya temadan düz bir arka plan için kapatın", tw: "關閉以使用「自訂色彩」或佈景主題的純色背景", ko: "끄면 사용자 색상 또는 테마의 단색 배경을 사용합니다", uk: "Вимкніть для суцільного кольору тла з «Власних кольорів» або теми").into(),
         ),
         Row::Hint(
             Box::new(Row::Switch(

@@ -188,7 +188,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 SetMenu(h, std::ptr::null_mut());
             }
             sync_view_menu();
-            for (i, name) in [t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", cs: "Soubor", ko: "파일", tw: "檔案", uk: "Файл", ar: "ملف", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya"), t!("Правка", "Edit", ar: "تحرير", ja: "編集", pt: "Editar", zh: "编辑", cs: "Úpravy", ko: "편집", tw: "編輯", uk: "Редагування", ar: "تحرير", es: "Editar", fr: "Édition", de: "Bearbeiten", tr: "Düzen"), t!("Вид", "View", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", cs: "Zobrazení", ko: "보기", tw: "檢視", uk: "Вигляд", ar: "عرض", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm")].into_iter().enumerate() {
+            for (i, name) in [t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", cs: "Soubor", ko: "파일", tw: "檔案", uk: "Файл", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya"), t!("Правка", "Edit", ar: "تحرير", ja: "編集", pt: "Editar", zh: "编辑", cs: "Úpravy", ko: "편집", tw: "編輯", uk: "Редагування", es: "Editar", fr: "Édition", de: "Bearbeiten", tr: "Düzen"), t!("Вид", "View", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", cs: "Zobrazení", ko: "보기", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm")].into_iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
             }
             unsafe { DragAcceptFiles(h, 1) };

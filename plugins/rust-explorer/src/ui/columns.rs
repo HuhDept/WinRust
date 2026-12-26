@@ -264,7 +264,7 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     fit_browser_columns(list);
 }
 
-pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan") }
+pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ar: "مساحة حرة", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {

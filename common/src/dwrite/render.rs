@@ -67,7 +67,7 @@ unsafe fn gdi_fallback(dc: HDC, text: &str, mut r: RECT, color: u32, flags: u32)
     let w: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
         SetTextColor(dc, color);
-        DrawTextW(dc, w.as_ptr(), -1, &mut r, flags);
+        DrawTextW(dc, w.as_ptr(), -1, &mut r, flags | crate::rtl_reading_flags(text));
     }
 }
 
@@ -101,7 +101,7 @@ pub unsafe fn draw_text_clipped(
         return false;
     };
     let parsed = parse_flags(flags);
-    let key = FormatKey::new(spec, parsed);
+    let key = FormatKey::new(spec, parsed, text);
     let premul = is_premultiplied();
     let (cr, cg, cb) = colorref_to_rgb(color);
     let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
@@ -183,7 +183,7 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
     }
     let parsed = parse_flags(flags);
     let measured = unsafe { active_font(dc) }.and_then(|spec| {
-        let key = FormatKey::new(spec, parsed);
+        let key = FormatKey::new(spec, parsed, text);
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mw = if max_w > 0 && parsed.word_break { max_w as f32 } else { 100_000.0 };
         with_engine(|slot| {
@@ -203,6 +203,6 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
     // GDI fallback when DirectWrite is unavailable.
     let w: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let mut r = RECT { left: 0, top: 0, right: max_w.max(0), bottom: 0 };
-    unsafe { DrawTextW(dc, w.as_ptr(), -1, &mut r, flags | DT_CALCRECT) };
+    unsafe { DrawTextW(dc, w.as_ptr(), -1, &mut r, flags | DT_CALCRECT | crate::rtl_reading_flags(text)) };
     (r.right, r.bottom)
 }

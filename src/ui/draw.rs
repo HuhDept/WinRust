@@ -93,7 +93,7 @@ impl Ui {
         SetTextColor(self.dc, color);
         SetBkMode(self.dc, TRANSPARENT as i32);
         let mut r = RECT { left: self.px(b[0]), top: self.px(b[1]), right: self.px(b[2]), bottom: self.px(b[3]) };
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
+        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX | winrust_common::rtl_reading_flags(s));
         SelectObject(self.dc, of);
         DeleteObject(f);
     }
@@ -105,7 +105,7 @@ impl Ui {
         let f = self.font(size, weight, winrust_common::style::sans_face());
         let of = SelectObject(self.dc, f);
         let mut r: RECT = zeroed();
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX | winrust_common::rtl_reading_flags(s));
         SelectObject(self.dc, of);
         DeleteObject(f);
         r.right as f32 / self.s

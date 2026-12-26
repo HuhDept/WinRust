@@ -76,7 +76,7 @@ pub(crate) fn install() -> Result<(), String> {
     }
     let drives = fixed_indexed_drives();
     if drives.is_empty() {
-        return Err(winrust_common::t!("не найдены локальные диски NTFS или ReFS", "no fixed NTFS or ReFS drives found", zh: "未找到使用 NTFS 或 ReFS 的固定磁盘", ja: "NTFS または ReFS の固定ドライブが見つかりません", pt: "Nenhuma unidade fixa NTFS ou ReFS encontrada", cs: "Nenalezen žádný pevný disk NTFS ani ReFS", de: "Keine lokalen NTFS- oder ReFS-Laufwerke gefunden", fr: "Aucun lecteur fixe NTFS ou ReFS trouvé", tr: "Sabit NTFS veya ReFS sürücüsü bulunamadı", ko: "NTFS 또는 ReFS 고정 드라이브를 찾을 수 없습니다", tw: "找不到使用 NTFS 或 ReFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS або ReFS", es: "no se encontraron unidades NTFS o ReFS fijas").into());
+        return Err(winrust_common::t!("не найдены локальные диски NTFS или ReFS", "no fixed NTFS or ReFS drives found", ar: "لم يتم العثور على محركات NTFS أو ReFS ثابتة", zh: "未找到使用 NTFS 或 ReFS 的固定磁盘", ja: "NTFS または ReFS の固定ドライブが見つかりません", pt: "Nenhuma unidade fixa NTFS ou ReFS encontrada", cs: "Nenalezen žádný pevný disk NTFS ani ReFS", de: "Keine lokalen NTFS- oder ReFS-Laufwerke gefunden", fr: "Aucun lecteur fixe NTFS ou ReFS trouvé", tr: "Sabit NTFS veya ReFS sürücüsü bulunamadı", ko: "NTFS 또는 ReFS 고정 드라이브를 찾을 수 없습니다", tw: "找不到使用 NTFS 或 ReFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS або ReFS", es: "no se encontraron unidades NTFS o ReFS fijas").into());
     }
     let _ = ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | Stop-ScheduledTask; Start-Sleep 1"));
     let dir = install_dir();

@@ -206,7 +206,7 @@ pub(super) fn set_drop_description(o: &IDataObject, inserting: bool, original: O
     let msg = if inserting {
         t!("Вставить", "Insert", ar: "إدراج", ja: "挿入", pt: "Inserir", zh: "插入", es: "Insertar", de: "Einfügen", fr: "Insérer", tr: "Ekle", tw: "插入", ko: "삽입", uk: "Вставити")
     } else {
-        t!("Переместить", "Move", ja: "移動", pt: "Mover", zh: "移动", es: "Mover", de: "Verschieben", fr: "Déplacer", tr: "Taşı", tw: "移動", ko: "이동", uk: "Перемістити")
+        t!("Переместить", "Move", ar: "نقل", ja: "移動", pt: "Mover", zh: "移动", es: "Mover", de: "Verschieben", fr: "Déplacer", tr: "Taşı", tw: "移動", ko: "이동", uk: "Перемістити")
     };
     let mut d = DropDesc { kind: 2, message: [0; 260], insert: [0; 260] };
     for (slot, ch) in d.message.iter_mut().zip(msg.encode_utf16()) { *slot = ch; }

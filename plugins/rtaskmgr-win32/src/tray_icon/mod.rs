@@ -83,7 +83,7 @@ pub(crate) fn tray_tooltip(cpu_pct: f32) -> String {
     let pct = rounded_percent(cpu_pct);
     tf!(
         "Диспетчер задач (Rust) — ЦП: {}%",
-        "Task Manager (Rust) — CPU: {}%",
+        "Task Manager (Rust) — CPU: {}%", ar: "إدارة المهام (Rust) — المعالج: {}%",
         ja: "タスク マネージャー (Rust) — CPU: {}%",
         pt: "Gerenciador de Tarefas (Rust) — CPU: {}%",
         zh: "任务管理器（Rust）— CPU：{}%",

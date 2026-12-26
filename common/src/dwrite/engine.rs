@@ -18,6 +18,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_PARAGRAPH_ALIGNMENT_FAR, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
+    DWRITE_READING_DIRECTION_LEFT_TO_RIGHT, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
     DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
@@ -124,9 +125,13 @@ impl Engine {
         }
         .ok()?;
         let _ = unsafe {
-            fmt.SetTextAlignment(match key.h_align {
-                1 => DWRITE_TEXT_ALIGNMENT_CENTER,
-                2 => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            fmt.SetReadingDirection(if key.rtl { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT })
+        };
+        // Preserve physical left/right alignment even for RTL reading direction.
+        let _ = unsafe {
+            fmt.SetTextAlignment(match (key.h_align, key.rtl) {
+                (1, _) => DWRITE_TEXT_ALIGNMENT_CENTER,
+                (2, false) | (0, true) => DWRITE_TEXT_ALIGNMENT_TRAILING,
                 _ => DWRITE_TEXT_ALIGNMENT_LEADING,
             })
         };

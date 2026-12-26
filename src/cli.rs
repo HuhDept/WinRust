@@ -6,7 +6,7 @@ mod preview;
 mod wintools;
 
 fn preview_usage() -> &'static str {
-    t!("Usage: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", "Usage: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", tw: "用法：plugin-launcher install <外掛程式>...|all [--wintools <清單>] --dry-run --json", uk: "Використання: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", es: "Uso: plugin-launcher install <plugin>...|all [--wintools <lista>] --dry-run --json", de: "Verwendung: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json")
+    t!("Usage: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", "Usage: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", ar: "الاستخدام: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", tw: "用法：plugin-launcher install <外掛程式>...|all [--wintools <清單>] --dry-run --json", uk: "Використання: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json", es: "Uso: plugin-launcher install <plugin>...|all [--wintools <lista>] --dry-run --json", de: "Verwendung: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json")
 }
 
 fn plugin_index(name: &str) -> Option<usize> {

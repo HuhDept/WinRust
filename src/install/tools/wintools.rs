@@ -56,7 +56,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
     if replaced.is_empty() {
         return t!(
             "Ничего системного не меняется: добавится только ярлык «Уведомления WinRust» в меню Пуск.",
-            "Nothing in Windows is replaced: only WinRust Notifications is added (Start menu shortcut).",
+            "Nothing in Windows is replaced: only WinRust Notifications is added (Start menu shortcut).", ar: "لا يُستبدل أي شيء في ويندوز؛ تُضاف فقط إشعارات WinRust (اختصار في قائمة ابدأ).",
             ja: "Windows の機能は置き換わりません: スタート メニューに「WinRust 通知」のショートカットだけが追加されます。",
             pt: "Nada no Windows é substituído: apenas o atalho 'WinRust Notificações' é adicionado ao menu Iniciar.",
             zh: "不替换任何 Windows 程序：仅在开始菜单中添加「WinRust 通知」快捷方式。",
@@ -74,7 +74,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
     let list = replaced.join(", ");
     tf!(
         "Выбранные приложения заменят стандартные программы Windows (через реестр, системные файлы не меняются): {list}. Удаление wintools всё возвращает.",
-        "Selected apps will replace Windows' versions (through the registry, system files stay): {list}. Uninstalling wintools brings them back.",
+        "Selected apps will replace Windows' versions (through the registry, system files stay): {list}. Uninstalling wintools brings them back.", ar: "ستحل التطبيقات المحددة محل إصدارات ويندوز (عبر السجل، وتبقى ملفات النظام): {list}. تعيد إزالة wintools الإصدارات الأصلية.",
         ja: "選択したアプリは Windows 標準のものを置き換えます (レジストリ経由、システム ファイルは変更しません): {list}。wintools を削除すると元に戻ります。",
         pt: "Os apps selecionados substituirão os do Windows (pelo registro, os arquivos do sistema não mudam): {list}. Desinstalar o wintools restaura tudo.",
         zh: "所选应用将通过注册表替换对应的 Windows 程序（不修改系统文件）：{list}。卸载 wintools 即可恢复。",

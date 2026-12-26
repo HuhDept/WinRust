@@ -59,7 +59,7 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
         let mut fmts: Vec<IDWriteTextFormat> = Vec::with_capacity(runs.len());
         for run in runs {
             let spec = FontSpec { face: run.face.to_string(), px: run.px.max(1), weight: run.weight, italic: false };
-            match unsafe { eng.format(FormatKey::new(spec, parse_flags(run.flags))) } {
+            match unsafe { eng.format(FormatKey::new(spec, parse_flags(run.flags), run.text)) } {
                 Some(f) => fmts.push(f.clone()),
                 None => return false,
             }

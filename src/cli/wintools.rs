@@ -50,7 +50,7 @@ pub(crate) fn format_wintools_error(err: &WtArgError) -> String {
     match err {
         WtArgError::MissingValue => winrust_common::tf!(
             "укажите приложения после --wintools ({})",
-            "specify apps after --wintools ({})",
+            "specify apps after --wintools ({})", ar: "حدد التطبيقات بعد --wintools ({})",
             ja: "--wintools の後にアプリを指定してください ({})",
             pt: "especifique os apps após --wintools ({})",
             zh: "请在 --wintools 后指定应用（{}）",
@@ -66,7 +66,7 @@ pub(crate) fn format_wintools_error(err: &WtArgError) -> String {
         ),
         WtArgError::InvalidTool(bad) => winrust_common::tf!(
             "неизвестное приложение wintools: {bad} (доступны: {VALID_WT_LIST})",
-            "unknown wintools app: {bad} (available: {VALID_WT_LIST})",
+            "unknown wintools app: {bad} (available: {VALID_WT_LIST})", ar: "تطبيق wintools غير معروف: {bad} (المتاح: {VALID_WT_LIST})",
             ja: "不明な wintools アプリ: {bad} (利用可能: {VALID_WT_LIST})",
             pt: "app wintools desconhecido: {bad} (disponíveis: {VALID_WT_LIST})",
             zh: "未知的 wintools 应用：{bad}（可用：{VALID_WT_LIST}）",

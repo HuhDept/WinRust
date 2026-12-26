@@ -170,7 +170,7 @@ pub(super) fn warn(h: HWND, text: &str) {
 
 /// What to say when `path` did not open; `why`: Windows' own words, if there are any.
 pub(super) fn not_opened_text(path: &Path, why: &str) -> String {
-    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", path.to_string_lossy());
+    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ar: "تعذر فتح \"{}\"", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", path.to_string_lossy());
     format!("{header}\n\n{why}").trim_end().to_string()
 }
 

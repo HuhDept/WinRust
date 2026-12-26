@@ -92,10 +92,11 @@ pub(super) struct FormatKey {
     pub(super) v_align: u8,
     pub(super) word_break: bool,
     pub(super) ellipsis: bool,
+    pub(super) rtl: bool,
 }
 
 impl FormatKey {
-    pub(super) fn new(spec: FontSpec, flags: ParsedFlags) -> Self {
+    pub(super) fn new(spec: FontSpec, flags: ParsedFlags, text: &str) -> Self {
         let face = optical_face(&spec.face, spec.px).to_string();
         Self {
             spec: FontSpec { face, ..spec },
@@ -103,6 +104,7 @@ impl FormatKey {
             v_align: flags.v_align,
             word_break: flags.word_break,
             ellipsis: flags.ellipsis,
+            rtl: crate::starts_rtl(text),
         }
     }
 }
