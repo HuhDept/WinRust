@@ -4,7 +4,7 @@ use winrust_common::t;
 pub(super) const FUNCS: [&str; 10] = ["sqrt", "asin", "acos", "atan", "sin", "cos", "tan", "abs", "log", "ln"];
 pub(super) const WORDS: [&str; 6] = ["exp", "pi", "xor", "and", "or", "e"];
 
-/// Operators by rising precedence: or, xor, and, shifts, then + -, * /, ^, functions. Trigonometry is in degrees.
+/// Operators by rising precedence: or, xor, and, shifts, then + -, * /, ^, functions. Trigonometry is in degrees or radians (`num::RADIANS`).
 /// None = bad expression or no finite result.
 #[cfg(test)]
 pub fn eval(s: &str) -> Option<f64> { calc(s).map(|n| n.v) }
@@ -162,14 +162,14 @@ impl Parser {
                 let x = arg.v;
                 return Some(match f {
                     "sqrt" => x.sqrt(),
-                    // whole multiples of 180 come out as exactly zero
-                    "sin" => round(x.to_radians().sin()),
-                    "cos" => round(x.to_radians().cos()),
-                    "tan" if round(x.to_radians().cos()) == 0.0 => return None,
-                    "tan" => round(x.to_radians().tan()),
-                    "asin" => x.asin().to_degrees(),
-                    "acos" => x.acos().to_degrees(),
-                    "atan" => x.atan().to_degrees(),
+                    // whole multiples of 180, or of π, come out as exactly zero
+                    "sin" => round(super::num::angle(x).sin()),
+                    "cos" => round(super::num::angle(x).cos()),
+                    "tan" if round(super::num::angle(x).cos()) == 0.0 => return None,
+                    "tan" => round(super::num::angle(x).tan()),
+                    "asin" => super::num::shown(x.asin()),
+                    "acos" => super::num::shown(x.acos()),
+                    "atan" => super::num::shown(x.atan()),
                     "log" => x.log10(),
                     _ => x.ln(),
                 }.into());

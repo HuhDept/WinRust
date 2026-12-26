@@ -131,6 +131,16 @@ mod tests {
     }
 
     #[test]
+    fn angles_are_in_degrees_or_radians() {
+        assert_eq!((eval("sin(90)"), eval("atan(1)")), (Some(1.0), Some(45.0)));
+        super::num::RADIANS.set(true);
+        for (s, v) in [("sin(π/2)", "1"), ("cos(π)", "-1"), ("sin(π)", "0"), ("asin(1)-π/2", "0"), ("sin(1)", "0.8414709848079"), ("4*atan(1)-π", "0")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
+        assert_eq!(eval("tan(π/2)"), None);
+    }
+
+    #[test]
     fn evaluates_with_precedence() {
         for (s, v) in [("1+2*3", "7"), ("0,1+0,2", "0.3"), ("-2^2", "-4"), ("2^3^2", "512"), ("sqrt(16)/2", "2"), ("50%*200", "100"), ("(1+2)×3", "9"),
             ("sin(180)", "0"), ("cos(60)", "0.5"), ("log(1000)", "3"), ("5!", "120"), ("0xff and 0x0f", "15"), ("1<<4|1", "17"), ("6 xor 3", "5"), ("7 mod 4", "3"), ("~0", "-1")] {
