@@ -139,10 +139,10 @@ fn hide_pointer(hwnd: HWND) {
 fn hint(i: usize) -> String {
     let (does, action, _) = BUTTONS[i];
     let text = match does {
-        KeyAction::Prev => t!("Предыдущее фото", "Previous picture", ar: "الصورة السابقة", ja: "前の画像", pt: "Foto anterior", zh: "上一张", cs: "Předchozí obrázek", es: "Imagen anterior", de: "Vorheriges Bild", fr: "Image précédente", tr: "Önceki resim", tw: "上一張相片", ko: "이전 사진", uk: "Попереднє фото"),
-        KeyAction::Next => t!("Следующее фото", "Next picture", ar: "الصورة التالية", ja: "次の画像", pt: "Próxima foto", zh: "下一张", cs: "Další obrázek", es: "Imagen siguiente", de: "Nächstes Bild", fr: "Image suivante", tr: "Sonraki resim", tw: "下一張相片", ko: "다음 사진", uk: "Наступне фото"),
-        KeyAction::Print => t!("Печать", "Print", ar: "طباعة", ja: "印刷", pt: "Imprimir", zh: "打印", cs: "Tisk", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк"),
-        _ => t!("Повернуть по часовой", "Rotate clockwise", ar: "التدوير باتجاه عقارب الساعة", ja: "右に回転", pt: "Girar no sentido horário", zh: "顺时针旋转", cs: "Otočit po směru hodinových ručiček", es: "Girar a la derecha", de: "Im Uhrzeigersinn drehen", fr: "Faire pivoter à droite", tr: "Sağa döndür", tw: "順時針旋轉", ko: "시계 방향으로 회전", uk: "Повернути за годинниковою"),
+        KeyAction::Prev => t!("Предыдущее фото", "Previous picture", ar: "الصورة السابقة", ja: "前の画像", pt: "Foto anterior", zh: "上一张", cs: "Předchozí obrázek", es: "Imagen anterior", de: "Vorheriges Bild", fr: "Image précédente", tr: "Önceki resim", tw: "上一張相片", ko: "이전 사진", uk: "Попереднє фото", pl: "Poprzednie zdjęcie"),
+        KeyAction::Next => t!("Следующее фото", "Next picture", ar: "الصورة التالية", ja: "次の画像", pt: "Próxima foto", zh: "下一张", cs: "Další obrázek", es: "Imagen siguiente", de: "Nächstes Bild", fr: "Image suivante", tr: "Sonraki resim", tw: "下一張相片", ko: "다음 사진", uk: "Наступне фото", pl: "Następne zdjęcie"),
+        KeyAction::Print => t!("Печать", "Print", ar: "طباعة", ja: "印刷", pt: "Imprimir", zh: "打印", cs: "Tisk", es: "Imprimir", de: "Drucken", fr: "Imprimer", tr: "Yazdır", tw: "列印", ko: "인쇄", uk: "Друк", pl: "Drukuj"),
+        _ => t!("Повернуть по часовой", "Rotate clockwise", ar: "التدوير باتجاه عقارب الساعة", ja: "右に回転", pt: "Girar no sentido horário", zh: "顺时针旋转", cs: "Otočit po směru hodinových ručiček", es: "Girar a la derecha", de: "Im Uhrzeigersinn drehen", fr: "Faire pivoter à droite", tr: "Sağa döndür", tw: "順時針旋轉", ko: "시계 방향으로 회전", uk: "Повернути за годинниковою", pl: "Obróć w prawo"),
     };
     let key = shortcuts::get(action);
     if key.is_none() { text.into() } else { format!("{text}  ({})", key.format()) }

@@ -253,7 +253,7 @@ impl App {
             let msg = notes.join("; ");
             self.toast(&msg);
             if let Ok(mut meter) = self.tray_meter.try_borrow_mut() {
-                meter.notify(&self.tray, t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань"), &msg);
+                meter.notify(&self.tray, t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań"), &msg);
             }
         }
         if self.hidden() {
