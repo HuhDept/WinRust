@@ -125,6 +125,36 @@ fn http_status_mapping_covers_rate_limit_auth_and_expiry() {
 }
 
 #[test]
+fn http_403_truncates_multibyte_utf8_at_char_boundaries() {
+    let hdrs = [("X-RateLimit-Remaining".into(), "50".into())];
+    // 159 ASCII bytes + multibyte char crossing byte offset 160 (2-, 3-, and 4-byte UTF-8).
+    for ch in ['é', '中', '😀'] {
+        let expected = format!("{}{ch}", "a".repeat(159));
+        let body = format!("{expected}tail");
+        assert!(body.len() > 160 && !body.is_char_boundary(160));
+        assert_eq!(map_http_status(403, &hdrs, &body), DevError::Forbidden(expected));
+    }
+    // Long Chinese and emoji-containing responses truncate cleanly to 160 Unicode scalar values.
+    let long_zh_emoji = "權限不足😀".repeat(60);
+    assert!(long_zh_emoji.chars().count() > 160);
+    let expected: String = long_zh_emoji.chars().take(160).collect();
+    assert_eq!(map_http_status(403, &hdrs, &long_zh_emoji), DevError::Forbidden(expected));
+    // Short and exactly 160-character responses remain intact (ASCII and multibyte).
+    assert_eq!(map_http_status(403, &hdrs, "denied"), DevError::Forbidden("denied".into()));
+    let exact_ascii = "x".repeat(160);
+    assert_eq!(map_http_status(403, &hdrs, &exact_ascii), DevError::Forbidden(exact_ascii));
+    let exact_utf8 = "中".repeat(160);
+    assert!(exact_utf8.len() > 160 && exact_utf8.chars().count() == 160);
+    assert_eq!(map_http_status(403, &hdrs, &exact_utf8), DevError::Forbidden(exact_utf8));
+    // Rate-limit detection remains unaffected even with multibyte content.
+    assert_eq!(map_http_status(403, &hdrs, &format!("{} rate limit exceeded", "中".repeat(60))), DevError::RateLimited(None));
+    assert_eq!(
+        map_http_status(403, &[("X-RateLimit-Remaining".into(), "0".into()), ("X-RateLimit-Reset".into(), "999".into())], &long_zh_emoji),
+        DevError::RateLimited(Some("999".into()))
+    );
+}
+
+#[test]
 fn redirect_and_url_guards_block_unsafe_hosts_and_strip_auth() {
     assert!(parse_https_url("http://api.github.com/repos").is_err());
     assert!(parse_https_url("https://user:pass@api.github.com/repos").is_err());
