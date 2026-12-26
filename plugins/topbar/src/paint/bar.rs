@@ -26,18 +26,17 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
     }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
-    let bg = if style().glass() {
+    if style().glass() {
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
         liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));
         liquid::base(hwnd, bits, cr.right, h, mac::radius(h), liquid::Mat::Bar, true);
         liquid::home(None);
-        Vec::new()
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
-        if per_pixel { background(bits, cr.right, h) } else { Vec::new() }
-    };
+        if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, h, &mut s.borrow_mut())); }
+    }
     let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
@@ -266,8 +265,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
+    } else if per_pixel {
+        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
     } else {
-        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
+        present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
     SelectObject(dc, of);
     if BUSY.get() {

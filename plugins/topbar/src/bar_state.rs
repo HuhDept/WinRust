@@ -259,6 +259,9 @@ thread_local! {
     pub(crate) static TRAYFLY: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
     pub(crate) static ORDER: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // unpinned windows in the order their buttons were added
+    // the per-pixel compositing snapshot of the bar's background, kept across paints so the screen-sized copy is
+    // not reallocated every frame. The main bar and each secondary bar share it; their paints never interleave.
+    pub(crate) static BG_SNAP: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // hover fade per element: (0..1, last update ms)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // a fade is still running: the painter asks for another frame
     pub(crate) static BAR_P: Cell<f32> = const { Cell::new(0.0) }; // bar slide: 0 = off screen, 1 = in place

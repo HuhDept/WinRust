@@ -210,15 +210,16 @@ pub(crate) unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i3
     (f.dc, f.bits)
 }
 
-/// The background alone, taken before anything is drawn over it; empty without per-pixel alpha.
-pub(crate) unsafe fn background(bits: *mut u32, w: i32, h: i32) -> Vec<u32> {
+/// The background alone, into `out`, which the caller keeps across paints (BG_SNAP); empty without a back buffer.
+pub(crate) unsafe fn background(bits: *mut u32, w: i32, h: i32, out: &mut Vec<u32>) {
+    out.clear();
     if bits.is_null() {
-        return Vec::new();
+        return;
     }
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, (w.max(1) * h.max(1)) as usize);
     px.iter_mut().for_each(|p| *p &= 0x00FF_FFFF);
-    px.to_vec()
+    out.extend_from_slice(px);
 }
 
 /// One premultiplied pixel: the background fades to `a`, whatever was drawn over it stays solid. GDI leaves alpha 0
