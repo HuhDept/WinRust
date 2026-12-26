@@ -1,5 +1,5 @@
 use super::*;
-use super::volume::{copy_file, io_threads, long_path};
+use super::volume::{BIG, copy_file, io_threads, long_path, separate_disks};
 use super::under::Under;
 use super::walk::{Entry, free_name_beside, is_folder_link, path_inside, walk_in_with};
 use crate::exact as fs;
@@ -211,7 +211,9 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
                     if !p.wait() { break; }
                     p.set_current(&e.1);
                     let dst = to.join(&e.1);
-                    match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p)) {
+                    // a move stays with the cache: it reads the whole copy back before the source goes
+                    let unbuffered = separate_ssds || (!then_delete && e.2.unwrap() >= BIG && separate_disks(&e.0, to));
+                    match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), unbuffered, p)) {
                         Ok(true) => {
                             mutated.store(true, Relaxed);
                             _ = p.files.fetch_add(1, Relaxed);
