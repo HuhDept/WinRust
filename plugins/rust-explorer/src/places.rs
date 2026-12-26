@@ -53,7 +53,7 @@ pub(super) fn follow_wallpaper(h: HWND) {
     );
     if READY.swap(false, Relaxed) || refit {
         reload_wall();
-        unsafe { InvalidateRect(h, ptr::null(), 1) };
+        unsafe { desk::invalidate_wallpaper_host(); InvalidateRect(h, ptr::null(), 1); }
         let list = ST.with_borrow(|st| st.list);
         unsafe { desk_alpha::invalidate_wallpaper(list); InvalidateRect(list, ptr::null(), 1); }
     }

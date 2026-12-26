@@ -1,15 +1,80 @@
-//! Shell and overlay share a single watchdog and the same topbar startup path.
+//! Shell and overlay share a single watchdog, topbar startup path, and desktop/wallpaper readiness helpers.
 
 use crate::shell::{bar_up, find_exe, log, wide};
 use crate::{NO_WINDOW, quiet};
-use std::os::windows::process::CommandExt;
+use std::{
+    os::windows::process::CommandExt,
+    thread,
+    time::{Duration, Instant},
+};
 use windows_sys::Win32::{
     Foundation::HWND,
-    UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, WM_NULL},
+    UI::WindowsAndMessaging::{IsWindowVisible, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_NULL},
 };
 
-pub(crate) fn desktop_window() -> HWND {
-    unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) }
+/// Finds `rust-explorer`'s desktop `Progman` window (by `WinRustDesktop` property, title, or owning exe).
+pub(crate) fn desktop_hwnd() -> HWND {
+    winrust_common::desktop::find_winrust_desktop()
+}
+
+pub(crate) fn desktop_up() -> bool {
+    !desktop_hwnd().is_null()
+}
+
+/// Keeps `ShellAppRuntime.exe`'s `Progman` below both our desktop `Progman` and its `WorkerW` wallpaper host.
+pub(crate) fn sink_app_runtime_below_desktop() {
+    let desktop = desktop_hwnd();
+    if desktop.is_null() { return; }
+    winrust_common::desktop::sink_shell_app_runtime_below(desktop);
+    let host = winrust_common::desktop::find_wallpaper_host(desktop);
+    if !host.is_null() {
+        winrust_common::desktop::sink_shell_app_runtime_below(host);
+    }
+}
+
+/// Pre-creates our `WorkerW` wallpaper host (`0x052C`) and sinks `ShellAppRuntime` below our desktop + host.
+pub(crate) fn prepare_desktop_for_wallpapers() {
+    let progman = desktop_hwnd();
+    if progman.is_null() { return; }
+    let mut res: usize = 0;
+    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
+    winrust_common::desktop::sink_shell_app_runtime_below(progman);
+    let host = winrust_common::desktop::find_wallpaper_host(progman);
+    if !host.is_null() {
+        winrust_common::desktop::sink_shell_app_runtime_below(host);
+    }
+}
+
+/// After spawning `ShellAppRuntime.exe`, poll briefly until its `Progman` appears and sink it below our desktop.
+pub(crate) fn sink_app_runtime_soon() {
+    thread::spawn(|| {
+        for _ in 0..20 {
+            thread::sleep(Duration::from_millis(250));
+            sink_app_runtime_below_desktop();
+        }
+    });
+}
+
+/// Posts `TaskbarCreated` to already-running live-wallpaper apps so they re-attach cleanly after shell handoff (#1232).
+pub(crate) fn notify_running_wallpapers() {
+    let n = winrust_common::desktop::notify_wallpaper_apps_shell_ready();
+    if n > 0 {
+        log(&format!("notified running live wallpaper windows: {n}"));
+    }
+}
+
+/// Waits up to `max` for our desktop `Progman` to appear, then prepares its `WorkerW` and z-order for wallpapers.
+pub(crate) fn wait_for_desktop_ready(max: Duration) {
+    let deadline = Instant::now() + max;
+    loop {
+        if desktop_up() {
+            prepare_desktop_for_wallpapers();
+            return;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() { return; }
+        thread::sleep(left.min(Duration::from_millis(150)));
+    }
 }
 
 /// A hidden Progman counts as present for respawn, but not for ending Explorer (#3356).
@@ -22,7 +87,7 @@ pub(crate) struct Handoff {
 
 impl Handoff {
     pub(crate) fn ready(&mut self) -> bool {
-        let h = desktop_window();
+        let h = desktop_hwnd();
         let visible = !h.is_null() && bar_up() && unsafe { IsWindowVisible(h) != 0 };
         self.observe(h as isize, visible, || unsafe {
             // Bound the probe so a stalled desktop cannot stall the topbar watchdog too.
