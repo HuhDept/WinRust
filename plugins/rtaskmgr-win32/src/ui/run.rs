@@ -138,7 +138,7 @@ mod tests {
             let dc = CreateCompatibleDC(screen);
             let bmp = CreateCompatibleBitmap(screen, 300, 60);
             let old = SelectObject(dc, bmp as HGDIOBJ);
-            let g = G { dc, s: 1.0, th: theme(true), fonts };
+            let g = G { dc, seen: std::ptr::null_mut(), s: 1.0, th: theme(true), fonts };
             g.fill(R::new(0, 0, 300, 60), g.th.bg);
             if plain {
                 let w: Vec<u16> = s.encode_utf16().collect();

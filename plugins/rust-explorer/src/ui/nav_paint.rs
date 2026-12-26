@@ -35,20 +35,21 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let gap = NAVGAP.get().filter(|_| dragged.is_some());
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
     let spacing = compact::cur();
+    let right = cr.right - sc(8) - nav_bar::room(&cr); // where the rows end
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
         for (i, it) in n.iter().enumerate() {
             if it.path.as_os_str().is_empty() {
                 let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
-                if drop { fill(dc, rc(sc(8), y, cr.right - sc(8), y + sc(spacing.nav_head)), pal().hover, sc(8)); }
+                if drop { fill(dc, rc(sc(8), y, right, y + sc(spacing.nav_head)), pal().hover, sc(8)); }
                 SelectObject(dc, f_head);
-                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
+                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), right, y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
                 y += sc(spacing.nav_head);
                 continue;
             }
             let hgt = nav_h(it);
-            let r = rc(sc(8), y, cr.right - sc(8), y + hgt);
+            let r = rc(sc(8), y, right, y + hgt);
             let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
             let p = press_t(5000 + i as i32);
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
@@ -91,6 +92,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             y += hgt;
         }
     });
+    nav_bar::paint(dc, &cr);
     let grip = hv(4999, NAV_DRAG.get().is_some() || NAV_GRIP_HOT.get());
     let gw = if grip > 0.05 { sc(2).max(2) } else { 1 };
     fill(dc, rc(cr.right - gw, 0, cr.right, cr.bottom), mix(pal().line, pal().accent, grip), 0); // hairline/splitter between the pane and the list
@@ -165,8 +167,10 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 return 0;
             }
+            if nav_bar::drag(h, y) { return 0; }
             let grip = NAVDRAG.get().is_none() && nav_on_grip(h, x);
-            let k = if grip { -1 } else { nav_hit(y).map_or(-1, |i| i as i32) };
+            let bar = nav_bar::point(h, NAVDRAG.get().is_none() && nav_bar::hit(h, x));
+            let k = if grip || bar { -1 } else { nav_hit(y).map_or(-1, |i| i as i32) };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
@@ -182,6 +186,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSELEAVE => {
             NAVHOT.set(-1);
             NAV_GRIP_HOT.set(false);
+            nav_bar::point(h, false);
             InvalidateRect(h, ptr::null(), 0);
         }
         // one wheel notch (120) = two rows
@@ -207,7 +212,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             return DefWindowProcW(h, m, wp, lp);
         }
         WM_RBUTTONUP => {
-            if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) {
+            if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
                 if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
@@ -216,7 +221,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_MBUTTONDOWN => {
-            if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) {
+            if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
                 if let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
                     PRESS.set((5000 + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);
@@ -234,6 +239,8 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 SetCapture(h);
                 SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
                 InvalidateRect(h, ptr::null(), 0);
+            } else if nav_bar::hit(h, x) {
+                nav_bar::press(h, y);
             } else if let Some(i) = nav_hit(y) {
                 PRESS.set((5000 + i as i32, now()));
                 InvalidateRect(h, ptr::null(), 0);
@@ -247,6 +254,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_LBUTTONUP => {
+            if nav_bar::release(h) { return 0; }
             if NAV_DRAG.take().is_some() {
                 ReleaseCapture();
                 places::save_nav_w(nav_w_cur());
@@ -266,6 +274,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         // the capture went elsewhere (Alt+Tab, a popup): the drag is called off
         WM_CAPTURECHANGED => {
+            nav_bar::forget();
             if NAV_DRAG.take().is_some() {
                 places::save_nav_w(nav_w_cur());
                 InvalidateRect(h, ptr::null(), 0);

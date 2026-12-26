@@ -158,10 +158,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
-        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp),
-        HDR_DONE => quick::hdr_notice(hwnd, wp),
-        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
-        ALT_UP => alt_done(wp == 1),
+        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp),
+        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
         VOLUME_READ => { take_volume(); repaint_if_changed(hwnd, false); }
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         TOAST => {

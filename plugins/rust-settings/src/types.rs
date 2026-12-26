@@ -163,7 +163,7 @@ pub(crate) enum Cmd {
     Install,
     InstallPicked,
     PickUpdate(String),
-    Wallpaper,
+    Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),

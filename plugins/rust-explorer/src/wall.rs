@@ -89,7 +89,7 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
             if !ddc.is_null() { DeleteDC(ddc); }
             ReleaseDC(std::ptr::null_mut(), screen);
             if !src.is_null() { DeleteObject(src); }
-            for (_, own) in own { if own != 0 { DeleteObject(own as _); } }
+            for (_, own) in screens { if own != 0 { DeleteObject(own as _); } }
             return 0;
         }
         let o2 = SelectObject(ddc, dst);

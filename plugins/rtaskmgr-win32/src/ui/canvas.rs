@@ -6,6 +6,8 @@ use super::{Font, Fonts, R, Rgb, Theme};
 /// Контекст рисования: DC + масштаб + тема + шрифты.
 pub struct G<'a> {
     pub dc: HDC,
+    /// The window itself, as far as it has to be painted.
+    pub seen: HDC,
     pub s: f64,
     pub th: Theme,
     pub fonts: &'a Fonts,
@@ -14,6 +16,11 @@ pub struct G<'a> {
 impl<'a> G<'a> {
     pub fn px(&self, v: f64) -> i32 {
         (v * self.s).round() as i32
+    }
+
+    /// Is any of this painted now? The rest would be drawn for nothing.
+    pub fn shown(&self, r: R) -> bool {
+        self.seen.is_null() || unsafe { RectVisible(self.seen, &r.rc()) != 0 }
     }
 
     pub fn fill(&self, r: R, c: Rgb) {

@@ -1,5 +1,4 @@
 //! Bar settings rows: position/size (section 2) and bar buttons (section 3).
-
 use super::*;
 
 pub(super) unsafe fn position_rows() -> Vec<Row> {

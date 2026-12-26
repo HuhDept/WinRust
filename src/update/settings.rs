@@ -95,6 +95,9 @@ pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
 
 /// Turns automatic updates on or off: persists `AutoUpdate` in HKLM and enables or disables the scheduled task.
 pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
+    if on && !i18n::install::RELEASES_FIT_CPU {
+        return Err(i18n::install::no_release_for_cpu());
+    }
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
         enable()?;

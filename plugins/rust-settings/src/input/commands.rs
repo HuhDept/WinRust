@@ -125,6 +125,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             Err(e) => say(e),
                         }
                     }
+                    Cmd::LockWallpaper => wall::lock::choose(hwnd),
+                    Cmd::LockFromDesktop => wall::lock::set_from_desktop(),
                     Cmd::WallpaperSite(url) => wall::link::open_site(url),
                     Cmd::Video(v) => {
                         if let Err(e) = live::play(Some(&v.path)) {

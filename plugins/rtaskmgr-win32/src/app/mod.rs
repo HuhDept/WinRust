@@ -13,6 +13,7 @@ mod clicks;
 mod columns;
 mod keyboard;
 mod layout;
+pub mod looks;
 mod lifecycle;
 mod menus;
 mod mouse;
@@ -223,6 +224,9 @@ pub struct App {
     pub search_rect: Cell<R>,
     pub run_rect: Cell<R>,
     pub last_tick: Cell<Instant>,
+    /// What the table on screen shows, part by part.
+    pub painted: RefCell<Vec<looks::Look>>,
+    pub dress: Cell<Option<looks::Dress>>,
     /// A reading of the system runs in the background; its result comes through `gathered` with a `GATHERED` message.
     pub gathering: Cell<bool>,
     pub gathered: (std::sync::mpsc::Sender<Gathered>, std::sync::mpsc::Receiver<Gathered>),

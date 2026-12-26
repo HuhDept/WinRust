@@ -1,8 +1,6 @@
 //! topbar: core bar constants, option table, and shared thread-local/atomic state.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
-
 pub(crate) const GOOD: u32 = winrust_common::style::GOOD;
 pub(crate) const BAD: u32 = winrust_common::style::BAD;
 pub(crate) const WARN: u32 = winrust_common::style::WARN;

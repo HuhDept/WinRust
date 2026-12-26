@@ -249,6 +249,8 @@ fn main() {
         search_rect: Cell::new(R::new(0, 0, 0, 0)),
         run_rect: Cell::new(R::new(0, 0, 0, 0)),
         last_tick: Cell::new(Instant::now()),
+        painted: RefCell::default(),
+        dress: Cell::default(),
         gathering: Cell::new(false),
         gathered: std::sync::mpsc::channel(),
         startup_asked: Cell::new(0),

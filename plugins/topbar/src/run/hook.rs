@@ -4,7 +4,10 @@ use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{InjectedAction, held_after, match_touchpad_gesture, step_injected_gesture};
 use super::hook_shortcuts::handle_shortcuts;
-use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after, win_reset_if_stale};
+use super::synth::{
+    dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
+    queue_release, remote_win, should_probe_win, stuck_win, track_alt_key, win_down_after, win_reset_if_stale,
+};
 
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -109,6 +112,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             }
         }
+        if track_alt_key(k.vkCode, down0, k.flags & LLKHF_INJECTED != 0) {
+            return 1;
+        }
         if k.flags & LLKHF_INJECTED == 0 {
             WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
             // the release of a key swallowed at key-down (SendInput blocked) is swallowed too
@@ -205,10 +211,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                             VK_RIGHT | VK_DOWN => { PostMessageW(bar, ALT_TAB, 0, 0); }
                             VK_DELETE => { PostMessageW(bar, ALT_UP, 2, 0); }
                             _ => {
-                                // Enter: switch now; the Alt release afterwards must not open the menu bar
+                                // Enter: mask Alt before switching so SendInput runs before an elevated target takes focus (#2952)
                                 SWITCHING.store(false, Relaxed);
-                                PostMessageW(bar, ALT_UP, 0, 0);
-                                queue_mask(0);
+                                queue_enter_switch(bar);
                             }
                         }
                     }
@@ -216,11 +221,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 if matches!(k.vkCode as u16, VK_LMENU | VK_RMENU | VK_MENU) && !down {
                     SWITCHING.store(false, Relaxed);
-                    // Swallow the real Alt release and send [0xE8, Alt-up] atomically off-hook so the real Alt-up
-                    // cannot outrun the mask and open the target app's menu bar.
-                    let queued = queue_release(k.vkCode as u16, k.vkCode as u16 == VK_RMENU);
-                    PostMessageW(bar, ALT_UP, 0, 0);
-                    if queued {
+                    // Swallow the real Alt release only when kb-synth queues [0xE8, Alt-up] before ALT_UP (#2952).
+                    if queue_alt_up(k.vkCode as u16, bar) {
                         return 1;
                     }
                 }
