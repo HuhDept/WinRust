@@ -4,7 +4,7 @@ use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{InjectedAction, held_after, match_touchpad_gesture, step_injected_gesture};
 use super::hook_shortcuts::handle_shortcuts;
-use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
+use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after, win_reset_if_stale};
 
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -96,11 +96,17 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             // The opposite stale state: our hook still thinks Win is down, but Windows has both Win keys up (a Win
             // release the hook missed or swallowed). Without this, every later letter would be read as Win+letter
-            // (i -> Settings, e -> file manager, arrows -> snap) until the user presses Win again.
-            if next_win != 0 && sys == 0 {
-                WIN_DOWN.store(0, Relaxed);
-                WIN_ALONE.store(false, Relaxed);
-                WIN_HELD.store(0, Relaxed);
+            // (i -> Settings, e -> file manager, arrows -> snap) until the user presses Win again. The swallow bits
+            // (#3098) belong to the same stale state: a lost Win release inside a protected fullscreen game left
+            // SWALLOWED_WIN set and the hook then ate every key - the "keyboard dead inside the game" report.
+            if let Some(reset) = win_reset_if_stale(next_win, sys) {
+                WIN_DOWN.store(reset.win_down, Relaxed);
+                WIN_ALONE.store(reset.win_alone, Relaxed);
+                WIN_HELD.store(reset.win_held, Relaxed);
+                SWALLOWED_WIN.store(reset.swallowed_win, Relaxed);
+                if reset.clear_swallowed_keys {
+                    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.clear());
+                }
             }
         }
         if k.flags & LLKHF_INJECTED == 0 {
@@ -117,12 +123,16 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     return 1;
                 }
             }
+            let win_bit = match k.vkCode as u16 { VK_LWIN => 1, VK_RWIN => 2, _ => 0 };
             // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
             // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
+                // A press swallowed locally can end here. Leaving its bit set would swallow later keys, even Scroll Lock.
+                if !down0 && win_bit != 0 {
+                    SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
+                }
                 let r = CallNextHookEx(null_mut(), n, w, l);
-                let win = matches!(k.vkCode as u16, VK_LWIN | VK_RWIN);
-                let (alone, start) = remote_win(r != 0, win, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
+                let (alone, start) = remote_win(r != 0, win_bit != 0, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
                 WIN_ALONE.store(alone, Relaxed);
                 if start && queue_release(k.vkCode as u16, true) {
                     note_suppress(true);
@@ -215,8 +225,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
-            if k.vkCode == VK_LWIN as u32 || k.vkCode == VK_RWIN as u32 {
-                let win_bit = if k.vkCode == VK_LWIN as u32 { 1 } else { 2 };
+            if win_bit != 0 {
                 if down {
                     let already_down = prev_win & win_bit != 0;
                     if !already_down {
@@ -265,12 +274,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             } else if down {
                 WIN_ALONE.store(false, Relaxed); // Win+something else: a shortcut, not a Start press
+                // Win can come up first. Keep swallowing repeats until the matching key-up.
+                if SWALLOWED_KEYS.with_borrow(|keys| keys.contains(&k.vkCode)) {
+                    return 1;
+                }
                 if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) {
-                    SWALLOWED_KEYS.with_borrow_mut(|keys| {
-                        if !keys.contains(&k.vkCode) {
-                            keys.push(k.vkCode);
-                        }
-                    });
+                    SWALLOWED_KEYS.with_borrow_mut(|keys| keys.push(k.vkCode));
                     return 1; // prevent unhandled Win+key (e.g. Win+Tab, Win+G) from leaking a bare key into the game
                 }
             }

@@ -44,9 +44,7 @@ pub(super) fn import(h: HWND) {
 
 /// Does the key shown have a value called `name`? The registry ignores the case of every letter, not only of A-Z.
 fn taken(name: &str) -> bool {
-    use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
-    let name = w(name);
-    SHOWN.with_borrow(|v| v.iter().any(|v| unsafe { CompareStringOrdinal(w(&v.0).as_ptr(), -1, name.as_ptr(), -1, 1) == CSTR_EQUAL }))
+    SHOWN.with_borrow(|v| v.iter().any(|v| super::value::same_name(&v.0, name)))
 }
 
 pub(super) fn rename(h: HWND) {

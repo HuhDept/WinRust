@@ -166,6 +166,27 @@ pub(super) fn win_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
+/// Everything `kb_hook` has to reset when its Win view goes stale - a Win release was lost and the system
+/// says both physical Win keys are up (#3098). The swallow bits belong to that state: leaving
+/// `SWALLOWED_WIN` set made the hook eat every later non-modifier key, the "keyboard dead inside the
+/// game" report.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(super) struct WinStaleReset {
+    pub win_down: u8,
+    pub win_held: u32,
+    pub win_alone: bool,
+    pub swallowed_win: u8,
+    pub clear_swallowed_keys: bool,
+}
+
+/// `Some` when the hook still tracks a Win key as held (`seen != 0`) but Windows holds neither
+/// (`system == 0`): a release went missing (Secure Desktop, Game Bar, a fullscreen focus fight), so
+/// every piece of Win state is stale - the swallow bits included.
+pub(super) fn win_reset_if_stale(seen: u8, system: u8) -> Option<WinStaleReset> {
+    (seen != 0 && system == 0)
+        .then_some(WinStaleReset { win_down: 0, win_held: 0, win_alone: false, swallowed_win: 0, clear_swallowed_keys: true })
+}
+
 /// True when the foreground window is a remote desktop or VM session that owns Win / Alt+Tab keys (#771).
 pub(super) fn is_remote_desktop_window(class: &str, exe_file: &str) -> bool {
     if matches!(class, "#32770" | "#32768" | "tooltips_class32") {
@@ -231,4 +252,25 @@ pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     let file = exe.rsplit('\\').next().unwrap_or("");
     BLOCK_F1.store(block_help(file), Relaxed);
     REMOTE_FG.store(is_remote_desktop_window(&class, file), Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3098: when a Win release is lost (Win+L's Secure Desktop, the Game Bar, a fullscreen-switch
+    /// focus fight) the hook keeps tracking Win as held while both physical keys are up. The old
+    /// recovery cleared WIN_DOWN/WIN_ALONE/WIN_HELD but left SWALLOWED_WIN set, so every later
+    /// non-modifier key was swallowed - the "keyboard dead inside the game" report. The reset must
+    /// carry the swallow bits with the tracked state.
+    #[test]
+    fn a_lost_win_release_resets_the_swallow_bits_too() {
+        let reset = win_reset_if_stale(1, 0).expect("a stale Win view must reset");
+        assert_eq!(reset.swallowed_win, 0, "the swallow bits are part of the stale state");
+        assert!(reset.clear_swallowed_keys, "a pending swallowed release must not eat the next real press");
+        assert_eq!((reset.win_down, reset.win_held, reset.win_alone), (0, 0, false));
+        assert!(win_reset_if_stale(0, 0).is_none(), "nothing tracked, nothing stale");
+        assert!(win_reset_if_stale(1, 1).is_none(), "Win really held: not a lost release");
+        assert!(win_reset_if_stale(1, 2).is_none());
+    }
 }

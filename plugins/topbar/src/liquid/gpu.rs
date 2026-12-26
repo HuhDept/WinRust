@@ -91,14 +91,14 @@ pub(crate) fn warm() {
             STATE.store(2, Relaxed);
         });
         // the dock was painted plain so far: now it can be glass
-        unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
+        unsafe { invalidate_if_visible(crate::BAR.load(Relaxed) as HWND) };
         while let Ok((mut job, mut reply)) = rx.recv() {
             // only the newest is wanted: a surface whose render is dropped here asks again
             while let Ok(newer) = rx.try_recv() {
                 let other = job.hwnd;
                 (job, reply) = newer; // the older one's reply goes: its surface finds that out and asks again
                 if other != job.hwnd {
-                    unsafe { InvalidateRect(other as HWND, std::ptr::null(), 0) };
+                    unsafe { invalidate_if_visible(other as HWND) };
                 }
             }
             if hl.is_lost() {
@@ -109,7 +109,7 @@ pub(crate) fn warm() {
                         READY.store(false, Relaxed);
                     });
                     let _ = reply.send(Vec::new());
-                    unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
+                    unsafe { invalidate_if_visible(job.hwnd as HWND) };
                     break;
                 }
             }
@@ -132,14 +132,14 @@ pub(crate) fn warm() {
                     });
                 }
                 let _ = reply.send(Vec::new());
-                unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
+                unsafe { invalidate_if_visible(job.hwnd as HWND) };
                 if !recovered {
                     break;
                 }
                 continue;
             }
             let _ = reply.send(px);
-            unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
+            unsafe { invalidate_if_visible(job.hwnd as HWND) };
         }
     });
 }
@@ -176,6 +176,38 @@ fn if_current(mine: u32, set: impl FnOnce(&mut Option<SyncSender<(Job, SyncSende
 
 pub(crate) fn ready() -> bool {
     READY.load(Relaxed) && STATE.load(Relaxed) == 2 && unsafe { crate::now_ms() } >= PAUSED.load(Relaxed)
+}
+
+pub(super) unsafe fn invalidate_if_visible(hwnd: HWND) {
+    if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+        InvalidateRect(hwnd, std::ptr::null(), 0);
+    }
+}
+
+/// Reason a glass render job did not produce usable pixels on this paint.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum GpuMiss {
+    Pending { hung: bool, waited_ms: u32 },
+    Superseded,
+    QueueFull,
+    BadReply,
+    Unavailable,
+}
+
+/// Computes `(next_fails, pause_gpu, retry_paint)` after a missed GPU render.
+/// Only a superseded job on a healthy, visible window triggers an immediate repaint;
+/// a full queue, invalid reply, or paused GPU never spins in a tight `WM_PAINT` loop.
+pub(super) fn miss_action(miss: GpuMiss, prev_fails: u32, worker_ready: bool, visible: bool) -> (u32, bool, bool) {
+    let (cost, hung, retry_candidate) = match miss {
+        GpuMiss::Pending { hung, waited_ms } => (waited_ms.saturating_add(1), hung, false),
+        GpuMiss::Superseded => (1, false, true),
+        GpuMiss::QueueFull | GpuMiss::BadReply => (250, false, false),
+        GpuMiss::Unavailable => (1000, true, false),
+    };
+    let next_fails = prev_fails.saturating_add(cost);
+    let pause = hung || next_fails >= 1000;
+    let retry = retry_candidate && !pause && worker_ready && visible;
+    (if pause { 0 } else { next_fails }, pause, retry)
 }
 
 struct Scene {

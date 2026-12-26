@@ -100,6 +100,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else {
                     run_act(a, rc, x);
                 }
+            } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
+                // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
+                SetFocus(hw);
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
@@ -199,7 +202,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         WM_MOUSEWHEEL => {
             let delta = (wp >> 16) as i16;
             if k == Kind::Cal {
-                wheel_notes(hw, POINT { x, y }, delta);
+                if !cal_wheel::month_wheel(hw, POINT { x, y }, wp) { wheel_notes(hw, POINT { x, y }, delta); }
             } else if k == Kind::Start {
                 wheel_start(hw, delta);
             }

@@ -8,6 +8,8 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 pub(super) const GALLERY_COLS: usize = 4;
 pub(super) const GALLERY_SLOTS: u8 = (ALL.len().div_ceil(GALLERY_COLS) * 2) as u8;
 pub(super) const SWATCHES: usize = 7;
+/// The looks offered for wintools: the bar's, or light / dark with Windows' apps.
+const TOOLS_STYLES: [st::OwnStyle; 2] = [st::OwnStyle::Bar, st::OwnStyle::Windows];
 
 fn write_denied_note() {
     note(t!("Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust.", "This setting cannot be written yet: update and restart the WinRust taskbar.", ar: "لا يمكن كتابة هذا الإعداد بعد: حدّث شريط مهام WinRust وأعد تشغيله.", ja: "この設定はまだ書き込めません。WinRust タスクバーを更新して再起動してください。", pt: "Ainda não é possível gravar: atualize e reinicie a barra WinRust.", zh: "暂时无法写入：请更新并重启 WinRust 任务栏。", es: "Aún no se puede guardar: actualiza y reinicia la barra de WinRust.", de: "Noch nicht beschreibbar: WinRust-Taskleiste aktualisieren und neu starten.", fr: "Écriture impossible : mettez à jour et relancez la barre WinRust.", tr: "Henüz yazılamıyor: WinRust çubuğunu güncelleyip yeniden başlatın.", tw: "暫時無法寫入：請更新並重新啟動 WinRust 工作列。", ko: "아직 쓸 수 없습니다. WinRust 작업 표시줄을 업데이트하고 다시 시작하세요.", uk: "Цей параметр поки закритий для запису: оновіть і перезапустіть панель завдань WinRust.").to_string());
@@ -17,7 +19,7 @@ fn aurora_switch() -> Option<bool> {
     Some(glass::aurora_enabled())
 }
 
-/// The Aurora backdrop toggle, icon variant, and corner rows on Personalization (`Op::Aurora`, `Op::Look(7..=8)`).
+/// The Aurora backdrop toggle, icon variant, corner and wintools theme rows on Personalization (`Op::Aurora`, `Op::Look(7..=9)`).
 pub(super) fn personal_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
         Row::Cycle(label.into(), value, Op::Look(id))
@@ -33,6 +35,7 @@ pub(super) fn personal_rows() -> Vec<Row> {
         ),
         row(t!("Значки программ", "App icons", ar: "أيقونات التطبيقات", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", de: "App-Symbole", fr: "Icônes des applications", tr: "Uygulama simgeleri", tw: "應用程式圖示", ko: "앱 아이콘", uk: "Значки програм"), value::<7>, 7),
         row(t!("Углы", "Corners", ar: "الزوايا", ja: "角の形", pt: "Cantos", zh: "边角", es: "Esquinas", de: "Ecken", fr: "Coins", tr: "Köşeler", tw: "邊角", ko: "모서리", uk: "Кути"), value::<8>, 8),
+        row(t!("Тема Блокнота и других инструментов", "Theme of Notepad and the other tools", ar: "سمة المفكرة والأدوات الأخرى", ja: "メモ帳などのツールのテーマ", pt: "Tema do Bloco de Notas e das outras ferramentas", zh: "记事本等工具的主题", es: "Tema del Bloc de notas y las demás herramientas", de: "Design des Editors und der anderen Tools", fr: "Thème du Bloc-notes et des autres outils", tr: "Not Defteri ve diğer araçların teması", tw: "記事本等工具的佈景主題", ko: "메모장 및 기타 도구의 테마", uk: "Тема Блокнота та інших інструментів"), value::<9>, 9),
     ]
 }
 
@@ -99,6 +102,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Скруглённые", "Rounded", ar: "مستديرة", ja: "丸い", pt: "Arredondados", zh: "圆角", es: "Redondeadas", de: "Abgerundet", fr: "Arrondis", tr: "Yuvarlak", tw: "圓角", ko: "둥글게", uk: "Заокруглені").into(),
             t!("Прямые", "Square", ar: "مربعة", ja: "四角い", pt: "Retos", zh: "直角", es: "Rectas", de: "Eckig", fr: "Droits", tr: "Köşeli", tw: "直角", ko: "각지게", uk: "Прямі").into(),
         ], CORNERS.iter().position(|&c| c == st::corners())),
+        9 => (vec![
+            t!("Как у панели", "Same as the bar", ar: "مثل الشريط", ja: "バーと同じ", pt: "Igual à barra", zh: "与任务栏相同", es: "Igual que la barra", de: "Wie die Leiste", fr: "Comme la barre", tr: "Çubukla aynı", tw: "與工作列相同", ko: "작업 표시줄과 동일", uk: "Як у панелі").into(),
+            t!("Как у приложений Windows (светлая или тёмная)", "Like Windows apps (light or dark)", ar: "مثل تطبيقات Windows (فاتحة أو داكنة)", ja: "Windows のアプリ モードに合わせる (ライト / ダーク)", pt: "Como os aplicativos do Windows (claro ou escuro)", zh: "跟随 Windows 应用模式（浅色或深色）", es: "Como las aplicaciones de Windows (claro u oscuro)", de: "Wie Windows-Apps (hell oder dunkel)", fr: "Comme les applications Windows (clair ou sombre)", tr: "Windows uygulamaları gibi (açık veya koyu)", tw: "跟隨 Windows 應用程式模式（淺色或深色）", ko: "Windows 앱 모드에 맞춤(밝게 또는 어둡게)", uk: "Як у програм Windows (світла або темна)").into(),
+        ], TOOLS_STYLES.iter().position(|&s| s == st::tools_style())),
         _ => (vec![t!("Вместе с программами", "With the apps", ar: "مع التطبيقات", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ar: "في الزاوية", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
@@ -114,6 +121,7 @@ pub(super) fn choose(id: u8, i: usize) {
         6 => st::try_set_start_left(i == 1),
         7 => winrust_common::icons::try_set_variant(i as u8),
         8 => CORNERS.get(i).copied().map_or(Ok(()), st::try_set_corners),
+        9 => TOOLS_STYLES.get(i).copied().map_or(Ok(()), st::try_set_tools_style),
         _ => return,
     };
     if res.is_err() {
@@ -232,6 +240,7 @@ mod tests {
         assert_eq!(column(400, 0, 400, 4), None);
         assert!(GALLERY_SLOTS as usize / 2 * GALLERY_COLS >= ALL.len());
         const { assert!(PALS.len() == ALL.len()) };
+        assert_eq!(choices(9).0.len(), TOOLS_STYLES.len());
     }
 
     #[test]

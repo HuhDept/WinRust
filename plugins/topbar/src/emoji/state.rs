@@ -212,7 +212,7 @@ fn cached_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], lang
                 return Rc::clone(&last.items);
             }
         }
-        let items = Rc::from(filter_localized(sym_mode, cat, query, mru, lang));
+        let items: Rc<[_]> = filter_localized(sym_mode, cat, query, mru, lang).into_iter().filter(|ch| sym_mode || super::font::has(ch)).collect();
         *cache = Some(ItemCache { sym_mode, cat, query: query.to_owned(), lang, items: Rc::clone(&items) });
         items
     })
@@ -316,7 +316,8 @@ mod cache_tests {
             (false, 1, &["🔥", "👍"]), (false, 0, &["🔥", "👍"]),
             (false, 0, &["👍", "🔥"]), (true, 0, &["👍", "🔥"]),
         ] {
-            assert_eq!(cached_items(sym, cat, "", mru, Lang::En).as_ref(), filter_items(sym, cat, "", mru));
+            let all = filter_items(sym, cat, "", mru);
+            assert_eq!(cached_items(sym, cat, "", mru, Lang::En).to_vec(), all.into_iter().filter(|ch| sym || crate::emoji::font::has(ch)).collect::<Vec<_>>());
         }
     }
 }

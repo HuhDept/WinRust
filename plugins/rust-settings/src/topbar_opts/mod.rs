@@ -45,7 +45,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (26, "topbar-no-menu-hints.txt", true),
     (27, "topbar-widget-memory.txt", false),
     (28, "topbar-widget-gpu.txt", false),
-    (29, "topbar-widget-network.txt", false),
     (30, "topbar-compact-stats.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
     (32, "topbar-own-monitor.txt", false),
@@ -69,6 +68,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
+    (79, "topbar-no-device-battery.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {

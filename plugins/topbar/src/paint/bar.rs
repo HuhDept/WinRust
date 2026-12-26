@@ -21,23 +21,22 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     // Keep the other pixels and the animation timers from the last full frame.
     if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
-    BUSY.set(false);
+    BUSY.set(false); super::strip::note_frame(cr, alpha);
     if style().glass() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
     }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
-    let bg = if style().glass() {
+    if style().glass() {
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
         liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));
         liquid::base(hwnd, bits, cr.right, h, mac::radius(h), liquid::Mat::Bar, true);
         liquid::home(None);
-        Vec::new()
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
-        if per_pixel { background(bits, cr.right, h) } else { Vec::new() }
-    };
+        if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, h, &mut s.borrow_mut())); }
+    }
     let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
@@ -105,7 +104,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7() && !b.wins.is_empty()) {
+            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
                 // 98 buttons are always raised; 7 puts a glass tile under every running app
                 let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
                 fill(dc, r, base, rad);
@@ -185,7 +184,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
-                icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
+                icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
                 tray_attention(dc, ix, r.left, r.top, size);
             }
         }
@@ -266,8 +265,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
+    } else if per_pixel {
+        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
     } else {
-        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
+        present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
     SelectObject(dc, of);
     if BUSY.get() {

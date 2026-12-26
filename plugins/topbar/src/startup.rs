@@ -50,7 +50,7 @@ pub(super) fn run() {
         if winrust_common::launch::args().any(|a| a == "--restore") {
             init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            touchpad::give_back(); // a killed bar left Windows' touchpad swipes handed to nobody
+            touchpad::give_back(); system_theme::restore(); // a killed bar left Windows' swipes or tray theme changed
             barmon::apply();
             restore_taskbar();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
@@ -203,7 +203,7 @@ pub(super) fn run() {
         create_host();
         // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (appbar callbacks).
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());
-        for m in [CALLBACK, i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
+        for m in [CALLBACK, i18n::style::msg(), i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
         register_bar_msgs(hwnd); // explorer restarted (it runs unelevated) and WinRust Settings Bar settings IPC
         drop_target::install(hwnd); // OLE drops: a file on an app's button opens with it; WM_DROPFILES stays as well
         ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());
@@ -238,7 +238,7 @@ pub(super) fn run() {
         tiler::load(); refresh(); // the tiler first: before the first look at the windows
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
-        announce(); // apps already running re-add their icons to us
+        system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_FAST_MS, None); // lang_ready slows it down when nothing needs the fast tick
         BAR.store(hwnd as isize, Relaxed);

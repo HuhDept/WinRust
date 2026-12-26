@@ -27,6 +27,7 @@ mod drives;
 pub(crate) mod drive_tiles;
 mod nav_layout;
 mod nav_paint;
+pub(crate) mod nav_icons;
 #[cfg(test)]
 mod tests;
 

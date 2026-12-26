@@ -242,9 +242,9 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 <summary><b>purge</b> · 像 Tiny11 那样移除捆绑的垃圾 · <b>不可逆，无法撤销</b></summary>
 <br>
 
-像 Tiny11 那样移除捆绑的垃圾：Clipchamp、新闻、天气、Xbox 覆盖层、Teams、Cortana、小组件、Skype 等等，外加遥测任务
+像 Tiny11 那样移除捆绑的垃圾：Clipchamp、新闻、天气、Xbox 覆盖层、Cortana、小组件、Skype 等等，外加遥测任务
 
-**对 Windows 的改动：** **不可逆，无法撤销。** 应用会对所有用户和镜像一并移除；应用商店、设置、开始菜单和运行库保留。先运行 `purge.exe`：它只列出清单。**仅命令行：** `install purge --yes`（OneDrive 和 Edge：`purge.exe --apply --onedrive --edge`）
+**对 Windows 的改动：** **不可逆，无法撤销。** 应用会对所有用户和镜像一并移除；应用商店、设置、开始菜单和运行库保留。先运行 `purge.exe`：它只列出清单。**仅命令行：** `install purge --yes`（OneDrive、Edge 以及 Outlook、Teams 等常用应用：`purge.exe --apply --onedrive --edge --all`）
 
 </details>
 

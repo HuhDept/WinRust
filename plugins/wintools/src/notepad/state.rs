@@ -59,6 +59,7 @@ thread_local! {
     pub(super) static CUR: Cell<usize> = const { Cell::new(0) };
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static FIND: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+    pub(super) static CASE: Cell<bool> = const { Cell::new(false) }; // Find and Replace tell "One" from "one"
     pub(super) static FACE: RefCell<Option<LOGFONTW>> = const { RefCell::new(None) };
     pub(super) static EDITOR_FONT: FontCache = const { FontCache::new() };
     pub(super) static ZOOM: Cell<u32> = const { Cell::new(100) };

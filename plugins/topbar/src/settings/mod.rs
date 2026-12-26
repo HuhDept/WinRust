@@ -134,7 +134,7 @@ use screenshots::*;
 
 pub(crate) use dialogs::{ask_color, pick_file};
 pub(crate) use screenshots::record_key;
-pub(crate) use wnd::bar_settings;
+pub(crate) use wnd::{bar_settings, is_open};
 
 /// True when the "Prevent changes to Taskbar and Start Menu Settings" GPO is on: the bar's settings are read-only.
 fn bar_settings_locked() -> bool {
@@ -274,7 +274,7 @@ pub(crate) unsafe fn relook(moved: bool) {
     if moved {
         bar_anim(bar);
     }
-    apply_opacity(bar);
+    crate::system_theme::sync(); apply_opacity(bar);
     InvalidateRect(bar, null(), 0);
 }
 

@@ -37,6 +37,9 @@ unsafe fn landing(w: HWND) -> Option<(HWND, Rect)> {
 
 /// Where the dragged window would land if let go now.
 pub(crate) unsafe fn under_pointer(w: HWND) -> Option<RECT> {
+    if !on() {
+        return None;
+    }
     let _aware = Aware::new();
     landing(w).map(|(_, [left, top, right, bottom])| RECT { left, top, right, bottom })
 }

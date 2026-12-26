@@ -2,6 +2,11 @@
 
 use super::*;
 
+pub(crate) unsafe fn is_open() -> bool {
+    let w = WIN.get();
+    !w.is_null() && IsWindow(w) != 0 && IsWindowVisible(w) != 0 && IsIconic(w) == 0
+}
+
 pub(crate) unsafe fn bar_settings() {
     let w = WIN.get();
     if !w.is_null() && IsWindow(w) != 0 {

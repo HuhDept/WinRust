@@ -103,7 +103,7 @@ impl Format {
 
 pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> (String, String) {
     let f = CURRENT.get();
-    Format { week: f.week && !side, ..f }.render(t, original)
+    Format { week: f.week && !side, inline: f.inline && !(side && !crate::side_titles()), ..f }.render(t, original)
 }
 
 pub(crate) fn custom() -> bool { CURRENT.get() != Format::default() }

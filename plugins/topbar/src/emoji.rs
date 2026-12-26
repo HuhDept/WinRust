@@ -3,8 +3,7 @@
 //! UTF-16 code units via `SendInput(KEYEVENTF_UNICODE)` without touching the clipboard.
 use super::*;
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC,
-    DeleteObject, FillRect, HBITMAP, SelectObject,
+    CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, FillRect, HBITMAP, SelectObject,
 };
 
 #[path = "emoji_data.rs"]
@@ -18,6 +17,7 @@ mod emoji_tw;
 use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 use winrust_common::Lang;
 
+mod font;
 mod input;
 mod keys;
 mod recent;

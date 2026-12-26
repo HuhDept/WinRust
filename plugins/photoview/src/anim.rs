@@ -1,6 +1,6 @@
 //! Animated GIFs. One thread puts the frames together and sends each to the window when its turn comes, so that only one of
 //! them is in memory. It works on a copy of the file: the file itself stays free to be moved or deleted.
-use crate::{APP, GEN, WM_IMG, decode::{Img, MAX_PIXELS, composite_over, turned}, title};
+use crate::{APP, GEN, decode::{Img, MAX_PIXELS, composite_over, turned}, title};
 use std::{
     path::Path,
     ptr::null,
@@ -142,12 +142,14 @@ pub(crate) fn play(hwnd: isize, g: u32, path: &Path, bg: [u8; 3]) {
     }
 }
 
+/// The current decode replaces the previous picture and starts with no rotation.
+pub(crate) fn reset() {
+    MOVING.store(false, Relaxed);
+    APP.with_borrow_mut(|a| a.turns = 0);
+}
+
 /// Sees every message before the viewer does; Some = it was a frame.
 pub(crate) fn message(hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> {
-    if msg == WM_IMG {
-        MOVING.store(false, Relaxed);
-        APP.with_borrow_mut(|a| a.turns = 0);
-    }
     if msg != WM_FRAME {
         return None;
     }

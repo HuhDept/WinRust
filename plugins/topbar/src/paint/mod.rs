@@ -8,9 +8,11 @@ mod frosted;
 mod icons;
 mod logo;
 mod scope;
+mod side_clock;
 mod strip;
 mod surface;
 mod vertical;
+mod win7;
 #[cfg(test)]
 mod paint_tests;
 
@@ -27,11 +29,13 @@ pub(crate) use icons::{
     task_icon, text, tray_attention,
 };
 pub(crate) use logo::{navigation_px, start_logo};
+pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use surface::{
-    FrameBuf, aero_layer, back_buffer, background, bar_alpha, bar_btn_inset, bar_btn_rad,
+    FrameBuf, back_buffer, background, bar_alpha, bar_btn_inset, bar_btn_rad,
     bar_compact_icon, bar_fonts, bar_label_pad, bar_mark_gap, frame_buffer, key_of, layer, present,
 };
+pub(crate) use win7::win7_layer;
 #[cfg(test)]
 pub(crate) use icons::parse_mark_colors;
 #[cfg(test)]

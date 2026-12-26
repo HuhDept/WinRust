@@ -203,7 +203,7 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
     let w = FS_WND.get() as HWND;
     let fg = GetForegroundWindow();
-    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
+    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
         FS_OFF.set(0);
         return false;
     }

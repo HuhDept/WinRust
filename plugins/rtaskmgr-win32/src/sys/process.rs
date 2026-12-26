@@ -34,9 +34,13 @@ pub fn set_priority(pid: u32, class: u32) -> bool {
     with_proc(pid, PROCESS_SET_INFORMATION, |h| unsafe { SetPriorityClass(h, class) != 0 }).unwrap_or(false)
 }
 
+pub fn priority_class(pid: u32) -> Option<u32> {
+    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe { GetPriorityClass(h) }).filter(|&c| c != 0)
+}
+
 pub fn priority_name(pid: u32) -> String {
-    let c = with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe { GetPriorityClass(h) }).unwrap_or(0);
-    PRIORITIES.iter().find(|p| p.1 == c).map_or("—".into(), |p| p.0.into())
+    let c = priority_class(pid);
+    PRIORITIES.iter().find(|p| Some(p.1) == c).map_or("—".into(), |p| p.0.into())
 }
 
 /// Return true only when a running process's priority was successfully changed.
@@ -71,6 +75,20 @@ pub fn set_affinity(pid: u32, half: bool) -> bool {
         SetProcessAffinityMask64(h, mask) != 0
     })
     .unwrap_or(false)
+}
+
+/// true: the process runs on the half of the cores `set_affinity` picks, false: on all of them; None: on others, or not allowed to look.
+pub fn half_the_cores(pid: u32) -> Option<bool> {
+    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
+        let (mut pm, mut sm) = (0usize, 0usize);
+        (GetProcessAffinityMask(h, &mut pm, &mut sm) != 0).then(|| halved(pm, sm)).flatten()
+    })
+    .flatten()
+}
+
+pub(super) fn halved(mask: usize, all: usize) -> Option<bool> {
+    let cores = all.count_ones();
+    if mask == all { Some(false) } else { (mask == first_n_bits(all, cores / 2)).then_some(true) }
 }
 
 /// Первые n установленных бит маски.

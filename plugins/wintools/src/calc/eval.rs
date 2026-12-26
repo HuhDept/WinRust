@@ -26,10 +26,6 @@ fn factor_follows(rest: &[char]) -> bool { // 2(3+4), 2π, 3sqrt(16): no sign is
     matches!(rest.first(), Some('(' | '√' | 'π' | 'e')) || FUNCS.iter().chain(&["pi"]).any(|w| w.chars().eq(rest.iter().take(w.len()).copied()))
 }
 
-pub(super) fn int(v: f64) -> Option<i64> {
-    (v.fract() == 0.0 && v.abs() < 9e15).then_some(v as i64)
-}
-
 struct Parser {
     s: Vec<char>,
     i: usize,
@@ -247,25 +243,6 @@ pub fn clean(s: &str, programmer: bool) -> String {
     }
     flush(&mut run, &mut out);
     out
-}
-
-/// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
-/// The output parses back with `eval`; non-finite values return an empty string.
-pub fn show(v: f64) -> String {
-    if !v.is_finite() {
-        return String::new();
-    }
-    if let Some(n) = int(v) {
-        return n.to_string();
-    }
-    let r: f64 = format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v);
-    if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
-        let s = format!("{r:e}");
-        if let Some((m, e)) = s.split_once('e') {
-            return format!("({m}*10^{e})");
-        }
-    }
-    format!("{}", r + 0.0)
 }
 
 /// (category, units as (name, size in the base unit)). Temperature is handled apart.

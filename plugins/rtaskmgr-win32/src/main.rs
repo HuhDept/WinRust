@@ -121,7 +121,7 @@ fn main() {
             let _ = std::fs::create_dir_all(store::dir());
             let _ = std::fs::write(&tray_flag, "");
         }
-        if sys::run_elevated_task() {
+        if sys::run_elevated_task() && single::appeared(Duration::from_secs(5)) {
             return;
         }
         let _ = std::fs::remove_file(&tray_flag);

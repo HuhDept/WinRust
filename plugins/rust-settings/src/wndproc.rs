@@ -239,6 +239,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 on_keydown(hwnd, VK_BACK as usize);
                 1
             }
+            WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
             WM_DESTROY => {
                 frame::shutdown();
                 KillTimer(hwnd, 4);

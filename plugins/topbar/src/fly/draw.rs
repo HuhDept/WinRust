@@ -173,6 +173,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
+    panel_keys::ring(dc, k);
     drop(_pc);
     if glass {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);

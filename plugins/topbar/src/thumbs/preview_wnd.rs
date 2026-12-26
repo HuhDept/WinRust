@@ -54,6 +54,8 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, mut wins: Vec<HWND
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     PV_HOLD.set(hold);
+    let pv_bar = PV_BAR.get();
+    if pv_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(pv_bar); }
     layout_cards(pv, cards, cx);
     SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
     // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.
@@ -114,7 +116,21 @@ pub(crate) fn preview_of() -> i32 {
     PV_BTN.get()
 }
 
+/// True while taskbar window previews are open over the primary bar.
+pub(crate) unsafe fn preview_open_on_primary() -> bool {
+    let pv = PVWND.get();
+    PV_BAR.get().is_null() && (PV_BTN.get() != NONE || (!pv.is_null() && IsWindowVisible(pv) != 0))
+}
+
+/// True while taskbar window previews are open over the secondary bar `bar`.
+pub(crate) unsafe fn preview_open_on_bar(bar: HWND) -> bool {
+    let pv = PVWND.get();
+    !bar.is_null() && PV_BAR.get() == bar && (PV_BTN.get() != NONE || (!pv.is_null() && IsWindowVisible(pv) != 0))
+}
+
 pub(crate) unsafe fn hide_preview() {
+    let prev_bar = PV_BAR.get();
+    let was_open = PV_BTN.get() != NONE || (!PVWND.get().is_null() && IsWindowVisible(PVWND.get()) != 0);
     if DRAG_CARD.take().is_some() && GetCapture() == PVWND.get() { ReleaseCapture(); }
     let pv = PVWND.get();
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
@@ -128,6 +144,9 @@ pub(crate) unsafe fn hide_preview() {
     PV_BAR.set(null_mut());
     PV_AWAY.set(0);
     PV_HOLD.set(PreviewHold::Hover);
+    if was_open {
+        if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }
+    }
 }
 
 pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

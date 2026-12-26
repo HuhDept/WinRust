@@ -197,7 +197,7 @@ pub(super) fn look_again(e: &mut Cache, hwnd: HWND, at: Area) -> bool {
         let px = grab_for(id as HWND, true, at);
         trace("look", t0, at.right - at.left, at.bottom - at.top);
         if tx.send(px).is_ok() {
-            InvalidateRect(id as HWND, std::ptr::null(), 0);
+            super::gpu::invalidate_if_visible(id as HWND);
         }
     });
     if started {

@@ -244,9 +244,9 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 <summary><b>purge</b> · 像 Tiny11 一樣移除預先安裝的軟體與不需要的元件 · <b>不可逆，不可還原</b></summary>
 <br>
 
-像 Tiny11 一樣移除預先安裝的軟體與不需要的元件：Clipchamp、新聞、天氣、Xbox 覆蓋層、Teams、Cortana、小工具、Skype 等等，外加遙測任務
+像 Tiny11 一樣移除預先安裝的軟體與不需要的元件：Clipchamp、新聞、天氣、Xbox 覆蓋層、Cortana、小工具、Skype 等等，外加遙測任務
 
-**對 Windows 的變更：** **不可逆，不可還原。** 應用程式會對所有使用者和映像一併移除；應用程式商店、設定、開始功能表和執行階段保留。先執行 `purge.exe`：它只會列出清單。**僅命令列：** `install purge --yes`（OneDrive 和 Edge：`purge.exe --apply --onedrive --edge`）
+**對 Windows 的變更：** **不可逆，不可還原。** 應用程式會對所有使用者和映像一併移除；應用程式商店、設定、開始功能表和執行階段保留。先執行 `purge.exe`：它只會列出清單。**僅命令列：** `install purge --yes`（OneDrive、Edge 以及 Outlook、Teams 等常用應用程式：`purge.exe --apply --onedrive --edge --all`）
 
 </details>
 

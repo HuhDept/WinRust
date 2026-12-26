@@ -61,6 +61,7 @@ mod sidebar;
 mod draw;
 mod input;
 mod keys;
+mod pick_keys;
 mod prompts;
 use labels::*;
 use rows::*;
@@ -102,6 +103,9 @@ fn main() {
     let args: Vec<String> = winrust_common::launch::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-dns") {
+        std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");

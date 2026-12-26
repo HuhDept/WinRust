@@ -280,6 +280,15 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_marks_only_what_all_processes_share() {
+        let class = |p: u32| (p < 10).then_some(p / 5);
+        assert_eq!(super::menus::shared(&[1, 2, 3], class), Some(0));
+        assert_eq!(super::menus::shared(&[1, 7], class), None);
+        assert_eq!(super::menus::shared(&[1, 12], class), None, "one that cannot be read");
+        assert_eq!(super::menus::shared(&[], class), None);
+    }
+
+    #[test]
     fn the_tip_of_a_cut_cell_has_an_end() {
         assert_eq!(super::mouse::tip_text("conhost.exe --headless"), "conhost.exe --headless");
         assert_eq!(super::mouse::tip_text(&"é".repeat(600)), "é".repeat(600));

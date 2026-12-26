@@ -244,9 +244,9 @@ Rust 製の設定: ディスプレイ (解像度、リフレッシュ レート)
 <summary><b>purge</b> · Tiny11 のように、プリインストールの不要なアプリを削除します · <b>元に戻せません</b></summary>
 <br>
 
-Tiny11 のように、プリインストールの不要なアプリを削除します: Clipchamp、ニュース、天気、Xbox オーバーレイ、Teams、Cortana、ウィジェット、Skype など、およびテレメトリ タスク
+Tiny11 のように、プリインストールの不要なアプリを削除します: Clipchamp、ニュース、天気、Xbox オーバーレイ、Cortana、ウィジェット、Skype など、およびテレメトリ タスク
 
-**Windows への変更:** **元に戻せません。** アプリはすべてのユーザーから、およびイメージから削除されます。Store、設定、スタート、ランタイムは残ります。まず `purge.exe` を実行してください。一覧を表示するだけです。**コマンド ラインのみ:** `install purge --yes` (OneDrive と Edge: `purge.exe --apply --onedrive --edge`)
+**Windows への変更:** **元に戻せません。** アプリはすべてのユーザーから、およびイメージから削除されます。Store、設定、スタート、ランタイムは残ります。まず `purge.exe` を実行してください。一覧を表示するだけです。**コマンド ラインのみ:** `install purge --yes` (OneDrive、Edge、Outlook や Teams などよく使われるアプリ: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 
