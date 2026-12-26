@@ -216,6 +216,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
                 nodes_v
             };
+            v.extend(start_bar::strip().map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
             if !crate::start_win7() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));

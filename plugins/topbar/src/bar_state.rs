@@ -1,8 +1,6 @@
 //! topbar: core bar constants, option table, and shared thread-local/atomic state.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use super::*;
-
 pub(crate) const GOOD: u32 = winrust_common::style::GOOD;
 pub(crate) const BAD: u32 = winrust_common::style::BAD;
 pub(crate) const WARN: u32 = winrust_common::style::WARN;
@@ -88,6 +86,7 @@ pub(crate) const LANG_TIMER: usize = 10; // 9 is the charging animation
 pub(crate) const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 pub(crate) const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
 pub(crate) const TILER: u32 = WM_APP + 77; // posted by the keyboard hook: a tiler shortcut (wp = tiler::Command)
+pub(crate) const HDR_DONE: u32 = WM_APP + 45; // posted by quick::hdr_key: how switching HDR went (wp, see hdr_text)
 pub(crate) const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 pub(crate) const WIN_PANEL: u32 = WM_APP + 39; // Win+A / N / P without Explorer
 pub(crate) const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
@@ -261,6 +260,9 @@ thread_local! {
     pub(crate) static TRAYFLY: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(crate) static HOT: Cell<i32> = const { Cell::new(NONE) };
     pub(crate) static ORDER: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // unpinned windows in the order their buttons were added
+    // the per-pixel compositing snapshot of the bar's background, kept across paints so the screen-sized copy is
+    // not reallocated every frame. The main bar and each secondary bar share it; their paints never interleave.
+    pub(crate) static BG_SNAP: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     pub(crate) static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // hover fade per element: (0..1, last update ms)
     pub(crate) static BUSY: Cell<bool> = const { Cell::new(false) }; // a fade is still running: the painter asks for another frame
     pub(crate) static BAR_P: Cell<f32> = const { Cell::new(0.0) }; // bar slide: 0 = off screen, 1 = in place

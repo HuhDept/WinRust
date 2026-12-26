@@ -168,26 +168,31 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // toolbar buttons
     SelectObject(dc, f_glyph);
     for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+        if r.right <= r.left { continue; }
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
     // the details pane toggle: lit while the pane is shown
-    let side_on = crate::details::enabled();
-    let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
-    if side_on { fill(dc, l.side, side_base, sc(8)); }
-    glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
-    text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
+    if l.side.right > l.side.left {
+        let side_on = crate::details::enabled();
+        let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
+        if side_on { fill(dc, l.side, side_base, sc(8)); }
+        glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
+        text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
+    }
 
     // New button with its drop-down chevron
     if l.new.right > l.new.left {
         glow(dc, NEW, l.new, pal().bg, pal().hover, sc(8), hot == NEW);
         SelectObject(dc, f_glyph);
         text(dc, "\u{E710}", rc(l.new.left + sc(10), l.new.top, l.new.left + sc(26), l.new.bottom), pal().text, DT_CENTER);
-        SelectObject(dc, f_txt);
-        text(dc, new_label(), rc(l.new.left + sc(30), l.new.top, l.new.right - sc(20), l.new.bottom), pal().text, DT_LEFT);
-        SelectObject(dc, f_small);
-        text(dc, "\u{E70D}", rc(l.new.right - sc(20), l.new.top, l.new.right - sc(6), l.new.bottom), pal().dim, DT_CENTER);
-        SelectObject(dc, f_glyph);
+        if l.new.right - l.new.left > sc(36) {
+            SelectObject(dc, f_txt);
+            text(dc, new_label(), rc(l.new.left + sc(30), l.new.top, l.new.right - sc(20), l.new.bottom), pal().text, DT_LEFT);
+            SelectObject(dc, f_small);
+            text(dc, "\u{E70D}", rc(l.new.right - sc(20), l.new.top, l.new.right - sc(6), l.new.bottom), pal().dim, DT_CENTER);
+            SelectObject(dc, f_glyph);
+        }
     }
 
     for (i, r) in l.cmds.iter().enumerate() {

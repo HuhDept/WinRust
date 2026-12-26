@@ -1,5 +1,5 @@
 use crate::autostart::{
-    autostart, autostart_handled, expected_autostart, fallback_commands, launch,
+    autostart, autostart_handled, expected_autostart, fallback_commands, same_session, store,
     mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
     startup_folder_ran, startup_run,
 };
@@ -55,7 +55,7 @@ pub(crate) fn start_app_runtime() {
     if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
+    if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
     mark_autostart_done(); // whoever calls this has run the autostart
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
@@ -134,7 +134,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new())
     };
-    let handled = replace && autostart_handled();
+    let relaunch = replace && !autostart_handled();
+    let mut pending = if relaunch { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
@@ -148,7 +149,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if replace && !killed {
             // both our surfaces must be on screen before the system's one goes away
             stable = if bar_up() && up() { stable + 1 } else { 0 };
-            record_running(&mut seen_procs, &winrust_common::proc::list());
+            let processes = winrust_common::proc::list();
+            record_running(&mut seen_procs, &processes);
+            store::observe(&mut pending, &processes);
             // Hand over as soon as the bar and the desktop have been stable for three checks in a row (`replace`
             // implies `custom_desktop` via `DesktopPolicy::new`): waiting for Explorer's serial Run/Startup pass
             // keeps a second Progman alive while live-wallpaper apps attach to it (#1232), and the overlay starts
@@ -168,32 +171,23 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                         let mut res: usize = 0;
                         unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                     }
-                    let relaunch = !handled;
                     let include_untracked_startup = !startup_folder_ran();
-                    record_running(&mut seen_procs, &winrust_common::proc::list());
-                    let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                    // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
-                    // Engine before the other missed entries (stable sort keeps the Run order for the rest).
-                    missing_cmds.sort_by_key(|c| {
-                        let low = c.to_lowercase();
-                        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
-                    });
-                    if !missing_cmds.is_empty() {
-                        // Launch missed entries on a worker thread with 0.8 s spacing: the heavy apps (WeChat, QQ,
-                        // AdGuard, WE, Clash, Creative Cloud) fired all at once would initialise in the same few
-                        // seconds and spike CPU/disk right when the user first clicks the desktop; spread them out,
-                        // bar/desktop stay responsive.
-                        thread::spawn(move || {
-                            for c in missing_cmds {
-                                log(&format!("autostart fallback: {c}"));
-                                launch(&c);
-                                thread::sleep(Duration::from_millis(800));
-                            }
-                        });
-                    }
+                    let processes = winrust_common::proc::list();
+                    record_running(&mut seen_procs, &processes);
+                    store::observe(&mut pending, &processes);
+                    let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
                     mark_autostart_done();
                     mark_session_value("StartupHasBeenRun");
                     mark_session_value("WinRustAutostartDone");
+                    if !pending.is_empty() {
+                        start_app_runtime();
+                        runtime_check = Some(Instant::now());
+                    }
+                    // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
+                    if !missing_cmds.is_empty() || !pending.is_empty() {
+                        let tasks = std::mem::take(&mut pending);
+                        thread::spawn(move || store::replay(missing_cmds, tasks));
+                    }
                 }
                 crate::runonce::start_hkcu_run_once(replace);
             }

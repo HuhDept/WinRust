@@ -17,7 +17,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, bottom bar and open list, GDI caches |
 | `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
-| `labels/` (`mod`, `picker`), `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs; the text fields' key handling |
+| `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `display/` (`mod`, `config`, `refresh`, `arrange`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |

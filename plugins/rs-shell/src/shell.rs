@@ -134,7 +134,7 @@ pub(crate) fn run_shell() {
     if desktop.exists() && !desktop_up() { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop spawn (user token) -> {ok}")); }
     let list = autostart();
     log(&format!("autostart: {} entries", list.len()));
-    list.iter().for_each(|c| launch(c));
+    for c in list { launch(&c); }
     crate::runonce::start_hkcu_run_once(true);
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();

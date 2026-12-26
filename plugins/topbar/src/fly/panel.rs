@@ -44,9 +44,10 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         } else {
             crate::fullscreen::keep_bar_awake();
         }
-        // closed mid-drag (it lost the focus with the button held): the release never comes here, so the slider
+        // closed mid-drag (it lost the focus with the button held): the release never comes here, so the slider (or the scrollbar)
         // would stay grabbed and the next click in a later flyout would end it (with the volume sound)
-        if DRAG.replace(0) != 0 && GetCapture() == h {
+        let bar_held = start_bar::forget();
+        if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h {
             ReleaseCapture();
         }
         repaint_bar(); // the search pill drops the typed text

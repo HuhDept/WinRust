@@ -242,9 +242,9 @@ Paramètres des raccourcis (`WinRust Shortcuts` dans le menu Démarrer) : affich
 <summary><b>purge</b> · Supprime les applications préinstallées comme Tiny11 · <b>IRRÉVERSIBLE, sans annulation</b></summary>
 <br>
 
-Supprime les applications préinstallées comme Tiny11 : Clipchamp, News, Weather, superpositions Xbox, Teams, Cortana, Widgets, Skype et autres, ainsi que les tâches de télémétrie.
+Supprime les applications préinstallées comme Tiny11 : Clipchamp, News, Weather, superpositions Xbox, Cortana, Widgets, Skype et autres, ainsi que les tâches de télémétrie.
 
-**Ce que cela change dans Windows :** **IRRÉVERSIBLE, sans annulation.** Applications retirées pour tous les utilisateurs et de l’image ; Store, Paramètres, Démarrer et runtimes conservés. Lancez d’abord `purge.exe` : il ne fait qu’afficher la liste. **Ligne de commande uniquement :** `install purge --yes` (OneDrive et Edge : `purge.exe --apply --onedrive --edge`).
+**Ce que cela change dans Windows :** **IRRÉVERSIBLE, sans annulation.** Applications retirées pour tous les utilisateurs et de l’image ; Store, Paramètres, Démarrer et runtimes conservés. Lancez d’abord `purge.exe` : il ne fait qu’afficher la liste. **Ligne de commande uniquement :** `install purge --yes` (OneDrive, Edge et les applications d’usage courant comme Outlook et Teams : `purge.exe --apply --onedrive --edge --all`).
 
 </details>
 

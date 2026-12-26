@@ -242,9 +242,9 @@ Configuração de atalhos (`WinRust Shortcuts` no menu Iniciar): veja e personal
 <summary><b>purge</b> · Remove o lixo pré-instalado como o Tiny11 faz · <b>IRREVERSÍVEL, sem desfazer</b></summary>
 <br>
 
-Remove o lixo pré-instalado como o Tiny11 faz: Clipchamp, Notícias, Clima, sobreposições do Xbox, Teams, Cortana, Widgets, Skype e mais, além de tarefas de telemetria
+Remove o lixo pré-instalado como o Tiny11 faz: Clipchamp, Notícias, Clima, sobreposições do Xbox, Cortana, Widgets, Skype e mais, além de tarefas de telemetria
 
-**O que muda no Windows:** **IRREVERSÍVEL, sem desfazer.** Os apps são removidos para todos os usuários e da imagem; a Store, as Configurações, o Iniciar e os runtimes ficam. Execute o `purge.exe` primeiro: ele só lista. **Somente linha de comando:** `install purge --yes` (OneDrive e Edge: `purge.exe --apply --onedrive --edge`)
+**O que muda no Windows:** **IRREVERSÍVEL, sem desfazer.** Os apps são removidos para todos os usuários e da imagem; a Store, as Configurações, o Iniciar e os runtimes ficam. Execute o `purge.exe` primeiro: ele só lista. **Somente linha de comando:** `install purge --yes` (OneDrive, Edge e apps de uso diário como Outlook e Teams: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 

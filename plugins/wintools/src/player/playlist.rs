@@ -68,6 +68,23 @@ pub fn neighbour(count: usize, cur: usize, step: isize) -> Option<usize> {
 
 
 
+/// What follows the end of a file.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Repeat {
+    Off,
+    File,
+    List,
+}
+
+/// How far to go in a list of `count` when file `cur` ends: 0 = the same file again, None = the player stops.
+pub fn after_end(repeat: Repeat, cur: Option<usize>, count: usize) -> Option<isize> {
+    match repeat {
+        Repeat::File => Some(0),
+        Repeat::List => Some(1),
+        Repeat::Off => cur.is_some_and(|c| c + 1 < count).then_some(1),
+    }
+}
+
 pub fn clock(ticks: i64) -> String {
     let s = ticks / TICKS;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }

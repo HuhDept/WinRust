@@ -9,25 +9,28 @@ use super::*;
 pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
 pub(super) use notify::{keyboard_menu, on_notify, under_selected};
 
-thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
+thread_local! { static LOOKING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; } // a WM_LOOK is on its way: the row drawn last
 
 thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; } // the last letter of a name typed in the list
 
 /// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
 fn look_soon(list: HWND, row: usize) {
-    if !LOOKING.replace(true) && unsafe { PostMessageW(GetParent(list), WM_LOOK, row, 0) } == 0 { LOOKING.set(false); }
+    if LOOKING.replace(Some(row)).is_none() && unsafe { PostMessageW(GetParent(list), WM_LOOK, 0, 0) } == 0 { LOOKING.set(None); }
 }
 
-/// WM_LOOK: the pictures of the rows on screen (`row` is one of them) are made first; their neighbours' come after them, so
-/// that they are there when the list is scrolled.
-pub(super) unsafe fn look(row: usize) {
-    LOOKING.set(false);
-    let (list, n) = ST.with_borrow(|st| (st.list, st.rows.len()));
+/// WM_LOOK: the pictures of the rows on screen (the one drawn last is among them) are made first; their neighbours' come after
+/// them, so that they are there when the list is scrolled. Rows far from the screen wait (thumbq.rs), unless it is not certain
+/// which rows are on it.
+pub(super) unsafe fn look() {
+    let Some(row) = LOOKING.take() else { return };
+    let (list, n, grouped) = ST.with_borrow(|st| (st.list, st.rows.len(), st.grouped_icons));
     let on_screen = |i: usize| i < n && put(list, LVM_ISITEMVISIBLE, i, 0) != 0;
-    if !on_screen(row) { return; }
+    if !on_screen(row) { return thumbq::THUMBS.look_anywhere(); }
     let first = (0..row).rev().take_while(|&i| on_screen(i)).last().unwrap_or(row);
     let last = (row + 1..n).take_while(|&i| on_screen(i)).last().unwrap_or(row);
-    thumbq::THUMBS.look_at(first, last);
+    // a folded group between two open ones: the rows on screen are not in one piece
+    let apart = grouped && (0..first).chain(last + 1..n).any(on_screen);
+    thumbq::THUMBS.look_at(first, last, apart);
     ST.with_borrow_mut(|st| if st.thumbs && !viewmode::small() {
         let State { dir, rows, .. } = st;
         for i in thumbq::neighbours(first, last, n) { ask_picture(dir, &mut rows[i], i); }
@@ -79,6 +82,8 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // like explorer's desktop: wallpaper apps look for a SHELLDLL_DefView under Progman
             CreateWindowExW(WS_EX_LAYERED, w("SHELLDLL_DefView").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             watch_desktop(h as isize);
+            fences::start_hang_watchdog(h as isize); // dumps the process if the UI thread ever hangs
+            fences::load_and_show(h); // the saved fences appear with the desktop
             slideshow::start();
             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
         } else {

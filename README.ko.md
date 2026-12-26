@@ -243,10 +243,10 @@ topbar는 필요하지 않습니다.
 </details>
 
 <details>
-<summary><b>purge</b> · Tiny11처럼 Clipchamp, News, Weather, Xbox 오버레이, Teams, Cortana, Widgets, Skype 등 기본 제공 앱과 원격 분석 작업을 제거합니다 · <b>되돌릴 수 없습니다</b></summary>
+<summary><b>purge</b> · Tiny11처럼 Clipchamp, News, Weather, Xbox 오버레이, Cortana, Widgets, Skype 등 기본 제공 앱과 원격 분석 작업을 제거합니다 · <b>되돌릴 수 없습니다</b></summary>
 <br>
 
-**Windows에서 바뀌는 것:** **되돌릴 수 없습니다.** 모든 사용자와 Windows 이미지에서 앱을 제거하지만 Store, 설정, 시작 메뉴, 런타임은 유지합니다. 먼저 `purge.exe`를 실행하면 제거할 항목만 표시합니다. **명령줄 전용:** `install purge --yes` (OneDrive 및 Edge: `purge.exe --apply --onedrive --edge`)
+**Windows에서 바뀌는 것:** **되돌릴 수 없습니다.** 모든 사용자와 Windows 이미지에서 앱을 제거하지만 Store, 설정, 시작 메뉴, 런타임은 유지합니다. 먼저 `purge.exe`를 실행하면 제거할 항목만 표시합니다. **명령줄 전용:** `install purge --yes` (OneDrive, Edge 및 Outlook, Teams 등 자주 쓰는 앱: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 

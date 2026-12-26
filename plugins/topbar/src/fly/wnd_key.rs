@@ -152,6 +152,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
+        WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
@@ -181,6 +182,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Menu && c == 13 {
                 menu_keys::menu_enter();
                 return 0;
+            } else if panel_keys::has(k) {
+                if matches!(c, 13 | 32) && lp & (1 << 30) == 0 { // once, however long it is held
+                    panel_keys::click(k);
+                }
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {

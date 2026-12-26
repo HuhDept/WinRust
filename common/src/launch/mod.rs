@@ -19,6 +19,7 @@ mod paths;
 mod session;
 
 pub use job::leave_job;
+pub use lnk::shortcut_arguments;
 pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, system32_dir, system_program, syswow64_dir, windows_dir};
 pub use session::has_session_user_token;
 

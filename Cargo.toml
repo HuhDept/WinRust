@@ -26,6 +26,10 @@ name = "install-task"
 path = "src/task.rs"
 
 [[test]]
+name = "cli-list"
+path = "src/cli/list.rs"
+
+[[test]]
 name = "install-preview"
 path = "src/cli/preview.rs"
 
@@ -47,6 +51,10 @@ path = "src/update/stage2.rs"
 [[test]]
 name = "install-put"
 path = "src/install/put.rs"
+
+[[test]]
+name = "install-shell"
+path = "src/install/shell.rs"
 
 [[test]]
 name = "install-lyrics"

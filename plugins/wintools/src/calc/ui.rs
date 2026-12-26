@@ -3,7 +3,7 @@ use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Mode {
     Standard,
     Scientific,
@@ -261,7 +261,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 _ => {}
             }
         }
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => {
+            super::last::keep(MODE.get());
+            unsafe { PostQuitMessage(0) };
+        }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0

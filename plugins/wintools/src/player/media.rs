@@ -1,4 +1,4 @@
-use super::playlist::{folder_of, is_media, is_video, m3u, neighbour, srt, tick_repaints};
+use super::playlist::{after_end, folder_of, is_media, is_video, m3u, neighbour, srt, tick_repaints};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use super::layout::layout;
 use super::state::*;
@@ -13,7 +13,6 @@ use windows::{
 };
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use winrust_common::{t, tf};
-
 pub(super) type MFPCreateMediaPlayerFn = unsafe extern "system" fn(
     windows::core::PCWSTR,
     windows::core::BOOL,
@@ -22,7 +21,6 @@ pub(super) type MFPCreateMediaPlayerFn = unsafe extern "system" fn(
     windows::Win32::Foundation::HWND,
     *mut *mut std::ffi::c_void,
 ) -> windows::core::HRESULT;
-
 /// Media Foundation's player is missing on WinPE and Server Core without the feature. The exe does not import mfplay.dll
 /// at all: MFPCreateMediaPlayer is resolved on first use, so every other tool in wintools starts without it.
 pub(super) fn mfplay_create() -> Option<MFPCreateMediaPlayerFn> {
@@ -36,11 +34,9 @@ pub(super) fn mfplay_create() -> Option<MFPCreateMediaPlayerFn> {
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, MFPCreateMediaPlayerFn>(p))
     })
 }
-
 pub(super) fn no_mfplay() -> &'static str {
     t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ar: "المشغّل غير متوفر: لا يوجد في هذا النظام Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", es: "El reproductor no está disponible: este sistema no tiene Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)", fr: "Le lecteur n’est pas disponible : ce système n’a pas Media Foundation (mfplay.dll)", de: "Der Player ist nicht verfügbar: Media Foundation (mfplay.dll) fehlt auf diesem System", tr: "Oynatıcı kullanılamıyor: bu sistemde Media Foundation (mfplay.dll) yok")
 }
-
 fn open(h: HWND, track: Track) {
     let Some(create) = mfplay_create() else {
         return info(h, no_mfplay());
@@ -68,6 +64,7 @@ fn open(h: HWND, track: Track) {
         }
     }
     PLAYER.set(new);
+    PLAYED.set(false);
     if RATE.get() != 1.0 {
         set_rate(RATE.get());
     }
@@ -239,6 +236,7 @@ pub(super) fn tick(h: HWND) {
         PROG.set((pos as f64 / len as f64).clamp(0.0, 1.0) as f32);
     }
     let st = state(&p);
+    PLAYED.set(PLAYED.get() || st == MFP_MEDIAPLAYER_STATE_PLAYING);
     if PENDING.get() > 0 {
         PENDING.set(PENDING.get() - 1);
     } else {
@@ -256,8 +254,12 @@ pub(super) fn tick(h: HWND) {
                 info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", ar: "لا يمكن تشغيل هذا الملف (برنامج ترميز مفقود؟)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)"));
             }
         }
-    } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {
-        step(h, 1);
+    } else if st == MFP_MEDIAPLAYER_STATE_STOPPED && PLAYED.take() {
+        // the end: nothing else stops it. MFPlay is back at the beginning by now, so the position says nothing
+        let by = after_end(REPEAT.get(), CURRENT.get(), LIST.with_borrow(Vec::len));
+        if by == Some(0) {
+            let _ = unsafe { p.Play() };
+        } else if let Some(by) = by { step(h, by) }
     }
     if tick_repaints(SHOWN.get(), shown(), len, sub_changed, WAIT.get() > 0) {
         redraw(h);

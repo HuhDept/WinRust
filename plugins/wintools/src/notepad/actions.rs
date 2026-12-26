@@ -13,14 +13,12 @@ use windows_sys::Win32::{
     },
 };
 use winrust_common::{t, tf};
-
 pub(super) fn ask_find() -> bool {
-    let last = FIND.with_borrow(|f| f.0.clone());
+    let last = moves::selected_words(edit()).unwrap_or_else(|| FIND.with_borrow(|f| f.0.clone()));
     let Some(s) = prompt(main_h(), t!("Найти", "Find", ar: "بحث", tw: "尋找", uk: "Знайти", es: "Buscar", fr: "Rechercher", de: "Suchen", tr: "Bul"), &last) else { return false };
     FIND.with_borrow_mut(|f| f.0 = s);
     true
 }
-
 pub(super) fn replace() {
     if !ask_find() {
         return;
@@ -30,7 +28,7 @@ pub(super) fn replace() {
     FIND.with_borrow_mut(|f| f.1 = with.clone());
     let e = edit();
     let old = text(e).replace("\r\n", "\n").replace('\r', "\n");
-    let (new, n) = replace_all(&old, &FIND.with_borrow(|f| f.0.clone()), &with);
+    let (new, n) = replace_all(&old, &FIND.with_borrow(|f| f.0.clone()), &with, CASE.get());
     if n == 0 {
         return info(main_h(), t!("Не найдено", "Not found", ar: "غير موجود", tw: "找不到", uk: "Не знайдено", es: "No encontrado", fr: "Introuvable", de: "Nicht gefunden", tr: "Bulunamadı"));
     }
@@ -43,14 +41,13 @@ pub(super) fn replace() {
         send(e, EM_REPLACESEL, 1, w(&new).as_ptr() as isize);
         invalidate_place();
         // it leaves the caret after the last letter of the file: back to the place the user was at
-        let at = place_after(&old, sel.cpMin as usize, &FIND.with_borrow(|f| f.0.clone()), &with);
+        let at = place_after(&old, sel.cpMin as usize, &FIND.with_borrow(|f| f.0.clone()), &with, CASE.get());
         send(e, EM_SETSEL, at, at as isize);
         send(e, EM_SETSCROLLPOS, 0, &view as *const _ as isize);
         send(e, EM_SCROLLCARET, 0, 0);
         titles();
     }
 }
-
 pub(super) fn choose_font() {
     let mut lf: LOGFONTW = FACE.with_borrow(|f| *f).unwrap_or_else(|| {
         let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
@@ -70,7 +67,6 @@ pub(super) fn choose_font() {
         super::face::keep(&lf);
     }
 }
-
 pub(super) fn zoom(step: i32) {
     ZOOM.set(if step == 0 { 100 } else { (ZOOM.get() as i32 + step).clamp(20, 500) as u32 });
     for d in DOCS.with_borrow(Clone::clone) {
@@ -95,7 +91,7 @@ pub(super) unsafe extern "system" fn wheel_proc(h: HWND, msg: u32, wp: WPARAM, l
 }
 
 fn sync_view_menu() {
-    for (id, on) in [(19, session_enabled()), (28, super::wrap::on())] {
+    for (id, on) in [(19, session_enabled()), (28, super::wrap::on()), (30, CASE.get())] {
         unsafe { CheckMenuItem(BAR.get() as HMENU, id, MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }) };
     }
 }
@@ -128,7 +124,7 @@ pub(super) fn command(id: usize) {
             send(edit(), EM_SETSEL, 0, -1);
         }
         9 => print(),
-        10 => close_tab(),
+        10 => close_tab(CUR.get()),
         11 => {
             send(edit(), EM_UNDO, 0, 0);
         }
@@ -155,12 +151,22 @@ pub(super) fn command(id: usize) {
             toggle_restore_session();
             sync_view_menu();
         }
+        30 => {
+            CASE.set(!CASE.get());
+            sync_view_menu();
+        }
         28 => {
             super::wrap::toggle();
             sync_view_menu();
         }
         _ => {}
     }
+}
+
+pub(super) const WM_CLOSE_TAB: u32 = WM_APP + 23;
+
+fn tab_index(tab: isize) -> Option<usize> {
+    DOCS.with_borrow(|d| d.iter().position(|d| d.tab == tab))
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -176,7 +182,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     (22, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", ar: "نسخ\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C")),
                     (23, t!("Вставить\tCtrl+V", "Paste\tCtrl+V", ja: "貼り付け\tCtrl+V", pt: "Colar\tCtrl+V", zh: "粘贴\tCtrl+V", tw: "貼上\tCtrl+V", uk: "Вставити\tCtrl+V", ar: "لصق\tCtrl+V", es: "Pegar\tCtrl+V", fr: "Coller\tCtrl+V", de: "Einfügen\tStrg+V", tr: "Yapıştır\tCtrl+V")),
                     (24, t!("Удалить\tDel", "Delete\tDel", ja: "削除\tDel", pt: "Excluir\tDel", zh: "删除\tDel", tw: "刪除\tDel", uk: "Видалити\tDel", ar: "حذف\tDel", es: "Eliminar\tSupr", fr: "Supprimer\tSuppr", de: "Löschen\tEntf", tr: "Sil\tDel")),
-                    (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", ar: "بحث…\tCtrl+F", es: "Buscar…\tCtrl+F", fr: "Rechercher…\tCtrl+F", de: "Suchen…\tStrg+F", tr: "Bul…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", ar: "البحث عن التالي\tF3", es: "Buscar siguiente\tF3", fr: "Rechercher le suivant\tF3", de: "Weitersuchen\tF3", tr: "Sonrakini bul\tF3")), (25, t!("Найти ранее\tShift+F3", "Find previous\tShift+F3", ja: "前を検索\tShift+F3", pt: "Localizar anterior\tShift+F3", zh: "查找上一个\tShift+F3", tw: "找上一個\tShift+F3", uk: "Знайти раніше\tShift+F3", ar: "البحث عن السابق\tShift+F3", es: "Buscar anterior\tMayús+F3", fr: "Rechercher le précédent\tShift+F3", de: "Vorheriges suchen\tUmschalt+F3", tr: "Öncekini bul\tShift+F3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", ar: "استبدال…\tCtrl+H", es: "Reemplazar…\tCtrl+H", fr: "Remplacer…\tCtrl+H", de: "Ersetzen…\tStrg+H", tr: "Değiştir…\tCtrl+H")), (26, t!("Перейти к строке…\tCtrl+G", "Go to line…\tCtrl+G", ja: "行へ移動…\tCtrl+G", pt: "Ir para a linha…\tCtrl+G", zh: "转到行…\tCtrl+G", tw: "移至行…\tCtrl+G", uk: "Перейти до рядка…\tCtrl+G", ar: "الانتقال إلى سطر…\tCtrl+G", es: "Ir a la línea…\tCtrl+G", fr: "Atteindre la ligne…\tCtrl+G", de: "Gehe zu Zeile…\tStrg+G", tr: "Satıra git…\tCtrl+G")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", ar: "تحديد الكل\tCtrl+A", es: "Seleccionar todo\tCtrl+A", fr: "Tout sélectionner\tCtrl+A", de: "Alles auswählen\tStrg+A", tr: "Tümünü seç\tCtrl+A")),
+                    (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", ar: "بحث…\tCtrl+F", es: "Buscar…\tCtrl+F", fr: "Rechercher…\tCtrl+F", de: "Suchen…\tStrg+F", tr: "Bul…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", ar: "البحث عن التالي\tF3", es: "Buscar siguiente\tF3", fr: "Rechercher le suivant\tF3", de: "Weitersuchen\tF3", tr: "Sonrakini bul\tF3")), (25, t!("Найти ранее\tShift+F3", "Find previous\tShift+F3", ja: "前を検索\tShift+F3", pt: "Localizar anterior\tShift+F3", zh: "查找上一个\tShift+F3", tw: "找上一個\tShift+F3", uk: "Знайти раніше\tShift+F3", ar: "البحث عن السابق\tShift+F3", es: "Buscar anterior\tMayús+F3", fr: "Rechercher le précédent\tShift+F3", de: "Vorheriges suchen\tUmschalt+F3", tr: "Öncekini bul\tShift+F3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", ar: "استبدال…\tCtrl+H", es: "Reemplazar…\tCtrl+H", fr: "Remplacer…\tCtrl+H", de: "Ersetzen…\tStrg+H", tr: "Değiştir…\tCtrl+H")), (30, t!("Учитывать регистр", "Match case", ja: "大文字と小文字を区別する", pt: "Diferenciar maiúsculas de minúsculas", zh: "区分大小写", ar: "مطابقة حالة الأحرف", es: "Coincidir mayúsculas y minúsculas", de: "Groß-/Kleinschreibung beachten", fr: "Respecter la casse", tr: "Büyük/küçük harf eşleştir", tw: "大小寫須相符", uk: "Враховувати регістр")), (26, t!("Перейти к строке…\tCtrl+G", "Go to line…\tCtrl+G", ja: "行へ移動…\tCtrl+G", pt: "Ir para a linha…\tCtrl+G", zh: "转到行…\tCtrl+G", tw: "移至行…\tCtrl+G", uk: "Перейти до рядка…\tCtrl+G", ar: "الانتقال إلى سطر…\tCtrl+G", es: "Ir a la línea…\tCtrl+G", fr: "Atteindre la ligne…\tCtrl+G", de: "Gehe zu Zeile…\tStrg+G", tr: "Satıra git…\tCtrl+G")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", ar: "تحديد الكل\tCtrl+A", es: "Seleccionar todo\tCtrl+A", fr: "Tout sélectionner\tCtrl+A", de: "Alles auswählen\tStrg+A", tr: "Tümünü seç\tCtrl+A")),
                     (27, t!("Время и дата\tF5", "Time and date\tF5", ja: "日付と時刻\tF5", pt: "Hora e data\tF5", zh: "时间/日期\tF5", tw: "時間/日期\tF5", uk: "Час і дата\tF5", ar: "الوقت والتاريخ\tF5", es: "Hora y fecha\tF5", fr: "Heure et date\tF5", de: "Uhrzeit und Datum\tF5", tr: "Saat ve tarih\tF5"))]),
                 (t!("Вид", "View", tw: "檢視", uk: "Вигляд", ar: "عرض", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", ar: "الخط…", es: "Fuente…", fr: "Police…", de: "Schriftart…", tr: "Yazı tipi…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", ar: "تكبير\tCtrl++", es: "Acercar\tCtrl++", fr: "Zoom avant\tCtrl++", de: "Vergrößern\tStrg++", tr: "Yakınlaştır\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", ar: "تصغير\tCtrl+-", es: "Alejar\tCtrl+-", fr: "Zoom arrière\tCtrl+-", de: "Verkleinern\tStrg+-", tr: "Uzaklaştır\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", ar: "إعادة تعيين التكبير\tCtrl+0", es: "Restablecer zoom\tCtrl+0", fr: "Zoom par défaut\tCtrl+0", de: "Zoom zurücksetzen\tStrg+0", tr: "Yakınlaştırmayı sıfırla\tCtrl+0")), (28, t!("Перенос по словам", "Word wrap", ja: "右端で折り返す", pt: "Quebra automática de linha", zh: "自动换行", tw: "自動換行", uk: "Перенос по словах", ar: "التفاف النص", es: "Ajuste de línea", fr: "Retour automatique à la ligne", de: "Zeilenumbruch", tr: "Sözcük kaydır")),
                     (0, ""), (19, t!("Восстанавливать предыдущую сессию", "Restore previous session", tw: "還原上一次的工作階段", uk: "Відновлювати попередню сесію", ar: "استعادة الجلسة السابقة", es: "Restaurar sesión anterior", fr: "Rouvrir la session précédente", de: "Letzte Sitzung wiederherstellen", tr: "Önceki oturumu geri yükle"))]),
@@ -184,7 +190,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
                 BAR.set(GetMenu(h) as isize);
-                crate::theme::mark_checkable_menu(GetSubMenu(BAR.get() as HMENU, 2));
+                for i in [1, 2] {
+                    crate::theme::mark_checkable_menu(GetSubMenu(BAR.get() as HMENU, i));
+                }
                 SetMenu(h, std::ptr::null_mut());
             }
             sync_view_menu();
@@ -199,14 +207,21 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_SETFOCUS if DOCS.with_borrow(|d| !d.is_empty()) => {
             unsafe { SetFocus(edit()) };
         }
+        WM_COMMAND if lp != 0 && wp & 0xffff == 1 && (wp >> 16) as u32 == EN_CHANGE => {
+            invalidate_place();
+            DOCS.with_borrow_mut(|all| if let Some(d) = all.iter_mut().find(|d| d.edit == lp) { d.text_id = 0; });
+            titles();
+            schedule_save();
+        }
+        // A modal prompt pumps queued messages. Its answer must still apply to the same document.
+        WM_COMMAND | WM_CLOSE_TAB | WM_CLOSE | WM_DROPFILES | WM_PARENTNOTIFY if unsafe { IsWindowEnabled(h) } == 0 => {
+            if msg == WM_DROPFILES {
+                unsafe { DragFinish(wp as HDROP) };
+            }
+        }
         WM_COMMAND if lp != 0 => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
-            if code == EN_CHANGE && id == 1 {
-                invalidate_place();
-                DOCS.with_borrow_mut(|all| if let Some(d) = all.iter_mut().find(|d| d.edit == lp) { d.text_id = 0; });
-                titles();
-                schedule_save();
-            } else if code == BN_CLICKED && id == 90 {
+            if code == BN_CLICKED && id == 90 {
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
                 if id == MENUS + 2 {
@@ -214,7 +229,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 drop_menu(id - MENUS);
             } else if code == BN_CLICKED {
-                if let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
+                if let Some(i) = tab_index(lp) {
                     // the cross at the tab's right end closes it
                     let mut at = POINT { x: 0, y: 0 };
                     unsafe {
@@ -225,12 +240,25 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let cross = crate::theme::tab_cross(width, i == CUR.get()); // before it becomes the current one
                     switch(i);
                     if cross && at.x > width - px(30) {
-                        close_tab();
+                        close_tab(i);
                     }
                 }
             }
         }
         WM_COMMAND => command(wp & 0xffff),
+        WM_PARENTNOTIFY if wp as u32 & 0xffff == WM_MBUTTONDOWN => {
+            let (x, y) = crate::draw::point(lp);
+            let hit = unsafe { ChildWindowFromPointEx(h, POINT { x, y }, CWP_SKIPINVISIBLE) } as isize;
+            if tab_index(hit).is_some() {
+                // Let the button finish handling the press before destroying it.
+                unsafe { PostMessageW(h, WM_CLOSE_TAB, hit as usize, 0) };
+            }
+        }
+        WM_CLOSE_TAB => {
+            if let Some(i) = tab_index(wp as isize) {
+                close_tab(i);
+            }
+        }
         WM_COPYDATA => return open_request(h, lp),
         WM_SHOW_ME => winrust_common::fg::force_restore(h),
         WM_SESSION_SYNC => on_session_sync(wp != 0),

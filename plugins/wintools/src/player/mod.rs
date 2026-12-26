@@ -44,6 +44,14 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn the_end_of_a_file_follows_the_repeat_menu() {
+        use super::playlist::{Repeat::*, after_end};
+        assert_eq!([Off, File, List].map(|r| after_end(r, Some(0), 3)), [Some(1), Some(0), Some(1)]);
+        assert_eq!([Off, File, List].map(|r| after_end(r, Some(2), 3)), [None, Some(0), Some(1)]);
+        assert_eq!(after_end(Off, None, 0), None);
+    }
+
+    #[test]
     fn only_an_audible_volume_is_kept() {
         assert_eq!(kept_volume("35\r\n"), Some(0.35));
         assert_eq!(kept_volume("100"), Some(1.0));

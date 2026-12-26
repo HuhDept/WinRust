@@ -246,9 +246,9 @@ Shortcut settings (`WinRust Shortcuts` in the Start menu): view and customize gl
 <summary><b>purge</b> · Removes the bundled junk like Tiny11 does · <b>IRREVERSIBLE, no undo</b></summary>
 <br>
 
-Removes the bundled junk like Tiny11 does: Clipchamp, News, Weather, Xbox overlays, Teams, Cortana, Widgets, Skype and more, plus telemetry tasks
+Removes the bundled junk like Tiny11 does: Clipchamp, News, Weather, Xbox overlays, Cortana, Widgets, Skype and more, plus telemetry tasks
 
-**What it changes in Windows:** **IRREVERSIBLE, no undo.** Apps are removed for all users and from the image; the Store, Settings, Start and runtimes stay. Run `purge.exe` first: it only lists. **Command line only:** `install purge --yes` (OneDrive and Edge: `purge.exe --apply --onedrive --edge`)
+**What it changes in Windows:** **IRREVERSIBLE, no undo.** Apps are removed for all users and from the image; the Store, Settings, Start and runtimes stay. Run `purge.exe` first: it only lists. **Command line only:** `install purge --yes` (OneDrive, Edge and apps in everyday use such as Outlook and Teams: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 

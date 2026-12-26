@@ -243,9 +243,9 @@
 <summary><b>purge</b> · Видаляє вбудовані програми як Tiny11 · <b>НЕОБОРОТНО, без скасування</b></summary>
 <br>
 
-Видаляє вбудовані програми як Tiny11: Clipchamp, Новини, Погода, Xbox-оверлеї, Teams, Cortana, Віджети, Skype тощо, а також завдання телеметрії
+Видаляє вбудовані програми як Tiny11: Clipchamp, Новини, Погода, Xbox-оверлеї, Cortana, Віджети, Skype тощо, а також завдання телеметрії
 
-**Що змінюється у Windows:** **НЕОБОРОТНО, без скасування.** **Лише командний рядок:** `install purge --yes` (OneDrive і Edge: `purge.exe --apply --onedrive --edge`)
+**Що змінюється у Windows:** **НЕОБОРОТНО, без скасування.** **Лише командний рядок:** `install purge --yes` (OneDrive, Edge і програми, якими часто користуються, наприклад Outlook і Teams: `purge.exe --apply --onedrive --edge --all`)
 
 </details>
 

@@ -171,8 +171,12 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
+    if k == Kind::Start {
+        start_bar::paint(dc);
+    }
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
+    panel_keys::ring(dc, k);
     drop(_pc);
     if glass {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);

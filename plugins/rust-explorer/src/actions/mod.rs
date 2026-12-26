@@ -145,6 +145,8 @@ use from_zip::taken_by_job;
 use from_zip::changed_after;
 mod opening;
 pub(super) use opening::{MOST, open_all, open_row};
+mod open;
+pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
 mod paste;
 mod pasted;
 pub(super) use pasted::{arrived, paste_here, show_pasted};
@@ -205,46 +207,32 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else { shell_open(h, p); }
 }
 
-/// Whether to run the default verb after "open" returned `r`, with the thread's last `error`.
-pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
-    r <= 32 && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
-}
-
-#[cfg(test)]
-#[test]
-fn a_declined_uac_prompt_is_not_asked_again() {
-    use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION};
-    assert!(!try_default_verb(5, ERROR_CANCELLED)); // SE_ERR_ACCESSDENIED: the user said no
-    assert!(try_default_verb(31, ERROR_NO_ASSOCIATION)); // SE_ERR_NOASSOC: the type has no "open"
-    assert!(!try_default_verb(42, ERROR_NO_ASSOCIATION)); // it started
-}
-
-/// Opens a file with the user's default program through `ShellExecuteW("open")` on a worker thread (a zip too, when
-/// the folder menu's option is on, #1788).
+/// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,
+/// #1788). Shortcuts marked "Run as administrator" (`SLDF_RUNAS_USER`) use the Shell's default context-menu verb so
+/// elevation is preserved instead of running the unelevated `"open"` verb (#3106).
 fn shell_open(h: HWND, p: PathBuf) {
     // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
     // server, a phone or a slow network file), and the window's messages (right click, keys) must keep
-    // running meanwhile. "open" first: on Media Player's file types the default verb is "play", a COM
-    // delegate that hands the file over through COM. Our Player only gets the file as the argument of
-    // "open", so the default verb opened an empty Player and left the menu loop stuck.
+    // running meanwhile. For regular files, "open" comes first: on Media Player's file types the default
+    // verb is "play", a COM delegate that hands the file over through COM. Our Player only gets the file
+    // as the argument of "open", so the default verb opened an empty Player and left the menu loop stuck.
     let hw = h as usize; // HWND is not Send
     let path = p;
     let (on_desk, request) = (desk(), wm::NETWORK_NAV.current());
     std::thread::spawn(move || unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-        // a shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)
-        if let Some(dir) = link_path(&path).filter(|t| t.is_dir()) {
-            if on_desk { return folder::open_desk_folder(hw as HWND, dir); }
-            let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
-            return;
-        }
-        // like Explorer: the program starts in the file's folder (games look for files next to it)
-        let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
-        let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
-        let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-        if try_default_verb(r as isize, windows_sys::Win32::Foundation::GetLastError()) {
-            // a type that has no "open" verb keeps the default one
-            ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
+        let lnk = open::is_lnk(&path);
+        let run_as = lnk && open::link_runas(&path);
+        // a normal shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)
+        let folder_target = (lnk && !run_as).then(|| link_path(&path).filter(|t| t.is_dir())).flatten();
+        match open::plan_open(lnk, run_as, folder_target) {
+            open::OpenPlan::Folder(dir) => {
+                if on_desk { return folder::open_desk_folder(hw as HWND, dir); }
+                let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
+                return;
+            }
+            open::OpenPlan::RunAs => open::shell_execute_path(hw as HWND, &path, None, true),
+            open::OpenPlan::Open => open::shell_execute_path(hw as HWND, &path, None, false),
         }
         // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
         // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are

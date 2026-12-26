@@ -130,7 +130,7 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 - **photoview** : visionneuse WIC, rotation EXIF, entrée « Ouvrir avec ». *exécuté ; orientations 5 et 7 non vérifiées*
 - **wintools** (non installé par défaut) : bloc-notes, calculatrice, registre, événements, périphériques, gestion disques non système, lecteur multimédia, notifications/historique. *compilé, tests ; fenêtres ouvertes une fois, actions non essayées*
 - **debloat** : services/règles télémétrie, Copilot, Recall, pubs, Edge arrière-plan ; annulation dans `%ProgramData%\winrust-debloat\undo.txt`. *dry-run seulement*
-- **purge** : retire applis Store et tâches télémétrie ; OneDrive/Edge sur option. Irréversible, journal `%ProgramData%\winrust-purge\removed.txt`. Liste par défaut, `--ask`, `--apply`. *tests, dry-run ; application non essayée*
+- **purge** : retire applis Store et tâches télémétrie ; OneDrive/Edge sur option, applis d’usage courant (Outlook, Teams…) seulement avec `--all` (#2568). Irréversible, journal `%ProgramData%\winrust-purge\removed.txt`. Liste par défaut, `--ask`, `--apply`. *tests, dry-run ; application non essayée*
 
 ## À venir (dans l’ordre)
 

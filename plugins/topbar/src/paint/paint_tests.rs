@@ -173,7 +173,8 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
                     RECT { left: 6, top: l.power.0, right: 46, bottom: l.power.1 }, true),
             ] {
                 fill(dc, cr, pal().bg, 0);
-                let bg = background(bits, w, h);
+                let mut bg = Vec::new();
+                background(bits, w, h, &mut bg);
                 if is_vert { paint_power(dc, &l, NONE, f_glyph, vert_cell); } else { paint_power(dc, &l, NONE, f_glyph, horiz); }
                 GdiFlush();
                 let px = std::slice::from_raw_parts(bits, (w * h) as usize);
@@ -191,7 +192,8 @@ fn power_buttons_at_rest_keep_translucent_bar_background() {
 
             // Hovering one power button highlights only its cell; the neighbouring resting cell keeps the translucent bar.
             fill(dc, cr, pal().bg, 0);
-            let bg = background(bits, w, h);
+            let mut bg = Vec::new();
+            background(bits, w, h, &mut bg);
             paint_power(dc, &l, keys[0], f_glyph, horiz);
             GdiFlush();
             let px = std::slice::from_raw_parts(bits, (w * h) as usize);
@@ -250,7 +252,8 @@ fn widget_pills_respect_bar_opacity_and_glass() {
 
         // Translucent bar: skip the opaque resting widget pill so corners fade with the bar, while text still renders.
         fill(dc, cr, pal().bg, 0);
-        let bg = background(bits, w, h);
+        let mut bg = Vec::new();
+        background(bits, w, h, &mut bg);
         let _pm = winrust_common::dwrite::premultiplied_scope(true);
         widgets::paint_for(dc, 8, 4, 44, false, 128);
         GdiFlush();
@@ -265,7 +268,8 @@ fn widget_pills_respect_bar_opacity_and_glass() {
         // Opaque bar: keep the resting pill backdrop.
         drop(_pm);
         fill(dc, cr, pal().bg, 0);
-        let bg_opaque = background(bits, w, h);
+        let mut bg_opaque = Vec::new();
+        background(bits, w, h, &mut bg_opaque);
         widgets::paint_for(dc, 8, 4, 44, false, 255);
         GdiFlush();
         let px_opaque = std::slice::from_raw_parts(bits, (w * h) as usize);

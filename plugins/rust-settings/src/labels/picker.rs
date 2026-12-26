@@ -156,6 +156,7 @@ pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize, at: RECT) {
     let Some((items, cur)) = choices(op) else { return };
     let top = cur.unwrap_or(0).saturating_sub(PICK_MAX / 2).min(items.len().saturating_sub(PICK_MAX));
     APP.with_borrow_mut(|a| a.pick = Some(Pick { op, row, at, items, cur, hover: cur, top, t0: std::time::Instant::now() }));
+    unsafe { SetFocus(hwnd) }; // its keys go to the list, not to a search field
     if winrust_common::motion::enabled() {
         unsafe { SetTimer(hwnd, 4, frame::frame_interval_ms(frame::display_refresh_hz(hwnd)), None) };
     }

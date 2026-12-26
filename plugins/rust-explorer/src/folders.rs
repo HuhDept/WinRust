@@ -219,8 +219,8 @@ fn broadcast(from: HWND, folder: isize) {
     if m != 0 { unsafe { PostMessageW(HWND_BROADCAST, m, from as usize, folder); } }
 }
 
-/// Whether the `lp` of a `changed_msg` is about `dir`.
-pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(EVERYWHERE) || lp == id(&norm(&dir.to_string_lossy())) }
+/// Whether the `lp` of a `changed_msg` is about `dir` or a folder above it, whose view `dir` may be shown in.
+pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(EVERYWHERE) || dir.ancestors().any(|d| lp == id(&norm(&d.to_string_lossy()))) }
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
@@ -232,19 +232,22 @@ pub(super) fn default_view() -> (bool, i32) {
 fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if size == 0 { usual } else { size }) }
 
 /// The order and view `dir` is shown in, in one cache lookup.
-/// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to `default_view()`, This PC's to details.
+/// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to that of
+/// the nearest folder above with one, else `default_view()`, This PC's to details.
 pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
     let default_view = || if this_pc(dir) { (false, default_view().1) } else { default_view() };
     let c = synced();
     let everywhere = c.index.get(EVERYWHERE).and_then(|&i| c.v[i].sort).filter(|_| !this_pc(dir));
     let default_sort = everywhere.unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
-    match c.index.get(&norm(&dir.to_string_lossy())) {
-        Some(&i) => {
-            let f = &c.v[i];
-            (f.sort.unwrap_or(default_sort), f.view.map_or_else(default_view, |v| sized(v, default_view().1)))
-        }
-        None => (default_sort, default_view()),
-    }
+    let own = c.index.get(&norm(&dir.to_string_lossy())).map(|&i| &c.v[i]);
+    let view = own.and_then(|f| f.view).or_else(|| view_above(dir, |key| c.index.get(key).and_then(|&i| c.v[i].view)));
+    (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or_else(default_view, |v| sized(v, default_view().1)))
+}
+
+/// The view picked for the nearest folder above `dir` that has one. A drive's or share's own root keeps its view to itself:
+/// large icons for `D:\` are not meant for everything on it.
+fn view_above(dir: &Path, view_of: impl Fn(&str) -> Option<(bool, i32)>) -> Option<(bool, i32)> {
+    dir.ancestors().skip(1).filter(|d| d.parent().is_some()).find_map(|d| view_of(&norm(&d.to_string_lossy())))
 }
 
 /// The user picked the order shown now for `dir`.
@@ -337,6 +340,24 @@ mod tests {
         assert!(changed_is(lp, Path::new(r"c:\users\me\pictures\")));
         assert!(!changed_is(lp, Path::new(r"C:\Users\Me\Music")));
         assert!(changed_is(id(&norm(EVERYWHERE)), Path::new(r"C:\Users\Me\Music")), "an order for all folders is about each of them");
+    }
+
+    #[test]
+    fn a_folder_without_a_view_takes_the_one_of_the_nearest_folder_above() {
+        let views = HashMap::from([(r"c:\users\me\pictures", (true, 96)), (r"c:\users\me\pictures\scans", (false, 0)), ("d:", (true, 256)), (r"\\nas\media", (true, 48))]);
+        let above = |p: &str| view_above(Path::new(p), |key| views.get(key).copied());
+        assert_eq!(above(r"C:\Users\Me\Pictures\2026\May"), Some((true, 96)));
+        assert_eq!(above(r"C:\Users\Me\Pictures\Scans\Bills"), Some((false, 0)), "details picked on the way stop it");
+        assert_eq!(above(r"C:\Users\Me\Pictures"), None, "its own view is not one from above");
+        assert_eq!(above(r"C:\Users\Me\Pictures2\May"), None);
+        assert_eq!((above(r"D:\Games"), above(r"\\nas\media\films")), (None, None), "the root of a drive or a share is not passed on");
+    }
+
+    #[test]
+    fn a_change_is_also_about_the_folders_below() {
+        let lp = id(&norm(r"C:\Users\Me\Pictures"));
+        assert!(changed_is(lp, Path::new(r"C:\Users\Me\Pictures\2026\May")));
+        assert!(!changed_is(lp, Path::new(r"C:\Users\Me")));
     }
 
     #[test]
