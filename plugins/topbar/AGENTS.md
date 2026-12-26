@@ -18,7 +18,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `bar_state.rs` | core bar constants, option table, and shared thread-local/atomic state. |
 | `bar_timer.rs` | `WM_TIMER` dispatch for the main bar window. |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
-| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Arrow/Blur), Pin, Edit, Save, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
+| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, OCR, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
 | `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
@@ -45,7 +45,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/radio/` | Wi-Fi networks, the radio and brightness. |
 | `fly/start/` | Start: the app list, groups, search scoring and pins (`mod.rs`, `catalog.rs`, `favorites.rs`, `filter.rs`, `layout.rs`, `loader.rs`, `pins_io.rs`, `start_tests.rs`). |
 | `fly/start_bar.rs` | the scrollbar of Start's list, in all its layouts. |
-| `fly/start_pins_ui/` | Start pinned-page layout, drag-and-drop, open group overlay, and inline group rename (`mod.rs`, `drag.rs`, `drag_drop.rs`, `group.rs`, `layout.rs`, `nav.rs`, `rename.rs`). |
+| `fly/start_pins_ui/` | Start pinned-page layout, drag-and-drop, open group overlay, inline group rename, and All-apps letter-jump grid (`mod.rs`, `drag.rs`, `drag_drop.rs`, `group.rs`, `layout.rs`, `letters.rs`, `nav.rs`, `rename.rs`). |
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
 | `fly/uninstall.rs` | "Uninstall" of Store apps in the right click menu of Start: which packages may go, the question, the removal. |
 | `fullscreen/` | getting out of the way of full screen windows. |
@@ -74,7 +74,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
 | `placement/` | the work area and how windows fit around the bar. |
-| `popups.rs` + `popups/` | the small flyout popup and the hover tooltips (`bright_osd.rs`, `fly_wnd.rs`, `notice.rs`, `notice_draw.rs`, `overflow.rs`, `tip_wnd.rs`, `vol_osd.rs`). |
+| `popups.rs` + `popups/` | the small flyout popup and the hover tooltips (`bright_osd.rs`, `desk_osd.rs`, `fly_wnd.rs`, `notice.rs`, `notice_draw.rs`, `overflow.rs`, `tip_wnd.rs`, `vol_osd.rs`). |
 | `power.rs` | the power button, its menus and the keys in front of the pins. |
 | `preview_material.rs` | Per-pixel background for the two window preview popups. A normal DWM window, rather than a layered window, kee |
 | `progress.rs` | an app's progress on its button (ITaskbarList3), drawn over the icon's lower edge. |
@@ -88,7 +88,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `rec/sound.rs` | what the computer plays (WASAPI loopback) and, when it is switched on, the default microphone |
 | `rem.rs` | Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`; `rem/text.rs`: a reminder as a line of the file; `rem/time.rs`: the time it starts with; `rem/repeat.rs`: the days a repeating one falls on and its next time |
 | `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `run_tests.rs`) |
-| `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs`, `dock_anim.rs`, and `dock_mouse.rs`: the Oxid dock there, `draw.rs`, `layout.rs`, `monitors.rs`, `wnd.rs`, `second_tests.rs`). |
+| `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs`, `dock_anim.rs`, `dock_mouse.rs`, and `notch.rs`: the Oxid dock there, `draw.rs`, `layout.rs`, `monitors.rs`, `wnd.rs`, `second_tests.rs`). |
 | `settings/` | the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the |
 | `shared.rs` | shared helpers. Start threads with its `spawn` / `spawn_one`: `std::thread::spawn` ends the bar when Windows is out of memory. |
 | `shot/` | PrtSc screenshots without Explorer |

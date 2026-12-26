@@ -276,11 +276,13 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
+pub(crate) mod autosort;
 mod drag;
 mod place;
 mod wallpaper;
 mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
+pub(crate) use drag::inserting;
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};

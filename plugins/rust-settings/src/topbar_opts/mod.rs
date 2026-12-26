@@ -72,6 +72,12 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (79, "topbar-no-device-battery.txt", true),
     (86, "topbar-wheel-volume-icon.txt", false),
     (87, "topbar-no-power-confirm.txt", true),
+    (88, "topbar-classic-flyouts.txt", false),
+    (80, "topbar-cal-clock.txt", false),
+    (81, "topbar-cal-no-reminders.txt", false),
+    (82, "topbar-cal-no-notifs.txt", false),
+    (89, "topbar-shot-autocopy.txt", false),
+    (98, "topbar-no-bar-hibernate.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -336,6 +342,22 @@ mod tests {
     }
 
     #[test]
+    fn shot_autocopy_flag_defaults_off_and_persists() {
+        let dir = std::env::temp_dir().join(format!("wr_shot_autocopy_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == 89).unwrap();
+        assert_eq!(file, "topbar-shot-autocopy.txt");
+        assert!(!inv);
+        assert_eq!(read_opt_in(&dir, file), None);
+        write_opt_in(&dir, file, 1);
+        assert_eq!(read_opt_in(&dir, file), Some(1));
+        write_opt_in(&dir, file, 0);
+        assert_eq!(read_opt_in(&dir, file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn start_power_bitmask_persists_and_toggles_cleanly() {
         let dir = std::env::temp_dir().join(format!("wr_start_power_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -431,6 +453,53 @@ mod tests {
         assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(2));
         write_opt_in(&dir, "topbar-start-icon.txt", 0);
         assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classic_flyout_and_calendar_flags_exist_default_off_and_reset() {
+        let want = [
+            (88usize, "topbar-classic-flyouts.txt"),
+            (80, "topbar-cal-clock.txt"),
+            (81, "topbar-cal-no-reminders.txt"),
+            (82, "topbar-cal-no-notifs.txt"),
+        ];
+        for (id, file) in want {
+            assert!(FLAGS.contains(&(id, file, false)), "missing or inverted flag ({id}, {file})");
+        }
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(88))))));
+        let clock = sections::rows_for(cards::TopbarView::Clock);
+        for id in [80u8, 81, 82] {
+            assert!(clock.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(x)) if *x == id)), "missing clock toggle {id}");
+        }
+    }
+
+    #[test]
+    fn bar_hibernate_flag_is_unique_inverted_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(98, "topbar-no-bar-hibernate.txt", true)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&98));
+        assert_ne!(98, tiler::FLAG);
+        assert!(editors::extra_flag_state(98).is_none());
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(98)))));
+        // Reset in editors.rs deletes every file in FLAGS.
+        assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+        let dir = std::env::temp_dir().join(format!("wr_bar_hibernate_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), None);
+        write_opt_in(&dir, "topbar-no-bar-hibernate.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), Some(1));
+        // Independent of Start menu power bitmask.
+        assert!(start_power_shown_in(&dir, 4));
+        write_opt_in(&dir, "topbar-no-bar-hibernate.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-bar-hibernate.txt"), None);
+        assert!(!dir.join("topbar-no-bar-hibernate.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

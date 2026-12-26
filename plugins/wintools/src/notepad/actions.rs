@@ -104,12 +104,8 @@ pub(super) fn command(id: usize) {
                 open(p);
             }
         }
-        3 => {
-            save(false);
-        }
-        4 => {
-            save(true);
-        }
+        3 => { save(false); }
+        4 => { save(true); }
         5 => close_all(),
         6 => {
             if ask_find() {
@@ -120,17 +116,11 @@ pub(super) fn command(id: usize) {
         25 => moves::search(true),
         26 => moves::go_to_line(),
         27 => moves::insert_now(),
-        8 => {
-            send(edit(), EM_SETSEL, 0, -1);
-        }
+        8 => { send(edit(), EM_SETSEL, 0, -1); }
         9 => print(),
         10 => close_tab(CUR.get()),
-        11 => {
-            send(edit(), EM_UNDO, 0, 0);
-        }
-        12 => {
-            send(edit(), EM_REDO, 0, 0);
-        }
+        11 => { send(edit(), EM_UNDO, 0, 0); }
+        12 => { send(edit(), EM_REDO, 0, 0); }
         13 => replace(),
         14 => choose_font(),
         15 => zoom(10),

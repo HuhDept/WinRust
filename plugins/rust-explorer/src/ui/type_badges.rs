@@ -127,9 +127,9 @@ unsafe fn draw_badge(dc: HDC, r: RECT, kind: BadgeKind) {
     SelectObject(dc, old);
 }
 
-/// Draws file-type badges over visible icon/thumbnail items in folder windows (skipped on desktop and small 16 px icons).
+/// Draws file-type badges over visible icon/thumbnail items in folder windows (skipped on desktop, Small icons and List view).
 pub(crate) unsafe fn draw_all(list: HWND, dc: HDC, cr: RECT) {
-    if desk() || !on() || viewmode::small() { return; }
+    if desk() || !on() || viewmode::compact_icon() { return; }
     SetBkMode(dc, TRANSPARENT as i32);
     for i in overlays::in_view(list) {
         let kind = ST.with(|c| c.try_borrow().ok().and_then(|st| {

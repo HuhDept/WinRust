@@ -75,6 +75,7 @@ pub(crate) fn refresh_status() {
     devbat::start();
     unsafe {
         shelf::update(); // the notch's clock and apps
+        second::notches();
         shelf::retop();
         let mut p: SYSTEM_POWER_STATUS = zeroed();
         let ok = GetSystemPowerStatus(&mut p) != 0 && p.BatteryFlag & 128 == 0 && p.BatteryLifePercent <= 100;
