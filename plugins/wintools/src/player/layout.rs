@@ -1,4 +1,4 @@
-use super::media::{open, open_all, step, toggle};
+use super::media::{open_all, open_row, step, toggle};
 use super::state::*;
 use crate::{draw, gui::*, theme};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -238,11 +238,7 @@ pub(super) fn activate(h: HWND, part: Part) {
             mute();
             redraw(h);
         }
-        Part::Row(i) => {
-            if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
-                open(h, p);
-            }
-        }
+        Part::Row(i) => open_row(h, i),
         _ => {}
     }
 }

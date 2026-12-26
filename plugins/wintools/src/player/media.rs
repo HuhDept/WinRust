@@ -41,11 +41,11 @@ pub(super) fn no_mfplay() -> &'static str {
     t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ar: "المشغّل غير متوفر: لا يوجد في هذا النظام Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", es: "El reproductor no está disponible: este sistema no tiene Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)", fr: "Le lecteur n’est pas disponible : ce système n’a pas Media Foundation (mfplay.dll)", de: "Der Player ist nicht verfügbar: Media Foundation (mfplay.dll) fehlt auf diesem System", tr: "Oynatıcı kullanılamıyor: bu sistemde Media Foundation (mfplay.dll) yok")
 }
 
-pub(super) fn open(h: HWND, p: PathBuf) {
+fn open(h: HWND, track: Track) {
     let Some(create) = mfplay_create() else {
         return info(h, no_mfplay());
     };
-    let Ok(p) = std::path::absolute(&p) else { return };
+    let p = &track.path;
     if let Some(old) = PLAYER.take() {
         unsafe {
             let _ = old.Shutdown();
@@ -71,12 +71,12 @@ pub(super) fn open(h: HWND, p: PathBuf) {
     if RATE.get() != 1.0 {
         set_rate(RATE.get());
     }
-    set_current(p.clone());
+    set_current(&track);
     if CURRENT.get().is_none() {
-        set_list(folder_of(&p));
+        set_list(folder_of(p));
     }
     let at = CURRENT.get();
-    let kind = if is_video(&p) {
+    let kind = if is_video(p) {
         ScreenKind::Video
     } else {
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -94,11 +94,16 @@ pub(super) fn open(h: HWND, p: PathBuf) {
     WAIT.set(1);
 }
 
+pub(super) fn open_row(h: HWND, i: usize) {
+    if let Some(track) = Track::row(i) {
+        open(h, track);
+    }
+}
+
 pub(super) fn step(h: HWND, by: isize) {
     let Some(cur) = CURRENT.get() else { return };
-    let next = LIST.with_borrow(|files| neighbour(files, cur, by));
-    if let Some(p) = next {
-        open(h, p);
+    if let Some(next) = neighbour(LIST.with_borrow(Vec::len), cur, by) {
+        open_row(h, next);
     }
 }
 
@@ -133,14 +138,13 @@ pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
         }
     } else if files.len() < 2 {
         set_list(vec![]);
-        if let Some(p) = files.pop() {
-            open(h, p);
+        if let Some(track) = files.pop().and_then(Track::file) {
+            open(h, track);
         }
         return;
     }
-    let first = files[0].clone();
     set_list(files);
-    open(h, first);
+    open_row(h, 0);
 }
 
 pub(super) fn save_list(h: HWND) {
@@ -162,7 +166,6 @@ pub(super) fn set_rate(rate: f32) {
         }
     }
 }
-
 
 pub(super) fn state(p: &IMFPMediaPlayer) -> MFP_MEDIAPLAYER_STATE {
     unsafe { p.GetState() }.unwrap_or(MFP_MEDIAPLAYER_STATE_EMPTY)
@@ -189,7 +192,6 @@ pub(super) fn position_and_duration(p: &IMFPMediaPlayer) -> (i64, i64) {
     let t100ns: *const GUID = &MFP_POSITIONTYPE_100NS;
     unsafe { (time(p.GetPosition(t100ns)), time(p.GetDuration(t100ns))) }
 }
-
 
 /// While a film plays, Windows neither turns the screen off nor goes to sleep. It holds for this thread until it is taken back.
 fn keep_awake(on: bool) {

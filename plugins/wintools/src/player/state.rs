@@ -115,21 +115,43 @@ thread_local! {
     pub(super) static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // their labels
 }
 
-// Keep the first matching row even when a replacement list is installed before open succeeds.
-fn refresh_current() {
+pub(super) struct Track {
+    pub(super) path: PathBuf,
+    row: Option<usize>,
+}
+
+impl Track {
+    fn new(path: PathBuf, row: Option<usize>) -> Option<Self> {
+        Some(Self { path: std::path::absolute(path).ok()?, row })
+    }
+
+    pub(super) fn file(path: PathBuf) -> Option<Self> {
+        Self::new(path, None)
+    }
+
+    pub(super) fn row(i: usize) -> Option<Self> {
+        let path = LIST.with_borrow(|files| files.get(i).cloned())?;
+        Self::new(path, Some(i))
+    }
+}
+
+// An explicit row matters for repeated tracks. Opening by path or replacing the list uses the first match.
+fn refresh_current(row: Option<usize>) {
     CURRENT.set(FILE.with_borrow(|file| {
-        file.as_ref().and_then(|p| LIST.with_borrow(|files| files.iter().position(|f| f == p)))
+        file.as_ref().and_then(|p| LIST.with_borrow(|files| {
+            row.filter(|&i| files.get(i) == Some(p)).or_else(|| files.iter().position(|f| f == p))
+        }))
     }));
 }
 
-pub(super) fn set_current(path: PathBuf) {
-    FILE.set(Some(path));
-    refresh_current();
+pub(super) fn set_current(track: &Track) {
+    FILE.set(Some(track.path.clone()));
+    refresh_current(track.row);
 }
 
 pub(super) fn set_list(files: Vec<PathBuf>) {
     LIST.set(files);
-    refresh_current();
+    refresh_current(None);
     UI.with_borrow_mut(|u| u.scroll = 0);
 }
 

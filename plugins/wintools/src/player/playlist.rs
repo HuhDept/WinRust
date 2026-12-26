@@ -34,7 +34,14 @@ pub fn srt(text: &str) -> Vec<Cue> {
 
 /// The entries of an .m3u list; relative ones start at the list's folder.
 pub fn m3u(text: &str, dir: &Path) -> Vec<PathBuf> {
-    text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains("://")).map(|l| { let p = dir.join(l); if p.is_absolute() { std::path::absolute(&p).unwrap_or(p) } else { p } }).collect() // `..` resolved, as `open` does
+    text.lines().map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains("://"))
+        .map(|line| {
+            let path = dir.join(line);
+            // Match the path used for playback even when the playlist itself was opened by a relative path.
+            std::path::absolute(&path).unwrap_or(path)
+        })
+        .collect()
 }
 
 
@@ -55,9 +62,8 @@ pub(super) fn folder_of(file: &Path) -> Vec<PathBuf> {
 }
 
 /// The neighbour of `cur` in the playlist, wrapping around.
-pub fn neighbour(files: &[PathBuf], cur: usize, step: isize) -> Option<PathBuf> {
-    files.get(cur)?;
-    Some(files[(cur as isize + step).rem_euclid(files.len() as isize) as usize].clone())
+pub fn neighbour(count: usize, cur: usize, step: isize) -> Option<usize> {
+    (cur < count).then(|| (cur as isize + step).rem_euclid(count as isize) as usize)
 }
 
 
