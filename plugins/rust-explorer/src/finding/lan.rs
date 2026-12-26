@@ -75,6 +75,7 @@ mod tests {
         assert_eq!(up_target(&row), Some(NETWORK.into()));
         assert_eq!(up_target(network), Some(THIS_PC.into()));
         assert!(no_folder(network) && no_folder(Path::new(THIS_PC)) && !no_folder(&row));
+        assert!(!can_calc_folder_sizes(network)); // a walk would sign in to every computer listed
         assert!(!can_create(network) && !can_make_shortcuts(&[row], network));
     }
 
