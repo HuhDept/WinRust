@@ -34,13 +34,18 @@ pub(super) unsafe fn release(hwnd: HWND, msg: u32, x: i32, y: i32) {
                 return;
             }
         } else if let Some(j) = tb_hit(&r, tb.len(), x, y) {
-            if !tb[j as usize].enabled() {
+            let btn = &tb[j as usize];
+            if !btn.interactive() {
                 return;
             }
             if let Some(w) = card.window_hwnd() {
-                thumbbar::click(w, tb[j as usize].id);
+                thumbbar::click(w, btn.id);
             }
-            hide_preview();
+            if btn.dismiss_on_click() {
+                hide_preview();
+            } else {
+                InvalidateRect(hwnd, null(), 0);
+            }
             return;
         }
     }

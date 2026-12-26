@@ -154,7 +154,15 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if media != had_media {
                 layout_with_media(hwnd, cards, cx, media, tb);
             } else if had_media.iter().any(|&b| b) {
-                PV.with_borrow_mut(|p| p.tb = tb);
+                PV.with_borrow_mut(|p| {
+                    p.tb = tb;
+                    if let Some((k, j)) = p.media_hot {
+                        let btns = p.tb.get(k).map_or(&[][..], Vec::as_slice);
+                        if !btns.is_empty() && !btns.get(j as usize).is_some_and(TbButton::interactive) {
+                            p.media_hot = None;
+                        }
+                    }
+                });
                 InvalidateRect(hwnd, null(), 0);
             }
         }
@@ -168,7 +176,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 let k = card_at(&p.rects, x, y);
                 let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| {
                     let n = p.tb.get(idx).map_or(0, Vec::len); // the app's own buttons replace the media glyphs
-                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].enabled()) } else { media_hit(&p.rects[idx], x, y) };
+                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].interactive()) } else { media_hit(&p.rects[idx], x, y) };
                     hit.map(|b| (idx, b))
                 });
                 let c = p.sel != k || p.media_hot != mh;
