@@ -295,6 +295,8 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 
 若要使用青綠色浮動 Dock，請將 [Mist Teal](assets/themes/mist-teal.txt) 中的兩行加入 `%ProgramData%\WinRust\themes.txt`（UTF-8），然後開啟**工作列設定 → 已儲存的外觀**並選擇 **Mist Teal Light** 或 **Mist Teal Dark**。
 
+[Resource colors](assets/themes/resource-colors.txt) 另有十種外觀，加入方式相同：**Resource Blue**、**Purple**、**Green**、**Amber** 和 **Red**，各有 Light 與 Dark。電腦的每種資源各有一種顏色：CPU、記憶體、磁碟、網路和 GPU。它們會套用到工作列、檔案管理員、搜尋，以及記事本和小算盤等工具；工作管理員保留自己的顏色。若要製作自己的外觀，請複製一行並更改名稱和 `RRGGBB` 值。
+
 讓外觀跟隨 Windows：**工作列設定 → 已儲存的外觀 → 跟隨 Windows**，分別為淺色（**Light**）和深色（**Dark**）選擇一個已儲存的外觀。WinRust 跟隨 Windows 的**應用程式**模式；選擇**使用固定外觀**或直接切換主題會退出自動切換。
 
 可選檔案 `%ProgramData%\WinRust\windows-looks.txt` 每行寫入 `light=<外觀名>` 和 `dark=<外觀名>`。配對不完整或外觀被刪除時會保持固定外觀。

@@ -301,6 +301,8 @@ The choice is stored in `%ProgramData%\WinRust\style.txt`.
 
 For a teal floating dock, append the two lines from [Mist Teal](assets/themes/mist-teal.txt) to `%ProgramData%\WinRust\themes.txt` (a UTF-8 text file). Open **Bar settings → Saved looks** and pick **Mist Teal Light** or **Mist Teal Dark**.
 
+[Resource colors](assets/themes/resource-colors.txt) adds ten more the same way: **Resource Blue**, **Purple**, **Green**, **Amber** and **Red**, each in Light and Dark. There is one color for each resource of a PC: CPU, memory, disk, network and GPU. They color the bar, the file manager, search and tools such as Notepad and Calculator; the Task Manager keeps its own colors. For a look of your own, copy a line and change its name and the `RRGGBB` values.
+
 Turn on **Transparent preview background** in the bar settings (transparency section) to make the edges of Alt+Tab and taskbar window previews translucent. Window cards, titles and live thumbnails stay solid. This option is off by default and independent of **Bar opacity**.
 
 </details>

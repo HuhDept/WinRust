@@ -293,6 +293,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 想要青色浮动停靠栏：把 [Mist Teal](assets/themes/mist-teal.txt) 中的两行追加到 `%ProgramData%\WinRust\themes.txt`（UTF-8），然后打开**任务栏设置 → 已保存的外观**并选择 **Mist Teal Light** 或 **Mist Teal Dark**。
 
+[Resource colors](assets/themes/resource-colors.txt) 另有十种外观，添加方式相同：**Resource Blue**、**Purple**、**Green**、**Amber** 和 **Red**，各有 Light 和 Dark。电脑的每种资源各有一种颜色：CPU、内存、磁盘、网络和 GPU。它们会应用到任务栏、文件管理器、搜索，以及记事本和计算器等工具；任务管理器保留自己的颜色。要制作自己的外观，请复制一行并更改名称和 `RRGGBB` 值。
+
 让外观跟随 Windows：**任务栏设置 → 已保存的外观 → 跟随 Windows**，分别为浅色（**Light**）和深色（**Dark**）选择一个已保存的外观。WinRust 跟随 Windows 的**应用**模式；选择**使用固定外观**或直接切换主题会退出自动切换。
 
 可选文件 `%ProgramData%\WinRust\windows-looks.txt` 每行写入 `light=<外观名>` 和 `dark=<外观名>`。配对不完整或外观被删除时会保持固定外观。

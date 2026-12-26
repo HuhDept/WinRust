@@ -295,6 +295,8 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 
 ティール色のフローティングドックは、[Mist Teal](assets/themes/mist-teal.txt) の 2 行を `%ProgramData%\WinRust\themes.txt` (UTF-8) に追記し、**バーの設定 → 保存した外観** から **Mist Teal Light** または **Mist Teal Dark** を選びます。
 
+[Resource colors](assets/themes/resource-colors.txt) には、同じ方法で追加できる外観がさらに 10 個あります。**Resource Blue**、**Purple**、**Green**、**Amber**、**Red** の各色に Light と Dark があり、CPU、メモリ、ディスク、ネットワーク、GPU に 1 色ずつ対応します。色が変わるのはバー、ファイル マネージャー、検索と、メモ帳や電卓などのツールです。タスク マネージャーは独自の色のままです。自分の外観を作るには、1 行をコピーして名前と `RRGGBB` の値を変えます。
+
 外観を Windows に合わせるには、**バーの設定 → 保存した外観 → Windows に合わせる** で **Light** と **Dark** の外観を選びます。WinRust は Windows の**アプリ** モードに従います。固定の外観に戻すかテーマを直接選ぶと自動切り替えは解除されます。
 
 任意の `%ProgramData%\WinRust\windows-looks.txt` に `light=<名前>` と `dark=<名前>` を 1 行ずつ書けます。組が不完全か外観が削除された場合は固定外観のままです。
