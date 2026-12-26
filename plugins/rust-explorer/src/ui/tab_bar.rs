@@ -98,12 +98,12 @@ fn build_strip(geom: StripGeom, n: usize, active: usize, first: usize, m: TabMet
 /// while preserving manual scroll from '<', '>' and mouse wheel until the next selection/resize.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TabScrollState {
-    first: usize, last_active: usize, last_cw: i32, last_scale: i32, follow_active: bool, wheel_rest: i32,
+    first: usize, last_active: usize, last_cw: i32, last_scale: i32, follow_active: bool, wheel_rest: [i32; 2],
 }
 
 impl TabScrollState {
     pub(crate) const fn new() -> Self {
-        Self { first: 0, last_active: 0, last_cw: 0, last_scale: 0, follow_active: true, wheel_rest: 0 }
+        Self { first: 0, last_active: 0, last_cw: 0, last_scale: 0, follow_active: true, wheel_rest: [0; 2] }
     }
 
     pub(crate) fn resolve(&mut self, cw: i32, n: usize, active: usize, scale_key: i32, m: TabMetrics) -> TabStrip {
@@ -134,8 +134,9 @@ impl TabScrollState {
     }
 
     pub(crate) fn wheel(&mut self, delta: i32, horizontal: bool, cw: i32, n: usize, active: usize, scale_key: i32, m: TabMetrics) -> bool {
-        let (steps, rest) = crate::wheel_steps(self.wheel_rest, delta);
-        self.wheel_rest = rest;
+        let axis = usize::from(horizontal);
+        let (steps, rest) = crate::wheel_steps(self.wheel_rest[axis], delta);
+        self.wheel_rest[axis] = rest;
         if steps == 0 { return false; }
         self.scroll(if horizontal { steps } else { -steps }, cw, n, active, scale_key, m)
     }
@@ -313,6 +314,19 @@ mod tests {
         // Explicit reveal or selecting another tab brings the active tab back into view.
         s.reveal_active();
         assert_eq!(s.resolve(790, 20, 0, 96, m).first, 0);
+    }
+
+    #[test]
+    fn fractional_wheel_deltas_from_different_axes_do_not_combine() {
+        let m = metrics_96();
+        let mut s = TabScrollState::new();
+        assert!(s.scroll(2, 790, 20, 0, 96, m));
+        assert!(!s.wheel(60, true, 790, 20, 0, 96, m));
+        assert!(!s.wheel(60, false, 790, 20, 0, 96, m));
+        assert!(s.wheel(60, true, 790, 20, 0, 96, m));
+        assert_eq!(s.first, 3);
+        assert!(s.wheel(60, false, 790, 20, 0, 96, m));
+        assert_eq!(s.first, 2);
     }
 
     #[test]

@@ -88,7 +88,6 @@ pub const STATUS_H: i32 = 26;
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
 
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
-pub(crate) const WM_MOUSEHWHEEL: u32 = 0x020E;
 
 // what the pointer is over / what a click does
 pub(crate) const NONE: i32 = -1;

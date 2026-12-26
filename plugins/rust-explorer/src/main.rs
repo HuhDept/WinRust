@@ -242,7 +242,7 @@ fn main() {
                     continue;
                 }
             }
-            if msg.message == WM_MOUSEWHEEL && folder_wheel(&msg) { continue; }
+            if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) && folder_wheel(&msg) { continue; }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 let mods = winrust_common::shortcuts::current_mods();
                 let is_undo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
