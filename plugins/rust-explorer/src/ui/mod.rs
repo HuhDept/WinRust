@@ -10,6 +10,8 @@ mod frame;
 mod thumb_rename;
 mod list_draw;
 mod overlays;
+pub(crate) mod zebra;
+pub(crate) mod smooth_scroll;
 mod groups;
 mod columns;
 mod marquee;
@@ -44,6 +46,7 @@ pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_
 pub(crate) use layout::*;
 pub use paint::{gdiplus_start};
 pub(crate) use paint::*;
+pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
 pub use tips::{dismiss_tip};
 pub(crate) use tips::*;

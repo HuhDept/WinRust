@@ -68,9 +68,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if desk() {
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
             apply_icon_size(list);
-            // transparent background (the desktop paints it) and shadowed labels, readable on light wallpapers too
-            let ex = LVS_EX_TRANSPARENTBKGND | 0x0080_0000; // LVS_EX_TRANSPARENTSHADOWTEXT
-            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, ex as usize, ex as isize);
+            desktop::shadow::init();
+            // transparent background (the desktop paints it) and optional shadowed labels (ListviewShadow)
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_TRANSPARENTBKGND as usize, LVS_EX_TRANSPARENTBKGND as isize);
+            desktop::shadow::apply_desktop_shadow_style(list);
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
             desk_alpha::attach(list);
@@ -148,14 +149,14 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
-            7 => { clear_shares(); forget_sizes(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload(h) } }
+            7 => { clear_shares(); forget_sizes(); ui::nav_refresh(); if ui::recent() { show_recent(h) } else { reload_kept(h) } }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
                 let (_, dir, paths) = selected();
                 match wp {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
-                    12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
+                    12 if !this_pc(&dir) => paste_here(h, &dir),
                     13 if !this_pc(&dir) && !in_zip() => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
@@ -197,6 +198,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
+            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } } // middle click on a folder in the left pane: open it in a new tab
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}
         }
