@@ -4,7 +4,7 @@ use super::*;
 
 pub(crate) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
 
-pub(crate) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ar: "هذا الكمبيوتر", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей ПК") }
+pub(crate) fn pc_label() -> &'static str { t!("Этот компьютер", "This PC", ar: "هذا الكمبيوتر", ja: "PC", pt: "Este Computador", zh: "此电脑", es: "Este equipo", de: "Dieser PC", fr: "Ce PC", tr: "Bu Bilgisayar", tw: "本機", ko: "내 PC", uk: "Цей ПК", pl: "Ten komputer") }
 
 pub(crate) fn address_text(path: &Path) -> String {
     if no_folder(path) { label(path) } else { path.to_string_lossy().into_owned() }
