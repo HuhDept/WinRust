@@ -230,7 +230,7 @@ pub fn restart_stale_component(
         }
     }
     if let Some(exe) = failed {
-        return Err(tf!("Не удалось запустить {}", "Could not start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", cs: "Nelze spustit {}", es: "No se pudo iniciar {}", de: "{} konnte nicht gestartet werden", fr: "Impossible de lancer {}", tr: "{} başlatılamadı", tw: "無法啟動 {}", ko: "{} 시작 실패", uk: "Не вдалося запустити {}", ar: "تعذّر تشغيل {}", exe.display()));
+        return Err(tf!("Не удалось запустить {}", "Could not start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", cs: "Nelze spustit {}", es: "No se pudo iniciar {}", de: "{} konnte nicht gestartet werden", fr: "Impossible de lancer {}", tr: "{} başlatılamadı", tw: "無法啟動 {}", ko: "{} 시작 실패", uk: "Не вдалося запустити {}", ar: "تعذّر تشغيل {}", pl: "Nie udało się uruchomić {}", exe.display()));
     }
     // Verify no stale process survived (e.g. access denied when terminating an elevated process).
     std::thread::sleep(std::time::Duration::from_millis(200));
@@ -250,7 +250,7 @@ pub fn restart_stale_component(
                 fr: "{} exécute toujours l’ancienne version",
                 tr: "{} hâlâ eski sürümü çalıştırıyor",
                 tw: "{} 仍在執行舊版本",
-                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다", uk: "{} усе ще працює у старій версії",
+                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다", uk: "{} усе ще працює у старій версії", pl: "{} nadal działa w starej wersji",
                 component_label(id)
             ));
         }

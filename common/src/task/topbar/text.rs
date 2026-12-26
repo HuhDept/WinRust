@@ -1,7 +1,7 @@
 use crate::t;
 
 pub fn heading() -> &'static str {
-    t!("Совместимость", "Compatibility", ja: "互換性", pt: "Compatibilidade", zh: "兼容性", cs: "Kompatibilita", es: "Compatibilidad", de: "Kompatibilität", fr: "Compatibilité", tr: "Uyumluluk", tw: "相容性", ko: "호환성", uk: "Сумісність", ar: "التوافق")
+    t!("Совместимость", "Compatibility", ja: "互換性", pt: "Compatibilidade", zh: "兼容性", cs: "Kompatibilita", es: "Compatibilidad", de: "Kompatibilität", fr: "Compatibilité", tr: "Uyumluluk", tw: "相容性", ko: "호환성", uk: "Сумісність", ar: "التوافق", pl: "Zgodność")
 }
 
 // A translated warning can inflect the heading (Kompatibilita → kompatibilitu, Uyumluluk → uyumluluğu).
@@ -10,7 +10,7 @@ pub fn search_text() -> String {
 }
 
 pub fn label() -> &'static str {
-    t!("Запускать панель от имени администратора", "Run taskbar as administrator", ja: "管理者としてタスクバーを実行", pt: "Executar a barra como administrador", zh: "以管理员身份运行任务栏", cs: "Spustit hlavní panel jako správce", es: "Ejecutar la barra como administrador", de: "Taskleiste als Administrator starten", fr: "Lancer la barre en administrateur", tr: "Görev çubuğunu yönetici olarak çalıştır", tw: "以系統管理員身分執行工作列", ko: "관리자 권한으로 작업 표시줄 실행", uk: "Запускати панель від імені адміністратора", ar: "تشغيل شريط المهام كمسؤول")
+    t!("Запускать панель от имени администратора", "Run taskbar as administrator", ja: "管理者としてタスクバーを実行", pt: "Executar a barra como administrador", zh: "以管理员身份运行任务栏", cs: "Spustit hlavní panel jako správce", es: "Ejecutar la barra como administrador", de: "Taskleiste als Administrator starten", fr: "Lancer la barre en administrateur", tr: "Görev çubuğunu yönetici olarak çalıştır", tw: "以系統管理員身分執行工作列", ko: "관리자 권한으로 작업 표시줄 실행", uk: "Запускати панель від імені адміністратора", ar: "تشغيل شريط المهام كمسؤول", pl: "Uruchamiaj pasek zadań jako administrator")
 }
 
 pub fn warning() -> &'static str {
@@ -27,7 +27,7 @@ pub fn warning() -> &'static str {
         tw: "關閉此選項可能改善與其他應用程式的相容性，但也可能限制與以系統管理員身分執行的應用程式及其系統匣圖示的互動。",
         ko: "끄면 다른 앱과의 호환성이 개선될 수 있지만 관리자 권한으로 실행 중인 앱 및 트레이 아이콘 조작이 제한될 수 있습니다.",
         uk: "Вимкнення може покращити сумісність з іншими програмами, але обмежити взаємодію з програмами, запущеними від імені адміністратора, та їхніми значками в треї.",
-        ar: "قد يؤدي إيقاف هذا الخيار إلى تحسين التوافق مع التطبيقات الأخرى، لكنه قد يحد من التفاعل مع التطبيقات التي تعمل بصلاحيات المسؤول وأيقوناتها في علبة النظام.")
+        ar: "قد يؤدي إيقاف هذا الخيار إلى تحسين التوافق مع التطبيقات الأخرى، لكنه قد يحد من التفاعل مع التطبيقات التي تعمل بصلاحيات المسؤول وأيقوناتها في علبة النظام.", pl: "Wyłączenie tej opcji może poprawić zgodność z innymi aplikacjami, ale ograniczyć obsługę aplikacji uruchomionych jako administrator i ich ikon w zasobniku systemowym.")
 }
 
 pub fn timing() -> &'static str {
@@ -44,21 +44,21 @@ pub fn timing() -> &'static str {
         tw: "啟用 UAC 時，變更會在下次登入或重新啟動 topbar 排程工作時生效。",
         ko: "UAC가 켜져 있으면 다음 로그인 시 또는 topbar 예약 작업을 다시 시작할 때 적용됩니다.",
         uk: "Якщо UAC увімкнено, зміна діятиме після наступного входу або перезапуску завдання topbar.",
-        ar: "عند تفعيل التحكم في حساب المستخدم (UAC)، يسري التغيير عند تسجيل الدخول التالي أو إعادة تشغيل مهمة topbar.")
+        ar: "عند تفعيل التحكم في حساب المستخدم (UAC)، يسري التغيير عند تسجيل الدخول التالي أو إعادة تشغيل مهمة topbar.", pl: "Gdy kontrola konta użytkownika (UAC) jest włączona, zmiana zacznie obowiązywać po ponownym zalogowaniu lub ponownym uruchomieniu zadania topbar.")
 }
 
 pub(super) fn unavailable() -> &'static str {
-    t!("Изменение недоступно", "Setting unavailable", ja: "設定できません", pt: "Opção indisponível", zh: "设置不可用", cs: "Nastavení není dostupné", es: "Opción no disponible", de: "Einstellung nicht verfügbar", fr: "Option indisponible", tr: "Ayar kullanılamıyor", tw: "設定無法使用", ko: "설정할 수 없음", uk: "Налаштування недоступне", ar: "الإعداد غير متاح")
+    t!("Изменение недоступно", "Setting unavailable", ja: "設定できません", pt: "Opção indisponível", zh: "设置不可用", cs: "Nastavení není dostupné", es: "Opción no disponible", de: "Einstellung nicht verfügbar", fr: "Option indisponible", tr: "Ayar kullanılamıyor", tw: "設定無法使用", ko: "설정할 수 없음", uk: "Налаштування недоступне", ar: "الإعداد غير متاح", pl: "Ustawienie niedostępne")
 }
 
 pub(super) fn update() -> &'static str {
-    t!("Обновите WinRust", "Update WinRust to change this setting", ja: "WinRust を更新してください", pt: "Atualize o WinRust", zh: "请更新 WinRust", cs: "Aktualizujte WinRust", es: "Actualiza WinRust", de: "WinRust aktualisieren", fr: "Mettez à jour WinRust", tr: "WinRust'ı güncelleyin", tw: "請更新 WinRust", ko: "WinRust를 업데이트하세요", uk: "Оновіть WinRust", ar: "حدّث WinRust")
+    t!("Обновите WinRust", "Update WinRust to change this setting", ja: "WinRust を更新してください", pt: "Atualize o WinRust", zh: "请更新 WinRust", cs: "Aktualizujte WinRust", es: "Actualiza WinRust", de: "WinRust aktualisieren", fr: "Mettez à jour WinRust", tr: "WinRust'ı güncelleyin", tw: "請更新 WinRust", ko: "WinRust를 업데이트하세요", uk: "Оновіть WinRust", ar: "حدّث WinRust", pl: "Zaktualizuj WinRust, aby zmienić to ustawienie")
 }
 
 pub(super) fn canceled() -> &'static str {
-    t!("Изменение отменено", "Change canceled", ja: "変更をキャンセルしました", pt: "Alteração cancelada", zh: "已取消更改", cs: "Změna zrušena", es: "Cambio cancelado", de: "Änderung abgebrochen", fr: "Modification annulée", tr: "Değişiklik iptal edildi", tw: "已取消變更", ko: "변경 취소됨", uk: "Зміну скасовано", ar: "أُلغي التغيير")
+    t!("Изменение отменено", "Change canceled", ja: "変更をキャンセルしました", pt: "Alteração cancelada", zh: "已取消更改", cs: "Změna zrušena", es: "Cambio cancelado", de: "Änderung abgebrochen", fr: "Modification annulée", tr: "Değişiklik iptal edildi", tw: "已取消變更", ko: "변경 취소됨", uk: "Зміну скасовано", ar: "أُلغي التغيير", pl: "Anulowano zmianę")
 }
 
 pub(super) fn failed() -> &'static str {
-    t!("Не удалось изменить задачу topbar", "Could not change the topbar task", ja: "topbar タスクを変更できません", pt: "Falha ao alterar a tarefa topbar", zh: "无法更改 topbar 任务", cs: "Úlohu topbar nelze změnit", es: "No se pudo cambiar la tarea topbar", de: "Aufgabe topbar nicht geändert", fr: "Échec de la modification de topbar", tr: "topbar görevi değiştirilemedi", tw: "無法變更 topbar 工作", ko: "topbar 작업 변경 실패", uk: "Не вдалося змінити завдання topbar", ar: "تعذّر تغيير مهمة topbar")
+    t!("Не удалось изменить задачу topbar", "Could not change the topbar task", ja: "topbar タスクを変更できません", pt: "Falha ao alterar a tarefa topbar", zh: "无法更改 topbar 任务", cs: "Úlohu topbar nelze změnit", es: "No se pudo cambiar la tarea topbar", de: "Aufgabe topbar nicht geändert", fr: "Échec de la modification de topbar", tr: "topbar görevi değiştirilemedi", tw: "無法變更 topbar 工作", ko: "topbar 작업 변경 실패", uk: "Не вдалося змінити завдання topbar", ar: "تعذّر تغيير مهمة topbar", pl: "Nie udało się zmienić zadania topbar")
 }
