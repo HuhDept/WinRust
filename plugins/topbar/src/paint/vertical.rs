@@ -129,21 +129,8 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
 
     if l.clock.1 <= l.clock.0 { return; }
-    let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
+    let cb = side_clock_rect(cr.right, l.clock.0, l.clock.1, titles, sc(NARROW_PAD_X), sc(6));
     glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-    let (tm, dt) = clock_texts_on(true);
-    // the bar is too narrow for the week number beside the date: a third line, and the number alone where even that is cut
-    let week = settings::clock_format::week(&display_now());
-    let end = if week.is_some() { cb.bottom - (cb.bottom - cb.top) / 3 } else { cb.bottom };
-    let mid = (cb.top + end) / 2;
-    SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { end } else { mid + sc(1) } }, pal().text, DT_CENTER);
-    SelectObject(dc, f_small);
-    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: end }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
-    if let Some(n) = week {
-        let label = settings::clock_format::week_label(n);
-        let label = if text_size(dc, f_small, &label).0 > cb.right - cb.left { n.to_string() } else { label };
-        text(dc, &label, RECT { top: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
-    }
+    paint_vert_clock(dc, cb, f_bold, f_small);
 }
 

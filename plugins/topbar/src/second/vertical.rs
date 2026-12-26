@@ -6,8 +6,7 @@ use super::layout::*;
 
 /// Vertical space reserved at the bottom of a Left/Right secondary bar for the stacked clock (including 6 px bottom inset).
 pub(super) fn clock_h() -> i32 {
-    let has_week = unsafe { settings::clock_format::week(&display_now()).is_some() };
-    sc(if has_week { 60 } else { 44 }) + sc(6)
+    crate::paint::vert_clock_h() + sc(6)
 }
 
 /// Tray icon `slot` of `side`, `size` px square, on a vertical bar whose client area is `client`.
@@ -239,22 +238,10 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     }
 
     if side.clock {
-        let cb = RECT { left: sc(3), top: cr.bottom - side.clock_w, right: cr.right - sc(3), bottom: cr.bottom - sc(6) };
+        let cb = crate::paint::side_clock_rect(cr.right, cr.bottom - side.clock_w, cr.bottom - sc(6), titles, sc(crate::paint::NARROW_PAD_X), sc(6));
         if hot == CLOCK {
-            fill(dc, RECT { left: lft, top: cb.top, right: rgt, bottom: cb.bottom }, tray::hover::color(), sc(8));
+            fill(dc, cb, tray::hover::color(), sc(8));
         }
-        let (tm, dt) = clock_texts_on(true);
-        let week = settings::clock_format::week(&display_now());
-        let end = if week.is_some() { cb.bottom - (cb.bottom - cb.top) / 3 } else { cb.bottom };
-        let mid = (cb.top + end) / 2;
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { bottom: if dt.is_empty() { end } else { mid + sc(1) }, ..cb }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { top: mid - sc(1), bottom: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
-        if let Some(n) = week {
-            let label = settings::clock_format::week_label(n);
-            let label = if text_size(dc, f_small, &label).0 > cb.right - cb.left { n.to_string() } else { label };
-            text(dc, &label, RECT { top: end, ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
-        }
+        crate::paint::paint_vert_clock(dc, cb, f_bold, f_small);
     }
 }
