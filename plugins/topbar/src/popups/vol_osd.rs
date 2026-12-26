@@ -192,7 +192,8 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
         OsdKind::Volume => {
             let (vol, muted) = VOL.get();
             let vol = vol.clamp(0, 100);
-            (vol_osd_glyph(vol, muted), if muted { pal().dim } else { pal().text }, vol, muted)
+            let ink = if muted { i18n::style::atmos::current().map_or(pal().dim, |t| t.bad) } else { pal().text };
+            (vol_osd_glyph(vol, muted), ink, vol, muted)
         }
         OsdKind::Brightness(level) => ("\u{E706}", pal().text, level.clamp(0, 100), false),
     };
@@ -261,7 +262,9 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
     let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
     let rad = rr(16);
     fill(dc, r, border, rad);
-    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
+    let inner = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };
+    fill(dc, inner, pal().bg, (rad - 2).max(0));
+    crate::paint::atmosphere::paper(dc, inner, (rad - 2).max(0));
     paint_vol_osd_content(dc, r.right, r.bottom, kind);
     BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);

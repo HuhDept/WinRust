@@ -118,8 +118,63 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
             let heads: Vec<&str> = pg.rows.iter().filter_map(|r| if let Row::Header(s) = r { Some(s.as_str()) } else { None }).filter(|s| *s != pg.title && *s != name).collect();
             (name, heads.join(" • "))
         };
+        if t.themed && winrust_common::style::atmos::config().scenery && (a.home || a.page != APPS_PAGE) {
+            let title_width = text_width(mem, a.fonts[1], &name);
+            if let Some(art) = landscape(cw, a.dpi, l, right, title_width) {
+                winrust_common::style::atmos::scene(mem, art.left, art.top, art.right - art.left, art.bottom - art.top);
+                right = right.min(art.left - p(12));
+            }
+        }
         // the title ends before the caption buttons, the line under it runs below them
         ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
         ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
+    }
+}
+
+/// The content column determines whether the illustration fits. Anchor the
+/// actual bitmap to the client edge, below the caption buttons on all widths.
+fn landscape(cw: i32, dpi: i32, left: i32, column_end: i32, title: i32) -> Option<RECT> {
+    let p = |v: i32| v * dpi / 96;
+    let available = column_end - left - title.max(p(226)) - p(16);
+    let width = available.min(p(61) * 120 / 44);
+    if width < p(120) { return None; }
+    let height = (width * 44 + 60) / 120;
+    let bottom = p(HEAD) - 1;
+    Some(RECT { left: cw - width, top: bottom - height, right: cw, bottom })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn art_reaches_the_client_edge_without_stretching_or_covering_the_caption() {
+        for dpi in [96, 110, 120, 144, 168, 192, 240] {
+            for cw in [680, 800, 1024, 1153, 1400, 1920, 3440].map(|w| w * dpi / 96) {
+                let (l, r) = col(cw, dpi);
+                let title = 220 * dpi / 96;
+                let art = landscape(cw, dpi, l, r, title).unwrap();
+                assert_eq!(art.right, cw);
+                assert_eq!(art.bottom, HEAD * dpi / 96 - 1);
+                assert!(art.top >= 37 * dpi / 96);
+                let error = (art.right - art.left) * 44 - (art.bottom - art.top) * 120;
+                assert!(error.abs() <= 60); // at most half a device pixel in height
+                assert!(art.left >= l + title + 16 * dpi / 96);
+                assert!(landscape(cw, dpi, l, r, r - l).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_header_keeps_the_back_button_and_translated_title_first() {
+        for dpi in [96, 120, 144, 192, 240] {
+            let p = |v: i32| v * dpi / 96;
+            let cw = p(680);
+            let (l, r) = col(cw, dpi);
+            let limit = r - l - p(16) - p(120);
+            assert!(landscape(cw, dpi, l, r, limit).is_some());
+            assert!(landscape(cw, dpi, l, r, limit + 1).is_none());
+            assert!(landscape(cw, dpi, back_rect(cw, dpi).right + p(12), r, p(220)).is_none());
+        }
     }
 }

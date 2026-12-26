@@ -4,6 +4,10 @@
 use super::*;
 use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPACITIES, PALS, SIDES};
 
+mod appearance;
+pub(crate) mod colors;
+pub(crate) use appearance::{Appearance, appearance_rows};
+
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
 pub(super) const GALLERY_SLOTS: u8 = (ALL.len().div_ceil(GALLERY_COLS) * 2) as u8;
@@ -14,7 +18,7 @@ fn write_denied_note() {
 }
 
 fn aurora_switch() -> Option<bool> {
-    Some(glass::aurora_enabled())
+    st::atmos::current().is_none().then(glass::aurora_enabled)
 }
 
 /// The Aurora backdrop toggle, icon variant, and corner rows on Personalization (`Op::Aurora`, `Op::Look(7..=8)`).
@@ -128,12 +132,40 @@ pub(super) fn column(x: i32, left: i32, right: i32, n: usize) -> Option<usize> {
     (x >= left && x < right).then(|| ((x - left) as i64 * n as i64 / (right - left) as i64) as usize)
 }
 
+// Keep the cards in the same row model as scrolling, search and hit testing.
+// The first slot's presence is the only expansion state.
+fn set_gallery(rows: &mut Vec<Row>, show: Option<bool>) -> Option<usize> {
+    let i = rows.iter().position(|row| matches!(row, Row::Cycle(_, _, Op::Gallery)))?;
+    let start = i + 1;
+    let slots = rows[start..].iter().take_while(|r| matches!(r, Row::Styles(_))).count();
+    let expand = show.unwrap_or(slots == 0);
+    if expand && slots == 0 {
+        rows.splice(start..start, (0..GALLERY_SLOTS).map(Row::Styles));
+    } else if !expand && slots > 0 {
+        rows.drain(start..start + slots);
+    }
+    Some(i)
+}
+
+pub(super) fn gallery(show: Option<bool>) {
+    APP.with_borrow_mut(|a| {
+        let Some(page) = a.pages.get_mut(a.page) else { return };
+        let Some(i) = set_gallery(&mut page.rows, show) else { return };
+        // A card can be selected after scrolling past the launcher. Keep the theme above it visible.
+        a.scroll = a.scroll.min(i.saturating_sub(1) as i32 * ROW_H);
+        (a.hover, a.keyed, a.found, a.armed) = (None, None, None, None);
+    });
+    fx::FX.with_borrow_mut(|f| f.jump());
+}
+
 /// A click on the gallery's row `slot`.
 pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
     let card = column(x, left, right, GALLERY_COLS).map(|c| slot as usize / 2 * GALLERY_COLS + c);
     if let Some(&s) = card.and_then(|i| ALL.get(i)) {
         if st::try_set_style(s).is_err() {
             write_denied_note();
+        } else {
+            gallery(Some(false));
         }
     }
 }
@@ -141,6 +173,7 @@ pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
 /// A click on a colour circle: Windows' colour dialog, starting at the colour shown.
 pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
     let Some(i) = column(x, left, right, SWATCHES) else { return };
+    if appearance::colors_locked() { return; }
     if !st::is_writable("colors.txt") {
         write_denied_note();
         return;
@@ -151,6 +184,7 @@ pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
 }
 
 pub(super) fn reset_colors() {
+    if appearance::colors_locked() { return; }
     if st::try_reset_custom().is_err() {
         write_denied_note();
     }
@@ -207,7 +241,7 @@ pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, 
 /// The colour circles, a ring around the user's own ones.
 pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
-    let mine = st::custom_colors().unwrap_or([u32::MAX; SWATCHES]);
+    let mine = st::custom_colors().filter(|_| st::atmos::current().is_none()).unwrap_or([u32::MAX; SWATCHES]);
     let step = (r.right - r.left) / SWATCHES as i32;
     for (i, c) in shown().into_iter().enumerate() {
         let cx = r.left + step * i as i32 + step / 2;
@@ -224,6 +258,28 @@ pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gallery_starts_folded_opens_once_and_preserves_surrounding_controls() {
+        let mut rows = appearance_rows();
+        rows.push(Row::Swatches(0));
+        rows.extend(personal_rows());
+        let folded = rows.len();
+        assert!(!rows.iter().any(|r| matches!(r, Row::Styles(_))));
+        let at = set_gallery(&mut rows, None).unwrap();
+        set_gallery(&mut rows, Some(true));
+        assert_eq!(rows.len(), folded + GALLERY_SLOTS as usize);
+        for slot in 0..GALLERY_SLOTS {
+            assert!(matches!(rows[at + 1 + slot as usize], Row::Styles(i) if i == slot));
+        }
+        set_gallery(&mut rows, None);
+        set_gallery(&mut rows, Some(false));
+        assert_eq!(rows.len(), folded);
+        assert!(matches!(rows[at - 1], Row::Cycle(_, _, Op::Appearance(Appearance::Theme))));
+        assert!(matches!(rows[at + 1], Row::Switch(_, _, Op::Appearance(Appearance::Landscape))));
+        assert!(rows.iter().any(|r| matches!(r, Row::Swatches(0))));
+        assert!(rows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::Look(7)))));
+    }
 
     #[test]
     fn columns_and_gallery() {

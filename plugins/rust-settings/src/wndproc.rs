@@ -31,6 +31,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             glass::reload_aurora();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
+            if look::colors::sync() {
+                clamp_scroll(hwnd, 0);
+                fx::FX.with_borrow_mut(|f| f.jump());
+            }
             sync_ui_font_row(hwnd);
             return 0;
         }

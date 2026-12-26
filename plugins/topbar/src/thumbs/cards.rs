@@ -15,13 +15,11 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
     let dc = BeginPaint(host, &mut ps);
     let mut r: RECT = zeroed();
     GetClientRect(host, &mut r);
-    let Some(frame) = preview_material::Frame::new(host, dc, r, opt(Opt::PreviewGlass) != 0) else {
+    let Some(frame) = preview_material::Frame::for_cards(host, dc, r) else {
         EndPaint(host, &ps);
         return;
     };
     let mem = frame.dc();
-    fill(mem, r, pal().line, sc(18));
-    fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
     let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
     let of = SelectObject(mem, f);
     SetBkMode(mem, TRANSPARENT as i32);

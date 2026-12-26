@@ -9,23 +9,55 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | ch(8) << 8 | ch(16) << 16
 }
 
+/// The colours of the shared WinRust style, derived once per paint.
+#[derive(Clone, Copy)]
+pub(crate) struct Theme {
+    pub(crate) bg: u32,
+    pub(crate) card: u32,
+    pub(crate) sep: u32,
+    pub(crate) hover: u32,
+    pub(crate) accent: u32,
+    pub(crate) fg: u32,
+    pub(crate) dim: u32,
+    pub(crate) off: u32,
+    pub(crate) square: bool,
+    pub(crate) glass: bool, // translucent cards over the aurora, see glass.rs
+    pub(crate) light: bool,
+    pub(crate) themed: bool,
+    pub(crate) good: u32,
+    pub(crate) warn: u32,
+    pub(crate) bad: u32,
+    pub(crate) on_accent: u32,
+}
+
 pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom_bg: Option<u32>, aurora_on: bool, card: u32) -> Theme {
+    use winrust_common::style as st;
+    let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
     let (glass, light, white) = (glass::use_aurora(s, aurora_on), s.light(), rgb(255, 255, 255));
     if !glass {
         let bg = glass::solid_base_color(p.bg, custom_bg);
         let up = |t: f32| mix(bg, p.text, t);
-        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
+        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, good, warn, bad, on_accent: white };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
     let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
-    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light }
+    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, good, warn, bad, on_accent: white }
 }
 
 pub(super) fn theme() -> Theme {
     use winrust_common::style as st;
-    theme_for(st::pal(), st::style(), st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
+    let s = st::style();
+    if let Some(at) = st::atmos::current() {
+        let p = at.pal;
+        return Theme {
+            themed: true, good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
+            bg: p.bg, card: at.surface, sep: p.line, hover: p.hover, accent: p.accent,
+            fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
+        };
+    }
+    theme_for(st::pal(), s, st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -129,13 +161,30 @@ pub(super) fn max_scroll(rows: usize, ch: i32) -> i32 {
     (ROWS_TOP + ROW_H * rows as i32 + 24 - ch).max(0)
 }
 
+fn window_alpha(themed: bool, transparency: u8) -> u8 {
+    if !themed { return 255; }
+    let percent = transparency.min(winrust_common::style::atmos::MAX_TRANSPARENCY);
+    (255 * (100 - u32::from(percent)) / 100) as u8
+}
+
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
 pub(super) unsafe fn frame(hwnd: HWND) {
     let t = theme();
     let set = |attr: u32, v: u32| unsafe { windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as _, 4) };
     set(20, !t.light as u32);
-    set(34, mix(t.bg, t.fg, if t.light { 0.2 } else { 0.32 }));
+    set(34, if t.themed { t.sep } else { mix(t.bg, t.fg, if t.light { 0.2 } else { 0.32 }) });
     set(33, if t.square { 1 } else { 2 });
+    // The Settings window starts opaque. Remove layering again when the preset is disabled.
+    let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let opaque = ex & !WS_EX_LAYERED;
+        let next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
+        if ex != next { SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32); }
+        if alpha < 255 && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32);
+        }
+    }
 }
 
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
@@ -144,7 +193,7 @@ pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
-    let mono = winrust_common::style::style().mono();
+    let mono = winrust_common::style::style().mono() || winrust_common::style::atmos::current().is_some();
     let face = winrust_common::style::ui_face();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
@@ -193,6 +242,15 @@ pub(super) use values::stale;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparency_is_opt_in_and_never_hides_the_window() {
+        assert_eq!(window_alpha(false, 35), 255);
+        assert_eq!(window_alpha(true, 0), 255);
+        assert_eq!(window_alpha(true, 20), 204);
+        assert_eq!(window_alpha(true, 35), 165);
+        assert_eq!(window_alpha(true, 255), 165);
+    }
 
     #[test]
     fn the_content_column_stays_beside_the_sidebar_at_every_scale() {

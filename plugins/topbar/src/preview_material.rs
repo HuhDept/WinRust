@@ -56,6 +56,17 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    pub(super) unsafe fn for_cards(host: HWND, dc: HDC, bounds: RECT) -> Option<Self> {
+        let glass = opt(Opt::PreviewGlass) != 0;
+        let frame = Self::new(host, dc, bounds, glass || crate::paint::atmosphere::fade(1.0) < 255)?;
+        let mem = frame.dc();
+        fill(mem, bounds, pal().line, sc(18));
+        let inner = RECT { left: 1, top: 1, right: bounds.right - 1, bottom: bounds.bottom - 1 };
+        fill(mem, inner, pal().bg, sc(18));
+        crate::paint::atmosphere::paper(mem, inner, sc(18));
+        Some(frame)
+    }
+
     pub(super) unsafe fn new(host: HWND, dc: HDC, bounds: RECT, glass: bool) -> Option<Self> {
         let old = GetWindowLongPtrW(host, GWLP_USERDATA) != 0;
         let (w, h) = (bounds.right, bounds.bottom);
@@ -73,11 +84,14 @@ impl Frame {
         }
         let coverage = coverage.filter(|_| alpha);
         if let Some(mask) = &coverage {
-            fill(mask.dc, bounds, rgb(224, 224, 224), 0);
+            let a = crate::paint::atmosphere::fade(1.0);
+            let edge = a.min(224);
+            fill(mask.dc, bounds, rgb(edge, edge, edge), 0);
             let rim = sc(7);
             let interior = RECT { left: rim, top: rim, right: w - rim, bottom: h - rim };
             // Keep the interior quiet, even when the window behind the preview is full of text.
-            fill(mask.dc, interior, rgb(251, 251, 251), sc(6));
+            let inside = a.min(251);
+            fill(mask.dc, interior, rgb(inside, inside, inside), sc(6));
         }
         Some(Self { color, coverage, bounds, alpha })
     }
