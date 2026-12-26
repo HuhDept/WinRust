@@ -163,6 +163,24 @@ pub(super) fn command(id: usize) {
     }
 }
 
+const WM_CLOSE_TAB: u32 = WM_APP + 23;
+
+fn tab_index(tab: isize) -> Option<usize> {
+    DOCS.with_borrow(|d| d.iter().position(|d| d.tab == tab))
+}
+
+fn middle_close(tab: isize) {
+    let Some(i) = tab_index(tab) else { return };
+    let before = doc().tab;
+    if i != CUR.get() {
+        switch(i); // it may have to ask about changes
+    }
+    close_tab();
+    if tab_index(tab).is_none() && let Some(back) = tab_index(before) {
+        switch(back);
+    }
+}
+
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -214,7 +232,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 drop_menu(id - MENUS);
             } else if code == BN_CLICKED {
-                if let Some(i) = DOCS.with_borrow(|d| d.iter().position(|d| d.tab == lp)) {
+                if let Some(i) = tab_index(lp) {
                     // the cross at the tab's right end closes it
                     let mut at = POINT { x: 0, y: 0 };
                     unsafe {
@@ -231,6 +249,15 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
         }
         WM_COMMAND => command(wp & 0xffff),
+        WM_PARENTNOTIFY if wp as u32 & 0xffff == WM_MBUTTONDOWN => {
+            let at = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
+            let hit = unsafe { ChildWindowFromPointEx(h, at, CWP_SKIPINVISIBLE) } as isize;
+            if tab_index(hit).is_some() {
+                // Let the button finish handling the press before destroying it.
+                unsafe { PostMessageW(h, WM_CLOSE_TAB, hit as usize, 0) };
+            }
+        }
+        WM_CLOSE_TAB => middle_close(wp as isize),
         WM_COPYDATA => return open_request(h, lp),
         WM_SHOW_ME => winrust_common::fg::force_restore(h),
         WM_SESSION_SYNC => on_session_sync(wp != 0),
