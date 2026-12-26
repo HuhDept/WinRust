@@ -27,27 +27,27 @@ fn look_ms() -> u64 {
     i18n::style::glass_cfg().look as u64 * 1000
 }
 
-struct State {
-    hwnd: HWND,
-    dc: HDC, // belongs to render()
-    bits: *mut u32, // the picture's pixels
-    w: i32,
-    h: i32,
-    sig: u64,      // what the kept picture shows (0: none)
-    still: u64,    // the same without the time
-    v: f32,        // how far out it is, 0..1
+pub(super) struct State {
+    pub(super) hwnd: HWND,
+    pub(super) dc: HDC, // belongs to render()
+    pub(super) bits: *mut u32, // the picture's pixels
+    pub(super) w: i32,
+    pub(super) h: i32,
+    pub(super) sig: u64,      // what the kept picture shows (0: none)
+    pub(super) still: u64,    // the same without the time
+    pub(super) v: f32,        // how far out it is, 0..1
     at: u64,       // when v was last moved
     look: u64,     // when the glass last looked behind itself
-    glass: bool,   // new glass is there, or a step nearer
-    drawn: (u8, i32), // the opacity and the place on screen now
-    shown: bool,
-    font: (HFONT, u32),
+    pub(super) glass: bool,   // new glass is there, or a step nearer
+    pub(super) drawn: (u8, i32), // the opacity and the place on screen now
+    pub(super) shown: bool,
+    pub(super) font: (HFONT, u32),
     /// The picture on its way to one with new glass: where from, where to, since when (see fade.rs).
-    fade: Option<(Vec<u32>, Vec<u32>, u64)>,
+    pub(super) fade: Option<(Vec<u32>, Vec<u32>, u64)>,
 }
 
 thread_local! {
-    static ST: RefCell<State> = const { RefCell::new(State {
+    pub(super) static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), dc: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
     }) };
 }
@@ -142,17 +142,10 @@ pub(crate) unsafe fn update() {
         (s.v, s.hwnd)
     });
     if v <= 0.0 {
-        if !hwnd.is_null() {
-            KillTimer(hwnd, 1);
-            liquid::aside(null_mut());
-            // not merely hidden: a hidden window still gets WM_PAINT painted, and the flood starves the bar's timers
-            ST.with_borrow_mut(|s| {
-                s.hwnd = null_mut();
-                s.glass = false;
-                (s.shown, s.sig, s.drawn, s.fade) = (false, 0, (0, 0), None);
-            });
-            liquid::forget(hwnd); // its glass is made anew, for what is behind it then
-            DestroyWindow(hwnd);
+        if !on() {
+            release();
+        } else if !hwnd.is_null() {
+            destroy_window(hwnd);
         }
         return;
     }
@@ -167,7 +160,7 @@ pub(crate) unsafe fn update() {
             return;
         }
         ST.with_borrow_mut(|s| s.hwnd = h);
-        liquid::aside(h); // the dock's glass does not see it
+        liquid::aside(h, true); // the dock's glass does not see it
         h
     } else {
         hwnd
@@ -214,7 +207,7 @@ pub(crate) unsafe fn update() {
                     let to = px.to_vec();
                     px.copy_from_slice(&old);
                     s.fade = Some((old, to, t));
-                    SetTimer(hwnd, 2, 30, None);
+                    winrust_common::frames::next(hwnd, 2);
                 }
             }
         });
@@ -268,8 +261,13 @@ unsafe fn fade_step() {
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: s.drawn.0, AlphaFormat: AC_SRC_ALPHA as u8 };
             UpdateLayeredWindow(s.hwnd, null_mut(), null(), &size, s.dc, &src, 0, &blend, ULW_ALPHA);
         }
-        if k >= 256 {
-            s.fade = None; KillTimer(s.hwnd, 2); // until then the timer goes on: a slow blend needs no more than its 30 ms steps, as the dock's
+        if k >= 256 || !s.shown || s.hwnd.is_null() {
+            s.fade = None;
+            if !s.hwnd.is_null() {
+                KillTimer(s.hwnd, 2);
+            }
+        } else {
+            winrust_common::frames::next(s.hwnd, 2);
         }
     });
 }
@@ -286,7 +284,8 @@ pub(crate) unsafe fn retop() {
 
 mod render;
 
-use render::{render, running};
+pub(crate) use render::release;
+use render::{destroy_window, render, running};
 #[cfg(test)]
 use render::foot_cover;
 

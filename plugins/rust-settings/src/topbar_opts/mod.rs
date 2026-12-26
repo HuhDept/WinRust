@@ -9,10 +9,11 @@ pub(crate) mod position_ui;
 pub(crate) mod preview;
 mod preview_buttons;
 pub(crate) mod enhancements;
+pub(crate) mod tiler;
 pub(crate) mod sections;
 mod sections_more;
 
-pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, subtitle, view_titles};
+pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
 /// Toggle descriptors for `Op::BarFlag(id)`: `(file, inverted)`.
 /// Special IDs handled explicitly: 0 (Island), 1 (IslandHud), 47 (PrtScRegion), 49/50 (ShotClip/File), 53..=57 (clock).
@@ -44,7 +45,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (26, "topbar-no-menu-hints.txt", true),
     (27, "topbar-widget-memory.txt", false),
     (28, "topbar-widget-gpu.txt", false),
-    (29, "topbar-widget-network.txt", false),
     (30, "topbar-compact-stats.txt", false),
     (31, "topbar-no-drag-snap.txt", true),
     (32, "topbar-own-monitor.txt", false),
@@ -68,6 +68,14 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
     (78, "topbar-no-emoji.txt", true),
+    (85, "topbar-no-volume-keys.txt", true),
+    (79, "topbar-no-device-battery.txt", true),
+    (86, "topbar-wheel-volume-icon.txt", false),
+    (87, "topbar-no-power-confirm.txt", true),
+    (88, "topbar-classic-flyouts.txt", false),
+    (80, "topbar-cal-clock.txt", false),
+    (81, "topbar-cal-no-reminders.txt", false),
+    (82, "topbar-cal-no-notifs.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -171,6 +179,26 @@ pub(super) fn set_clock_format(f: ClockFormat) {
     reload_topbar(0);
 }
 
+pub(super) const HIDE_SLIDE_FILE: &str = "topbar-hide-slide.txt";
+pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
+pub(super) const START_POWER_FLAG_BASE: u8 = 90;
+
+pub(super) fn hide_slide_index(v: u32) -> usize {
+    match v { 1 => 1, 2 => 2, _ => 0 }
+}
+
+pub(super) fn start_power_shown_in(dir: &std::path::Path, power_id: u8) -> bool {
+    let mask = read_opt_in(dir, HIDE_START_POWER_FILE).unwrap_or(0);
+    power_id >= 32 || (mask & (1u32 << power_id)) == 0
+}
+
+pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 {
+    let mask = read_opt_in(dir, HIDE_START_POWER_FILE).unwrap_or(0);
+    let next = if power_id < 32 { mask ^ (1u32 << power_id) } else { mask };
+    write_opt_in(dir, HIDE_START_POWER_FILE, next);
+    next
+}
+
 pub(super) fn flag_state(id: u8) -> Option<bool> {
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
@@ -185,6 +213,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         57 => clock_format().inline,
         70..=77 => return enhancements::flag(id),
         60..=69 => return editors::extra_flag_state(id),
+        START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
         _ => {
             let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
             let v = read_opt(file);
@@ -196,6 +225,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 
 pub(crate) fn toggle_flag(id: u8) {
     match id {
+        tiler::FLAG => tiler::toggle(),
         0 => {
             // Preserve the legacy link when IslandQuiet has never been set explicitly.
             if read_opt("topbar-island-quiet.txt") == 0 {
@@ -228,6 +258,12 @@ pub(crate) fn toggle_flag(id: u8) {
         }
         70..=77 => enhancements::toggle(id),
         60..=69 => editors::extra_toggle_flag(id),
+        START_POWER_FLAG_BASE..=96 => {
+            if let Some(d) = appdata_dir() {
+                toggle_start_power_in(&d, id - START_POWER_FLAG_BASE);
+            }
+            reload_topbar(0);
+        }
         _ => {
             let Some(&(_, file, _)) = FLAGS.iter().find(|f| f.0 == id as usize) else { return };
             write_opt(file, (read_opt(file) == 0) as u32, 0);
@@ -300,6 +336,124 @@ mod tests {
         assert_eq!(cards::grid_cols(460), 2);
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
-        assert_eq!(view_titles().len(), 9);
+        assert_eq!(card_count(), 9);
+    }
+
+    #[test]
+    fn start_power_bitmask_persists_and_toggles_cleanly() {
+        let dir = std::env::temp_dir().join(format!("wr_start_power_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Absent file means every Start power/session button is shown.
+        for id in 0..=6u8 {
+            assert!(start_power_shown_in(&dir, id));
+        }
+        // Hide Lock (0), Sign out (5), and Sleep (1).
+        assert_eq!(toggle_start_power_in(&dir, 0), 1 << 0);
+        assert_eq!(toggle_start_power_in(&dir, 5), (1 << 0) | (1 << 5));
+        assert_eq!(toggle_start_power_in(&dir, 1), (1 << 0) | (1 << 5) | (1 << 1));
+        assert!(!start_power_shown_in(&dir, 0));
+        assert!(!start_power_shown_in(&dir, 5));
+        assert!(!start_power_shown_in(&dir, 1));
+        assert!(start_power_shown_in(&dir, 2));
+        assert!(start_power_shown_in(&dir, 3));
+        assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), Some((1 << 0) | (1 << 5) | (1 << 1)));
+        // Toggling them back on restores mask 0 and removes the file.
+        assert_eq!(toggle_start_power_in(&dir, 5), (1 << 0) | (1 << 1));
+        assert!(start_power_shown_in(&dir, 5));
+        assert_eq!(toggle_start_power_in(&dir, 0), 1 << 1);
+        assert_eq!(toggle_start_power_in(&dir, 1), 0);
+        assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), None);
+        assert!(!dir.join(HIDE_START_POWER_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hide_slide_option_round_trips_and_normalizes_unknown_values() {
+        let dir = std::env::temp_dir().join(format!("wr_hide_slide_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 0);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 1);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), Some(1));
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 1);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 2);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), Some(2));
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 2);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 99);
+        assert_eq!(hide_slide_index(read_opt_in(&dir, HIDE_SLIDE_FILE).unwrap_or(0)), 0);
+        write_opt_in(&dir, HIDE_SLIDE_FILE, 0);
+        assert_eq!(read_opt_in(&dir, HIDE_SLIDE_FILE), None);
+        assert!(!dir.join(HIDE_SLIDE_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hide_slide_choice_id_is_unique_and_cleared_on_reset() {
+        use std::collections::HashSet;
+        let (list, sel) = choices(29);
+        assert_eq!(list, ["Обычная", "Быстрая", "Выкл."]);
+        assert!(sel.is_some_and(|i| i < 3));
+        // Choice 29 must not collide with any other BarOpt choice ID in sections, editors, or enhancements.
+        let mut seen = HashSet::new();
+        for view in [cards::TopbarView::Island, cards::TopbarView::Position, cards::TopbarView::Buttons, cards::TopbarView::Windows, cards::TopbarView::Shots, cards::TopbarView::Clock, cards::TopbarView::More, cards::TopbarView::Enhancements] {
+            for row in sections::rows_for(view) {
+                let inner = match row { Row::Hint(r, _) => *r, other => other };
+                if let Row::Cycle(_, _, Op::BarOpt(id)) = inner {
+                    assert!(seen.insert(id), "duplicate BarOpt id {id}");
+                }
+            }
+        }
+        assert!(editors::extra_choices(29).is_none());
+        assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
+    }
+
+    #[test]
+    fn power_confirm_flag_is_unique_and_inverted() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(87, "topbar-no-power-confirm.txt", true)));
+    }
+
+    #[test]
+    fn start_logo_choices_match_persisted_values() {
+        let (labels, _) = choices(30);
+        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11"]);
+        assert_eq!(sections::start_logo_index(0), 0);
+        assert_eq!(sections::start_logo_index(1), 1);
+        assert_eq!(sections::start_logo_index(2), 2);
+        assert_eq!(sections::start_logo_index(3), 0);
+        assert_eq!(sections::start_logo_index(u32::MAX), 0);
+        let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, "topbar-start-icon.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(1));
+        write_opt_in(&dir, "topbar-start-icon.txt", 2);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(2));
+        write_opt_in(&dir, "topbar-start-icon.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classic_flyout_and_calendar_flags_exist_default_off_and_reset() {
+        let want = [
+            (88usize, "topbar-classic-flyouts.txt"),
+            (80, "topbar-cal-clock.txt"),
+            (81, "topbar-cal-no-reminders.txt"),
+            (82, "topbar-cal-no-notifs.txt"),
+        ];
+        for (id, file) in want {
+            assert!(FLAGS.contains(&(id, file, false)), "missing or inverted flag ({id}, {file})");
+        }
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(88))))));
+        let clock = sections::rows_for(cards::TopbarView::Clock);
+        for id in [80u8, 81, 82] {
+            assert!(clock.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(x)) if *x == id)), "missing clock toggle {id}");
+        }
     }
 }

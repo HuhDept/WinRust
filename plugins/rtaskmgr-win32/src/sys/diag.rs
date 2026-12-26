@@ -20,7 +20,7 @@ pub fn window_titles() -> HashMap<u32, String> {
     const CORE: &str = "Windows.UI.Core.CoreWindow";
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         unsafe {
-            let map = &mut *(l as *mut HashMap<u32, String>);
+            let (map, desktops) = &mut *(l as *mut (HashMap<u32, String>, super::desktops::Desktops));
             if IsWindowVisible(h) == 0 || !GetWindow(h, GW_OWNER).is_null() {
                 return 1;
             }
@@ -30,7 +30,7 @@ pub fn window_titles() -> HashMap<u32, String> {
             let frame = class == "ApplicationFrameWindow";
             let mut cloak = 0u32;
             DwmGetWindowAttribute(h, 14 /*DWMWA_CLOAKED*/, &mut cloak, 4);
-            if !is_open(cloak, GetWindowLongW(h, GWL_EXSTYLE) as u32, frame || class == CORE, || super::desktops::on_another(h)) {
+            if !is_open(cloak, GetWindowLongW(h, GWL_EXSTYLE) as u32, frame || class == CORE, || desktops.on_another(h)) {
                 return 1;
             }
             let n = GetWindowTextW(h, buf.as_mut_ptr(), 256);
@@ -44,54 +44,9 @@ pub fn window_titles() -> HashMap<u32, String> {
         }
         1
     }
-    let mut map: HashMap<u32, String> = HashMap::new();
-    unsafe { EnumWindows(Some(cb), &mut map as *mut _ as LPARAM) };
-    map
-}
-
-/// Private working set of every process by PID, bytes: what Windows' Task Manager calls memory. The whole working set
-/// has the shared pages too, so a group of processes would count them once per process. Empty: the kernel did not answer.
-pub fn private_working_sets() -> HashMap<u32, u64> {
-    #[link(name = "ntdll")]
-    unsafe extern "system" {
-        fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, ret: *mut u32) -> i32;
-    }
-    /// The beginning of SYSTEM_PROCESS_INFORMATION.
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct Spi5 {
-        next: u32,
-        threads: u32,
-        private_ws: u64,
-        faults: [u32; 2],
-        times: [u64; 4], // cycles, created, user, kernel
-        name: (usize, usize),
-        priority: usize,
-        pid: usize,
-    }
-    let mut buf = vec![0u64; 1 << 16];
-    for _ in 0..4 {
-        let (len, mut need) = (buf.len() * 8, 0u32);
-        let st = unsafe { NtQuerySystemInformation(5 /*SystemProcessInformation*/, buf.as_mut_ptr().cast(), len as u32, &mut need) };
-        if st as u32 == 0xC000_0004 /*STATUS_INFO_LENGTH_MISMATCH*/ {
-            buf = vec![0; need as usize / 8 + (1 << 13)]; // more may start before the next try
-            continue;
-        }
-        if st < 0 {
-            break;
-        }
-        let (mut out, mut at) = (HashMap::new(), 0);
-        while at + size_of::<Spi5>() <= len {
-            let p = unsafe { buf.as_ptr().cast::<u8>().add(at).cast::<Spi5>().read_unaligned() };
-            out.insert(p.pid as u32, p.private_ws);
-            if p.next == 0 {
-                break;
-            }
-            at += p.next as usize;
-        }
-        return out;
-    }
-    HashMap::new()
+    let mut found = (HashMap::new(), super::desktops::Desktops::default());
+    unsafe { EnumWindows(Some(cb), &mut found as *mut _ as LPARAM) };
+    found.0
 }
 
 // ---------- диагностика ----------

@@ -67,13 +67,13 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
         }
         DropAt::Bin(_) => {
             before_menu(DROPEFFECT_MOVE);
-            let act = winrust_common::t!("Переместить в корзину", "Move to Recycle Bin", zh: "移至回收站", tw: "移至資源回收筒", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", es: "Mover a la Papelera", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusuna taşı", ko: "휴지통으로 이동", uk: "Перемістити в Кошик");
+            let act = winrust_common::t!("Переместить в корзину", "Move to Recycle Bin", ar: "النقل إلى سلة المحذوفات", zh: "移至回收站", tw: "移至資源回收筒", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", es: "Mover a la Papelera", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusuna taşı", ko: "휴지통으로 이동", uk: "Перемістити в Кошик");
             (!confirm_drop_menu(main, pt, act)).then_some(Ok(DROPEFFECT_NONE))
         }
         DropAt::File(target) => {
             before_menu(DROPEFFECT_LINK);
             let name = target.file_name().unwrap_or_default().to_string_lossy();
-            let act = winrust_common::tf!("Открыть с помощью {name}", "Open with {name}", zh: "使用 {name} 打开", tw: "以 {name} 開啟", ja: "{name} で開く", pt: "Abrir com {name}", es: "Abrir con {name}", de: "Mit {name} öffnen", fr: "Ouvrir avec {name}", tr: "{name} ile aç", ko: "{name}(으)로 열기", uk: "Відкрити за допомогою {name}");
+            let act = winrust_common::tf!("Открыть с помощью {name}", "Open with {name}", ar: "الفتح باستخدام {name}", zh: "使用 {name} 打开", tw: "以 {name} 開啟", ja: "{name} で開く", pt: "Abrir com {name}", es: "Abrir con {name}", de: "Mit {name} öffnen", fr: "Ouvrir avec {name}", tr: "{name} ile aç", ko: "{name}(으)로 열기", uk: "Відкрити за допомогою {name}");
             (!confirm_drop_menu(main, pt, &act)).then_some(Ok(DROPEFFECT_NONE))
         }
         _ => None,
@@ -84,7 +84,7 @@ pub(super) fn handle_right_drop(main: isize, o: &IDataObject, dragged: &[PathBuf
 pub(super) fn confirm_drop_menu(main: isize, pt: &POINTL, action: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, MF_STRING, SetForegroundWindow as SysSetFg, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let cancel = winrust_common::t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати");
+    let cancel = winrust_common::t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати");
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() { return false; }
@@ -119,20 +119,11 @@ pub(super) fn drop_args(paths: &[PathBuf]) -> String {
 pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
     let params = drop_args(paths);
     let target = target.to_path_buf();
-    let dir = target.parent().map(|p| p.to_path_buf());
     let hw = h.0 as usize;
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let ut = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-        let (file, args) = (ut(target.as_os_str()), params.encode_utf16().chain([0]).collect::<Vec<u16>>());
-        let d = dir.as_ref().map(|p| ut(p.as_os_str()));
-        let dptr = d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
-        let open = ut(std::ffi::OsStr::new("open"));
-        let hw = HWND(hw as *mut c_void);
-        let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        if crate::actions::try_default_verb(r.0 as isize, GetLastError().0) {
-            ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        }
+        let run_as = crate::actions::link_runas(&target);
+        crate::actions::shell_execute_path(hw as windows_sys::Win32::Foundation::HWND, &target, Some(&params), run_as);
     });
 }
 

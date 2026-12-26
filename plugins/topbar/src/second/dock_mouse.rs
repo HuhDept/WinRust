@@ -23,6 +23,7 @@ pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
     let h = hit(hwnd, x);
     HELD.set(None);
     if h == NONE {
+        if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
         return;
     }
     press(hwnd, h);
@@ -31,6 +32,7 @@ pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
     }
     // a tray icon's click waits for the release, as on the main dock
     if let Some(key) = crate::tray_key(h).filter(|_| msg == WM_LBUTTONDOWN) {
+        if fly::any_open() { fly::close(); }
         return HELD.set(Some((hwnd as isize, key)));
     }
     click(h, msg == WM_LBUTTONDOWN, msg == WM_MBUTTONDOWN);
@@ -67,17 +69,18 @@ unsafe fn screen_x(hwnd: HWND, x: i32) -> i32 {
     b.left + x
 }
 
-/// Where the tray overflow of size `fw` by `fh` goes over the bar `bar` of another monitor, its chevron at `cx` on the
-/// screen. None without such a bar.
-pub(crate) unsafe fn fly_pos((bar, cx): (HWND, i32), fw: i32, fh: i32) -> Option<(i32, i32)> {
+/// Where the tray overflow of size `fw` by `fh` goes next to the bar `bar` of another monitor, its chevron at `anchor`
+/// (screen x for horizontal bars, screen y for vertical bars). None without such a bar.
+pub(crate) unsafe fn fly_pos((bar, anchor): (HWND, i32), fw: i32, fh: i32) -> Option<(i32, i32)> {
     let mut b: RECT = zeroed();
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if bar.is_null() || GetWindowRect(bar, &mut b) == 0 || GetMonitorInfoW(MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
         return None;
     }
-    let x = (cx - fw / 2).min(mi.rcMonitor.right - fw - sc(8)).max(mi.rcMonitor.left + sc(8));
-    Some((x, if crate::at_top() { b.bottom + sc(8) } else { (b.top - sc(8) - fh).max(mi.rcMonitor.top + sc(8)) }))
+    let m = [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom];
+    let br = [b.left, b.top, b.right, b.bottom];
+    Some(super::vertical::menu_pos(anchor, Some(m), br, fw, fh, sc(8), current_edge()))
 }
 
 /// The wheel, as on the main dock: the app's window over its button, when chosen, else the sound's volume.
@@ -94,6 +97,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM) {
     if !wins.is_empty() {
         return crate::wheel_window(&wins, steps);
     }
+    if !crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) { return; }
     crate::status::add_volume(2 * steps);
     press(hwnd, VOL_I);
 }

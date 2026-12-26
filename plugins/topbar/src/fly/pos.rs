@@ -17,7 +17,6 @@ pub(super) fn rm(l: i32, t: i32, rr: i32, b: i32) -> RECT {
 }
 pub(super) const REM_ROWS: usize = 3; // the reminders of the picked day that fit under the month
 pub(super) const REM_H: i32 = 76 + 30 * REM_ROWS as i32 + 8; // the reminders: title, input, rows
-pub(super) const NOTE_Y: i32 = CAL_H + REM_H; // the notifications start below the reminders
 pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the notifications below it (#126)
 
 /// Wi-Fi panel rows in logical px: (top, bottom) per network (the connected one is a taller card),
@@ -53,7 +52,7 @@ pub(super) const CTX_ROW: i32 = 34;
 
 /// Start's foot shows the question that follows a power button instead of the buttons (the macOS style arms them instead).
 pub(super) fn asks_power() -> bool {
-    CONFIRM.get() >= 0 && !crate::mac()
+    CONFIRM.get() >= 0 && !crate::start_mac()
 }
 
 /// The buttons at the right end of Start's foot. Apart from `rects`, which locks the app list: the foot is drawn with that
@@ -88,7 +87,7 @@ pub(super) fn win7_max_scroll() -> i32 {
 
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
-        unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
+        unsafe { at_bar(bar, |b| place_at_bar(k, bar, b, top)) };
     }
 }
 
@@ -115,9 +114,10 @@ pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String
         Some(bar) => _ = crate::second::at_monitor(bar, || GetCursorPos(&mut pt)),
         None => _ = GetCursorPos(&mut pt),
     }
-    menu(if vert() { pt.y } else { pt.x }, head, items, pick);
+    let anchor = if vert() { pt.y } else { pt.x };
+    menu(anchor, head, items, pick);
     if let Some(bar) = bar {
-        move_menu(pt.x, bar, crate::at_top());
+        move_menu(anchor, bar, crate::at_top());
     }
 }
 
@@ -180,6 +180,7 @@ unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
 
 /// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock and a bar with
 /// its buttons at the left begin with Start (`start_left`): its panel opens over the button, not in the middle.
+#[cfg(test)]
 pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left: bool, margin: i32) -> i32 {
     match k {
         Kind::Start if start_left => left,
@@ -188,34 +189,34 @@ pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left:
     }
 }
 
-unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
+unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let known = GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0;
+    let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
+        .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
+    let edge = crate::second::current_edge();
+    let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
-    BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
+    BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
-    let x = over_bar_x(k, (bar.left, bar.right), w, start_left, sc(8));
-    // a dock can be narrower than the panel
-    let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
-    let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
-    // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
-    let y = if known { y.max(mi.rcMonitor.top + sc(8)) } else { y };
+    let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
+    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
     FIN.set((x, y));
     FIN_TOP.set(top);
-    settle(x, y, w, h);
+    settle(k, x, y, w, h);
 }
 
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
-unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
+unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
-    let glass = crate::mac(); // no slide-in, and the glass has its own corners
+    let glass = fly_glass(k); // no slide-in, and the glass has its own corners
     let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
     SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };
+        SetWindowRgn(hw, rgn, 1);
     }
     InvalidateRect(hw, null(), 0);
 }
@@ -232,16 +233,12 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let (lo, hi, mtop) = if GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-        (mi.rcMonitor.left, mi.rcMonitor.right, mi.rcMonitor.top)
-    } else {
-        (bar.left, bar.right, bar.top)
-    };
-    let x = (cx - w / 2).min(hi - w - sc(8)).max(lo + sc(8));
-    let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h }.max(mtop + sc(8));
+    let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
+        .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
     FIN.set((x, y));
     FIN_TOP.set(top);
-    settle(x, y, w, h);
+    settle(Kind::Menu, x, y, w, h);
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -253,9 +250,10 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let glass = fly_glass(k);
+    let offset = if glass || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-    if !crate::mac() {
+    if !glass {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
     }
 }
@@ -286,7 +284,7 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
         Kind::Start | Kind::Tools if start_left => bar_x,
         Kind::Start | Kind::Tools => bar_x + (bar_w - w) / 2,
         Kind::Menu => menu_x,
-        Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
+        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)
 }

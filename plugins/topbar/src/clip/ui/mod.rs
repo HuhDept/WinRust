@@ -25,6 +25,27 @@ mod tests {
     }
 
     #[test]
+    fn shift_makes_squares_circles_and_straight_arrows() {
+        let to = |tool, p| {
+            let mut stroke = Stroke::begin(tool, (100, 100));
+            stroke.extend_even(p);
+            match stroke {
+                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) => b,
+                Stroke::Pen(v) => v[1],
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(to(Tool::Rect, (160, 130)), (160, 160));
+        assert_eq!(to(Tool::Ellipse, (70, 20)), (20, 20));
+        assert_eq!(to(Tool::Rect, (100, 60)), (140, 60));
+        assert_eq!(to(Tool::Arrow, (200, 130)), (200, 100)); // 17 degrees: along the axis
+        assert_eq!(to(Tool::Arrow, (110, 20)), (100, 20));
+        assert_eq!(to(Tool::Arrow, (200, 150)), (200, 200)); // 27 degrees: the diagonal
+        assert_eq!(to(Tool::Arrow, (100, 100)), (100, 100));
+        assert_eq!(to(Tool::Pen, (160, 130)), (160, 130)); // drawn as it is
+    }
+
+    #[test]
     fn custom_order_moves_hit_targets_and_leaves_video_alone() {
         use SelAction::{Copy, Edit, Pin};
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
@@ -90,11 +111,13 @@ mod tests {
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
         assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Tool(Tool::Ellipse)));
-        // Text sits in the actions group, between Save and Copy
+        // Text tool sits in the tools group, and OCR sits in the actions group between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
+        assert!(pos(SelAction::Tool(Tool::Arrow)) < pos(SelAction::Tool(Tool::Text)));
+        assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Tool(Tool::Blur)));
         assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));
         assert!(pos(SelAction::Tool(Tool::Redact)) < pos(SelAction::Scroll));
-        assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
+        assert!(pos(SelAction::Save) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);

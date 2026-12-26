@@ -14,12 +14,12 @@ pub fn start_thumbs(main: isize) {
             loop {
                 let Ask { era, row, path, make } = THUMBS.next(|| crate::wm::LISTING.current());
                 let t = crate::thumb();
-                let Some(bmp) = picture(&path, t, make) else {
+                let Some(bmp) = picture(&path, t, make.then_some((main, era))) else {
                     // not in Windows' cache: its turn comes after those on screen that are
                     if !make { THUMBS.push(Ask { era, row, path, make: true }); }
                     continue;
                 };
-                let padded = pad(bmp.0, t);
+                let padded = pad(bmp.0, t, 0);
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                 if padded.is_null() { continue; }
                 if let Err((_, _, bmp)) = crate::wm::THUMB.post(main, (era, row, padded as isize)) {
@@ -30,14 +30,14 @@ pub fn start_thumbs(main: isize) {
     }
 }
 
-/// The picture of `path`, at most `t` pixels on a side. `make`: false only looks into Windows' thumbnail cache, true reads
-/// the file when it is not there.
-unsafe fn picture(path: &std::path::Path, t: i32, make: bool) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+/// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into Windows' thumbnail cache, else the file is
+/// read when it is not there, for this window and listing.
+unsafe fn picture(path: &std::path::Path, t: i32, make: Option<(isize, u32)>) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
     unsafe {
         let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
         let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None).ok()?;
         // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
-        if make { return f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT).ok(); }
+        if let Some((main, era)) = make { return super::later::make(&f, t, main, era, path); }
         let bmp = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY).ok()?;
         let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
         windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp.0 as _, size_of_val(&bm) as i32, &mut bm as *mut _ as _);
@@ -58,32 +58,10 @@ pub fn image(path: &PathBuf, size: i32) -> Option<isize> {
     }
 }
 
-/// Centers `src` (any size up to `t`, 32-bit with alpha) on a transparent t x t bitmap: ImageList_Add needs exact sizes.
-unsafe fn pad(src: *mut c_void, t: i32) -> *mut c_void {
+/// Centers `src` (any size up to `t`, 32-bit with alpha) on a transparent t x (t + top) bitmap: ImageList_Add needs exact sizes.
+unsafe fn pad(src: *mut c_void, t: i32, top: i32) -> *mut c_void {
     use windows_sys::Win32::Graphics::Gdi::*;
     unsafe {
-        let mut bm: BITMAP = std::mem::zeroed();
-        GetObjectW(src as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: t, biHeight: -t, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-        let mut bits = std::ptr::null_mut();
-        let dst = CreateDIBSection(std::ptr::null_mut(), &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
-        if dst.is_null() { return std::ptr::null_mut(); }
-        let (dc, sdc) = (CreateCompatibleDC(std::ptr::null_mut()), CreateCompatibleDC(std::ptr::null_mut()));
-        let (o1, o2) = (SelectObject(dc, dst), SelectObject(sdc, src as _));
-        BitBlt(dc, (t - bm.bmWidth) / 2, (t - bm.bmHeight) / 2, bm.bmWidth, bm.bmHeight, sdc, 0, 0, SRCCOPY);
-        SelectObject(dc, o1); SelectObject(sdc, o2);
-        DeleteDC(dc); DeleteDC(sdc);
-        dst
-    }
-}
-
-/// Like `pad`, but for the grouped icon view: places the thumb() square `src` at the bottom of a thumb() x
-/// (thumb() + top) bitmap, leaving `top` transparent pixels above it for the taller date heading.
-pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
-    use windows_sys::Win32::Graphics::Gdi::*;
-    unsafe {
-        let (t, top) = (crate::thumb(), crate::ui::sc(crate::GROUP_HEAD_PAD));
         let mut bm: BITMAP = std::mem::zeroed();
         GetObjectW(src as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
         let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -100,6 +78,11 @@ pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
     }
 }
 
+/// Like `pad`, but for the grouped icon view: leaves `top` transparent pixels above `src` for the date heading.
+pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
+    unsafe { pad(src, crate::thumb(), crate::ui::sc(crate::GROUP_HEAD_PAD)) }
+}
+
 /// Puts `paths` on the system clipboard like Explorer: the shell's own data object plus the "Preferred DropEffect"
 /// marker (copy or cut), so Ctrl+V works in a real Explorer window and in other file managers.
 pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
@@ -112,7 +95,7 @@ pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
 
 /// Runs `set` again for up to 0.2 s while another program has the clipboard open (a clipboard history reads every change):
 /// without that a copy was lost (#2816).
-fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
+pub fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
     let mut tries = 0;
     loop {
         match set() {

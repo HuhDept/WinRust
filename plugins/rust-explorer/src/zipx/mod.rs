@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+mod names;
 mod pick;
 pub use pick::size_of;
 mod read;
@@ -117,7 +118,17 @@ pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
-use read::{CP437_HIGH, decode_name};
+use names::{CP437_HIGH, decode_name};
+
+/// Path relative to the ZIP root and whether it was stored without a './' prefix.
+fn entry_path(name: &str) -> (&str, bool) {
+    let plain = name.trim_start_matches('/');
+    let mut path = plain;
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.trim_start_matches('/');
+    }
+    (path, path == plain)
+}
 
 /// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
 fn plain_name(name: &str) -> String {
@@ -346,6 +357,23 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_after_other_data_opens() {
+        let d = tmp("sfx");
+        fs::write(d.join("a.txt"), sample(5000, 23)).unwrap();
+        for limit in [u32::MAX as u64, 100] { // 100: with a ZIP64 directory
+            let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap()).with_limit(limit);
+            w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+            w.finish().unwrap();
+            fs::write(d.join("sfx.zip"), [noise(3000), fs::read(d.join("o.zip")).unwrap()].concat()).unwrap();
+            assert_eq!(list_dir(&d.join("sfx.zip"), "").unwrap().len(), 1, "limit {limit}");
+            let out = d.join(format!("back{limit}"));
+            extract(&d.join("sfx.zip"), &out, |_| {}, |_| true).unwrap();
+            assert_eq!(fs::read(d.join("a.txt")).unwrap(), fs::read(out.join("a.txt")).unwrap(), "limit {limit}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn streamed_entry_cd_matches_local_header() {
         let d = tmp("stream_cd");
         let small = sample(4_000, 40);
@@ -475,6 +503,46 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].name.as_str(), rows[0].dir, rows[0].time), ("café", true, (2, 0x21)));
         assert_eq!(list_dir(&z, "root/café").unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn dot_zip(tag: &str, files: &[(&str, &str)]) -> (PathBuf, PathBuf) {
+        let d = tmp(tag);
+        let z = d.join("o.zip");
+        let mut w = Writer::new(fs::File::create(&z).unwrap());
+        w.add_dir(".", (0, 0x21)).unwrap();
+        for &(name, data) in files {
+            fs::write(d.join("x"), data).unwrap();
+            w.add_prepared(prepare(name.into(), &d.join("x")).unwrap()).unwrap();
+        }
+        w.finish().unwrap();
+        (d, z)
+    }
+
+    #[test]
+    fn browses_and_selects_entries_with_a_dot_prefix() {
+        let (d, z) = dot_zip("dot_prefix", &[("./.hidden", "-"), (r".\./dir/file.txt", "abc")]);
+        let names = |inner| list_dir(&z, inner).unwrap().into_iter().map(|i| i.name).collect::<Vec<_>>();
+        assert_eq!(names(""), [".hidden", "dir"]);
+        assert_eq!(names("dir"), ["file.txt"]);
+        let pick = ["dir/file.txt".to_string()];
+        assert_eq!(size_of(&z, &pick), 3);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/file.txt")).unwrap(), b"abc");
+        assert!(!d.join("out/.hidden").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_dot_prefix_does_not_shadow_the_exact_file() {
+        let (d, z) = dot_zip("dot_alias", &[("./a", "-"), ("a", "AA"), ("b", "BBB"), ("./b", "-")]);
+        let rows = list_dir(&z, "").unwrap();
+        assert_eq!(rows.iter().map(|r| r.size).collect::<Vec<_>>(), [2, 3]);
+        let pick = ["a".to_string(), "b".to_string()];
+        assert_eq!(size_of(&z, &pick), 5);
+        extract_some(&z, &pick, &d.join("out")).unwrap();
+        assert_eq!(fs::read(d.join("out/a")).unwrap(), b"AA");
+        assert_eq!(fs::read(d.join("out/b")).unwrap(), b"BBB");
         let _ = fs::remove_dir_all(&d);
     }
 

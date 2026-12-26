@@ -15,10 +15,11 @@ pub(super) fn load_read(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     load_with(h, dir, Some((seen, sort, rows)));
 }
 
-/// Another view of the folder on screen: its rows are laid out anew, the disk is not read.
+/// Another view of the folder or the search results on screen: the rows are laid out anew, the disk is not read.
 pub(crate) fn relist(h: HWND) {
+    if ui::searching() { return relist_hits(h); }
     let dir = cur_dir();
-    if desk() || ui::searching() || this_pc(&dir) || dir.as_os_str().is_empty() { return load(h, dir); }
+    if desk() || this_pc(&dir) || dir.as_os_str().is_empty() { return load(h, dir); }
     let mut rows: Vec<Row> = ST.with_borrow_mut(|st| {
         let State { rows, hidden, .. } = st;
         rows.drain(..).chain(hidden.iter_mut().flat_map(std::mem::take)).filter(|r| !r.hdr).collect()
@@ -40,8 +41,8 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
     if !desk() {
         let (folder_sort, folder_view) = folders::for_dir(&dir); // each folder has its own sort and view
         set_sort(folder_sort);
-        // a view picked in a search or an archive is not remembered: it stays until the window goes elsewhere
-        if moved || !ui::searching() && !in_zip() {
+        // a view picked in an archive is not remembered: it stays until the window goes elsewhere
+        if moved || !in_zip() {
             apply_folder_view(folder_view.1, folder_view.0);
         }
         if moved { remember_scroll(); }
@@ -149,6 +150,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         let mut none: LVITEMW = unsafe { std::mem::zeroed() };
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
         put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // rows moved: selection would hit others
+        put(list, LVM_SETSELECTIONMARK, 0, -1);
         put(list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
     } else {
         put(list, LVM_DELETEALLITEMS, 0, 0);

@@ -44,13 +44,13 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
-        WIFI_I if left => fly::toggle_click(fly::Kind::Quick),
+        WIFI_I if left => if let Some(k) = tray_click_kind(WIFI_I, opt(Opt::ClassicFlyouts) != 0) { fly::toggle_click(k); },
         WIFI_I => match net_right_click(quick::has_wifi()) {
             NetRightClick::WifiFlyout => fly::toggle_click(fly::Kind::Wifi),
             NetRightClick::SettingsMenu => {
                 // right click with no wireless adapter: only Network settings (like Windows 11's Ethernet icon)
                 let items = vec![
-                    fly::MItem::new(t!("Параметры сети", "Network settings", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
+                    fly::MItem::new(t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
                 ];
                 fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, |_| {
                     open(&wide("ms-settings:network"));
@@ -66,7 +66,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         }
         DEV_I if !left => fly::toggle_click(fly::Kind::Bt),
-        VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
+        VOL_I | BAT_I | DEV_I => if let Some(k) = tray_click_kind(h, opt(Opt::ClassicFlyouts) != 0) { fly::toggle_click(k); },
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
@@ -75,7 +75,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         KEYB if left => fly::touch_keyboard(),
         TRASH if left => { open(&wide("shell:RecycleBinFolder")); }
         TRASH => {
-            let items = vec![fly::MItem::new(t!("Очистить корзину", "Empty Recycle Bin", ja: "ごみ箱を空にする", pt: "Esvaziar Lixeira", zh: "清空回收站", es: "Vaciar la Papelera", de: "Papierkorb leeren", fr: "Vider la Corbeille", tr: "Geri Dönüşüm Kutusunu boşalt", tw: "清理資源回收筒", ko: "휴지통 비우기", uk: "Очистити Кошик"))];
+            let items = vec![fly::MItem::new(t!("Очистить корзину", "Empty Recycle Bin", ar: "إفراغ سلة المحذوفات", ja: "ごみ箱を空にする", pt: "Esvaziar Lixeira", zh: "清空回收站", es: "Vaciar la Papelera", de: "Papierkorb leeren", fr: "Vider la Corbeille", tr: "Geri Dönüşüm Kutusunu boşalt", tw: "清理資源回收筒", ko: "휴지통 비우기", uk: "Очистити Кошик"))];
             fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TRASH), None, items, |_| {
                 // Windows asks before it deletes; its own thread, a big bin takes a while
                 crate::shared::spawn(|| _ = unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
@@ -187,4 +187,34 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
 /// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
 unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
     grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
+}
+
+/// Which flyout a click on a system-tray icon opens.
+/// When `classic` is true (Windows 10 style, #2709), Volume/Devices open `Kind::Volume`,
+/// Network opens `Kind::Wifi`, and Battery still opens `Kind::Quick`.
+pub(crate) fn tray_click_kind(slot: i32, classic: bool) -> Option<fly::Kind> {
+    match slot {
+        VOL_I | DEV_I => Some(if classic { fly::Kind::Volume } else { fly::Kind::Quick }),
+        WIFI_I => Some(if classic { fly::Kind::Wifi } else { fly::Kind::Quick }),
+        BAT_I => Some(fly::Kind::Quick),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tray_click_tests {
+    use super::*;
+
+    #[test]
+    fn tray_click_dispatch_separates_flyouts_only_in_classic_mode() {
+        for slot in [VOL_I, DEV_I, WIFI_I, BAT_I] {
+            assert_eq!(tray_click_kind(slot, false), Some(fly::Kind::Quick));
+        }
+        assert_eq!(tray_click_kind(VOL_I, true), Some(fly::Kind::Volume));
+        assert_eq!(tray_click_kind(DEV_I, true), Some(fly::Kind::Volume));
+        assert_eq!(tray_click_kind(WIFI_I, true), Some(fly::Kind::Wifi));
+        assert_eq!(tray_click_kind(BAT_I, true), Some(fly::Kind::Quick));
+        assert_eq!(tray_click_kind(CLOCK, true), None);
+        assert_eq!(tray_click_kind(NONE, false), None);
+    }
 }

@@ -1,7 +1,6 @@
 use crate::autostart::{
-    autostart, autostart_handled, expected_autostart,
-    fallback_allowed, fallback_commands, last_start, launch, mark_autostart_done,
-    mark_session_value, may_end_explorer, missing_autostart, record_running, start_night_light,
+    autostart, autostart_handled, expected_autostart, fallback_commands, same_session, store,
+    mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
     startup_folder_ran, startup_run,
 };
 use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
@@ -43,10 +42,9 @@ impl DesktopPolicy {
 
 /// Ends the Explorer that runs as the shell (started without arguments). Folder windows (started with a path) and the COM
 /// host (`/factory ... -Embedding`) are other explorer.exe processes and keep running.
-fn kill_shell_explorer() -> bool {
+fn kill_shell_explorer() {
     let n = winrust_common::proc::kill_shell_explorers();
     log(&format!("explorer shell stopped: {n}"));
-    n > 0
 }
 
 
@@ -56,7 +54,7 @@ pub(crate) fn start_app_runtime() {
     if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
+    if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
     mark_autostart_done(); // whoever calls this has run the autostart
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
@@ -127,20 +125,16 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    // newer builds write no markers: watch for the autostart programs themselves instead of always waiting the full grace
-    let (list, expected, untracked) = if replace {
+    let (list, expected) = if replace {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
-        (list, expected, untracked)
+        log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
+        (list, expected)
     } else {
-        (Vec::new(), Vec::new(), 0)
+        (Vec::new(), Vec::new())
     };
-    let handled = replace && autostart_handled();
-    let markers_at_start = replace && startup_run();
-    if replace { log(&format!("autostart to wait for: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked)); }
-    // what the shell Explorer has started so far, and when it last started something (Startup folder shortcuts and Store
-    // apps' startup tasks are its children too, even though we cannot name them in advance)
-    let (mut kids, mut last) = (vec![], began);
+    let relaunch = replace && !autostart_handled();
+    let mut pending = if relaunch { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
@@ -154,64 +148,46 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if replace && !killed {
             // both our surfaces must be on screen before the system's one goes away
             stable = if bar_up() && up() { stable + 1 } else { 0 };
-            record_running(&mut seen_procs, &winrust_common::proc::list());
-            let missing = missing_autostart(&expected, &seen_procs);
-            last = last_start(&mut kids, winrust_common::proc::children(&winrust_common::proc::shell_explorers()), last, Instant::now());
-            // Full custom desktop: do not keep Explorer's shell (a second Progman window) alive for 35-90 s of serial
-            // autostart waiting while Wallpaper Engine attaches to it and is then torn down (#1232). Once our desktop and
-            // bar are up and stable, hand over, launch whatever Run/Startup entries are still missing ourselves, and write
-            // the session markers so neither ShellAppRuntime nor a later Explorer pass launches them a second time.
-            // Hand over within ~9-12 s instead of waiting 63-69 s for Explorer's serial WaitForInputIdle pass.
-            // Never switch before Explorer has at least begun its Startup-folder pass (or before the 12 s cap),
-            // and relaunch anything still missing on our own non-blocking threads below.
-            // Give Explorer's Run/Startup pass room to do its own job (fewer apps killed mid-start and relaunched by us):
-            // hand over early once every tracked app is already running, or at a 22 s cap instead of 12 s. Untracked
-            // entries (e.g. one updater) no longer block early handoff.
-            // Hand over as soon as the bar and the desktop have been stable for three checks in a row: waiting for
-            // Explorer's Run pass gained nothing (on the 12-25 13:24 boot it had started none of the 11 entries 24 s
-            // in) and the overlay starts every missing entry itself right after the handover.
-            let fast_handoff = policy.custom_desktop && stable >= 3;
-            if stable >= 3 && (fast_handoff || may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed())) {
-                log(&format!("handoff to WinRust desktop (markers: {}, fast: {fast_handoff}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
-                let ended = kill_shell_explorer();
+            let processes = winrust_common::proc::list();
+            record_running(&mut seen_procs, &processes);
+            store::observe(&mut pending, &processes);
+            // Hand over as soon as the bar and the desktop have been stable for three checks in a row (`replace`
+            // implies `custom_desktop` via `DesktopPolicy::new`): waiting for Explorer's serial Run/Startup pass
+            // keeps a second Progman alive while live-wallpaper apps attach to it (#1232), and the overlay starts
+            // every missing entry itself right after the handover.
+            if stable >= 3 {
+                let missing = missing_autostart(&expected, &seen_procs);
+                log(&format!("handoff to WinRust desktop (markers: {}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
+                kill_shell_explorer();
                 killed = true;
-                if ended {
-                    thread::sleep(Duration::from_millis(600));
-                    // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
-                    // its host window on the first try.
-                    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
-                    if !progman.is_null() {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-                        let mut res: usize = 0;
-                        unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
-                    }
-                    let relaunch = if fast_handoff { !handled } else { fallback_allowed(handled, markers_at_start, last != began) };
-                    let include_untracked_startup = fast_handoff && !startup_folder_ran();
-                    record_running(&mut seen_procs, &winrust_common::proc::list());
-                    let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                    // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
-                    // Engine before the other missed entries (stable sort keeps the Run order for the rest).
-                    missing_cmds.sort_by_key(|c| {
-                        let low = c.to_lowercase();
-                        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
-                    });
-                    if !missing_cmds.is_empty() {
-                        // Launch missed entries on a worker thread with 0.8 s spacing: the heavy apps (WeChat, QQ,
-                        // AdGuard, WE, Clash, Creative Cloud) fired all at once would initialise in the same few
-                        // seconds and spike CPU/disk right when the user first clicks the desktop; spread them out,
-                        // bar/desktop stay responsive.
-                        thread::spawn(move || {
-                            for c in missing_cmds {
-                                log(&format!("autostart fallback: {c}"));
-                                launch(&c);
-                                thread::sleep(Duration::from_millis(800));
-                            }
-                        });
-                    }
-                    mark_autostart_done();
-                    mark_session_value("StartupHasBeenRun");
-                    mark_session_value("WinRustAutostartDone");
+                // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
+                thread::sleep(Duration::from_millis(600));
+                // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
+                // its host window on the first try.
+                let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
+                if !progman.is_null() {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
+                    let mut res: usize = 0;
+                    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                 }
+                let include_untracked_startup = !startup_folder_ran();
+                let processes = winrust_common::proc::list();
+                record_running(&mut seen_procs, &processes);
+                store::observe(&mut pending, &processes);
+                let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
+                mark_autostart_done();
+                mark_session_value("StartupHasBeenRun");
+                mark_session_value("WinRustAutostartDone");
+                if !pending.is_empty() {
+                    start_app_runtime();
+                    runtime_check = Some(Instant::now());
+                }
+                // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
+                if !missing_cmds.is_empty() || !pending.is_empty() {
+                    let tasks = std::mem::take(&mut pending);
+                    thread::spawn(move || store::replay(missing_cmds, tasks));
+                }
+                crate::runonce::start_hkcu_run_once(replace);
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.

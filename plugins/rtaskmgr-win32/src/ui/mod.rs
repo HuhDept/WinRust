@@ -4,6 +4,7 @@ use winapi::um::wingdi::*;
 
 mod canvas;
 mod contrast;
+mod run;
 pub use canvas::G;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -68,7 +69,7 @@ pub fn theme_fixed() -> bool {
 
 /// Shown in place of the light / dark choice while `theme_fixed`.
 pub fn theme_fixed_note() -> &'static str {
-    winrust_common::t!("Цвета задаёт стиль Windows 98", "The Windows 98 style sets the colors", ja: "色は Windows 98 スタイルで決まります", pt: "As cores são definidas pelo estilo Windows 98", zh: "颜色由 Windows 98 风格决定", es: "Los colores los define el estilo Windows 98", de: "Die Farben legt der Windows 98-Stil fest", fr: "Les couleurs sont définies par le style Windows 98", tr: "Renkleri Windows 98 stili belirler", tw: "色彩由 Windows 98 風格決定", ko: "색상은 Windows 98 스타일이 정합니다", uk: "Кольори задає стиль Windows 98")
+    winrust_common::t!("Цвета задаёт стиль Windows 98", "The Windows 98 style sets the colors", ar: "نمط Windows 98 يحدد الألوان", ja: "色は Windows 98 スタイルで決まります", pt: "As cores são definidas pelo estilo Windows 98", zh: "颜色由 Windows 98 风格决定", es: "Los colores los define el estilo Windows 98", de: "Die Farben legt der Windows 98-Stil fest", fr: "Les couleurs sont définies par le style Windows 98", tr: "Renkleri Windows 98 stili belirler", tw: "色彩由 Windows 98 風格決定", ko: "색상은 Windows 98 스타일이 정합니다", uk: "Кольори задає стиль Windows 98")
 }
 
 /// What the window wears.
@@ -157,6 +158,7 @@ pub enum Font {
 
 pub struct Fonts {
     f: [HFONT; 8],
+    runs: [std::cell::RefCell<run::Runs>; 8],
 }
 
 fn mk(face: &str, px: i32, weight: i32) -> HFONT {
@@ -184,6 +186,7 @@ impl Fonts {
                 mk(icon_face(), p(16.0), 400),
                 mk(icon_face(), p(13.0), 400),
             ],
+            runs: Default::default(),
         }
     }
     pub fn get(&self, f: Font) -> HFONT {
@@ -207,7 +210,7 @@ pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
 /// Человекочитаемые единицы.
 pub fn fmt_mem(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", es: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", es: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", mb) }
+    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ar: "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", es: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ar: "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", es: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", mb) }
 }
 
 pub fn group_thousands(n: u64) -> String {
@@ -264,7 +267,7 @@ mod tests {
             let dc = CreateCompatibleDC(null_mut());
             let bmp = CreateBitmap(200, 200, 1, 32, null_mut());
             let old = SelectObject(dc, bmp as HGDIOBJ);
-            let g = G { dc, s: 1.0, th: theme(true), fonts: &fonts };
+            let g = G { dc, seen: null_mut(), s: 1.0, th: theme(true), fonts: &fonts };
             let clip_box = || {
                 let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 GetClipBox(dc, &mut rc);

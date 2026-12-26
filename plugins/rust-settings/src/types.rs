@@ -113,13 +113,14 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
+    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    Look(u8), // a setting of the WinRust bar, see look.rs
+    Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
@@ -131,19 +132,12 @@ pub(crate) enum Op {
     LivePause,
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
-    FwDomain,
-    FwPrivate,
-    FwPublic,
-    SmartScreen,
-    Pua,
-    EdgeSmartScreen,
-    EdgePua,
-    Cfa,
-    MemoryIntegrity,
+    FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-pub(crate) const LANGS: [winrust_common::Lang; 13] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk];
+pub(crate) const LANGS: [winrust_common::Lang; 14] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar];
 
 #[derive(Clone)]
 pub(crate) enum Cmd {
@@ -169,7 +163,7 @@ pub(crate) enum Cmd {
     Install,
     InstallPicked,
     PickUpdate(String),
-    Wallpaper,
+    Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),
@@ -243,6 +237,8 @@ pub(crate) enum Prompt {
     HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
+    /// Custom DNS servers for the selected adapter (prefill text).
+    Dns(String),
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]

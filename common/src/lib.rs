@@ -16,6 +16,8 @@ pub mod backbuf;
 pub mod bar_displays;
 pub mod barmenu;
 pub mod brightness;
+pub mod bt;
+pub mod calm;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
@@ -32,10 +34,12 @@ pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
 pub(crate) mod mft_walk;
+pub mod mft_read;
 pub mod mft_runs;
 pub mod mods;
 pub mod numbers;
 pub mod frames;
+pub mod hdr;
 pub mod motion;
 pub mod msg;
 pub mod place;
@@ -49,8 +53,10 @@ pub mod radios;
 pub mod reg;
 pub mod content;
 pub mod extract;
+pub mod scrollbar;
 pub mod search;
 pub mod settings;
+pub mod shell_block;
 pub mod shortcuts;
 pub mod startup;
 pub mod store;
@@ -64,6 +70,7 @@ pub mod svc;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
+pub mod wintools;
 
 pub use i18n::{Lang, lang, reload_lang, set_lang};
 #[cfg(test)]
@@ -159,11 +166,11 @@ macro_rules! en {
 #[macro_export]
 macro_rules! dot {
     () => {
-        matches!($crate::lang!(), $crate::Lang::En | $crate::Lang::Ja | $crate::Lang::Zh | $crate::Lang::ZhTw | $crate::Lang::Ko)
+        matches!($crate::lang!(), $crate::Lang::En | $crate::Lang::Ja | $crate::Lang::Zh | $crate::Lang::ZhTw | $crate::Lang::Ko | $crate::Lang::Ar)
     };
 }
 
-/// `t!("русский", "english", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
+/// `t!("русский", "english", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
 /// optional, in any order; a language without its arm shows the English text.
 #[macro_export]
 macro_rules! t {
@@ -177,7 +184,7 @@ macro_rules! t {
     }};
 }
 
-/// `tf!("русский {}", "english {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
+/// `tf!("русский {}", "english {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
 /// checked at compile time). A language without its arm uses the English one.
 #[macro_export]
 macro_rules! tf {
@@ -220,16 +227,17 @@ macro_rules! __lang {
     (de) => { $crate::Lang::De };
     (es) => { $crate::Lang::Es };
     (uk) => { $crate::Lang::Uk };
+    (ar) => { $crate::Lang::Ar };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ja: "はい", pt: "sim", zh: "是", uk: "так"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", 3), "3 шт");
+        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так"), "да");
+        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", 3), "3 шт");
     }
 
     #[test]
@@ -246,7 +254,10 @@ mod tests {
         assert_eq!(Lang::Tr.next(), Lang::ZhTw);
         assert_eq!(Lang::ZhTw.next(), Lang::Ko);
         assert_eq!(Lang::Ko.next(), Lang::Uk);
-        assert_eq!(Lang::Uk.next(), Lang::En);
+        assert_eq!(Lang::Uk.next(), Lang::Ar);
+        assert_eq!(Lang::Ar.next(), Lang::En);
+        assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
+        assert_eq!(Lang::parse("ar"), Lang::Ar);
         assert_eq!(Lang::parse("uk-UA"), Lang::Uk);
         assert_eq!(Lang::parse("uk"), Lang::Uk);
         assert_eq!(Lang::parse("ko-KR"), Lang::Ko);
@@ -417,6 +428,7 @@ mod tests {
         let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-shortcuts.exe"));
         assert_eq!(super::shortcuts::tool_exe(), [Some(installed), beside].into_iter().flatten().find(|p| p.is_file()));
         assert_eq!(super::eco::profile_file(), Some(real_pd_path.join(r"WinRust\profile.txt")));
+        assert_eq!(super::shell_block::noop_debugger(), format!(r"{real_win}\System32\systray.exe"));
         let own = real_pf_path.join("rust-settings").join("rust-settings.exe");
         assert_eq!(super::settings::own_exe(), own.is_file().then_some(own.clone()));
         assert_eq!(super::settings::rust_explorer_exe(), real_pf_path.join(r"rust-explorer\rust-explorer.exe"));

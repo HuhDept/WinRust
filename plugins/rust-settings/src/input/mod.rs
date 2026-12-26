@@ -51,11 +51,6 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Hint(inner, _) => inner.as_ref(),
             r => r,
         };
-        if let Row::Item(_, _, Cmd::Video(v)) = row {
-            if live::in_own(&v.path) && live::remove_hit(a, cw, idx, x, y) {
-                return Some(Act::Cmd(Cmd::RemoveVideo(v.path.clone())));
-            }
-        }
         match row {
             Row::Cycle(_, _, op) if listed(*op) => {
                 let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));
@@ -69,9 +64,12 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
-            Row::Walls(line, _) => {
+            Row::Walls(line, half) => {
                 let (l, r) = col(cw, a.dpi);
-                look::column(x, l, r, live::PER_LINE).and_then(|c| line.get(c)).map(|v| Act::Cmd(Cmd::Video(v.clone())))
+                let c = look::column(x, l, r, live::PER_LINE)?;
+                let v = line.get(c)?;
+                let bin = live::in_own(&v.path) && live::remove_hit(a, cw, idx - *half as usize, c, x, y);
+                Some(Act::Cmd(if bin { Cmd::RemoveVideo(v.path.clone()) } else { Cmd::Video(v.clone()) }))
             }
             Row::Swatches(_) => Some(Act::Swatch(x)),
             Row::Preview(_) | Row::BarPreview(..) => None,
@@ -152,6 +150,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
         Op::Pac => unsafe { open_prompt(_hwnd, Prompt::Proxy(true)) },
+        Op::DnsCustom => unsafe { open_prompt(_hwnd, Prompt::Dns(net::dns::custom_prefill())) },
         Op::NightSchedule => unsafe { open_prompt(_hwnd, Prompt::NightSchedule) },
         Op::WinRustAutoUpdate => {
             if let Some(on) = winrust_autoupdate_on() {
@@ -164,6 +163,13 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
+        Op::Aurora => {
+            if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
+                note(e.to_string());
+            } else {
+                unsafe { frame(_hwnd) };
+            }
+        }
         _ => {}
     }
 }

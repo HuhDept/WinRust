@@ -61,6 +61,7 @@ mod sidebar;
 mod draw;
 mod input;
 mod keys;
+mod pick_keys;
 mod prompts;
 use labels::*;
 use rows::*;
@@ -102,6 +103,9 @@ fn main() {
     let args: Vec<String> = winrust_common::launch::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-dns") {
+        std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
@@ -163,7 +167,7 @@ fn main() {
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1010 * dpi / 96, 740 * dpi / 96);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         frame(hwnd);
         winrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
@@ -219,6 +223,14 @@ mod tests {
             assert!(matches!(&rows[0], Row::Header(s) if s.contains("2 / 3")));
             assert!(matches!(&rows[2], Row::Item(name, _, Cmd::Uninstall(cmd, _)) if name == first && cmd == &format!("remove {first}")));
         }
+    }
+
+    #[test]
+    fn date_order_reads_dashes_and_puts_impossible_dates_last() {
+        let apps = [program("Discord", "20262031"), program("Old", "20261115"), program("Roblox", "2026-12-20"), program("Undated", "")];
+        let rows = apps_rows(&apps, "", AppOrder::Date);
+        let names: Vec<_> = rows[2..].iter().map(|r| if let Row::Item(name, ..) = r { name.as_str() } else { "" }).collect();
+        assert_eq!(names, ["Roblox", "Old", "Discord", "Undated"]);
     }
 
     #[test]
@@ -316,6 +328,9 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:personalization-background"), WALL_PAGE);
+        assert_eq!(page_for("ms-settings:lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("wallpaper"), WALL_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));

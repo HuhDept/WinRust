@@ -1,8 +1,8 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI), with a directory-walk fallback for ReFS and other file systems.
-use std::{collections::{HashMap, HashSet}, mem::size_of, ptr};
+use std::{collections::{HashMap, HashSet}, ptr};
 use crate::mft_walk::scan_tree;
-use crate::{mft_runs, t, tf};
-use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
+use crate::{mft_read::{Table, file_name, text}, mft_runs, tf};
+use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
 pub const ROOT: u32 = 5;
@@ -22,12 +22,12 @@ pub struct ScanIssue { pub path: String, pub kind: IssueKind, pub code: u32 }
 impl ScanIssue {
     pub fn message(&self) -> String {
         match self.kind {
-            IssueKind::Open => tf!("не удалось открыть {0} (код {1}); пропущено", "Could not open {0} (error {1}); skipped", ja: "{0} を開けませんでした (エラー {1})。スキップしました", pt: "Não foi possível abrir {0} (erro {1}); ignorado", zh: "无法打开 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se otevřít {0} (chyba {1}); přeskočeno", es: "No se pudo abrir {0} (error {1}); omitido", de: "{0} konnte nicht geöffnet werden (Fehler {1}); übersprungen", fr: "Impossible d’ouvrir {0} (erreur {1}) ; ignoré", tr: "{0} açılamadı (hata {1}); atlandı", tw: "無法開啟 {0}（錯誤 {1}）；已略過", ko: "{0}을(를) 열 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося відкрити {0} (код {1}); пропущено", self.path, self.code),
-            IssueKind::List => tf!("не удалось прочитать {0} (код {1}); пропущено", "Could not list {0} (error {1}); skipped", ja: "{0} を列挙できませんでした (エラー {1})。スキップしました", pt: "Não foi possível listar {0} (erro {1}); ignorado", zh: "无法列出 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se vypsat {0} (chyba {1}); přeskočeno", es: "No se pudo listar {0} (error {1}); omitido", de: "{0} konnte nicht aufgelistet werden (Fehler {1}); übersprungen", fr: "Impossible de lister {0} (erreur {1}) ; ignoré", tr: "{0} listelenemedi (hata {1}); atlandı", tw: "無法列出 {0}（錯誤 {1}）；已略過", ko: "{0}의 내용을 나열할 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося прочитати {0} (код {1}); пропущено", self.path, self.code),
-            IssueKind::PathTooLong => tf!("слишком длинный путь для обхода: {0} (код {1})", "Path too long to scan: {0} (error {1})", ja: "パスが長すぎるため走査できません: {0} (エラー {1})", pt: "Caminho muito longo para examinar: {0} (erro {1})", zh: "路径过长，无法扫描：{0}（错误 {1}）", cs: "Cesta je pro prohledávání příliš dlouhá: {0} (chyba {1})", es: "Ruta demasiado larga para analizar: {0} (error {1})", de: "Pfad zu lang zum Durchsuchen: {0} (Fehler {1})", fr: "Chemin trop long pour l’analyse : {0} (erreur {1})", tr: "Taranamayacak kadar uzun yol: {0} (hata {1})", tw: "路徑過長，無法掃描：{0}（錯誤 {1}）", ko: "스캔하기에 경로가 너무 깁니다: {0} (오류 {1})", uk: "занадто довгий шлях для обходу: {0} (код {1})", self.path, self.code),
-            IssueKind::InvalidEntry => tf!("некорректная запись каталога в {0} (код {1}); остальные записи пропущены", "Invalid directory entry in {0} (error {1}); remaining entries skipped", ja: "{0} に不正なディレクトリ項目があります (エラー {1})。残りをスキップしました", pt: "Entrada de diretório inválida em {0} (erro {1}); restantes ignoradas", zh: "{0} 中存在无效的目录项（错误 {1}）；其余条目已跳过", cs: "Neplatná položka adresáře v {0} (chyba {1}); zbývající položky přeskočeny", es: "Entrada de directorio no válida en {0} (error {1}); se omitieron las restantes", de: "Ungültiger Verzeichniseintrag in {0} (Fehler {1}); restliche Einträge übersprungen", fr: "Entrée de répertoire non valide dans {0} (erreur {1}) ; les suivantes sont ignorées", tr: "{0} içinde geçersiz dizin girdisi (hata {1}); kalanlar atlandı", tw: "{0} 中有無效的目錄項目（錯誤 {1}）；其餘項目已略過", ko: "{0}에 잘못된 디렉터리 항목이 있습니다(오류 {1}). 나머지 항목은 건너뜁니다", uk: "некоректний запис каталогу в {0} (код {1}); решту записів пропущено", self.path, self.code),
-            IssueKind::WorkerStart => tf!("не удалось запустить поток сканирования (код {0}); продолжаем с меньшим числом потоков", "Could not start scan worker (error {0}); continuing with fewer workers", ja: "スキャン ワーカーを開始できませんでした (エラー {0})。少ないワーカーで続行します", pt: "Não foi possível iniciar um worker de verificação (erro {0}); continuando com menos workers", zh: "无法启动扫描工作线程（错误 {0}）；将继续使用更少的工作线程", cs: "Nepodařilo se spustit pracovní vlákno skenování (chyba {0}); pokračuje se s menším počtem", es: "No se pudo iniciar un trabajador de análisis (error {0}); se continúa con menos trabajadores", de: "Scan-Worker konnte nicht gestartet werden (Fehler {0}); es geht mit weniger Workern weiter", fr: "Impossible de démarrer un worker d’analyse (erreur {0}) ; poursuite avec moins de workers", tr: "Tarama işçisi başlatılamadı (hata {0}); daha az işçiyle devam ediliyor", tw: "無法啟動掃描工作執行緒（錯誤 {0}）；將以較少執行緒繼續", ko: "스캔 작업 스레드를 시작할 수 없습니다(오류 {0}). 더 적은 작업 스레드로 계속합니다", uk: "не вдалося запустити потік сканування (код {0}); продовжуємо з меншою кількістю потоків", self.code),
-            IssueKind::DeviceQuery => tf!("не удалось определить характеристики носителя {0} (код {1}); используется число потоков по умолчанию", "Could not query the drive properties for {0} (error {1}); using the default worker count", ja: "{0} のドライブ特性を取得できませんでした (エラー {1})。既定のワーカー数を使用します", pt: "Não foi possível consultar as propriedades da unidade {0} (erro {1}); usando a contagem de workers padrão", zh: "无法查询驱动器 {0} 的属性（错误 {1}）；将使用默认工作线程数", cs: "Nepodařilo se zjistit vlastnosti zařízení {0} (chyba {1}); použije se výchozí počet pracovních vláken", es: "No se pudieron consultar las propiedades de la unidad {0} (error {1}); se usará el número de trabajadores predeterminado", de: "Die Laufwerkseigenschaften für {0} konnten nicht abgefragt werden (Fehler {1}); es wird die Standard-Workeranzahl verwendet", fr: "Impossible d’interroger les propriétés du lecteur {0} (erreur {1}) ; le nombre de workers par défaut est utilisé", tr: "{0} sürücüsünün özellikleri sorgulanamadı (hata {1}); varsayılan işçi sayısı kullanılıyor", tw: "無法查詢磁碟機 {0} 的屬性（錯誤 {1}）；將使用預設工作執行緒數", ko: "{0} 드라이브 속성을 조회할 수 없습니다(오류 {1}). 기본 작업 스레드 수를 사용합니다", uk: "не вдалося визначити характеристики носія {0} (код {1}); використовується кількість потоків за замовчуванням", self.path, self.code),
+            IssueKind::Open => tf!("не удалось открыть {0} (код {1}); пропущено", "Could not open {0} (error {1}); skipped", ar: "تعذر فتح {0} (الخطأ {1})؛ تم التخطي", ja: "{0} を開けませんでした (エラー {1})。スキップしました", pt: "Não foi possível abrir {0} (erro {1}); ignorado", zh: "无法打开 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se otevřít {0} (chyba {1}); přeskočeno", es: "No se pudo abrir {0} (error {1}); omitido", de: "{0} konnte nicht geöffnet werden (Fehler {1}); übersprungen", fr: "Impossible d’ouvrir {0} (erreur {1}) ; ignoré", tr: "{0} açılamadı (hata {1}); atlandı", tw: "無法開啟 {0}（錯誤 {1}）；已略過", ko: "{0}을(를) 열 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося відкрити {0} (код {1}); пропущено", self.path, self.code),
+            IssueKind::List => tf!("не удалось прочитать {0} (код {1}); пропущено", "Could not list {0} (error {1}); skipped", ar: "تعذر سرد {0} (الخطأ {1})؛ تم التخطي", ja: "{0} を列挙できませんでした (エラー {1})。スキップしました", pt: "Não foi possível listar {0} (erro {1}); ignorado", zh: "无法列出 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se vypsat {0} (chyba {1}); přeskočeno", es: "No se pudo listar {0} (error {1}); omitido", de: "{0} konnte nicht aufgelistet werden (Fehler {1}); übersprungen", fr: "Impossible de lister {0} (erreur {1}) ; ignoré", tr: "{0} listelenemedi (hata {1}); atlandı", tw: "無法列出 {0}（錯誤 {1}）；已略過", ko: "{0}의 내용을 나열할 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося прочитати {0} (код {1}); пропущено", self.path, self.code),
+            IssueKind::PathTooLong => tf!("слишком длинный путь для обхода: {0} (код {1})", "Path too long to scan: {0} (error {1})", ar: "المسار طويل جدًا للفحص: {0} (الخطأ {1})", ja: "パスが長すぎるため走査できません: {0} (エラー {1})", pt: "Caminho muito longo para examinar: {0} (erro {1})", zh: "路径过长，无法扫描：{0}（错误 {1}）", cs: "Cesta je pro prohledávání příliš dlouhá: {0} (chyba {1})", es: "Ruta demasiado larga para analizar: {0} (error {1})", de: "Pfad zu lang zum Durchsuchen: {0} (Fehler {1})", fr: "Chemin trop long pour l’analyse : {0} (erreur {1})", tr: "Taranamayacak kadar uzun yol: {0} (hata {1})", tw: "路徑過長，無法掃描：{0}（錯誤 {1}）", ko: "스캔하기에 경로가 너무 깁니다: {0} (오류 {1})", uk: "занадто довгий шлях для обходу: {0} (код {1})", self.path, self.code),
+            IssueKind::InvalidEntry => tf!("некорректная запись каталога в {0} (код {1}); остальные записи пропущены", "Invalid directory entry in {0} (error {1}); remaining entries skipped", ar: "إدخال دليل غير صالح في {0} (الخطأ {1})؛ تم تخطي الإدخالات المتبقية", ja: "{0} に不正なディレクトリ項目があります (エラー {1})。残りをスキップしました", pt: "Entrada de diretório inválida em {0} (erro {1}); restantes ignoradas", zh: "{0} 中存在无效的目录项（错误 {1}）；其余条目已跳过", cs: "Neplatná položka adresáře v {0} (chyba {1}); zbývající položky přeskočeny", es: "Entrada de directorio no válida en {0} (error {1}); se omitieron las restantes", de: "Ungültiger Verzeichniseintrag in {0} (Fehler {1}); restliche Einträge übersprungen", fr: "Entrée de répertoire non valide dans {0} (erreur {1}) ; les suivantes sont ignorées", tr: "{0} içinde geçersiz dizin girdisi (hata {1}); kalanlar atlandı", tw: "{0} 中有無效的目錄項目（錯誤 {1}）；其餘項目已略過", ko: "{0}에 잘못된 디렉터리 항목이 있습니다(오류 {1}). 나머지 항목은 건너뜁니다", uk: "некоректний запис каталогу в {0} (код {1}); решту записів пропущено", self.path, self.code),
+            IssueKind::WorkerStart => tf!("не удалось запустить поток сканирования (код {0}); продолжаем с меньшим числом потоков", "Could not start scan worker (error {0}); continuing with fewer workers", ar: "تعذر بدء عامل الفحص (الخطأ {0})؛ المتابعة بعدد أقل من العمال", ja: "スキャン ワーカーを開始できませんでした (エラー {0})。少ないワーカーで続行します", pt: "Não foi possível iniciar um worker de verificação (erro {0}); continuando com menos workers", zh: "无法启动扫描工作线程（错误 {0}）；将继续使用更少的工作线程", cs: "Nepodařilo se spustit pracovní vlákno skenování (chyba {0}); pokračuje se s menším počtem", es: "No se pudo iniciar un trabajador de análisis (error {0}); se continúa con menos trabajadores", de: "Scan-Worker konnte nicht gestartet werden (Fehler {0}); es geht mit weniger Workern weiter", fr: "Impossible de démarrer un worker d’analyse (erreur {0}) ; poursuite avec moins de workers", tr: "Tarama işçisi başlatılamadı (hata {0}); daha az işçiyle devam ediliyor", tw: "無法啟動掃描工作執行緒（錯誤 {0}）；將以較少執行緒繼續", ko: "스캔 작업 스레드를 시작할 수 없습니다(오류 {0}). 더 적은 작업 스레드로 계속합니다", uk: "не вдалося запустити потік сканування (код {0}); продовжуємо з меншою кількістю потоків", self.code),
+            IssueKind::DeviceQuery => tf!("не удалось определить характеристики носителя {0} (код {1}); используется число потоков по умолчанию", "Could not query the drive properties for {0} (error {1}); using the default worker count", ar: "تعذر الاستعلام عن خصائص محرك الأقراص {0} (الخطأ {1})؛ سيُستخدم عدد العمال الافتراضي", ja: "{0} のドライブ特性を取得できませんでした (エラー {1})。既定のワーカー数を使用します", pt: "Não foi possível consultar as propriedades da unidade {0} (erro {1}); usando a contagem de workers padrão", zh: "无法查询驱动器 {0} 的属性（错误 {1}）；将使用默认工作线程数", cs: "Nepodařilo se zjistit vlastnosti zařízení {0} (chyba {1}); použije se výchozí počet pracovních vláken", es: "No se pudieron consultar las propiedades de la unidad {0} (error {1}); se usará el número de trabajadores predeterminado", de: "Die Laufwerkseigenschaften für {0} konnten nicht abgefragt werden (Fehler {1}); es wird die Standard-Workeranzahl verwendet", fr: "Impossible d’interroger les propriétés du lecteur {0} (erreur {1}) ; le nombre de workers par défaut est utilisé", tr: "{0} sürücüsünün özellikleri sorgulanamadı (hata {1}); varsayılan işçi sayısı kullanılıyor", tw: "無法查詢磁碟機 {0} 的屬性（錯誤 {1}）；將使用預設工作執行緒數", ko: "{0} 드라이브 속성을 조회할 수 없습니다(오류 {1}). 기본 작업 스레드 수를 사용합니다", uk: "не вдалося визначити характеристики носія {0} (код {1}); використовується кількість потоків за замовчуванням", self.path, self.code),
         }
     }
 }
@@ -106,21 +106,11 @@ pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
         if ty == 0xFFFF_FFFF || len == 0 || attr_end > used { break; }
         if attr_end - o < 9 { o = attr_end; continue; }
         let nonres = rd(b, o + 8, 1)? != 0;
-        if ty == 0x30 && !nonres && attr_end - o >= 0x16 {
-            if let (Some(co), Some(cl)) = (rd(b, o + 0x14, 2), rd(b, o + 0x10, 4)) {
-                if let (Some(c), Some(val_end)) = (o.checked_add(co as usize), o.checked_add(co as usize).and_then(|c| c.checked_add(cl as usize))) {
-                    let bound = val_end.min(attr_end);
-                    if c.checked_add(0x42).is_some_and(|hdr_end| hdr_end <= bound) {
-                        let n = rd(b, c + 0x41, 1)?;
-                        let nl = rd(b, c + 0x40, 1)? as usize;
-                        if (name.is_none() || (ns == 2 && n != 2)) && c.checked_add(0x42 + 2 * nl).is_some_and(|end| end <= bound) { // prefer a non-DOS name
-                            let u16s: Vec<u16> = (0..nl).map(|i| rd(b, c + 0x42 + 2 * i, 2).unwrap_or(0) as u16).collect();
-                            name = Some(String::from_utf16_lossy(&u16s));
-                            parent = (rd(b, c, 8)? & MASK) as u32;
-                            ns = n;
-                        }
-                    }
-                }
+        if let Some((p, n, utf16)) = file_name(&b[o..attr_end]) {
+            if name.is_none() || (ns == 2 && n != 2) { // prefer a non-DOS name
+                name = Some(text(utf16));
+                parent = (p & MASK) as u32;
+                ns = n;
             }
         } else if ty == 0x80 {
             // Size is the unnamed stream only; disk space is every stream: Compact OS keeps the data in a named one (#1570)
@@ -174,56 +164,19 @@ fn is_ntfs(drive: char) -> Option<bool> {
     Some(String::from_utf16_lossy(&fs[..len]).eq_ignore_ascii_case("NTFS"))
 }
 
-fn run_byte_offset(lcn: u64, cl: u64, len: u64) -> Option<i64> {
-    let pos = i64::try_from(lcn.checked_mul(cl)?).ok()?;
-    pos.checked_add(i64::try_from(len).ok()?)?;
-    Some(pos)
-}
-
 fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", uk: "не вдалося відкрити том {0}: (потрібні права адміністратора), код {1}", drive, unsafe { GetLastError() })); }
+    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ar: "تعذر فتح وحدة التخزين {0}: (شغّل كمسؤول)، الخطأ {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", uk: "не вдалося відкрити том {0}: (потрібні права адміністратора), код {1}", drive, unsafe { GetLastError() })); }
     let h = Volume(h);
-    let mut vd: NTFS_VOLUME_DATA_BUFFER = unsafe { std::mem::zeroed() };
-    let mut n = 0u32;
-    let ok = unsafe { DeviceIoControl(h.0, FSCTL_GET_NTFS_VOLUME_DATA, ptr::null(), 0, &mut vd as *mut _ as _, size_of::<NTFS_VOLUME_DATA_BUFFER>() as u32, &mut n, ptr::null_mut()) };
-    if ok == 0 { return Err(tf!("{0}: не NTFS (код {1})", "{0}: is not NTFS (error {1})", ja: "{0}: は NTFS ではありません (エラー {1})", pt: "{0}: não é NTFS (erro {1})", zh: "{0}: 不是 NTFS（错误 {1}）", es: "{0}: no es NTFS (error {1})", de: "{0}: ist nicht NTFS (Fehler {1})", tr: "{0}: NTFS değil (hata {1})", tw: "{0}: 不是 NTFS（錯誤 {1}）", uk: "{0}: не NTFS (код {1})", drive, unsafe { GetLastError() })); }
-    let (rs, cl) = (vd.BytesPerFileRecordSegment as usize, vd.BytesPerCluster as u64);
-    if rs == 0 { return Err(t!("размер записи MFT равен нулю", "the MFT record size is zero", tw: "MFT 記錄大小為零", zh: "MFT 记录大小为零", es: "el tamaño del registro MFT es cero", uk: "розмір запису MFT дорівнює нулю").to_string()); }
-    // Record 0 is $MFT itself: its data runs say where the whole table lives, then we read it in big chunks.
-    let mut out = vec![0u8; 12 + rs];
-    let inp = NTFS_FILE_RECORD_INPUT_BUFFER { FileReferenceNumber: 0 };
-    let ok = unsafe { DeviceIoControl(h.0, FSCTL_GET_NTFS_FILE_RECORD, &inp as *const _ as _, size_of::<NTFS_FILE_RECORD_INPUT_BUFFER>() as u32, out.as_mut_ptr() as _, out.len() as u32, &mut n, ptr::null_mut()) };
-    if ok == 0 { return Err(tf!("не удалось прочитать запись $MFT, код {0}", "cannot read the $MFT record, error {0}", ja: "$MFT レコードを読めません、エラー {0}", pt: "não foi possível ler o registro $MFT, erro {0}", zh: "无法读取 $MFT 记录，错误 {0}", es: "no se puede leer el registro de $MFT, error {0}", de: "Der $MFT-Eintrag kann nicht gelesen werden, Fehler {0}", tr: "$MFT kaydı okunamadı, hata {0}", tw: "無法讀取 $MFT 記錄，錯誤 {0}", uk: "не вдалося прочитати запис $MFT, код {0}", unsafe { GetLastError() })); }
-    let rec0 = out[12..12 + rs].to_vec();
-    // the ioctl already hands back a record with the fixups undone (raw reads below do not)
-    let runs = data_runs(&rec0).ok_or_else(|| t!("в записи $MFT нет потоков $DATA", "no $DATA runs in the $MFT record", ja: "$MFT レコードに $DATA のランがありません", pt: "não há runs $DATA no registro $MFT", zh: "$MFT 记录里没有 $DATA 数据运行", es: "el registro de $MFT no tiene tramos de $DATA", de: "keine $DATA-Läufe im $MFT-Eintrag", tr: "$MFT kaydında $DATA akışı yok", tw: "$MFT 記錄中沒有 $DATA 資料區段", uk: "у записі $MFT немає потоків $DATA").to_string())?;
-    if vd.MftValidDataLength <= 0 { return Err(t!("размер таблицы MFT равен нулю", "the MFT valid data length is zero", tw: "MFT 有效資料長度為零", uk: "розмір таблиці MFT дорівнює нулю", es: "la longitud de datos válidos de la MFT es cero").to_string()); }
-    let mut left = vd.MftValidDataLength as u64; // bytes of the table still to read
-    let mut recs = HashMap::with_capacity(left as usize / rs / 2);
-    let (mut idx, mut buf) = (0u32, vec![0u8; 4 << 20]);
+    let table = Table::open(h.0, drive)?;
+    let mut recs = HashMap::with_capacity(table.records() / 2);
     let (mut seen, mut magic) = (0u32, 0u32);
-    for (lcn, clusters) in runs {
-        let mut len = clusters.saturating_mul(cl).min(left);
-        left -= len;
-        if lcn == 0 { idx += (len / rs as u64) as u32; continue; } // sparse hole
-        let mut pos = run_byte_offset(lcn, cl, len).ok_or_else(|| t!("смещение фрагмента MFT выходит за пределы допустимого диапазона", "MFT data run byte offset overflow", ja: "MFT データランのバイトオフセットがオーバーフローしました", pt: "estouro no deslocamento de bytes do trecho de dados da MFT", zh: "MFT 数据运行的字节偏移溢出", cs: "přetečení bajtového posunu úseku dat MFT", es: "desbordamiento del desplazamiento de bytes del tramo de datos de la MFT", de: "Byte-Offset-Überlauf im MFT-Datenlauf", fr: "dépassement du décalage d’octets d’un segment de données MFT", tr: "MFT veri akışı bayt konumu taşması", tw: "MFT 資料區段的位元組位移溢位", ko: "MFT 데이터 런의 바이트 오프셋이 오버플로되었습니다", uk: "зміщення фрагмента MFT виходить за межі допустимого діапазону").to_string())?;
-        while len > 0 {
-            let want = len.min(buf.len() as u64) as usize;
-            let mut got = 0u32;
-            let ok = unsafe { SetFilePointerEx(h.0, pos, ptr::null_mut(), FILE_BEGIN) != 0 && ReadFile(h.0, buf.as_mut_ptr() as _, want as u32, &mut got, ptr::null_mut()) != 0 };
-            if !ok || got as usize != want { return Err(tf!("не удалось прочитать MFT на байте {0}, код {1}", "reading the MFT failed at byte {0}, error {1}", ja: "バイト {0} で MFT を読めません、エラー {1}", pt: "falha ao ler a MFT no byte {0}, erro {1}", zh: "读取 MFT 在字节 {0} 处失败，错误 {1}", es: "falló la lectura de la MFT en el byte {0}, error {1}", de: "Lesen der MFT bei Byte {0} fehlgeschlagen, Fehler {1}", tr: "MFT okuması {0} bayt konumunda başarısız, hata {1}", tw: "讀取 MFT 時在位元組 {0} 處失敗，錯誤 {1}", uk: "не вдалося прочитати MFT на байті {0}, код {1}", pos, unsafe { GetLastError() })); }
-            for c in buf[..want].chunks_exact_mut(rs) {
-                seen += 1;
-                magic += (&c[..4] == b"FILE") as u32;
-                if let Some((base, r)) = parse(c) { merge(&mut recs, if base == 0 { idx } else { base as u32 }, r); }
-                idx += 1;
-            }
-            pos += want as i64;
-            len -= want as u64;
-        }
-    }
+    table.each(h.0, |idx, c| {
+        seen += 1;
+        magic += (&c[..4] == b"FILE") as u32;
+        if let Some((base, r)) = parse(c) { merge(&mut recs, if base == 0 { idx } else { base as u32 }, r); }
+    })?;
     recs.retain(|_, r| !r.name.is_empty()); // no $FILE_NAME anywhere (e.g. attribute list in a record we never saw)
     eprintln!("mft: {seen} slots read, {magic} with FILE magic, {} named", recs.len());
     Ok(recs)
@@ -299,7 +252,7 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{data_runs, fits_extended_path, human, parse, path_of, path_string, run_byte_offset, totals, IssueKind, Rec, ScanIssue, ROOT};
+    use super::{data_runs, fits_extended_path, human, parse, path_of, path_string, totals, IssueKind, Rec, ScanIssue, ROOT};
     use crate::mft_walk::{device_query_warning, next_walk_id, walk_dir, walk_threads, WALK_BUF, WALK_ID_BLOCK};
     use std::sync::atomic::AtomicU32;
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
@@ -623,6 +576,8 @@ mod tests {
     #[ignore = "manual ReFS restriction check; set WINRUST_REFS_CHECK_DIR to a folder on ReFS"]
     fn refs_manual_restrictions() {
         use super::*;
+        use std::mem::size_of;
+        use windows_sys::Win32::System::Ioctl::*;
         use crate::mft_walk::{walk_dir, WALK_BUF};
         use std::os::windows::io::AsRawHandle;
         let Some(base) = std::env::var_os("WINRUST_REFS_CHECK_DIR") else {
@@ -939,17 +894,5 @@ mod tests {
         // Attribute shorter than the non-resident run_offset field (0x22 bytes) must be rejected.
         rec[o + 4..o + 8].copy_from_slice(&0x20u32.to_le_bytes());
         assert_eq!(data_runs(&rec), None);
-    }
-
-    #[test]
-    fn run_byte_offset_checks_multiplication_and_i64_bounds() {
-        assert_eq!(run_byte_offset(16, 4096, 8192), Some(65536));
-        // lcn * cl overflows u64
-        assert_eq!(run_byte_offset(u64::MAX, 4096, 4096), None);
-        // lcn * cl fits in u64 but exceeds i64::MAX
-        assert_eq!(run_byte_offset((i64::MAX as u64 / 4096) + 1, 4096, 0), None);
-        // pos fits in i64, but pos + len overflows i64
-        assert_eq!(run_byte_offset(i64::MAX as u64, 1, 1), None);
-        assert_eq!(run_byte_offset(i64::MAX as u64 - 4096, 1, 4096), Some(i64::MAX - 4096));
     }
 }

@@ -54,6 +54,8 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool, mut wins: Vec<HWND
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     PV_HOLD.set(hold);
+    let pv_bar = PV_BAR.get();
+    if pv_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(pv_bar); }
     layout_cards(pv, cards, cx);
     SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
     // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.
@@ -90,8 +92,8 @@ unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: V
     release_pv(&mut old);
     SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     if let Some((bar, _)) = other {
-        let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { bar.bottom + sc(6) } else { bar.top - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let (x, y) = crate::second::preview_pos([ml, mt, ml + scw, mt + sch], [bar.left, bar.top, bar.right, bar.bottom], w, h, cx, sc(6), sc(4), crate::second::current_edge());
+        SetWindowPos(pv, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else if vert() {
         let y = (cx - h / 2).min(mt + sch - h - sc(4)).max(mt + sc(4));
         SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -114,13 +116,28 @@ pub(crate) fn preview_of() -> i32 {
     PV_BTN.get()
 }
 
+/// True while taskbar window previews are open over the primary bar.
+pub(crate) unsafe fn preview_open_on_primary() -> bool {
+    let pv = PVWND.get();
+    PV_BAR.get().is_null() && (PV_BTN.get() != NONE || (!pv.is_null() && IsWindowVisible(pv) != 0))
+}
+
+/// True while taskbar window previews are open over the secondary bar `bar`.
+pub(crate) unsafe fn preview_open_on_bar(bar: HWND) -> bool {
+    let pv = PVWND.get();
+    !bar.is_null() && PV_BAR.get() == bar && (PV_BTN.get() != NONE || (!pv.is_null() && IsWindowVisible(pv) != 0))
+}
+
 pub(crate) unsafe fn hide_preview() {
+    let prev_bar = PV_BAR.get();
+    let was_open = PV_BTN.get() != NONE || (!PVWND.get().is_null() && IsWindowVisible(PVWND.get()) != 0);
     if DRAG_CARD.take().is_some() && GetCapture() == PVWND.get() { ReleaseCapture(); }
     let pv = PVWND.get();
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
         KillTimer(pv, 1);
         ShowWindow(pv, SW_HIDE);
     }
+    preview_material::release(pv);
     let mut old = PV.take();
     PV_GEN.set(PV_GEN.get().wrapping_add(1));
     release_pv(&mut old);
@@ -128,6 +145,9 @@ pub(crate) unsafe fn hide_preview() {
     PV_BAR.set(null_mut());
     PV_AWAY.set(0);
     PV_HOLD.set(PreviewHold::Hover);
+    if was_open {
+        if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }
+    }
 }
 
 pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -154,7 +174,15 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if media != had_media {
                 layout_with_media(hwnd, cards, cx, media, tb);
             } else if had_media.iter().any(|&b| b) {
-                PV.with_borrow_mut(|p| p.tb = tb);
+                PV.with_borrow_mut(|p| {
+                    p.tb = tb;
+                    if let Some((k, j)) = p.media_hot {
+                        let btns = p.tb.get(k).map_or(&[][..], Vec::as_slice);
+                        if !btns.is_empty() && !btns.get(j as usize).is_some_and(TbButton::interactive) {
+                            p.media_hot = None;
+                        }
+                    }
+                });
                 InvalidateRect(hwnd, null(), 0);
             }
         }
@@ -164,22 +192,22 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if msg == WM_CANCELMODE && GetCapture() == hwnd { ReleaseCapture(); }
         }
         WM_MOUSEMOVE => {
-            let changed = PV.with_borrow_mut(|p| {
+            let (old_sel, new_sel, old_mh, new_mh) = PV.with_borrow_mut(|p| {
+                let (old_sel, old_mh) = (p.sel, p.media_hot);
                 let k = card_at(&p.rects, x, y);
                 let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| {
                     let n = p.tb.get(idx).map_or(0, Vec::len); // the app's own buttons replace the media glyphs
-                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].enabled()) } else { media_hit(&p.rects[idx], x, y) };
+                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].interactive()) } else { media_hit(&p.rects[idx], x, y) };
                     hit.map(|b| (idx, b))
                 });
-                let c = p.sel != k || p.media_hot != mh;
                 p.sel = k;
                 p.media_hot = mh;
-                c
+                (old_sel, k, old_mh, mh)
             });
             thread_local!(static ON_X: Cell<bool> = const { Cell::new(false) });
-            let on_x = PV.with_borrow(|p| card_at(&p.rects, x, y).is_some_and(|k| close_hot(hwnd, &p.rects[k])));
-            if ON_X.replace(on_x) != on_x || changed {
-                InvalidateRect(hwnd, null(), 0);
+            let on_x = PV.with_borrow(|p| new_sel.is_some_and(|k| close_hot(hwnd, &p.rects[k])));
+            if ON_X.replace(on_x) != on_x || old_sel != new_sel || old_mh != new_mh {
+                PV.with_borrow(|p| invalidate_cards(hwnd, &p.rects, &[old_sel, new_sel, old_mh.map(|m| m.0), new_mh.map(|m| m.0)]));
             }
         }
         WM_LBUTTONUP | WM_MBUTTONUP => release(hwnd, msg, x, y),

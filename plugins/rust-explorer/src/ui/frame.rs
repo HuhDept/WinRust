@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-use windows_sys::Win32::{Graphics::{Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute}}, System::{LibraryLoader::{GetProcAddress, LoadLibraryW}}};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 // ---------- window frame ----------
 
@@ -31,18 +31,7 @@ pub fn show_painted(h: HWND, show: impl FnOnce()) {
 
 /// Dark context menus / scrollbars for the whole process (uxtheme's unnamed exports 135 and 136). Missing = stays light.
 pub fn dark_mode() {
-    type SetMode = extern "system" fn(i32) -> i32;
-    type Flush = extern "system" fn();
-    static FNS: std::sync::OnceLock<(Option<SetMode>, Option<Flush>)> = std::sync::OnceLock::new();
-    let (set_mode, flush) = *FNS.get_or_init(|| unsafe {
-        let m = LoadLibraryW(w("uxtheme.dll").as_ptr());
-        if m.is_null() { return (None, None); }
-        let s = GetProcAddress(m, 135usize as *const u8).map(|f| std::mem::transmute::<_, SetMode>(f)); // SetPreferredAppMode (#547)
-        let fl = GetProcAddress(m, 136usize as *const u8).map(|f| std::mem::transmute::<_, Flush>(f)); // FlushMenuThemes
-        (s, fl)
-    });
-    if let Some(f) = set_mode { f(if winrust_common::style::style().light() { 3 } else { 2 }); } // ForceLight on the light style, else ForceDark
-    if let Some(f) = flush { f(); }
+    winrust_common::style::menus();
 }
 
 /// The WinRust style changed (the topbar's broadcast): the lists take the new colours and font, everything repaints.
@@ -96,51 +85,6 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         if !hdr.is_null() { SetWindowSubclass(hdr, Some(hdr_sub), 2, 0); } // divider drags go through `resize_column`
     }
-}
-
-/// The column dividers are dragged here, not by the header itself: the header's own drag draws a tracking line and
-/// sets the widths too, which ghosts on fast moves. The header's own hit test (HDM_HITTEST) says what is a divider,
-/// so no press on a divider, however close to it, falls through to the header; a drag moves the divider right of
-/// column `k` through `resize_column`; the right edge of the last column does not move, so the columns always fill
-/// the list.
-unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    match m {
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let mut ht: HDHITTESTINFO = std::mem::zeroed();
-            ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-            SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
-            if ht.flags & HHT_ONDIVIDER != 0 {
-                let list = GetParent(h);
-                let k = ht.iItem;
-                if m == WM_LBUTTONDOWN && (0..3).contains(&k) && columns_resizable(list) {
-                    let kleft: i32 = (0..k).map(|j| SendMessageW(list, LVM_GETCOLUMNWIDTH, j as usize, 0) as i32).sum();
-                    COLDIM.set(Some((k as usize, kleft)));
-                    SetCapture(h);
-                }
-                return 0; // a divider: the header itself must not start a drag
-            }
-        }
-        WM_MOUSEMOVE => {
-            if let Some((k, kleft)) = COLDIM.get() {
-                resize_column(GetParent(h), k, (lp & 0xFFFF) as i16 as i32 - kleft);
-                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-                return 0;
-            }
-        }
-        WM_LBUTTONUP => {
-            if COLDIM.replace(None).is_some() {
-                ReleaseCapture();
-                return 0;
-            }
-        }
-        WM_CAPTURECHANGED => { COLDIM.set(None); }
-        WM_SETCURSOR if COLDIM.get().is_some() => {
-            SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-            return 1;
-        }
-        _ => {}
-    }
-    DefSubclassProc(h, m, wp, lp)
 }
 
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {

@@ -49,7 +49,7 @@ pub(crate) struct App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-pub(crate) const PAGE_KEYS: [&[&str]; 16] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
+pub(crate) const PAGE_KEYS: [&[&str]; 16] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper", "lockscreen"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 pub(crate) const NET_PAGE: usize = 3;
 pub(crate) const BT_PAGE: usize = 4;
@@ -63,7 +63,6 @@ pub(crate) const MENU_PAGE: usize = 11;
 pub(crate) const SECURITY_PAGE: usize = 12;
 pub(crate) const SHORTCUTS_PAGE: usize = 13;
 pub(crate) const WINRUST_UPDATE_PAGE: usize = 14;
-#[cfg(test)]
 pub(crate) const ABOUT_PAGE: usize = 15;
 
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
@@ -106,7 +105,7 @@ pub(crate) const HEAD_GAP: i32 = 14; // the space between two cards, inside the 
 pub(crate) const HEAD: i32 = 100; // the strip above the page: title and caption buttons
 pub(crate) const ROWS_TOP: i32 = 106;
 pub(crate) const COL_MAX: i32 = 860;
-pub(crate) const SIDE: i32 = 244; // the sidebar
+pub(crate) const SIDE: i32 = 264; // the sidebar
 
 pub(crate) const FILL_TIMER: usize = 6;
 pub(crate) const MSG_TIMER: usize = 5;

@@ -2,6 +2,17 @@
 
 use super::*;
 
+pub(super) fn needs_start_power_confirm(confirm_on: bool, mac: bool, armed: i32, p: u8) -> bool {
+    if !confirm_on {
+        return false;
+    }
+    if mac {
+        matches!(p, 2 | 3 | 5) && armed != p as i32
+    } else {
+        true
+    }
+}
+
 pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
     match a {
         Act::CalPrev | Act::CalNext => {
@@ -19,7 +30,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 crate::notif::dismiss(id);
                 close();
             } else {
-                NOTE_SCROLL.set(0);
+                reset_note_scroll();
                 READING.set(Some(id));
             }
         }
@@ -45,6 +56,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 Every::Month(_) => Every::Once,
             });
         }
+        Act::StartScroll => {} // start_bar takes its presses
         Act::RemTime(choice) => quick_time::activate(choice),
         Act::RemAdd => {
             REM_PAST.set(false);
@@ -66,7 +78,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
             }
             CONNECTING.set(None);
-            NOTE.set(t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
+            NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено").into());
             networks_changed();
         }
         Act::Ctx(j) => {
@@ -101,6 +113,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 close();
             }
         }
+        Act::LetterHeader(_) => {
+            toggle_start_letters();
+        }
+        Act::JumpLetter(i) => {
+            jump_to_letter(size(Kind::Start).0, i);
+        }
         Act::Fav(ai) => {
             let Some(app) = APPS.lock().unwrap().get(ai).cloned() else { return };
             if app.is_store {
@@ -116,9 +134,9 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             start_group_rename(FH.get(), rect, x);
         }
         Act::PinItem(idx) => {
-            // In Win7 style Start, a pin item is a left-column row: open its app, or open its group card for a group.
-            // Non-Win7 styles activate pins on mouse-up via activate_pin_item in finish_pin_drag.
-            if style() == i18n::style::Style::Win7 {
+            // In Win7 two-column Start, a pin item is a left-column row: open its app, or open its group card for a group.
+            // Other Start layouts activate pins on mouse-up via activate_pin_item in finish_pin_drag.
+            if crate::start_win7() {
                 let item = lock_pins().items.get(idx).cloned();
                 match item {
                     Some(crate::start_pins::StartItem::App(path)) => {
@@ -135,8 +153,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         }
         Act::PinGroupMember(_) => {}
         Act::PowerMenu => {
-            // Win7 Start's shut-down arrow: open or close the power menu above the button.
-            if style() == i18n::style::Style::Win7 {
+            // Two-column Win7 Start's shut-down arrow: open or close the power menu above the button.
+            if crate::start_win7() {
                 let (w, h) = size(Kind::Start);
                 let open = !POWER_MENU.get() && win7::power_menu_rows(w, h, power_order().len()) > 0;
                 POWER_MENU.set(open);
@@ -151,22 +169,22 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             POWER_MENU.set(false);
             OVER.set(None);
         }
-        // lock, sleep, hibernate, restart and shut down ask first (two buttons in place of the icons); nothing happens
-        // before the red one is pressed
-        Act::Power(p) if !crate::mac() => {
-            POWER_MENU.set(false);
-            CONFIRM.set(p as i32);
-            OVER.set(None); // the question's buttons now sit where the icons were: no stale hover (and name hint) of the icon
-        }
         Act::PowerNo => {
             CONFIRM.set(-1);
             OVER.set(None);
         }
+        // lock, sleep, hibernate, restart, sign out, switch user and shut down ask first when confirmation is on
         Act::Power(p) | Act::PowerGo(p) => {
-            if a == Act::Power(p) && matches!(p, 2 | 3 | 5) && CONFIRM.get() != p as i32 {
-                CONFIRM.set(p as i32); // the macOS style: the first click only arms it
+            if a == Act::Power(p) && needs_start_power_confirm(crate::power_confirm(), crate::start_mac(), CONFIRM.get(), p) {
+                if !crate::start_mac() {
+                    POWER_MENU.set(false);
+                    OVER.set(None); // the question's buttons now sit where the icons were: no stale hover (and name hint) of the icon
+                }
+                CONFIRM.set(p as i32);
                 return;
             }
+            POWER_MENU.set(false);
+            CONFIRM.set(-1);
             close();
             match p {
                 0 => {

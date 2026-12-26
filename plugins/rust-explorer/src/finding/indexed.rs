@@ -1,7 +1,7 @@
 //! rust-explorer: searches answered by the rust-search service (plugins/rust-search), which knows every file name on its drives.
 //! All of this runs on workers: the service can be busy and a disk asleep.
 
-use super::local::matcher;
+use super::local::{flip_layout, has_wildcards, matcher};
 use super::scope::in_recycle_bin;
 use super::*;
 use std::collections::HashSet;
@@ -40,31 +40,68 @@ pub(super) fn query_pipes(drives: &[char], q: &str) -> Option<Hits> {
 fn literal(q: &str) -> &str { q.split(['*', '?']).max_by_key(|p| p.len()).unwrap_or("") }
 
 /// What the index knows below `dir`, long before a walk gets there: hands over at most `max_hits` rows and returns their paths in
-/// lowercase. The walk is still needed: a file with several names (a hard link) is in the index under one of them.
-pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: impl Fn() -> bool, mut on_batch: impl FnMut(Vec<Row>)) -> HashSet<String> {
+/// lowercase, and the result `walk_local_search` would have if no walk is needed. It is when there is no service or an older one,
+/// which has a file with several names (hard links) under one of them only.
+pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: impl Fn() -> bool, mut on_batch: impl FnMut(Vec<Row>)) -> (HashSet<String>, Option<(Vec<Row>, bool, bool)>) {
     let mut given = HashSet::new();
     let q = q.to_lowercase();
-    for some in matches_in(dir, &q).unwrap_or_default().chunks(64) {
-        if cancelled() || given.len() == max_hits { break; }
-        // what is gone or may not be read is no hit: the service sees more than the user
-        let rows: Vec<Row> = some.iter().filter_map(|p| hit(p)).take(max_hits - given.len()).collect();
-        given.extend(rows.iter().map(|r| r.name.to_lowercase()));
-        if !rows.is_empty() { on_batch(rows); }
+    let (mut grouped, all) = matches_in(dir, &q).unwrap_or_default();
+    let mut pos = 0;
+    while pos < grouped.len() && given.len() < max_hits {
+        if cancelled() { return (given, Some((vec![], false, false))); }
+        let depth = grouped[pos].0;
+        let end = grouped[pos..].partition_point(|(d, _)| *d == depth) + pos;
+        // Sort only the depth level being consumed so deep buckets are never lowercased once `max_hits` is full.
+        grouped[pos..end].sort_by_cached_key(|(_, p)| p.to_lowercase());
+        for some in grouped[pos..end].chunks(64) {
+            if cancelled() { return (given, Some((vec![], false, false))); }
+            if given.len() == max_hits { break; }
+            // what is gone or may not be read is no hit: the service sees more than the user
+            let rows: Vec<Row> = some.iter().filter_map(|(_, p)| hit(p)).take(max_hits - given.len()).collect();
+            given.extend(rows.iter().map(|r| r.name.to_lowercase()));
+            if !rows.is_empty() { on_batch(rows); }
+        }
+        pos = end;
     }
-    given
+    let cut = given.len() == max_hits;
+    let end = if cut || (all && !given.is_empty()) { Some((vec![], cut, false)) } else if all { other_layout(dir, &q, max_hits) } else { None };
+    (given, end)
 }
 
-/// Paths below `dir` whose name matches `q`, the nearest first, as a walk finds them. None: the index cannot tell.
-fn matches_in(dir: &Path, q: &str) -> Option<Vec<String>> {
+/// Nothing is named `q`: the hits of the same keys in the other keyboard layout. None: the index cannot tell.
+fn other_layout(dir: &Path, q: &str, max_hits: usize) -> Option<(Vec<Row>, bool, bool)> {
+    let other = flip_layout(q);
+    if has_wildcards(q) || other == q { return Some((vec![], false, false)); }
+    let (mut grouped, true) = matches_in(dir, &other)? else { return None };
+    let (mut rows, mut pos) = (Vec::new(), 0);
+    while pos < grouped.len() && rows.len() < max_hits {
+        let depth = grouped[pos].0;
+        let end = grouped[pos..].partition_point(|(d, _)| *d == depth) + pos;
+        grouped[pos..end].sort_by_cached_key(|(_, p)| p.to_lowercase());
+        rows.extend(grouped[pos..end].iter().filter_map(|(_, p)| hit(p)).take(max_hits - rows.len()));
+        pos = end;
+    }
+    let (cut, flipped) = (rows.len() == max_hits, !rows.is_empty());
+    Some((rows, cut, flipped))
+}
+
+fn group_by_depth(paths: Vec<String>) -> Vec<(usize, String)> {
+    let mut keyed: Vec<(usize, String)> = paths.into_iter().map(|p| (p.matches('\\').count(), p)).collect();
+    keyed.sort_unstable_by_key(|(d, _)| *d);
+    keyed
+}
+
+/// Paths below `dir` whose name matches `q`, grouped by depth (nearest first), and whether these are all.
+/// None: the index cannot tell.
+fn matches_in(dir: &Path, q: &str) -> Option<(Vec<(usize, String)>, bool)> {
     drive_of(dir)?;
     let shown = dir.to_str()?;
     // the index has every file under its real path only: not below a link, a short name or a drive made by subst
     if !same_path(fs::canonicalize(dir).ok()?.to_str()?.strip_prefix(r"\\?\")?, shown) { return None; }
-    let mut paths = search::names_in(shown, literal(q))?;
+    let (mut paths, all) = search::names_in(shown, literal(q))?;
     let mut matches = matcher(q);
     paths.retain(|p| !in_recycle_bin(p) && p.rsplit('\\').next().is_some_and(&mut matches));
-    paths.sort_by_cached_key(|p| (p.matches('\\').count(), p.to_lowercase()));
-    Some(paths)
+    Some((group_by_depth(paths), all))
 }
 
 fn hit(path: &str) -> Option<Row> {
@@ -84,4 +121,19 @@ fn every_match_has_the_literal_part() {
     assert_eq!(literal("*"), "");
     assert!(matcher("*.txt")("A.TXT") && !matcher("*.txt")("a.txt.bak"));
     assert!(matcher("y r")("My Report") && !matcher("y r")("myreport"));
+}
+
+#[cfg(test)]
+#[test]
+fn depth_grouping_orders_nearest_first_without_dropping_deep_hits() {
+    let paths = vec![
+        r"C:\a\b\c\deep.txt".to_string(),
+        r"C:\a\near.txt".to_string(),
+        r"C:\a\b\mid.txt".to_string(),
+    ];
+    let grouped = group_by_depth(paths);
+    let depths: Vec<usize> = grouped.iter().map(|(d, _)| *d).collect();
+    assert_eq!(depths, vec![2, 3, 4]);
+    assert_eq!(grouped[0].1, r"C:\a\near.txt");
+    assert_eq!(grouped[2].1, r"C:\a\b\c\deep.txt");
 }

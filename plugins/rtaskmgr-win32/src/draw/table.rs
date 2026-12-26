@@ -1,10 +1,24 @@
 use crate::{app::*, data::*, model::*, ui::*};
 use super::{NAV_W, ROW_H, agg_text, agg_value, draw_vbar};
 
+fn has_icon(page: Page, row: &Row) -> bool {
+    row.icon_path.is_some() || page == Page::Processes || (page == Page::Users && row.depth > 0)
+}
+
+/// Where the text of the first column starts, from the left edge of its cell: after the arrow of a group and the icon.
+pub fn name_x(g: &G, page: Page, row: &Row) -> i32 {
+    let arrow = if matches!(page, Page::Processes | Page::Users) { g.px(18.0) } else { 0 };
+    let icon = if has_icon(page, row) { g.px(16.0) + g.px(8.0) } else { 0 };
+    g.px(8.0) + g.px(4.0) + row.depth as i32 * g.px(22.0) + arrow + icon
+}
+
 impl App {
     // ---------------- боковая панель ----------------
     pub fn draw_nav(&self, g: &G, ui: &Ui, lay: &Lay) {
         let th = g.th;
+        if !g.shown(lay.nav) {
+            return;
+        }
         g.fill(lay.nav, th.nav);
         g.glyph(lay.nav_toggle, '\u{E700}', th.text, false);
         if ui.hit == Hit::NavToggle {
@@ -32,6 +46,9 @@ impl App {
     // ---------------- шапка страницы ----------------
     pub fn draw_band(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay) {
         let th = g.th;
+        if !g.shown(lay.band) {
+            return;
+        }
         g.fill(lay.band, th.bg);
         g.text(lay.title, page_title(ui.page), Font::Title, th.text);
         if ui.page_has_search() {
@@ -68,6 +85,9 @@ impl App {
         for (i, &n) in lay.cols.iter().enumerate() {
             let c = &cols[n];
             let cell = R::new(xs[i], lay.header.t, xs[i + 1], lay.header.b);
+            if !g.shown(cell) {
+                continue;
+            }
             let fill = c.metric.map(|m| heat(&th, agg_value(d, m), 100.0));
             let hov = ui.hit == Hit::Header(i);
             let back = match fill {
@@ -121,10 +141,11 @@ impl App {
         // строки
         let row_h = g.px(ROW_H);
         g.clip(area);
-        let first = (ui.scroll / row_h as f64).floor().max(0.0) as usize;
-        let last = ((ui.scroll + area.h() as f64) / row_h as f64).ceil() as usize + 1;
-        for (i, row) in ui.rows.iter().enumerate().skip(first).take(last.saturating_sub(first)) {
-            let y = area.t + i as i32 * row_h - ui.scroll as i32;
+        for i in looks::rows_shown(ui, area, row_h) {
+            let (row, y) = (&ui.rows[i], area.t + i as i32 * row_h - ui.scroll as i32);
+            if !g.shown(R::new(area.l, y, area.r, y + row_h)) {
+                continue;
+            }
             if row.header {
                 // a section heading: the name over the whole row, no cells
                 g.fill(R::new(area.l, y, area.r, y + row_h), th.bg);
@@ -139,6 +160,9 @@ impl App {
             for (i, &ci) in lay.cols.iter().enumerate() {
                 let c = &cols[ci];
                 let cell = R::new(xs[i], y, xs[i + 1], y + row_h);
+                if !g.shown(cell) {
+                    continue;
+                }
                 let mut tc = th.text;
                 if let Some(Some((v, scale))) = row.heat.get(ci) {
                     let h = heat(&th, *v, *scale);
@@ -158,13 +182,12 @@ impl App {
                         }
                         x += g.px(18.0);
                     }
-                    if row.icon_path.is_some() || page == Page::Processes || (page == Page::Users && row.depth > 0) {
+                    if has_icon(page, row) {
                         let sz = g.px(16.0);
                         let ico = row.icon_path.as_deref().and_then(|p| d.res.get(p)).map_or(0, |r| r.icon);
                         g.icon(if ico != 0 { ico } else { d.res.generic_icon }, x, y + (row_h - sz) / 2, sz);
-                        x += sz + g.px(8.0);
                     }
-                    g.text(R::new(x, y, inner.r, y + row_h), text, Font::Ui, th.text);
+                    g.text(R::new(cell.l + name_x(g, page, row), y, inner.r, y + row_h), text, Font::Ui, th.text);
                 } else if page == Page::Processes && ci == cols.len() - 1 && row.sev > 0 {
                     let col = match row.sev {
                         3 => th.bad,
@@ -201,11 +224,11 @@ impl App {
 
 fn empty_table_msg(page: Page, ticks: u32, search: &str) -> &'static str {
     if !search.is_empty() {
-        t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено")
+        t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено", ar: "لم يتم العثور على شيء")
     } else if ticks == 0 && matches!(page, Page::Processes | Page::Users | Page::Details | Page::Services | Page::Startup) {
-        t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "加载中…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")
+        t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "加载中…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", ar: "جارٍ التحميل…")
     } else {
-        t!("Нет данных", "No data", ja: "データなし", pt: "Sem dados", zh: "无数据", es: "Sin datos", de: "Keine Daten", fr: "Aucune donnée", tr: "Veri yok", tw: "無資料", uk: "Немає даних")
+        t!("Нет данных", "No data", ar: "لا توجد بيانات", ja: "データなし", pt: "Sem dados", zh: "无数据", es: "Sin datos", de: "Keine Daten", fr: "Aucune donnée", tr: "Veri yok", tw: "無資料", uk: "Немає даних")
     }
 }
 
