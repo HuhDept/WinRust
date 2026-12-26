@@ -7,6 +7,7 @@ use windows_sys::Win32::System::Registry::{
 
 mod dword_snapshot;
 mod guests;
+mod overlay_setup;
 mod service_control;
 mod service_state;
 use dword_snapshot::{Dword, backup_and_set, restore, restore_once};
@@ -54,6 +55,17 @@ use service_trim::{
 
 pub(crate) fn rx_lnk() -> PathBuf {
     program_data().join(r"plugin-launcher\rs-overlay.lnk")
+}
+
+fn start_overlay(task_ok: bool, sh: &Path, lnk: &Path) -> bool {
+    overlay_setup::start_overlay_with(
+        task_ok,
+        sh.is_file(),
+        lnk.is_file(),
+        || crate::task::run("rs-overlay").is_ok(),
+        || winrust_common::launch::executable_args(sh, &["--overlay"]),
+        || Command::new(winrust_common::launch::system_program("explorer.exe")).arg(lnk).spawn().is_ok(),
+    )
 }
 
 fn remove_dword((key, name): Dword<'_>) -> Result<(), String> {
@@ -112,7 +124,8 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
-    let first_setup = setup_pending || (!rx_dir().join("rust-explorer.exe").is_file() && !has_snapshot);
+    let exe_present_before = rx_dir().join("rust-explorer.exe").is_file();
+    let first_setup = setup_pending || (!exe_present_before && !has_snapshot);
     let session_sid = init()?.sid.as_str();
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
     let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
@@ -178,7 +191,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
             run("reg", &["add", &run_key, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"])?;
         }
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
-        if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
+        if overlay_setup::should_enable_replace_explorer(first_setup, exe_present_before, winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer")) {
             run("reg", &["add", &switch_key, "/v", "ReplaceExplorer", "/t", "REG_DWORD", "/d", "1", "/f"])?;
         }
         if first_setup || has_snapshot {
@@ -199,15 +212,14 @@ pub(crate) fn rx_install() -> Result<(), String> {
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
         soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу"), shortcut(&lnk, &sh, "--overlay"));
-        if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
-            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
-        }
+        let _ = start_overlay(task_ok, &sh, &lnk);
         Ok(())
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file() && crate::task::run("rs-overlay").is_err() {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+    let sh = rx_dir().join("rs-shell.exe");
+    if r.is_err() && stopped && !first_setup && sh.is_file() {
+        let _ = start_overlay(true, &sh, &rx_lnk());
     }
     r
 }

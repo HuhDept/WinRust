@@ -4,7 +4,7 @@ use crate::autostart::{
     startup_folder_ran, startup_run,
 };
 use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
-use crate::restarts::{PAUSE, Restarts};
+use crate::restarts::{MissTimer, PAUSE, Restarts};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
 use crate::{NO_WINDOW, quiet};
@@ -121,7 +121,7 @@ pub(crate) fn overlay() {
 fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
-    let (mut misses, mut dmiss, mut stable, mut killed) = (0, 0, 0, false);
+    let (mut bar_miss, mut desk_miss, mut stable, mut killed) = (MissTimer::new(), MissTimer::new(), 0, false);
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
@@ -203,12 +203,21 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         // asked only when the desktop is missing: a process snapshot plus a PEB read per explorer.exe every 3 s was for nothing
         // the marker first: Settings sets it before it ends our desktop, so the gap until Explorer shows up is covered too
         let lent = || winrust_common::settings::explorer_lent() || (replace && killed && !winrust_common::proc::shell_explorers().is_empty());
-        dmiss = if policy.custom_desktop && desktop.exists() && !up() && !lent() { dmiss + 1 } else { 0 };
-        if dmiss >= 2 && Instant::now() >= desk_rest && !desk.allow(Instant::now()) {
-            log("overlay: the desktop keeps dying, left alone for 5 minutes");
-            (desk_rest, dmiss) = (Instant::now() + PAUSE, 0);
+        let desk_missing = policy.custom_desktop && desktop.exists() && !up() && !lent();
+        if !desk_missing {
+            desk_miss.reset();
+        } else {
+            let now = Instant::now();
+            if now >= desk_rest && desk_miss.due(true, now) {
+                if !desk.allow(now) {
+                    log("overlay: the desktop keeps dying, left alone for 5 minutes");
+                    desk_rest = now + PAUSE;
+                } else {
+                    let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
+                    log(&format!("desktop respawn (user token) -> {ok}"));
+                }
+            }
         }
-        if dmiss >= 2 && Instant::now() >= desk_rest { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop respawn (user token) -> {ok}")); dmiss = 0; }
         // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
         // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
         // than one 3 s poll tick; the tick itself bounds how often we act.
@@ -219,10 +228,10 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { misses = 0; continue; }
-        misses += 1;
-        if misses < 2 { continue; }
-        if !bar.allow(Instant::now()) {
+        if bar_up() { bar_miss.reset(); continue; }
+        let now = Instant::now();
+        if !bar_miss.due(true, now) { continue; }
+        if !bar.allow(now) {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(
                 replace,
@@ -234,7 +243,6 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         }
         log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
         start_topbar_fast();
-        misses = 0;
     }
 }
 
