@@ -51,7 +51,8 @@ fn transform(orientation: u16) -> i32 {
     }
 }
 
-pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
+/// Decodes `path` into top-down premultiplied BGRA (EXIF-rotated, alpha not yet composited).
+pub(crate) fn decode_pbgra(path: &str) -> Result<Img> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
@@ -83,9 +84,20 @@ pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
         }
         let mut bgra = vec![0u8; w as usize * h as usize * 4];
         src.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
-        composite_over(&mut bgra, bg);
         Ok(Img { w: w as i32, h: h as i32, bgra })
     }
+}
+
+/// Decodes `path` over `bg` and reports whether any translucent pixel needed compositing.
+pub(crate) fn decode_with_alpha(path: &str, bg: [u8; 3]) -> Result<(Img, bool)> {
+    let mut img = decode_pbgra(path)?;
+    let has_alpha = composite_over(&mut img.bgra, bg) > 0;
+    Ok((img, has_alpha))
+}
+
+#[cfg(test)]
+pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
+    decode_with_alpha(path, bg).map(|(img, _)| img)
 }
 
 /// Premultiplied BGRA made opaque over `bg`: colour + bg * (1 - alpha). Returns how many pixels needed blending.
