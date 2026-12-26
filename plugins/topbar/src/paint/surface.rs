@@ -197,6 +197,12 @@ pub(crate) fn composite_pixel(bg: u32, fg: u32, a: u8) -> u32 {
 
 /// Puts the back buffer on screen (plain copy or per-pixel `alpha`); `dim_amount > 0` darkens DIB pixels in place.
 pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: &[u32], cr: RECT, alpha: u8, per_pixel: bool, dim_amount: u8) -> bool {
+    present_cut(hwnd, wdc, dc, bits, bg, cr, alpha, per_pixel, dim_amount, false)
+}
+
+/// `present`, with the dock cut into its two pieces when `split` (see split.rs).
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn present_cut(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: &[u32], cr: RECT, alpha: u8, per_pixel: bool, dim_amount: u8, split: bool) -> bool {
     if !per_pixel || bits.is_null() {
         if !layer_matches(hwnd, false) {
             reset_layered(hwnd);
@@ -208,6 +214,7 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     GdiFlush();
     let px = std::slice::from_raw_parts_mut(bits, bg.len());
     px.iter_mut().zip(bg).for_each(|(p, &b)| *p = composite_pixel(b, *p, alpha));
+    if split { super::split::cut_frame(px, cr.right, (0, cr.right)); }
     if dim_amount > 0 { crate::dim::darken_pixels(px, dim_amount); }
     let (size, from) = (SIZE { cx: cr.right, cy: cr.bottom }, POINT { x: 0, y: 0 });
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };

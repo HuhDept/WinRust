@@ -157,7 +157,7 @@ pub(crate) unsafe fn min_rect(info: usize, bar: HWND) -> bool {
     };
     let rc = if vert() {
         let left = bar_x() + sc(4);
-        let x = crate::barmon::top() + x;
+        let x = side_span().0 + x;
         RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw }
     } else {
         let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
@@ -185,7 +185,7 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+    (if vert() { side_span().0 } else { bar_x_w().0 }) + match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
-        SHOWDESK if win7() && !vert() => l.showdesk_x + sc(showdesk_w() / 2),
+        SHOWDESK if desk_strip() => l.showdesk_x + sc(showdesk_w() / 2),
         SHOWDESK => l.showdesk_x + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,

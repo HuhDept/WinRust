@@ -120,9 +120,9 @@ pub(crate) fn primary_over_edge(
     let [ml, mt, mr, mb] = mon;
     let strip = edge_px.max(1);
     match edge {
-        Edge::Left => x < ml + strip || (shown && x < ml + bar_h),
-        Edge::Right => x >= mr - strip || (shown && x >= mr - bar_h),
-        Edge::Top => y < mt + strip || (shown && y < mt + bar_h),
+        Edge::Left => x < ml + strip || (shown && x < ml + bar_h + dock_gap),
+        Edge::Right => x >= mr - strip || (shown && x >= mr - bar_h - dock_gap),
+        Edge::Top => y < mt + strip || (shown && y < mt + bar_h + dock_gap),
         Edge::Bottom => y >= mb - strip || (shown && y >= mb - bar_h - dock_gap),
     }
 }

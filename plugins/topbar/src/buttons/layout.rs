@@ -26,7 +26,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if desk_strip() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
@@ -63,6 +63,7 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
         let right_limit = right_edge - row_w;
         let centered = (w - row_w) / 2;
         let x0 = if i18n::style::align_left() { left_min } else { centered }.min(right_limit).max(left_min);
+        let gear_x = gear_by_row(gear_x, x0, sl);
         let edge = x0 == left_min;
         let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
         let mut btn_x = Vec::with_capacity(labeled.len());
@@ -99,8 +100,14 @@ pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
     let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
+    let gear_x = gear_by_row(gear_x, x0, sl);
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
     Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+}
+
+/// The gear's place: `x` at the bar's left end, but beside the row in a split dock, whose piece would else reach from there.
+fn gear_by_row(x: i32, x0: i32, start_left: bool) -> i32 {
+    if split_dock() && !start_left && gear_on_bar() { x0 - sc(GEAR_X.1 + 6) } else { x }
 }
 
 pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
@@ -142,7 +149,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if gear && x >= l.gear_x && x < l.gear_x + sc(GEAR_X.1) {
             return GEAR;
         }
-    } else if gear && x < l.gear_x + sc(GEAR_X.1) {
+    } else if gear && x < l.gear_x + sc(GEAR_X.1) && (x >= l.gear_x || !split_dock()) {
         return GEAR;
     }
     // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding

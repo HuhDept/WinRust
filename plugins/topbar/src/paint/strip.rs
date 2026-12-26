@@ -56,7 +56,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     let strip = RECT { left, right, ..cr };
     let draw = || {
         let _frame = glass.then(|| liquid::frame(dc, bits, w, h));
-        let _pm = winrust_common::dwrite::premultiplied_scope(!glass && alpha < 255);
+        let _pm = winrust_common::dwrite::premultiplied_scope(!glass && (alpha < 255 || split_dock()));
         SetBkMode(dc, TRANSPARENT as i32);
         let old = SelectObject(dc, bar_fonts()[0]);
         widgets::paint(dc, x, inset, h - inset);
@@ -79,6 +79,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
         let bg: Vec<_> = pixels().map(|p| { *p &= 0x00FF_FFFF; *p }).collect();
         draw();
         pixels().zip(bg).for_each(|(p, b)| *p = composite_pixel(b, *p, alpha));
+        if split_dock() { super::split::cut_frame(std::slice::from_raw_parts_mut(bits, (w * h) as usize), w, (left, right)); }
     }
     let size = SIZE { cx: w, cy: h };
     let from = POINT { x: 0, y: 0 };

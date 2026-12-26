@@ -1,6 +1,7 @@
 //! topbar: macOS dock hot-corner and window overlap helpers.
 
 use super::*;
+use crate::workarea::Edge;
 
 static CORNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
@@ -20,6 +21,44 @@ unsafe extern "system" fn corner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 /// under the dock too: "show the desktop" is wanted most from inside an app). Only full screen keeps it away.
 pub(crate) fn corner_wanted(full_screen: bool, dock_up: bool, dock: bool, picking: bool) -> bool {
     dock && dock_up && !full_screen && !picking
+}
+
+/// The styles with a show-desktop corner: the macOS dock and the dock in two pieces (the gap between its tray piece and
+/// the screen's corner).
+pub(crate) fn has_corner() -> bool {
+    crate::mac_dock() || (crate::split_dock() && crate::opt(crate::Opt::NoSplitDesk) == 0)
+}
+
+/// The show-desktop area of a dock in two pieces, [left, top, right, bottom]: from the strip at the dock's end out to the
+/// edges of the screen `scr`, so a pointer thrown into the corner is on it. With the dock hidden only the very corner
+/// (`tip` px) stays, off the scroll bars of the window there; none at the top, where windows have their close button.
+/// `bar` = where the shown dock stands.
+fn split_corner(scr: [i32; 4], bar: [i32; 4], edge: Edge, strip: i32, tip: i32, shown: bool) -> Option<[i32; 4]> {
+    let [l, t, r, b] = scr;
+    let long = if shown { strip } else { tip };
+    let deep = |to_bar: i32| if shown { to_bar } else { tip };
+    let end = |bar_end: i32, scr_end: i32| if shown { bar_end - long } else { scr_end - long };
+    match edge {
+        Edge::Top => shown.then(|| [end(bar[2], r), t, r, bar[3]]),
+        Edge::Bottom => Some([end(bar[2], r), b - deep(b - bar[1]), r, b]),
+        Edge::Left => Some([l, end(bar[3], b), l + deep(bar[2] - l), b]),
+        Edge::Right => Some([r - deep(r - bar[0]), end(bar[3], b), r, b]),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_split_corner_reaches_both_screen_edges() {
+    let scr = [0, 0, 2560, 1440];
+    let at = |bar, edge, shown| split_corner(scr, bar, edge, 18, 4, shown);
+    assert_eq!(at([8, 1384, 2552, 1432], Edge::Bottom, true), Some([2534, 1384, 2560, 1440]));
+    assert_eq!(at([8, 1384, 2552, 1432], Edge::Bottom, false), Some([2556, 1436, 2560, 1440]));
+    assert_eq!(at([8, 8, 2552, 56], Edge::Top, true), Some([2534, 0, 2560, 56]));
+    assert_eq!(at([8, 8, 2552, 56], Edge::Top, false), None, "the close button of a maximized window is there");
+    assert_eq!(at([8, 8, 56, 1432], Edge::Left, true), Some([0, 1414, 56, 1440]));
+    assert_eq!(at([8, 8, 56, 1432], Edge::Left, false), Some([0, 1436, 4, 1440]));
+    assert_eq!(at([2504, 8, 2552, 1432], Edge::Right, true), Some([2504, 1414, 2560, 1440]));
+    assert_eq!(at([2504, 8, 2552, 1432], Edge::Right, false), Some([2556, 1436, 2560, 1440]));
 }
 
 pub(crate) unsafe fn corner_hide() {
@@ -67,8 +106,19 @@ pub(crate) unsafe fn corner_place(bar: HWND) {
     GetWindowRect(bar, &mut b);
     // Not while a region of the screen is being picked either: the corner was raised over the dimmed screen again
     // every second, so a selection begun in it (the dock's right end, say) showed the desktop instead.
-    if !corner_wanted(full, IsWindowVisible(bar) != 0, crate::mac_dock(), crate::clip::running()) {
+    let split = crate::split_dock();
+    let shown = IsWindowVisible(bar) != 0;
+    if !corner_wanted(full, shown || split, has_corner(), crate::clip::running()) {
         ShowWindow(c, SW_HIDE);
+        return;
+    }
+    if split {
+        // right below the bar: the strip itself stays the bar's, all around it (its clear round corner too) is this window's
+        let Some(r) = split_corner([ml, mt, ml + sw, mt + sh], crate::bar_rest(), crate::second::current_edge(), sc(6 + crate::showdesk_w()), sc(4), shown) else {
+            ShowWindow(c, SW_HIDE);
+            return;
+        };
+        SetWindowPos(c, bar, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOACTIVATE | SWP_SHOWWINDOW);
         return;
     }
     let w = sc(72).min(ml + sw - b.right - sc(2)).max(sc(5));

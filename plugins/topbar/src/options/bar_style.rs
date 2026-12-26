@@ -48,6 +48,11 @@ pub(crate) fn show_labels() -> bool {
     (uncombine() || win7()) && !vert()
 }
 
+/// The bar has a show-desktop strip right of the clock: Windows 7's, and the one of a dock in two pieces.
+pub(crate) fn desk_strip() -> bool {
+    (win7() && !vert()) || (split_dock() && opt(Opt::NoSplitDesk) == 0)
+}
+
 /// The width the show-desktop strip at the bar's right end takes in logical px (12 like Windows 7's own).
 pub(crate) fn showdesk_w() -> i32 {
     12

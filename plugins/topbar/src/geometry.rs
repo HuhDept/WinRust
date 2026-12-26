@@ -10,7 +10,7 @@ pub(super) fn rr(v: i32) -> i32 {
 
 /// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
 pub(super) fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
+    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !floats_at(i18n::style::Side::Bottom)))
 }
 
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
@@ -25,13 +25,31 @@ pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled:
     side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
 }
 
-pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+/// A dock in two pieces floats at every edge of the screen, the way it does at the bottom.
+fn float_side() -> i18n::style::Side {
+    if split_dock() { i18n::style::Side::Bottom } else { i18n::style::side() }
 }
 
-/// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
+/// The settings make the bar float on an edge like `side`: windows may then reach under it.
+fn floats_at(side: i18n::style::Side) -> bool {
+    floats(style(), side, i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+}
+
+pub(super) fn floats_over() -> bool {
+    floats_at(float_side())
+}
+
+pub(super) fn floating_bar() -> bool {
+    !matches!(style(), Style::Dock | Style::Mac) && floats_over()
+}
+
+/// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too, and so is one in two pieces.
 pub(super) fn dock() -> bool {
-    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    split_dock() || floats_over()
+}
+/// The dock in two pieces, on any edge: the buttons in the middle, the tray and the clock at the bar's right or lower end.
+pub(super) fn split_dock() -> bool {
+    opt(Opt::SplitDock) != 0 && !mac()
 }
 /// The macOS style.
 pub(super) fn mac() -> bool {
@@ -45,22 +63,38 @@ pub(super) fn mac_dock() -> bool {
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_x() -> i32 {
     let left = barmon::left();
-    if i18n::style::side() == i18n::style::Side::Left { left - bar_off() } else { left + barmon::width() - bar_h() + bar_off() }
+    if i18n::style::side() == i18n::style::Side::Left { left + dock_gap() - bar_off() } else { left + barmon::width() - bar_h() - dock_gap() + bar_off() }
 }
 
 /// Top-left of the bar window now.
 pub(super) unsafe fn bar_pos() -> (i32, i32) {
-    if vert() { (bar_x(), barmon::top()) } else { (bar_x_w().0, bar_y()) }
+    if vert() { (bar_x(), side_span().0) } else { (bar_x_w().0, bar_y()) }
+}
+
+/// Screen y and height of a side bar.
+pub(super) unsafe fn side_span() -> (i32, i32) {
+    (barmon::top() + dock_gap(), barmon::height() - 2 * dock_gap())
+}
+
+/// Where the bar stands when it is shown, [left, top, right, bottom].
+pub(super) unsafe fn bar_rest() -> [i32; 4] {
+    let ((x, w), (y, h)) = if vert() {
+        let x = barmon::left() + if i18n::style::side() == i18n::style::Side::Left { dock_gap() } else { barmon::width() - bar_h() - dock_gap() };
+        ((x, bar_h()), side_span())
+    } else {
+        (bar_x_w(), (bar_top(), bar_h()))
+    };
+    [x, y, x + w, y + h]
 }
 
 /// Screen x of a popup of width `w` next to a side bar.
 pub(super) unsafe fn side_x(w: i32) -> i32 {
-    if i18n::style::side() == i18n::style::Side::Left { barmon::left() + bar_h() + sc(8) } else { barmon::left() + barmon::width() - bar_h() - sc(8) - w }
+    if i18n::style::side() == i18n::style::Side::Left { bar_rest()[2] + sc(8) } else { bar_rest()[0] - sc(8) - w }
 }
 
 /// Length of the bar's long axis: the screen height for a side bar, the width otherwise.
 pub(super) unsafe fn axis_len() -> i32 {
-    if vert() { barmon::height() } else { barmon::width() }
+    if vert() { side_span().1 } else { barmon::width() }
 }
 
 /// Gap under the floating dock.
@@ -74,6 +108,8 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     if mac_dock() {
         let w = mac::width();
         (left + (cx - w) / 2, w)
+    } else if split_dock() {
+        (left + dock_gap(), cx - 2 * dock_gap()) // the whole screen: paint/split.rs leaves only the two pieces
     } else if dock() {
         let default_w = (cx * 3 / 5).max(sc(720));
         let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
@@ -115,24 +151,24 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
-        + sc(i32::from(win7() && !vert()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
+        + sc(i32::from(desk_strip()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_y() -> i32 {
-    if at_top() { barmon::top() - bar_off() } else { bar_top() + bar_off() }
+    if at_top() { bar_top() - bar_off() } else { bar_top() + bar_off() }
 }
 
 /// Screen y of a popup of height `h` next to the bar: above it, or below it when the bar is at the top.
 pub(super) unsafe fn pop_y(h: i32) -> i32 {
-    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { barmon::top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
+    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { bar_top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
 }
 
 /// Height in px a popup next to the bar can take without leaving the screen (8 px kept free at both ends).
 pub(super) unsafe fn pop_room() -> i32 {
     let sh = barmon::height();
-    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
+    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - dock_gap() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
 }
 
 pub(super) fn display_scale() -> f32 {
@@ -242,7 +278,7 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
 
 /// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
-    if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+    if at_top() { barmon::top() + dock_gap() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }
 
 #[cfg(test)]

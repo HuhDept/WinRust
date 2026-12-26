@@ -26,6 +26,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (7, "topbar-no-charge-animation.txt", true),
     (8, "topbar-float-dock.txt", false),
     (9, "topbar-dock-space.txt", false),
+    (105, "topbar-split-dock.txt", false), (106, "topbar-split-no-desk.txt", true),
     (10, "topbar-start-first.txt", false),
     (11, "topbar-never-combine.txt", false),
     (12, "topbar-no-start-search.txt", false),

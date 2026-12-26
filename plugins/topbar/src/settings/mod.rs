@@ -108,6 +108,7 @@ mod rows;
 mod rows_bar;
 mod rows_extra;
 mod rows_look;
+mod rows_split;
 mod screenshots;
 mod scroll;
 mod snapshot;
@@ -263,6 +264,7 @@ pub(crate) unsafe fn relook(moved: bool) {
     if bar.is_null() { return; } // `--preview settings`: no bar to move, and no work area of anyone else's to reserve
     crate::bar_timer::cleanup_inactive_style();
     place(bar);
+    if !crate::mac::has_corner() { crate::mac::corner_hide(); }
     if moved {
         fs_update(bar); bar_anim(bar);
     }
@@ -271,12 +273,17 @@ pub(crate) unsafe fn relook(moved: bool) {
 }
 
 /// Bar transparency. Below 100 % only the background fades: the bar is then drawn with per-pixel alpha (see `present`).
+/// The main bar needs that for a dock in two pieces as well.
 pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
+    set_layer(hwnd, crate::split_dock());
+}
+
+pub(crate) unsafe fn set_layer(hwnd: HWND, split: bool) {
     // a window of Liquid Glass shows its frames with UpdateLayeredWindow itself (liquid.rs)
     if !GetPropW(hwnd, crate::wide("liquid").as_ptr()).is_null() {
         return;
     }
-    layer(hwnd, crate::paint::bar_alpha() < 255);
+    layer(hwnd, split || crate::paint::bar_alpha() < 255);
 }
 
 fn pct(v: impl std::fmt::Display) -> String {

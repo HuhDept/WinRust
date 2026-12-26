@@ -128,7 +128,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         crate::liquid::note("open: state read");
         let (sys_bx, sys_bw) = crate::bar_x_w();
         // screen y of the Start button on a side bar, at the bar's own scale
-        let sys_start_y = if vert() && k == Kind::Start { crate::barmon::top() + crate::bar_layout(crate::BAR.load(Relaxed) as HWND).btn_pos(0) } else { 0 };
+        let sys_start_y = if vert() && k == Kind::Start { crate::side_span().0 + crate::bar_layout(crate::BAR.load(Relaxed) as HWND).btn_pos(0) } else { 0 };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
@@ -142,8 +142,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         let hw = at_main_bar(|mon, sys_mon| {
             let [ml, mt, mr, mb] = mon;
             let (sw, sh) = (mr - ml, mb - mt);
-            let bh = bar_h();
-            let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
+            let bh = bar_h() + dock_gap(); // with the gap behind a floating bar
+            let bar_top_y = if at_top() { mt } else { mb - bh };
             let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
             let (w, h) = size(k);

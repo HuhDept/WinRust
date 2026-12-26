@@ -193,6 +193,11 @@ pub(super) unsafe fn write_shared(shared: usize, pid: u32, edge: Option<u32>, rc
 pub(super) unsafe fn taskbar_strip() -> (u32, RECT) {
     let [l, t, r, b] = crate::barmon::rect();
     let (cx, cy, h) = (r - l, b - t, bar_h());
+    if split_dock() {
+        let [left, top, right, bottom] = bar_rest();
+        let edge = if !vert() { if at_top() { ABE_TOP } else { ABE_BOTTOM } } else if i18n::style::side() == i18n::style::Side::Left { ABE_LEFT } else { ABE_RIGHT };
+        return (edge, RECT { left, top, right, bottom });
+    }
     if vert() {
         if i18n::style::side() == i18n::style::Side::Left { (ABE_LEFT, RECT { left: l, top: t, right: l + h, bottom: t + cy }) }
         else { (ABE_RIGHT, RECT { left: l + cx - h, top: t, right: l + cx, bottom: t + cy }) }

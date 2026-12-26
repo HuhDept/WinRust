@@ -55,7 +55,7 @@ pub(crate) fn fly_px(v: i32) -> i32 {
 }
 
 pub(super) fn fly_size() -> (usize, i32, i32) {
-    let width = barmon::width() - sc(16) - if vert() { bar_h() } else { 0 };
+    let width = barmon::width() - sc(16) - if vert() { bar_h() + dock_gap() } else { 0 };
     fit_fly(over_idx().len(), width, unsafe { pop_room() }, display_scale())
 }
 
@@ -103,7 +103,7 @@ unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
     if let Some(at) = second::fly_pos(FLY_OVER.get(), fw, fh) { return at; }
     let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     let (bx, bw) = bar_x_w();
-    let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
+    let cx = if vert() { side_span().0 } else { bx } + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
     if vert() {
         (side_x(fw), (cx - fh / 2).min(mt + mh - fh - sc(8)).max(mt + sc(8)))
     } else {

@@ -83,18 +83,6 @@ pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     covered(monitor as isize, bar, focused, windows_in_front().map(read))
 }
 
-/// Where the shown main bar is.
-unsafe fn bar_area() -> [i32; 4] {
-    if vert() {
-        let left = crate::barmon::left();
-        let x = if i18n::style::side() == i18n::style::Side::Left { left } else { left + crate::barmon::width() - bar_h() };
-        [x, crate::barmon::top(), x + bar_h(), crate::barmon::top() + crate::barmon::height()]
-    } else {
-        let (x, w) = bar_x_w();
-        [x, bar_top(), x + w, bar_top() + bar_h()]
-    }
-}
-
 pub(crate) fn bar_revealed() -> bool {
     BAR_REVEAL.get()
 }
@@ -168,7 +156,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     let keep = primary_keep_open(pt, over);
     let hides = mac_cov || match i18n::style::autohide_mode() {
         i18n::style::AutoHide::Always => true,
-        i18n::style::AutoHide::Smart => !keep.flyout_open && front_covers(hwnd, bar_area()),
+        i18n::style::AutoHide::Smart => !keep.flyout_open && front_covers(hwnd, bar_rest()),
         i18n::style::AutoHide::Off => dock_covered(),
     };
     // out of a full-screen app's way at once; auto-hide waits for the pointer and popups to be gone
@@ -230,7 +218,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
 /// The dock is in the way of the window in front (one dragged down under it): it hides like over the
 /// desktop and comes back when the pointer touches the bottom edge.
 pub(super) unsafe fn dock_covered() -> bool {
-    if !dock() || mac_dock() {
+    if !floats_over() || mac_dock() {
         return false;
     }
     let fg = GetForegroundWindow();
@@ -240,9 +228,10 @@ pub(super) unsafe fn dock_covered() -> bool {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(fg, &mut r);
-    let (x, w) = bar_x_w();
-    let top = crate::barmon::top() + crate::barmon::height() - bar_h() - dock_gap();
-    r.bottom > top && r.right > x && r.left < x + w
+    let [left, top, right, bottom] = bar_rest();
+    // along the bar, from its start: a window between the two pieces covers neither
+    let (from, to) = if vert() { (r.top - top, r.bottom - top) } else { (r.left - left, r.right - left) };
+    r.bottom > top && r.top < bottom && r.right > left && r.left < right && (!crate::split_dock() || crate::paint::split::over(from, to))
 }
 
 /// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).
@@ -252,7 +241,7 @@ pub(crate) unsafe fn keep_in_place(hwnd: HWND) {
     // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off
     // screen most of the time and no window event would re-place it, so it kept the width of an earlier content and
     // the row ran over the tray and the widget pills (#540). Never touch it over a fullscreen game.
-    let wrong_height = vert() && r.bottom - r.top != crate::barmon::height();
+    let wrong_height = vert() && r.bottom - r.top != side_span().1;
     let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
     if !FULLSCREEN.load(Relaxed) && (wrong_height || wrong_width) {
         place(hwnd);

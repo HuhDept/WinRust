@@ -281,7 +281,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | if SLID_ONCE.replace(true) { 0 } else { RDW_UPDATENOW });
     }
     shelf::update(); // the notch comes as the dock goes
-    if mac_dock() && (shown || p == target) {
+    if mac::has_corner() && (shown || p == target) {
         mac::corner_place(hwnd); // the desktop corner comes and goes with the dock, not a second later
     }
     if p == target {
@@ -289,7 +289,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
             ShowWindow(hwnd, SW_HIDE); // not just moved away: a hidden bar cannot cover a game
-            mac::corner_hide();
+            if split_dock() { mac::corner_place(hwnd) } else { mac::corner_hide() } // of the split dock the very corner stays
         }
     } else {
         BAR_SLIDE.set(Some(slide));

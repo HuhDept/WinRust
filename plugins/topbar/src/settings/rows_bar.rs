@@ -121,7 +121,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(false);
         }),
     ]);
-    if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac)) || (!matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
+    if !matches!(st::style(), Style::Mac) {
         rows.push(head(t!("Плавающий док", "Floating dock", ar: "رصيف عائم", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док", fr: "Dock flottant", de: "Schwebendes Dock", tr: "Yüzen dock", pl: "Pływający dok")));
     }
     if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac) {
@@ -137,6 +137,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(true);
         }));
     }
+    rows_split::push(&mut rows);
     // Oxid has its own setting for this; a bar that hides keeps no space
     if crate::dock() && !crate::mac_dock() && !st::autohide() {
         rows.push(toggle(t!("Окна не заходят под плавающий док", "Windows stop above the floating dock", ar: "تتوقف النوافذ فوق Dock العائم", ja: "ウィンドウをフローティングドックの上までにする", pt: "As janelas param acima da doca flutuante", zh: "窗口不延伸到悬浮停靠栏下方", es: "Las ventanas terminan encima del dock flotante", fr: "Les fenêtres s’arrêtent au-dessus du dock flottant", de: "Fenster enden über dem schwebenden Dock", tr: "Pencereler yüzen dock'un üstünde biter", ko: "창이 플로팅 도크 위에서 끝남", tw: "視窗不延伸到浮動 Dock 下方", uk: "Вікна не заходять під плавучий док", pl: "Okna kończą się nad pływającym dokiem"), crate::opt(Opt::DockSpace) != 0, || {

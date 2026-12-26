@@ -33,7 +33,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // above the floating dock" is on (#1604)
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
-    let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
+    let over = if mac_dock() { mac::floats() } else { floats_over() && opt(Opt::DockSpace) == 0 };
     let strip = workarea::strip(bar_h(), dock_gap(), i18n::style::autohide() || over);
     if vert() {
         let left = i18n::style::side() == i18n::style::Side::Left;
@@ -76,13 +76,13 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // and left a staircase (#349), so the pill is only for Windows 10, which has no DWM rounding.
     // The glass style cuts its own corners into the picture (liquid.rs), so Windows must not round the window as well:
     // its smaller rounding and the shadow that comes with it showed as a faint second outline around the dock's ends.
-    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
+    let corner: i32 = if mac() || split_dock() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
     let dwm = DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0;
     mac_glass(hwnd);
     liquid::aside(hwnd, mac_dock());
-    SetWindowRgn(hwnd, if bar_needs_rgn(dock(), mac(), style().square(), dwm) { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
+    SetWindowRgn(hwnd, if bar_needs_rgn(dock() && !split_dock(), mac(), style().square(), dwm) { CreateRoundRectRgn(0, 0, w + 1, bar_h() + 1, bar_h(), bar_h()) } else { null_mut() }, 1);
     if vert() {
-        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), my, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), side_span().0, bar_h(), side_span().1, SWP_NOACTIVATE | SWP_NOZORDER);
     } else {
         // SWP_NOZORDER: the bar is topmost from its creation on. Raising it again here (this runs on every display change, which
         // a game switching into fullscreen causes) put it over the game and knocked that out of fullscreen, in a loop.

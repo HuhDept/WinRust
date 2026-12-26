@@ -8,6 +8,8 @@ use super::icons::battery_level;
 pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = layout(cr.bottom);
+    let split = split_dock();
+    if split { super::split::measure(&l, cr.bottom); }
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.bottom, true);
     let fg = GetForegroundWindow();
     let (lft, rgt) = (sc(6), cr.right - sc(6));
@@ -67,7 +69,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
 
-    fill(dc, RECT { left: cx - sc(9), top: l.apps.0 - sc(5), right: cx + sc(9), bottom: l.apps.0 - sc(5) + 1 }, pal().line, 0);
+    let rule = |y: i32, color: u32| fill(dc, RECT { left: cx - sc(9), top: y, right: cx + sc(9), bottom: y + sc(1).max(1) }, color, 0);
+    if !split { rule(l.apps.0 - sc(5), pal().line); }
+    if desk_strip() { // the show-desktop strip at the lower end
+        rule(l.showdesk_x - sc(1).max(1), mix(pal().line, pal().text, 0.25 + 0.5 * hv(SHOWDESK, hot == SHOWDESK)));
+    }
 
     let has_chevron = tray::chevron_shown();
     if has_chevron {

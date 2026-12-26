@@ -14,7 +14,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
     let alpha = bar_alpha();
-    let per_pixel = alpha < 255;
+    let (split, per_pixel) = (split_dock(), alpha < 255 || split_dock());
     let dib = style().glass() || per_pixel || crate::dim::enabled();
     let previous = FRAME.get().bmp;
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
@@ -37,7 +37,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
         if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, h, &mut s.borrow_mut())); }
     }
-    let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
+    let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && per_pixel);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -58,7 +58,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         break 'horiz;
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
-    let l = layout(cr.right);
+    let l = layout(cr.right); if split { super::split::measure(&l, cr.right); }
     let fg = GetForegroundWindow();
     let inset = bar_btn_inset();
     let (top, bot) = (inset, h - inset);
@@ -91,7 +91,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
-                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
+                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (if split { super::split::row(&l).1 } else { l.apps.0 } - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
                 x
             } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
@@ -158,7 +158,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     });
 
     // a hairline between the app buttons and the tray side
-    fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+    if !split { fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0); }
 
     if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
@@ -252,7 +252,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
-    if win7() && !vert() {
+    if desk_strip() {
         let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
@@ -260,7 +260,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             fill(dc, sd, mix(mix(p.bg, p.text, 0.06), p.hover, t), 0);
         }
         let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
-        fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
+        let (lt, lb, line) = if split { (mid - sc(9), mid + sc(9), mix(p.line, p.text, 0.25 + 0.5 * t)) } else { (top, bot, mix(p.bg, p.line, 0.6 + 0.4 * t)) };
+        fill(dc, RECT { left: hx, top: lt, right: hx + hw, bottom: lb }, line, 0);
     }
     winrust_common::dwrite::finish_text_frame();
     }
@@ -268,7 +269,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else if per_pixel {
-        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
+        BG_SNAP.with(|s| super::surface::present_cut(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd), split));
     } else {
         present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }

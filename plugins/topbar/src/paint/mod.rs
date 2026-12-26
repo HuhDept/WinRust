@@ -10,6 +10,7 @@ mod icons;
 mod logo;
 mod scope;
 mod side_clock;
+pub(crate) mod split;
 mod strip;
 mod surface;
 mod vertical;
