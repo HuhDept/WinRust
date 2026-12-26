@@ -1,7 +1,6 @@
-use crate::autostart::{exe_exists, expand_env, mark_session_value, session_value, split_exe_command, Values};
+use crate::autostart::{launch, mark_session_value, session_value, split_exe_command, Values};
+use crate::autostart::command::{exe_exists, expand_env, find_in_path, first_arg};
 use crate::shell::log;
-use crate::{NO_WINDOW, quiet};
-use std::os::windows::process::CommandExt;
 use winrust_common::{reg, startup};
 
 pub(crate) const HKCU_RUN_ONCE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce";
@@ -25,7 +24,7 @@ pub(crate) enum LaunchTarget {
     Exe { exe: String, args: String },
     /// Bare command without `.exe` resolved via `PATH` (e.g. `cmd /c ...`, `msiexec /i ...`, `rundll32 ...`).
     ResolvedExe { exe: String, args: String },
-    /// Script, shortcut, or shell target launched through `cmd /d /c start "" ...`.
+    /// Original script or shell command. The startup launcher handles quoting and elevation.
     ShellCmd(String),
 }
 
@@ -76,35 +75,22 @@ pub(crate) fn plan_run_once(vals: &Values) -> Vec<RunOnceEntry> {
         .collect()
 }
 
-fn is_non_exe_script(token: &str) -> bool {
-    let file = token.rsplit(['\\', '/']).next().unwrap_or(token);
-    let Some((_, ext)) = file.rsplit_once('.') else { return false };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "bat" | "cmd" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "ps1" | "msc" | "msi" | "lnk" | "hta" | "reg" | "inf"
-    )
-}
-
 /// Classifies a `RunOnce` command line into an explicit `.exe`, a `PATH`-resolved bare command, or a shell command.
-/// Checks bare commands (`cmd`, `msiexec`, `rundll32`, ...) and script paths before `split_exe_command` so a command
-/// such as `cmd /c del C:\Temp\setup.exe` is never misparsed as a single `.exe` path.
 pub(crate) fn resolve_command(cmd: &str, mut lookup_path: impl FnMut(&str) -> Option<String>) -> LaunchTarget {
     let trimmed = cmd.trim();
     let expanded = expand_env(trimmed);
     if !expanded.starts_with('"') {
-        let (first, rest) = expanded.split_once(char::is_whitespace).map_or((expanded.as_str(), ""), |(a, b)| (a, b.trim()));
+        let (first, rest) = first_arg(&expanded);
         if !first.is_empty() && !first.contains(['\\', '/', '.']) {
             if let Some(exe) = lookup_path(&format!("{first}.exe")) {
                 return LaunchTarget::ResolvedExe { exe, args: rest.to_string() };
             }
-        } else if is_non_exe_script(first) {
-            return LaunchTarget::ShellCmd(expanded);
         }
     }
     if let Some((exe, args)) = split_exe_command(trimmed) {
         return LaunchTarget::Exe { exe, args };
     }
-    LaunchTarget::ShellCmd(expanded)
+    LaunchTarget::ShellCmd(trimmed.into())
 }
 
 /// Executes planned `RunOnce` entries using injected registry/existence/launch hooks.
@@ -174,23 +160,12 @@ fn in_safe_mode() -> bool {
     unsafe { GetSystemMetrics(SM_CLEANBOOT) != 0 }
 }
 
-fn find_in_path(exe_name: &str) -> Option<String> {
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|d| d.join(exe_name))
-            .find(|p| p.is_file())
-            .map(|p| p.to_string_lossy().into_owned())
-    })
-}
-
 fn launch_target(target: &LaunchTarget) -> bool {
     match target {
         LaunchTarget::Exe { exe, args } | LaunchTarget::ResolvedExe { exe, args } => {
             winrust_common::launch::new_instance(exe, args, "")
         }
-        LaunchTarget::ShellCmd(cmd) => {
-            quiet("cmd").raw_arg(format!("/d /c start \"\" {cmd}")).creation_flags(NO_WINDOW).spawn().is_ok()
-        }
+        LaunchTarget::ShellCmd(cmd) => launch(cmd).is_some(),
     }
 }
 
@@ -244,6 +219,26 @@ mod tests {
             "rundll32.exe" => Some(r"C:\Windows\System32\rundll32.exe".into()),
             _ => None,
         }
+    }
+
+    #[test]
+    fn host_paths_and_shell_arguments_are_not_missing_executables() {
+        let cmd = r"%SystemRoot%\System32\cmd /c del C:\Temp\old.exe";
+        assert_eq!(resolve_command(cmd, sys_path), LaunchTarget::Exe {
+            exe: expand_env(r"%SystemRoot%\System32\cmd.exe"), args: r"/c del C:\Temp\old.exe".into()
+        });
+        for line in [r"%TEMP%\finish.bat C:\Temp\old.exe", r"C:\Temp\finish.ps1 C:\Temp\old.exe"] {
+            assert_eq!(resolve_command(line, sys_path), LaunchTarget::ShellCmd(line.into()));
+        }
+    }
+
+    #[test]
+    fn quoted_paths_with_percent_signs_do_not_swallow_argument_variables() {
+        let cmd = r#""C:\100%\Agent.exe" --cache "%TEMP%""#;
+        let exe = r"C:\100%\Agent.exe".to_string();
+        let args = format!(r#"--cache "{}""#, std::env::var("TEMP").unwrap());
+        assert_eq!(resolve_command(cmd, sys_path), LaunchTarget::Exe { exe: exe.clone(), args: args.clone() });
+        assert_eq!(crate::autostart::split_exe_command(cmd), Some((exe, args)));
     }
 
     #[test]
@@ -373,6 +368,26 @@ mod tests {
                 "delete:!DeleteErr".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn deferred_shell_commands_are_deleted_only_on_dispatch() {
+        let entries = [entry("!Batch", r"C:\Setup\finish.cmd"), entry("!Link", r#""C:\My Apps\finish.lnk""#)];
+        for success in [false, true] {
+            let mut deleted = vec![];
+            let results = run_once_with(&entries, false, |name| { deleted.push(name.to_owned()); Ok(true) },
+                |_| unreachable!(), sys_path, |target| {
+                    assert!(matches!(target, LaunchTarget::ShellCmd(_)));
+                    success
+                });
+            if success {
+                assert_eq!(deleted, ["!Batch", "!Link"]);
+                assert!(results.iter().all(|(_, outcome)| *outcome == Outcome::Launched));
+            } else {
+                assert!(deleted.is_empty());
+                assert!(results.iter().all(|(_, outcome)| *outcome == Outcome::DeferredLaunchFailed));
+            }
+        }
     }
 
     #[test]

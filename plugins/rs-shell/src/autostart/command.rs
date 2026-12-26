@@ -1,0 +1,340 @@
+use std::path::Path;
+use winrust_common::launch::system_program;
+
+/// Expands `%VAR%` references present in the environment; unknown names are left untouched.
+pub(crate) fn expand_env(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(a) = rest.find('%') {
+        let after = &rest[a + 1..];
+        let Some(b) = after.find('%') else { break; };
+        let name = &after[..b];
+        if let Some(val) = (!name.is_empty()).then(|| std::env::var(name).ok()).flatten() {
+            out.push_str(&rest[..a]);
+            out.push_str(&val);
+        } else {
+            out.push_str(&rest[..a + b + 2]);
+        }
+        rest = &after[b + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn find_in_path(exe_name: &str) -> Option<String> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|d| d.join(exe_name))
+            .find(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned())
+    })
+}
+
+pub(crate) fn exe_exists(p: &str) -> bool {
+    if p.contains(['\\', '/', ':']) { Path::new(p).is_file() } else { find_in_path(p).is_some() }
+}
+
+pub(crate) fn first_arg(line: &str) -> (&str, &str) {
+    if let Some(rest) = line.strip_prefix('"') {
+        return rest.split_once('"').map_or(("", ""), |(a, b)| (a.trim(), b.trim()));
+    }
+    line.split_once(char::is_whitespace).map_or((line, ""), |(a, b)| (a, b.trim()))
+}
+
+fn file_command(path: &str) -> bool {
+    !path.contains(':') || (!path.contains("://") && matches!(Path::new(path).components().next(), Some(std::path::Component::Prefix(_))))
+}
+
+fn extension(path: &str) -> String {
+    Path::new(path).extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase()
+}
+
+fn script(path: &str) -> bool {
+    matches!(extension(path).as_str(), "bat" | "cmd" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "hta")
+}
+
+pub(super) fn host(path: &str) -> bool {
+    let Some(name) = Path::new(path).file_name() else { return false };
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    matches!(name.strip_suffix(".exe").unwrap_or(&name), "cmd" | "powershell" | "pwsh" | "wscript" | "cscript" | "mshta")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    Exe(String, String),
+    Script(String),
+    Other,
+}
+
+fn script_command(path: &str, raw: &str, args: &str) -> Target {
+    // Let cmd expand the original variables once. START uses /K for batch files, leaving a prompt open.
+    let line = format!(r#""{raw}" {args}"#);
+    let line = line.trim_end();
+    let low = path.to_ascii_lowercase();
+    if low.ends_with(".cmd") || low.ends_with(".bat") {
+        Target::Script(format!(r#"/d /s /c "{line}""#))
+    } else {
+        Target::Script(format!(r#"/d /c start "" {line}"#))
+    }
+}
+
+/// An unquoted path can start with a host name (C:\PowerShell Tools\Agent.exe)
+/// or end with one (C:\Program Files\PowerShell\7\pwsh). Prefer a runnable file over a shorter document name.
+fn unquoted_target(line: &str) -> Option<Target> {
+    let ends = line.match_indices(char::is_whitespace).map(|(i, _)| i).chain([line.len()]);
+    let mut other = None;
+    for end in ends {
+        let raw = &line[..end];
+        let path = expand_env(raw);
+        if path.contains('"') { break; }
+        if path.to_ascii_lowercase().ends_with(".exe") {
+            if Path::new(&path).is_file() { return Some(Target::Exe(path, expand_env(line[end..].trim()))); }
+        } else if host(&path) && path.contains(['\\', '/', ':']) {
+            let exe = format!("{path}.exe");
+            if Path::new(&exe).is_file() { return Some(Target::Exe(exe, expand_env(line[end..].trim()))); }
+        } else {
+            if !Path::new(&path).is_file() { continue; }
+            if script(&path) { return Some(script_command(&path, raw, line[end..].trim())); }
+            other = Some(Target::Other);
+        }
+    }
+    other
+}
+
+// An unquoted variable may contain the whole command, including quotes and arguments.
+fn command_prefix(expanded: &str) -> Option<(&str, &str)> {
+    let (name, switches) = first_arg(expanded);
+    if expanded.starts_with('"') { return Some((name, switches)); }
+    if switches.is_empty() || !file_command(name) || Path::new(expanded).is_file() { return None; }
+    (host(name) || script(name) || name.to_ascii_lowercase().ends_with(".exe")).then_some((name, switches))
+}
+
+/// Hosts and scripts can name executables in their arguments. Only the command itself counts.
+pub(super) fn parse(cmd: &str) -> Target {
+    parse_with(cmd, system_program, find_in_path)
+}
+
+fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&str) -> Option<String>) -> Target {
+    let cmd = cmd.trim();
+    let (raw, args) = first_arg(cmd);
+    let first = expand_env(raw); // %ProgramFiles% can introduce spaces inside the host path
+    if raw.starts_with('%') && raw.ends_with('%') && !cmd.starts_with('"') {
+        if let Some((name, switches)) = command_prefix(&first) {
+            return parse_with(&format!(r#""{name}" {switches} {args}"#), system, lookup);
+        }
+    }
+    if !file_command(&first) { return Target::Other; }
+    let is_script = script(&first);
+    if is_script && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
+        return script_command(&first, raw, args);
+    }
+    let host_exe = host(&first).then(|| {
+        let exe = if first.to_ascii_lowercase().ends_with(".exe") { first.clone() } else { format!("{first}.exe") };
+        if first.contains(['\\', '/', ':']) { return exe; }
+        let path = system(&exe);
+        if Path::new(&path).is_file() { path } else { lookup(&exe).unwrap_or(path) }
+    });
+    if !cmd.starts_with('"') && !args.is_empty() && !first.to_ascii_lowercase().ends_with(".exe")
+        && host_exe.as_ref().is_none_or(|p| !Path::new(p).is_file())
+    {
+        if let Some(full) = unquoted_target(cmd) { return full; }
+        // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
+        if is_script && !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root() {
+            if let Some((exe, args)) = split_explicit_exe(cmd) {
+                return Target::Exe(exe, args);
+            }
+        }
+    }
+    if (is_script || host_exe.as_ref().is_some_and(|exe| !Path::new(exe).is_file())) && Path::new(&first).is_dir() {
+        return Target::Other;
+    }
+    if is_script { return script_command(&first, raw, args); }
+    if let Some(exe) = host_exe {
+        return Target::Exe(exe, expand_env(args));
+    }
+    if matches!(extension(&first).as_str(), "ps1" | "msc" | "msi" | "lnk" | "reg" | "inf") { return Target::Other; }
+    split_explicit_exe(cmd).map_or(Target::Other, |(exe, args)| Target::Exe(exe, args))
+}
+
+pub(crate) fn split_exe_command(cmd: &str) -> Option<(String, String)> {
+    match parse(cmd) {
+        Target::Exe(exe, args) => Some((exe, args)),
+        _ => None,
+    }
+}
+
+fn split_explicit_exe(cmd: &str) -> Option<(String, String)> {
+    if cmd.starts_with('"') {
+        let (raw, args) = first_arg(cmd);
+        let exe = expand_env(raw);
+        return exe.to_ascii_lowercase().ends_with(".exe").then(|| (exe, expand_env(args)));
+    }
+    let expanded = expand_env(cmd);
+    let low = expanded.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(rel) = low[from..].find(".exe") {
+        let end = from + rel + 4;
+        let exe = &expanded[..end];
+        let tail = &expanded[end..];
+        let valid_tail = tail.is_empty() || tail.starts_with(|ch: char| ch.is_ascii_whitespace());
+        let valid_exe = !exe.contains('"') && (exe.contains(['\\', '/']) || !exe.chars().any(char::is_whitespace));
+        if valid_tail && valid_exe {
+            return Some((exe.to_string(), tail.trim().to_string()));
+        }
+        from = end;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_keep_executable_arguments_and_expand_the_environment() {
+        let (exe, args) = split_exe_command(r#"cmd /c mkdir "%TEMP%\wr-ran""#).unwrap();
+        assert_eq!(exe, system_program("cmd"));
+        assert!(exe_exists(&exe));
+        assert_eq!(args, format!(r#"/c mkdir "{}\wr-ran""#, std::env::var("TEMP").unwrap()));
+        for name in ["cmd", "PoWeRsHeLl", "pwsh", "wscript", "CSCRIPT", "mshta"] {
+            for token in [name.to_owned(), format!(r#""{name}.EXE""#)] {
+                let (exe, args) = split_exe_command(&format!(r"{token} /c C:\tools\sync.exe")).unwrap();
+                assert!(exe.to_ascii_lowercase().ends_with(&format!("{}.exe", name.to_ascii_lowercase())));
+                assert_eq!(args, r"/c C:\tools\sync.exe");
+            }
+        }
+        assert_eq!(split_exe_command(r#""C:\My Tools\PwSh" -File "a b.ps1""#),
+            Some((r"C:\My Tools\PwSh.exe".into(), r#"-File "a b.ps1""#.into())));
+        assert_eq!(split_exe_command(r"%ProgramFiles%\PowerShell\7\pwsh -Command app.exe"),
+            Some((format!(r"{}\PowerShell\7\pwsh.exe", std::env::var("ProgramFiles").unwrap()), "-Command app.exe".into())));
+        assert_eq!(split_exe_command(r"%SystemRoot%\System32\cmd /c sync.exe"),
+            Some((format!(r"{}\System32\cmd.exe", std::env::var("SystemRoot").unwrap()), "/c sync.exe".into())));
+    }
+
+    #[test]
+    fn expanded_variables_can_include_host_switches() {
+        let (name, switches) = command_prefix(r#""C:\My Tools\pwsh.exe""#).unwrap();
+        let cmd = format!(r#""{name}" {switches} -File C:\jobs\sync.ps1"#);
+        assert_eq!(parse(&cmd), Target::Exe(r"C:\My Tools\pwsh.exe".into(), r"-File C:\jobs\sync.ps1".into()));
+        assert!(matches!(super::super::watch(&cmd), super::super::Watch::HostOrScript));
+        assert_eq!(command_prefix("cmd /c"), Some(("cmd", "/c")));
+        assert_eq!(command_prefix(r#""C:\My Tools\pwsh.exe" -File"#), Some((r"C:\My Tools\pwsh.exe", "-File")));
+        assert_eq!(command_prefix(r"C:\Program Files\PowerShell\7\pwsh"), None);
+    }
+
+    #[test]
+    fn expanded_commands_are_classified_by_the_program_not_the_argument() {
+        for (line, expected) in [
+            (r"C:\Tools\agent.exe C:\Jobs\login.cmd", Target::Exe(r"C:\Tools\agent.exe".into(), r"C:\Jobs\login.cmd".into())),
+            (r"C:\Jobs\login.cmd C:\Tools\sync.exe", Target::Script(r#"/d /s /c ""C:\Jobs\login.cmd" C:\Tools\sync.exe""#.into())),
+        ] {
+            let (name, args) = command_prefix(line).unwrap();
+            assert_eq!(parse(&format!(r#""{name}" {args}"#)), expected);
+        }
+    }
+
+    #[test]
+    fn drive_relative_commands_are_files_but_urls_are_not() {
+        assert_eq!(parse(r"C:tools\Agent.exe -bg"), Target::Exe(r"C:tools\Agent.exe".into(), "-bg".into()));
+        assert_eq!(parse(r"C:cmd /c sync.exe"), Target::Exe("C:cmd.exe".into(), "/c sync.exe".into()));
+        assert!(matches!(parse(r"C:tools\sync.cmd"), Target::Script(_)));
+        assert_eq!(parse("x://example.org/test.js"), Target::Other);
+    }
+
+    #[test]
+    fn keeps_verbatim_and_unquoted_executable_paths() {
+        assert_eq!(split_exe_command(r#""\\?\C:\Tools\Agent.exe" -bg"#),
+            Some((r"\\?\C:\Tools\Agent.exe".into(), "-bg".into())));
+        let base = format!("rs-shell-2985-{}", std::process::id());
+        let dir = Path::new(&std::env::var("TEMP").unwrap()).join(&base);
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["Node.js", "PowerShell"] {
+            let folder = dir.join(name);
+            std::fs::create_dir(&folder).unwrap();
+            assert_eq!(parse(&format!(r#""{}""#, folder.display())), Target::Other);
+        }
+        for file in ["PowerShell Tools.exe", "Example.cmd Tools.exe"] {
+            std::fs::write(dir.join(file), []).unwrap();
+            let path = format!(r"%TEMP%\{base}\{file}");
+            assert_eq!(split_exe_command(&format!("{path} -bg")), Some((expand_env(&path), "-bg".into())));
+        }
+        let home = dir.join("PowerShell Tools");
+        std::fs::create_dir(&home).unwrap();
+        let agent = home.join("Agent.exe");
+        std::fs::write(&agent, []).unwrap();
+        assert_eq!(command_prefix(&agent.to_string_lossy()), None);
+        let bin = dir.join("Program Files").join("PowerShell").join("7");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("pwsh.exe"), []).unwrap();
+        let cmd = format!(r"{}\pwsh -Command C:\tools\sync.exe", bin.display());
+        let result = split_exe_command(&cmd);
+        let script = bin.join("start.cmd");
+        std::fs::write(&script, []).unwrap();
+        let script_target = parse(&format!(r"{} C:\tools\sync.exe", script.display()));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(script_target, Target::Script(format!(r#"/d /s /c ""{}" C:\tools\sync.exe""#, script.display())));
+        assert_eq!(result, Some((format!(r"{}\pwsh.exe", bin.display()), r"-Command C:\tools\sync.exe".into())));
+    }
+
+    #[test]
+    fn relative_paths_with_spaces_keep_their_arguments() {
+        let dir = format!("Node.js Tools {}", std::process::id());
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(Path::new(&dir).join("start.cmd"), []).unwrap();
+        std::fs::write(Path::new(&dir).join("Agent.exe"), []).unwrap();
+        std::fs::write(Path::new(&dir).join("License"), []).unwrap();
+        let long = format!(r"{dir}\License Manager.exe");
+        std::fs::write(&long, []).unwrap();
+        assert_eq!(parse(&format!("{long} -bg")), Target::Exe(long, "-bg".into()));
+        for file in ["Notes.txt", "Agent.lnk"] {
+            let path = format!(r"{dir}\{file}");
+            std::fs::write(&path, []).unwrap();
+            assert_eq!(parse(&path), Target::Other);
+        }
+        let app = parse(&format!(r"{dir}\Agent.exe -bg"));
+        let target = parse(&format!(r"{dir}\start.cmd C:\tools\sync.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(app, Target::Exe(format!(r"{dir}\Agent.exe"), "-bg".into()));
+        assert_eq!(parse(&format!(r"{dir}\Agent.exe -bg")), app);
+        assert!(!exe_exists(&format!(r"{dir}\Agent.exe")));
+        assert_eq!(target, Target::Script(format!(r#"/d /s /c ""{dir}\start.cmd" C:\tools\sync.exe""#)));
+    }
+
+    #[test]
+    fn batch_files_exit_and_other_scripts_use_the_file_association() {
+        assert_eq!(parse(r#""C:\My Scripts\go.BAT" "C:\My Tools\sync.exe""#),
+            Target::Script(r#"/d /s /c ""C:\My Scripts\go.BAT" "C:\My Tools\sync.exe"""#.into()));
+        assert_eq!(parse(r#""%TEMP%\go.vbs" a.exe"#),
+            Target::Script(r#"/d /c start "" "%TEMP%\go.vbs" a.exe"#.into()));
+    }
+
+    #[test]
+    fn batch_on_path_keeps_its_executable_argument() {
+        let target = parse_with(r"wrapper.cmd run C:\tools\sync.exe", |_| unreachable!(), |name| {
+            assert_eq!(name, "wrapper.cmd");
+            Some(r"D:\bin\wrapper.cmd".into())
+        });
+        assert_eq!(target, Target::Script(r#"/d /s /c ""wrapper.cmd" run C:\tools\sync.exe""#.into()));
+    }
+
+    #[test]
+    fn portable_pwsh_uses_path_only_for_bare_names() {
+        let missing = |_: &str| r"Z:\missing\pwsh.exe".to_string();
+        let portable = r"D:\portable\pwsh.exe";
+        let target = parse_with("pwsh -File sync.ps1", missing, |name| {
+            assert_eq!(name, "pwsh.exe");
+            Some(portable.into())
+        });
+        assert_eq!(target, Target::Exe(portable.into(), "-File sync.ps1".into()));
+        let dir = format!("pwsh Portable {}", std::process::id());
+        std::fs::create_dir(&dir).unwrap();
+        let path = format!(r"{dir}\pwsh.exe");
+        std::fs::write(&path, []).unwrap();
+        let cmd = format!("{path} -File sync.ps1");
+        let relative = parse_with(&cmd, missing, |_| None);
+        let installed = parse_with(&cmd, |_| system_program("cmd"), |_| unreachable!());
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(relative, Target::Exe(path, "-File sync.ps1".into()));
+        assert_eq!(installed, Target::Exe(system_program("cmd"), cmd[5..].into()));
+    }
+}
