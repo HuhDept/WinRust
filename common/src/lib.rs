@@ -165,7 +165,7 @@ macro_rules! dot {
     };
 }
 
-/// `t!("русский", "english", ar: "الإنجليزية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
+/// `t!("русский", "english", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
 /// optional, in any order; a language without its arm shows the English text.
 #[macro_export]
 macro_rules! t {
@@ -179,7 +179,7 @@ macro_rules! t {
     }};
 }
 
-/// `tf!("русский {}", "english {}", ar: "الإنجليزية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
+/// `tf!("русский {}", "english {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
 /// checked at compile time). A language without its arm uses the English one.
 #[macro_export]
 macro_rules! tf {

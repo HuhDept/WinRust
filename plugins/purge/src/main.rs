@@ -215,7 +215,8 @@ fn main() {
         plan(has("--onedrive"), has("--edge"));
         print!("{}", t!("
 Это УДАЛИТ эти приложения НАВСЕГДА, отмены нет. Введите YES, чтобы продолжить: ", "
-This REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: ", ar: "\nهذا يزيل التطبيقات أعلاه نهائيًا، ولا تراجع. اكتب YES للمتابعة: ", ja: "
+This REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: ", ar: "
+هذا يزيل التطبيقات أعلاه نهائيًا، ولا تراجع. اكتب YES للمتابعة: ", ja: "
 上記のアプリを完全に削除します。元に戻せません。続けるには YES と入力してください: ", pt: "
 Isto REMOVE os aplicativos acima DEFINITIVAMENTE, não há como desfazer. Digite YES para continuar: ", zh: "
 这将永久删除上面的应用，无法撤销。输入 YES 继续: ", es: "
@@ -228,7 +229,8 @@ Esto QUITARÁ las aplicaciones anteriores PARA SIEMPRE; no se puede deshacer. Es
         let r = if line.trim() == "YES" { apply(has("--onedrive"), has("--edge")) } else { println!("{}", t!("Ничего не удалено.", "Nothing removed.", ar: "لم يُزَل شيء.", ja: "何も削除されませんでした。", pt: "Nada foi removido.", zh: "未移除任何内容。", es: "No se quitó nada.", de: "Nichts entfernt.", fr: "Aucun élément supprimé.", tr: "Hiçbir şey kaldırılmadı.", tw: "未移除任何項目。", uk: "Нічого не видалено.")); Ok(()) };
         println!("{}", t!("
 Нажмите Enter, чтобы закрыть.", "
-Press Enter to close.", ar: "\nاضغط Enter للإغلاق.", ja: "
+Press Enter to close.", ar: "
+اضغط Enter للإغلاق.", ja: "
 Enter キーを押すと閉じます。", pt: "
 Pressione Enter para fechar.", zh: "
 按 Enter 关闭。", es: "
