@@ -82,6 +82,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
     (102, "topbar-cal-jump.txt", true), // on: the months glide
+    (105, "topbar-start-pinned-only.txt", false),
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -275,28 +276,14 @@ pub(crate) fn toggle_flag(id: u8) {
     }
 }
 
-pub(super) fn flag_fn<const ID: u8>() -> Option<bool> {
-    flag_state(ID)
-}
-
+pub(super) fn flag_fn<const ID: u8>() -> Option<bool> { flag_state(ID) }
 pub(crate) fn choice_value<const ID: u8>() -> String {
     let (mut list, cur) = choices(ID);
     cur.filter(|&i| i < list.len()).map(|i| list.swap_remove(i)).unwrap_or_default()
 }
-
-pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
-    if matches!(id, 80..=84) { return enhancements::choices(id); }
-    sections::choices(id)
-}
-
-pub(crate) fn choose(id: u8, i: usize) {
-    if matches!(id, 80..=84) { return enhancements::choose(id, i); }
-    sections::choose(id, i);
-}
-
-pub(crate) fn rows() -> Vec<Row> {
-    sections::rows_for(cards::current_view())
-}
+pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) { if matches!(id, 80..=84) { enhancements::choices(id) } else { sections::choices(id) } }
+pub(crate) fn choose(id: u8, i: usize) { if matches!(id, 80..=84) { enhancements::choose(id, i); } else { sections::choose(id, i); } }
+pub(crate) fn rows() -> Vec<Row> { sections::rows_for(cards::current_view()) }
 
 #[cfg(test)]
 mod tests {
@@ -547,5 +534,45 @@ mod tests {
         assert_eq!(read_opt_in(&dir, editors::ISLAND_OPACITY_FILE), None);
         assert!(!dir.join(editors::ISLAND_OPACITY_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn start_pinned_only_flag_is_unique_defaults_off_persists_and_resets() {
+        use std::collections::HashSet;
+        let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == 105).expect("missing StartPinnedOnly flag 105");
+        assert_eq!(file, "topbar-start-pinned-only.txt");
+        assert!(!inv);
+        assert_ne!(105, tiler::FLAG);
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&105));
+
+        let mut seen = HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id as u8), "duplicate FLAGS id {id}");
+        }
+        let mut row_ids = HashSet::new();
+        for view in [cards::TopbarView::Island, cards::TopbarView::Position, cards::TopbarView::Buttons, cards::TopbarView::Windows, cards::TopbarView::Shots, cards::TopbarView::Clock, cards::TopbarView::More, cards::TopbarView::Enhancements] {
+            for row in sections::rows_for(view) {
+                let inner = match row { Row::Hint(r, _) => *r, other => other };
+                if let Row::Switch(_, _, Op::BarFlag(id)) = inner {
+                    assert!(row_ids.insert(id), "duplicate BarFlag id {id}");
+                }
+            }
+        }
+        assert!(row_ids.contains(&105));
+
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(105))))));
+
+        let dir = std::env::temp_dir().join(format!("wr_start_pinned_only_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, file), None);
+        write_opt_in(&dir, file, 1);
+        assert_eq!(read_opt_in(&dir, file), Some(1));
+        write_opt_in(&dir, file, 0);
+        assert_eq!(read_opt_in(&dir, file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(include_str!("editors.rs").contains("\"topbar-start-pinned-only.txt\""));
     }
 }

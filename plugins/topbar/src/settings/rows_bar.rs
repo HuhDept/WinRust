@@ -201,6 +201,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             unsafe { crate::fly::pinned_page_option_changed() };
             crate::fly::preview_start_settings();
         })),
+        start_pinned_only_row(),
     ];
     rows.extend(start_power_rows());
     rows.extend([

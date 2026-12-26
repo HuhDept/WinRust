@@ -46,6 +46,52 @@ pub(super) unsafe fn draw_tile_label(dc: HDC, label: &str, rc: RECT) {
     winrust_common::dwrite::draw_text(dc, label, rc, pal().text, DT_CENTER | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
 }
 
+/// Draws the empty-state hint shown when "Pinned items only" is enabled and no items are pinned yet.
+pub(in crate::fly::draw) unsafe fn draw_pinned_only_empty(dc: HDC, rc: RECT, f_semi: HFONT, f_txt: HFONT) {
+    let w = (rc.right - rc.left).max(1);
+    let flags = DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX;
+    let heading = t!(
+        "Закреплённых элементов пока нет",
+        "No pinned items yet",
+        ja: "ピン留めされた項目はまだありません",
+        pt: "Nenhum item fixado ainda",
+        zh: "暂无固定项",
+        cs: "Zatím žádné připnuté položky",
+        es: "Aún no hay elementos anclados",
+        de: "Noch keine angehefteten Elemente",
+        fr: "Aucun élément épinglé pour le moment",
+        tr: "Henüz sabitlenmiş öğe yok",
+        tw: "尚未釘選任何項目",
+        ko: "고정된 항목이 아직 없습니다",
+        uk: "Закріплених елементів поки немає",
+        ar: "لا توجد عناصر مثبّتة بعد"
+    );
+    let hint = t!(
+        "Введите название для поиска и нажмите правой кнопкой по приложению, чтобы закрепить его.",
+        "Type to search and right-click an app to pin it.",
+        ja: "入力して検索し、アプリを右クリックしてスタートに追加できます。",
+        pt: "Digite para pesquisar e clique com o botão direito em um app para fixá-lo.",
+        zh: "输入内容进行搜索，右键点击应用即可将其固定到开始菜单。",
+        cs: "Začněte psát pro vyhledání a kliknutím pravým tlačítkem aplikaci připněte.",
+        es: "Escribe para buscar y haz clic derecho en una aplicación para anclarla.",
+        de: "Tippen Sie zum Suchen und klicken Sie mit der rechten Maustaste auf eine App, um sie anzuheften.",
+        fr: "Saisissez du texte pour rechercher et faites un clic droit sur une application pour l’épingler.",
+        tr: "Aramak için yazın ve sabitlemek istediğiniz uygulamaya sağ tıklayın.",
+        tw: "輸入以搜尋，並對應用程式按右鍵即可釘選。",
+        ko: "입력하여 검색한 뒤 앱을 마우스 오른쪽 버튼으로 클릭하여 고정하세요.",
+        uk: "Введіть назву для пошуку та клацніть правою кнопкою по програмі, щоб закріпити її.",
+        ar: "اكتب للبحث وانقر بزر الفأرة الأيمن على أي تطبيق لتثبيته."
+    );
+    SelectObject(dc, f_semi);
+    let head_h = winrust_common::dwrite::measure_text(dc, heading, w, flags).1.max(sc(22));
+    winrust_common::dwrite::draw_text(dc, heading, RECT { bottom: (rc.top + head_h + sc(4)).min(rc.bottom), ..rc }, pal().text, flags);
+    SelectObject(dc, f_txt);
+    let body_top = rc.top + head_h + sc(8);
+    if body_top < rc.bottom {
+        winrust_common::dwrite::draw_text(dc, hint, RECT { top: body_top, ..rc }, pal().dim, flags);
+    }
+}
+
 /// Draws an All-apps or search row label, reserving right-hand space for `kind` only when `kind` is non-empty.
 pub(super) unsafe fn draw_list_row_text(dc: HDC, rc: RECT, text_left: i32, name: &str, kind: &str, f_txt: HFONT, f_small: HFONT) {
     let right_pad = sc(12);

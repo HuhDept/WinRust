@@ -164,4 +164,4 @@ pub(in crate::fly) use group::{activate_pin_group_sel, char_byte_idx, close_pin_
 pub(in crate::fly) use rename::{commit_group_rename, handle_group_rename_char, handle_group_rename_key, handle_group_rename_move, start_group_rename};
 pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
 pub(in crate::fly) use drag_drop::{finish_pin_drag};
-pub(in crate::fly) use drag::sync_start_after_pin_change;
+pub(in crate::fly) use drag::{on_pins_option_changed, sync_start_after_pin_change};

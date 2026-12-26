@@ -77,6 +77,11 @@ pub(crate) fn start_recent_layout() -> StartRecentLayout {
     StartRecentLayout::from_opt(opt(Opt::StartRecent))
 }
 
+/// Whether Start shows only manually pinned items and groups when the search query is empty.
+pub(crate) fn start_pinned_only() -> bool {
+    opt(Opt::StartPinnedOnly) != 0
+}
+
 #[cfg(test)]
 #[test]
 fn start_recent_layout_preserves_the_legacy_flag() {

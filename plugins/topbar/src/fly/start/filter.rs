@@ -58,7 +58,7 @@ pub(super) fn select_windows_recent(history: &[String], eligible: impl Fn(&str) 
 
 /// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
 fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
-    if crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
+    if crate::start_pinned_only() || crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
         return (all, Seg { at: 0, n: 0, new: 0 });
     }
     if WINDOWS_RECENT.with_borrow(Vec::is_empty) {
@@ -113,8 +113,9 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
 fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let start_mac = crate::start_mac();
-    let recent = if start_mac { cfg.recent as usize } else { 0 };
-    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64, crate::start_prefs::generation());
+    let pinned_only = crate::start_pinned_only();
+    let recent = if start_mac && !pinned_only { cfg.recent as usize } else { 0 };
+    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 10 | (recent as u64) << 3 | (pinned_only as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64, crate::start_prefs::generation());
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
@@ -141,29 +142,36 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         } else {
             Vec::new()
         };
-        let keys: Vec<(Option<&str>, Option<&str>)> = apps.iter().map(|a| (a.group.as_deref(), a.path_str.strip_prefix(GROUP))).collect();
-        let mut v = v;
-        if recent > 0 {
-            // the macOS style: the recent apps lead the list, after what is pinned
-            let taken: Vec<&str> = v.iter().chain(&tiles).filter_map(|&i| apps.get(i).map(|a| a.lower.as_str())).collect();
-            let born = BORN.lock().unwrap();
-            let known: Vec<(usize, u64, u64, u32)> = apps
-                .iter()
-                .enumerate()
-                .filter(|(_, a)| !a.is_group && !taken.contains(&a.lower.as_str()))
-                .map(|(i, a)| {
-                    let name = if a.is_store { a.lower.clone() } else { std::path::Path::new(&a.path_str).file_stem().unwrap_or_default().to_string_lossy().to_lowercase() };
-                    (i, born.as_ref().and_then(|b| b.get(&a.path_str)).copied().unwrap_or(0), crate::last_used(&name), crate::uses(&name))
-                })
-                .collect();
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let (first, new) = pick_recent(&known, now, recent);
-            seg = Seg { at: v.len(), n: first.len(), new };
-            v.extend(first);
+        if pinned_only {
+            if start_mac {
+                seg = Seg { at: v.len(), n: 0, new: 0 };
+            }
+            v
+        } else {
+            let keys: Vec<(Option<&str>, Option<&str>)> = apps.iter().map(|a| (a.group.as_deref(), a.path_str.strip_prefix(GROUP))).collect();
+            let mut v = v;
+            if recent > 0 {
+                // the macOS style: the recent apps lead the list, after what is pinned
+                let taken: Vec<&str> = v.iter().chain(&tiles).filter_map(|&i| apps.get(i).map(|a| a.lower.as_str())).collect();
+                let born = BORN.lock().unwrap();
+                let known: Vec<(usize, u64, u64, u32)> = apps
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| !a.is_group && !taken.contains(&a.lower.as_str()))
+                    .map(|(i, a)| {
+                        let name = if a.is_store { a.lower.clone() } else { std::path::Path::new(&a.path_str).file_stem().unwrap_or_default().to_string_lossy().to_lowercase() };
+                        (i, born.as_ref().and_then(|b| b.get(&a.path_str)).copied().unwrap_or(0), crate::last_used(&name), crate::uses(&name))
+                    })
+                    .collect();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let (first, new) = pick_recent(&known, now, recent);
+                seg = Seg { at: v.len(), n: first.len(), new };
+                v.extend(first);
+            }
+            let first = v.len();
+            // the programs only a search found are no part of the list, unless pinned
+            grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
         }
-        let first = v.len();
-        // the programs only a search found are no part of the list, unless pinned
-        grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);

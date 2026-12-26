@@ -15,12 +15,20 @@ fn pin_file() -> PathBuf {
     appdata_file("topbar-start.txt")
 }
 
+pub(super) fn load_pins_from_path(path: &std::path::Path, default_group: &str) -> Option<crate::start_pins::PinLayout> {
+    match std::fs::read_to_string(path) {
+        Ok(s) => Some(crate::start_pins::PinLayout::parse_with_default(&s, default_group)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Default::default()),
+        Err(_) => None, // unreadable: keep what we have rather than save an empty list over it
+    }
+}
+
+pub(super) fn save_pins_to_path(path: &std::path::Path, layout: &crate::start_pins::PinLayout) -> std::io::Result<()> {
+    winrust_common::style::write_atomic_bytes(path, layout.serialize().as_bytes()) // never half a list
+}
+
 pub(in crate::fly) fn pinned_load() {
-    let next = match std::fs::read_to_string(pin_file()) {
-        Ok(s) => crate::start_pins::PinLayout::parse_with_default(&s, default_group_name()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-        Err(_) => return, // unreadable: keep what we have rather than save an empty list over it
-    };
+    let Some(next) = load_pins_from_path(&pin_file(), default_group_name()) else { return };
     let mut g = lock_pins();
     if *g != next {
         *g = next;
@@ -30,7 +38,7 @@ pub(in crate::fly) fn pinned_load() {
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    let _ = winrust_common::style::write_atomic_bytes(&pin_file(), layout.serialize().as_bytes()); // never half a list
+    let _ = save_pins_to_path(&pin_file(), layout);
 }
 
 fn resolved_pin_target(path: &str) -> String {
@@ -245,6 +253,42 @@ mod tests {
         assert_eq!(pin_name_key(a), pin_name_key(b));
         assert_eq!(pin_name_key(a), pin_name_key(c));
         assert_ne!(pin_name_key(r"C:\x\Chrome.lnk"), pin_name_key(r"C:\x\Chrome Beta.lnk"));
+    }
+
+    #[test]
+    fn pins_file_round_trip_preserves_custom_order_groups_files_and_empty_state() {
+        let dir = std::env::temp_dir().join(format!("winrust-start-pins-io-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("topbar-start.txt");
+
+        // Missing file loads as empty without seeding default apps.
+        assert_eq!(load_pins_from_path(&file, "New group"), Some(crate::start_pins::PinLayout::default()));
+
+        // Non-alphabetical custom order, groups, and a pinned document file round-trip intact.
+        let mut layout = crate::start_pins::PinLayout::default();
+        assert!(layout.pin(r"C:\Apps\Zed.lnk"));
+        assert!(layout.pin(r"C:\Docs\notes.txt"));
+        assert!(layout.pin(r"C:\Apps\Alpha.lnk"));
+        assert!(layout.pin(r"C:\Apps\Code.lnk"));
+        assert_eq!(layout.drop_on_top(3, 2, "Dev"), Some(2));
+        assert!(layout.reorder_top(2, 0));
+        save_pins_to_path(&file, &layout).unwrap();
+
+        let loaded = load_pins_from_path(&file, "New group").unwrap();
+        assert_eq!(loaded, layout);
+        assert_eq!(
+            loaded.all_paths(),
+            vec![r"C:\Apps\Alpha.lnk", r"C:\Apps\Code.lnk", r"C:\Apps\Zed.lnk", r"C:\Docs\notes.txt"]
+        );
+
+        // Explicitly removing all pins writes an empty file that stays empty on reload.
+        let empty = crate::start_pins::PinLayout::default();
+        save_pins_to_path(&file, &empty).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+        assert_eq!(load_pins_from_path(&file, "New group"), Some(empty));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

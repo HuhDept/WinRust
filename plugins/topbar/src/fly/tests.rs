@@ -3,6 +3,9 @@
 use super::*;
 
 #[cfg(test)]
+pub(in crate::fly) use fly_tests::START_PANEL_TEST_LOCK;
+
+#[cfg(test)]
 mod tile_glide_tests {
     #[test]
     fn glides_reach_their_place() {
@@ -261,8 +264,8 @@ mod fly_tests {
 
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
-    // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
-    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Both live Start-panel tests and Start-layout tests share process-global START_HW, PIN_LAYOUT, APPS, and Win32 foreground state.
+    pub(in crate::fly) static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn win_button_always_opens_start() {
@@ -882,6 +885,7 @@ mod classic_flyout_tests {
 
     #[test]
     fn overdue_ghost_is_swept_and_external_destroy_clears_open_state() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!panel::ghost_overdue(0, 10_000));
         assert!(!panel::ghost_overdue(1_000, 1_499));
         assert!(panel::ghost_overdue(1_000, 1_500));

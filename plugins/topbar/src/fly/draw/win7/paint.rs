@@ -2,7 +2,7 @@ use super::*;
 use super::layout::{content_bottom, divider_x, footer_rect, rows_bottom, search_rect, shutdown_rect};
 
 /// Draw the Win7-style Start menu: two columns on a sleek dark surface.
-pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, _f_semi: HFONT, f_title: HFONT) {
+pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT) {
     let over = OVER.get();
     let q = QUERY.with_borrow(|q| q.clone());
     let p = pal();
@@ -39,6 +39,9 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     let saved = SaveDC(dc);
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     SelectObject(dc, f_txt);
+    if pin_n == 0 && f.is_empty() && q_empty && crate::start_pinned_only() {
+        draw_pinned_only_empty(dc, RECT { left: sc(MARGIN + 8), top: sc(TOP_MARGIN + 12), right: sc(MARGIN + LEFT_W - 8), bottom: sc(rows_bottom(h) - 8) }, f_semi, f_txt);
+    }
     for i in 0..pin_n {
         let Some(rc) = row_clip(left_row(i, sy), h) else { continue };
         let item = &pin_items[i];
