@@ -1,4 +1,4 @@
-use super::playlist::{folder_of, is_media, is_video, m3u, neighbour, srt, tick_repaints};
+use super::playlist::{after_end, folder_of, is_media, is_video, m3u, neighbour, srt, tick_repaints};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use super::layout::layout;
 use super::state::*;
@@ -68,6 +68,7 @@ pub(super) fn open(h: HWND, p: PathBuf) {
         }
     }
     PLAYER.set(new);
+    PLAYED.set(false);
     if RATE.get() != 1.0 {
         set_rate(RATE.get());
     }
@@ -163,7 +164,6 @@ pub(super) fn set_rate(rate: f32) {
     }
 }
 
-
 pub(super) fn state(p: &IMFPMediaPlayer) -> MFP_MEDIAPLAYER_STATE {
     unsafe { p.GetState() }.unwrap_or(MFP_MEDIAPLAYER_STATE_EMPTY)
 }
@@ -189,7 +189,6 @@ pub(super) fn position_and_duration(p: &IMFPMediaPlayer) -> (i64, i64) {
     let t100ns: *const GUID = &MFP_POSITIONTYPE_100NS;
     unsafe { (time(p.GetPosition(t100ns)), time(p.GetDuration(t100ns))) }
 }
-
 
 /// While a film plays, Windows neither turns the screen off nor goes to sleep. It holds for this thread until it is taken back.
 fn keep_awake(on: bool) {
@@ -237,6 +236,7 @@ pub(super) fn tick(h: HWND) {
         PROG.set((pos as f64 / len as f64).clamp(0.0, 1.0) as f32);
     }
     let st = state(&p);
+    PLAYED.set(PLAYED.get() || st == MFP_MEDIAPLAYER_STATE_PLAYING);
     if PENDING.get() > 0 {
         PENDING.set(PENDING.get() - 1);
     } else {
@@ -254,8 +254,12 @@ pub(super) fn tick(h: HWND) {
                 info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)"));
             }
         }
-    } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {
-        step(h, 1);
+    } else if st == MFP_MEDIAPLAYER_STATE_STOPPED && PLAYED.take() {
+        // the end: nothing else stops it. MFPlay is back at the beginning by now, so the position says nothing
+        let by = after_end(REPEAT.get(), CURRENT.get(), LIST.with_borrow(Vec::len));
+        if by == Some(0) {
+            let _ = unsafe { p.Play() };
+        } else if let Some(by) = by { step(h, by) }
     }
     if tick_repaints(SHOWN.get(), shown(), len, sub_changed, WAIT.get() > 0) {
         redraw(h);

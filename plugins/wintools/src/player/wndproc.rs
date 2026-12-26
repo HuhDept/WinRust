@@ -245,6 +245,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 redraw(h);
             }
             id @ 30..=35 => set_rate(RATES[id - 30]),
+            id @ 50..=52 => REPEAT.set(REPEATS[id - 50].1),
             40 => seek_by(h, -5),
             41 => seek_by(h, 5),
             id @ 42..=43 => {
