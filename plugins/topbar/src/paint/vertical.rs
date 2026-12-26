@@ -111,7 +111,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     if vol_slot() > 0 && !crate::status::themes::speaker(dc, cx, y1 + sc(SYS_VOL)/2, icon_sc(19).min(sc(SYS_VOL)), pal().text) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-        text(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+        if crate::tray_grid::active() {
+            crate::tray_grid::ink_glyph(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text });
+        } else {
+            text(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+        }
     }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
@@ -125,7 +129,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             fill(dc, RECT { left: bx + bw + sc(1), top: by + sc(3), right: bx + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1));
         }
         SelectObject(dc, f_small);
-        text(dc, &format!("{pct}%"), cell(y1 + sc(vol_slot() + SYS_BAT_W + 8), sc(18)), pal().text, DT_CENTER);
+        if crate::tray_grid::active() {
+            crate::tray_grid::ink_text(dc, &format!("{pct}%"), cell(y1 + sc(vol_slot() + SYS_BAT_W + 8), sc(18)), pal().text, DT_CENTER);
+        } else {
+            text(dc, &format!("{pct}%"), cell(y1 + sc(vol_slot() + SYS_BAT_W + 8), sc(18)), pal().text, DT_CENTER);
+        }
     }
 
     if l.clock.1 <= l.clock.0 { return; }
