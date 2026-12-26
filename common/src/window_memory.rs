@@ -1,5 +1,5 @@
 //! The size and place a program's window had when it closed, for the next time it opens.
-use std::{mem::size_of, path::PathBuf};
+use std::mem::size_of;
 
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -11,10 +11,9 @@ use windows_sys::Win32::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Saved { max: bool, x: i32, y: i32, w: i32, h: i32, dpi: i32 }
 
-/// %APPDATA%\WinRust\windows\`name`.txt: `max|normal x y width height dpi`.
-fn file(name: &str) -> Option<PathBuf> {
-    std::env::var_os("APPDATA").filter(|a| !a.is_empty()).map(|a| PathBuf::from(a).join(r"WinRust\windows").join(format!("{name}.txt")))
-}
+/// A value for each program: `max|normal x y width height dpi`. Not a file: some of them run elevated, and in a folder the user
+/// can write to, a link could lead such a write anywhere.
+const KEY: &str = r"HKCU\Software\WinRust\Windows";
 
 fn parse(s: &str) -> Option<Saved> {
     let mut it = s.split_whitespace();
@@ -46,7 +45,7 @@ fn work_of(m: HMONITOR) -> Option<(i32, i32, i32, i32)> {
 
 /// Gives a window that is not shown yet the size and place it closed with. Returns what `ShowWindow` is to be called with.
 pub fn restore(h: HWND, name: &str) -> SHOW_WINDOW_CMD {
-    let Some(s) = file(name).and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| parse(&t)) else { return SW_SHOW };
+    let Some(s) = crate::reg::get_text(KEY, name).and_then(|t| parse(&t)) else { return SW_SHOW };
     unsafe {
         let title = RECT { left: s.x, top: s.y, right: s.x + s.w, bottom: s.y + 32 };
         let mut monitor = MonitorFromRect(&title, MONITOR_DEFAULTTONULL);
@@ -75,9 +74,7 @@ pub fn save(h: HWND, name: &str) {
     if !framed || unsafe { GetWindowPlacement(h, &mut wp) } == 0 { return; }
     let max = wp.showCmd == SW_SHOWMAXIMIZED as u32 || wp.showCmd == SW_SHOWMINIMIZED as u32 && wp.flags & WPF_RESTORETOMAXIMIZED != 0;
     let r = wp.rcNormalPosition;
-    let Some(f) = file(name) else { return };
-    let _ = f.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(f, format!("{} {} {} {} {} {}", if max { "max" } else { "normal" }, r.left, r.top, r.right - r.left, r.bottom - r.top, unsafe { GetDpiForWindow(h) }));
+    crate::reg::set_text(KEY, name, &format!("{} {} {} {} {} {}", if max { "max" } else { "normal" }, r.left, r.top, r.right - r.left, r.bottom - r.top, unsafe { GetDpiForWindow(h) }));
 }
 
 #[cfg(test)]
