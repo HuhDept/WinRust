@@ -287,6 +287,39 @@ mod fly_tests {
     }
 
     #[test]
+    fn oxid_flyout_never_uses_deferred_ghost_fade_out() {
+        use super::should_fade_out;
+        assert!(!should_fade_out(true, true));
+        assert!(!should_fade_out(true, false));
+        assert!(should_fade_out(false, true));
+        assert!(!should_fade_out(false, false));
+    }
+
+    #[test]
+    fn oxid_close_destroys_window_immediately_without_ghost() {
+        use super::*;
+        unsafe {
+            let class = crate::wide("STATIC");
+            let make = || CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let hw = make();
+            assert!(!hw.is_null() && IsWindow(hw) != 0);
+            FH.set(hw);
+            FLY.set(Some(Kind::Start));
+            close_with(true, true);
+            assert_eq!(IsWindow(hw), 0, "Oxid Start window must be destroyed immediately on close()");
+            assert!(GHOST.get().0.is_null(), "Oxid close() must not leave a DwmFlush-dependent GHOST window");
+            // Even if a stale GHOST exists when FH is already null, close() clears it in Oxid mode.
+            let stale = make();
+            assert!(!stale.is_null() && IsWindow(stale) != 0);
+            GHOST.set((stale, 1, (0, 0)));
+            close_with(true, true);
+            assert_eq!(IsWindow(stale), 0, "stale GHOST must be destroyed on close() in Oxid mode");
+            assert!(GHOST.get().0.is_null());
+            close_now();
+        }
+    }
+
+    #[test]
     fn ranking() {
         assert_eq!(score("visual studio code", "vis"), Some(0));
         assert_eq!(score("visual studio code", "cod"), Some(1));

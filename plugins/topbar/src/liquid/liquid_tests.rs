@@ -222,6 +222,36 @@ fn forget_removes_window_from_aside_and_tilt_without_touching_others() {
     assert!(TILT.with_borrow(|m| !m.contains_key(&(a as isize)) && !m.contains_key(&(b as isize))));
 }
 
+#[test]
+fn gpu_miss_policy_prevents_wm_paint_storms_and_pauses_wedged_worker() {
+    use super::gpu::{GpuMiss, miss_action};
+    // Queue full or bad/empty pixels (e.g. lost device or wedged worker): never trigger tight WM_PAINT retry, pause quickly.
+    let mut fails = 0;
+    for step in 0..4 {
+        let (next, pause, retry) = miss_action(GpuMiss::QueueFull, fails, true, true);
+        assert!(!retry, "queue-full must never immediately re-invalidate inside WM_PAINT");
+        assert_eq!(pause, step == 3);
+        fails = next;
+    }
+    assert_eq!(fails, 0);
+
+    let (next, pause, retry) = miss_action(GpuMiss::BadReply, 750, true, true);
+    assert_eq!((next, pause, retry), (0, true, false));
+
+    // Pending job: wait for worker's own InvalidateRect; pause once hung.
+    assert_eq!(miss_action(GpuMiss::Pending { hung: false, waited_ms: 150 }, 0, true, true), (151, false, false));
+    assert_eq!(miss_action(GpuMiss::Pending { hung: true, waited_ms: 0 }, 0, true, true), (0, true, false));
+
+    // Superseded job: retries once only when worker is healthy, visible, and not paused.
+    assert_eq!(miss_action(GpuMiss::Superseded, 0, true, true), (1, false, true));
+    assert_eq!(miss_action(GpuMiss::Superseded, 0, true, false), (1, false, false));
+    assert_eq!(miss_action(GpuMiss::Superseded, 0, false, true), (1, false, false));
+    assert_eq!(miss_action(GpuMiss::Superseded, 999, true, true), (0, true, false));
+
+    // Disconnected/unavailable worker pauses immediately without retrying.
+    assert_eq!(miss_action(GpuMiss::Unavailable, 0, true, true), (0, true, false));
+}
+
 /// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`
 #[test]
 #[ignore]
