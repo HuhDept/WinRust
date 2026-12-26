@@ -1,6 +1,5 @@
 //! Scheduled task access shared by the installer and Settings.
 use crate::apartment::Apartment;
-use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler};
 use windows::Win32::System::Variant::VARIANT;
@@ -36,31 +35,24 @@ pub fn root() -> Result<Folder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    // Topbar launches require the verified, session-specific paths below or in restart_stale.
-    if name.eq_ignore_ascii_case("topbar") { return Err(name.into()); }
-    let folder = root()?;
-    unsafe { folder.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }
-        .map(|_| ())
-        .map_err(|e| format!("task {name}: {e}"))
+    run_task(name, None)
 }
 
-pub use topbar::run_installed_bar;
+/// The installer already resolved the desktop user, possibly through the shell process.
+pub fn run_installed_bar(sid: &str) -> Result<(), String> {
+    run_task("topbar", Some(sid))
+}
 
-/// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
-pub fn run_prefix(prefix: &str) -> usize {
-    let Ok(folder) = root() else { return 0 };
-    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
-    let count = unsafe { tasks.Count() }.unwrap_or(0);
-    let mut started = 0;
-    for i in 1..=count {
-        let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
-        let Ok(name) = (unsafe { t.Name() }) else { continue };
-        if !name.to_string().starts_with(prefix) {
-            continue;
-        }
-        if unsafe { t.Enabled() }.ok() == Some(VARIANT_TRUE) && unsafe { t.Run(&VARIANT::default()) }.is_ok() {
-            started += 1;
-        }
+fn run_task(name: &str, installed_for: Option<&str>) -> Result<(), String> {
+    let folder = root()?;
+    unsafe {
+        folder.GetTask(&BSTR::from(name)).and_then(|t| {
+            if name == "topbar" {
+                topbar::check_before_run(&t, installed_for)?;
+            }
+            t.Run(&VARIANT::default())
+        })
     }
-    started
+    .map(|_| ())
+    .map_err(|e| format!("task {name}: {e}"))
 }

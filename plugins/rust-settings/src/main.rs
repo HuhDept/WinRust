@@ -114,10 +114,11 @@ fn main() {
         if target != "all" && winrust_common::install::component_exe_paths(target).is_empty() {
             std::process::exit(2);
         }
+        let run_bar = |name: &str| name == "topbar" && winrust_common::task::run(name).is_ok();
         let r = if target == "all" {
-            winrust_common::install::restart_all_stale_components(|t| winrust_common::task::run(t).is_ok(), winrust_common::task::run_prefix).map(|_| ())
+            winrust_common::install::restart_all_stale_components(run_bar, |_| 0).map(|_| ())
         } else {
-            winrust_common::install::restart_stale_component(target, |t| winrust_common::task::run(t).is_ok(), winrust_common::task::run_prefix)
+            winrust_common::install::restart_stale_component(target, run_bar, |_| 0)
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }

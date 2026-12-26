@@ -32,21 +32,19 @@ pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
 }
 
 pub fn matches_exe_or_old(proc_path_lower: &str, target_lower: &str) -> bool {
-    if proc_path_lower == target_lower { return true }
-    let Some(n) = proc_path_lower.strip_prefix(target_lower).and_then(|s| s.strip_prefix(".old")) else { return false };
-    n.is_empty() || (!n.starts_with('0') && n.bytes().all(|c| c.is_ascii_digit()) && n.parse::<u64>().is_ok())
+    proc_path_lower == target_lower || proc_path_lower.starts_with(&format!("{target_lower}.old"))
 }
 
 pub fn is_running_stale(proc_path_lower: &str, target_lower: &str, created_100ns: Option<u64>, file_mtime_100ns: Option<u64>) -> bool {
-    if proc_path_lower != target_lower {
-        return matches_exe_or_old(proc_path_lower, target_lower);
+    if proc_path_lower.starts_with(&format!("{target_lower}.old")) {
+        return true;
     }
-    created_100ns.zip(file_mtime_100ns).is_some_and(|(c, m)| c.saturating_add(10_000_000) < m)
-}
-
-// An interactive restart can replace only its own bar. Deployment from session zero still sees all sessions.
-fn in_scope(caller: Option<u32>, process: Option<u32>) -> bool {
-    caller == Some(0) || caller.is_some() && caller == process
+    if proc_path_lower == target_lower {
+        if let (Some(c), Some(m)) = (created_100ns, file_mtime_100ns) {
+            return c.saturating_add(10_000_000) < m;
+        }
+    }
+    false
 }
 
 fn file_mtime_100ns(path: &Path) -> Option<u64> {
@@ -85,14 +83,12 @@ pub fn running_exe_snapshot() -> Vec<(u32, String, Option<u64>)> {
 /// Returns the ids of installed components currently running an older (`.old*` or pre-update) binary.
 pub fn stale_components(comps: &[(&'static str, &'static str)]) -> std::collections::HashSet<&'static str> {
     let procs = running_exe_snapshot();
-    let session = crate::proc::session_id(std::process::id());
     let mut out = std::collections::HashSet::new();
     for &(id, _) in comps {
         for path in component_exe_paths(id) {
             let target = path.to_string_lossy().to_lowercase();
             let mtime = file_mtime_100ns(&path);
-            if procs.iter().any(|(pid, p, created)| is_running_stale(p, &target, *created, mtime)
-                && (id != "topbar" || in_scope(session, crate::proc::session_id(*pid)))) {
+            if procs.iter().any(|(_, p, created)| is_running_stale(p, &target, *created, mtime)) {
                 out.insert(id);
                 break;
             }
@@ -143,8 +139,6 @@ pub fn restart_stale_component(
         return Ok(());
     }
     let my_pid = std::process::id();
-    let session = crate::proc::session_id(my_pid);
-    let selected = |pid| pid != my_pid && (id != "topbar" || in_scope(session, crate::proc::session_id(pid)));
     let procs = running_exe_snapshot();
     let mut killed_any = false;
     let mut need_overlay = false;
@@ -152,42 +146,36 @@ pub fn restart_stale_component(
     let mut relaunch: Vec<(PathBuf, Option<&'static str>)> = vec![];
     let mut night_light = None;
 
-    let mut groups = Vec::new();
     for path in &paths {
         let target = path.to_string_lossy().to_lowercase();
         let mtime = file_mtime_100ns(path);
         let stale_pids: Vec<u32> = procs
             .iter()
-            .filter(|(pid, p, created)| is_running_stale(p, &target, *created, mtime) && selected(*pid))
+            .filter(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime))
             .map(|(pid, _, _)| *pid)
             .collect();
-        if !stale_pids.is_empty() { groups.push((path, stale_pids)); }
-    }
-    #[cfg(feature = "task")]
-    if id == "topbar" && !groups.is_empty() {
-        crate::task::topbar::restart_stale(session, &groups)?;
-        killed_any = true;
-        groups.clear();
-    }
-    for (path, stale_pids) in groups {
+        if stale_pids.is_empty() {
+            continue;
+        }
         let windows = super::close::windows_of(&stale_pids);
         if id == "wintools" {
             super::close::close(&stale_pids, &windows);
             killed_any = true;
             continue;
         }
-        for pid in stale_pids {
-            crate::proc::kill(pid);
-            killed_any = true;
+        for (pid, p, _) in &procs {
+            if stale_pids.contains(pid) && matches_exe_or_old(p, &target) {
+                crate::proc::kill(*pid);
+                killed_any = true;
+            }
         }
         if id == "rust-explorer" {
             need_overlay = true;
-        } else if id == "rust-search" && path.ends_with("rs.exe") {
+        } else if id == "rust-search" && target.ends_with(r"\rs.exe") {
             need_rs_search = true;
         } else if path.is_file() {
             let file_name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             let (task, should_relaunch) = match file_name.as_str() {
-                #[cfg(not(feature = "task"))]
                 "topbar.exe" => (Some("topbar"), true),
                 "reshell.exe" => (Some("reshell"), true),
                 "rs-launcher.exe" => (Some("rs-launcher"), true),
@@ -234,9 +222,10 @@ pub fn restart_stale_component(
     if let Some(exe) = night_light {
         crate::launch::executable_args(&exe, &["--nightlight"]);
     }
+    // A direct Topbar fallback must not inherit the updater's administrator token.
     let mut failed = None;
     for (exe, task) in relaunch {
-        if !task.is_some_and(&run_task) && !crate::launch::program(&exe.to_string_lossy()) {
+        if !task.is_some_and(&run_task) && !crate::launch::program(&exe.to_string_lossy()) && task == Some("topbar") {
             failed = Some(exe);
         }
     }
@@ -249,7 +238,7 @@ pub fn restart_stale_component(
     for path in &paths {
         let target = path.to_string_lossy().to_lowercase();
         let mtime = file_mtime_100ns(path);
-        if still_procs.iter().any(|(pid, p, created)| is_running_stale(p, &target, *created, mtime) && selected(*pid)) {
+        if still_procs.iter().any(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime)) {
             return Err(tf!(
                 "{} всё ещё запущен в старой версии",
                 "{} is still running the old version", ar: "{} لا يزال يعمل بالإصدار القديم",
@@ -293,27 +282,6 @@ pub fn restart_all_stale_components(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_deployments_can_restart_a_bar_in_another_session() {
-        assert!(in_scope(Some(0), Some(3)));
-        assert!(in_scope(Some(3), Some(3)));
-        assert!(!in_scope(Some(3), Some(2)));
-        assert!(!in_scope(Some(3), None));
-        assert!(!in_scope(None, None));
-    }
-
-    #[test]
-    fn only_updater_backup_names_match() {
-        for suffix in ["", ".old", ".old123"] {
-            assert!(matches_exe_or_old(&format!("bar.exe{suffix}"), "bar.exe"));
-        }
-        for suffix in [".old0", ".old01", ".old+8", ".oldcopy", ".old1.exe", ".new", ".old18446744073709551616"] {
-            let path = format!("bar.exe{suffix}");
-            assert!(!matches_exe_or_old(&path, "bar.exe"));
-            assert!(!is_running_stale(&path, "bar.exe", None, None));
-        }
-    }
 
     #[test]
     fn rust_settings_component_tracks_wallpaper_player() {

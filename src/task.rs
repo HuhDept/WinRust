@@ -2,7 +2,7 @@
 //! which antivirus heuristics read as malware persistence (#519, #546, #603).
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
-pub use winrust_common::task::{root, run, run_prefix};
+pub use winrust_common::task::{root, run};
 use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
@@ -76,10 +76,6 @@ impl Task<'_> {
     }
 }
 
-pub fn desktop_session(session: Option<u32>) -> Option<u32> {
-    session.filter(|&id| id > 0 && id <= i32::MAX as u32)
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub enum BarStartup { Existing, Created, Run }
 
@@ -106,6 +102,25 @@ pub fn launches(name: &str, exe: &Path) -> bool {
     let xml = unsafe { folder.GetTask(&BSTR::from(name)).and_then(|t| t.Xml()) };
     let command = format!("<Command>{}</Command>", esc(&exe.to_string_lossy()));
     xml.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
+}
+
+/// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
+pub fn run_prefix(prefix: &str) -> usize {
+    let Ok(folder) = root() else { return 0 };
+    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
+    let count = unsafe { tasks.Count() }.unwrap_or(0);
+    let mut started = 0;
+    for i in 1..=count {
+        let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
+        let Ok(name) = (unsafe { t.Name() }) else { continue };
+        if !name.to_string().starts_with(prefix) {
+            continue;
+        }
+        if unsafe { t.Enabled() }.ok() == Some(VARIANT_TRUE) && unsafe { t.Run(&VARIANT::default()) }.is_ok() {
+            started += 1;
+        }
+    }
+    started
 }
 
 /// Ends the running copies of a task: `delete` leaves them running (#1569).
@@ -141,14 +156,6 @@ mod tests {
         assert!(BarStartup::allow_run(false, false));
         assert!(BarStartup::allow_run(true, true));
         assert!(!BarStartup::allow_run(true, false));
-    }
-
-    #[test]
-    fn manual_restore_and_rollback_need_the_callers_desktop() {
-        assert_eq!(desktop_session(Some(7)), Some(7));
-        for unknown in [Some(0), None, Some(u32::MAX)] {
-            assert_eq!(desktop_session(unknown), None);
-        }
     }
 
     #[test]
