@@ -11,7 +11,7 @@ mod sizes;
 
 use super::*;
 use gone::{drop_waiting, show_title};
-pub(crate) use gone::{after_job, drop_hits};
+pub(crate) use gone::{after_job, drop_hits, relist_hits};
 use local::{local_search_note, walk_local_search};
 #[cfg(test)]
 use local::{Listed, scan_dir, wide_path};
@@ -70,16 +70,17 @@ pub(crate) fn find_pattern_wide(dir: &Path) -> Vec<u16> {
 }
 
 fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> String {
+    if q == ui::RECENT { return recent_label().into(); } // shown like hits, but nobody searched
     if live {
         if n == 0 {
-            tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", uk: "пошук: {} - триває…{}", q, where_)
+            tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ar: "بحث: {} - جارٍ البحث…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", uk: "пошук: {} - триває…{}", q, where_)
         } else {
-            tf!("поиск: {} - выполняется… ({}){}", "search: {} - searching… ({} hits){}", ja: "検索: {} - 検索中… ({} 件){}", pt: "pesquisa: {} - procurando… ({} resultados){}", zh: "搜索：{} - 正在搜索… ({} 个结果){}", es: "búsqueda: {} - buscando… ({} resultados){}", de: "Suche: {} - wird gesucht… ({} Treffer){}", fr: "recherche : {} — recherche en cours… ({} résultats){}", tr: "arama: {} - aranıyor… ({} sonuç){}", tw: "搜尋：{} - 搜尋中… ({} 個結果){}", ko: "검색: {} - 검색 중… ({}개){}", uk: "пошук: {} - триває… ({} збігів){}", q, n, where_)
+            tf!("поиск: {} - выполняется… ({}){}", "search: {} - searching… ({} hits){}", ar: "بحث: {} - جارٍ البحث… ({} نتيجة){}", ja: "検索: {} - 検索中… ({} 件){}", pt: "pesquisa: {} - procurando… ({} resultados){}", zh: "搜索：{} - 正在搜索… ({} 个结果){}", es: "búsqueda: {} - buscando… ({} resultados){}", de: "Suche: {} - wird gesucht… ({} Treffer){}", fr: "recherche : {} — recherche en cours… ({} résultats){}", tr: "arama: {} - aranıyor… ({} sonuç){}", tw: "搜尋：{} - 搜尋中… ({} 個結果){}", ko: "검색: {} - 검색 중… ({}개){}", uk: "пошук: {} - триває… ({} збігів){}", q, n, where_)
         }
     } else if n == 0 {
-        tf!("поиск: {} - ничего не найдено{}{}", "search: {} - nothing{}{}", ja: "検索: {} - 見つかりません{}{}", pt: "pesquisa: {} - nada encontrado{}{}", zh: "搜索：{} - 无结果{}{}", es: "búsqueda: {} - nada{}{}", de: "Suche: {} - nichts gefunden{}{}", fr: "recherche : {} — aucun résultat{}{}", tr: "arama: {} - sonuç yok{}{}", tw: "搜尋：{} - 找不到結果{}{}", uk: "пошук: {} - нічого не знайдено{}{}", q, where_, more)
+        tf!("поиск: {} - ничего не найдено{}{}", "search: {} - nothing{}{}", ar: "بحث: {} - لا شيء{}{}", ja: "検索: {} - 見つかりません{}{}", pt: "pesquisa: {} - nada encontrado{}{}", zh: "搜索：{} - 无结果{}{}", es: "búsqueda: {} - nada{}{}", de: "Suche: {} - nichts gefunden{}{}", fr: "recherche : {} — aucun résultat{}{}", tr: "arama: {} - sonuç yok{}{}", tw: "搜尋：{} - 找不到結果{}{}", uk: "пошук: {} - нічого не знайдено{}{}", q, where_, more)
     } else {
-        tf!("поиск: {} - совпадений: {}{}{}", "search: {} - {} hits{}{}", ja: "検索: {} - {} 件{}{}", pt: "pesquisa: {} - {} resultados{}{}", zh: "搜索：{} - {} 个结果{}{}", es: "búsqueda: {} - {} resultados{}{}", de: "Suche: {} - {} Treffer{}{}", fr: "recherche : {} — {} résultats{}{}", tr: "arama: {} - {} sonuç{}{}", tw: "搜尋：{} - {} 個結果{}{}", uk: "пошук: {} - збігів: {}{}{}", q, n, where_, more)
+        tf!("поиск: {} - совпадений: {}{}{}", "search: {} - {} hits{}{}", ar: "بحث: {} - {} نتيجة{}{}", ja: "検索: {} - {} 件{}{}", pt: "pesquisa: {} - {} resultados{}{}", zh: "搜索：{} - {} 个结果{}{}", es: "búsqueda: {} - {} resultados{}{}", de: "Suche: {} - {} Treffer{}{}", fr: "recherche : {} — {} résultats{}{}", tr: "arama: {} - {} sonuç{}{}", tw: "搜尋：{} - {} 個結果{}{}", uk: "пошук: {} - збігів: {}{}{}", q, n, where_, more)
     }
 }
 
@@ -125,12 +126,12 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
         const MOST: usize = 2000;
         let gone = || !wm::LISTING.is_live(era);
         let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false });
-        let given = indexed::search_folder(&root, &q, MOST, gone, found);
+        let (given, end) = indexed::search_folder(&root, &q, MOST, gone, found);
         let new = |mut rows: Vec<Row>| {
             rows.retain(|r| !given.contains(&r.name.to_lowercase()));
             if !rows.is_empty() { found(rows); }
         };
-        let (fallback, cut, flipped) = if given.len() == MOST { (vec![], true, false) } else { walk_local_search(&root, &q, MOST, None, gone, new) };
+        let (fallback, cut, flipped) = end.unwrap_or_else(|| walk_local_search(&root, &q, MOST, None, gone, new));
         if wm::LISTING.is_live(era) {
             send(SearchStep { era, q, where_, rows: fallback, done: true, cut, flipped });
         }
@@ -164,14 +165,14 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
 }
 
 /// Fills the list with search hits scoped to the current folder, current drive, or every drive.
-/// Everything is found on workers: whole drives by the `rust-search` service, a folder by a walk that streams
-/// its hits in, after those the service already knows.
+/// Everything is found on workers: whole drives by the `rust-search` service, a folder by the service too and,
+/// unless it has all names there, by a walk that streams in the rest.
 /// Never call with ST borrowed.
 pub(super) fn search(h: HWND, q: &str) {
     let request = wm::NETWORK_NAV.bump();
     let dir = cur_dir();
     let scope = effective_scope(ui::search_scope(), &dir);
-    let folder_where = || t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde", tw: "（僅此資料夾）", ko: " (이 폴더)", uk: " у цій теці").to_string();
+    let folder_where = || t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde", tw: "（僅此資料夾）", ko: " (이 폴더)", uk: " у цій теці", ar: " في هذا المجلد").to_string();
     // the drives whose index is asked, and the folder walked when they have none
     let (drives, root, where_, walked) = match (scope, drive_of(&dir)) {
         (SearchScope::All, _) => {
@@ -179,7 +180,7 @@ pub(super) fn search(h: HWND, q: &str) {
             (('A'..='Z').collect(), dir, String::new(), walked)
         }
         (SearchScope::Drive, Some(d)) => {
-            let where_ = tf!(" на диске {}:", " on {}:", ja: "（{}: 内）", pt: " em {}:", zh: "（{}: 中）", es: " en {}:", de: " auf {}:", fr: " sur {} :", tr: " ({}:)", tw: "（{}: 中）", ko: " ({}:)", uk: " на диску {}:", d);
+            let where_ = tf!(" на диске {}:", " on {}:", ja: "（{}: 内）", pt: " em {}:", zh: "（{}: 中）", es: " en {}:", de: " auf {}:", fr: " sur {} :", tr: " ({}:)", tw: "（{}: 中）", ko: " ({}:)", uk: " на диску {}:", ar: " على {}:", d);
             (vec![d], PathBuf::from(format!("{d}:\\")), where_.clone(), where_)
         }
         _ => return start_local_search(h, dir, q.to_string(), folder_where()),

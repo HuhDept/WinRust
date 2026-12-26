@@ -9,8 +9,9 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
     match bar {
         Some(bar) => {
             crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
-            open(at.x);
-            move_menu(at.x, bar, at_top());
+            let anchor = if vert() { at.y } else { at.x };
+            open(anchor);
+            move_menu(anchor, bar, at_top());
         }
         None => {
             ClientToScreen(hw, &mut at);
@@ -196,35 +197,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_MOUSEWHEEL => {
+            let delta = (wp >> 16) as i16;
             if k == Kind::Cal {
-                wheel_notes(hw, POINT { x, y }, (wp >> 16) as i16 as i32);
+                wheel_notes(hw, POINT { x, y }, delta);
             } else if k == Kind::Start {
-                let steps = crate::bar_input::wheel_notches(i32::MIN, wp); // a touchpad sends many small parts of a notch
-                if steps == 0 {
-                    return 0;
-                }
-                let (up, by) = (steps > 0, WHEEL_STEP * steps.abs());
-                if crate::mac() {
-                    let st = if grid() { GRID_COLS } else { 2 };
-                    SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
-                    InvalidateRect(hw, null(), 0);
-                } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
-                    let max_y = win7_max_scroll();
-                    let cur = SCROLL_Y.get();
-                    SCROLL_Y.set(if up { (cur - by).max(0) } else { (cur + by).min(max_y) });
-                    clear_tile_glide();
-                    InvalidateRect(hw, null(), 0);
-                } else if OPEN_PIN_GROUP.get().is_some() {
-                    if scroll_pin_group(up) {
-                        InvalidateRect(hw, null(), 0);
-                    }
-                } else {
-                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
-                    let cur = SCROLL_Y.get();
-                    SCROLL_Y.set(if up { (cur - by).max(0) } else { (cur + by).min(max_y) });
-                    clear_tile_glide();
-                    InvalidateRect(hw, null(), 0);
-                }
+                wheel_start(hw, delta);
             }
         }
         winrust_common::touch::WM_GESTURENOTIFY if k == Kind::Start => {

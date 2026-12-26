@@ -62,9 +62,9 @@ unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
 /// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
-    // The main bar slides off screen and can cross onto an adjacent display. Secondary
-    // bars hide in place, so their HWND still identifies the monitor they belong to.
-    let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST) };
+    // The main bar and secondary docks slide off screen and can cross onto an adjacent display, so use each bar's
+    // own stored monitor rather than MonitorFromWindow when available.
+    let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { second::monitor_of(bar_wnd).unwrap_or_else(|| MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST)) };
     let read = |w: HWND| {
         let mut cls = [0u16; 64];
         let n = GetClassNameW(w, cls.as_mut_ptr(), 64).max(0) as usize;
@@ -181,7 +181,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
             fly::close_now();
-            hide_tip(hwnd);
+            popups::hide_tip_for_fullscreen(hwnd);
             thumbs::hide_preview();
         } else {
             // coming back: re-assert the appbar strip and the work area at once. A fullscreen app can leave the
@@ -193,6 +193,8 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
             place(hwnd);
         }
         bar_anim(hwnd);
+    } else if fs && popups::tip_is_osd() && popups::osd_suppressed() {
+        hide_tip(hwnd);
     }
     // the 250 ms watch is only needed while the pointer decides (auto-hide, dock, bar away); otherwise
     // the foreground event, ABN_FULLSCREENAPP and the 1 s tick call this
