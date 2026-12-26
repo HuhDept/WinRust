@@ -17,7 +17,7 @@ mod labels;
 mod shapes;
 mod system;
 
-pub(crate) use anim::{bounce, tick, under};
+pub(crate) use anim::{bounce, release_unused, tick, under};
 pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats};
 #[cfg(test)]
 pub(crate) use corner::corner_wanted;
@@ -32,7 +32,7 @@ use labels::button_app;
 use shapes::{argb, divider, magnifier, round_path, start_mark, windows_mark};
 
 thread_local! {
-    static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each dock icon first showed
+    pub(super) static SEEN: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each dock icon first showed
 }
 
 /// 0..1 over 260 ms after an icon first appears on the dock: a new window's icon pops in instead of snapping into place.

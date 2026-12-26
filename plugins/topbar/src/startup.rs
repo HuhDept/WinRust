@@ -240,7 +240,7 @@ pub(super) fn run() {
         quick::refresh();
         system_theme::sync(); announce(); // sync SystemUsesLightTheme before apps re-add their tray icons
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
-        SetTimer(hwnd, LANG_TIMER, lang::LANG_FAST_MS, None); // lang_ready slows it down when nothing needs the fast tick
+        SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for Chinese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
         touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not

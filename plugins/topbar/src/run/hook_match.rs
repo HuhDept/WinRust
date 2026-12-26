@@ -163,6 +163,10 @@ pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, VK_OEM_1 as u32))
 }
 
+pub(super) fn matches_bar_toggle(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
+    table[Action::BarToggle as usize].matches(cur, vk)
+}
+
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
 pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
     down && held.swap(vk, Relaxed) != vk

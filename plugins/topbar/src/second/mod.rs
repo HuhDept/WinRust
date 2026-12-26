@@ -229,6 +229,14 @@ mod second_tests;
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+
+pub(crate) unsafe fn raise() {
+    for (w, _) in bars() {
+        if IsWindowVisible(w) != 0 {
+            SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
 pub(crate) use vertical::{menu_pos, panel_pos, panel_room, preview_pos, start_y};
 
 /// The rectangle of the bar `hwnd` on the screen and that of its monitor, None for a window that is not one of these bars.

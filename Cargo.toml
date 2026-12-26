@@ -34,6 +34,14 @@ name = "install-preview"
 path = "src/cli/preview.rs"
 
 [[test]]
+name = "cli-wintools"
+path = "src/cli/wintools.rs"
+
+[[test]]
+name = "ui-wintools-state"
+path = "src/ui/wintools_state.rs"
+
+[[test]]
 name = "update-manifest"
 path = "src/update/manifest.rs"
 [[test]]

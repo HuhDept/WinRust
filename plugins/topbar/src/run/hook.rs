@@ -222,10 +222,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 if matches!(k.vkCode as u16, VK_LMENU | VK_RMENU | VK_MENU) && !down {
                     SWITCHING.store(false, Relaxed);
                     // Swallow the real Alt release only when kb-synth queues [0xE8, Alt-up] before ALT_UP (#2952).
-                    if queue_alt_up(k.vkCode as u16, bar) {
-                        return 1;
-                    }
+                    if queue_alt_up(k.vkCode as u16, bar) { return 1; }
                 }
+            }
+            if down && k.vkCode == VK_ESCAPE as u32 && held_mods(k) == 0 {
+                let start = crate::fly::start_hwnd();
+                if !start.is_null() && GetForegroundWindow() != start && PostMessageW(start, WM_KEYDOWN, VK_ESCAPE as usize, 0) != 0 { SWALLOWED_KEYS.with_borrow_mut(|keys| if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }); return 1; }
             }
             if win_bit != 0 {
                 if down {
@@ -293,8 +295,5 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
 /// The modifiers held as the key `k` comes, as `sc::MOD_*` bits (Alt also from the key's own flag, set before Alt's state is).
 pub(super) unsafe fn held_mods(k: &KBDLLHOOKSTRUCT) -> u32 {
     let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
-    (if held(VK_MENU) || k.flags & LLKHF_ALTDOWN != 0 { sc::MOD_ALT } else { 0 })
-        | (if held(VK_CONTROL) { sc::MOD_CONTROL } else { 0 })
-        | (if held(VK_SHIFT) { sc::MOD_SHIFT } else { 0 })
-        | (if held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0 { sc::MOD_WIN } else { 0 })
+    (if held(VK_MENU) || k.flags & LLKHF_ALTDOWN != 0 { sc::MOD_ALT } else { 0 }) | (if held(VK_CONTROL) { sc::MOD_CONTROL } else { 0 }) | (if held(VK_SHIFT) { sc::MOD_SHIFT } else { 0 }) | (if held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0 { sc::MOD_WIN } else { 0 })
 }

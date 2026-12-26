@@ -145,6 +145,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let h = hit(hwnd, x, y);
             if msg == WM_LBUTTONDOWN {
                 if let Some(button) = button_key(h) {
+                    if fly::any_open() { fly::close(); }
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
                     BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
                     SetCapture(hwnd);
@@ -158,6 +159,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             // a tray icon can be dragged to another place (#821): its click waits for the release
             if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
                 if let Some(key) = tray_key(h) {
+                    if fly::any_open() { fly::close(); }
                     TRAY_DRAG.set(Some(key));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
@@ -173,6 +175,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             if h == NONE && msg == WM_RBUTTONDOWN {
                 fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar_x_w().0 }, x, y)); // right click on an empty spot
+            } else if h == NONE && msg == WM_LBUTTONDOWN {
+                if fly::any_open() { fly::close(); }
             } else if h >= 1 && msg == WM_RBUTTONDOWN {
                 clear_toggle();
                 app_menu(hwnd, h);

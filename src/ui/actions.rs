@@ -37,6 +37,7 @@ pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<Strin
             Err(e) => (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false),
         };
         refresh();
+        wt_sync_installed_from_disk();
         BUSY.store(false, Relaxed);
         unsafe { PostMessageW(h as HWND, WM_DONE, 0, 0) };
     });
@@ -68,6 +69,7 @@ pub(crate) unsafe fn finished(hwnd: HWND) {
 /// The desktop's job: removes what was unticked, installs what was ticked, nothing else. A failed step does not
 /// stop the others; the failures are listed at the end. `h` = window to repaint between steps.
 pub(crate) fn apply(h: isize) -> Result<String, String> {
+    set_wt_target(Some(wt_selected()));
     let (rm, add) = diff();
     // diff() lists removals in reverse install order already: rust-explorer before topbar, else rs-shell restarts the bar or starts an Explorer that never becomes the shell (#324)
     apply_steps(h, rm.iter().map(|&i| (i, false)).chain(add.iter().map(|&i| (i, true))).collect(), false)
@@ -92,6 +94,7 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
             }
         }
         refresh();
+        wt_sync_installed_from_disk();
     }
     STEPS.lock().unwrap().clear();
     let mut done = vec![];
