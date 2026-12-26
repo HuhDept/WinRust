@@ -128,6 +128,30 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
     }
 }
 
+/// Handles `WM_MOUSEWHEEL` on Quick Settings: volume over the volume slider/mute, brightness over the brightness slider.
+pub(super) unsafe fn wheel_quick(hw: HWND, x: i32, y: i32, wp: WPARAM) {
+    let mut pt = POINT { x, y };
+    ScreenToClient(hw, &mut pt);
+    match act_at(Kind::Quick, pt.x, pt.y).map(|(_, a)| a) {
+        Some(Act::VolSlide | Act::Mute) => {
+            let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
+            if steps != 0 {
+                add_volume(2 * steps);
+                crate::island::volume_changed();
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
+            }
+        }
+        Some(Act::BrightSlide) => {
+            let steps = crate::bar_input::wheel_notches(crate::bar_wheel::WHEEL_BRIGHT_KEY, wp);
+            if steps != 0 {
+                crate::bar_wheel::add_brightness(hw, steps);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

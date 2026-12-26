@@ -71,7 +71,7 @@ impl Side {
 /// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
 /// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
 pub(super) const BTN_W: i32 = 36; // button width, logical px
-const BTN_GAP: i32 = 2; // gap between buttons, logical px
+pub(super) const BTN_GAP: i32 = 2; // gap between buttons, logical px
 
 pub(super) fn clock_w() -> i32 {
     // Measure under at_monitor's scale (kept until a font, the scale or a text changes). The paint rectangle also leaves
@@ -97,26 +97,19 @@ pub(super) fn flipped(file: &str, monitor: [i32; 4], key: &str) -> String {
     v.join("\n")
 }
 
-fn tray_file() -> PathBuf {
-    appdata_file("topbar-tray-monitors.txt")
-}
+pub(super) fn tray_file() -> PathBuf { appdata_file("topbar-tray-monitors.txt") }
+thread_local! { pub(super) static KEPT: RefCell<Option<String>> = const { RefCell::new(None) }; }
+pub(super) fn kept_file() -> String { KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone()) }
+pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] { bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1) }
 
-thread_local! {
-    pub(super) static KEPT: RefCell<Option<String>> = const { RefCell::new(None) }; // the file, read once: paint asks all the time
-}
-
-fn kept_file() -> String {
-    KEPT.with_borrow_mut(|k| k.get_or_insert_with(|| std::fs::read_to_string(tray_file()).unwrap_or_default()).clone())
-}
-
-pub(super) fn monitor_of(hwnd: HWND) -> [i32; 4] {
-    bars().into_iter().find(|b| b.0 == hwnd).map_or([0; 4], |b| b.1)
-}
-
-/// Indices into TAPPS of the running icons this bar shows.
+/// Indices into TAPPS of the running icons this bar shows, in the order saved in topbar-tray-monitors.txt.
 pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     let keys = kept(&kept_file(), monitor_of(hwnd));
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
+    TAPPS.with_borrow(|t| {
+        let mut r: Vec<_> = (0..t.len()).filter_map(|i| (!t[i].hidden).then(|| keys.iter().position(|k| *k == t[i].key).map(|p| (p, i))).flatten()).collect();
+        r.sort_unstable();
+        r.into_iter().map(|(_, i)| i).collect()
+    })
 }
 
 /// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).

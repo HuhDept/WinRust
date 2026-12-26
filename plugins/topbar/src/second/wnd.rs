@@ -175,13 +175,18 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
         WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, wp, lp),
-        WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x),
-        WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, msg, wp),
+        WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x, wp),
+        WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, y, msg, wp),
+        WM_MOUSEMOVE if crate::mac_dock() && dock_mouse::drag_move(hwnd, x, y) => {}
+        WM_CAPTURECHANGED if crate::mac_dock() => dock_mouse::capture_changed(hwnd),
         WM_RBUTTONDOWN if crate::mac_dock() => dock_mouse::right_click(hwnd, x),
         WM_RBUTTONUP if crate::mac_dock() => {}
         WM_MOUSEMOVE => {
             if crate::dim::amount(hwnd) > 0 {
                 crate::dim::wake(BAR.load(Relaxed) as HWND);
+            }
+            if !crate::mac_dock() && drag::on_move(hwnd, x, y) {
+                return 0;
             }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -221,48 +226,36 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             HOT.set((null_mut(), NONE));
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_LBUTTONUP | WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&over()) => {
+        WM_LBUTTONUP => {
+            if drag::on_up(hwnd, x, y, wp) {
+                return 0;
+            }
+            let h = over();
+            if (TAPP..TAPP + 64).contains(&h) {
+                let k = (h - TAPP) as usize;
+                if let Some(&i) = right(hwnd).1.get(k) {
+                    let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
+                    t.into_iter().for_each(|t| tray_click(t, true));
+                }
+            }
+        }
+        WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&over()) => {
             let k = (over() - TAPP) as usize;
             if let Some(&i) = right(hwnd).1.get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
-                t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
+                t.into_iter().for_each(|t| tray_click(t, false));
             }
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
+            if msg == WM_LBUTTONDOWN && drag::on_down(hwnd, x, y, wp) {
+                return 0;
+            }
             let h = over();
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_MOUSEWHEEL => {
-            let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
-            let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
-            let split = crate::opt(crate::Opt::WheelBright) != 0;
-            if wins.is_empty() && !split {
-                return 0;
-            }
-            let mut r: RECT = zeroed();
-            GetWindowRect(hwnd, &mut r);
-            let target = crate::bar_wheel::wheel_target(x, y, r, vert(), split);
-            let key = if !wins.is_empty() {
-                h
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::WHEEL_BRIGHT_KEY
-            } else {
-                NONE
-            };
-            let steps = crate::bar_input::wheel_notches(key, wp);
-            if steps == 0 {
-                return 0;
-            }
-            if !wins.is_empty() {
-                crate::wheel_window(&wins, steps);
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::add_brightness(hwnd, steps);
-            } else if crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {
-                crate::status::add_volume(2 * steps);
-                crate::popups::show_vol_osd(BAR.load(Relaxed) as HWND);
-            }
-        }
+        WM_CAPTURECHANGED => drag::on_capture_changed(hwnd),
+        WM_MOUSEWHEEL => wheel::on_wheel(hwnd, x, y, wp),
         WM_RBUTTONDOWN => {
             clear_toggle();
             right_click(hwnd, x, y);

@@ -232,16 +232,19 @@ pub(crate) fn current_edge() -> workarea::Edge {
 }
 
 mod clock_width;
+mod drag;
 mod draw;
 mod layout;
 mod monitors;
 mod search;
 mod vertical;
+mod wheel;
 mod wnd;
 #[cfg(test)]
 mod second_tests;
 
 pub use monitors::others;
+pub(crate) use drag::dragging;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
 

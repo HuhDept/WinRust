@@ -87,7 +87,7 @@ pub(crate) fn needs_poll() -> bool {
 
 /// True only while an elevated bar needs fast drag-hover polling because the left mouse button is held outside bar clicks.
 pub(crate) unsafe fn drag_active() -> bool {
-    needs_poll() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 && !OWN_PRESS.get() && BUTTON_DRAG.with_borrow(|d| d.is_none())
+    needs_poll() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 && !OWN_PRESS.get() && BUTTON_DRAG.with_borrow(|d| d.is_none()) && !second::dragging()
 }
 
 /// Drag hover for a bar that is no OLE drop target (an elevated bar refuses OLE drags from normal-rights apps):
@@ -100,7 +100,7 @@ pub(crate) unsafe fn poll() {
     let mut under: Option<(windows_sys::Win32::Foundation::HWND, bool)> = None;
     if GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
         OWN_PRESS.set(false); // the release can happen outside our windows
-    } else if !OWN_PRESS.get() && BUTTON_DRAG.with_borrow(|d| d.is_none()) {
+    } else if !OWN_PRESS.get() && BUTTON_DRAG.with_borrow(|d| d.is_none()) && !second::dragging() {
         // real pixels, whatever the monitor's scale: the second bar is a per-monitor window
         let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4_isize as _);
         let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };

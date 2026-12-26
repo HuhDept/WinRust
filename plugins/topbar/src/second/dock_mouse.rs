@@ -5,8 +5,22 @@ use super::wnd::{press_button, wins_here};
 use super::*;
 use crate::{BELL, TASKVIEW, VOL_I};
 
+struct DockDrag {
+    hwnd: HWND,
+    button: DragButton,
+    new_instance: bool,
+    start_x: i32,
+    start_y: i32,
+    moved: bool,
+}
+
 thread_local! {
     static HELD: RefCell<Option<(isize, String)>> = const { RefCell::new(None) }; // the tray icon pressed, and on which dock
+    static DOCK_DRAG: RefCell<Option<DockDrag>> = const { RefCell::new(None) };
+}
+
+pub(super) fn dock_dragging() -> bool {
+    DOCK_DRAG.with_borrow(|d| d.is_some())
 }
 
 /// The panel, menu or tray flyout a click here opened comes to this dock: the main dock's code opens it at the main one.
@@ -19,7 +33,7 @@ unsafe fn bring_here(hwnd: HWND, h: i32, cx: i32) {
     }
 }
 
-pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
+pub(super) unsafe fn press_at(hwnd: HWND, x: i32, y: i32, msg: u32, wp: WPARAM) {
     let h = hit(hwnd, x);
     HELD.set(None);
     if h == NONE {
@@ -27,6 +41,15 @@ pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
         return;
     }
     press(hwnd, h);
+    if msg == WM_LBUTTONDOWN {
+        if let Some(button) = button_key(h) {
+            if fly::any_open() { fly::close(); }
+            DOCK_DRAG.set(Some(DockDrag { hwnd, button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false }));
+            SetCapture(hwnd);
+            crate::thumbs::hide_preview();
+            return;
+        }
+    }
     if h >= 0 {
         return press_button(hwnd, h, msg, wp);
     }
@@ -39,11 +62,62 @@ pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
     bring_here(hwnd, h, screen_x(hwnd, x));
 }
 
-pub(super) unsafe fn release_at(hwnd: HWND, x: i32) {
+pub(super) unsafe fn drag_move(hwnd: HWND, x: i32, y: i32) -> bool {
+    let moving = at_monitor(hwnd, || {
+        let thresh = sc(4);
+        DOCK_DRAG.with_borrow_mut(|slot| {
+            let d = slot.as_mut().filter(|d| d.hwnd == hwnd)?;
+            if !d.moved && ((x - d.start_x).abs() >= thresh || (y - d.start_y).abs() >= thresh) {
+                d.moved = true;
+            }
+            Some(d.moved.then(|| d.button.clone()))
+        })
+    });
+    let Some(moved_btn) = moving else { return false };
+    if let Some(from) = moved_btn {
+        if !arrange::locked() {
+            let to = button_key(hit(hwnd, x));
+            if let Some(to) = to {
+                reorder_buttons(from, to);
+            }
+        }
+        crate::thumbs::hide_preview();
+        InvalidateRect(hwnd, null(), 0);
+        let main_bar = BAR.load(Relaxed) as HWND;
+        if !main_bar.is_null() { InvalidateRect(main_bar, null(), 0); }
+    }
+    true
+}
+
+pub(super) unsafe fn release_at(hwnd: HWND, x: i32, wp: WPARAM) {
+    if let Some(drag) = DOCK_DRAG.with_borrow_mut(|slot| slot.take_if(|d| d.hwnd == hwnd)) {
+        ReleaseCapture();
+        let h = hit(hwnd, x);
+        if drag.moved {
+            clear_toggle();
+            if !arrange::locked() {
+                if let Some(to) = button_key(h) { reorder_buttons(drag.button, to); }
+                save_button_order();
+            }
+        } else if button_key(h).as_ref() == Some(&drag.button) {
+            if drag.new_instance { clear_toggle(); launch_instance(drag.button); } else { press_button(hwnd, h, WM_LBUTTONDOWN, wp); }
+        }
+        InvalidateRect(hwnd, null(), 0);
+        let main_bar = BAR.load(Relaxed) as HWND;
+        if !main_bar.is_null() { InvalidateRect(main_bar, null(), 0); }
+        return;
+    }
     let Some((on, key)) = HELD.take() else { return };
     let h = hit(hwnd, x);
     if on == hwnd as isize && crate::tray_key(h).as_ref() == Some(&key) {
         click(h, true, false);
+    }
+}
+
+pub(super) unsafe fn capture_changed(hwnd: HWND) {
+    if DOCK_DRAG.with_borrow_mut(|slot| slot.take_if(|d| d.hwnd == hwnd).is_some_and(|d| d.moved)) {
+        save_button_order();
+        InvalidateRect(hwnd, null(), 0);
     }
 }
 
@@ -113,5 +187,9 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     }
     if !crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) { return; }
     crate::status::add_volume(2 * steps);
+    crate::island::volume_changed();
     press(hwnd, VOL_I);
+    let main_bar = BAR.load(Relaxed) as HWND;
+    if !main_bar.is_null() { InvalidateRect(main_bar, null(), 0); }
+    if fly::is_open(fly::Kind::Volume) || fly::is_open(fly::Kind::Quick) { fly::invalidate(); }
 }

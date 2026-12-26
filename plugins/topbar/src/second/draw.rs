@@ -74,16 +74,27 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
-    let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
+    let dragging = drag::lifted(hwnd);
+    let hot = if dragging.is_some() { NONE } else if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots(cr.right, &list, side.width());
     let rad = bar_btn_rad();
+    let (app_min, app_max) = slots.iter().zip(&list).filter(|&(_, &i)| i > 0 && i != search::SEARCH_SLOT).fold((i32::MAX, i32::MIN), |(lo, hi), (&(sx, sw), _)| (lo.min(sx), hi.max(sx + sw)));
     BTNS.with_borrow(|btns| {
-        for (slot, &i) in list.iter().enumerate() {
+        let last = dragging.as_ref().and_then(|(d, _)| list.iter().enumerate().find(|&(_, &i)| i > 0 && btns.get(i).and_then(key_for_button).as_ref() == Some(d)).map(|(slot, _)| slot));
+        for slot in (0..list.len()).filter(|&s| Some(s) != last).chain(last) {
+            let i = list[slot];
             let Some(b) = btns.get(i) else { continue };
-            let (x, bw) = slots[slot];
+            let lifted = Some(slot) == last;
+            if lifted { winrust_common::dwrite::flush_text_frame(); }
+            let (base_x, bw) = slots[slot];
+            let x = if lifted {
+                dragging.as_ref().map_or(base_x, |d| d.1).clamp(app_min, (app_max - bw).max(app_min))
+            } else {
+                base_x
+            };
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
             let labeled = (crate::uncombine() || crate::win7()) && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
@@ -91,6 +102,8 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+            } else if lifted {
+                fill(dc, r, pal().hover, rad);
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else if hot == i as i32 {

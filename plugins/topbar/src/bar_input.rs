@@ -147,11 +147,13 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             if !wheel_sets_volume(HOT.get(), opt(Opt::WheelVolIcon) != 0) { return; }
             add_volume(2 * steps); // wheel anywhere else on the bar = volume
+            island::volume_changed();
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
             KillTimer(hwnd, 2);
             if !fly::any_open() && show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
                 SetTimer(hwnd, 6, 1200, None); // and the level shows above it for a moment
             }
+            if fly::is_open(fly::Kind::Volume) || fly::is_open(fly::Kind::Quick) { fly::invalidate(); }
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
