@@ -53,6 +53,7 @@ pub mod content;
 pub mod extract;
 pub mod search;
 pub mod settings;
+pub mod shell_block;
 pub mod shortcuts;
 pub mod startup;
 pub mod store;
@@ -419,6 +420,7 @@ mod tests {
         let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-shortcuts.exe"));
         assert_eq!(super::shortcuts::tool_exe(), [Some(installed), beside].into_iter().flatten().find(|p| p.is_file()));
         assert_eq!(super::eco::profile_file(), Some(real_pd_path.join(r"WinRust\profile.txt")));
+        assert_eq!(super::shell_block::noop_debugger(), format!(r"{real_win}\System32\systray.exe"));
         let own = real_pf_path.join("rust-settings").join("rust-settings.exe");
         assert_eq!(super::settings::own_exe(), own.is_file().then_some(own.clone()));
         assert_eq!(super::settings::rust_explorer_exe(), real_pf_path.join(r"rust-explorer\rust-explorer.exe"));
