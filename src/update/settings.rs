@@ -1,7 +1,10 @@
 use super::*;
 
 pub(crate) fn probe_latest() -> Result<Option<String>, String> {
-    let r = probe();
+    if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
+        return Ok(None);
+    }
+    let r = probe().map(|opt| opt.filter(|v| dev_channel::stable_allowed_by_wait(v)));
     match &r {
         Ok(Some(v)) => save_state(Some(v), &format!("Update available: {v}")),
         Ok(None) => save_state(None, "Up to date"),
@@ -36,7 +39,10 @@ pub(super) fn probe() -> Result<Option<String>, String> {
 }
 
 pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String, String> {
-    let result = probe();
+    if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
+        return Err(t!("Канал обновлён до Developer — переключитесь на Stable для установки выпусков.", "Update channel is set to Developer — switch to Stable to install releases.", tw: "更新頻道目前為開發者，請先切換回穩定版以安裝正式發行。").into());
+    }
+    let result = probe().map(|opt| opt.filter(|v| dev_channel::stable_allowed_by_wait(v)));
     let available = matches!(result, Ok(Some(_)));
     let applied = engine::manual_update(result, confirm, |v| autoupdate(Some(v)))?;
     Ok(applied.unwrap_or_else(|| if available {
@@ -45,6 +51,12 @@ pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String,
 }
 
 pub(super) fn check(work: &Path, approved: Option<&str>) -> Result<String, String> {
+    if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
+        return Err(t!("Канал обновлён до Developer — переключитесь на Stable для установки выпусков.", "Update channel is set to Developer — switch to Stable to install releases.", tw: "更新頻道目前為開發者，請先切換回穩定版以安裝正式發行。").into());
+    }
+    if let Some(v) = approved && !dev_channel::stable_allowed_by_wait(v) {
+        return Ok(t!("Ожидание следующего выпуска Stable", "Waiting for next Stable release", tw: "正在等待下一個穩定版發行").into());
+    }
     if !i18n::install::RELEASES_FIT_CPU {
         return Ok(i18n::install::no_release_for_cpu()); // not an error: the scheduled run still applies this build's own payload
     }
@@ -171,6 +183,8 @@ pub(super) fn enable() -> Result<(), String> {
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
     // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
     let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
+    let dev_meta = dev_channel::embedded_dev_build();
+    let mut need_plugin_refresh = false;
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
         // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
@@ -178,6 +192,10 @@ pub(super) fn enable() -> Result<(), String> {
         let existing = fs::read_to_string(&marker).ok();
         if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
             soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
+        }
+        match dev_channel::record_manual_build_in(&home(), same, newer.is_some(), current(), dev_meta.as_ref()) {
+            Ok(pl) => need_plugin_refresh = pl.need_plugin_refresh,
+            Err(e) => soft("dev-build.txt", Err(e.to_string())),
         }
     }
     let exe = self_exe().display().to_string();
@@ -191,6 +209,9 @@ pub(super) fn enable() -> Result<(), String> {
     }
     let installed_self = self_exe();
     sync_updater_presence(swap::updater_source(newer.is_some(), &installed_self, &me));
+    if need_plugin_refresh && dev_channel::plugins_refresh_pending_in(&home(), current()) {
+        soft("plugins (retry without redownloading)", run_self_apply().map(|_| ()));
+    }
     if !autoupdate_enabled() {
         return crate::task::set_enabled(TASK, false);
     }

@@ -5,14 +5,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod channel;
 mod close;
+mod notify;
 mod stale;
+mod transition;
 mod updates;
 
+pub use channel::{
+    DEV_WAIT_BASELINE_VALUE, DevBuildIdentity, DevCheckState, DevUpdateDecision,
+    UPDATE_CHANNEL_VALUE, UpdateChannel, clear_dev_build_in, compare_dev_build,
+    dev_build_file_in, dev_downloads_dir, dev_update_state_file, dev_wait_baseline,
+    format_dev_build, installed_dev_build, installed_dev_build_in, installed_version_display,
+    parse_dev_build, parse_dev_update_state, plugin_build_marker, plugins_build_file_in,
+    plugins_refresh_pending, plugins_refresh_pending_in, read_dev_update_state,
+    should_offer_stable_after_wait, should_refresh_plugins, update_channel,
+    write_dev_build_in, write_dev_update_state,
+};
+
+pub use notify::{
+    DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release, format_notice_uri,
+    format_updater_args, parse_dev_uri, parse_notify_id, resolve_dev_action,
+};
 pub use stale::{
     CompState, component_exe_paths, component_statuses, is_running_stale, matches_exe_or_old,
     read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component,
     running_exe_snapshot, stale_components,
+};
+pub use transition::{
+    PendingStable, PendingStableKind, clear_pending_stable_in, expected_marker_for_home,
+    parse_pending_stable, pending_stable_file_in, read_pending_stable_entry_in,
+    read_pending_stable_in, write_pending_stable_entry_in, write_pending_stable_in,
 };
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,

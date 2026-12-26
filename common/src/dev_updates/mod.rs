@@ -4,6 +4,7 @@
 use crate::{t, tf};
 use std::io::Write;
 
+mod dialogs;
 mod discovery;
 mod download;
 mod gcm;
@@ -14,6 +15,7 @@ mod tests;
 #[cfg(test)]
 mod gcm_tests;
 
+pub use dialogs::{enable_dev_spec, gcm_missing_spec, gcm_signin_spec, stable_restore_spec};
 pub use discovery::{discover_latest, parse_eligible_runs, pick_artifact_for_arch, runs_api_url, validate_artifact_url, validate_artifact_url_for_id};
 pub use download::{VerifiedArtifact, download_and_verify, inspect_installer_archive};
 pub use gcm::{AuthContext, AuthMode, CmdOutput, CmdRunner, GcmStatus, SystemCmdRunner, Token, active_credential_helpers, current_auth_context, detect_gcm, eval_auth_context, request_token};

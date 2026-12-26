@@ -160,6 +160,8 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         let _ = winrust_common::dpi::per_monitor_aware_v2();
         let dpi = GetDpiForSystem() as i32;
+        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
+        let dev_action = arg1.and_then(winrust_common::install::parse_dev_uri);
         // the overview takes some labels from Display and Sound; the other pages are read after the first paint
         let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
@@ -194,17 +196,17 @@ fn main() {
         // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
         winrust_common::fg::force(hwnd);
         if let Some(ver) = apply_ver {
-            let already = winrust_common::install::installed_version()
-                .and_then(|cur| winrust_common::install::parse_ver(&cur))
-                .zip(winrust_common::install::parse_ver(&ver))
-                .is_some_and(|(cur, tgt)| cur >= tgt);
-            if !already {
+            if winrust_common::install::filter_stable_release(
+                Some(ver.clone()), winrust_common::install::installed_version().as_deref(),
+                winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
+            ).is_some() {
                 run_winrust_apply(ver);
             }
         }
         if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+            if dev_action.is_some() { rows::handle_dev_notice(); }
         }
         if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();

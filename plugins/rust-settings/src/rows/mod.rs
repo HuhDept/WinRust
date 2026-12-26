@@ -10,6 +10,8 @@ mod layout;
 mod pages;
 mod system;
 mod winrust_apply;
+mod winrust_channel;
+mod winrust_channel_io;
 mod winrust_updates;
 
 pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
@@ -22,8 +24,12 @@ pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, 
 pub(super) use system::apps_rows;
 pub(super) use system::{dynamic, filter_apps, menu_rows, shortcuts_rows, wu_rows, wu_status};
 pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_restart};
+pub(super) use winrust_channel::{
+    download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
+};
+pub(super) use winrust_channel_io::{open_dev_folder, open_dev_url};
 pub(super) use winrust_updates::{
-    check_winrust_unelevated, maybe_auto_check_winrust, set_winrust_autoupdate,
+    check_winrust_for_channel, maybe_auto_check_winrust, set_winrust_autoupdate,
     set_winrust_notify_only, winrust_autoupdate_on, winrust_notify_only_on, winrust_update_rows,
     winrust_version,
 };
