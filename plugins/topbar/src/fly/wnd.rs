@@ -12,8 +12,12 @@ unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
     if w.is_null() || IsWindowVisible(w) == 0 {
         return false;
     }
+    // MSLLHOOKSTRUCT.pt is in physical per-monitor coordinates; query GetWindowRect in PMv2 to match.
+    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
     let mut r: RECT = zeroed();
-    GetWindowRect(w, &mut r) != 0 && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+    let ok = GetWindowRect(w, &mut r) != 0;
+    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    ok && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
 unsafe fn point_in_any_bar(pt: POINT) -> bool {
@@ -22,7 +26,7 @@ unsafe fn point_in_any_bar(pt: POINT) -> bool {
 }
 
 unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if n >= 0 && matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+    if n >= 0 && l != 0 && matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
         let hw = FH.get();
         if hw.is_null() || FLY.get().is_none() || GetForegroundWindow() == hw {
             unfocused_unwatch();
@@ -51,6 +55,15 @@ pub(super) unsafe fn unfocused_unwatch() {
     }
 }
 
+unsafe fn defer_close_for_drag(hw: HWND, k: Kind) -> bool {
+    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+        // Poll every 30ms so drag-onto-Start works while regular clicks dismiss right after mouse-up.
+        SetTimer(hw, 6, 30, None);
+        return true;
+    }
+    false
+}
+
 /// Dismisses an open flyout when foreground moves to another process (covers flyouts that never became active).
 pub(crate) unsafe fn on_external_foreground() {
     if PREVIEW.load(Relaxed) || RECLAIM_TRIES.get() > 0 {
@@ -61,9 +74,7 @@ pub(crate) unsafe fn on_external_foreground() {
     if hw.is_null() || GetForegroundWindow() == hw {
         return;
     }
-    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
-        SetTimer(hw, 6, 30, None);
-    } else {
+    if !defer_close_for_drag(hw, k) {
         close();
     }
 }
@@ -80,6 +91,12 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == WM_TIMER && wp == 3 {
         anim_step(hw); // also for the fading-out ghost window
         return 0;
+    }
+    if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+        if hw == FH.get() || FH.get().is_null() {
+            unfocused_unwatch();
+        }
+        return DefWindowProcW(hw, msg, wp, lp);
     }
     if hw != FH.get() {
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
@@ -152,8 +169,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
-            if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
-                SetTimer(hw, 6, 30, None);
+            if defer_close_for_drag(hw, k) {
+                return 0;
             } else if crate::run::suppressing_stock_start()
                 && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
             {

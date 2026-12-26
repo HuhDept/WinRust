@@ -253,7 +253,7 @@ pub(crate) fn current_hwnd() -> Option<HWND> {
 }
 
 pub(crate) fn start_hwnd() -> HWND {
-    START_HW.load(Relaxed) as HWND
+    START_HW.load(Acquire) as HWND
 }
 
 pub(super) unsafe fn invalidate() {

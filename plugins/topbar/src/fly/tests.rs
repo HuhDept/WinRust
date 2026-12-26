@@ -97,7 +97,7 @@ mod fly_tests {
         assert!(super::has_exe_suffix("tool.exe"));
     }
 
-    use super::{flip_layout, score, init, is_open, toggle, close_now, Kind, FLY, FH, GetModuleHandleW, GetUpdateRect, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
+    use super::{flip_layout, score, init, is_open, toggle, toggle_click, close_now, should_suppress_toggle_click, start_hwnd, proc, wnd, Kind, FLY, FH, DEACT, now_ms, GetModuleHandleW, GetUpdateRect, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
 
     #[test]
     fn outputs_mark_the_default_and_distinguish_identical_names() {

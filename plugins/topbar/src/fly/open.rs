@@ -168,7 +168,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 for m in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */, WM_COPYDATA] {
                     ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
                 }
-                START_HW.store(hw as isize, Relaxed);
+                START_HW.store(hw as isize, Release);
                 if catalog.is_none() {
                     drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
                     enqueue_missing_icons();

@@ -30,7 +30,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
     }
-    START_HW.store(0, Relaxed);
+    START_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
     let fade = should_fade_out(glass, motion_enabled);
     if h.is_null() {

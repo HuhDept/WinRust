@@ -74,6 +74,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 _ => {}
             }
         }
+        i if (TAPP..TAPP + 64).contains(&i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
         _ => {}
     }
 }

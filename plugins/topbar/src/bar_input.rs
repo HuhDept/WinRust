@@ -141,6 +141,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             // a tray icon can be dragged to another place (#821): its click waits for the release
             if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
                 if let Some(key) = tray_key(h) {
+                    if fly::any_open() { fly::close(); }
                     TRAY_DRAG.set(Some(key));
                     SetCapture(hwnd);
                     hide_tip(hwnd);
