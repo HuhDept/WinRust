@@ -15,6 +15,7 @@ mod glass;
 mod menus;
 mod own;
 mod palette;
+mod screens;
 mod storage;
 mod themes;
 mod windows_looks;
@@ -47,6 +48,7 @@ pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
@@ -173,6 +175,7 @@ fn store(s: Style) {
 pub fn reload() {
     invalidate_bar();
     invalidate_glass();
+    screens::invalidate();
     invalidate_colors();
     invalidate_fonts();
     invalidate_corners();

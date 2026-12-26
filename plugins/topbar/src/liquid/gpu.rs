@@ -185,7 +185,7 @@ pub(crate) fn sync_gpu() {
     let style_glass = crate::style().glass();
     if !style_glass {
         stop();
-    } else if !needs_gpu(style_glass, winrust_common::style::glass_cfg().liquid) {
+    } else if !wanted() {
         stop_worker();
     }
 }
