@@ -272,6 +272,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 1
             }
             WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
+            WM_DPICHANGED => display::dpi_changed(hwnd, wp, lp),
             WM_DESTROY => {
                 winrust_common::window_memory::save(hwnd, "settings");
                 frame::shutdown();
@@ -287,14 +288,4 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
-}
-
-/// Is this WM_APPCOMMAND the back button? The bits above 12 tell the device it comes from.
-fn goes_back(lp: LPARAM) -> bool { (lp >> 16) & 0xFFF == 1 /* APPCOMMAND_BROWSER_BACKWARD */ }
-
-#[test]
-fn only_the_back_button_goes_back() {
-    assert!(goes_back(0x8001_0040)); // a mouse, its button still held
-    assert!(goes_back(0x0001_0000)); // a keyboard
-    assert!(!goes_back(0x8002_0000)); // forward
 }
