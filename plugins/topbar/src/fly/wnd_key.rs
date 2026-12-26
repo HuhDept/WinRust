@@ -84,6 +84,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Start && asks_power() {
                 CONFIRM.set(-1); // ...then cancels the power question
                 OVER.set(None);
+            } else if k == Kind::Start && start_letters_active() {
+                close_start_letters(); // Esc closes the letter grid without closing Start
             } else if CTX.with_borrow(|c| c.is_some()) {
                 CTX.set(None);
             } else if PASS.with_borrow(|p| p.is_some()) {
@@ -124,7 +126,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
             InvalidateRect(hw, null(), 0);
         }
-        WM_KEYDOWN if k == Kind::Start && !crate::mac() && !(style() == i18n::style::Style::Win7 && POWER_MENU.get())
+        WM_KEYDOWN if k == Kind::Start && !crate::mac() && !start_letters_active() && !(style() == i18n::style::Style::Win7 && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(size(Kind::Start).0, wp) {
                 InvalidateRect(hw, null(), 0);
@@ -196,6 +198,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     } else if asks_power() {
                         CONFIRM.set(-1); // the same for the power question: nothing behind it starts, and nothing is switched off by accident
                         OVER.set(None);
+                    } else if start_letters_active() {
+                        close_start_letters(); // Enter closes the letter grid without launching an app behind it
                     } else if !crate::mac() && OPEN_PIN_GROUP.get().is_some() {
                         if activate_pin_group_sel() {
                             close();

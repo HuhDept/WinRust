@@ -15,6 +15,7 @@ pub fn init(hi: HINSTANCE) {
 pub fn close() {
     let h = FH.replace(null_mut());
     unsafe {
+        close_start_letters();
         close_pin_group(h, true);
         cancel_pin_drag(true);
     }
@@ -161,6 +162,7 @@ pub(crate) fn move_over_pill(x: i32) {
 // Re-evaluate visibility after the flyout transition, even if the fullscreen poll is asleep.
 /// `--preview start` with OXID_PREVIEW_TYPE: Start as it is with `q` typed.
 pub(crate) unsafe fn preview_type(q: &str) {
+    close_start_letters();
     QUERY.set(q.to_string());
     ime::reset_query_caret();
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));

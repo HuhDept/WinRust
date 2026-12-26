@@ -189,6 +189,7 @@ impl QuickState {
 // ---------- window proc ----------
 
 pub(super) unsafe fn query_changed(hw: HWND) {
+    close_start_letters();
     close_pin_group(hw, false);
     POWER_MENU.set(false);
     cancel_pin_drag(true);
