@@ -41,6 +41,16 @@ impl Data {
         if let Some(total) = slow.disk_total {
             self.disk_total = total;
         }
+        if let Some(topo) = slow.storage {
+            self.disk_formatted = topo.formatted_by_disk;
+            for d in &mut self.disks {
+                if let Some(&f) = self.disk_formatted.get(&d.number) {
+                    d.info.formatted = f;
+                    d.formatted = if f > 0 { f } else { hw::volumes_total(&d.letters) };
+                }
+            }
+            super::pools::reconcile_pools(&mut self.pools, &topo.pools);
+        }
         if let Some(svcs) = slow.svcs {
             self.svcs = svcs;
             self.svc_pids.clear();
@@ -157,11 +167,16 @@ impl Data {
                 let i = match self.disks.iter().position(|d| d.number == ds.number) {
                     Some(i) => i,
                     None => {
+                        let info = match self.disk_formatted.get(&ds.number).copied() {
+                            Some(f) => hw::disk_info_for_formatted(ds.number, Some(f)),
+                            None => hw::disk_info_for(ds.number),
+                        };
+                        let formatted = if info.formatted > 0 { info.formatted } else { hw::volumes_total(&ds.letters) };
                         self.disks.push(DiskState {
                             number: ds.number,
                             letters: ds.letters.clone(),
-                            info: hw::disk_info_for(ds.number),
-                            formatted: hw::volumes_total(&ds.letters),
+                            info,
+                            formatted,
                             active: 0.0,
                             rd: 0.0,
                             wr: 0.0,
@@ -184,6 +199,7 @@ impl Data {
                 self.disks.retain(|d| self.sample.disks.iter().any(|s| s.number == d.number));
             }
             self.disks.sort_by_key(|d| d.number);
+            super::pools::update_pools(&mut self.pools, &self.sample.disks);
             for n in &self.sample.nics {
                 let i = match self.nics.iter().position(|x| x.name == n.name) {
                     Some(i) => i,
@@ -326,5 +342,44 @@ mod tests {
         d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd.clear();
         d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
         assert_eq!(super::super::process_cmd(&d, me), cmd1);
+    }
+
+    #[test]
+    fn apply_reconciles_pool_topology_and_aggregates_member_disk_ticks() {
+        use super::super::slow::SlowSample;
+        let mut d = Data::new(store::Settings::default());
+        // Tick 1 (warm-up)
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+
+        let topo = hw::StorageTopology {
+            formatted_by_disk: HashMap::from([(0, 4000u64 << 30), (1, 2000u64 << 30)]),
+            pools: vec![hw::PoolTopology {
+                disk_number: Some(3),
+                model: "StableBit DrivePool".into(),
+                letters: "H:".into(),
+                capacity: 6000u64 << 30,
+                free: 2500u64 << 30,
+                members: vec![0, 1],
+            }],
+        };
+        let mut sample = perf::Sample::default();
+        sample.disks = vec![
+            perf::DiskSample { number: 0, letters: String::new(), active: 30.0, rd: 20.0 * 1_048_576.0, wr: 5.0 * 1_048_576.0, ms: 4.0 },
+            perf::DiskSample { number: 1, letters: String::new(), active: 80.0, rd: 60.0 * 1_048_576.0, wr: 15.0 * 1_048_576.0, ms: 8.0 },
+        ];
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample, slow: SlowSample { storage: Some(topo), ..Default::default() } });
+
+        assert_eq!(d.disks.len(), 2);
+        assert_eq!(d.disks[0].formatted, 4000u64 << 30);
+        assert_eq!(d.disks[1].formatted, 2000u64 << 30);
+        assert_eq!(d.pools.len(), 1);
+        let p = &d.pools[0];
+        assert_eq!(p.letters, "H:");
+        assert_eq!(p.active, 80.0);
+        assert_eq!(p.rd, 80.0 * 1_048_576.0);
+        assert_eq!(p.wr, 20.0 * 1_048_576.0);
+        assert_eq!(p.s_active.back().copied(), Some(80.0));
+        assert_eq!(p.s_rd.back().copied(), Some(80.0));
+        assert_eq!(p.s_wr.back().copied(), Some(20.0));
     }
 }

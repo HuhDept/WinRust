@@ -44,7 +44,10 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
     // Use kernel processor counters + GetProcessTimes instead of sysinfo's per-process GetSystemTimes (#2298).
     let cpu = s.cpu.read(s.sys.processes().keys().map(|p| p.as_u32()));
     s.nets.refresh(true);
-    Gathered { dt, real, cpu, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
+    let sample = s.perf.as_mut().map(|p| p.sample()).unwrap_or_default();
+    let disk_nums: Vec<u32> = sample.disks.iter().map(|d| d.number).collect();
+    let slow = s.slow.read(dt, &s.sys, &disk_nums);
+    Gathered { dt, real, cpu, sample, slow }
 }
 
 impl Data {
