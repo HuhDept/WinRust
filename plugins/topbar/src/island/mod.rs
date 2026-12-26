@@ -26,6 +26,7 @@ mod tick;
 mod wnd;
 
 use draw::*;
+pub(crate) use draw::{decode_island_opacity, encode_island_opacity};
 pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
@@ -33,6 +34,7 @@ use layout::*;
 pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
 use tick::*;
+pub(crate) use tick::volume_changed;
 pub(crate) use wnd::wake;
 use wnd::proc;
 
@@ -97,6 +99,7 @@ enum Size {
 /// What the open island's buttons do.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
+    Source,
     Seek,
     Prev,
     Play,
@@ -312,7 +315,7 @@ mod tests {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
                 let b = buttons(w, h, has_media, timer, date_w);
                 // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 8 } else if date_w > 0 { 5 } else { 4 });
+                assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
                 for (i, (a, _)) in b.iter().enumerate() {
                     for (c, _) in &b[i + 1..] {
@@ -326,5 +329,64 @@ mod tests {
     #[test]
     fn minutes_and_seconds() {
         assert_eq!((mmss(0), mmss(59_999), mmss(600_000), mmss(-5)), ("0:00".into(), "0:59".into(), "10:00".into(), "0:00".into()));
+    }
+
+    #[test]
+    fn island_opacity_follows_taskbar_by_default_and_overrides_explicitly() {
+        // Default (0 = Follow taskbar) preserves legacy behavior in every style.
+        assert_eq!(decode_island_opacity(0), None);
+        assert_eq!(encode_island_opacity(None), 0);
+        assert_eq!(resolve_island_opacity(100, 0, false), 100);
+        assert_eq!(resolve_island_opacity(70, 0, false), 70);
+        assert_eq!(resolve_island_opacity(0, 0, false), 40);
+        assert_eq!(resolve_island_opacity(0, 0, true), 100);
+
+        // Explicit 0% works even if the taskbar is 100% solid, including in Oxid/macOS.
+        assert_eq!(encode_island_opacity(Some(0)), 1);
+        assert_eq!(decode_island_opacity(1), Some(0));
+        assert_eq!(resolve_island_opacity(100, 1, false), 0);
+        assert_eq!(resolve_island_opacity(100, 1, true), 0);
+
+        // Explicit 100% works even if the taskbar is 0% transparent (#3290).
+        assert_eq!(encode_island_opacity(Some(100)), 101);
+        assert_eq!(decode_island_opacity(101), Some(100));
+        assert_eq!(resolve_island_opacity(0, 101, false), 100);
+        assert_eq!(resolve_island_opacity(0, 101, true), 100);
+
+        // Intermediate values and out-of-range clamping.
+        for pct in [30u8, 50, 55, 70, 80, 85] {
+            let encoded = encode_island_opacity(Some(pct));
+            assert_eq!(decode_island_opacity(encoded), Some(pct));
+            assert_eq!(resolve_island_opacity(0, encoded, false), pct);
+            assert_eq!(resolve_island_opacity(100, encoded, true), pct);
+        }
+        assert_eq!(encode_island_opacity(Some(255)), 101);
+        assert_eq!(decode_island_opacity(500), Some(100));
+        assert_eq!(resolve_island_opacity(250, 0, false), 100);
+        assert_eq!(resolve_island_opacity(0, u32::MAX, false), 100);
+    }
+
+    #[test]
+    fn island_opacity_alpha_conversion_and_compositing() {
+        assert_eq!(opacity_to_alpha(0), 0);
+        assert_eq!(opacity_to_alpha(40), 102);
+        assert_eq!(opacity_to_alpha(50), 128);
+        assert_eq!(opacity_to_alpha(100), 255);
+        assert_eq!(opacity_to_alpha(200), 255);
+
+        let bg = 0x0020_4060;
+        let text = 0x00FF_FFFF;
+        // 100% solid: background and text both keep full alpha inside mask.
+        assert_eq!(composite_island_pixel(bg, bg, 255, 255, 255), 0xFF20_4060);
+        assert_eq!(composite_island_pixel(bg, text, 255, 255, 255), 0xFFFF_FFFF);
+        // 0% transparent background: background disappears, text stays fully opaque.
+        assert_eq!(composite_island_pixel(bg, bg, 0, 255, 255), 0x0000_0000);
+        assert_eq!(composite_island_pixel(bg, text, 0, 255, 255), 0xFFFF_FFFF);
+        // Translucent background (50%): background fades, text stays opaque, animation fade scales both.
+        assert_eq!(composite_island_pixel(bg, bg, 128, 255, 255), 0x8010_2030);
+        assert_eq!(composite_island_pixel(bg, text, 128, 255, 255), 0xFFFF_FFFF);
+        assert_eq!(composite_island_pixel(bg, text, 128, 255, 128), 0x8080_8080);
+        // Outside mask: always zero.
+        assert_eq!(composite_island_pixel(bg, text, 255, 0, 255), 0);
     }
 }

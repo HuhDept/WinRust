@@ -7,6 +7,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
 use winrust_common::{t, tf};
 
+mod driver;
 mod guard;
 mod menu;
 
@@ -132,7 +133,9 @@ fn problem_text(code: u32) -> String {
 fn describe() {
     let s = selected_dev().map_or(String::new(), |d| {
         let status = if d.absent { t!("Не подключено", "Not connected", ar: "غير متصل", tw: "未連線", uk: "Не підключено", es: "No conectado", fr: "Non connecté", de: "Nicht angeschlossen", tr: "Bağlı değil").into() } else { problem_text(d.problem) };
-        format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\nID: {}", d.name, t!("Состояние", "Status", ar: "الحالة", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum"), status, t!("Изготовитель", "Manufacturer", ar: "الشركة المصنّعة", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici"), d.maker, t!("Класс", "Class", ar: "الفئة", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf"), d.class, d.hwid)
+        let driver = driver::line(&d.data);
+        let driver = if driver.is_empty() { driver } else { format!("{}: {driver}\r\n", t!("Драйвер", "Driver", ar: "برنامج التشغيل", ja: "ドライバー", pt: "Driver", zh: "驱动程序", es: "Controlador", de: "Treiber", fr: "Pilote", tr: "Sürücü", tw: "驅動程式", uk: "Драйвер")) };
+        format!("{}\r\n\r\n{}: {}\r\n{}: {}\r\n{}: {}\r\n{driver}ID: {}", d.name, t!("Состояние", "Status", ar: "الحالة", tw: "狀態", uk: "Стан", es: "Estado", fr: "État", de: "Status", tr: "Durum"), status, t!("Изготовитель", "Manufacturer", ar: "الشركة المصنّعة", tw: "製造商", uk: "Виробник", es: "Fabricante", fr: "Fabricant", de: "Hersteller", tr: "Üretici"), d.maker, t!("Класс", "Class", ar: "الفئة", tw: "類別", uk: "Клас", es: "Clase", fr: "Classe", de: "Klasse", tr: "Sınıf"), d.class, d.hwid)
     });
     set_text(ctl_h(1), &s);
 }

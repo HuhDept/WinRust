@@ -49,7 +49,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             return 0; // rows under an open list do not light up
         }
-        let (changed, on_back) = APP.with_borrow_mut(|a| {
+        let (changed, nav_changed, on_back) = APP.with_borrow_mut(|a| {
             let p = |v: i32| v * a.dpi / 96;
             let nav = if x < p(SIDE) { sidebar::at(a, x, y, rc.bottom) } else { None };
             let now = if x < p(SIDE) || (chrome::on_track(a, rc.right, x, y) && view_max(a, rc.right, rc.bottom) > 0) {
@@ -67,12 +67,14 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             if changed {
                 a.keyed = None;
             }
-            let changed = std::mem::replace(&mut a.nav_hover, nav) != nav || changed;
-            (changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
+            let nav_changed = std::mem::replace(&mut a.nav_hover, nav) != nav;
+            (changed, nav_changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
         });
         let back = fx::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
             InvalidateRect(hwnd, null(), 0);
+        } else if nav_changed {
+            draw::invalidate_sidebar(hwnd, rc);
         }
         0
 }

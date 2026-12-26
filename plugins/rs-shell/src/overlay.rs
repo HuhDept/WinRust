@@ -3,10 +3,10 @@ use crate::autostart::{
     OVERLAY_DONE, claim_autostart, claim_session_value, missing_autostart, record_running, start_night_light,
     session_value,
 };
-use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
+use crate::overlay_boot::{Handoff, claim_supervisor, desktop_window, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts};
 use crate::schedule;
-use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
+use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -14,7 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetShellWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
 use winrust_common::reg;
 
 /// `rs-shell --overlay`: runs next to explorer.exe, which stays the real shell (Win+D / Win+E / wallpaper / Run keys are
@@ -86,7 +86,7 @@ fn start_native_explorer() {
 
 pub(crate) fn overlay() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
-    if !claim_overlay_singleton() {
+    if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
         return;
     }
@@ -114,7 +114,7 @@ pub(crate) fn overlay() {
     if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
     let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
-    let up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
+    let up = || !desktop_window().is_null();
     if policy.custom_desktop && desktop.exists() && !up() {
         let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
         log(&format!("desktop spawn (user token) -> {ok}"));
@@ -133,7 +133,8 @@ pub(crate) fn overlay() {
 fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
-    let (mut misses, mut dmiss, mut stable, mut killed) = (0, 0, 0, false);
+    let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
@@ -157,8 +158,6 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             if shell_explorers().is_empty() { start_native_explorer(); }
         }
         if replace && !killed {
-            // both our surfaces must be on screen before the system's one goes away
-            stable = if bar_up() && up() { stable + 1 } else { 0 };
             let processes = winrust_common::proc::list();
             record_running(&mut seen_procs, &processes);
             store::observe(&mut pending, &processes);
@@ -166,11 +165,22 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             // implies `custom_desktop` via `DesktopPolicy::new`): waiting for Explorer's serial Run/Startup pass
             // keeps a second Progman alive while live-wallpaper apps attach to it (#1232), and the overlay starts
             // every missing entry itself right after the handover.
+            if handoff.ready() {
+
             if stable >= 3 && !winrust_common::settings::explorer_lent() {
+
                 let missing = missing_autostart(&expected, &seen_procs);
                 log(&format!("handoff to WinRust desktop (after {} s, not running: {:?})", began.elapsed().as_secs(), missing));
                 kill_shell_explorer(&shell_explorers());
                 thread::sleep(Duration::from_millis(600));
+                // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
+                // its host window on the first try.
+                let progman = desktop_window();
+                if !progman.is_null() {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
+                    let mut res: usize = 0;
+                    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
+
                 killed = handoff_complete(winrust_common::settings::explorer_shell(), &shell_explorers());
                 if killed {
                     // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
@@ -198,6 +208,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                         thread::spawn(move || store::replay(missing_cmds, tasks));
                     }
                     crate::runonce::start_hkcu_run_once(replace);
+
                 }
             }
         }
