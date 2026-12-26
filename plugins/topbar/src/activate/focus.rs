@@ -50,7 +50,6 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
     LAST_TOGGLE.set(Some(LastToggle { window: w as usize, action, prev_fg: fg as usize, at: now }));
     match action {
         ToggleAction::Minimize => {
-            SWITCH_GEN.fetch_add(1, Relaxed);
             let target = if active_now {
                 let owned = !fg.is_null() && !GetWindow(fg, GW_OWNER).is_null();
                 let appwindow = fg.is_null() || GetWindowLongW(fg, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW != 0;
@@ -83,6 +82,7 @@ pub(crate) unsafe fn note_minimize(w: HWND) {
 /// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
 /// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
 pub(crate) unsafe fn minimize(w: HWND) {
+    SWITCH_GEN.fetch_add(1, Relaxed);
     note_minimize(w);
     if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
         ShowWindowAsync(w, SW_MINIMIZE);

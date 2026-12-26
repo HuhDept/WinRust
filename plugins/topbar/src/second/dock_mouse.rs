@@ -89,7 +89,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     if h == TASKVIEW {
         return; // the main dock steps through the desktops there; not a place to change the volume by accident
     }
-    let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
+    let wins = if h > 0 && crate::wheel_window_mode() != crate::WheelWindowMode::Off { wins_here(hwnd, h) } else { Vec::new() };
     let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
