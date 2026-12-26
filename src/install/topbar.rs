@@ -1,7 +1,8 @@
 //! topbar: the bottom bar instead of the taskbar, plus reshell hotkeys and the PowerShell profile block.
 use super::lyrics;
 use crate::*;
-use windows::Win32::System::TaskScheduler::{TASK_CREATE, TASK_CREATION};
+use crate::task::BarStartup;
+use windows::Win32::System::TaskScheduler::TASK_CREATE;
 
 pub(crate) fn bar_dir() -> PathBuf {
     program_files().join("topbar")
@@ -101,18 +102,18 @@ pub(super) fn bar_task_level(folder: &i18n::task::Folder) -> Result<Option<bool>
 }
 
 // An offline scheduler permits Run on a fresh install or an existing Run installation only.
-fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<Option<TASK_CREATION>, String> {
+fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<BarStartup, String> {
     let folder = match crate::task::root() {
         Ok(folder) => folder,
-        Err(_) if allow_run => return Ok(None),
+        Err(_) if allow_run => return Ok(BarStartup::Run),
         Err(e) => return Err(e),
     };
-    let existing = bar_task_level(&folder)?;
-    let (highest, mode) = crate::task::topbar_plan(existing);
-    let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest, when: crate::task::When::Logon };
-    match task.register_with(mode) {
-        Ok(()) => Ok(Some(mode)),
-        Err(_) if mode == TASK_CREATE && bar_task_level(&folder)?.is_none() => Ok(None),
+    // Reuse a verified task verbatim, including its enabled state and run level.
+    if bar_task_level(&folder)?.is_some() { return Ok(BarStartup::Existing); }
+    let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest: true, when: crate::task::When::Logon };
+    match task.register_with(TASK_CREATE) {
+        Ok(()) => Ok(BarStartup::Created),
+        Err(_) if bar_task_level(&folder)?.is_none() => Ok(BarStartup::Run),
         Err(e) => Err(e),
     }
 }
@@ -125,13 +126,13 @@ pub(crate) fn bar_install() -> Result<(), String> {
         // Neither unpack nor validation failure may trigger removal of an existing task.
         let installed = dst.is_file();
         let had_run = super::starts_at_logon("topbar", &dst, "");
-        let registration = register_bar(&dst, sid, !installed || had_run)?;
-        if registration.is_none() && !had_run && !matches!(i18n::reg::query_typed(RUN_KEY, "topbar"), Ok(None)) {
+        let startup = register_bar(&dst, sid, !installed || had_run)?;
+        if startup == BarStartup::Run && !had_run && !matches!(i18n::reg::query_typed(RUN_KEY, "topbar"), Ok(None)) {
             return Err(format!(r"{RUN_KEY}\topbar"));
         }
-        install_bar_files(d, &dst, sid, registration.is_some()).map_err(|e| {
-            if installed { return e }
-            let cleanup = crate::task::rollback_topbar(registration, remove_bar_task, || bar_cleanup(!had_run));
+        install_bar_files(d, &dst, sid, startup != BarStartup::Run).map_err(|e| {
+            if installed && startup != BarStartup::Created { return e }
+            let cleanup = startup.rollback(installed, || remove_bar_task(false), || bar_cleanup(!had_run));
             super::rollback_error("topbar", e, cleanup)
         })
     })
@@ -186,10 +187,10 @@ fn unblock_start() {
     }
 }
 
-fn remove_bar_task() -> Result<(), String> {
+fn remove_bar_task(allow_run: bool) -> Result<(), String> {
     let folder = match crate::task::root() {
         Ok(folder) => folder,
-        Err(e) if super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") => {
+        Err(e) if allow_run && super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") => {
             soft("topbar", Err(e));
             return Ok(());
         }
@@ -203,20 +204,22 @@ fn remove_bar_task() -> Result<(), String> {
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _writer = i18n::task::topbar::writer_lock()?;
-    remove_bar_task()?;
+    if let Err(e) = remove_bar_task(true) {
+        // Keep unverified tasks and the installed files for a retry, but give the desktop back now.
+        if let Err(restore) = restore_bar() { return Err(format!("{e} ({restore})")); }
+        return Err(e);
+    }
     bar_cleanup(true)
 }
 
 fn bar_cleanup(remove_run: bool) -> Result<(), String> {
-    unblock_start();
     if remove_run && super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") {
         soft("topbar", reg_del_val(RUN_KEY, "topbar"));
     }
     let _ = reg_del_val(RUN_KEY, "reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
-    let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
-    winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
+    let r = restore_bar();
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
@@ -241,14 +244,21 @@ fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     if exe.is_file() && winrust_common::launch::executable_args(&exe, &["--claude-hooks", "off"]) {
         std::thread::sleep(std::time::Duration::from_millis(1500)); // shortcut: not awaited, see that it ran if hooks stay behind
     }
-    let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
-    let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
-    if !rx_dir().join("rust-explorer.exe").is_file() {
-        winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
-    }
     if r.is_ok() {
         tool_remove("topbar"); // a failed restore keeps the exe, so the uninstall can be repeated
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
+    r
+}
+
+fn restore_bar() -> Result<(), String> {
+    unblock_start();
+    let exe = bar_dir().join("topbar.exe");
+    i18n::proc::kill_exe(&exe);
+    winrust_common::calm::wake_all();
+    let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
+    if !rx_dir().join("rust-explorer.exe").is_file() {
+        winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
+    }
     r
 }

@@ -3,7 +3,7 @@
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 pub use winrust_common::task::{root, run, run_prefix};
-use windows::Win32::System::TaskScheduler::{TASK_CREATE, TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
+use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
@@ -69,28 +69,27 @@ impl Task<'_> {
     pub fn register_with(&self, mode: TASK_CREATION) -> Result<(), String> {
         let logon = if self.user.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
         let v = VARIANT::default();
-        unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), mode.0, &v, &v, logon, &v) }
+        let folder = root()?;
+        unsafe { folder.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), mode.0, &v, &v, logon, &v) }
             .map(|_| ())
             .map_err(|e| format!("task {}: {e}", self.name))
     }
 }
 
-/// Keep the existing preference. Create-only prevents overwriting a task that appeared after the check.
-pub fn topbar_plan(existing: Option<bool>) -> (bool, TASK_CREATION) {
-    match existing {
-        Some(highest) => (highest, TASK_UPDATE),
-        None => (true, TASK_CREATE),
-    }
-}
+#[derive(Clone, Copy, PartialEq)]
+pub enum BarStartup { Existing, Created, Run }
 
-/// Called under the original writer lock. Always restore the desktop, even if Scheduler went offline.
-pub fn rollback_topbar(
-    registration: Option<TASK_CREATION>,
-    remove: impl FnOnce() -> Result<(), String>,
-    cleanup: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    let task = if registration == Some(TASK_CREATE) { remove() } else { Ok(()) };
-    task.and(cleanup())
+impl BarStartup {
+    /// Only undo our new task on update. A first install also restores the desktop if deletion fails.
+    pub fn rollback(
+        self,
+        installed: bool,
+        remove: impl FnOnce() -> Result<(), String>,
+        cleanup: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let task = if self == Self::Created { remove() } else { Ok(()) };
+        if installed { task } else { task.and(cleanup()) }
+    }
 }
 
 /// A logon task can survive the program it starts. Match the command as well as the task name.
@@ -117,7 +116,8 @@ fn already_disabled(on: bool, code: u32) -> bool {
 
 /// Enables or disables a task without changing its definition.
 pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
-    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
+    let folder = root()?;
+    match unsafe { folder.GetTask(&BSTR::from(name)) } {
         Ok(t) => unsafe { t.SetEnabled(if on { VARIANT_TRUE } else { VARIANT_FALSE }) },
         Err(e) if already_disabled(on, e.code().0 as u32) => Ok(()),
         Err(e) => Err(e),
@@ -129,20 +129,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_missing_bar_defaults_to_highest() {
-        assert_eq!(topbar_plan(None), (true, TASK_CREATE));
-        for highest in [false, true] {
-            assert_eq!(topbar_plan(Some(highest)), (highest, TASK_UPDATE));
-        }
-    }
-
-    #[test]
-    fn rollback_removes_only_a_new_task_and_always_cleans_up() {
-        for registration in [None, Some(TASK_UPDATE), Some(TASK_CREATE)] {
-            let mut cleaned = false;
-            let result = rollback_topbar(registration, || Err("offline".into()), || { cleaned = true; Ok(()) });
-            assert_eq!(result.is_err(), registration == Some(TASK_CREATE));
-            assert!(cleaned);
+    fn rollback_removes_a_new_task_even_on_a_run_only_update() {
+        for startup in [BarStartup::Run, BarStartup::Existing, BarStartup::Created] {
+            for installed in [false, true] {
+                let mut cleaned = false;
+                let result = startup.rollback(installed, || Err("offline".into()), || { cleaned = true; Ok(()) });
+                assert_eq!(result.is_err(), startup == BarStartup::Created);
+                assert_eq!(cleaned, !installed);
+            }
         }
     }
 
@@ -180,7 +174,8 @@ mod tests {
         let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Hourly(59) }.xml();
         let v = VARIANT::default();
         // on success there is no task object to return, which the binding reports as an error with an S_OK code
-        let check = |x: &str| match unsafe { root().unwrap().RegisterTask(&BSTR::from("WinRust-test-validate"), &BSTR::from(x), TASK_VALIDATE_ONLY.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) } {
+        let folder = root().unwrap();
+        let check = |x: &str| match unsafe { folder.RegisterTask(&BSTR::from("WinRust-test-validate"), &BSTR::from(x), TASK_VALIDATE_ONLY.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) } {
             Err(e) if e.code().is_err() => Err(e),
             _ => Ok(()),
         };

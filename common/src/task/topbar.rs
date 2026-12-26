@@ -1,5 +1,6 @@
 //! The installed logon task is the sole store of Topbar's run level.
 use super::{account, root};
+use crate::reg::valid_sid;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::{TaskScheduler::*, Variant::VARIANT};
@@ -58,7 +59,7 @@ fn matches_task(sid: Option<&str>, user: &str, logon: TASK_LOGON_TYPE, count: i3
 
 fn matches_user(sid: Option<&str>, user: &str) -> bool {
     !user.is_empty() && !user.contains('\0')
-        && sid.is_none_or(|sid| !sid.is_empty() && (user == sid || (!user.starts_with("S-") && account::name_sid(user).as_deref() == Some(sid))))
+        && sid.is_none_or(|sid| !sid.is_empty() && (user == sid || (!valid_sid(user) && account::name_sid(user).as_deref() == Some(sid))))
 }
 
 fn current_sid() -> Result<String> {
@@ -76,7 +77,7 @@ fn principal_sid(xml: &str) -> Option<String> {
                 Event::Start(e) if e.name().as_ref() == tag => {
                     if tag == b"UserId" {
                         let id = reader.read_text(e.name()).ok()?.decode().ok()?.into_owned();
-                        return id.starts_with("S-").then_some(id);
+                        return valid_sid(&id).then_some(id);
                     }
                     break;
                 }
@@ -107,12 +108,12 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
         action.WorkingDirectory(&mut cwd)?;
         let mut user = user.to_string();
         if user.is_empty() || user.contains('\0') { return Err(E_INVALIDARG.into()); }
-        if !user.starts_with("S-") && !user.contains('\\') {
+        if !valid_sid(&user) && !user.contains('\\') {
             let mut xml = BSTR::new();
             definition.XmlText(&mut xml)?;
             if let Some(id) = principal_sid(&xml.to_string()) { user = id; }
         }
-        let principal_id = if user.starts_with("S-") { user } else { account::name_sid(&user).ok_or(E_INVALIDARG)? };
+        let principal_id = if valid_sid(&user) { user } else { account::name_sid(&user).ok_or(E_INVALIDARG)? };
         if !matches_task(sid, &principal_id, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
             return Err(E_INVALIDARG.into());
         }
@@ -255,7 +256,9 @@ mod tests {
         let trigger = "<Triggers><LogonTrigger><UserId>S-1-5-18</UserId></LogonTrigger></Triggers>";
         let xml = format!("<Task>{trigger}<Principals><Principal id=\"Author\"><UserId>S-1-5-21-123</UserId></Principal></Principals></Task>");
         assert_eq!(principal_sid(&xml).as_deref(), Some("S-1-5-21-123"));
-        assert_eq!(principal_sid(&xml.replace("S-1-5-21-123", "xpc")), None);
+        for name in ["xpc", "S-Jane", r"S-PC\Jane"] {
+            assert_eq!(principal_sid(&xml.replace("S-1-5-21-123", name)), None);
+        }
         assert_eq!(principal_sid(&format!("<Task>{trigger}</Task>")), None);
     }
 

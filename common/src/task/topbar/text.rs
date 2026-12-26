@@ -31,18 +31,20 @@ pub fn warning() -> &'static str {
 }
 
 pub fn timing() -> &'static str {
-    t!("Изменение вступит в силу при следующем входе или перезапуске задачи topbar.",
-        "Applies at next sign-in or when the topbar scheduled task restarts.",
-        ja: "次回のサインイン時または topbar のスケジュール タスクの再起動時に適用されます。",
-        pt: "Vale no próximo login ou ao reiniciar a tarefa agendada topbar.",
-        zh: "下次登录或重启 topbar 计划任务时生效。", cs: "Platí po dalším přihlášení nebo restartu naplánované úlohy topbar.",
-        es: "Se aplica al volver a iniciar sesión o reiniciar la tarea programada topbar.",
-        de: "Gilt ab der nächsten Anmeldung oder dem Neustart der geplanten Aufgabe topbar.",
-        fr: "Prend effet à la prochaine connexion ou au redémarrage de la tâche planifiée topbar.",
-        tr: "Sonraki oturum açılışında veya topbar zamanlanmış görevi yeniden başlatıldığında uygulanır.",
-        tw: "下次登入或重新啟動 topbar 排程工作時生效。", ko: "다음 로그인 시 또는 topbar 예약 작업을 다시 시작할 때 적용됩니다.",
-        uk: "Зміна діятиме після наступного входу або перезапуску запланованого завдання topbar.",
-        ar: "يسري عند تسجيل الدخول التالي أو إعادة تشغيل مهمة topbar المجدولة.")
+    t!("При включённом UAC изменение вступит в силу при следующем входе или перезапуске задачи topbar.",
+        "With UAC enabled, this applies at next sign-in or when the topbar task restarts.",
+        ja: "UAC が有効な場合、次回のサインイン時または topbar タスクの再起動時に適用されます。",
+        pt: "Com o UAC ativo, vale no próximo login ou ao reiniciar a tarefa topbar.",
+        zh: "启用 UAC 后，更改将在下次登录或重启 topbar 计划任务时生效。",
+        cs: "Při zapnutém UAC se změna projeví po dalším přihlášení nebo restartu úlohy topbar.",
+        es: "Con UAC activo, se aplica al volver a iniciar sesión o reiniciar la tarea topbar.",
+        de: "Bei aktiver Benutzerkontensteuerung (UAC) gilt die Änderung ab der nächsten Anmeldung oder dem Neustart der Aufgabe topbar.",
+        fr: "Si l’UAC est activé, le changement prend effet à la prochaine connexion ou au redémarrage de la tâche topbar.",
+        tr: "UAC açıksa değişiklik, sonraki oturum açılışında veya topbar görevi yeniden başlatıldığında uygulanır.",
+        tw: "啟用 UAC 時，變更會在下次登入或重新啟動 topbar 排程工作時生效。",
+        ko: "UAC가 켜져 있으면 다음 로그인 시 또는 topbar 예약 작업을 다시 시작할 때 적용됩니다.",
+        uk: "Якщо UAC увімкнено, зміна діятиме після наступного входу або перезапуску завдання topbar.",
+        ar: "عند تفعيل التحكم في حساب المستخدم (UAC)، يسري التغيير عند تسجيل الدخول التالي أو إعادة تشغيل مهمة topbar.")
 }
 
 pub(super) fn unavailable() -> &'static str {
