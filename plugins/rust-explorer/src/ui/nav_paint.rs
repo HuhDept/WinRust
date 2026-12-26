@@ -24,6 +24,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let (f_txt, f_head, f_glyph, f_small) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(12, 600, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(11, 400, ui_face()) as HFONT);
+    let f_pin = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let of = SelectObject(dc, f_txt);
     // where we are = the deepest item that contains the current folder
     let cur = if recent() { RECENT.into() } else { ST.with(|c| c.try_borrow().ok().map(|s| s.dir.to_string_lossy().to_lowercase())).unwrap_or_default() };
@@ -55,8 +56,9 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let label = labels::color(&it.path);
             let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
             let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
-            // a drive shows its own coloured icon, as in Explorer; other rows keep their glyph
-            let icon = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map_or(-1, drive_icon));
+            // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
+            let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon));
+            let icon = own.unwrap_or_else(|| if inset > 0 { -1 } else { nav_icons::icon(&it.path) });
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
@@ -68,9 +70,16 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
-            let dot = label.filter(|_| inset == 0);
-            if let Some(c) = dot { spot(dc, r.right - sc(16), (line.top + line.bottom) / 2, c); }
-            text(dc, &it.title, rc(line.left + sc(48), line.top, r.right - sc(if dot.is_some() { 26 } else { 8 }), line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+            let mut end = r.right - sc(8);
+            if own.is_none() && icon >= 0 && is_pin(i) {
+                // its icon no longer says that it is pinned: a small pin at the end does, as in Explorer
+                SelectObject(dc, f_pin);
+                text(dc, "\u{E840}", rc(end - sc(16), line.top, end, line.bottom), pal().dim, DT_CENTER);
+                SelectObject(dc, f_txt);
+                end -= sc(18);
+            }
+            if let Some(c) = label.filter(|_| inset == 0) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
+            text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
             if let Some(drive) = it.cap {
                 let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
                 usage_bar(dc, bar, pal().bg, drive);
