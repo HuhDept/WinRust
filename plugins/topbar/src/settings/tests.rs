@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "WheelVolIcon"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "WheelVolIcon"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -233,4 +233,15 @@ fn hide_slide_row_offers_normal_fast_and_off() {
     let Kind::Choice(values, _) = &row.kind else { panic!("expected slide speed choices") };
     assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
     assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
+}
+
+#[test]
+fn start_logo_option_and_choices_stay_consistent() {
+    assert_eq!(Opt::StartLogo as usize, crate::OPTS.len() - 1);
+    assert_eq!(crate::OPTS[Opt::StartLogo as usize].1, "topbar-start-icon.txt");
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Логотип кнопки «Пуск»").expect("start logo picker");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected start logo choices") };
+    assert_eq!(values, &["Как в теме", "Windows 10", "Windows 11"]);
+    assert!(selected.is_some());
 }

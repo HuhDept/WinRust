@@ -134,8 +134,19 @@ pub(crate) fn power_cancel() -> &'static str {
 }
 
 
+pub(crate) fn should_ask_power(confirm_on: bool) -> bool {
+    confirm_on
+}
+
+pub(crate) fn power_confirm() -> bool {
+    opt(Opt::NoPowerConfirm) == 0
+}
+
 /// Topbar, Win+X and the secondary power menus share the same modal prompt.
 pub(crate) unsafe fn ask_power(p: u8) -> bool {
+    if !should_ask_power(power_confirm()) {
+        return true;
+    }
     dialog::confirm(fly::power_face(p).0, power_question(p).to_string(), power_verb(p), matches!(p, 2 | 3))
 }
 
@@ -250,5 +261,11 @@ mod tests {
         // Out-of-range id is a safe no-op.
         assert_eq!(toggle_power_bit(0b101, 32), 0b101);
         assert!(start_power_shown(u32::MAX, 32));
+    }
+
+    #[test]
+    fn should_ask_power_follows_confirmation_setting() {
+        assert!(super::should_ask_power(true));
+        assert!(!super::should_ask_power(false));
     }
 }

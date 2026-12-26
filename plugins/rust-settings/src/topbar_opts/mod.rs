@@ -71,6 +71,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (85, "topbar-no-volume-keys.txt", true),
     (79, "topbar-no-device-battery.txt", true),
     (86, "topbar-wheel-volume-icon.txt", false),
+    (87, "topbar-no-power-confirm.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -401,5 +402,35 @@ mod tests {
         }
         assert!(editors::extra_choices(29).is_none());
         assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
+    }
+
+    #[test]
+    fn power_confirm_flag_is_unique_and_inverted() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(87, "topbar-no-power-confirm.txt", true)));
+    }
+
+    #[test]
+    fn start_logo_choices_match_persisted_values() {
+        let (labels, _) = choices(30);
+        assert_eq!(labels, vec!["Как в теме", "Windows 10", "Windows 11"]);
+        assert_eq!(sections::start_logo_index(0), 0);
+        assert_eq!(sections::start_logo_index(1), 1);
+        assert_eq!(sections::start_logo_index(2), 2);
+        assert_eq!(sections::start_logo_index(3), 0);
+        assert_eq!(sections::start_logo_index(u32::MAX), 0);
+        let dir = std::env::temp_dir().join(format!("wr_start_logo_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, "topbar-start-icon.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(1));
+        write_opt_in(&dir, "topbar-start-icon.txt", 2);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), Some(2));
+        write_opt_in(&dir, "topbar-start-icon.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -97,7 +97,7 @@ mod fly_tests {
         assert!(super::has_exe_suffix("tool.exe"));
     }
 
-    use super::{flip_layout, score, init, is_open, toggle, close_now, Kind, FLY, FH, GetModuleHandleW, GetUpdateRect, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
+    use super::{flip_layout, score, init, is_open, toggle, toggle_click, close_now, should_suppress_toggle_click, start_hwnd, proc, wnd, Kind, FLY, FH, DEACT, now_ms, GetModuleHandleW, GetUpdateRect, SetProcessDPIAware, null, null_mut, DestroyWindow, IsWindow};
 
     #[test]
     fn outputs_mark_the_default_and_distinguish_identical_names() {
@@ -261,8 +261,12 @@ mod fly_tests {
 
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
+    // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
+    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn win_button_always_opens_start() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             SetProcessDPIAware();
             init(GetModuleHandleW(null()));
@@ -324,6 +328,42 @@ mod fly_tests {
             close_with(true, true);
             assert_eq!(IsWindow(stale), 0, "stale GHOST must be destroyed on close() in Oxid mode");
             assert!(GHOST.get().0.is_null());
+            close_now();
+        }
+    }
+
+    #[test]
+    fn toggle_click_never_blocks_closing_a_live_open_panel() {
+        // Stale DEACT within 400ms must not block closing a live open Start panel.
+        assert!(!should_suppress_toggle_click(Some(Kind::Start), true, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        // When already closed (or HWND dead), DEACT within 400ms still suppresses an accidental reopen.
+        assert!(should_suppress_toggle_click(None, false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        assert!(should_suppress_toggle_click(Some(Kind::Start), false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        // Past 400ms, for a different panel kind, or for the island mini-calendar, reopen is allowed.
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_400));
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Quick), 1_000), Kind::Start, false, 1_100));
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Cal), 1_000), Kind::Cal, true, 1_100));
+    }
+
+    #[test]
+    fn toggle_click_and_dismiss_message_close_open_start_panel() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            toggle(Kind::Start);
+            assert!(is_open(Kind::Start));
+            // Simulate a stale DEACT left from an earlier dismissal within 400ms.
+            DEACT.set((Some(Kind::Start), now_ms()));
+            toggle_click(Kind::Start);
+            assert!(!is_open(Kind::Start), "clicking Start while open must close it even with a recent DEACT");
+            close_now();
+
+            toggle(Kind::Start);
+            let hw = FH.get();
+            assert!(is_open(Kind::Start) && start_hwnd() == hw);
+            proc(hw, wnd::FLY_DISMISS, 0, 0);
+            assert!(!is_open(Kind::Start) && start_hwnd().is_null(), "FLY_DISMISS must close Start and clear START_HW");
             close_now();
         }
     }
@@ -416,6 +456,27 @@ mod tile_tests {
             unsafe { run_act(Act::PowerNo, cancel, cancel.left) };
             assert_eq!(CONFIRM.get(), -1);
             assert_eq!(rects(Kind::Start).iter().filter(|(_, a)| matches!(a, Act::Power(_))).count(), power_order().len());
+        }
+    }
+
+    #[test]
+    fn start_power_confirm_rule_respects_toggle_across_all_styles_and_actions() {
+        use super::actions_panel::needs_start_power_confirm;
+        for p in 0..=6u8 {
+            // Confirm ON, non-mac styles (Windows/Win7/Dock): every power button asks first.
+            assert!(needs_start_power_confirm(true, false, -1, p));
+            assert!(needs_start_power_confirm(true, false, p as i32, p));
+            // Confirm ON, macOS style: only restart (2), shut down (3), sign out (5) arm on first click.
+            let mac_arms = matches!(p, 2 | 3 | 5);
+            assert_eq!(needs_start_power_confirm(true, true, -1, p), mac_arms);
+            assert_eq!(needs_start_power_confirm(true, true, 99, p), mac_arms);
+            assert!(!needs_start_power_confirm(true, true, p as i32, p));
+            // Confirm OFF: never requires confirmation on any style, armed state, or action.
+            for mac in [false, true] {
+                for armed in [-1, 0, 2, 3, 5, p as i32] {
+                    assert!(!needs_start_power_confirm(false, mac, armed, p));
+                }
+            }
         }
     }
 
