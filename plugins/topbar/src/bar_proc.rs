@@ -2,11 +2,11 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-
 pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
+    if winrust_common::startmenu::is_changed_message(msg) { fly::start_preferences_changed(); return 0; }
     if msg == i18n::shortcuts::msg() {
         i18n::shortcuts::reload(); // the shortcut settings changed: the keyboard hook reads the cached table
         settings::invalidate();
@@ -77,7 +77,6 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             appbar_new(hwnd);
             hide_taskbar();
             place(hwnd);
-            touchpad::sync_explorer(hwnd);
         }
         return 0;
     }
@@ -144,7 +143,6 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
-        crate::fullscreen::ALT_ESC => crate::fullscreen::on_alt_esc(),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
         VOLUME_READ => handle_volume_read(hwnd),

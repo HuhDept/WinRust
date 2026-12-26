@@ -8,7 +8,6 @@ mod desktops;
 mod hook;
 mod hook_match;
 mod hook_shortcuts;
-mod injected;
 mod synth;
 #[cfg(test)]
 mod run_tests;

@@ -148,6 +148,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.on_startup_read();
                 Some(0)
             }
+            STARTUP_SET => {
+                a.on_startup_set();
+                Some(0)
+            }
             WM_TIMER if w == REPAINT_TIMER => unsafe {
                 KillTimer(hwnd, w);
                 InvalidateRect(hwnd, std::ptr::null(), 0);

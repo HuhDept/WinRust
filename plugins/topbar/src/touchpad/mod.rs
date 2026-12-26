@@ -12,7 +12,7 @@ mod input;
 mod setting;
 
 pub(crate) use input::{device_change, input};
-pub(crate) use setting::{give_back, setting_changed, start, sync_explorer};
+pub(crate) use setting::{give_back, setting_changed, start};
 
 const DIGITIZER: u16 = 0x0D; // HID usage page: digitizers
 const TOUCH_PAD: u16 = 0x05;

@@ -92,8 +92,8 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
 }
 
 /// The strip of the monitor `m` its bar `b` reserves on `edge`, the gap under a dock too.
-fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
-    if i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill) { 0 } else { workarea::strip_on_edge(m, b, edge) }
+unsafe fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
+    if own::lend(own::id_of(m), |_, _| i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill)) { 0 } else { workarea::strip_on_edge(m, b, edge) }
 }
 
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
@@ -138,6 +138,7 @@ pub(crate) unsafe fn repair_work_areas() {
 pub(crate) unsafe fn sync() {
     per_monitor(|| {
         APPLIED.set(Some(hidden()));
+        own::forget_keys();
         let want: Vec<[i32; 4]> = if enabled() { with_bar().into_iter().map(|(m, _)| m).collect() } else { Vec::new() };
         if bars().iter().map(|b| b.1).ne(want.iter().copied()) {
             release();
@@ -182,7 +183,7 @@ pub(crate) unsafe fn sync() {
 /// The work area reserved by a secondary bar alone (before third-party AppBars), if `m` has one.
 pub(crate) unsafe fn own_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
     per_monitor(|| {
-        if i18n::style::autohide() || !bars().iter().any(|b| b.1 == m) { return None; }
+        if own::lend(own::id_of(m), |_, _| i18n::style::autohide()) || !bars().iter().any(|b| b.1 == m) { return None; }
         let edge = current_edge();
         Some(work_edge(m, strip(m, real_bar(m), edge), edge))
     })
@@ -222,7 +223,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let b = if dock { dock::stands(w) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge) };
-            let hides = match i18n::style::autohide_mode() {
+            let hides = match own::lend(own::id_of(m), |_, _| i18n::style::autohide_mode()) {
                 i18n::style::AutoHide::Always => true,
                 i18n::style::AutoHide::Smart => front_covers(w, b),
                 i18n::style::AutoHide::Off => false,
@@ -261,7 +262,7 @@ pub(crate) unsafe fn invalidate() {
 
 /// A widget's text changed: the bars and docks that show them are painted again.
 pub(crate) unsafe fn invalidate_widgets() {
-    if crate::opt(crate::Opt::SecondNoWidgets) == 0 { invalidate(); }
+    if own::any(|hides| !hides.widgets) { invalidate(); }
 }
 
 /// Removes the bars and gives their strips back.

@@ -64,20 +64,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
         },
         UndoAction::Move(pairs) => move_back(h, pairs),
         UndoAction::Renames(pairs) => rename_many(h, pairs, true),
-        UndoAction::Copy(pairs) => {
-            let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            if before.is_empty() { return noop(); }
-            let dests: Vec<PathBuf> = before.iter().map(|(_, dst)| dst.clone()).collect();
-            let outcome = jobs::recycle_modal(h as isize, &dests, false).outcome;
-            let completed: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_err()).cloned().collect();
-            let remaining: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            let error = match outcome { sh::Outcome::Failed(e) => Some(e), _ => None };
-            UndoOutcome {
-                remaining: (!remaining.is_empty()).then_some(UndoAction::Copy(remaining)),
-                completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)),
-                error,
-            }
-        }
+        UndoAction::Copy(items) => super::copies::undo(h, items),
         UndoAction::Layout { before, .. } => match layouts::apply_snapshot(before) {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),

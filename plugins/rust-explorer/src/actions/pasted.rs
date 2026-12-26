@@ -21,7 +21,11 @@ pub(crate) fn paste_here(h: HWND, dir: &PathBuf) {
 
 /// `action` is over: remembers where its files came to.
 pub(crate) fn arrived(action: &UndoAction) {
-    if let UndoAction::Copy(pairs) | UndoAction::Move(pairs) = action { ARRIVED.set(pairs.iter().map(|(_, to)| to.clone()).collect()); }
+    match action {
+        UndoAction::Copy(items) => ARRIVED.set(items.iter().map(|item| item.dst.clone()).collect()),
+        UndoAction::Move(pairs) => ARRIVED.set(pairs.iter().map(|(_, to)| to.clone()).collect()),
+        _ => {}
+    }
 }
 
 /// Lists the folder again and selects what has arrived in it, unless something else was selected while it was on its way.
