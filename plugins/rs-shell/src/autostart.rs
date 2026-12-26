@@ -6,7 +6,7 @@ use command::{Target, exe_exists, host};
 use crate::lnk::lnk_target;
 use crate::shell::{log, wide};
 use crate::{NO_WINDOW, quiet};
-use std::{collections::{HashMap, HashSet}, os::windows::process::CommandExt, ptr};
+use std::{collections::{HashMap, HashSet}, os::windows::process::CommandExt, path::{Path, PathBuf}, ptr};
 use winrust_common::{reg, startup};
 
 pub(crate) type Values = [(String, u32, Vec<u8>)];
@@ -43,18 +43,23 @@ pub(crate) struct Entry {
     folder: bool,
 }
 
-/// Keep Run order. A shared shortcut needs the folder's quoted absolute path for target and argument reads.
+/// Keep Run order and use the quoted folder spelling for shared entries.
 pub(crate) fn entries(run: Vec<String>, folder: Vec<String>) -> Vec<Entry> {
+    // Only compare whole folder paths as Windows paths. Slashes and dots in arguments are significant.
+    let paths: HashSet<_> = folder.iter().map(|c| PathBuf::from(c.trim_matches('"').to_lowercase())).collect();
     let mut indices = HashMap::<String, usize>::new();
     let mut list: Vec<Entry> = Vec::new();
     for (commands, from_run) in [(run, true), (folder, false)] {
         for cmd in commands {
             let path = cmd.strip_prefix('"').and_then(|s| s.strip_suffix('"')).filter(|s| !s.contains('"')).unwrap_or(&cmd);
-            let key = command::expand_env(path).to_lowercase();
+            let mut key = if from_run { command::expand_env(path).to_lowercase() } else { path.to_lowercase() };
+            if let Some(folder_path) = paths.get(Path::new(&key)) {
+                key = folder_path.to_string_lossy().into_owned();
+            }
             if let Some(&i) = indices.get(&key) {
                 if !from_run {
                     list[i].folder = true;
-                    if key.ends_with(".lnk") { list[i].cmd = cmd; }
+                    list[i].cmd = cmd;
                 }
             } else {
                 indices.insert(key, list.len());
@@ -331,6 +336,17 @@ mod tests {
     }
 
     #[test]
+    fn shared_script_normalizes_only_the_folder_path() {
+        let folder = r#""C:\My Startup\Sync.cmd""#;
+        let a = r#""C:\My Startup\sync.cmd" a/./b"#;
+        let b = r#""C:\My Startup\sync.cmd" a/b"#;
+        let list = entries([a, r"C:\My Startup\.\sync.cmd", b, r#""C:/My Startup/sync.cmd""#].map(String::from).into(), vec![folder.into()]);
+        assert_eq!(list.iter().map(|e| e.cmd.as_str()).collect::<Vec<_>>(), [a, folder, b]);
+        assert!(list[1].run && list[1].folder);
+        assert_eq!(fallback_commands(&list, &HashSet::new(), Markers::default()), [a, folder, b]);
+    }
+
+    #[test]
     fn shared_shortcut_keeps_run_order_and_the_readable_folder_path() {
         let link = r#""%APPDATA%\Startup\Store Helper.lnk""#;
         let absolute = format!(r#""{}\Startup\Store Helper.lnk""#, std::env::var("APPDATA").unwrap());
@@ -348,8 +364,8 @@ mod tests {
         let shortcut = r#""D:\Autostart\missing.lnk""#;
         let unseen = r"C:\b\y.exe /bg";
         let list = entries(
-            [cmd, r"C:\a\x.exe", script, both, unseen, r#"CMD /C MKDIR "%TEMP%\WR-RAN""#].map(String::from).into(),
-            vec![both.to_lowercase(), shortcut.into()],
+            [cmd, r"C:\a\x.exe", script, r#""D:\Autostart\shared.cmd""#, unseen, r#"CMD /C MKDIR "%TEMP%\WR-RAN""#].map(String::from).into(),
+            vec![both.into(), shortcut.into()],
         );
         let seen = HashSet::from(["x.exe".into(), "cmd.exe".into(), "sync.exe".into()]);
         for (run, folder, expected) in [
