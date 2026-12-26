@@ -241,8 +241,9 @@ pub(crate) unsafe fn update(main: HWND) {
                 preview_open: crate::thumbs::preview_open_on_bar(w),
                 ..Default::default()
             };
-            let wanted = !hides || keep.any();
-            let fs = covered.contains(&m);
+            let revealed = crate::fullscreen::bar_revealed();
+            let wanted = !hides || keep.any() || revealed;
+            let fs = covered.contains(&m) && !revealed;
             let show = !fs
                 && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(wanted, shown, now, delay));
             if dock {
