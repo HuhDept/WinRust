@@ -125,6 +125,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 if g != GEN.load(Relaxed) {
                     start_decode(hwnd); // skipped while the decoders were busy
                 } else {
+                    anim::reset();
                     cancel_hq(hwnd);
                     APP.with_borrow_mut(|a| match r {
                         Ok(i) => {
@@ -297,7 +298,20 @@ pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool { !((lp 
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyAction, allow_key_event};
+    use super::{APP, DECODING, KeyAction, Relaxed, WM_IMG, allow_key_event, anim, decode, proc};
+
+    #[test]
+    fn stale_decode_leaves_the_current_animation_rotated() {
+        APP.with_borrow_mut(|a| a.turns = 1);
+        anim::MOVING.store(true, Relaxed);
+        DECODING.fetch_add(1, Relaxed);
+        let stale: (u32, Result<decode::Img, String>) = (u32::MAX, Err(String::new()));
+        // The album is empty in this test, so the stale result cannot start another decode.
+        unsafe { proc(std::ptr::null_mut(), WM_IMG, 0, Box::into_raw(Box::new(stale)) as isize) };
+        let moving = anim::MOVING.swap(false, Relaxed);
+        assert_eq!(APP.with_borrow(|a| a.turns), 1);
+        assert!(moving);
+    }
 
     #[test]
     fn rotate_skips_key_auto_repeat_while_other_actions_keep_repeating() {
