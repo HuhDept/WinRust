@@ -540,6 +540,12 @@ mod bar_tests {
         assert!(covers_monitor(framed_game, m, true, false, || Some(m)));
         assert!(!covers_monitor(framed_game, m, true, false, || Some(RECT { bottom: 1032, ..m })));
         assert!(!covers_monitor(framed_game, m, true, true, || Some(m)));
+        // dragged from a 100 % monitor to a 150 % one: larger than the screen, not full screen on it
+        let laptop = RECT { left: 0, top: 0, right: 2880, bottom: 1800 };
+        for (x, y) in [(-724, -92), (-740, -497), (0, 0)] {
+            let big = RECT { left: x, top: y, right: x + 3866, bottom: y + 2609 };
+            assert!(!covers_monitor(big, laptop, true, false, || Some(big)));
+        }
         assert!(!covers_monitor(m, m, true, true, || None)); // a maximized window is never a game
         assert!(!covers_monitor(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, m, true, false, || None)); // same, IsZoomed false (#237)
         assert!(!covers_monitor(RECT { left: 0, top: 0, right: 1920, bottom: 1032 }, m, false, false, || None)); // leaves the bar's strip
