@@ -105,20 +105,6 @@ pub(super) fn pick_menu(i: usize) {
     PICK_BAR.set(None);
 }
 
-/// Queues the menu header's back button (and Esc) action for the next `menu(...)` so it renders on the first frame.
-pub(super) fn menu_back(act: impl FnOnce() + 'static) { MBACK_NEXT.set(Some(Box::new(act))); }
-
-pub(super) fn run_menu_back() {
-    let back = MBACK.take();
-    MPICK.take(); MCLOSE.take(); MHEAD_ACT.take();
-    close();
-    if let Some(back) = back { back(); }
-}
-
-pub(super) fn menu_back_rect(w: i32) -> RECT {
-    if crate::mac() { r(w - 42, 10, w - 12, 40) } else { r(w - 46, 13, w - 14, 45) }
-}
-
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.
 pub fn menu_closer(close: impl FnOnce(usize) + 'static) {
     MCLOSE.set(Some(Box::new(close)));
@@ -299,7 +285,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, output_menu_returning, output_title, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_menu_returning, output_title, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
-pub(in crate::fly) use actions::{output_items};
+pub(in crate::fly) use actions::{menu_back, output_items};
