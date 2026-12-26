@@ -65,8 +65,8 @@ test('minimizes malicious issue_comment via GraphQL in default hide mode', async
   });
 
   assert.equal(result.verdict.action, 'hide');
-  assert.deepEqual(result.executedActions, ['minimize:ABUSE']);
-  assert.equal(calls.length, 1);
+  assert.deepEqual(result.executedActions, ['minimize:ABUSE', 'post-warning-reply']);
+  assert.equal(calls.length, 2);
   assert.match(calls[0].url, /\/graphql$/);
   assert.equal(calls[0].body.variables.subjectId, 'IC_kwDO12345');
   assert.equal(calls[0].body.variables.classifier, 'ABUSE');
@@ -99,7 +99,7 @@ test('deletes malicious edited issue_comment in delete / tiered mode', async () 
   });
 
   assert.equal(result.verdict.action, 'delete');
-  assert.deepEqual(result.executedActions, ['delete-issue-comment']);
+  assert.deepEqual(result.executedActions, ['delete-issue-comment', 'post-warning-reply']);
   assert.equal(calls[0].method, 'DELETE');
   assert.match(calls[0].url, /\/repos\/acme\/widget\/issues\/comments\/9002$/);
 });
@@ -169,7 +169,7 @@ test('handles pull_request_review_comment, discussion_comment, and issues events
   assert.deepEqual(issueRes.executedActions, [
     'label:spam-moderated',
     'close-issue:not_planned',
-    'lock-issue:spam',
+    'post-warning-reply',
   ]);
 });
 

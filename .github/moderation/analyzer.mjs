@@ -855,18 +855,8 @@ export function analyzeComment(body, options = {}) {
     };
   }
 
-  // Avoid infinite loops on our own moderation notices
-  if (typeof body === 'string' && body.includes('<!-- ps-moderation-notice -->')) {
-    return {
-      action: 'allow',
-      skippedReason: 'moderation-notice',
-      score: 0,
-      rawScore: 0,
-      findings: [],
-      defangedIndicators: [],
-      deobfuscatedPreview: '',
-    };
-  }
+  // No exception for text that contains our own notice marker: anyone can paste it.
+  // The bot's own comments are skipped by author (trust.skipUsers).
 
   // 2. Normalization pass (Unicode, NFKC, homoglyphs, smart quotes/dashes, invisible chars, HTML)
   const norm = normalizeComment(body, config.limits);

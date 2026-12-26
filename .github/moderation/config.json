@@ -1,5 +1,5 @@
 {
-  "actionMode": "hide",
+  "actionMode": "tiered",
   "minimizeClassifier": "ABUSE",
   "thresholds": {
     "flag": 40,
@@ -9,16 +9,19 @@
   "issuesPolicy": {
     "moderateIssues": true,
     "closeAsNotPlanned": true,
-    "lockReason": "spam",
-    "addLabel": "spam-moderated"
+    "closeMinScore": 90,
+    "lockReason": "",
+    "addLabel": "spam-moderated",
+    "warningReplyTemplate": "⚠️ **Do not run commands posted in comments.** This issue was flagged automatically because it asks you to run a command that may be malware. Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan. If this is a mistake, tell a maintainer."
   },
-  "postWarningReply": false,
-  "warningReplyTemplate": "<!-- ps-moderation-notice -->\n**Security notice:** A comment in this thread was automatically moderated because it matched high-risk malicious command indicators. Official fixes are always delivered via commits, pull requests, or releases—never copy-paste untrusted PowerShell one-liners from issue comments.",
+  "postWarningReply": true,
+  "warningReplyTemplate": "⚠️ **Do not run commands posted in comments.** A comment here was removed or hidden automatically because it asks you to run a command that may be malware. Fixes only come in releases. If you already ran it, disconnect the PC from the internet, change your passwords from another device and run a Microsoft Defender Offline scan. If this is a mistake, tell a maintainer.",
   "trust": {
     "skipAuthorAssociations": [
       "OWNER",
       "MEMBER",
-      "COLLABORATOR"
+      "COLLABORATOR",
+      "CONTRIBUTOR"
     ],
     "skipUsers": [
       "github-actions[bot]",

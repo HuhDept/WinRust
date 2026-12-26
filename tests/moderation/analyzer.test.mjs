@@ -11,7 +11,7 @@ import {
 const defaultConfig = loadConfig();
 
 test('catches live screenshot sample even with empty blockedDomains blocklist', () => {
-  const noBlocklistConfig = { ...defaultConfig, blockedDomains: [] };
+  const noBlocklistConfig = { ...defaultConfig, actionMode: 'hide', blockedDomains: [] };
   const verdict = analyzeComment(SCREENSHOT_LIVE_SAMPLE, {
     config: noBlocklistConfig,
     metadata: { authorLogin: 'fiendgrackleengage', authorAssociation: 'NONE' },
@@ -71,7 +71,7 @@ test('flags (does not hide/delete) benign PowerShell -EncodedCommand bug report'
   assert.ok(verdict.findings.some((f) => f.id === 'ps-encoded-command-review'));
 });
 
-test('skips trusted repository maintainers and self moderation notices', () => {
+test('skips trusted repository maintainers, and its own notices are harmless', () => {
   const ownerVerdict = analyzeComment(SCREENSHOT_LIVE_SAMPLE, {
     config: defaultConfig,
     metadata: { authorLogin: 'maintainer', authorAssociation: 'OWNER' },
@@ -84,7 +84,7 @@ test('skips trusted repository maintainers and self moderation notices', () => {
     metadata: { authorLogin: 'someone', authorAssociation: 'NONE' },
   });
   assert.equal(selfNotice.action, 'allow');
-  assert.equal(selfNotice.skippedReason, 'moderation-notice');
+  assert.equal(selfNotice.score, 0);
 });
 
 test('tiered actionMode deletes high-confidence payloads and hides medium-high ones', () => {

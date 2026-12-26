@@ -165,7 +165,8 @@ function stripBacktickObfuscation(text, inCodeBlock, stats) {
       if (ch === '`' && i + 1 < text.length) {
         const next = text[i + 1];
         if (!PS_DOUBLE_QUOTE_SPECIAL_ESCAPES.has(next) && next !== '"' && next !== '$' && next !== '`') {
-          if (/[A-Za-z0-9.:/_-]/.test(next)) {
+          // Counted only inside a word: a lone `"` in prose makes every later `code` look quoted
+          if (/[A-Za-z0-9]/.test(next) && /[A-Za-z0-9]/.test(text[i - 1])) {
             stats.backtickStuffingCount += 1;
           }
           out += next;
@@ -216,7 +217,8 @@ function stripBacktickObfuscation(text, inCodeBlock, stats) {
       // Intra-token backtick: e.g. i`e`x, I`nvoke-`RestMethod, -e`nc, ht`tps://, Net.`WebClient
       // (Preserves Markdown inline code ending at sentence punctuation like `ripgrep`.)
       if (prevIsId && nextIsId) {
-        stats.backtickStuffingCount += 1;
+        // `A`-`Z` and `topbar`: are Markdown, so only a tick between two letters or digits counts
+        if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) stats.backtickStuffingCount += 1;
         out += next;
         i += 2;
         continue;
@@ -224,8 +226,8 @@ function stripBacktickObfuscation(text, inCodeBlock, stats) {
 
       // Inside a fenced code block (where Markdown inline backticks do NOT apply),
       // leading backticks like `iex or (`irm ...) are also PowerShell escape noise!
+      // Not counted: JavaScript templates and Markdown samples start words with one too.
       if (inCodeBlock && nextIsId && (i === 0 || /[\s(|;&.@,=-]/.test(prev))) {
-        stats.backtickStuffingCount += 1;
         out += next;
         i += 2;
         continue;

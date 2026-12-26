@@ -120,11 +120,17 @@ const SMART_PUNCTUATION_MAP = new Map([
 
 // Zero-width, format, BiDi override, soft hyphen, and Unicode Tag characters
 const BIDI_OVERRIDE_RE = /[\u202A-\u202E\u2066-\u2069]/gu;
+// Only these two reorder letters. The others are normal in Arabic and Hebrew text, and
+// Windows puts U+202A before a path copied from a file's Properties window.
+const BIDI_REORDER_RE = /[\u202D\u202E]/u;
 const STRICT_INVISIBLE_RE = /[\u00AD\u034F\u061C\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 // ZWJ (\u200D) and Variation Selectors (\uFE00-\uFE0F) are legitimate in emojis,
 // so only count them as suspicious when placed between/next to ASCII characters.
 const ASCII_ADJACENT_INVISIBLE_RE =
   /(?<=[A-Za-z0-9._:/\\|'"`-])[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]+(?=[A-Za-z0-9._:/\\|'"`-])/gu;
+
+const INVISIBLE_INSIDE_WORD_RE =
+  /(?<=[A-Za-z0-9._:/\\|-])[\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}]+(?=[A-Za-z0-9._:/\\|-])(?![A-Za-z]:\\)/gu;
 
 const NAMED_HTML_ENTITIES = new Map([
   ['amp', '&'],
@@ -254,8 +260,13 @@ function detectConfusableSpoofing(text) {
     if (!hasConfusable || nonConfusableNonAscii) continue;
 
     const foldedLower = folded.toLowerCase();
-    // Case 1: Mixed ASCII + Cyrillic/Greek confusable in the same word (ignore single Greek prefix like "α-beta")
-    const isMixed = hasAsciiLetter && !/^[α-ωΑ-Ω]-[A-Za-z0-9]+$/.test(token);
+    // Case 1: Mixed ASCII + Cyrillic/Greek confusable in the same word. Parts are checked one by one:
+    // "PR-а" and "C:\Users\Тест" are normal Russian, "Invоke-Expression" is not.
+    const isMixed =
+      hasAsciiLetter &&
+      token
+        .split(/[^\p{L}\p{N}]+/u)
+        .some((part) => /[A-Za-z]/.test(part) && [...part].some((ch) => CONFUSABLE_MAP.has(ch)));
     // Case 2: Pure Cyrillic/Greek confusables spelling an exact command/protocol keyword (e.g. "іех", "іrm", "httрs")
     const isSpoofedKeyword = SENSITIVE_SPOOF_KEYWORDS.has(foldedLower);
 
@@ -397,9 +408,10 @@ export function normalizeComment(rawText, options = {}) {
 
   // 1. Measure BiDi overrides & invisible characters BEFORE stripping
   const bidiMatches = bounded.match(BIDI_OVERRIDE_RE);
-  const bidiOverrideCount = bidiMatches ? bidiMatches.length : 0;
+  const bidiOverrideCount = bidiMatches && BIDI_REORDER_RE.test(bounded) ? bidiMatches.length : 0;
 
-  const asciiAdjMatches = bounded.match(ASCII_ADJACENT_INVISIBLE_RE);
+  // Still stripped everywhere below; counted as evasion only inside a word, not before a drive path
+  const asciiAdjMatches = bounded.match(INVISIBLE_INSIDE_WORD_RE);
   const invisibleInCommandCtx = asciiAdjMatches ? asciiAdjMatches.length : 0;
 
   const strictInvisibleMatches = bounded.match(STRICT_INVISIBLE_RE);

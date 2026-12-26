@@ -109,6 +109,7 @@ export function extractTargetFromEvent(eventName, payload) {
         htmlUrl: issue.html_url || '',
         authorLogin: issue.user?.login || '',
         authorAssociation: issue.author_association || '',
+        labels: (issue.labels || []).map((l) => l.name),
       };
     }
     case 'workflow_dispatch': {
@@ -196,6 +197,14 @@ export function createGitHubClient(token, fetchImpl = globalThis.fetch) {
       return graphql(mutation, { subjectId: nodeId, classifier });
     },
 
+    async isMinimized(nodeId) {
+      const data = await graphql(
+        'query($id: ID!) { node(id: $id) { ... on Minimizable { isMinimized } } }',
+        { id: nodeId },
+      );
+      return Boolean(data?.node?.isMinimized);
+    },
+
     async deleteIssueComment(owner, repo, commentId) {
       return rest('DELETE', `/repos/${owner}/${repo}/issues/comments/${commentId}`);
     },
@@ -265,6 +274,10 @@ async function executeModerationAction(target, verdict, config, client) {
     if (!issuePol.moderateIssues) {
       return ['issue-moderation-disabled'];
     }
+    // Every later edit runs this again: act and warn once
+    if (issuePol.addLabel && target.labels?.includes(issuePol.addLabel)) {
+      return ['already-moderated'];
+    }
     if (issuePol.addLabel && target.issueNumber) {
       try {
         await client.addLabels(target.owner, target.repo, target.issueNumber, [issuePol.addLabel]);
@@ -273,20 +286,35 @@ async function executeModerationAction(target, verdict, config, client) {
         executed.push(`label-failed:${err.message}`);
       }
     }
-    if (issuePol.closeAsNotPlanned && target.issueNumber) {
+    const closeScore = issuePol.closeMinScore ?? 0;
+    if (issuePol.closeAsNotPlanned && target.issueNumber && verdict.score >= closeScore) {
       await client.closeIssueAsSpam(target.owner, target.repo, target.issueNumber);
       executed.push('close-issue:not_planned');
     }
     if (issuePol.lockReason && target.issueNumber) {
       await client.lockIssue(target.owner, target.repo, target.issueNumber, issuePol.lockReason);
       executed.push(`lock-issue:${issuePol.lockReason}`);
+    } else if (config.postWarningReply && issuePol.warningReplyTemplate && target.issueNumber) {
+      await client.createIssueComment(
+        target.owner,
+        target.repo,
+        target.issueNumber,
+        issuePol.warningReplyTemplate,
+      );
+      executed.push('post-warning-reply');
     }
     return executed;
   }
 
   if (verdict.action === 'delete') {
     if (target.kind === 'issue_comment') {
-      await client.deleteIssueComment(target.owner, target.repo, target.numericId);
+      try {
+        await client.deleteIssueComment(target.owner, target.repo, target.numericId);
+      } catch (err) {
+        // Someone else already removed it
+        if (/failed \(404\)/.test(err.message)) return ['already-gone'];
+        throw err;
+      }
       executed.push('delete-issue-comment');
     } else if (target.kind === 'pull_request_review_comment') {
       await client.deletePullReviewComment(target.owner, target.repo, target.numericId);
@@ -300,6 +328,7 @@ async function executeModerationAction(target, verdict, config, client) {
       executed.push(`minimize-review:${classifier}`);
     }
   } else if (verdict.action === 'hide') {
+    if (target.edited && (await client.isMinimized(target.nodeId))) return ['already-hidden'];
     await client.minimizeComment(target.nodeId, classifier);
     executed.push(`minimize:${classifier}`);
   }
@@ -417,6 +446,8 @@ export async function moderateEvent({
   if (!target) {
     return { skipped: true, reason: `unsupported-or-empty-event:${eventName}` };
   }
+
+  target.edited = payload.action === 'edited';
 
   const ignoreTrust = target.kind === 'manual_test';
   const client = createGitHubClient(token, fetchImpl);
