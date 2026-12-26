@@ -81,6 +81,12 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             let cur = read_opt("topbar-dim-delay.txt");
             Some((labels, DIM_DELAYS.iter().position(|&v| v == cur)))
         }
+        28 => Some((vec![
+            t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", ko: "끔", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
+            t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", ko: "자동", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik").into(),
+            "MB/s".into(),
+            "Mb/s".into(),
+        ], Some(match read_opt("topbar-widget-network.txt") { 0 => 0, 2 => 2, 3 => 3, _ => 1 }))),
         _ => None,
     }
 }
@@ -89,6 +95,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
     match id {
         26 => if let Some(&s) = DIM_STRENGTHS.get(i) { write_opt("topbar-dim-strength.txt", if s == 70 { 0 } else { s }, 0); },
         27 => if let Some(&v) = DIM_DELAYS.get(i) { write_opt("topbar-dim-delay.txt", v, 0); },
+        28 => write_opt("topbar-widget-network.txt", i.min(3) as u32, 0),
         _ => return false,
     }
     true
@@ -127,16 +134,16 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                 for f in [
                     "topbar-island.txt", "topbar-island-quiet.txt", "topbar-island-notch.txt", "topbar-island-rest.txt",
                     "topbar-island-slim.txt", "topbar-island-keep-open.txt", "topbar-island-alert-size.txt", "topbar-island-speed.txt",
-                    "topbar-island-delay.txt", "topbar-hide-delay.txt", "topbar-navigation-icon-px.txt", "topbar-tray-icon-px.txt",
+                    "topbar-island-delay.txt", "topbar-hide-delay.txt", "topbar-hide-slide.txt", "topbar-navigation-icon-px.txt", "topbar-tray-icon-px.txt",
                     "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-attention.txt", "topbar-indicator-style.txt",
-                    "topbar-font-percent.txt", "topbar-widget-cpu.txt", "topbar-start-recent.txt", "topbar-power-order.txt",
+                    "topbar-font-percent.txt", "topbar-widget-cpu.txt", "topbar-widget-network.txt", "topbar-start-recent.txt", "topbar-power-order.txt",
                     "topbar-preview-delay.txt", "topbar-group-click.txt", "topbar-mid-click.txt", "topbar-drag-cancel.txt",
                     "topbar-shot-color-rgb.txt", "topbar-shot-hint.txt", "topbar-shot-format.txt", "topbar-shot-quality.txt",
                     "topbar-prtsc-region.txt", "topbar-shot-no-clipboard.txt", "topbar-shot-no-file.txt", "bar-clock.txt",
                     "topbar-barmenu.txt", "topbar-preview-glass.txt", "topbar-dim-idle.txt", "topbar-dim-strength.txt",
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
-                    "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt",
+                    "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }

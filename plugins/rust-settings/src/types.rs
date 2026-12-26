@@ -112,6 +112,7 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
+    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
@@ -131,15 +132,8 @@ pub(crate) enum Op {
     LivePause,
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
-    FwDomain,
-    FwPrivate,
-    FwPublic,
-    SmartScreen,
-    Pua,
-    EdgeSmartScreen,
-    EdgePua,
-    Cfa,
-    MemoryIntegrity,
+    FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -169,7 +163,7 @@ pub(crate) enum Cmd {
     Install,
     InstallPicked,
     PickUpdate(String),
-    Wallpaper,
+    Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),
@@ -243,6 +237,8 @@ pub(crate) enum Prompt {
     HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
+    /// Custom DNS servers for the selected adapter (prefill text).
+    Dns(String),
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]

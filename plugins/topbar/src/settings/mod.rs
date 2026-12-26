@@ -18,6 +18,7 @@ enum Hit {
     MenuRow(usize), // a row of the Bar menu editor's picture of the menu
     Chip(usize, usize),
     Search,
+    Scroll, // the strip of the scrollbar at the right edge
     Reset, // the section's reset, at the top right corner of the content
 }
 
@@ -86,17 +87,6 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
-/// Where a name longer than its place has slid to at `ms`: out to the end of its room and back, at 24 px a
-/// second, so the whole word crosses the screen but never leaves its area. `span` = the room it has to gain.
-fn slide_offset(span: i32, ms: u32) -> i32 {
-    if span <= 0 {
-        return 0;
-    }
-    let path = span as u64;
-    let t = (ms as u64 * 24 / 1000) % (2 * path);
-    (if t <= path { t } else { 2 * path - t }) as i32
-}
-
 /// The timers of the settings window: the middle button's autoscroll, the section names' slide and the wheel's glide.
 const MID_TIMER: usize = 1;
 const SLIDE_TIMER: usize = 2;
@@ -117,6 +107,7 @@ mod rows_bar;
 mod rows_extra;
 mod rows_look;
 mod screenshots;
+mod scroll;
 mod snapshot;
 mod wnd;
 #[cfg(test)]
@@ -134,7 +125,7 @@ use screenshots::*;
 
 pub(crate) use dialogs::{ask_color, pick_file};
 pub(crate) use screenshots::record_key;
-pub(crate) use wnd::bar_settings;
+pub(crate) use wnd::{bar_settings, is_open};
 
 /// True when the "Prevent changes to Taskbar and Start Menu Settings" GPO is on: the bar's settings are read-only.
 fn bar_settings_locked() -> bool {
@@ -267,14 +258,13 @@ pub(crate) fn size_name(n: u8) -> &'static str {
 /// Repaints the bar in the new look; `moved` = its place or size may have changed too.
 pub(crate) unsafe fn relook(moved: bool) {
     let bar = BAR.load(Relaxed) as HWND;
-    if bar.is_null() {
-        return; // `--preview settings`: no bar to move, and no work area of anyone else's to reserve
-    }
+    if bar.is_null() { return; } // `--preview settings`: no bar to move, and no work area of anyone else's to reserve
+    crate::bar_timer::cleanup_inactive_style();
     place(bar);
     if moved {
         bar_anim(bar);
     }
-    apply_opacity(bar);
+    crate::system_theme::sync(); apply_opacity(bar);
     InvalidateRect(bar, null(), 0);
 }
 

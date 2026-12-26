@@ -2,7 +2,7 @@
 
 use super::*;
 use super::icons::battery_level;
-use super::surface::{bg_layer, frame_buffer};
+use super::surface::{bg_layer, frame_buffer, layer_matches};
 use super::vertical::paint_vert;
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
@@ -20,24 +20,23 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     // Keep the other pixels and the animation timers from the last full frame.
-    if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
-    BUSY.set(false);
+    if previous == FRAME.get().bmp && !vert() && layer_matches(hwnd, style().glass() || per_pixel) && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
+    BUSY.set(false); super::strip::note_frame(cr, alpha);
     if style().glass() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
     }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
-    let bg = if style().glass() {
+    if style().glass() {
         let _b = liquid::Span::new("  bar-base");
         // the glass is made for where the bar stands, also while it slides in or out
         liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));
         liquid::base(hwnd, bits, cr.right, h, mac::radius(h), liquid::Mat::Bar, true);
         liquid::home(None);
-        Vec::new()
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
-        if per_pixel { background(bits, cr.right, h) } else { Vec::new() }
-    };
+        if per_pixel { BG_SNAP.with(|s| background(bits, cr.right, h, &mut s.borrow_mut())); }
+    }
     let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
@@ -105,7 +104,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7() && !b.wins.is_empty()) {
+            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
                 // 98 buttons are always raised; 7 puts a glass tile under every running app
                 let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
                 fill(dc, r, base, rad);
@@ -185,7 +184,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
-                icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
+                icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
                 tray_attention(dc, ix, r.left, r.top, size);
             }
         }
@@ -193,6 +192,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     draw_widgets(dc, &l, top, bot);
     argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
+    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     let tb = RECT { left: l.sys.0, top, right: l.sys.1, bottom: bot };
@@ -202,7 +202,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (x, devs) = (tb.left + sc(lang_slot()), crate::devbat::list());
     let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || !devs.is_empty();
     let grp = RECT { left: tb.left + sc(lang_slot() + 2), top, right: tb.right, bottom: bot };
-    let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
+    let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Wifi))), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
     if has_grp && (tg > 0.01 || pg > 0.0) { fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8)); }
     SelectObject(dc, f_bold);
     if lang_slot() > 0 { paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text); }
@@ -266,8 +266,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
+    } else if per_pixel {
+        BG_SNAP.with(|s| present(hwnd, wdc, dc, bits, s.borrow().as_slice(), cr, alpha, per_pixel, crate::dim::amount(hwnd)));
     } else {
-        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
+        present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
     SelectObject(dc, of);
     if BUSY.get() {
@@ -275,13 +277,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         KillTimer(hwnd, 4);
     }
-    // the charging icon pulses: a repaint per step, only while charging
+    // the charging icon pulses: a repaint per step, only while charging, visible, and animations are on
     let (pct, ac) = BAT.get();
-    if battery_moves(pct, ac) {
+    if battery_moves(pct, ac) && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
-    } else {
-        KillTimer(hwnd, 9);
-    }
+    } else { KillTimer(hwnd, 9); }
     EndPaint(hwnd, &ps);
 }
 

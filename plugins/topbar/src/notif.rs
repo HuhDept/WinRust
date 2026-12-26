@@ -104,36 +104,27 @@ impl Snapshot {
     }
 }
 
+static LAST_SNAP: Mutex<Option<Snapshot>> = Mutex::new(None);
+
+fn poll_due() -> bool { LAST_SNAP.lock().unwrap().as_ref().is_none_or(|s| s.due(stamp(), s.at.elapsed())) }
+
 fn refresh_list(force: bool) {
-    static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
-    if !force && last.as_ref().is_some_and(|s| !s.due(stamp(), s.at.elapsed())) {
-        return;
-    }
+    let mut last = LAST_SNAP.lock().unwrap();
+    if !force && last.as_ref().is_some_and(|s| !s.due(stamp(), s.at.elapsed())) { return; }
     let next = read().ok().flatten();
     let mut list = LIST.lock().unwrap();
-    // Back off unrelated writes. Sample after enumeration to ignore our own writes.
-    let delay = Snapshot::next_delay(last.as_ref(), *list == next);
+    let delay = Snapshot::next_delay(last.as_ref(), *list == next); // back off unrelated writes; sample after enumeration
     *list = next;
     *last = Some(Snapshot { files: stamp(), at: Instant::now(), delay });
 }
 
 /// Timer ticks share a cache. Opening the calendar and user actions force a read.
 fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool) {
-    let guard = if force {
-        BUSY.enter()
-    } else {
-        let Some(guard) = BUSY.try_enter() else { return };
-        guard
-    };
+    let Some(guard) = (if force { Some(BUSY.enter()) } else { BUSY.try_enter() }) else { return };
     crate::shared::spawn(move || {
         let _busy = guard;
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let Some(f) = f {
-            if let Ok(l) = UserNotificationListener::Current() {
-                f(&l);
-            }
-        }
+        if let Some(f) = f && let Ok(l) = UserNotificationListener::Current() { f(&l); }
         refresh_list(force);
         remember_list();
     });
@@ -241,6 +232,7 @@ pub fn welcome() -> bool {
 /// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll(pop: bool) {
+    if !poll_due() { return; } // skip spawning a COM worker thread when wpndatabase.db has not changed
     let Some(guard) = BUSY.try_enter() else { return };
     crate::shared::spawn(move || {
         let _busy = guard;

@@ -129,7 +129,7 @@ pub(crate) unsafe fn fly_refresh() {
         return;
     }
     if !tray::chevron_shown() {
-        hide_tray_flyout(w); // the last hidden icon moved to the bar: the flyout and its chevron are gone
+        super::fly_wnd::hide_tray_flyout(w); // the last hidden icon moved to the bar: the flyout and its chevron are gone
         return;
     }
     let (x, y, fw, fh) = fly_layout(w, TF_ANIM.get().0);
@@ -140,7 +140,7 @@ pub(crate) unsafe fn fly_refresh() {
 pub(crate) unsafe fn fly_toggle() {
     let w = TRAYFLY.get();
     if IsWindowVisible(w) != 0 {
-        hide_tray_flyout(w);
+        super::fly_wnd::hide_tray_flyout(w);
         return;
     }
     TRAY_MENU_OWNER.set(0);
@@ -151,11 +151,12 @@ pub(crate) unsafe fn fly_toggle() {
     SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
     let slide = if animate { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
+    crate::fullscreen::keep_bar_awake();
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     if animate {
         winrust_common::frames::next(w, 1);
     }
-    SetForegroundWindow(w); // Escape dismisses the panel while it has focus
+    force_fg(w); // Escape dismisses the panel while it has focus
 }
 
 /// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
@@ -163,6 +164,7 @@ pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     let w = TRAYFLY.get();
     if IsWindowVisible(w) == 0 { return; }
     FLY_OVER.set((bar, cx)); // it stays there when `fly_refresh` lays it out again
+    crate::second::keep_bar_awake(bar);
     let (_, fw, fh) = fly_size();
     let (start, _, was) = TF_ANIM.get();
     let mut now: RECT = zeroed();
@@ -170,35 +172,6 @@ pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     let Some((x, y)) = second::fly_pos((bar, cx), fw, fh) else { return };
     TF_ANIM.set((start, x, y));
     SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
-}
-
-pub(super) unsafe fn hide_tray_flyout(window: HWND) {
-    cancel_fly_press(window);
-    tray::hover::leave(window);
-    FHOT.set(-1);
-    TRAY_MENU_OWNER.set(0);
-    TRAY_MENU_UNTIL.set(0);
-    KillTimer(window, 1);
-    ShowWindow(window, SW_HIDE);
-    let bar = BAR.load(Relaxed) as HWND;
-    if !bar.is_null() {
-        InvalidateRect(bar, null(), 0); // the bar's chevron turns with it
-        second::invalidate();
-    }
-}
-
-pub(crate) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
-    let flyout = TRAYFLY.get();
-    // some apps show their tray menu from a helper process, not the one that owns the icon (#1001)
-    if pid != 0 && window != flyout && now_ms() < TRAY_MENU_UNTIL.get() {
-        TRAY_MENU_UNTIL.set(0);
-        TRAY_MENU_OWNER.set(pid);
-        return;
-    }
-    if !window.is_null() && window != flyout && IsWindowVisible(flyout) != 0
-        && (pid == 0 || pid != TRAY_MENU_OWNER.get()) {
-        hide_tray_flyout(flyout);
-    }
 }
 
 /// Deduplicates tray menu entries by process key (`toggle_shown` acts on the exe key), keeping first-seen order and

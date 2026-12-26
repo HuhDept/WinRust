@@ -253,11 +253,10 @@ mod tests {
     fn the_header_drags_the_window_and_its_controls_do_not() {
         let a = App { home: true, ..app(3, 96) };
         let at = |x, y| hit_at(&a, x, y, 1010, false);
-        assert_eq!((at(206, 44), at(181, 44)), (HTCLIENT, HTCAPTION));
+        assert_eq!((at(SIDE - 38, 44), at(SIDE - 63, 44)), (HTCLIENT, HTCAPTION)); // Mini, then its left gap
         assert_eq!((at(1000, 10), at(950, 10), at(900, 10)), (HTCLOSE, HTMAXBUTTON, HTMINBUTTON));
         assert_eq!((at(500, 2), at(500, 50), at(500, HEAD + 5)), (HTTOP, HTCAPTION, HTCLIENT));
-        assert_eq!((at(40, 40), at(230, 40), at(60, 105)), (HTCLIENT, HTCAPTION, HTCLIENT)); // the logo, beside it, the search
-        assert_eq!((at(206, 44), at(181, 44)), (HTCLIENT, HTCAPTION)); // Mini, then its left gap
+        assert_eq!((at(40, 40), at(SIDE - 8, 40), at(60, 105)), (HTCLIENT, HTCAPTION, HTCLIENT)); // the logo, beside it, the search
         assert_eq!(hit_at(&a, 950, 1, 1010, true), HTMAXBUTTON); // maximized: the top edge belongs to the buttons
     }
 }

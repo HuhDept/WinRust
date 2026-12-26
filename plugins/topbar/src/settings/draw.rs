@@ -159,10 +159,12 @@ pub(super) unsafe fn paint(h: HWND) {
     RestoreDC(dc, saved);
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
     hits.retain(|(r, h)| matches!(h, Hit::Side(_) | Hit::Search | Hit::Reset) || r.bottom > top);
+    scroll::push_hit(&mut hits, tops[rs.len()], cw, ch);
     // The wheel can put a different row under the same pointer without a WM_MOUSEMOVE.
     HOVER.set(hov.and_then(|(x, y)| pick(&hits, x, y)));
     // the autoscroll's mark: where the middle click anchored, its chevrons light in the direction it moves
     winrust_common::dwrite::finish_text_frame();
+    scroll::paint(dc, cw, ch, tops[rs.len()]);
     if MID_ON.get() {
         let (ax, ay) = MIDS.get();
         let d = sc(16);

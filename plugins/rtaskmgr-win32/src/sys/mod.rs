@@ -11,10 +11,12 @@ mod desktops;
 mod diag;
 mod launch;
 mod process;
+mod usage;
 
-pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, private_working_sets, totals, window_titles};
+pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, totals, window_titles};
 pub use launch::{is_admin, properties, relaunch_as_admin, run_elevated_task, run_task, run_unelevated, start_real_taskmgr, taskmgr_args};
-pub use process::{PRIORITIES, end, end_and_wait, ensure_priority, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
+pub use process::{PRIORITIES, end, end_and_wait, ensure_priority, kill, half_the_cores, priority_class, priority_name, process_user, set_affinity, set_efficiency, set_priority, suspend};
+pub use usage::{Usage, process_usage, started};
 
 pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -199,7 +201,7 @@ fn native_pick_file(owner: HWND, initial: &str, spec: &str) -> Option<String> {
 mod tests {
     use super::*;
     use super::launch::spawn_past_ifeo;
-    use super::process::first_n_bits;
+    use super::process::{first_n_bits, halved};
     use winapi::um::handleapi::CloseHandle;
 
     #[test]
@@ -244,30 +246,14 @@ mod tests {
     }
 
     #[test]
-    fn private_working_set_is_a_part_of_the_working_set() {
-        let all = private_working_sets();
-        assert!(all.len() > 20);
-        assert!(all[&std::process::id()] > 0);
-    }
-
-    #[test]
     fn first_bits() {
         assert_eq!(first_n_bits(0b1111_0000, 2), 0b0011_0000);
         assert_eq!(first_n_bits(0b1111, 4), 0b1111);
+        // which of the two choices of the "CPU cores" menu is set
+        assert_eq!(halved(0b1111, 0b1111), Some(false));
+        assert_eq!(halved(0b0011, 0b1111), Some(true));
+        assert_eq!(halved(0b1100, 0b1111), None);
+        assert_eq!(halved(1, 1), Some(false));
         assert_eq!(first_n_bits(usize::MAX, 40), (1usize << 40) - 1); // ядра за пределами 32-го бита
     }
-
-    #[test]
-    fn process_cpu_time_reads_the_current_process() {
-        use winapi::shared::minwindef::FILETIME;
-        assert_eq!(process::filetime_u64(FILETIME { dwLowDateTime: 0x9abc_def0, dwHighDateTime: 0x1234_5678 }), 0x1234_5678_9abc_def0);
-        let pid = std::process::id();
-        let (born, t1) = process_cpu_time(pid).expect("current process");
-        let (born2, t2) = process_cpu_time(pid).expect("current process");
-        assert!(born > u64::from(u32::MAX));
-        assert_eq!(born, born2);
-        assert!(t2 >= t1);
-        assert_eq!(process_cpu_time(u32::MAX), None);
-    }
 }
-

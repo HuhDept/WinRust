@@ -196,9 +196,10 @@ mod label;
 mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+pub(crate) use font::{label_font_px, label_max_width, wrap_label};
 pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
-use font::{font_family_candidates, wrap_label};
+use font::font_family_candidates;
 #[cfg(test)]
 use input::{SuppressPostGuard, desk_list_sub, native_hit, tile_click_selection};
 #[cfg(test)]
@@ -549,6 +550,14 @@ mod tests {
             }
 
             drop(guard);
+
+            // DragDetect watches the real mouse: if someone moved it meanwhile, a drag is correct and proves nothing.
+            let mut now = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut now);
+            if (now.x, now.y) != (cur.x, cur.y) {
+                eprintln!("skipped: the mouse moved during the test");
+                return;
+            }
 
             assert_eq!(BEGINS.load(Relaxed), 0, "tile-edge click + mousemove must not false-trigger LVN_BEGINDRAG");
             assert_eq!(ACTIVATED.load(Relaxed), 0, "first double-click on tile edge must activate item 0");

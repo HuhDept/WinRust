@@ -62,6 +62,7 @@ mod sidebar;
 mod draw;
 mod input;
 mod keys;
+mod pick_keys;
 mod prompts;
 use labels::*;
 use rows::*;
@@ -103,6 +104,9 @@ fn main() {
     let args: Vec<String> = winrust_common::launch::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--set-dns") {
+        std::process::exit(net::dns::run_cli(&args[2..])); // elevated helper for adapter DNS writes
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
@@ -323,6 +327,9 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:personalization-background"), WALL_PAGE);
+        assert_eq!(page_for("ms-settings:lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("wallpaper"), WALL_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));

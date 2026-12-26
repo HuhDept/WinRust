@@ -13,6 +13,7 @@ mod clicks;
 mod columns;
 mod keyboard;
 mod layout;
+pub mod looks;
 mod lifecycle;
 mod menus;
 mod mouse;
@@ -24,7 +25,9 @@ pub use columns::HeadDrag;
 pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
-pub(crate) use search_edit::new_search_edit;
+pub(crate) use search_edit::{
+    SEARCH_MAX_LOGICAL, SEARCH_MIN_LOGICAL, new_search_edit, search_cue_for_width, search_min_w, search_placeholder,
+};
 #[cfg(test)]
 pub use row_actions::descendants;
 
@@ -75,6 +78,7 @@ pub struct Lay {
     pub band: R,
     pub title: R,
     pub search: R,
+    pub search_cue: &'static str,
     pub buttons: Vec<(R, Btn, &'static str, char)>,
     pub body: R,
     pub header: R,
@@ -221,8 +225,12 @@ pub struct App {
     pub scale: f64,
     pub edit_brush: Cell<isize>,
     pub search_rect: Cell<R>,
+    pub search_cue: Cell<&'static str>,
     pub run_rect: Cell<R>,
     pub last_tick: Cell<Instant>,
+    /// What the table on screen shows, part by part.
+    pub painted: RefCell<Vec<looks::Look>>,
+    pub dress: Cell<Option<looks::Dress>>,
     /// A reading of the system runs in the background; its result comes through `gathered` with a `GATHERED` message.
     pub gathering: Cell<bool>,
     pub gathered: (std::sync::mpsc::Sender<Gathered>, std::sync::mpsc::Receiver<Gathered>),
@@ -277,6 +285,15 @@ mod tests {
         let cells = ["notepad.exe", "4242", "", "0%"].map(String::from);
         assert_eq!(super::actions::joined(&cells, &[0, 3, 1]), "notepad.exe\t0%\t4242");
         assert_eq!(super::actions::joined(&cells, &[0, 2, 9, 1]), "notepad.exe\t\t\t4242");
+    }
+
+    #[test]
+    fn a_menu_marks_only_what_all_processes_share() {
+        let class = |p: u32| (p < 10).then_some(p / 5);
+        assert_eq!(super::menus::shared(&[1, 2, 3], class), Some(0));
+        assert_eq!(super::menus::shared(&[1, 7], class), None);
+        assert_eq!(super::menus::shared(&[1, 12], class), None, "one that cannot be read");
+        assert_eq!(super::menus::shared(&[], class), None);
     }
 
     #[test]

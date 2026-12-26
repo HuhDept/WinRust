@@ -119,20 +119,11 @@ pub(super) fn drop_args(paths: &[PathBuf]) -> String {
 pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
     let params = drop_args(paths);
     let target = target.to_path_buf();
-    let dir = target.parent().map(|p| p.to_path_buf());
     let hw = h.0 as usize;
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let ut = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-        let (file, args) = (ut(target.as_os_str()), params.encode_utf16().chain([0]).collect::<Vec<u16>>());
-        let d = dir.as_ref().map(|p| ut(p.as_os_str()));
-        let dptr = d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
-        let open = ut(std::ffi::OsStr::new("open"));
-        let hw = HWND(hw as *mut c_void);
-        let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        if crate::actions::try_default_verb(r.0 as isize, GetLastError().0) {
-            ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        }
+        let run_as = crate::actions::link_runas(&target);
+        crate::actions::shell_execute_path(hw as windows_sys::Win32::Foundation::HWND, &target, Some(&params), run_as);
     });
 }
 

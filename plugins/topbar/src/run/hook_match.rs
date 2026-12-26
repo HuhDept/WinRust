@@ -140,6 +140,12 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
+/// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.
+pub(super) fn volume_key(vk: u32, disabled: bool) -> Option<usize> {
+    if disabled { return None; }
+    [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().position(|&v| v as u32 == vk)
+}
+
 pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explorer_up: bool, disabled: bool) -> bool {
     if disabled {
         return false;
@@ -157,6 +163,10 @@ pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, VK_OEM_1 as u32))
 }
 
+pub(super) fn matches_bar_toggle(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
+    table[Action::BarToggle as usize].matches(cur, vk)
+}
+
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
 pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
     down && held.swap(vk, Relaxed) != vk
@@ -167,6 +177,24 @@ pub(super) fn held_after(held: u32, vk: u32, down: bool) -> u32 {
     let win = matches!(vk as u16, VK_LWIN | VK_RWIN);
     let over = if down { win } else { held == vk };
     if over { 0 } else { held }
+}
+
+/// The Alt keys Windows still holds down although their release already went by.
+pub(super) fn stuck_alt(seen: u8, system: u8) -> u8 {
+    system & !seen
+}
+
+/// Tracks LAlt (1) and RAlt (2) from events the hook sees.
+pub(super) fn alt_down_after(seen: u8, vk: u32, down: bool) -> u8 {
+    let bit = match vk as u16 { VK_LMENU => 1, VK_RMENU => 2, VK_MENU if !down => 3, _ => return seen };
+    if down { seen | bit } else { seen & !bit }
+}
+
+/// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
+pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
+    if remote_fg || switching { return 0; }
+    let stuck = stuck_alt(seen, system);
+    if ctrl_down { stuck & !2 } else { stuck }
 }
 
 #[test]

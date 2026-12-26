@@ -1,6 +1,6 @@
-// rs [-d X] <term>...   search file names on an NTFS volume (reads the MFT; needs an admin shell).
+// rs [-d X] <term>...   search file names on NTFS (MFT; needs admin) or ReFS (directory walk) volumes.
 // rs [-d X] page:2 <term>...   next 100 filename matches per drive (also accepted by the service).
-// rs [-d X] --serve     keep the index in memory, follow the USN journal, answer queries over a named pipe.
+// rs [-d X] --serve     keep the index in memory (USN journal on NTFS, ReadDirectoryChangesW on ReFS), answer queries over a named pipe.
 // `rs text:<phrase> [*.ext] [C:\folder]` searches inside files (needs the server).
 // With a server running, `rs <term>` answers in milliseconds; without one it scans the volume itself.
 // rs --install / --uninstall   (admin) run the server at every boot as a SYSTEM scheduled task.
@@ -31,6 +31,7 @@ mod index;
 mod install;
 mod links;
 mod ntfs;
+mod refs;
 mod search;
 mod watch;
 use index::*;
@@ -53,31 +54,52 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
     Ok(Some(SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 }))
 }
 
-fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
-    let sa = pipe_security(allow.as_deref())?;
-    winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` also opens files closed to SYSTEM
+fn start_ntfs_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), String> {
     let h = open_volume(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
-    let t = Instant::now();
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
     let (idx, usn, loaded) = match load_saved(drive, &j) {
         Some((idx, usn)) => (idx, usn, true),
         None => (scan(drive, h)?, j.NextUsn, false),
     };
     unsafe { CloseHandle(h) };
-    eprintln!("{}", if loaded {
-        winrust_common::tf!("загружено {} записей за {:?}, канал {}", "loaded {} entries in {:?}, serving {}", ar: "حُمّل {} إدخال في {:?}، وتجري خدمة {}", zh: "已加载 {} 条记录，用时 {:?}，服务管道 {}", tw: "已載入 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} で読み込みました。パイプ {}", pt: "{} entradas carregadas em {:?}, canal {}", cs: "Načteno {} položek za {:?}, kanál {}", es: "{} entradas cargadas en {:?}, canal {}", de: "{} Einträge in {:?} geladen, Pipe {}", fr: "{} entrées chargées en {:?}, canal {}", tr: "{} kayıt {:?} içinde yüklendi, kanal {}", ko: "{}개 항목을 {:?} 동안 불러옴, 파이프 {}", uk: "завантажено {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
-    } else {
-        winrust_common::tf!("просканировано {} записей за {:?}, канал {}", "scanned {} entries in {:?}, serving {}", ar: "فُحص {} إدخال في {:?}، وتجري خدمة {}", zh: "已扫描 {} 条记录，用时 {:?}，服务管道 {}", tw: "已掃描 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} でスキャンしました。パイプ {}", pt: "{} entradas verificadas em {:?}, canal {}", cs: "Prohledáno {} položek za {:?}, kanál {}", es: "{} entradas examinadas en {:?}, canal {}", de: "{} Einträge in {:?} gescannt, Pipe {}", fr: "{} entrées analysées en {:?}, canal {}", tr: "{} kayıt {:?} içinde tarandı, kanal {}", ko: "{}개 항목을 {:?} 동안 검색함, 파이프 {}", uk: "проскановано {} записів за {:?}, канал {}", idx.len(), t.elapsed(), pipe_name(drive))
-    });
+    let count = idx.len();
     let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: loaded.then_some(usn) }));
-
     let sh = idx.clone();
     thread::spawn(move || maintain(drive, sh));
     let sh = idx.clone();
     thread::spawn(move || loop {
         save(drive, &sh);
         thread::sleep(SAVE_EVERY);
+    });
+    Ok((idx, loaded, count))
+}
+
+fn scan_volume(drive: char) -> Result<Index, String> {
+    match volume_fs(drive) {
+        Ok(Some(VolumeFs::Refs)) => refs::scan_drive(drive),
+        Ok(Some(VolumeFs::Ntfs)) | Err(_) => open_volume(drive).and_then(|h| {
+            let r = scan(drive, h);
+            unsafe { CloseHandle(h) };
+            r
+        }),
+        Ok(None) => Err(refs::unsupported_fs_error(drive)),
+    }
+}
+
+fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
+    let sa = pipe_security(allow.as_deref())?;
+    winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` / ReFS walk also opens files closed to SYSTEM
+    let t = Instant::now();
+    let (idx, loaded, count) = match volume_fs(drive) {
+        Ok(Some(VolumeFs::Refs)) => refs::start_service(drive)?,
+        Ok(Some(VolumeFs::Ntfs)) | Err(_) => start_ntfs_service(drive)?,
+        Ok(None) => return Err(refs::unsupported_fs_error(drive)),
+    };
+    eprintln!("{}", if loaded {
+        winrust_common::tf!("загружено {} записей за {:?}, канал {}", "loaded {} entries in {:?}, serving {}", zh: "已加载 {} 条记录，用时 {:?}，服务管道 {}", tw: "已載入 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} で読み込みました。パイプ {}", pt: "{} entradas carregadas em {:?}, canal {}", cs: "Načteno {} položek za {:?}, kanál {}", es: "{} entradas cargadas en {:?}, canal {}", de: "{} Einträge in {:?} geladen, Pipe {}", fr: "{} entrées chargées en {:?}, canal {}", tr: "{} kayıt {:?} içinde yüklendi, kanal {}", ko: "{}개 항목을 {:?} 동안 불러옴, 파이프 {}", uk: "завантажено {} записів за {:?}, канал {}", count, t.elapsed(), pipe_name(drive))
+    } else {
+        winrust_common::tf!("просканировано {} записей за {:?}, канал {}", "scanned {} entries in {:?}, serving {}", zh: "已扫描 {} 条记录，用时 {:?}，服务管道 {}", tw: "已掃描 {} 筆記錄，耗時 {:?}，服務管道 {}", ja: "{} 件を {:?} でスキャンしました。パイプ {}", pt: "{} entradas verificadas em {:?}, canal {}", cs: "Prohledáno {} položek za {:?}, kanál {}", es: "{} entradas examinadas en {:?}, canal {}", de: "{} Einträge in {:?} gescannt, Pipe {}", fr: "{} entrées analysées en {:?}, canal {}", tr: "{} kayıt {:?} içinde tarandı, kanal {}", ko: "{}개 항목을 {:?} 동안 검색함, 파이프 {}", uk: "проскановано {} записів за {:?}, канал {}", count, t.elapsed(), pipe_name(drive))
     });
 
     let name: Vec<u16> = pipe_name(drive).encode_utf16().chain([0]).collect();
@@ -141,10 +163,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     if terms.is_empty() {
         return Err(winrust_common::t!("использование: rs --bench <запрос>", "usage: rs --bench <term>", ar: "الاستخدام: rs --bench <term>", zh: "用法：rs --bench <关键词>", ja: "使い方: rs --bench <検索語>", pt: "Uso: rs --bench <termo>", cs: "Použití: rs --bench <výraz>", de: "Aufruf: rs --bench <Suchbegriff>", fr: "Utilisation : rs --bench <terme>", tr: "Kullanım: rs --bench <terim>", ko: "사용법: rs --bench <검색어>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>", es: "uso: rs --bench <term>").into());
     }
-    let h = open_volume(drive)?;
-    let idx = scan(drive, h);
-    unsafe { CloseHandle(h) };
-    let idx = idx?;
+    let idx = scan_volume(drive)?;
     for _ in 0..5 {
         let t = Instant::now();
         let (_, total) = query(&idx, drive, &terms, &[]);
@@ -241,16 +260,10 @@ fn main() {
     if answered {
         return;
     }
-    // No service anywhere: scan the volume(s) ourselves (needs an admin shell).
-    for d in explicit.map_or_else(fixed_ntfs_drives, |d| vec![d]).into_iter().filter(|&d| !rules.iter().any(|r| r.hides_drive(d))) {
+    // No service anywhere: scan the volume(s) ourselves (NTFS needs an admin shell).
+    for d in explicit.map_or_else(fixed_indexed_drives, |d| vec![d]).into_iter().filter(|&d| !rules.iter().any(|r| r.hides_drive(d))) {
         let t = Instant::now();
-        let idx = open_volume(d)
-            .and_then(|h| {
-                let r = scan(d, h);
-                unsafe { CloseHandle(h) };
-                r
-            })
-            .unwrap_or_else(|e| {
+        let idx = scan_volume(d).unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
         });

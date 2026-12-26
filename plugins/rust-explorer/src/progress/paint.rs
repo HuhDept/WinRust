@@ -7,7 +7,8 @@ use std::mem::zeroed;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{
-        BeginPaint, DeleteObject, EndPaint, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkMode,
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EndPaint, HDC, HFONT, PAINTSTRUCT,
+        SelectObject, SetBkMode, SRCCOPY,
         DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, TRANSPARENT,
     },
     UI::WindowsAndMessaging::GetClientRect,
@@ -88,6 +89,19 @@ pub(super) unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, h
     DeleteObject(f as _);
 }
 
+/// Draws into a back buffer and blits it to `target` in one operation, so a repaint never shows intermediate
+/// states (#3178): the pattern appchooser's view and the batch-rename dialog already use.
+unsafe fn present_buffered(target: HDC, w: i32, h: i32, draw: impl FnOnce(HDC)) {
+    let mem = CreateCompatibleDC(target);
+    let bmp = CreateCompatibleBitmap(target, w, h);
+    let old = SelectObject(mem, bmp);
+    draw(mem);
+    BitBlt(target, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+}
+
 pub(super) unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(hw, &mut ps);
@@ -97,6 +111,14 @@ pub(super) unsafe fn paint(hw: HWND) {
         EndPaint(hw, &ps);
         return;
     }
+    // The whole dialog into a back buffer, one blit to the screen: drawing straight to the window DC shows every
+    // intermediate state as a flash on each 120 ms tick during a fast copy (#3178).
+    present_buffered(dc, rc.right, rc.bottom, |mem| unsafe { paint_into(mem, rc) });
+    EndPaint(hw, &ps);
+}
+
+/// The dialog itself, drawn into whatever DC it is given - the back buffer of `paint`.
+unsafe fn paint_into(dc: HDC, rc: RECT) {
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let (f_head, f_body, f_small) = (ui::font(17, 600, ui::ui_face()) as HFONT, ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(12, 400, ui::ui_face()) as HFONT);
@@ -194,7 +216,6 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, ofh);
     DeleteObject(f_body as _);
     DeleteObject(f_small as _);
-    EndPaint(hw, &ps);
 }
 
 #[cfg(test)]
@@ -207,5 +228,41 @@ mod tests {
         assert!(text.contains("1") && text.contains("15"), "{text}");
         assert!(!fmt_duration(5).is_empty());
         assert!(!fmt_duration(3725).is_empty());
+    }
+
+    /// #3178: a repaint must never show intermediate states. The whole dialog is drawn into a back buffer and
+    /// blitted in one operation; this pins both halves of that: the drawing lands on a different DC, and one
+    /// blit delivers it to the window.
+    #[test]
+    fn present_buffered_draws_into_a_back_buffer_and_blits_it_to_the_target() {
+        unsafe { present_buffered_body() }
+    }
+
+    unsafe fn present_buffered_body() {
+        use std::ptr;
+        use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect, GetDC, GetPixel, ReleaseDC};
+        // The target is a memory bitmap primed with a sentinel colour: GetPixel on a bitmap DC is
+        // deterministic, unlike a window surface that was never composited.
+        let screen = GetDC(ptr::null_mut());
+        let target = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, 64, 48);
+        SelectObject(target, bmp);
+        let p = ui::pal();
+        let full = RECT { left: 0, top: 0, right: 64, bottom: 48 };
+        let sentinel = CreateSolidBrush(p.bg);
+        FillRect(target, &full, sentinel);
+        let accent = CreateSolidBrush(p.accent);
+        let mut saw_other_dc = false;
+        present_buffered(target, 64, 48, |mem| {
+            saw_other_dc = mem != target; // the drawing must land in a back buffer, not on the target
+            FillRect(mem, &full, accent);
+        });
+        DeleteObject(sentinel);
+        DeleteObject(accent);
+        assert!(saw_other_dc, "a repaint must draw into a back buffer, not the target DC");
+        assert_eq!(GetPixel(target, 32, 24), p.accent, "one blit must deliver the whole back buffer");
+        DeleteObject(bmp);
+        DeleteDC(target);
+        ReleaseDC(0 as _, screen);
     }
 }

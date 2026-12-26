@@ -8,16 +8,17 @@ use std::{
 };
 use store::Rule;
 use sysinfo::{CpuRefreshKind, Networks, System};
-
 mod assess;
 mod cpu;
 mod gather;
 mod hints;
+pub(crate) mod pools;
 mod refresh;
 mod slow;
 mod warm;
 
 pub use gather::{Gathered, gather};
+pub use pools::PoolState;
 
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
@@ -173,6 +174,8 @@ pub struct Data {
     pub hw_mem: hw::MemHw,
     pub gpus: Vec<GpuState>,
     pub disks: Vec<DiskState>,
+    pub pools: Vec<PoolState>,
+    pub(super) disk_formatted: HashMap<u32, u64>,
     pub nics: Vec<NicState>,
     user_cache: HashMap<u32, String>,
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
@@ -220,6 +223,10 @@ impl Data {
             src: Arc::new(Mutex::new(gather::Sources {
                 sys,
                 nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+                nets_read: false,
+                usage: HashMap::new(),
+                moved: HashMap::new(),
+                young: vec![],
                 perf: None,
                 prev: Instant::now(),
                 cpu: Default::default(),
@@ -264,6 +271,8 @@ impl Data {
             hw_mem: hw::memory_hw(),
             gpus: vec![],
             disks: vec![],
+            pools: vec![],
+            disk_formatted: HashMap::new(),
             nics: vec![],
             user_cache: HashMap::new(),
             want_gpu_temp: false,

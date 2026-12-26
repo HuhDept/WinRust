@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -69,6 +69,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                 return true;
             }
         }
+    }
+    // HDR on or off (default Win+Alt+B, as in Windows, where only the Game Bar listens for it)
+    if is(Action::BarHdr) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            eat_win();
+            crate::quick::hdr_key();
+        }
+        return true;
     }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
@@ -172,7 +180,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     eat_win();
                     match act {
-                        ShellHook::Files => { crate::shared::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                        ShellHook::Files => { crate::shared::spawn(|| unsafe { open_files_shortcut(); }); }
                         // Show desktop: the shortcut alone may be primary-only (setting read on each press)
                         ShellHook::Desktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
                         ShellHook::Settings => { crate::shared::spawn(|| winrust_common::settings::open("ms-settings:")); }
@@ -245,6 +253,11 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_X, 0, 0);
         }
+        return true;
+    }
+    // Show or hide the taskbar (unbound by default, configurable in Shortcuts, #2950)
+    if matches_bar_toggle(&sc::cached_table(), cur, k.vkCode) {
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, BAR_TOGGLE, 0, 0); }
         return true;
     }
     // Win+A / Win+N / Win+P while the shell is absent. Ignore auto-repeat.
