@@ -244,12 +244,12 @@ pub fn format_dns_input(adapter: &Adapter) -> String {
 /// Short label shown in the `DNS server` row's picker pill.
 pub fn preset_label(preset: DnsPreset) -> &'static str {
     match preset {
-        DnsPreset::Automatic => t!("Автоматически (DHCP)", "Automatic (DHCP)", ar: "تلقائي (DHCP)", ja: "自動 (DHCP)", pt: "Automático (DHCP)", zh: "自动 (DHCP)", cs: "Automaticky (DHCP)", es: "Automático (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", ko: "자동 (DHCP)", uk: "Автоматично (DHCP)"),
+        DnsPreset::Automatic => t!("Автоматически (DHCP)", "Automatic (DHCP)", lo: "ອັດຕະໂນມັດ (DHCP)", ar: "تلقائي (DHCP)", ja: "自動 (DHCP)", pt: "Automático (DHCP)", zh: "自动 (DHCP)", cs: "Automaticky (DHCP)", es: "Automático (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", ko: "자동 (DHCP)", uk: "Автоматично (DHCP)"),
         DnsPreset::Cloudflare => "Cloudflare (1.1.1.1)",
         DnsPreset::Google => "Google (8.8.8.8)",
         DnsPreset::Quad9 => "Quad9 (9.9.9.9)",
         DnsPreset::AdGuard => "AdGuard (94.140.14.14)",
-        DnsPreset::Custom => t!("Свой", "Custom", ar: "مخصّص", ja: "カスタム", pt: "Personalizado", zh: "自定义", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", tw: "自訂", ko: "사용자 지정", uk: "Власний"),
+        DnsPreset::Custom => t!("Свой", "Custom", lo: "ກຳນົດເອງ", ar: "مخصّص", ja: "カスタム", pt: "Personalizado", zh: "自定义", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", tw: "自訂", ko: "사용자 지정", uk: "Власний"),
     }
 }
 

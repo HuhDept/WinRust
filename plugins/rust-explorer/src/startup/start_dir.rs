@@ -117,7 +117,7 @@ fn default_c_label() -> &'static str {
 }
 
 fn home_label() -> &'static str {
-    t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна")
+    t!("Главная", "Home", lo: "ໜ້າຫຼັກ", ja: "ホーム", pt: "Início", zh: "主页", cs: "Domů", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна")
 }
 
 fn current_label() -> &'static str {

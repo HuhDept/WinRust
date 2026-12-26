@@ -186,7 +186,7 @@ fn dispatch_apply(if_index: u32, adapter_name: String, config: DnsConfig) {
                 }
             }
             Some(false) => note(t!("Не удалось изменить DNS", "Could not change DNS", ar: "تعذّر تغيير DNS", ja: "DNS を変更できませんでした", pt: "Não foi possível alterar o DNS", zh: "无法更改 DNS", cs: "DNS se nepodařilo změnit", es: "No se pudo cambiar el DNS", de: "DNS konnte nicht geändert werden", fr: "Impossible de modifier le DNS", tr: "DNS değiştirilemedi", tw: "無法變更 DNS", ko: "DNS를 변경할 수 없습니다", uk: "Не вдалося змінити DNS").into()),
-            None => note(t!("Отменено", "Cancelled", ar: "أُلغي", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", cs: "Zrušeno", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано").into()),
+            None => note(t!("Отменено", "Cancelled", lo: "ຍົກເລີກແລ້ວ", ar: "أُلغي", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", cs: "Zrušeno", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано").into()),
         }
     });
 }
