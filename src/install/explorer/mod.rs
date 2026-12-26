@@ -131,7 +131,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         stopped = true;
         fs::create_dir_all(rx_dir()).map_err(|e| e.to_string())?;
         if first_setup && !setup_pending {
-            run("reg", &["add", RX_STATE, "/f"])?;
+            reg_create_key(RX_STATE)?;
             trim_write(RX_SETUP_PENDING, 1)?;
         }
         let (fm, sh) = (rx_dir().join("rust-explorer.exe"), rx_dir().join("rs-shell.exe"));
@@ -163,8 +163,8 @@ pub(crate) fn rx_install() -> Result<(), String> {
         for k in RX_FOLDERS {
             let key = i18n::reg::for_user(k, sid);
             let c = format!(r"{key}\command");
-            run("reg", &["add", &c, "/ve", "/t", "REG_SZ", "/d", &format!("\"{}\" \"%1\"", fm.display()), "/f"])?;
-            run("reg", &["add", &c, "/v", "DelegateExecute", "/t", "REG_SZ", "/d", "", "/f"])?;
+            reg_add_str(&c, "", &format!("\"{}\" \"%1\"", fm.display()))?;
+            reg_add_str(&c, "DelegateExecute", "")?;
         }
         // A logon task starts the overlay right at sign-in; Explorer runs the Run key only after its own startup delay (~20 s of
         // plain Windows on screen). Limited run level: the shell side must never run elevated. Fallback: the Run key.
@@ -172,14 +172,14 @@ pub(crate) fn rx_install() -> Result<(), String> {
         let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
         let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
         if task_ok {
-            let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
+            let _ = reg_del_val(&run_key, "rs-overlay");
         } else {
             WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ar: "لم تُنشأ مهمة rs-overlay: فهي تبدأ عبر Run، مع تأخير بدء تشغيل Windows", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows").into());
-            run("reg", &["add", &run_key, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"])?;
+            reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
         }
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
         if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
-            run("reg", &["add", &switch_key, "/v", "ReplaceExplorer", "/t", "REG_DWORD", "/d", "1", "/f"])?;
+            reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
         }
         if first_setup || has_snapshot {
             trim_write(AUTO_RESTART_SHELL.target, 0)?;
@@ -277,7 +277,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     // Complete the shell hand-off even if a service failed to return to its saved state.
     service_restore?;
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
-    let remove_snapshot = run("reg", &["delete", RX_STATE, "/f"]);
+    let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
     }

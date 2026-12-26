@@ -1,5 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
+mod events;
+pub(crate) use events::dispatch_loop_key;
 
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -231,63 +233,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 actions::drain_queued(h); // a paste that waited for this job
                 0
             }
-            WM_NAV => {
-                match wp {
-                    1 | 2 => nav(h, wp == 1),
-                    3 if showing_drives() => {
-                        let list = ST.with_borrow(|s| s.list);
-                        if let Some(drive) = drive_at(put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)) { properties(&drive); }
-                    }
-                    3 => { let (_, dir, sel) = selected(); if sel.is_empty() { properties(&dir) } else { properties_many(h, &sel) } }
-                    5 => address_focus(),
-                    _ => if let Some(p) = up_target(&cur_dir()) { go(h, p) },
-                }
-                0
-            }
+            WM_NAV => events::on_nav(h, wp),
             wm::WM_SIZE_WATCH => { listing::size_watch::ready(h, wp as u32); 0 }
-            WM_DIRSIZE => {
-                let (era, name, walked_time, n) = wm::DIRSIZE.take(wp);
-                if !ui::searching() && era == dir_size_era() {
-                    let (list, main, row, known) = ST.with_borrow_mut(|st| {
-                        let dir = st.dir.clone();
-                        let mut row = None;
-                        let mut time = None;
-                        for (i, r) in st.rows.iter_mut().enumerate() {
-                            if r.dir && r.name == name {
-                                if r.time == walked_time {
-                                    r.size = n;
-                                    row = Some(i);
-                                    time = Some(r.time);
-                                }
-                                break;
-                            }
-                        }
-                        if row.is_none() && time.is_none() { // a folder of a collapsed date group is not in the list right now
-                            for r in st.hidden.iter_mut().flatten() {
-                                if r.dir && r.name == name {
-                                    if r.time == walked_time {
-                                        r.size = n;
-                                        time = Some(r.time);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        (st.list, st.main_list, row, time.map(|t| (dir.join(&name), t)))
-                    });
-                    if let Some((path, time)) = known {
-                        remember_size(&path, time, n); ui::status_dirty(h);
-                        if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
-                        if !desk() && !ui::searching() {
-                            ui::folder_size_fits(main, n);
-                            // sorted by Size: sort again once the burst of sizes settles, with the same items selected
-                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 120, None); }
-                        }
-                        details::refresh();
-                    }
-                }
-                0
-            }
+            WM_DIRSIZE => events::on_dirsize(h, wp),
             WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
@@ -303,26 +251,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
-            WM_GO => {
-                let (edit, list) = ST.with_borrow(|st| (st.edit, st.list));
-                if wp == 13 {
-                    let mut buf = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
-                    let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32) as usize;
-                    let text = String::from_utf16_lossy(&buf[..n]);
-                    let text = text.trim().trim_matches('"');
-                    let query = if ui::asking() { Some(text.trim_start_matches('?')) } else { text.strip_prefix('?') };
-                    if let Some(q) = query {
-                        if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
-                    } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
-                        load(h, THIS_PC.into());
-                    } else {
-                        open_path(h, typed_path(text, &cur_dir()));
-                    }
-                }
-                SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr()); // also undoes a bad path / Esc
-                SetFocus(list);
-                0
-            }
+            WM_GO => events::on_go(h, wp),
             WM_CONTEXTMENU if desk() => {
                 desk::context_menu(h, ST.with_borrow(|st| st.list), lp);
                 0
@@ -331,20 +260,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 winrust_common::touch::allow_vertical_pan(h);
                 DefWindowProcW(h, m, wp, lp)
             }
-            winrust_common::touch::WM_GESTURE if !desk() => {
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(h, lp, 24) {
-                    if steps != 0 {
-                        let list = ST.with_borrow(|st| st.list);
-                        if !list.is_null() {
-                            let delta = (-steps).saturating_mul(40).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-                            SendMessageW(list, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
-                        }
-                    }
-                    0
-                } else {
-                    DefWindowProcW(h, m, wp, lp)
-                }
-            }
+            winrust_common::touch::WM_GESTURE if !desk() => events::on_gesture(h, m, wp, lp),
             // a left press in the list margins starts the drag in the list, like a drag inside the list
             WM_LBUTTONDOWN if !desk() => {
                 if ui::forward_margin_press(h, wp, lp) { 0 } else { DefWindowProcW(h, m, wp, lp) }
@@ -356,52 +272,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 bg_menu(h, Some(at));
                 0
             }
-            WM_TIMER if !desk() && wp == 9 => {
-                KillTimer(h, 9);
-                jobs::clear_seek_cache();
-                ui::nav_refresh();
-                if showing_drives() { reload_kept(h); }
-                0
-            }
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
-            WM_TIMER if wp == CLOSE_TIMER => { finish_close(h); 0 }
-            WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
-            WM_TIMER if !desk() && wp == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); 0 }
-            WM_TIMER if !desk() && wp == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); 0 }
-            WM_TIMER if !desk() && wp == RESORT_TIMER => {
-                KillTimer(h, RESORT_TIMER);
-                // a name box was open: try again shortly
-                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, RESORT_TIMER, 300, None); }
-                0
-            }
-            // waits out a drag or an open name box
-            WM_TIMER if desk() && wp == 8 => {
-                if !RENAMING.load(Relaxed) && !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
-                    KillTimer(h, 8);
-                    if listing::desk_rows_changed() { reload(h); }
-                }
-                0
-            }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
-            WM_TIMER if desk() && wp == 9 => { KillTimer(h, 9); desk::check_live(h, ST.with_borrow(|st| st.list)); 0 }
-            WM_TIMER if desk() && wp == classic::TIMER => {
-                if !classic::tick() {
-                    KillTimer(h, classic::TIMER);
-                }
-                0
-            }
-            WM_TIMER if desk() && wp == 7 => {
-                follow_wallpaper(h);
-                let list = ST.with_borrow(|st| st.list);
-                if set_desktop_spacing(list) { reload(h); }
-                desk::check_work_area(list);
-                desk::check_live(h, list);
-                follow_bin(list); fences::refresh_look();
-                follow_sysicons(h); // the desktop icon checkboxes of Personalization -> Themes drive our rows
-                0
-            }
+            WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
