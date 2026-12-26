@@ -88,7 +88,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
 
     // ---- Bottom right: shut-down split button, or the confirmation's two buttons in its place ----
     if asks_power() {
-        let pv = CONFIRM.get().clamp(0, 5) as u8;
+        let pv = CONFIRM.get() as u8;
         let (cancel, go) = confirm_rects(w, h);
         let rest = mix(p.bg, p.hover, 0.75);
         fill(dc, cancel, rest, sc(8));
