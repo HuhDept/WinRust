@@ -694,6 +694,24 @@ mod tab_overflow_tests {
     }
 
     #[test]
+    fn narrow_active_tab_keeps_caption_space_before_the_close_button() {
+        for dpi in [96, 120, 144, 168, 192] {
+            set_dpi(dpi);
+            reset_tab_scroll();
+            set_tabs(17, 16);
+            let l = layout(sc(790), 17);
+            let (t, c) = (l.tabs[16], l.close[16]);
+            let (caption, dot) = tab_caption(t, c, true);
+            assert!(!dot);
+            assert!(caption.left >= t.left && caption.right < c.left);
+            assert!(caption.right - caption.left >= sc(14), "dpi={dpi}");
+        }
+        set_tabs(0, 0);
+        reset_tab_scroll();
+        set_dpi(96);
+    }
+
+    #[test]
     fn scrolled_tabs_preserve_real_ids_for_hit_close_tooltips_and_drops() {
         set_dpi(96);
         reset_tab_scroll();

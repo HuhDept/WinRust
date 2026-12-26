@@ -132,9 +132,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
         }
         SelectObject(dc, f_txt);
-        let has_spot = colors[i].is_some() && t.right - t.left >= sc(24);
+        let close = if labels.len() > 1 { l.close[i] } else { rc(0, 0, 0, 0) };
+        let (text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
         if has_spot { if let Some(c) = colors[i] { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); } }
-        let text_r = rc(t.left + sc(if has_spot { 26 } else { 14 }), t.top, t.right - sc(if labels.len() > 1 && l.close[i].right > 0 { 30 } else { 10 }), t.bottom);
         if text_r.right > text_r.left { text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT); }
         if labels.len() > 1 && l.close[i].right > 0 && (on || th > 0.05) {
             let c = l.close[i];

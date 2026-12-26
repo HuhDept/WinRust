@@ -81,6 +81,17 @@ fn close_rect(t: RECT, tw: i32, is_active: bool, m: TabMetrics) -> RECT {
     rc(t.right - m.close_l, cy - m.close_half_h, t.right - m.close_r, cy + m.close_half_h)
 }
 
+/// At the minimum tab width the usual padding consumes the entire space beside the active close button.
+pub(crate) fn tab_caption(t: RECT, close: RECT, colored: bool) -> (RECT, bool) {
+    let has_close = close.right > close.left;
+    let end = if has_close { close.left } else { t.right };
+    let compact = has_close && end - t.left < sc(36);
+    let dot = colored && !compact && end - t.left >= sc(24);
+    let left = t.left + sc(if compact { 2 } else if dot { 26 } else { 14 });
+    let right = end - sc(if compact { 1 } else if has_close { 4 } else { 10 });
+    (rc(left, t.top, right, t.bottom), dot)
+}
+
 fn build_strip(geom: StripGeom, n: usize, active: usize, first: usize, m: TabMetrics) -> TabStrip {
     let empty = rc(0, 0, 0, 0);
     let (mut tabs, mut close) = (vec![empty; n], vec![empty; n]);
