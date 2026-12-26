@@ -217,34 +217,42 @@ pub fn human(b: u64) -> String {
 /// Bytes under every record (a folder = everything below it), summed up the parent chain. Skips root and $BadClus.
 pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
     let mut tot: HashMap<u32, u64> = HashMap::with_capacity(recs.len());
-    let mut seen_overflow: HashSet<u32> = HashSet::new();
+    let mut children = HashMap::<u32, u64>::new();
+    let bytes = |id, r: &Rec| match id {
+        ROOT | 8 => 0, // $BadClus is a sparse file that claims the whole volume
+        _ if logical => r.logical,
+        _ => r.alloc,
+    };
     for (&id, r) in recs {
-        let s = if logical { r.logical } else { r.alloc };
-        if s == 0 || id == ROOT || id == 8 { continue; } // 8 = $BadClus, a sparse file that claims the whole volume
-        let e = tot.entry(id).or_default();
+        let s = bytes(id, r);
+        if s == 0 { continue; }
+        tot.insert(id, s);
+        let e = children.entry(r.parent).or_default();
         *e = e.saturating_add(s);
-        let mut seen = [0u32; 32];
-        seen[0] = id;
-        let (mut depth, mut use_set) = (1usize, false);
-        let mut p = r.parent;
-        for _ in 0..MAX_CHAIN {
-            if use_set {
-                if !seen_overflow.insert(p) { break; }
-            } else if seen[..depth].contains(&p) {
-                break;
-            } else if depth < seen.len() {
+    }
+    // Siblings walk the same chain. Add their combined bytes once per ancestor.
+    let mut seen_overflow = HashSet::new();
+    for (parent, sum) in children {
+        let mut seen = [0; 32];
+        let mut p = parent;
+        for depth in 0..MAX_CHAIN {
+            if depth < seen.len() {
+                if seen[..depth].contains(&p) { break; }
                 seen[depth] = p;
-                depth += 1;
             } else {
-                seen_overflow.clear();
-                seen_overflow.extend(seen);
-                seen_overflow.insert(p);
-                use_set = true;
+                if depth == seen.len() {
+                    seen_overflow.clear();
+                    seen_overflow.extend(seen);
+                }
+                if !seen_overflow.insert(p) { break; }
             }
+            let rec = recs.get(&p);
+            // A cycle can lead back to a child whose own bytes are already in its total.
+            let own = rec.filter(|r| r.parent == parent).map_or(0, |r| bytes(p, r));
             let e = tot.entry(p).or_default();
-            *e = e.saturating_add(s);
+            *e = e.saturating_add(sum - own);
             if p == ROOT { break; }
-            p = match recs.get(&p) { Some(x) => x.parent, None => break };
+            p = match rec { Some(x) => x.parent, None => break };
         }
     }
     tot
@@ -826,6 +834,26 @@ mod tests {
         let mut rec2 = make_record_with_filename(1, "a", 0x44, &extra2);
         let (_, r2) = parse(&mut rec2).unwrap();
         assert_eq!(r2.logical, u64::MAX);
+    }
+
+    #[test]
+    fn totals_keeps_siblings_when_the_parent_points_back_to_one_of_them() {
+        let rec = |parent, alloc, logical| Rec { parent, name: String::new(), dir: false, alloc, logical };
+        let recs = std::collections::HashMap::from([
+            (10, rec(20, 7, 1)),
+            (20, rec(10, 3, 2)),
+            (30, rec(20, u64::MAX, 4)),
+            (40, rec(20, 5, 8)),
+            (8, rec(20, u64::MAX, u64::MAX)),
+            (50, rec(99, 6, 9)),
+        ]);
+        let alloc = totals(&recs, false);
+        assert_eq!((alloc[&10], alloc[&20]), (u64::MAX, u64::MAX));
+        assert_eq!(alloc[&99], 6);
+        assert!(!alloc.contains_key(&8));
+        let logical = totals(&recs, true);
+        assert_eq!((logical[&10], logical[&20]), (15, 15));
+        assert_eq!((logical[&30], logical[&40]), (4, 8));
     }
 
     #[test]
