@@ -199,13 +199,27 @@ pub(crate) fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclu
     if let Some(text) = exts.strip_prefix(LIST) { return if text.is_empty() { String::new() } else { list_named(idx, drive, folder, text, rules) }; }
     let folder = format!("{}\\", folder.replace('/', "\\").trim_end_matches('\\').to_lowercase());
     let exts: Vec<&str> = exts.split(',').collect();
+    // Only the parent determines the folder prefix for a single-component name.
+    // Workers may repeat a missed check. They share no data besides this byte per slot.
+    use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+    const OUTSIDE: u8 = 1;
+    const INSIDE: u8 = 2;
+    let folders: Vec<_> = (0..idx.ents.len()).map(|_| AtomicU8::new(0)).collect();
     let paths = idx.par_filter_map(|rec, n| {
+        let entry = folders.get(idx.get(rec)?.0 as usize);
+        let cached = entry.map_or(0, |v| v.load(Relaxed));
+        if cached == OUTSIDE && !n.contains('\\') { return None; }
         let (_, ext) = n.rsplit_once('.')?;
         if !exts.iter().any(|e| ext.eq_ignore_ascii_case(e)) || excluded(idx, drive, rec, rules) {
             return None;
         }
         let p = full_path(idx, drive, rec);
-        p.to_lowercase().starts_with(&folder).then_some(p)
+        if cached == INSIDE { return Some(p); }
+        let inside = p.to_lowercase().starts_with(&folder);
+        if let Some(v) = entry.filter(|_| !n.contains('\\')) {
+            v.store(if inside { INSIDE } else { OUTSIDE }, Relaxed);
+        }
+        inside.then_some(p)
     });
     format!("{LIST}ok\n{}", paths.join("\n"))
 }
@@ -213,6 +227,29 @@ pub(crate) fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclu
 #[cfg(test)]
 mod hit_key_tests {
     use super::*;
+
+    #[test]
+    fn folder_checks_keep_hard_links_and_file_exclusions_separate() {
+        let mut idx = Index::new();
+        idx.insert(1, 0, "Outside");
+        idx.insert(2, 0, "Inside");
+        idx.insert(3, 1, "a.txt");
+        idx.insert(4, 1, "b.txt");
+        idx.insert(5, 2, "show.txt");
+        idx.insert(6, 2, "hide.txt");
+        idx.insert(7, 2, "last.TXT");
+        idx.insert(8, 2, "other.log");
+        idx.insert(9, 0, "root.txt");
+        idx.insert(10, 0, r"Inside\nested.txt");
+        idx.insert(11, 0, "still-outside.txt");
+        idx.insert(12, 999, "orphan.txt");
+        idx.insert(128, 1, "end.txt"); // keep the first siblings in the same scan chunk
+        idx.add_link(3, 2, "linked.txt");
+        let rules = parse_excludes("hide.txt");
+        let out = list_files(&idx, 'C', "c:/inside\u{2}txt", &rules);
+        assert_eq!(out, "\u{2}ok\nC:\\Inside\\show.txt\nC:\\Inside\\last.TXT\nC:\\Inside\\nested.txt\nC:\\Inside\\linked.txt");
+        assert!(list_files(&idx, 'C', "c:/outside\u{2}txt", &rules).contains("Outside\\a.txt"));
+    }
 
     #[test]
     fn terms_that_say_nothing_new_are_dropped() {
