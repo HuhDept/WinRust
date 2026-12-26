@@ -204,7 +204,7 @@ pub(crate) fn take_out(path: &str) {
 pub(crate) unsafe fn menu(g: Group, cx: i32) {
     use crate::fly::{MItem, folder_labels, menu};
     let [open, rename, ungroup] = folder_labels();
-    let all = t!("Открыть все", "Open all", ar: "فتح الكل", ja: "すべて開く", pt: "Abrir todos", zh: "全部打开", cs: "Otevřít vše", es: "Abrir todo", de: "Alle öffnen", fr: "Tout ouvrir", tr: "Tümünü aç", tw: "全部開啟", ko: "모두 열기", uk: "Відкрити всі");
+    let all = t!("Открыть все", "Open all", ar: "فتح الكل", ja: "すべて開く", pt: "Abrir todos", zh: "全部打开", cs: "Otevřít vše", es: "Abrir todo", de: "Alle öffnen", fr: "Tout ouvrir", tr: "Tümünü aç", tw: "全部開啟", ko: "모두 열기", uk: "Відкрити всі", pl: "Otwórz wszystkie");
     let items = vec![MItem::new(open).sym("\u{E8A7}"), MItem::new(rename).sym("\u{E8AC}"), MItem::new(all).sym("\u{E8F4}"), MItem::new(ungroup).sym("\u{E8E6}").sep()];
     thumbs::hide_preview();
     menu(cx, None, items, move |i| {

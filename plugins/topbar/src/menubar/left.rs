@@ -14,7 +14,7 @@ pub(super) unsafe fn app_in_front() -> String {
     let mut class = [0u16; 32];
     let n = GetClassNameW(w, class.as_mut_ptr(), 32).max(0) as usize;
     if w.is_null() || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || mac::is_desktop_class(&String::from_utf16_lossy(&class[..n])) {
-        return t!("Рабочий стол", "Desktop", ar: "سطح المكتب", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", es: "Escritorio", tw: "桌面", uk: "Робочий стіл", fr: "Bureau", de: "Desktop", tr: "Masaüstü").into();
+        return t!("Рабочий стол", "Desktop", ar: "سطح المكتب", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", es: "Escritorio", tw: "桌面", uk: "Робочий стіл", fr: "Bureau", de: "Desktop", tr: "Masaüstü", pl: "Pulpit").into();
     }
     if LAST.with_borrow(|l| l.0 == w as isize) {
         return LAST.with_borrow(|l| l.1.clone());
@@ -48,7 +48,7 @@ pub(super) fn picks(oxid: bool) -> Vec<Vec<Pick>> {
 unsafe fn item(p: Pick) -> fly::MItem {
     use barmenu::Item as B;
     let (sym, name) = match p {
-        Pick::About => ("\u{E977}", t!("Об этом компьютере", "About this PC", ar: "حول هذا الكمبيوتر", ja: "この PC について", pt: "Sobre este PC", zh: "关于这台电脑", es: "Acerca de este PC", de: "Info über diesen PC", fr: "À propos de ce PC", tr: "Bu PC hakkında", tw: "關於這部電腦", uk: "Про цей комп’ютер").to_string()),
+        Pick::About => ("\u{E977}", t!("Об этом компьютере", "About this PC", ar: "حول هذا الكمبيوتر", ja: "この PC について", pt: "Sobre este PC", zh: "关于这台电脑", es: "Acerca de este PC", de: "Info über diesen PC", fr: "À propos de ce PC", tr: "Bu PC hakkında", tw: "關於這部電腦", uk: "Про цей комп’ютер", pl: "Informacje o tym komputerze").to_string()),
         Pick::Settings => ("\u{E713}", tip_text(GEAR)),
         Pick::Oxid => ("\u{E790}", fly::bar_menu_label(B::Oxid, 0)),
         Pick::Tasks => ("\u{E9D9}", fly::bar_menu_label(B::TaskMgr, 0)),

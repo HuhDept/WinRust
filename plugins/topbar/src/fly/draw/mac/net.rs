@@ -45,8 +45,8 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
     let (down, up) = past.last().copied().unwrap_or_default();
     let (blue, pink) = (rgb(DOWN.0, DOWN.1, DOWN.2), rgb(UP.0, UP.1, UP.2));
     let half = w / 2;
-    let word_down = t!("Загрузка", "Download", ar: "تنزيل", ja: "ダウンロード", pt: "Download", zh: "下载", es: "Descarga", de: "Download", fr: "Réception", tr: "İndirme", tw: "下載", uk: "Завантаження");
-    let word_up = t!("Отдача", "Upload", ar: "رفع", ja: "アップロード", pt: "Upload", zh: "上传", es: "Subida", de: "Upload", fr: "Envoi", tr: "Yükleme", tw: "上傳", uk: "Віддача");
+    let word_down = t!("Загрузка", "Download", ar: "تنزيل", ja: "ダウンロード", pt: "Download", zh: "下载", es: "Descarga", de: "Download", fr: "Réception", tr: "İndirme", tw: "下載", uk: "Завантаження", pl: "Pobieranie");
+    let word_up = t!("Отдача", "Upload", ar: "رفع", ja: "アップロード", pt: "Upload", zh: "上传", es: "Subida", de: "Upload", fr: "Envoi", tr: "Yükleme", tw: "上傳", uk: "Віддача", pl: "Przesyłanie");
     for (x, c, name, v) in [(18, blue, word_down, down), (half + 6, pink, word_up, up)] {
         fill_round(dc, sc(x) as f32, sc(20) as f32, sc(8) as f32, sc(8) as f32, sc(4) as f32, c, 1.0);
         SelectObject(dc, f_small);
@@ -58,11 +58,11 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
 
     if let Some(apps) = &apps {
         SelectObject(dc, f_semi);
-        text(dc, t!("Приложения", "Apps", ar: "التطبيقات", ja: "アプリ", pt: "Aplicativos", zh: "应用", es: "Aplicaciones", de: "Apps", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", uk: "Програми"), r(18, net::APPS_Y, w - 18, net::APPS_Y + 22), pal().text, DT_LEFT);
+        text(dc, t!("Приложения", "Apps", ar: "التطبيقات", ja: "アプリ", pt: "Aplicativos", zh: "应用", es: "Aplicaciones", de: "Apps", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", uk: "Програми", pl: "Aplikacje"), r(18, net::APPS_Y, w - 18, net::APPS_Y + 22), pal().text, DT_LEFT);
         if apps.is_empty() {
             SelectObject(dc, f_small);
             let y = net::APPS_Y + 24;
-            text(dc, t!("Сеть никто не использует", "Nothing is using the network", ar: "لا شيء يستخدم الشبكة", ja: "ネットワークを使用中のアプリはありません", pt: "Nada está usando a rede", zh: "没有应用在使用网络", es: "Nada está usando la red", de: "Nichts nutzt gerade das Netzwerk", fr: "Rien n’utilise le réseau", tr: "Ağı kullanan bir şey yok", tw: "沒有應用程式使用網路", uk: "Мережу ніхто не використовує"), r(18, y, w - 18, y + net::ROW * 2), pal().dim, DT_LEFT);
+            text(dc, t!("Сеть никто не использует", "Nothing is using the network", ar: "لا شيء يستخدم الشبكة", ja: "ネットワークを使用中のアプリはありません", pt: "Nada está usando a rede", zh: "没有应用在使用网络", es: "Nada está usando la red", de: "Nichts nutzt gerade das Netzwerk", fr: "Rien n’utilise le réseau", tr: "Ağı kullanan bir şey yok", tw: "沒有應用程式使用網路", uk: "Мережу ніхто не використовує", pl: "Nic nie korzysta z sieci"), r(18, y, w - 18, y + net::ROW * 2), pal().dim, DT_LEFT);
         }
         for (i, a) in apps.iter().enumerate() {
             let y = net::APPS_Y + 24 + net::ROW * i as i32;
@@ -81,8 +81,8 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
 
     let (y, rows, _) = net::below(apps.is_some());
     let used = [
-        (t!("Сегодня", "Today", ar: "اليوم", ja: "今日", pt: "Hoje", zh: "今天", es: "Hoy", de: "Heute", fr: "Aujourd’hui", tr: "Bugün", tw: "今天", uk: "Сьогодні"), today),
-        (t!("В этом месяце", "This month", ar: "هذا الشهر", ja: "今月", pt: "Este mês", zh: "本月", es: "Este mes", de: "Diesen Monat", fr: "Ce mois-ci", tr: "Bu ay", tw: "本月", uk: "Цього місяця"), month),
+        (t!("Сегодня", "Today", ar: "اليوم", ja: "今日", pt: "Hoje", zh: "今天", es: "Hoy", de: "Heute", fr: "Aujourd’hui", tr: "Bugün", tw: "今天", uk: "Сьогодні", pl: "Dzisiaj"), today),
+        (t!("В этом месяце", "This month", ar: "هذا الشهر", ja: "今月", pt: "Este mês", zh: "本月", es: "Este mes", de: "Diesen Monat", fr: "Ce mois-ci", tr: "Bu ay", tw: "本月", uk: "Цього місяця", pl: "Ten miesiąc"), month),
     ];
     for (i, (name, (d, u))) in used.into_iter().enumerate() {
         let x = 12 + i as i32 * (half - 8);
@@ -96,12 +96,12 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
 
     let none = || "–".to_string();
     let lines = [
-        (if link.wifi { "Wi-Fi" } else { t!("Подключение", "Connection", ar: "الاتصال", ja: "接続", pt: "Conexão", zh: "连接", es: "Conexión", de: "Verbindung", fr: "Connexion", tr: "Bağlantı", tw: "連線", uk: "Підключення") },
-            if link.name.is_empty() { t!("Нет подключения", "Not connected", ar: "غير متصل", ja: "未接続", pt: "Desconectado", zh: "未连接", es: "Sin conexión", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Немає підключення").to_string() } else { link.name.clone() }),
-        (t!("Скорость канала", "Link speed", ar: "سرعة الارتباط", ja: "リンク速度", pt: "Velocidade do link", zh: "链接速度", es: "Velocidad del enlace", de: "Verbindungsrate", fr: "Vitesse du lien", tr: "Bağlantı hızı", tw: "連結速度", uk: "Швидкість каналу"),
+        (if link.wifi { "Wi-Fi" } else { t!("Подключение", "Connection", ar: "الاتصال", ja: "接続", pt: "Conexão", zh: "连接", es: "Conexión", de: "Verbindung", fr: "Connexion", tr: "Bağlantı", tw: "連線", uk: "Підключення", pl: "Połączenie") },
+            if link.name.is_empty() { t!("Нет подключения", "Not connected", ar: "غير متصل", ja: "未接続", pt: "Desconectado", zh: "未连接", es: "Sin conexión", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Немає підключення", pl: "Nie połączono").to_string() } else { link.name.clone() }),
+        (t!("Скорость канала", "Link speed", ar: "سرعة الارتباط", ja: "リンク速度", pt: "Velocidade do link", zh: "链接速度", es: "Velocidad del enlace", de: "Verbindungsrate", fr: "Vitesse du lien", tr: "Bağlantı hızı", tw: "連結速度", uk: "Швидкість каналу", pl: "Szybkość łącza"),
             match link.bits { 0 | u64::MAX => none(), b if b >= 1_000_000_000 => format!("{:.1} Gb/s", b as f64 / 1e9), b => format!("{} Mb/s", b / 1_000_000) }),
-        (t!("Адрес", "IP address", ar: "عنوان IP", ja: "IP アドレス", pt: "Endereço IP", zh: "IP 地址", es: "Dirección IP", de: "IP-Adresse", fr: "Adresse IP", tr: "IP adresi", tw: "IP 位址", uk: "Адреса"), if link.ip.is_empty() { none() } else { link.ip.clone() }),
-        (t!("Ответ роутера", "Router ping", ar: "استجابة الموجّه", ja: "ルーターの応答", pt: "Ping do roteador", zh: "路由器延迟", es: "Ping del router", de: "Router-Ping", fr: "Ping du routeur", tr: "Yönlendirici gecikmesi", tw: "路由器延遲", uk: "Відповідь роутера"),
+        (t!("Адрес", "IP address", ar: "عنوان IP", ja: "IP アドレス", pt: "Endereço IP", zh: "IP 地址", es: "Dirección IP", de: "IP-Adresse", fr: "Adresse IP", tr: "IP adresi", tw: "IP 位址", uk: "Адреса", pl: "Adres IP"), if link.ip.is_empty() { none() } else { link.ip.clone() }),
+        (t!("Ответ роутера", "Router ping", ar: "استجابة الموجّه", ja: "ルーターの応答", pt: "Ping do roteador", zh: "路由器延迟", es: "Ping del router", de: "Router-Ping", fr: "Ping du routeur", tr: "Yönlendirici gecikmesi", tw: "路由器延遲", uk: "Відповідь роутера", pl: "Ping do routera"),
             link.ping.map_or_else(none, |ms| if ms == 0 { "< 1 ms".into() } else { format!("{ms} ms") })),
     ];
     SelectObject(dc, f_small);
@@ -116,7 +116,7 @@ pub(in crate::fly::draw) unsafe fn mac_net(dc: HDC, w: i32, h: i32, hot: &dyn Fn
     glass_card(dc, b, 0.0, (b.bottom - b.top) / 2);
     wash(dc, b, if hot(go) { 0.1 } else { 0.0 }, (b.bottom - b.top) / 2);
     SelectObject(dc, f_txt);
-    text(dc, t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі"), b, pal().text, DT_CENTER);
+    text(dc, t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі", pl: "Ustawienia sieci"), b, pal().text, DT_CENTER);
 }
 
 #[test]

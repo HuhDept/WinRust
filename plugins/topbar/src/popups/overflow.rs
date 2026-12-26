@@ -20,9 +20,9 @@ pub(super) unsafe fn cancel_fly_press(hwnd: HWND) {
 
 pub(super) fn fly_hint(empty: bool) -> &'static str {
     if empty {
-        t!("Больше значков нет", "No more icons", ar: "لا توجد أيقونات أخرى", ja: "これ以上アイコンはありません", pt: "Não há mais ícones", zh: "没有更多图标", es: "No hay más iconos", de: "Keine weiteren Symbole", fr: "Plus d’icônes", tr: "Başka simge yok", tw: "沒有更多圖示", uk: "Більше значків немає")
+        t!("Больше значков нет", "No more icons", ar: "لا توجد أيقونات أخرى", ja: "これ以上アイコンはありません", pt: "Não há mais ícones", zh: "没有更多图标", es: "No hay más iconos", de: "Keine weiteren Symbole", fr: "Plus d’icônes", tr: "Başka simge yok", tw: "沒有更多圖示", uk: "Більше значків немає", pl: "Brak kolejnych ikon")
     } else {
-        t!("Средняя кнопка или Ctrl+клик: на панель", "Middle click or Ctrl+click: move to the bar", ar: "النقر الأوسط أو Ctrl+النقر: نقل إلى الشريط", ja: "中クリックまたは Ctrl+クリック: バーに移動", pt: "Clique do meio ou Ctrl+clique: mover para a barra", zh: "中键或 Ctrl+单击：移到任务栏", es: "Clic central o Ctrl+clic: mover a la barra", fr: "Clic du milieu ou Ctrl+clic\u{00A0}: déplacer vers la barre", tw: "按中鍵或 Ctrl+按一下：移至工作列", uk: "Середня кнопка або Ctrl+клік: на панель", de: "Mittlere Maustaste oder Strg+Klick: auf die Leiste verschieben")
+        t!("Средняя кнопка или Ctrl+клик: на панель", "Middle click or Ctrl+click: move to the bar", ar: "النقر الأوسط أو Ctrl+النقر: نقل إلى الشريط", ja: "中クリックまたは Ctrl+クリック: バーに移動", pt: "Clique do meio ou Ctrl+clique: mover para a barra", zh: "中键或 Ctrl+单击：移到任务栏", es: "Clic central o Ctrl+clic: mover a la barra", fr: "Clic du milieu ou Ctrl+clic\u{00A0}: déplacer vers la barre", tw: "按中鍵或 Ctrl+按一下：移至工作列", uk: "Середня кнопка або Ctrl+клік: на панель", de: "Mittlere Maustaste oder Strg+Klick: auf die Leiste verschieben", pl: "Środkowy przycisk lub Ctrl+kliknięcie: przenieś na pasek")
     }
 }
 
@@ -155,7 +155,7 @@ pub(crate) unsafe fn fly_toggle() {
     let animate = winrust_common::motion::enabled();
     mac_glass(w);
     pop_tray(w, (x, y, fw, fh));
-    if !mac() { SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); } // tf_step fades it in; opaque at once with animation effects off
+    if !mac() { SetLayeredWindowAttributes(w, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); } // tf_step fades it in; opaque at once with animation effects off
     let slide = if animate && !mac() { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     crate::fullscreen::keep_bar_awake();

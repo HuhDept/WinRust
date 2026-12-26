@@ -63,7 +63,9 @@ unsafe fn paint_flat(wdc: HDC, r: RECT) {
     let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, r.right, r.bottom));
     let screen_bmp = SelectObject(dc, bmp);
     fill(dc, r, pal().line, fly_px(12));
-    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, fly_px(12));
+    let inner = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };
+    fill(dc, inner, pal().bg, fly_px(12));
+    crate::paint::atmosphere::paper(dc, inner, fly_px(12));
     paint_icons(dc, r);
     BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, screen_bmp);
@@ -218,7 +220,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_TIMER => {
             let (_, x, y) = TF_ANIM.get();
             let e = tf_progress(0);
-            if !mac() { SetLayeredWindowAttributes(hwnd, 0, (255.0 * e) as u8, LWA_ALPHA); } // glass slides in, unfaded
+            if !mac() { SetLayeredWindowAttributes(hwnd, 0, crate::paint::atmosphere::fade(e), LWA_ALPHA); } // glass slides in, unfaded
             SetWindowPos(hwnd, null_mut(), x, y + tf_slide(e), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             InvalidateRect(hwnd, null(), 0);
             if e >= 1.0 {

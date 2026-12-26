@@ -63,7 +63,7 @@ pub fn for_exe(exe: &str) -> Vec<Group> {
 
 /// The caption over an app's tasks, which its list does not name.
 pub fn tasks_label() -> &'static str {
-    t!("Задачи", "Tasks", ar: "المهام", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання")
+    t!("Задачи", "Tasks", ar: "المهام", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання", pl: "Zadania")
 }
 
 /// Opens what an item stands for.

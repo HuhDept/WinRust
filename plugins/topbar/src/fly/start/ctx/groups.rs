@@ -5,19 +5,19 @@ use crate::start_pins::StartItem;
 const MOST: usize = 11; // groups or apps to choose from
 
 fn open_label() -> &'static str {
-    t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")
+    t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz")
 }
 
 fn rename_label() -> &'static str {
-    t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", cs: "Přejmenovat", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати")
+    t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", cs: "Přejmenovat", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати", pl: "Zmień nazwę")
 }
 
 fn ungroup_label() -> &'static str {
-    t!("Разгруппировать", "Ungroup", ar: "فك التجميع", ja: "グループ解除", pt: "Desagrupar", zh: "取消分组", cs: "Zrušit skupinu", es: "Desagrupar", de: "Gruppierung aufheben", fr: "Dissocier", tr: "Grubu çöz", tw: "取消群組", ko: "그룹 해제", uk: "Розгрупувати")
+    t!("Разгруппировать", "Ungroup", ar: "فك التجميع", ja: "グループ解除", pt: "Desagrupar", zh: "取消分组", cs: "Zrušit skupinu", es: "Desagrupar", de: "Gruppierung aufheben", fr: "Dissocier", tr: "Grubu çöz", tw: "取消群組", ko: "그룹 해제", uk: "Розгрупувати", pl: "Rozgrupuj")
 }
 
 pub(crate) fn take_out_label() -> &'static str {
-    t!("Убрать из группы", "Take out of group", ar: "إخراج من المجموعة", ja: "グループから出す", pt: "Retirar do grupo", zh: "移出分组", cs: "Odebrat ze skupiny", es: "Sacar del grupo", de: "Aus Gruppe entfernen", fr: "Retirer du groupe", tr: "Gruptan çıkar", tw: "移出群組", ko: "그룹에서 빼기", uk: "Прибрати з групи")
+    t!("Убрать из группы", "Take out of group", ar: "إخراج من المجموعة", ja: "グループから出す", pt: "Retirar do grupo", zh: "移出分组", cs: "Odebrat ze skupiny", es: "Sacar del grupo", de: "Aus Gruppe entfernen", fr: "Retirer du groupe", tr: "Gruptan çıkar", tw: "移出群組", ko: "그룹에서 빼기", uk: "Прибрати з групи", pl: "Usuń z grupy")
 }
 
 /// Open, Rename, Ungroup: a group's menu, here and in the dock.
@@ -45,10 +45,10 @@ pub(super) fn of(path: &str) -> Vec<(MItem, Do)> {
     let (groups, apps) = others(path);
     let mut v = vec![];
     if !groups.is_empty() {
-        v.push((MItem::new(t!("Переместить в группу", "Move to group", ar: "نقل إلى مجموعة", ja: "グループに移動", pt: "Mover para o grupo", zh: "移动到分组", cs: "Přesunout do skupiny", es: "Mover al grupo", de: "In Gruppe verschieben", fr: "Déplacer vers un groupe", tr: "Gruba taşı", tw: "移至群組", ko: "그룹으로 이동", uk: "Перемістити до групи")).sym("\u{E8DE}"), Do::Pick(false)));
+        v.push((MItem::new(t!("Переместить в группу", "Move to group", ar: "نقل إلى مجموعة", ja: "グループに移動", pt: "Mover para o grupo", zh: "移动到分组", cs: "Přesunout do skupiny", es: "Mover al grupo", de: "In Gruppe verschieben", fr: "Déplacer vers un groupe", tr: "Gruba taşı", tw: "移至群組", ko: "그룹으로 이동", uk: "Перемістити до групи", pl: "Przenieś do grupy")).sym("\u{E8DE}"), Do::Pick(false)));
     }
     if !apps.is_empty() {
-        v.push((MItem::new(t!("Новая группа с…", "New group with…", ar: "مجموعة جديدة مع…", ja: "新しいグループを作る相手…", pt: "Novo grupo com…", zh: "新建分组，包含…", cs: "Nová skupina s…", es: "Nuevo grupo con…", de: "Neue Gruppe mit …", fr: "Nouveau groupe avec…", tr: "Şununla yeni grup…", tw: "新群組，包含…", ko: "새 그룹 만들기…", uk: "Нова група з…")).sym("\u{E8F4}"), Do::Pick(true)));
+        v.push((MItem::new(t!("Новая группа с…", "New group with…", ar: "مجموعة جديدة مع…", ja: "新しいグループを作る相手…", pt: "Novo grupo com…", zh: "新建分组，包含…", cs: "Nová skupina s…", es: "Nuevo grupo con…", de: "Neue Gruppe mit …", fr: "Nouveau groupe avec…", tr: "Şununla yeni grup…", tw: "新群組，包含…", ko: "새 그룹 만들기…", uk: "Нова група з…", pl: "Nowa grupa z…")).sym("\u{E8F4}"), Do::Pick(true)));
     }
     if lock_pins().find(path).is_some_and(|f| f.1.is_some()) {
         v.push((MItem::new(take_out_label()).sym("\u{E89B}"), Do::Out));
@@ -65,7 +65,7 @@ pub(super) fn pick(path: &str, new: bool) -> Vec<(MItem, Do)> {
     } else {
         groups
     };
-    let head = if new { default_group_name() } else { t!("Группы", "Groups", ar: "المجموعات", ja: "グループ", pt: "Grupos", zh: "分组", cs: "Skupiny", es: "Grupos", de: "Gruppen", fr: "Groupes", tr: "Gruplar", tw: "群組", ko: "그룹", uk: "Групи") };
+    let head = if new { default_group_name() } else { t!("Группы", "Groups", ar: "المجموعات", ja: "グループ", pt: "Grupos", zh: "分组", cs: "Skupiny", es: "Grupos", de: "Gruppen", fr: "Groupes", tr: "Gruplar", tw: "群組", ko: "그룹", uk: "Групи", pl: "Grupy") };
     std::iter::once((MItem::head(head), Do::Caption))
         .chain(list.into_iter().take(MOST).map(|(name, with)| (MItem::new(name).sym(if new { "\u{E710}" } else { "\u{E8B7}" }), Do::Join(with))))
         .collect()

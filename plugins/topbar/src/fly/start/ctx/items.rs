@@ -17,7 +17,7 @@ unsafe fn dock_pin(path: &str) -> Option<usize> {
 /// The items for the app at `path`, in groups.
 pub(super) unsafe fn of(path: &str) -> Vec<(MItem, Do)> {
     let file = !path.starts_with("shell:");
-    let mut v = vec![(MItem::new(t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити")).sym("\u{E8A7}"), Do::Open)];
+    let mut v = vec![(MItem::new(t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz")).sym("\u{E8A7}"), Do::Open)];
     if let Some(admin) = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s)) {
         v.push((MItem::new(admin_label()).sym("\u{E7EF}"), Do::Admin(admin)));
     }
@@ -40,18 +40,18 @@ pub(super) unsafe fn of(path: &str) -> Vec<(MItem, Do)> {
     let more = groups::of(path); // after what pins it
     let docked = dock_pin(path).is_some();
     let dock = if docked {
-        t!("Убрать из дока", "Unpin from dock", ar: "إزالة من الشريط", ja: "Dock から外す", pt: "Remover do Dock", zh: "从程序坞移除", es: "Quitar del Dock", de: "Vom Dock lösen", fr: "Retirer du Dock", tr: "Dock'tan kaldır", tw: "從 Dock 移除", uk: "Прибрати з дока")
+        t!("Убрать из дока", "Unpin from dock", ar: "إزالة من الشريط", ja: "Dock から外す", pt: "Remover do Dock", zh: "从程序坞移除", es: "Quitar del Dock", de: "Vom Dock lösen", fr: "Retirer du Dock", tr: "Dock'tan kaldır", tw: "從 Dock 移除", uk: "Прибрати з дока", pl: "Odepnij od Docka")
     } else {
-        t!("Закрепить в доке", "Pin to dock", ar: "تثبيت في الشريط", ja: "Dock に固定", pt: "Fixar no Dock", zh: "固定到程序坞", es: "Anclar al Dock", de: "An Dock anheften", fr: "Épingler au Dock", tr: "Dock'a sabitle", tw: "固定到 Dock", uk: "Закріпити в доку")
+        t!("Закрепить в доке", "Pin to dock", ar: "تثبيت في الشريط", ja: "Dock に固定", pt: "Fixar no Dock", zh: "固定到程序坞", es: "Anclar al Dock", de: "An Dock anheften", fr: "Épingler au Dock", tr: "Dock'a sabitle", tw: "固定到 Dock", uk: "Закріпити в доку", pl: "Przypnij do Docka")
     };
     v.push((MItem::new(dock).sym("\u{E90E}"), Do::Dock));
-    v.push((MItem::new(t!("Создать значок на рабочем столе", "Create desktop icon", ar: "إنشاء أيقونة على سطح المكتب", ja: "デスクトップにアイコンを作成", pt: "Criar ícone na área de trabalho", zh: "创建桌面图标", es: "Crear icono en el escritorio", de: "Desktopsymbol erstellen", fr: "Créer une icône sur le Bureau", tr: "Masaüstü simgesi oluştur", tw: "建立桌面圖示", uk: "Створити значок на робочому столі")).sym("\u{E7F4}"), Do::Desktop));
+    v.push((MItem::new(t!("Создать значок на рабочем столе", "Create desktop icon", ar: "إنشاء أيقونة على سطح المكتب", ja: "デスクトップにアイコンを作成", pt: "Criar ícone na área de trabalho", zh: "创建桌面图标", es: "Crear icono en el escritorio", de: "Desktopsymbol erstellen", fr: "Créer une icône sur le Bureau", tr: "Masaüstü simgesi oluştur", tw: "建立桌面圖示", uk: "Створити значок на робочому столі", pl: "Utwórz ikonę na pulpicie")).sym("\u{E7F4}"), Do::Desktop));
     let mut line = !more.is_empty();
     v.extend(more.into_iter().map(|(it, d)| (if std::mem::take(&mut line) { it.sep() } else { it }, d)));
     if file {
         v.push((MItem::new(location_label()).sym("\u{E838}").sep(), Do::Location));
-        v.push((MItem::new(t!("Копировать путь", "Copy path", ar: "نسخ المسار", ja: "パスをコピー", pt: "Copiar caminho", zh: "复制路径", es: "Copiar ruta", de: "Pfad kopieren", fr: "Copier le chemin", tr: "Yolu kopyala", tw: "複製路徑", uk: "Копіювати шлях")).sym("\u{E8C8}"), Do::Copy));
-        v.push((MItem::new(t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості")).sym("\u{E946}"), Do::Properties));
+        v.push((MItem::new(t!("Копировать путь", "Copy path", ar: "نسخ المسار", ja: "パスをコピー", pt: "Copiar caminho", zh: "复制路径", es: "Copiar ruta", de: "Pfad kopieren", fr: "Copier le chemin", tr: "Yolu kopyala", tw: "複製路徑", uk: "Копіювати шлях", pl: "Kopiuj ścieżkę")).sym("\u{E8C8}"), Do::Copy));
+        v.push((MItem::new(t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości")).sym("\u{E946}"), Do::Properties));
     }
     if uninstall::removable(path) {
         v.push((MItem::new(uninstall::label()).sym("\u{E74D}").sep().danger(), Do::Uninstall));
@@ -92,7 +92,7 @@ pub(super) unsafe fn run(act: Do, path: &str) {
         Do::Desktop => {
             let name = lock_apps().iter().find(|a| a.path_str == path).map(|a| a.name.clone()).unwrap_or_default();
             if crate::put_on_desktop(path, &name) {
-                note(t!("Значок на рабочем столе создан", "Desktop icon created", ar: "تم إنشاء أيقونة سطح المكتب", ja: "デスクトップにアイコンを作成しました", pt: "Ícone criado na área de trabalho", zh: "已创建桌面图标", es: "Icono creado en el escritorio", de: "Desktopsymbol erstellt", fr: "Icône créée sur le Bureau", tr: "Masaüstü simgesi oluşturuldu", tw: "已建立桌面圖示", uk: "Значок на робочому столі створено"));
+                note(t!("Значок на рабочем столе создан", "Desktop icon created", ar: "تم إنشاء أيقونة سطح المكتب", ja: "デスクトップにアイコンを作成しました", pt: "Ícone criado na área de trabalho", zh: "已创建桌面图标", es: "Icono creado en el escritorio", de: "Desktopsymbol erstellt", fr: "Icône créée sur le Bureau", tr: "Masaüstü simgesi oluşturuldu", tw: "已建立桌面圖示", uk: "Значок на робочому столі створено", pl: "Utworzono ikonę na pulpicie"));
             }
         }
         Do::Location => {
