@@ -241,9 +241,9 @@ fn resolve(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usual: (bool,
     let everywhere = idx.get(EVERYWHERE).filter(|_| !pc).map(|&i| &v[i]);
     let default_sort = everywhere.and_then(|f| f.sort).unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
     let own = idx.get(&norm(&dir.to_string_lossy())).map(|&i| &v[i]);
-    let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) }).or_else(|| everywhere.and_then(|f| f.view));
-    let default_v = if pc { (false, usual.1) } else { usual };
-    (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, usual.1)))
+    let default_v = if pc { (false, usual.1) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
+    let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) });
+    (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, default_v.1)))
 }
 
 /// The view picked for the nearest folder above `dir` that has one. A drive's or share's own root keeps its view to itself:
