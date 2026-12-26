@@ -102,7 +102,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
     }
     let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
-    if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && !CAL_MINI.get()))
+    if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
         return result;
@@ -217,9 +217,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_TIMER => {
             if k == Kind::Cal {
-                crate::notif::refresh();
-                if !refresh_calendar() { return 0; }
-                hover_calendar(hw);
+                if cal_notifs_on() { crate::notif::refresh(); }
+                let changed = refresh_calendar();
+                if changed { hover_calendar(hw); }
+                if !changed && !cal_clock_on() { return 0; }
             }
             if k == Kind::Quick {
                 QUICK_READ.with_borrow_mut(ReadSlot::request);

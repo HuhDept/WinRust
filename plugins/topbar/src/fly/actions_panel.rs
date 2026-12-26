@@ -113,6 +113,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 close();
             }
         }
+        Act::LetterHeader(_) => {
+            toggle_start_letters();
+        }
+        Act::JumpLetter(i) => {
+            jump_to_letter(size(Kind::Start).0, i);
+        }
         Act::Fav(ai) => {
             let Some(app) = APPS.lock().unwrap().get(ai).cloned() else { return };
             if app.is_store {

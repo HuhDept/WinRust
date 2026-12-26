@@ -46,6 +46,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         NOTE.set(String::new());
         CONFIRM.set(-1);
         POWER_MENU.set(false);
+        close_start_letters();
         OVER.set(None);
         if k == Kind::Cal {
             let t = display_now();
@@ -81,9 +82,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
+            Kind::Volume => read_volume(),
             Kind::Cal => {
                 reset_notes();
-                crate::notif::opened();
+                if cal_notifs_on() { crate::notif::opened(); }
                 crate::days::refresh();
             }
             Kind::Start => {

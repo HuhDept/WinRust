@@ -1,9 +1,5 @@
-//! topbar flyouts: the month grid and reminders.
-//! (split out of fly.rs; shares its items through `super::*`).
-
+//! Calendar months, weekday labels and reminders for the topbar flyout.
 use super::*;
-
-/// January..December in the UI language; Japanese and Chinese name the month by its number (see `month_title`).
 pub(super) fn month_name(m: i32) -> &'static str {
     [
         t!("Январь", "January", ar: "يناير", ja: "1月", pt: "Janeiro", zh: "1月", es: "Enero", de: "Januar", fr: "Janvier", tr: "Ocak", tw: "1月", uk: "Січень", ko: "1월"),
@@ -21,7 +17,7 @@ pub(super) fn month_name(m: i32) -> &'static str {
     ][(m.clamp(1, 12) - 1) as usize]
 }
 
-/// The calendar header: "Сентябрь 2026", "2026年9月".
+/// The calendar header: "Сентябрь 2026", "2026年9月", "2026년 9월".
 pub(super) fn month_title(y: i32, m: i32) -> String {
     match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{y}年{m}月"),
@@ -45,11 +41,12 @@ pub(super) fn weekday_initials() -> [&'static str; 7] {
 
 /// Drawing and hit testing share the same rows. Expand into the existing notification area.
 pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<Item = (&crate::notif::Note, RECT, RECT)> {
+    let note_y = cal_metrics().note_y;
     let reading = READING.get().filter(|id| list.iter().any(|n| n.id == *id));
     list.iter().filter(move |n| reading.is_none_or(|id| id == n.id))
         .take(crate::notif::ROWS).enumerate().map(move |(i, n)| {
-            let top = NOTE_Y + 40 + 56 * i as i32;
-            let bottom = if reading.is_some() { NOTE_Y + NOTES_H - 10 } else { top + 50 };
+            let top = note_y + 40 + 56 * i as i32;
+            let bottom = if reading.is_some() { note_y + NOTES_H - 10 } else { top + 50 };
             (n, r(14, top, w - 14, bottom), r(w - 48, top + 8, w - 20, top + 36))
         })
 }
@@ -126,14 +123,14 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
 }
 
 /// The input pill, its Add button, and the delete button of reminder row `i`.
-pub(super) fn rem_input(w: i32) -> RECT { r(16, CAL_H + 38, w - 108, CAL_H + 68) }
+pub(super) fn rem_input(w: i32) -> RECT { let y = cal_metrics().rem_y; r(16, y + 38, w - 108, y + 68) }
 
-pub(super) fn rem_add(w: i32) -> RECT { r(w - 66, CAL_H + 38, w - 16, CAL_H + 68) }
+pub(super) fn rem_add(w: i32) -> RECT { let y = cal_metrics().rem_y; r(w - 66, y + 38, w - 16, y + 68) }
 
-pub(super) fn rem_del(w: i32, i: i32) -> RECT { r(w - 44, CAL_H + 74 + 30 * i, w - 18, CAL_H + 100 + 30 * i) }
+pub(super) fn rem_del(w: i32, i: i32) -> RECT { let y = cal_metrics().rem_y; r(w - 44, y + 74 + 30 * i, w - 18, y + 100 + 30 * i) }
 
 /// The repeat button at the right of the title: its glyph alone, or how the reminder being typed repeats.
-pub(super) fn rem_every(w: i32) -> RECT { r(if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, CAL_H + 6, w - 16, CAL_H + 34) }
+pub(super) fn rem_every(w: i32) -> RECT { let y = cal_metrics().rem_y; r(if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, y + 6, w - 16, y + 34) }
 
 pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
     use crate::rem::Every;
@@ -198,6 +195,7 @@ pub(super) struct CalendarPage {
     today: (i32, i32, i32),
     picked: (i32, i32, i32),
     mini: bool,
+    layout: (i32, bool, bool),
     scale: i32,
     every: crate::rem::Every,
     pub(super) marks: u32,
@@ -236,8 +234,9 @@ fn note_start(first: usize, total: usize, steps: i32) -> usize {
 
 /// The wheel message has screen coordinates. Only the reminders and the card viewport consume it.
 pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
-    if rem_rows::wheel(hw, pt, delta) || CAL_MINI.get() || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
-        || pt.y < sc(NOTE_Y + 40) || pt.y >= sc(NOTE_Y + NOTES_H - 8) {
+    let cm = cal_metrics();
+    if rem_rows::wheel(hw, pt, delta) || !cm.show_notifs || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
+        || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + NOTES_H - 8) {
         return;
     }
     let (mut acc, mut rem) = WHEEL.get();
@@ -264,10 +263,11 @@ pub(super) fn refresh_calendar() -> bool {
     let picked = pick_day();
     let month = CAL.get();
     let mini = CAL_MINI.get();
+    let cm = cal_metrics();
     // Copy only the cards in view. An incoming notification must not evict the open body.
     let mut total = 0;
     let mut first = 0;
-    let notes = if mini { None } else {
+    let notes = if !cm.show_notifs { None } else {
         crate::notif::LIST.lock().unwrap().as_ref().map(|list| {
             total = list.len();
             first = note_start(FIRST.get(), total, 0);
@@ -280,12 +280,12 @@ pub(super) fn refresh_calendar() -> bool {
         })
     };
     let next = CalendarPage {
-        month, today: (n.0, n.1, n.2), picked, mini, scale: sc(96),
+        month, today: (n.0, n.1, n.2), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs), scale: sc(96),
         every: REM_EVERY.get(),
-        marks: crate::rem::marked_days(month),
+        marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
         days: crate::days::of_month(month),
         picked_day: crate::days::on(picked),
-        reminders: if mini { Default::default() } else { rem_rows::in_view(picked) },
+        reminders: if !cm.show_rem { Default::default() } else { rem_rows::in_view(picked) },
         notes, first, total, reading: READING.get(),
     };
     if *calendar_page() == next { return false; }
@@ -295,7 +295,7 @@ pub(super) fn refresh_calendar() -> bool {
 }
 
 pub(super) fn calendar_hit(x: i32, y: i32) -> Option<(RECT, Act)> {
-    if !CAL_MINI.get() {
+    if cal_reminders_on() {
         let preset = quick_time::hit(x, y);
         if quick_time::open() || preset.is_some() { return preset; }
     }
