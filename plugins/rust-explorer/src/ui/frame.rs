@@ -16,6 +16,13 @@ pub fn dark_title(h: HWND) {
     }
 }
 
+/// Windows initially calculates the standard caption with WM_NCCALCSIZE(wp=0).
+/// Recalculate after creation, before first show, even if the saved size is unchanged.
+pub(crate) unsafe fn prepare_browser_frame(h: HWND) {
+    SetWindowPos(h, ptr::null_mut(), 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 /// Shows a new window with `show`, but on screen only once it is painted: Windows puts a window up at once, and until its
 /// first WM_PAINT what it had at its first size is plain white (#2552). Painting right after `show` is still too late now and
 /// then; a cloaked window counts as visible, so it can paint before anyone sees it. The price is Windows' opening animation.
@@ -154,5 +161,37 @@ pub(crate) fn style_list_with_font(list: HWND, body: isize) {
         SendMessageW(list, WM_SETFONT, body as usize, 1);
         row_height(list, SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize);
         SetWindowSubclass(list, Some(list_sub), 1, 0); // paints the column header (the theme alone leaves it dim)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_strip_replaces_native_caption_before_any_resize() {
+        unsafe extern "system" fn frame(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            window_frame(h, m, wp, lp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
+        }
+        unsafe {
+            win11::set_test_layout(true);
+            let name = w("WinRustTabFrameTest");
+            let instance = GetModuleHandleW(ptr::null());
+            let class = WNDCLASSW { hInstance: instance, lpszClassName: name.as_ptr(), lpfnWndProc: Some(frame), ..Default::default() };
+            assert_ne!(RegisterClassW(&class), 0);
+            let h = CreateWindowExW(0, name.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                100, 100, 1000, 660, ptr::null_mut(), ptr::null_mut(), instance, ptr::null());
+            assert!(!h.is_null());
+            prepare_browser_frame(h);
+            let mut outer = RECT::default();
+            let mut origin = POINT::default();
+            GetWindowRect(h, &mut outer);
+            ClientToScreen(h, &mut origin);
+            DestroyWindow(h);
+            UnregisterClassW(name.as_ptr(), instance);
+            win11::set_test_layout(false);
+            assert!((0..=2).contains(&(origin.y - outer.top)), "native caption left above tabs");
+            assert!(origin.x > outer.left, "keep native side resize borders");
+        }
     }
 }

@@ -6,7 +6,12 @@ use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
-    let edit = ST.with_borrow(|st| st.edit);
+    let (edit, bar) = ST.with_borrow(|st| (st.edit, st.tab));
+    if ui::win11::enabled() && (ui::asking() || ui::searching()) {
+        ui::set_asking(false);
+        unsafe { SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr()); }
+        ui::place_edit(bar);
+    }
     unsafe {
         ShowWindow(edit, SW_SHOW);
         SetFocus(edit);

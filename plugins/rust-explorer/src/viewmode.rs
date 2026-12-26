@@ -14,8 +14,9 @@ pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
 pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
 /// Menu id of "Smooth scrolling" (#2773).
 pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
+const TITLE_TABS: usize = SMOOTH_SCROLL + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SMOOTH_SCROLL + 1;
+pub(super) const CHECKS: usize = TITLE_TABS + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -53,6 +54,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
+        menu::item(m, TITLE_TABS, "\u{E8A7}", ui::win11::title(), ui::win11::enabled());
         ownstyle::append(m);
     }
 }
@@ -65,6 +67,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
+    if id == TITLE_TABS { return ui::win11::toggle(h); }
     if id == CHECKS { return ui::checks::toggle(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
@@ -96,7 +99,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS] {
+        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, TITLE_TABS, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
