@@ -29,6 +29,7 @@ pub(crate) const WM_CLIPCUE: u32 = WM_APP + 12; // posted by WM_CLIPBOARDUPDATE:
 pub(crate) const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>
 pub(crate) const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
 pub(crate) const WM_GONE: u32 = WM_APP + 16; // search hits a finished file job deleted or moved: wp = Box<HashSet<PathBuf>>
+pub(crate) const WM_PICTURE: u32 = WM_APP + 18; // the shell: a picture that was still being made is there (sh/later.rs)
 pub(crate) const WM_IMAGE: u32 = WM_APP + 20; // preview worker -> list: wp = hover seq, lp = HBITMAP
 pub(crate) const WM_DESK_RENDER: u32 = WM_APP + 30; // desktop compositor dirty-rect render trigger
 pub(crate) const WM_APPS: u32 = WM_APP + 31; // appchooser worker -> window: full list is waiting in inbox
@@ -153,6 +154,7 @@ mod tests {
             ("WM_RENAMED", WM_RENAMED),
             ("WM_SEARCH", WM_SEARCH),
             ("WM_GONE", WM_GONE),
+            ("WM_PICTURE", WM_PICTURE),
             ("WM_IMAGE", WM_IMAGE),
             ("WM_DESK_RENDER", WM_DESK_RENDER),
             ("WM_APPS", WM_APPS),
