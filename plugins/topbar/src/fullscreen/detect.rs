@@ -29,7 +29,8 @@ pub(crate) fn keeps_fullscreen(is_fg: bool, fg_is_desktop: bool, fg_on_its_monit
     is_fg || (!covered && (fg_is_desktop || !fg_on_its_monitor))
 }
 
-unsafe fn desktop_class(w: HWND) -> bool {
+/// The desktop's window: Explorer's own or that of `rust-explorer --desktop`.
+pub(crate) unsafe fn desktop_class(w: HWND) -> bool {
     let mut cls = [0u16; 16];
     let n = GetClassNameW(w, cls.as_mut_ptr(), 16).max(0) as usize;
     matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW")

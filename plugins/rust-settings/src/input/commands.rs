@@ -75,8 +75,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::CleanTemp => {
-                        say(t!("Очистка…", "Cleaning…", ar: "جارٍ التنظيف…", ja: "クリーンアップ中…", pt: "Limpando…", zh: "正在清理…", es: "Limpiando…", de: "Bereinigung läuft …", fr: "Nettoyage…", tr: "Temizleniyor…", tw: "正在清理…", uk: "Очищення…").into());
-                        ext::clean_temp(note);
+                        ext::clean_temp(hwnd, || say(t!("Очистка…", "Cleaning…", ar: "جارٍ التنظيف…", ja: "クリーンアップ中…", pt: "Limpando…", zh: "正在清理…", es: "Limpiando…", de: "Bereinigung läuft …", fr: "Nettoyage…", tr: "Temizleniyor…", tw: "正在清理…", uk: "Очищення…").into()), note);
                     }
                     Cmd::ResetColors => {
             look::reset_colors();
@@ -163,6 +162,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::DefenderUri(uri) => security::open_uri(hwnd, uri),
+                    Cmd::ThemesPage => deskicon_rows::open_theme_page(hwnd),
                     Cmd::SecToggle(kind) => security::toggle_defender(hwnd, kind),
                     Cmd::AddExclusion => {
                         if let Some(folder) = sys::pick_folder(hwnd) {

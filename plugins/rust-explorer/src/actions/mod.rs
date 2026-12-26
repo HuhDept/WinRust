@@ -157,8 +157,10 @@ mod open;
 pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
 mod paste;
 mod pasted;
+mod shell_transfer;
 pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;
+pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, finish_shell_transfer};
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
@@ -195,6 +197,9 @@ pub(super) fn zip_open(desktop: bool, default_app: bool) -> ZipOpen {
 
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
+    // a namespace row of the desktop (Recycle Bin, This PC, Control Panel, Network): desk_sys opens it, the rest of
+    // this function only ever sees real files
+    if activate_row(h, &p) { return; }
     // a file inside a zip: a real copy in the temp folder first
     if !is_dir && taken_by_job(h, std::slice::from_ref(&p), true) { return; }
     let p = match zip_names(std::slice::from_ref(&p)) {
@@ -211,8 +216,16 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
-    else { shell_open(h, p); }
+    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
+        winrust_common::files::add_to_recent(&p);
+        let _ = std::process::Command::new(exe).arg(&p).spawn();
+    }
+    else {
+        if !is_dir && p.is_file() {
+            winrust_common::files::add_to_recent(&p);
+        }
+        shell_open(h, p);
+    }
 }
 
 /// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,

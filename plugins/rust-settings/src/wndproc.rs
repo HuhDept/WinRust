@@ -76,6 +76,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_ERASEBKGND => 1,
+            winrust_common::fg::WM_FORCE => {
+                winrust_common::fg::take_foreground(hwnd);
+                0
+            }
             overview::WM_SNAP => {
                 overview::take(APP.with_borrow(|a| a.drag.is_some()));
                 InvalidateRect(hwnd, null(), 0);
@@ -245,18 +249,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_MOUSEMOVE => on_mousemove(hwnd, lp),
-            WM_MOUSELEAVE => {
-                let back = fx::FX.with_borrow_mut(|f| std::mem::take(&mut f.back_hover));
-                let (cleared, nav) = APP.with_borrow_mut(|a| (a.hover.take().is_some(), a.nav_hover.take().is_some()));
-                if cleared || back {
-                    InvalidateRect(hwnd, null(), 0);
-                } else if nav {
-                    let mut rc = RECT::default();
-                    GetClientRect(hwnd, &mut rc);
-                    draw::invalidate_sidebar(hwnd, rc);
-                }
-                0
-            }
+            WM_MOUSELEAVE => on_mouseleave(hwnd),
             WM_LBUTTONUP => on_lbuttonup(hwnd),
             WM_CAPTURECHANGED => on_capture_lost(hwnd),
             WM_LBUTTONDOWN => on_lbuttondown(hwnd, lp),

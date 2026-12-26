@@ -41,8 +41,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 InvalidateRect(h, ptr::null(), 1);
             } else {
+                rowicons::refresh_types(); thumbicons::clear_cache();
                 ui::restyle(h);
-                winrust_common::icons::apply(h, 1);
+                winrust_common::icons::apply_explorer(h);
             }
             return 0;
         }
@@ -116,9 +117,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 let list = ST.with_borrow(|st| st.list);
                 let (cw, ch) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
                 if desk() {
+                    if wp == SIZE_MINIMIZED as usize { ShowWindow(h, SW_SHOWNOACTIVATE); return 0; } // else a lone "rs-desktop" title bar (#3423)
                     place_desk_list(list);
-                    desk::size_workerw(cw, ch);
-                    desk::check_live(h, list);
+                    desk::size_workerw(cw, ch); desk::check_live(h, list);
                 } else {
                     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
                     ui::layout_children(cw, ch);
@@ -215,10 +216,13 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 0
             }
             wm::WM_SHELL_SELECT => { keep_open(h); shell_select(h as isize, wm::SHELL_SELECT.take(wp)); 0 }
+            wm::WM_DROP_TRANSFER => { actions::run_drop(h, wm::DROP_TRANSFER.take(wp)); 0 }
+            wm::WM_SHELL_TRANSFER => { actions::finish_shell_transfer(h, wm::SHELL_TRANSFER.take(wp)); 0 }
             WM_JOB => {
                 let done = wm::JOB.take(wp);
                 if done.invalidate_undo { record_unsupported(); }
                 if let Some(undo) = done.undo { arrived(&undo); record(undo); }
+                actions::finish_job_transfer(h, done.err.is_none() && !jobs::last_cancelled());
                 show_pasted(h);
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
@@ -240,6 +244,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
+            wm::WM_SIZE_WATCH => { listing::size_watch::ready(h, wp as u32); 0 }
             WM_DIRSIZE => {
                 let (era, name, walked_time, n) = wm::DIRSIZE.take(wp);
                 if !ui::searching() && era == dir_size_era() {
@@ -271,7 +276,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         (st.list, st.main_list, row, time.map(|t| (dir.join(&name), t)))
                     });
                     if let Some((path, time)) = known {
-                        remember_size(&path, time, n); // the next listing shows it at once
+                        remember_size(&path, time, n); ui::status_dirty(h);
                         if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
                         if !desk() && !ui::searching() {
                             ui::folder_size_fits(main, n);
@@ -288,12 +293,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
             WM_LOOK => { look(); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
-            WM_THUMB => {
-                let (era, row, bmp) = wm::THUMB.take(wp);
-                if !icons_only::on() { listing::pictures::arrived(era, row, bmp); }
-                windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
-                0
-            }
+            WM_THUMB => { listing::pictures::drain(h); 0 }
+            WM_THUMB_ICON => { thumbicons::drain(h); 0 }
             WM_DESTHUMB => {
                 let res = wm::DESTHUMB.take(wp);
                 if !icons_only::on() {
@@ -365,9 +366,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
-            WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
             WM_TIMER if wp == CLOSE_TIMER => { finish_close(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
+            WM_TIMER if !desk() && wp == listing::pictures::DRAIN_TIMER => { listing::pictures::drain(h); 0 }
+            WM_TIMER if !desk() && wp == thumbicons::DRAIN_TIMER => { thumbicons::drain(h); 0 }
             WM_TIMER if !desk() && wp == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
                 // a name box was open: try again shortly
@@ -397,13 +399,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 desk::check_work_area(list);
                 desk::check_live(h, list);
                 follow_bin(list); fences::refresh_look();
+                follow_sysicons(h); // the desktop icon checkboxes of Personalization -> Themes drive our rows
                 0
             }
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
-            WM_CLOSE if defer_move_close() || defer_job_close(h) => 0,
-            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_CLOSE if defer_job_close(h) => 0,
+            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); listing::pictures::clear_inbox(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

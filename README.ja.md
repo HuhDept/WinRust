@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <b>日本語</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <b>日本語</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="ノーマル スタイルの WinRust デスクトップ。青とオレンジの壁紙の上に Rust Explorer と設定、下部のバーにアプリ アイコンと CPU、メモリを表示" width="100%"></p>
 
@@ -132,6 +132,7 @@ UAC が**別の管理者**のパスワードを求めた場合でも、ユーザ
 - インストーラー ウィンドウの **すべて削除** で、すべてが元に戻ります: Windows 検索、タスクバー、エクスプローラー、サービスが復活します。
 - インストーラーがない場合 (ウイルス対策ソフトが削除した場合など): **設定 → アプリ → インストールされているアプリ → WinRust → アンインストール** で「WinRust を削除」と同じことができます。
 - プラグインを 1 つずつ削除するには: `plugin-launcher uninstall <plugin>` ([コマンド ライン](#コマンド-ライン)を参照)。
+- すべて削除するとキャッシュとログも消え、設定も削除するか確認されます (コマンド ラインでは `--settings`)。Mod、メモ帳の未保存テキスト、レジストリのバックアップは常に残ります。
 - **画面にタスクバーもデスクトップもなくなった場合:** Ctrl+Alt+Del → タスク マネージャー → 新しいタスクの実行 → `explorer.exe` と操作し、その後インストーラーを実行して「すべて削除」を押します。
 
 アンインストール時、`rust-explorer` はインストール前に保存したサービスの開始値と svchost のグループ化しきい値を復元します。これらのバックアップがない古いインストールでは現在の値が維持され、警告が報告されます。
@@ -294,6 +295,8 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 選択内容は `%ProgramData%\WinRust\style.txt` に保存されます。
 
 ティール色のフローティングドックは、[Mist Teal](assets/themes/mist-teal.txt) の 2 行を `%ProgramData%\WinRust\themes.txt` (UTF-8) に追記し、**バーの設定 → 保存した外観** から **Mist Teal Light** または **Mist Teal Dark** を選びます。
+
+[Resource colors](assets/themes/resource-colors.txt) には、同じ方法で追加できる外観がさらに 10 個あります。**Resource Blue**、**Purple**、**Green**、**Amber**、**Red** の各色に Light と Dark があり、CPU、メモリ、ディスク、ネットワーク、GPU に 1 色ずつ対応します。色が変わるのはバー、ファイル マネージャー、検索と、メモ帳や電卓などのツールです。タスク マネージャーは独自の色のままです。自分の外観を作るには、1 行をコピーして名前と `RRGGBB` の値を変えます。
 
 外観を Windows に合わせるには、**バーの設定 → 保存した外観 → Windows に合わせる** で **Light** と **Dark** の外観を選びます。WinRust は Windows の**アプリ** モードに従います。固定の外観に戻すかテーマを直接選ぶと自動切り替えは解除されます。
 
@@ -478,7 +481,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (1 つ以上の名前、または既定のコンポーネントすべてを表す `all`。--yes なしでは警告を表示するだけ)
 plugin-launcher update <plugin>|all        (cargo の target\release ビルドで payload\ から再インストール)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (すべて削除)
+plugin-launcher rollback --yes [--settings] (すべて削除)
 plugin-launcher try [分]                 (一時フォルダーからバーを 15 分間試用し、その後すべて元どおり)
 plugin-launcher autoupdate               (今すぐ 1 回の更新確認: WinRust-update タスクが実行するもの)
 ```

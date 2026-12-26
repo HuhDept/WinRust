@@ -124,6 +124,21 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     }
 }
 
+pub(crate) unsafe fn on_mouseleave(hwnd: HWND) -> LRESULT {
+    unsafe {
+        let back = fx::FX.with_borrow_mut(|f| std::mem::take(&mut f.back_hover));
+        let (cleared, nav) = APP.with_borrow_mut(|a| (a.hover.take().is_some(), a.nav_hover.take().is_some()));
+        if cleared || back {
+            InvalidateRect(hwnd, null(), 0);
+        } else if nav {
+            let mut rc = RECT::default();
+            GetClientRect(hwnd, &mut rc);
+            draw::invalidate_sidebar(hwnd, rc);
+        }
+        0
+    }
+}
+
 /// The mouse went to another window in the middle of a drag (Alt+Tab, a message): the drag ends, and a display goes back.
 pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
     let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));

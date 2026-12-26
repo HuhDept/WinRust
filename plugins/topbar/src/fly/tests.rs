@@ -333,6 +333,40 @@ mod fly_tests {
     }
 
     #[test]
+    fn start_launch_destroys_flyout_without_ghost_before_launching() {
+        use super::*;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let class = crate::wide("STATIC");
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!hw.is_null() && IsWindow(hw) != 0);
+            FH.set(hw);
+            FLY.set(Some(Kind::Start));
+            RECLAIM_TRIES.set(5);
+            let steps = RefCell::new(Vec::new());
+            actions_panel::launch_after_dismiss(
+                || {
+                    assert_ne!(IsWindow(hw), 0, "foreground grant must run while Start is still alive");
+                    steps.borrow_mut().push("allow_fg");
+                },
+                || {
+                    close_now();
+                    steps.borrow_mut().push("dismiss");
+                },
+                || {
+                    assert_eq!(IsWindow(hw), 0, "Start window must be destroyed before launching");
+                    assert!(GHOST.get().0.is_null(), "no fading ghost window may linger across launch");
+                    assert!(FH.get().is_null() && FLY.get().is_none());
+                    assert_eq!(RECLAIM_TRIES.get(), 0);
+                    steps.borrow_mut().push("launch");
+                },
+            );
+            assert_eq!(steps.into_inner(), vec!["allow_fg", "dismiss", "launch"]);
+            close_now();
+        }
+    }
+
+    #[test]
     fn toggle_click_never_blocks_closing_a_live_open_panel() {
         // Stale DEACT within 400ms must not block closing a live open Start panel.
         assert!(!should_suppress_toggle_click(Some(Kind::Start), true, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
@@ -844,5 +878,38 @@ mod classic_flyout_tests {
         CAL.set(prev_cal);
         CAL_MINI.set(prev_mini);
         set_cal_opts(prev[0], prev[1], prev[2]);
+    }
+
+    #[test]
+    fn overdue_ghost_is_swept_and_external_destroy_clears_open_state() {
+        assert!(!panel::ghost_overdue(0, 10_000));
+        assert!(!panel::ghost_overdue(1_000, 1_499));
+        assert!(panel::ghost_overdue(1_000, 1_500));
+        assert!(panel::ghost_overdue(1_000, 30_000));
+        unsafe {
+            init(GetModuleHandleW(null()));
+            let cls = wide("topbar_fly");
+            let g = CreateWindowExW(WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!g.is_null() && IsWindow(g) != 0);
+            let now = now_ms();
+            GHOST.set((g, now.saturating_sub(100), (0, 0)));
+            sweep_ghost();
+            assert_ne!(IsWindow(g), 0, "fresh ghost stays alive while fading");
+            GHOST.set((g, now.saturating_sub(600), (0, 0)));
+            sweep_ghost();
+            assert_eq!(IsWindow(g), 0, "overdue ghost is destroyed by sweep");
+            assert!(GHOST.get().0.is_null());
+
+            // External destruction (e.g. Alt+F4 -> WM_CLOSE -> DestroyWindow) clears open Start state.
+            let s = CreateWindowExW(WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!s.is_null());
+            FH.set(s);
+            FLY.set(Some(Kind::Start));
+            START_HW.store(s as isize, Release);
+            DestroyWindow(s);
+            assert!(FH.get().is_null());
+            assert!(!is_open(Kind::Start));
+            assert!(start_hwnd().is_null());
+        }
     }
 }

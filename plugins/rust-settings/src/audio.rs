@@ -86,8 +86,8 @@ fn read_sessions() -> Vec<IAudioSessionControl2> {
     v
 }
 
-/// "chrome.exe" -> "chrome": the name of a process from its image path.
-fn proc_name(pid: u32) -> Option<String> {
+/// (name, image path) of a process: ("chrome", "C:\\…\\chrome.exe").
+fn proc_info(pid: u32) -> Option<(String, String)> {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -98,14 +98,19 @@ fn proc_name(pid: u32) -> Option<String> {
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) != 0;
         CloseHandle(h);
+        if !ok {
+            return None;
+        }
         let path = String::from_utf16_lossy(&buf[..n as usize]);
-        ok.then(|| path.rsplit('\\').next().unwrap_or(&path).trim_end_matches(".exe").to_string())
+        let name = path.rsplit('\\').next().unwrap_or(&path).trim_end_matches(".exe").to_string();
+        Some((name, path))
     }
 }
 
-/// The apps with an audio session: (pid, name), one entry per process, by name.
-pub fn apps() -> Vec<(u32, String)> {
-    let mut out: Vec<(u32, String)> = vec![];
+/// The apps with an audio session: (pid, name, image path), one entry per process, by name.
+/// The path is None for system sounds (pid 0) and when the process cannot be opened.
+pub fn apps() -> Vec<(u32, String, Option<String>)> {
+    let mut out: Vec<(u32, String, Option<String>)> = vec![];
     for s in all_sessions().iter() {
         let pid = unsafe { s.GetProcessId() }.unwrap_or(0);
         let system = unsafe { s.IsSystemSoundsSession() }.0 == 0; // S_OK: it is the system sounds session
@@ -113,8 +118,15 @@ pub fn apps() -> Vec<(u32, String)> {
         if out.iter().any(|o| o.0 == pid) {
             continue;
         }
-        let name = if pid == 0 { t!("Системные звуки", "System sounds", ar: "أصوات النظام", ja: "システム サウンド", pt: "Sons do sistema", zh: "系统声音", es: "Sonidos del sistema", de: "Systemklänge", fr: "Sons système", tr: "Sistem sesleri", tw: "系統音效", uk: "Системні звуки").to_string() } else { proc_name(pid).unwrap_or_else(|| format!("PID {pid}")) };
-        out.push((pid, name));
+        let (name, path) = if pid == 0 {
+            (t!("Системные звуки", "System sounds", ar: "أصوات النظام", ja: "システム サウンド", pt: "Sons do sistema", zh: "系统声音", es: "Sonidos del sistema", de: "Systemklänge", fr: "Sons système", tr: "Sistem sesleri", tw: "系統音效", uk: "Системні звуки").to_string(), None)
+        } else {
+            match proc_info(pid) {
+                Some((name, path)) => (name, Some(path)),
+                None => (format!("PID {pid}"), None),
+            }
+        };
+        out.push((pid, name, path));
     }
     out.sort_by_key(|a| a.1.to_lowercase());
     out

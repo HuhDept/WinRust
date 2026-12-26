@@ -41,10 +41,11 @@ mod wnd_mouse;
 mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
+use actions_panel::launch_from_start;
 use hover::*;
 use layout::*;
 use open::*;
-pub(crate) use open::preview_start_settings;
+pub(crate) use open::{move_over_second_pill, preview_start_settings};
 use panel::*;
 use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
@@ -52,9 +53,9 @@ use state::*;
 use sync::*;
 use wheel::*;
 use wnd::{proc, unfocused_unwatch, unfocused_watch};
-pub(crate) use wnd::on_external_foreground;
+pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
-pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
+pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
 pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
@@ -118,7 +119,7 @@ enum Act {
     CalPrev,
     CalNext,
     CalToday,
-    CalDay(i32), // a day of the shown month: the reminders below are for it
+    CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
     RemEvery, // the reminder being typed: once, every day, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
@@ -127,7 +128,8 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
-    StartScroll, // the strip of Start's scrollbar
+    StartLetter(usize), // fixed first-letter navigation rail of the grouped All list
+    StartScroll, // the strip of Start’s scrollbar
     LetterHeader(usize), // clickable Start All-apps letter header: opens the letter-jump grid
     JumpLetter(usize), // enabled cell in the Start letter-jump grid
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
@@ -192,7 +194,6 @@ const START_FOOT: i32 = 112;
 const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
 
-
 const GROUP: &str = "group:";
 static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
 
@@ -236,19 +237,14 @@ pub fn has_text_input() -> bool {
     matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
 }
 
-pub fn any_open() -> bool {
-    FLY.get().is_some()
-}
+pub fn any_open() -> bool { FLY.get().is_some() }
 
 /// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
     current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
 }
 
-pub(crate) fn current_hwnd() -> Option<HWND> {
-    let h = FH.get();
-    (!h.is_null() && FLY.get().is_some()).then_some(h)
-}
+pub(crate) fn current_hwnd() -> Option<HWND> { let h = FH.get(); (!h.is_null() && FLY.get().is_some()).then_some(h) }
 
 #[cfg(test)]
 pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
@@ -256,6 +252,12 @@ pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
     if !h.is_null() { InvalidateRect(h, null(), 0); }
+}
+
+/// Shared Start prefs changed in rust-settings: reload, clamp the open panel's scroll range, repaint in place.
+pub(super) unsafe fn start_preferences_changed() {
+    crate::start_prefs::reload();
+    if is_open(Kind::Start) && !crate::mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
 }
 
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
@@ -291,9 +293,8 @@ pub fn note(s: &str) {
     NOTE.set(s.to_string());
 }
 
-
 /// Shared by the projection tile and Win+P.
 pub(super) unsafe fn project() {
-    close();
+    AllowSetForegroundWindow(u32::MAX); close_now();
     let _ = std::process::Command::new("DisplaySwitch.exe").spawn();
 }
