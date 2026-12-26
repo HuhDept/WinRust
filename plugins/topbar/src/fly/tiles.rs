@@ -112,9 +112,15 @@ pub(super) fn sl_top() -> i32 {
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
-pub(super) fn slot_size(p: usize) -> (i32, i32) {
-    if !crate::mac() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
+pub(super) fn slot_size_for(p: usize, mac: bool) -> (i32, i32) {
+    if !mac { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
 }
+pub(super) fn slot_size(p: usize) -> (i32, i32) { slot_size_for(p, crate::mac()) }
+
+/// Non-Oxid tile sub-rectangles at logical top-left `(l, t)`: icon badge, corner button and VPN quit cross.
+pub(super) fn tile_badge_rect(l: i32, t: i32) -> RECT { r(l + 10, t + 10, l + 44, t + 44) }
+pub(super) fn tile_more_rect(l: i32, t: i32) -> RECT { r(l + 66, t + 8, l + 96, t + 38) }
+pub(super) fn tile_vpn_quit_rect(l: i32, t: i32) -> RECT { r(l + 44, t + 12, l + 66, t + 34) }
 
 /// The grid place of a visible tile.
 pub(super) fn place_of(id: u8) -> usize {
@@ -129,20 +135,21 @@ pub(super) fn tile_rect(id: u8) -> Option<RECT> {
 }
 
 /// Where the arrow to a tile's list or settings page is, if it has one in this place.
-pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
-    let a = more(id)?;
-    let p = visible_tiles().iter().position(|&x| x == id)?;
-    let (l, t) = slot(p);
-    if !crate::mac() {
-        return Some((r(l + 66, t + 8, l + 96, t + 38), a));
-    }
+pub(super) fn more_rect_at(id: u8, p: usize, mac: bool) -> Option<(RECT, Act)> {
+    let (a, (l, t)) = (more(id)?, slot_for(p, mac));
+    if !mac { return Some((tile_more_rect(l, t), a)); }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
+}
+pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
+    more_rect_at(id, visible_tiles().iter().position(|&x| x == id)?, crate::mac())
 }
 
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
+pub(super) fn vpn_quit_rect_at(id: u8, (l, t): (i32, i32), mac: bool, left_open: bool) -> Option<(RECT, Act)> {
+    (id == 9 && !mac && left_open).then(|| (tile_vpn_quit_rect(l, t), Act::VpnQuit))
+}
 pub(super) fn vpn_quit_rect(id: u8) -> Option<(RECT, Act)> {
-    let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::mac() && crate::quick::vpn_left_open())?;
-    Some((r(l + 45, t + 12, l + 67, t + 34), Act::VpnQuit))
+    vpn_quit_rect_at(id, tile_at(id)?, crate::mac(), crate::quick::vpn_left_open())
 }
 
 /// The saved order; unknown and repeated ids are skipped and tiles it does not name follow in their usual order.
@@ -197,8 +204,8 @@ pub(super) fn set_order(o: [u8; TILES as usize]) {
 }
 
 /// Top left of grid place `p`, in unscaled pixels.
-pub(super) fn slot(p: usize) -> (i32, i32) {
-    if !crate::mac() {
+pub(super) fn slot_for(p: usize, mac: bool) -> (i32, i32) {
+    if !mac {
         (16 + TILE_DX * (p % 3) as i32, 16 + TILE_DY * (p / 3) as i32)
     } else if p < 4 {
         (QM + (Q_WIDE.0 + 8) * (p % 2) as i32, QM + (Q_WIDE.1 + 8) * (p / 2) as i32)
@@ -206,6 +213,7 @@ pub(super) fn slot(p: usize) -> (i32, i32) {
         (QM + Q_ROUND.0 * ((p as i32 - 4) % 5), Q_ROUND_Y + Q_ROUND.1 * ((p as i32 - 4) / 5))
     }
 }
+pub(super) fn slot(p: usize) -> (i32, i32) { slot_for(p, crate::mac()) }
 
 /// Top left of a visible tile, in unscaled pixels; `None` when hidden on this PC.
 pub(super) fn tile_at(id: u8) -> Option<(i32, i32)> {
