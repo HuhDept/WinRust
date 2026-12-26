@@ -17,6 +17,7 @@ pub mod bar_displays;
 pub mod barmenu;
 pub mod brightness;
 pub mod bt;
+pub mod calm;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
@@ -38,6 +39,7 @@ pub mod mft_runs;
 pub mod mods;
 pub mod numbers;
 pub mod frames;
+pub mod hdr;
 pub mod motion;
 pub mod msg;
 pub mod place;
@@ -51,8 +53,10 @@ pub mod radios;
 pub mod reg;
 pub mod content;
 pub mod extract;
+pub mod scrollbar;
 pub mod search;
 pub mod settings;
+pub mod shell_block;
 pub mod shortcuts;
 pub mod startup;
 pub mod store;
@@ -66,6 +70,7 @@ pub mod svc;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
+pub mod wintools;
 
 pub use i18n::{Lang, lang, reload_lang, set_lang};
 #[cfg(test)]
@@ -423,6 +428,7 @@ mod tests {
         let beside = std::env::current_exe().ok().map(|e| e.with_file_name("rust-shortcuts.exe"));
         assert_eq!(super::shortcuts::tool_exe(), [Some(installed), beside].into_iter().flatten().find(|p| p.is_file()));
         assert_eq!(super::eco::profile_file(), Some(real_pd_path.join(r"WinRust\profile.txt")));
+        assert_eq!(super::shell_block::noop_debugger(), format!(r"{real_win}\System32\systray.exe"));
         let own = real_pf_path.join("rust-settings").join("rust-settings.exe");
         assert_eq!(super::settings::own_exe(), own.is_file().then_some(own.clone()));
         assert_eq!(super::settings::rust_explorer_exe(), real_pf_path.join(r"rust-explorer\rust-explorer.exe"));

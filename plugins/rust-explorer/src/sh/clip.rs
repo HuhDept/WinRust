@@ -14,7 +14,7 @@ pub fn start_thumbs(main: isize) {
             loop {
                 let Ask { era, row, path, make } = THUMBS.next(|| crate::wm::LISTING.current());
                 let t = crate::thumb();
-                let Some(bmp) = picture(&path, t, make) else {
+                let Some(bmp) = picture(&path, t, make.then_some((main, era))) else {
                     // not in Windows' cache: its turn comes after those on screen that are
                     if !make { THUMBS.push(Ask { era, row, path, make: true }); }
                     continue;
@@ -30,14 +30,14 @@ pub fn start_thumbs(main: isize) {
     }
 }
 
-/// The picture of `path`, at most `t` pixels on a side. `make`: false only looks into Windows' thumbnail cache, true reads
-/// the file when it is not there.
-unsafe fn picture(path: &std::path::Path, t: i32, make: bool) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+/// The picture of `path`, at most `t` pixels on a side. `make`: None only looks into Windows' thumbnail cache, else the file is
+/// read when it is not there, for this window and listing.
+unsafe fn picture(path: &std::path::Path, t: i32, make: Option<(isize, u32)>) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
     unsafe {
         let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
         let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None).ok()?;
         // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
-        if make { return f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT).ok(); }
+        if let Some((main, era)) = make { return super::later::make(&f, t, main, era, path); }
         let bmp = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY).ok()?;
         let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
         windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp.0 as _, size_of_val(&bm) as i32, &mut bm as *mut _ as _);

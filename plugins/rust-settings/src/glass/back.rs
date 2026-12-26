@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn back_key_invalidates_when_aurora_toggles_even_with_same_bg() {
-        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, themed: false, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
+        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, themed: false, online: None, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
         let k_on = back_key(1010, 740, 96, &t, Style::Normal, true, 0);
         let k_off = back_key(1010, 740, 96, &t, Style::Normal, false, 0);
         assert_ne!(k_on, k_off);

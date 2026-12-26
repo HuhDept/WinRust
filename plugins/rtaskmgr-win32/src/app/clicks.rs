@@ -113,6 +113,7 @@ impl App {
         drop(ui); // letting go of the mouse sends WM_CAPTURECHANGED at once
         if captured {
             unsafe { ReleaseCapture() };
+            self.invalidate(); // the scroll bar is thin again
         }
         if let Some(h) = head {
             self.head_up(h);

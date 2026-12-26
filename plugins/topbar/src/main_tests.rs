@@ -758,6 +758,74 @@ mod opacity_tests {
         assert_eq!(composite_pixel(bg, 0xFF10_2030, 128), 0xFF10_2030); // an icon pixel
     }
 
+    /// The snapshot buffer is kept across paints: refilled each frame, never leaving stale pixels or a wrong length.
+    #[test]
+    fn the_background_snapshot_reuses_its_buffer() {
+        unsafe {
+            let mut pixels = vec![0xFF12_3456u32; 40 * 20]; // a stand-in back buffer with alpha set
+            let bits = pixels.as_mut_ptr();
+            let mut buf = Vec::new();
+            background(bits, 40, 20, &mut buf);
+            assert_eq!(buf.len(), 40 * 20);
+            assert!(buf.iter().all(|&p| p == 0x0012_3456)); // alpha masked, colour kept
+            assert!(pixels.iter().all(|&p| p & 0xFF00_0000 == 0)); // masked in the back buffer too
+            pixels.fill(0xFFAB_CDEF); // the pixels of a later frame
+            background(bits, 40, 20, &mut buf);
+            assert!(buf.iter().all(|&p| p == 0x00AB_CDEF)); // refilled, not the first frame's
+            background(bits, 20, 10, &mut buf); // a smaller bar into the same, roomier buffer
+            assert_eq!(buf.len(), 20 * 10);
+            assert!(buf.iter().all(|&p| p == 0x00AB_CDEF));
+        }
+    }
+
+    /// Heap-profiles the background snapshot the way the bar takes it every frame: the reused buffer (new, as
+    /// BG_SNAP does) against the old per-frame `to_vec()`. dhat allows only one profiler at a time, so run it alone:
+    ///   cargo test -p topbar --features dhat bench_background_allocs -- --ignored --nocapture
+    #[cfg(feature = "dhat")]
+    #[test]
+    #[ignore]
+    fn bench_background_allocs() {
+        unsafe {
+            let class = wide("STATIC");
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, 0, 0, 8, 8, null_mut(), null_mut(), null_mut(), null());
+            assert!(!w.is_null());
+            let wdc = GetDC(w);
+            let (width, height, frames) = (1920i32, 48i32, 100usize); // a 1080p-wide bar, 100 frames
+            let (bmp, bits) = back_buffer(wdc, width, height, true);
+            assert!(!bits.is_null());
+
+            let _profiler = dhat::Profiler::builder().testing().build();
+
+            // NEW: one buffer reused across frames, exactly as BG_SNAP does in the paint path
+            let mut buf = Vec::new();
+            let before = dhat::HeapStats::get();
+            for _ in 0..frames {
+                background(bits, width, height, &mut buf);
+            }
+            std::hint::black_box(&buf);
+            let after_new = dhat::HeapStats::get();
+
+            // OLD: every frame allocated a fresh screen-sized Vec, as background() used to
+            for _ in 0..frames {
+                let px = std::slice::from_raw_parts(bits, (width * height) as usize);
+                std::hint::black_box(px.to_vec());
+            }
+            let after_old = dhat::HeapStats::get();
+
+            let frame_bytes = (width * height) as u64 * 4;
+            let (new_a, new_b) = (after_new.total_blocks - before.total_blocks, after_new.total_bytes - before.total_bytes);
+            let (old_a, old_b) = (after_old.total_blocks - after_new.total_blocks, after_old.total_bytes - after_new.total_bytes);
+            println!("\n=== background() snapshot: {}x{} bar ({} B/frame) x {} frames ===", width, height, frame_bytes, frames);
+            println!("NEW (reuse buffer): {:>4} allocs, {:>9} B total - one {} B buffer kept alive", new_a, new_b, frame_bytes);
+            println!("OLD (to_vec/frame): {:>4} allocs, {:>9} B total - {:.1} MB of churn", old_a, old_b, old_b as f64 / 1e6);
+            println!("=> the fix drops {} allocations and {:.1} MB of per-frame churn down to a single reused buffer.\n", old_a.saturating_sub(new_a), old_b as f64 / 1e6);
+
+            DeleteObject(bmp);
+            ReleaseDC(w, wdc);
+            DestroyWindow(w);
+        }
+    }
+
     #[test]
     fn a_dimmed_frame_is_darker_and_keeps_its_alpha_in_both_modes() {
         unsafe {
@@ -803,7 +871,8 @@ mod opacity_tests {
                 let dc = CreateCompatibleDC(wdc);
                 let (bmp, bits) = back_buffer(wdc, 40, 20, per_pixel);
                 let old = SelectObject(dc, bmp);
-                let bg = background(bits, 40, 20);
+                let mut bg = Vec::new();
+                background(bits, 40, 20, &mut bg);
                 assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128, per_pixel, 0));
                 if per_pixel {
                     assert_eq!(GetLayeredWindowAttributes(w, null_mut(), null_mut(), null_mut()), 0);

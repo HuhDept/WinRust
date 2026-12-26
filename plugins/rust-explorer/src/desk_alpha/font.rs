@@ -78,7 +78,7 @@ unsafe fn desktop_icon_font() -> (String, i32) {
     (String::from_utf16_lossy(&lf.lfFaceName[..end]), lf.lfHeight.abs())
 }
 
-pub(super) unsafe fn label_font_px() -> f32 {
+pub(crate) unsafe fn label_font_px() -> f32 {
     let (_, base_h) = desktop_icon_font();
     crate::desk_metrics::label_font_px(base_h, crate::desktop_scale())
 }
@@ -226,7 +226,7 @@ pub(super) fn wrap_lines_ranges(text: &str, max_w: i32, measure: &dyn Fn(&str) -
 /// Wraps a label into at most `max_lines` lines no wider than `max_w` (measured with `measure`).
 /// A word wider than the line is cut at a character; whenever the label does not fit, the last
 /// line is shortened and ends with `…`, the way the desktop shows long names.
-pub(super) fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn Fn(&str) -> i32) -> Vec<String> {
+pub(crate) fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn Fn(&str) -> i32) -> Vec<String> {
     let atoms = split_atoms(text);
     let max_lines = max_lines.max(1);
     let mut lines: Vec<String> = Vec::new();
@@ -267,4 +267,13 @@ pub(super) fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn
         }
     }
     lines
+}
+
+/// Usable label width inside the desktop's square-proportioned icon tile. Other icon surfaces (the fences on the
+/// desktop) use this same rule so their wrapping breaks at the same words as the desktop labels.
+pub(crate) fn label_max_width(icon_px: i32, cell_w: i32) -> i32 {
+    let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);
+    let min_w = icon_px + 26;
+    let tile_w = (cell_w - ui::sc(10)).min(max_w).max(min_w).min(cell_w.max(min_w));
+    (tile_w - ui::sc(4) * 2).max(24)
 }

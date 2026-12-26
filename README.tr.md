@@ -257,9 +257,9 @@ Telemetriyi ve ilgili zamanlanmış görevleri, tanılamayı, Copilot’u, Recal
 
 ### purge
 
-Tiny11 gibi Clipchamp, Haberler, Hava Durumu, Xbox ekran katmanları, Teams, Cortana, Pencere Öğeleri, Skype ve benzeri önceden yüklenmiş uygulamaları ve telemetri görevlerini kaldırır.
+Tiny11 gibi Clipchamp, Haberler, Hava Durumu, Xbox ekran katmanları, Cortana, Pencere Öğeleri, Skype ve benzeri önceden yüklenmiş uygulamaları ve telemetri görevlerini kaldırır.
 
-**Bu işlem geri alınamaz.** Uygulamalar tüm kullanıcı hesaplarından ve Windows kalıbından kaldırılır. Store, Ayarlar, Başlat ve çalışma zamanları korunur. Önce `purge.exe` çalıştırın. Parametresiz çalıştırıldığında yalnızca liste gösterir. Yalnızca komut satırından `install purge --yes` ile kullanılabilir. OneDrive ve Edge için komut `purge.exe --apply --onedrive --edge` şeklindedir.
+**Bu işlem geri alınamaz.** Uygulamalar tüm kullanıcı hesaplarından ve Windows kalıbından kaldırılır. Store, Ayarlar, Başlat ve çalışma zamanları korunur. Önce `purge.exe` çalıştırın. Parametresiz çalıştırıldığında yalnızca liste gösterir. Yalnızca komut satırından `install purge --yes` ile kullanılabilir. OneDrive, Edge ve Outlook, Teams gibi sık kullanılan uygulamalar için komut `purge.exe --apply --onedrive --edge --all` şeklindedir.
 
 ### Masaüstü menüleri
 

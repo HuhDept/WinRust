@@ -4,6 +4,7 @@ use crate::{data::*, model::*, ui::*};
 mod graph;
 mod overlays;
 mod perf_cpu;
+mod perf_disk;
 mod perf_items;
 mod perf_names;
 mod perf_layout;
@@ -45,7 +46,7 @@ pub(super) fn device_width(total: i32, title_w: i32, device_w: i32, gap: i32) ->
     device_w.min((total - title_w - gap).max(0))
 }
 
-pub(super) fn agg_value(d: &Data, m: Metric) -> f64 {
+pub fn agg_value(d: &Data, m: Metric) -> f64 {
     match m {
         Metric::Cpu => d.cpu_total as f64,
         Metric::Mem => d.mem_pct as f64,
@@ -55,7 +56,7 @@ pub(super) fn agg_value(d: &Data, m: Metric) -> f64 {
     }
 }
 
-pub(super) fn agg_text(d: &Data, m: Metric) -> String {
+pub fn agg_text(d: &Data, m: Metric) -> String {
     // the network header shows the speed: a share of the link rounds to "0%" for most traffic
     if m == Metric::Net {
         return crate::model::fmt_net_ru(d.sample.net.as_ref().map_or(0.0, |n| n.rx + n.tx), d.sample.net.is_some());

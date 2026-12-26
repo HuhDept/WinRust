@@ -34,9 +34,13 @@ pub fn set_priority(pid: u32, class: u32) -> bool {
     with_proc(pid, PROCESS_SET_INFORMATION, |h| unsafe { SetPriorityClass(h, class) != 0 }).unwrap_or(false)
 }
 
+pub fn priority_class(pid: u32) -> Option<u32> {
+    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe { GetPriorityClass(h) }).filter(|&c| c != 0)
+}
+
 pub fn priority_name(pid: u32) -> String {
-    let c = with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe { GetPriorityClass(h) }).unwrap_or(0);
-    PRIORITIES.iter().find(|p| p.1 == c).map_or("—".into(), |p| p.0.into())
+    let c = priority_class(pid);
+    PRIORITIES.iter().find(|p| Some(p.1) == c).map_or("—".into(), |p| p.0.into())
 }
 
 /// Return true only when a running process's priority was successfully changed.
@@ -71,6 +75,20 @@ pub fn set_affinity(pid: u32, half: bool) -> bool {
         SetProcessAffinityMask64(h, mask) != 0
     })
     .unwrap_or(false)
+}
+
+/// true: the process runs on the half of the cores `set_affinity` picks, false: on all of them; None: on others, or not allowed to look.
+pub fn half_the_cores(pid: u32) -> Option<bool> {
+    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
+        let (mut pm, mut sm) = (0usize, 0usize);
+        (GetProcessAffinityMask(h, &mut pm, &mut sm) != 0).then(|| halved(pm, sm)).flatten()
+    })
+    .flatten()
+}
+
+pub(super) fn halved(mask: usize, all: usize) -> Option<bool> {
+    let cores = all.count_ones();
+    if mask == all { Some(false) } else { (mask == first_n_bits(all, cores / 2)).then_some(true) }
 }
 
 /// Первые n установленных бит маски.
@@ -172,25 +190,6 @@ pub fn process_user(pid: u32) -> Option<String> {
         Some(if dm.is_empty() || dm.eq_ignore_ascii_case(&local) || dm.eq_ignore_ascii_case("NT AUTHORITY") { n } else { format!("{dm}\\{n}") })
     })
     .flatten()
-}
-
-
-/// Creation time and kernel+user CPU time (100 ns units) of a process.
-pub fn process_cpu_time(pid: u32) -> Option<(u64, u64)> {
-    use winapi::{shared::minwindef::FILETIME, um::processthreadsapi::GetProcessTimes};
-    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
-        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-        let (mut create, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
-        if GetProcessTimes(h, &mut create, &mut exit, &mut kernel, &mut user) == 0 {
-            return None;
-        }
-        Some((filetime_u64(create), filetime_u64(kernel) + filetime_u64(user)))
-    })
-    .flatten()
-}
-
-pub(super) fn filetime_u64(t: winapi::shared::minwindef::FILETIME) -> u64 {
-    ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
 }
 
 /// Завершает процесс (TerminateProcess).

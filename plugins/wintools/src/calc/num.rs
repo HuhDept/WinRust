@@ -1,5 +1,4 @@
 //! A number of the calculator: always an f64, and next to it the whole number while that is known to the last digit.
-use super::eval::show;
 
 #[derive(Clone, Copy, Default)]
 pub struct Num {
@@ -8,7 +7,7 @@ pub struct Num {
 }
 
 impl From<f64> for Num {
-    fn from(v: f64) -> Self { Self { v, whole: super::eval::int(v).map(i128::from) } }
+    fn from(v: f64) -> Self { Self { v, whole: int(v).map(i128::from) } }
 }
 impl From<i128> for Num {
     fn from(i: i128) -> Self { Self { v: i as f64, whole: Some(i) } }
@@ -40,4 +39,31 @@ impl Num {
             format!("HEX  {b:X}\r\nDEC  {i}\r\nOCT  {b:o}\r\nBIN  {b:b}")
         })
     }
+}
+
+fn int(v: f64) -> Option<i64> {
+    (v.fract() == 0.0 && v.abs() < 9e15).then_some(v as i64)
+}
+
+/// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
+/// The output parses back in the calculator. Non-finite values return an empty string.
+pub(super) fn show(v: f64) -> String {
+    if !v.is_finite() {
+        return String::new();
+    }
+    if let Some(n) = int(v) {
+        return n.to_string();
+    }
+    let r: f64 = format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v);
+    if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
+        let s = format!("{r:e}");
+        if let Some((m, e)) = s.split_once('e') {
+            // Split a subnormal exponent so each power of ten stays in the normal range.
+            if r.is_subnormal() && let Ok(exponent) = e.parse::<i32>() {
+                return format!("({m}*10^-300*10^{})", exponent + 300);
+            }
+            return format!("({m}*10^{e})");
+        }
+    }
+    format!("{}", r + 0.0)
 }

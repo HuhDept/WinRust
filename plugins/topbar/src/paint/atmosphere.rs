@@ -13,6 +13,7 @@ fn transparency() -> u8 {
 
 // The bar must keep receiving clicks even when its background is transparent.
 fn alpha(opacity: u8, through: u8) -> u8 {
+    if through == 0 { return super::surface::bar_alpha_of(opacity); }
     ((255 * u32::from(opacity.min(100)) * u32::from(100 - through.min(35)) / 10_000) as u8).max(1)
 }
 
@@ -39,6 +40,15 @@ pub(crate) unsafe fn refresh_popups() {
             if value != target { SetLayeredWindowAttributes(h, 0, target, LWA_ALPHA); }
         }
         InvalidateRect(h, null(), 0);
+    }
+}
+
+/// The two-column Start menu draws its own themed panels.
+pub(crate) unsafe fn flyout_background(dc: HDC, area: RECT, win7_start: bool) {
+    if atmos::current().is_none() {
+        winrust_common::style::backdrop(dc, area, sc(100) as f32 / 100.0);
+    } else if !win7_start {
+        paper(dc, area, sc(16));
     }
 }
 

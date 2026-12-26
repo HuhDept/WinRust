@@ -255,9 +255,10 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
 }
 
 
+mod drag_hook;
 mod monitor;
 
-pub(crate) use monitor::drag_watch;
+pub(crate) use drag_hook::drag_watch;
 use monitor::next_monitor;
 #[cfg(test)]
 pub(crate) use monitor::{same_spot, next_spot};

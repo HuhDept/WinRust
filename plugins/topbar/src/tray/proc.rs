@@ -199,6 +199,10 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         crate::thumbs::thumbbar::receive(wp as HWND, lp, msg == THUMBBAR_ADD);
         return 0;
     }
+    if msg == THUMBBAR_SET_IMAGELIST {
+        crate::thumbs::thumbbar::receive_imagelist(wp as HWND, lp);
+        return 0;
+    }
     if msg != 0 && msg == SH_MSG.get() {
         // ITaskbarList on the task band we named in TaskbandHWND. Tauri's skipTaskbar works this way, and Tauri sends it again
         // when the bar announces itself (TaskbarCreated), so a restarted bar learns it too.

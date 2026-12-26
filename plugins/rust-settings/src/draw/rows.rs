@@ -147,13 +147,13 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let right = inner.right - p(22) - sw - p(18);
                     row_label(ink, &ad.name, Some(&ad.summary()), r, RECT { left: tl, right, ..inner }, t.fg, t.dim, &p);
                     let sr = RECT { right: inner.right - p(22), ..inner };
-                    let status = if ad.up && ad.internet == Some(true) { sidebar::online(t.dim) } else { t.dim };
+                    let status = if ad.up && ad.internet == Some(true) { t.online.unwrap_or(t.dim) } else { t.dim };
                     ink.body(12.0, &st, sr, status, DT_RIGHT);
                     let dot = p(7);
                     let (dx, cy) = (sr.right - sw - p(8) - dot, (r.top + r.bottom) / 2);
                     let dc = match (ad.up, ad.internet) {
                         (false, _) => t.off,
-                        (_, Some(true)) => sidebar::online(t.good),
+                        (_, Some(true)) => t.online.unwrap_or(t.good),
                         (_, Some(false)) => sidebar::warn(&t),
                         _ => t.accent,
                     };
@@ -161,7 +161,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.icon(13.0, if *open { "\u{E70D}" } else { "\u{E76C}" }, inner, t.dim, DT_RIGHT);
                 }
                 Row::Wifi(nw, note) => {
-                    let connected = sidebar::online(t.accent);
+                    let connected = t.online.unwrap_or(t.accent);
                     let busy = a.connecting.as_ref().is_some_and(|c| c.0 == nw.ssid);
                     // signal: four rising bars, the lit ones in the text colour (accent when connected)
                     let (bw, gap, bh) = (p(3), p(2), p(14));

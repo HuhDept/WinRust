@@ -140,6 +140,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(list, &mut cr);
             draw_link_arrows(list, dc, cr, false);
+            if !desk() && type_badges::on() { type_badges::draw_all(list, dc, cr); }
             checks::draw_all(list, dc);
             CDRF_DODEFAULT as isize
         }
@@ -163,5 +164,4 @@ pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32
 thread_local! {
     pub(crate) static COL_W: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // current widths of Date modified, Type, Size (0: not measured yet)
     pub(crate) static COL_MIN: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // their smallest widths: the header and the widest value must fit
-    pub(crate) static COLDIM: Cell<Option<(usize, i32)>> = const { Cell::new(None) }; // divider drag: column and its left edge
 }

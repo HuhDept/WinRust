@@ -143,6 +143,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let m = *Box::from_raw(lp as *mut String);
                 APP.with_borrow_mut(|a| a.msg = Some(m));
                 SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
+                wall::lock::sync_row();
                 refresh_page(hwnd);
                 0
             }
@@ -167,6 +168,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     APP.with_borrow_mut(|a| a.msg = Some(m));
                     SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
                 }
+                wall::lock::sync_row();
                 refresh_page(hwnd);
                 overview::refresh();
                 0
@@ -243,6 +245,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 on_keydown(hwnd, VK_BACK as usize);
                 1
             }
+            WM_CHAR => { pick_keys::letter(hwnd, wp); 0 }
             WM_DESTROY => {
                 frame::shutdown();
                 KillTimer(hwnd, 4);

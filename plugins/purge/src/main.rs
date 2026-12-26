@@ -1,6 +1,7 @@
 // purge              show what would be removed (nothing is modified)
 // purge --apply      REMOVE it, for good (admin). There is no undo: only a log of what went is kept
 // purge --ask        list, then ask to type YES before removing (what the topbar menu starts, in its own window)
+// purge --all        (with --apply or --ask) also remove the apps people use every day (IN_USE): without it they stay
 // purge --onedrive   (with --apply) also uninstall OneDrive      purge --edge   (with --apply) also try to uninstall Edge
 //
 // What Tiny11 cuts out of the image, done on a running system: bundled Store apps (installed and provisioned, so new
@@ -24,6 +25,14 @@ const JUNK: &[&str] = &[
     "SpotifyAB.SpotifyMusic", "Disney.", "AmazonVideo.", "king.com.",
     "4DF9E0F8.Netflix", "BytedancePte.Ltd.TikTok", "5319275A.Facebook", "Facebook.Facebook", "Facebook.Instagram", "Facebook.InstagramBeta",
     "7EE7776C.LinkedInforWindows", "9E2F88E3.TWITTER", "D5EA27B7.Duolingo-LearnLanguagesforFree", "Duolingo-LearnLanguagesforFree",
+];
+
+/// JUNK that many people use every day: it stays unless `--all` asks for it (#2568).
+const IN_USE: &[&str] = &[
+    "Microsoft.OutlookForWindows", "microsoft.windowscommunicationsapps", // Mail and Calendar
+    "MicrosoftTeams", "MSTeams", "Microsoft.Todos", "Microsoft.Office.OneNote", "Microsoft.YourPhone", // Phone Link
+    "MicrosoftCorporationII.QuickAssist", "Microsoft.PowerAutomateDesktop", "Microsoft.WindowsAlarms", "Microsoft.WindowsSoundRecorder",
+    "Microsoft.ZuneMusic", "Microsoft.GamingApp", // Media Player, Xbox
 ];
 
 /// Never removed, whatever JUNK says: removing these breaks Settings, Start, the Store, sign-in or other apps.
@@ -55,12 +64,23 @@ enum Item {
     Prov { pkg: String, name: String },
 }
 
+impl Item {
+    fn name(&self) -> &str {
+        match self { Item::Appx { name, .. } | Item::Prov { name, .. } => name }
+    }
+}
+
+/// What to remove and what stays: without `all`, the IN_USE apps stay.
+fn split(items: Vec<Item>, all: bool) -> (Vec<Item>, Vec<Item>) {
+    items.into_iter().partition(|i| all || !starts(i.name(), IN_USE))
+}
+
 fn resolve_program(prog: &str) -> String {
     winrust_common::launch::system_program(prog)
 }
 
 fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(resolve_program(prog)).args(args).output() {
+    match Command::new(resolve_program(prog)).args(args).env("PSModulePath", winrust_common::launch::system_modules()).output() {
         Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
         Err(e) => (false, e.to_string()),
     }
@@ -139,10 +159,11 @@ fn log_dir() -> PathBuf {
     PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-purge")
 }
 
-fn plan(od: bool, edge: bool) {
+fn plan(od: bool, edge: bool, all: bool) {
     println!("{}", t!("Пробный прогон: ничего не удаляется. --apply УДАЛЯЕТ НАВСЕГДА (отмены нет).\n", "Dry run: nothing is removed. --apply REMOVES it FOR GOOD (no undo).\n", ar: "التشغيل التجريبي: لا يُزال شيء. و--apply يزيله نهائيًا (بلا تراجع).\n", ja: "確認のみ: 何も削除されません。--apply で完全に削除されます (元に戻せません)。\n", pt: "Simulação: nada é removido. --apply REMOVE DEFINITIVAMENTE (não há como desfazer).\n", zh: "试运行：不会移除任何内容。--apply 会永久移除（无法撤销）。\n", es: "Simulación: no se quita nada. --apply lo QUITA PARA SIEMPRE (sin deshacer).\n", de: "Testlauf: Es wird nichts entfernt. --apply ENTFERNT ES DAUERHAFT (kein Rückgängigmachen).\n", fr: "Simulation : rien n’est supprimé. --apply SUPPRIME DÉFINITIVEMENT (sans possibilité d’annulation).\n", tr: "Deneme: hiçbir şey kaldırılmaz. --apply uygulamaları KALICI OLARAK SİLER (geri alınamaz).\n", tw: "試執行：不會移除任何項目。--apply 將永久移除（無法復原）。\n", uk: "Пробний прогін: нічого не видаляється. --apply ВИДАЛЯЄ НАЗАВЖДИ (скасувати неможливо).\n"));
     match found() {
         Ok(items) => {
+            let (items, stay) = split(items, all);
             for i in &items {
                 match i {
                     Item::Appx { name, .. } => println!("{}", tf!("  приложение (установлено)  {name}", "  app (installed)    {name}", ar: "  تطبيق (مثبّت)    {name}", ja: "  アプリ (インストール済み)  {name}", pt: "  app (instalado)    {name}", zh: "  应用（已安装）    {name}", es: "  app (instalada)    {name}", de: "  App (installiert)     {name}", fr: "  application (installée)    {name}", tr: "  uygulama (yüklü)      {name}", tw: "  應用程式（已安裝）  {name}", uk: "  програма (встановлено)  {name}")),
@@ -150,6 +171,15 @@ fn plan(od: bool, edge: bool) {
                 }
             }
             println!("{}", tf!("  найдено записей приложений: {}", "  {} app entries found", ar: "  عُثر على {} من إدخالات التطبيقات", ja: "  アプリのエントリが {} 件見つかりました", pt: "  {} entradas de aplicativos encontradas", zh: "  找到 {} 个应用条目", es: "  {} entradas de aplicaciones encontradas", de: "  {} App-Einträge gefunden", fr: "  {} entrées d’applications trouvées", tr: "  {} uygulama girdisi bulundu", tw: "  找到 {} 個應用程式項目", uk: "  знайдено записів програм: {}", items.len()));
+            let mut names: Vec<&str> = stay.iter().map(Item::name).collect();
+            names.sort_unstable();
+            names.dedup();
+            for n in &names {
+                println!("{}", tf!("  остаётся           {n}", "  stays              {n}", ar: "  يبقى               {n}", ja: "  残す               {n}", pt: "  fica               {n}", zh: "  保留               {n}", es: "  se queda           {n}", de: "  bleibt             {n}", fr: "  conservée          {n}", tr: "  kalır              {n}", tw: "  保留               {n}", uk: "  залишається        {n}"));
+            }
+            if !names.is_empty() {
+                println!("{}", t!("  Этими приложениями часто пользуются, поэтому они остаются. Чтобы удалить и их, добавьте --all.", "  People often use these apps, so they stay. Add --all to remove them too.", ar: "  هذه تطبيقات يكثر استخدامها، لذلك تبقى. أضف --all لإزالتها أيضًا.", ja: "  よく使われるアプリなので残します。これらも削除するには --all を付けてください。", pt: "  Esses aplicativos são muito usados, por isso ficam. Adicione --all para removê-los também.", zh: "  这些应用很常用，因此会保留。如需一并移除，请加上 --all。", es: "  Estas aplicaciones se usan a menudo, por eso se quedan. Añade --all para quitarlas también.", de: "  Diese Apps werden oft benutzt und bleiben deshalb. Mit --all werden auch sie entfernt.", fr: "  Ces applications sont souvent utilisées, elles sont donc conservées. Ajoutez --all pour les supprimer aussi.", tr: "  Bu uygulamalar sık kullanıldığı için kalır. Onları da kaldırmak için --all ekleyin.", tw: "  這些應用程式很常用，因此會保留。若要一併移除，請加上 --all。", uk: "  Цими програмами часто користуються, тому вони залишаються. Щоб видалити і їх, додайте --all."));
+            }
         }
         Err(e) => println!("  {e}"),
     }
@@ -164,7 +194,7 @@ fn plan(od: bool, edge: bool) {
     }
 }
 
-fn apply(od: bool, edge: bool) -> Result<(), String> {
+fn apply(od: bool, edge: bool, all: bool) -> Result<(), String> {
     let dir = log_dir();
     fs::create_dir_all(&dir).map_err(|e| tf!("{0}: {1} (нужны права администратора)", "{0}: {1} (run as admin)", ar: "{0}: {1} (شغّله كمسؤول)", ja: "{0}: {1} (管理者として実行してください)", pt: "{0}: {1} (execute como admin)", zh: "{0}: {1}（请以管理员身份运行）", es: "{0}: {1} (ejecuta como administrador)", de: "{0}: {1} (als Administrator ausführen)", fr: "{0} : {1} (exécutez en tant qu’administrateur)", tr: "{0}: {1} (yönetici olarak aç)", tw: "{0}: {1}（請以系統管理員身分執行）", uk: "{0}: {1} (потрібні права адміністратора)", dir.display(), e))?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join("removed.txt")).map_err(|e| e.to_string())?;
@@ -177,7 +207,7 @@ fn apply(od: bool, edge: bool) -> Result<(), String> {
             failed += 1;
         }
     };
-    for i in found()? {
+    for i in split(found()?, all).0 {
         match i {
             Item::Appx { full, name } => did(tf!("приложение {name}", "app {name}", ar: "تطبيق {name}", ja: "アプリ {name}", pt: "app {name}", zh: "应用 {name}", es: "aplicación {name}", de: "App {name}", fr: "application {name}", tr: "uygulama {name}", tw: "應用程式 {name}", uk: "програма {name}"), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop")).0),
             Item::Prov { pkg, name } => did(tf!("подготовлено {name}", "provisioned {name}", ar: "مُجهّز {name}", ja: "プロビジョニング {name}", pt: "provisionado {name}", zh: "预置应用 {name}", es: "en imagen {name}", de: "bereitgestellt {name}", fr: "application préinstallée {name}", tr: "ön yüklü {name}", tw: "預載應用程式 {name}", uk: "підготовлено {name}"), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop")).0),
@@ -208,11 +238,12 @@ fn apply(od: bool, edge: bool) -> Result<(), String> {
 }
 
 fn main() {
+    winrust_common::launch::trust_env();
     winrust_common::utf8_console();
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let has = |f: &str| a.iter().any(|x| x == f);
     let r = if has("--ask") {
-        plan(has("--onedrive"), has("--edge"));
+        plan(has("--onedrive"), has("--edge"), has("--all"));
         print!("{}", t!("
 Это УДАЛИТ эти приложения НАВСЕГДА, отмены нет. Введите YES, чтобы продолжить: ", "
 This REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: ", ar: "
@@ -226,7 +257,7 @@ Esto QUITARÁ las aplicaciones anteriores PARA SIEMPRE; no se puede deshacer. Es
         let _ = std::io::stdout().flush();
         let mut line = String::new();
         let _ = std::io::stdin().read_line(&mut line);
-        let r = if line.trim() == "YES" { apply(has("--onedrive"), has("--edge")) } else { println!("{}", t!("Ничего не удалено.", "Nothing removed.", ar: "لم يُزَل شيء.", ja: "何も削除されませんでした。", pt: "Nada foi removido.", zh: "未移除任何内容。", es: "No se quitó nada.", de: "Nichts entfernt.", fr: "Aucun élément supprimé.", tr: "Hiçbir şey kaldırılmadı.", tw: "未移除任何項目。", uk: "Нічого не видалено.")); Ok(()) };
+        let r = if line.trim() == "YES" { apply(has("--onedrive"), has("--edge"), has("--all")) } else { println!("{}", t!("Ничего не удалено.", "Nothing removed.", ar: "لم يُزَل شيء.", ja: "何も削除されませんでした。", pt: "Nada foi removido.", zh: "未移除任何内容。", es: "No se quitó nada.", de: "Nichts entfernt.", fr: "Aucun élément supprimé.", tr: "Hiçbir şey kaldırılmadı.", tw: "未移除任何項目。", uk: "Нічого не видалено.")); Ok(()) };
         println!("{}", t!("
 Нажмите Enter, чтобы закрыть.", "
 Press Enter to close.", ar: "
@@ -240,9 +271,9 @@ Pulsa Enter para cerrar.", tw: "
         let _ = std::io::stdin().read_line(&mut line);
         r
     } else if has("--apply") {
-        apply(has("--onedrive"), has("--edge"))
+        apply(has("--onedrive"), has("--edge"), has("--all"))
     } else {
-        plan(has("--onedrive"), has("--edge"));
+        plan(has("--onedrive"), has("--edge"), has("--all"));
         Ok(())
     };
     if let Err(e) = r {
@@ -291,6 +322,19 @@ mod tests {
         ] {
             assert!(!is_junk(n), "{n}");
         }
+    }
+
+    #[test]
+    fn everyday_apps_stay_unless_all_is_asked_for() {
+        let out = "appx|a|Microsoft.OutlookForWindows|False\nappx|b|MSTeams|False\nappx|c|Microsoft.BingNews|False\nprov|d|Microsoft.ZuneMusic\nprov|e|Microsoft.ZuneVideo\n";
+        let names = |v: &[Item]| v.iter().map(|i| i.name().to_string()).collect::<Vec<_>>();
+        let (go, stay) = split(parse(out), false);
+        assert_eq!(names(&go), ["Microsoft.BingNews", "Microsoft.ZuneVideo"]);
+        assert_eq!(names(&stay), ["Microsoft.OutlookForWindows", "MSTeams", "Microsoft.ZuneMusic"]);
+        let (go, stay) = split(parse(out), true);
+        assert_eq!((go.len(), stay.len()), (5, 0));
+        // every entry is really JUNK: a typo here would leave an app out of the list without a word
+        for n in IN_USE { assert!(is_junk(n), "{n}"); }
     }
 
     #[test]

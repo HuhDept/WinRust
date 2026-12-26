@@ -56,9 +56,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
     }
 
-    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search)
+    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search, wintools: app list)
     if let Some(i) = SETTINGS.get() {
         ui.shape([0.0, 0.0, w, WIN_H + 1.0], 0.0, argb(0, 160));
+        if PLUGINS[i].name == "wintools" {
+            paint_wt_panel(&ui, w, i, hover);
+        } else {
         let (d, _, closeb) = settings_boxes(w);
         ui.round(d, 4.0, PANEL, BORDER);
         ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(ACCENT, 255));
@@ -76,6 +79,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         ui.text(sub, [group[0] + 16.0, t + 32.0, sw[0] - 12.0, t + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         switch(&ui, sw, on, BUSY.load(Relaxed));
         button(&ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", uk: "Готово"), 0, hot(ID_CANCEL));
+        }
     }
 
     GdipDeleteGraphics(g);

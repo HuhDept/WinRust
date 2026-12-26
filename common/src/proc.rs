@@ -138,7 +138,7 @@ pub fn kill(pid: u32) {
 }
 
 /// The executable token of a command line (unquoted) and the rest, trimmed.
-fn split_exe(c: &str) -> Option<(&str, &str)> {
+pub fn split_exe(c: &str) -> Option<(&str, &str)> {
     let c = c.trim();
     if let Some(stripped) = c.strip_prefix('"') {
         stripped.find('"').map(|i| (&stripped[..i], stripped[i + 1..].trim()))

@@ -1,5 +1,7 @@
 //! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
 mod actions;
+#[cfg(test)]
+mod close_tests;
 mod codec;
 mod context;
 mod conflict;
@@ -216,24 +218,25 @@ mod tests {
 
     #[test]
     fn replace_reuses_partial_matches_and_keeps_original_byte_boundaries() {
-        assert_eq!(replace_all("aaabaaaab", "aab", "X"), ("aXaaX".to_string(), 2));
-        assert_eq!(replace_all("🙂Kİki!", "ki", "x"), ("🙂xx!".to_string(), 2));
-        assert_eq!(replace_all("aBaBa", "aba", ""), ("Ba".to_string(), 1));
+        assert_eq!(replace_all("aaabaaaab", "aab", "X", false), ("aXaaX".to_string(), 2));
+        assert_eq!(replace_all("🙂Kİki!", "ki", "x", false), ("🙂xx!".to_string(), 2));
+        assert_eq!(replace_all("aBaBa", "aba", "", false), ("Ba".to_string(), 1));
     }
 
     #[test]
     fn the_caret_keeps_its_place_after_a_replacement() {
         let text = "one two\none two\none";
-        assert_eq!(place_after(text, 9, "one", "three"), 11); // after the "o" of the second line's "one"
-        assert_eq!(place_after(text, 0, "one", ""), 0);
-        assert_eq!(place_after(text, 19, "one", ""), 10);
-        assert_eq!(place_after("🙂 a b", 4, "a", "xyz"), 6); // the picture is two units
+        assert_eq!(place_after(text, 9, "one", "three", false), 11); // after the "o" of the second line's "one"
+        assert_eq!(place_after(text, 0, "one", "", false), 0);
+        assert_eq!(place_after(text, 19, "one", "", false), 10);
+        assert_eq!(place_after("🙂 a b", 4, "a", "xyz", false), 6); // the picture is two units
     }
 
     #[test]
     fn replaces_every_match_in_any_case() {
-        assert_eq!(replace_all("Да да дА!", "да", "нет"), ("нет нет нет!".to_string(), 3));
-        assert_eq!(replace_all("aaa", "aa", "b"), ("ba".to_string(), 1));
-        assert_eq!(replace_all("abc", "", "x"), ("abc".to_string(), 0));
+        assert_eq!(replace_all("Да да дА!", "да", "нет", false), ("нет нет нет!".to_string(), 3));
+        assert_eq!(replace_all("aaa", "aa", "b", false), ("ba".to_string(), 1));
+        assert_eq!(replace_all("abc", "", "x", false), ("abc".to_string(), 0));
+        assert_eq!(replace_all("One one ONE", "one", "two", true), ("One two ONE".to_string(), 1));
     }
 }

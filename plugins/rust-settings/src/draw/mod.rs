@@ -25,6 +25,7 @@ pub(crate) struct Theme {
     pub(crate) light: bool,
     pub(crate) themed: bool,
     pub(crate) good: u32,
+    pub(crate) online: Option<u32>,
     pub(crate) warn: u32,
     pub(crate) bad: u32,
     pub(crate) on_accent: u32,
@@ -37,13 +38,13 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
     if !glass {
         let bg = glass::solid_base_color(p.bg, custom_bg);
         let up = |t: f32| mix(bg, p.text, t);
-        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, good, warn, bad, on_accent: white };
+        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
     let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
-    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, good, warn, bad, on_accent: white }
+    Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light, themed: false, online: None, good, warn, bad, on_accent: white }
 }
 
 pub(super) fn theme() -> Theme {
@@ -52,7 +53,7 @@ pub(super) fn theme() -> Theme {
     if let Some(at) = st::atmos::current() {
         let p = at.pal;
         return Theme {
-            themed: true, good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
+            themed: true, online: Some(at.online), good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
             bg: p.bg, card: at.surface, sep: p.line, hover: p.hover, accent: p.accent,
             fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
         };

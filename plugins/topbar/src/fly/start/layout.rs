@@ -61,7 +61,7 @@ pub(in crate::fly) fn links_on() -> bool {
     crate::mac() && i18n::style::glass_cfg().links != 0 && QUERY.with_borrow(|q| q.is_empty()) && !grid()
 }
 /// Where the app list ends at the right.
-fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }
+pub(in crate::fly) fn list_right(w: i32) -> i32 { if links_on() { w - SIDE_W - 8 } else { w - 12 } }
 
 /// Opens a link of the column.
 pub(in crate::fly) unsafe fn link_go(i: usize) {

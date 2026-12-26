@@ -16,6 +16,9 @@ impl App {
         match page {
             Page::Processes | Page::Users | Page::Details => {
                 let mut v = vec![];
+                let pids = self.selected_row().map(|r| r.pids).unwrap_or_default();
+                let (prio, half) = (shared(&pids, sys::priority_class), shared(&pids, sys::half_the_cores));
+                let eff = !pids.is_empty() && pids.iter().all(|p| self.data.borrow().efficiency.contains(p));
                 if let Some(r) = self.selected_row() {
                     if r.expandable {
                         v.push(MI::Item(if r.expanded { t!("Свернуть", "Collapse", ar: "طيّ", ja: "折りたたむ", pt: "Recolher", zh: "折叠", es: "Contraer", de: "Zuklappen", fr: "Réduire", tr: "Daralt", tw: "摺疊", uk: "Згорнути") } else { t!("Развернуть", "Expand", ar: "توسيع", ja: "展開", pt: "Expandir", zh: "展开", es: "Expandir", de: "Aufklappen", fr: "Développer", tr: "Genişlet", tw: "展開", uk: "Розгорнути") }, Act::Toggle));
@@ -28,12 +31,12 @@ impl App {
                 v.extend([
                     MI::Item(t!("Снять задачу", "End task", ar: "إنهاء المهمة", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), Act::EndTask),
                     MI::Item(t!("Завершить дерево процессов", "End process tree", ar: "إنهاء شجرة العمليات", ja: "プロセス ツリーの終了", pt: "Finalizar árvore de processos", zh: "结束进程树", es: "Finalizar árbol de procesos", de: "Prozessstruktur beenden", fr: "Terminer l’arborescence des processus", tr: "İşlem ağacını sonlandır", tw: "結束處理程序樹狀目錄", uk: "Завершити дерево процесів"), Act::EndTree),
-                    MI::Item(t!("Режим эффективности", "Efficiency mode", ar: "وضع الكفاءة", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності"), Act::Efficiency),
+                    MI::Check(t!("Режим эффективности", "Efficiency mode", ar: "وضع الكفاءة", ja: "効率モード", pt: "Modo de eficiência", zh: "能效模式", es: "Modo de eficiencia", de: "Effizienzmodus", fr: "Mode d’efficacité", tr: "Verimlilik modu", tw: "效率模式", uk: "Режим ефективності"), Act::Efficiency, eff),
                     MI::Item(t!("Приостановить", "Suspend", ar: "تعليق", ja: "中断", pt: "Suspender", zh: "挂起", es: "Suspender", de: "Anhalten", fr: "Suspendre", tr: "Askıya al", tw: "暫停", uk: "Призупинити"), Act::Suspend(true)),
                     MI::Item(t!("Возобновить", "Resume", ar: "استئناف", ja: "再開", pt: "Retomar", zh: "继续", es: "Reanudar", de: "Fortsetzen", fr: "Reprendre", tr: "Devam ettir", tw: "繼續", uk: "Продовжити"), Act::Suspend(false)),
                     MI::Sep,
-                    MI::Sub(t!("Приоритет", "Priority", ar: "الأولوية", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), sys::PRIORITIES.iter().map(|p| MI::Item(p.0, Act::Prio(p.1))).collect()),
-                    MI::Sub(t!("Ядра процессора", "CPU cores", ar: "أنوية CPU", ja: "CPU コア", pt: "Núcleos da CPU", zh: "CPU 核心", es: "Núcleos de CPU", de: "CPU-Kerne", fr: "Cœurs du processeur", tr: "CPU çekirdekleri", tw: "CPU 核心", uk: "Ядра процесора"), vec![MI::Item(t!("Все ядра", "All cores", ar: "كل الأنوية", ja: "すべてのコア", pt: "Todos os núcleos", zh: "所有核心", es: "Todos los núcleos", de: "Alle Kerne", fr: "Tous les cœurs", tr: "Tüm çekirdekler", tw: "所有核心", uk: "Усі ядра"), Act::Affinity(false)), MI::Item(t!("Только половина ядер", "Half of the cores only", ar: "نصف الأنوية فقط", ja: "コアの半分のみ", pt: "Apenas metade dos núcleos", zh: "仅一半核心", es: "Solo la mitad de los núcleos", de: "Nur die Hälfte der Kerne", fr: "La moitié des cœurs uniquement", tr: "Çekirdeklerin yalnızca yarısı", tw: "僅使用一半核心", uk: "Лише половина ядер"), Act::Affinity(true))]),
+                    MI::Sub(t!("Приоритет", "Priority", ar: "الأولوية", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), sys::PRIORITIES.iter().map(|p| MI::Radio(p.0, Act::Prio(p.1), prio == Some(p.1))).collect()),
+                    MI::Sub(t!("Ядра процессора", "CPU cores", ar: "أنوية CPU", ja: "CPU コア", pt: "Núcleos da CPU", zh: "CPU 核心", es: "Núcleos de CPU", de: "CPU-Kerne", fr: "Cœurs du processeur", tr: "CPU çekirdekleri", tw: "CPU 核心", uk: "Ядра процесора"), vec![MI::Radio(t!("Все ядра", "All cores", ar: "كل الأنوية", ja: "すべてのコア", pt: "Todos os núcleos", zh: "所有核心", es: "Todos los núcleos", de: "Alle Kerne", fr: "Tous les cœurs", tr: "Tüm çekirdekler", tw: "所有核心", uk: "Усі ядра"), Act::Affinity(false), half == Some(false)), MI::Radio(t!("Только половина ядер", "Half of the cores only", ar: "نصف الأنوية فقط", ja: "コアの半分のみ", pt: "Apenas metade dos núcleos", zh: "仅一半核心", es: "Solo la mitad de los núcleos", de: "Nur die Hälfte der Kerne", fr: "La moitié des cœurs uniquement", tr: "Çekirdeklerin yalnızca yarısı", tw: "僅使用一半核心", uk: "Лише половина ядер"), Act::Affinity(true), half == Some(true))]),
                     MI::Sep,
                     MI::Item(t!("Открыть расположение файла", "Open file location", ar: "فتح موقع الملف", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"), Act::OpenDir),
                     MI::Item(t!("Копировать командную строку", "Copy command line", ar: "نسخ سطر الأوامر", ja: "コマンド ラインをコピー", pt: "Copiar linha de comando", zh: "复制命令行", es: "Copiar línea de comandos", de: "Befehlszeile kopieren", fr: "Copier la ligne de commande", tr: "Komut satırını kopyala", tw: "複製命令列", uk: "Копіювати командний рядок"), Act::CopyCmd),
@@ -42,11 +45,12 @@ impl App {
                     MI::Item(t!("Правило: понижать приоритет при ЦП > 25% дольше 60 с", "Rule: lower priority when CPU > 25% for over 60 s", ar: "قاعدة: خفض الأولوية عند CPU > 25% لأكثر من 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら優先度を下げる", pt: "Regra: reduzir a prioridade quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时降低优先级", es: "Regla: bajar la prioridad si la CPU supera el 25% durante más de 60 s", de: "Regel: Priorität senken, wenn CPU > 25 % länger als 60 s", fr: "Règle : réduire la priorité si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa önceliği düşür", tw: "規則：當 CPU > 25% 持續超過 60 秒時降低優先順序", uk: "Правило: знижувати пріоритет, якщо ЦП > 25% довше 60 с"), Act::RuleLower),
                     MI::Item(t!("Правило: уведомлять при ЦП > 25% дольше 60 с", "Rule: notify when CPU > 25% for over 60 s", ar: "قاعدة: الإشعار عند CPU > 25% لأكثر من 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら通知する", pt: "Regra: avisar quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时通知", es: "Regla: avisar si la CPU supera el 25% durante más de 60 s", de: "Regel: benachrichtigen, wenn CPU > 25 % länger als 60 s", fr: "Règle : avertir si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa bildir", tw: "規則：當 CPU > 25% 持續超過 60 秒時通知", uk: "Правило: сповіщати, якщо ЦП > 25% довше 60 с"), Act::RuleNotify),
                 ]);
+                let d = self.data.borrow();
                 if page != Page::Details {
                     v.insert(v.iter().rposition(|m| matches!(m, MI::Item(_, Act::OpenDir))).unwrap_or(0), details(true));
                 }
-                if self.selected_row().is_some_and(|r| priority_rule_name(&self.data.borrow().procs, &r.pids).is_some()) {
-                    v.push(priority_rule_menu());
+                if let Some(name) = priority_rule_name(&d.procs, &pids) {
+                    v.push(priority_rule_menu(d.rules.iter().filter(|r| r.enabled && r.proc == name).find_map(rule_priority)));
                 }
                 v
             }
@@ -60,8 +64,8 @@ impl App {
                     MI::Check(t!("Включено", "Enabled", ar: "مفعّل", ja: "有効", pt: "Ativada", zh: "已启用", es: "Activada", de: "Aktiviert", fr: "Activée", tr: "Etkin", tw: "已啟用", ko: "사용", uk: "Увімкнено"), Act::RuleToggle, enabled),
                     MI::Item(t!("Удалить правило", "Delete rule", ar: "حذف القاعدة", ja: "ルールを削除", pt: "Excluir regra", zh: "删除规则", es: "Eliminar regla", de: "Regel löschen", fr: "Supprimer la règle", tr: "Kuralı sil", tw: "刪除規則", uk: "Видалити правило"), Act::RuleDelete),
                 ];
-                if rule.is_some_and(|r| matches!(r.act, store::RuleAct::Priority(_))) {
-                    items.insert(0, priority_rule_menu());
+                if let Some(class) = rule.as_ref().and_then(rule_priority) {
+                    items.insert(0, priority_rule_menu(Some(class)));
                 }
                 items
             }
@@ -230,7 +234,17 @@ pub(super) fn priority_rule_name(procs: &[Proc], pids: &[u32]) -> Option<String>
     (!CRITICAL.contains(&name.as_str())).then_some(name)
 }
 
-pub(super) fn priority_rule_menu() -> MI {
-    MI::Sub(t!("Всегда использовать приоритет", "Always use priority", ar: "استخدام الأولوية دائمًا", ja: "常に使用する優先度", pt: "Sempre usar prioridade", zh: "始终使用优先级", es: "Usar siempre la prioridad", de: "Priorität immer verwenden", fr: "Toujours utiliser la priorité", tr: "Her zaman bu önceliği kullan", tw: "一律使用優先順序", ko: "항상 우선순위 사용", uk: "Завжди використовувати пріоритет"), sys::PRIORITIES.iter().map(|p| MI::Item(p.0, Act::RulePriority(p.1))).collect())
+fn rule_priority(r: &store::Rule) -> Option<u32> {
+    if let store::RuleAct::Priority(class) = r.act { Some(class) } else { None }
+}
+
+/// What all of these processes have in common, None when they differ.
+pub(super) fn shared<T: PartialEq>(pids: &[u32], of: impl Fn(u32) -> Option<T>) -> Option<T> {
+    let first = of(*pids.first()?)?;
+    pids[1..].iter().all(|&p| of(p).as_ref() == Some(&first)).then_some(first)
+}
+
+pub(super) fn priority_rule_menu(current: Option<u32>) -> MI {
+    MI::Sub(t!("Всегда использовать приоритет", "Always use priority", ar: "استخدام الأولوية دائمًا", ja: "常に使用する優先度", pt: "Sempre usar prioridade", zh: "始终使用优先级", es: "Usar siempre la prioridad", de: "Priorität immer verwenden", fr: "Toujours utiliser la priorité", tr: "Her zaman bu önceliği kullan", tw: "一律使用優先順序", ko: "항상 우선순위 사용", uk: "Завжди використовувати пріоритет"), sys::PRIORITIES.iter().map(|p| MI::Radio(p.0, Act::RulePriority(p.1), current == Some(p.1))).collect())
 }
 

@@ -87,52 +87,6 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
     }
 }
 
-/// The column dividers are dragged here, not by the header itself: the header's own drag draws a tracking line and
-/// sets the widths too, which ghosts on fast moves. The header's own hit test (HDM_HITTEST) says what is a divider,
-/// so no press on a divider, however close to it, falls through to the header; a drag moves the divider right of
-/// column `k` through `resize_column`; the right edge of the last column does not move, so the columns always fill
-/// the list.
-unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    match m {
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            let mut ht: HDHITTESTINFO = std::mem::zeroed();
-            ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
-            SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
-            if ht.flags & HHT_ONDIVIDER != 0 {
-                let list = GetParent(h);
-                let k = ht.iItem;
-                if m == WM_LBUTTONDOWN && (0..3).contains(&k) && columns_resizable(list) {
-                    let kleft: i32 = (0..k).map(|j| SendMessageW(list, LVM_GETCOLUMNWIDTH, j as usize, 0) as i32).sum();
-                    COLDIM.set(Some((k as usize, kleft)));
-                    SetCapture(h);
-                }
-                return 0; // a divider: the header itself must not start a drag
-            }
-            if checks::press_all(GetParent(h), h, ht.pt) { return 0; } // the box over the list: no sorting
-        }
-        WM_MOUSEMOVE => {
-            if let Some((k, kleft)) = COLDIM.get() {
-                resize_column(GetParent(h), k, (lp & 0xFFFF) as i16 as i32 - kleft);
-                SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-                return 0;
-            }
-        }
-        WM_LBUTTONUP => {
-            if COLDIM.replace(None).is_some() {
-                ReleaseCapture();
-                return 0;
-            }
-        }
-        WM_CAPTURECHANGED => { COLDIM.set(None); }
-        WM_SETCURSOR if COLDIM.get().is_some() => {
-            SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
-            return 1;
-        }
-        _ => {}
-    }
-    DefSubclassProc(h, m, wp, lp)
-}
-
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
         let light = winrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
