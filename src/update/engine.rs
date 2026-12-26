@@ -135,7 +135,8 @@ pub(crate) fn check_release(
     // overwrite a local build of the same version.
     let new_v = ver(&m.version).ok_or("manifest version is not like v1.2.3")?;
     let vfile = cfg.home.join("version.txt");
-    let recorded = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
+    let recorded_text = fs::read_to_string(&vfile).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let recorded = recorded_text.as_deref().and_then(ver);
     match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
         VersionAction::Rollback => {
             return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", m.version));
@@ -175,6 +176,16 @@ pub(crate) fn check_release(
     }
     let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ar: "{}: حُدّث {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", m.version, done.join(", ")) };
     if errs.is_empty() {
+        // Record the previous release in plugins.txt before advancing version.txt so an interrupted first Stage 2
+        // does not leave plugins.txt missing and make installed_version() report the new launcher version (#3314).
+        let pfile = cfg.home.join("plugins.txt");
+        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty()) {
+            if let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref()) {
+                if prev_v < new_v.as_slice() {
+                    fs::write(&pfile, prev).map_err(|e| format!("{msg}; plugins.txt: {e}"))?;
+                }
+            }
+        }
         fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
         Ok(msg)
     } else {
