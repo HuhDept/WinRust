@@ -104,21 +104,21 @@ fn rates_need_two_readings_and_stay_until_the_next() {
 /// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
 /// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
 pub(crate) fn island_stats() -> String {
-    type Last = (std::time::Instant, (u64, u64), String);
+    type Last = (std::time::Instant, (u64, u64), NetUnit, String);
     static NET: Mutex<Rates> = Mutex::new(None);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
+    let unit = NetUnit::from_opt(crate::opt(crate::Opt::NetWidget));
     let mut last = LAST.lock().unwrap();
     let now = std::time::Instant::now();
-    if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
-        return l.2.clone();
+    if let Some(l) = last.as_ref().filter(|l| l.2 == unit && now.duration_since(l.0).as_millis() < 1000) {
+        return l.3.clone();
     }
     let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
     // a rate needs two readings
     let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
-    let unit = NetUnit::from_opt(crate::opt(crate::Opt::NetWidget));
     let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (format_rate(d, unit), format_rate(u, unit)));
     let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
-    *last = Some((now, cpu, text.clone()));
+    *last = Some((now, cpu, unit, text.clone()));
     text
 }
 
@@ -137,6 +137,10 @@ mod unit_tests {
 
     #[test]
     fn format_rate_supports_auto_mb_per_s_and_mbits_per_s() {
+        assert_eq!(format_rate(0, NetUnit::Auto), "0B");
+        assert_eq!(format_rate(34 * 1024, NetUnit::Auto), "34K");
+        assert_eq!(format_rate(1_500_000, NetUnit::Auto), "1.4M");
+
         assert_eq!(format_rate(0, NetUnit::MegaBytes), "0.0MB/s");
         assert_eq!(format_rate(524_288, NetUnit::MegaBytes), "0.5MB/s");
         assert_eq!(format_rate(1_500_000, NetUnit::MegaBytes), "1.4MB/s");

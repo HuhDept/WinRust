@@ -82,11 +82,11 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, DIM_DELAYS.iter().position(|&v| v == cur)))
         }
         28 => Some((vec![
-            t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
-            t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik").into(),
+            t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", ko: "끔", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
+            t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", ko: "자동", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik").into(),
             "MB/s".into(),
             "Mb/s".into(),
-        ], Some(read_opt("topbar-widget-network.txt").min(3) as usize))),
+        ], Some(match read_opt("topbar-widget-network.txt") { 0 => 0, 2 => 2, 3 => 3, _ => 1 }))),
         _ => None,
     }
 }
