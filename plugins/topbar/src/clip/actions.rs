@@ -78,15 +78,8 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
     };
     DestroyWindow(hw); // dismiss the dimmed overlay immediately before disk I/O or editor launch
     match kind {
-        CompleteKind::Copy => {
-            if crate::copy_bitmap(piece) {
-                if let Ok(mut d) = DONE.lock() {
-                    *d = Some(String::new());
-                }
-                PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::SNIP, 2, 0);
-            }
-        }
-        CompleteKind::AutoCopy => {
+        // its notice also says when the clipboard refused the picture, and offers to try again
+        CompleteKind::Copy | CompleteKind::AutoCopy => {
             crate::shot::auto_copy::finish(piece);
         }
         CompleteKind::Save => {
