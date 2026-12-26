@@ -135,8 +135,8 @@ pub(crate) struct Cds {
 }
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate }
-pub(crate) const OPTS: [(Opt, &str); 109] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate }
+pub(crate) const OPTS: [(Opt, &str); 108] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -177,7 +177,6 @@ pub(crate) const OPTS: [(Opt, &str); 109] = [
     (Opt::ShotNoFile, "topbar-shot-no-file.txt"),
     (Opt::ShotFormat, "topbar-shot-format.txt"),
     (Opt::ShotQuality, "topbar-shot-quality.txt"),
-    (Opt::ShotUpload, "topbar-shot-upload.txt"),
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
     (Opt::NoDragSnap, "topbar-no-drag-snap.txt"), // 1: dropping a window on a screen edge leaves it as it is (#936)

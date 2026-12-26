@@ -119,7 +119,7 @@ fn tooltip_label(act: SelAction) -> &'static str {
 
 /// Floating Windows 11-style hover tooltip pill for the compact icon-only Photo selection bar.
 pub(super) unsafe fn draw_tooltip(dc: HDC, s: &St, sb: &SelBarLayout) {
-    if s.video || s.open_menu.is_some() { return; }
+    if s.video || s.open_menu.is_some() || s.upload_menu { return; }
     let Some(act) = s.hover_sel else { return };
     let label = tooltip_label(act);
     if label.is_empty() { return; }

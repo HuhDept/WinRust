@@ -5,12 +5,13 @@ mod layout;
 mod hit;
 
 pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
-pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect};
-pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
+pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect, upload_menu_layout, UploadMenuLayout};
+pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, sel_action_rect, hit_upload_menu, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shotup::Expiry;
 
     fn sel_bar_layout(sel: Rect, bounds: Rect, top: Rect, video: bool, undo: bool, scale: f32) -> SelBarLayout {
         selection_layout(sel, bounds, top, video, undo, scale, &[])
@@ -67,7 +68,7 @@ mod tests {
         let top = top_bar_layout(bounds, 1.0).bar;
         let sel = Rect { left: 200, top: 200, right: 900, bottom: 500 };
         let bar = sel_bar_layout(sel, bounds, top, false, true, 1.0);
-        assert!(bar.bar.w() < 500, "icon-only bar should stay compact, got {}", bar.bar.w());
+        assert!(bar.bar.w() < 530, "icon-only bar should stay compact, got {}", bar.bar.w());
         assert_eq!(sel_tool_rect(&bar, Tool::Pen).unwrap().w(), 32);
         assert_eq!(bar.items.iter().find(|(a, _)| *a == SelAction::Copy).unwrap().1.w(), 32);
         let shapes = sel_tool_rect(&bar, Tool::Rect).unwrap();
@@ -140,12 +141,12 @@ mod tests {
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
         assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Group(ToolGroup::Shapes)));
-        // Grouped tools sit in the tools section, and OCR sits in the actions section between Save and Copy
+        // Grouped tools sit in the tools section, and Upload + OCR sit in the actions section between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
         assert!(pos(SelAction::Group(ToolGroup::Shapes)) < pos(SelAction::Tool(Tool::Text)));
         assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Group(ToolGroup::Privacy)));
         assert!(pos(SelAction::Group(ToolGroup::Privacy)) < pos(SelAction::Scroll));
-        assert!(pos(SelAction::Save) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
+        assert!(pos(SelAction::Save) < pos(SelAction::Upload) && pos(SelAction::Upload) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);
@@ -155,6 +156,31 @@ mod tests {
         for &(act, r) in &sb_low.items {
             assert_eq!(hit_sel_bar(&sb_low, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
+    }
+
+    #[test]
+    fn upload_menu_attaches_to_the_button_and_keeps_to_the_screen() {
+        let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
+        let tb = top_bar_layout(bounds, 1.0);
+        let sel = Rect { left: 200, top: 200, right: 600, bottom: 400 };
+        let sb = sel_bar_layout(sel, bounds, tb.bar, false, false, 1.0);
+        let anchor = sel_action_rect(&sb, SelAction::Upload).unwrap();
+        let m = upload_menu_layout(anchor, bounds, 1.0);
+        assert_eq!(m.items.map(|(e, _)| e), Expiry::ALL);
+        assert_eq!(m.menu.top, anchor.bottom + 8);
+        assert!(m.menu.left >= bounds.left);
+        for (e, r) in m.items {
+            assert_eq!(hit_upload_menu(&m, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(e));
+        }
+        assert_eq!(hit_upload_menu(&m, (m.menu.left, m.menu.top)), None);
+
+        let edge = Rect { left: 1240, top: 20, right: 1270, bottom: 50 };
+        let m_edge = upload_menu_layout(edge, bounds, 1.0);
+        assert!(m_edge.menu.left >= bounds.left && m_edge.menu.right <= bounds.right - 4);
+        let low = Rect { left: 1000, top: 680, right: 1100, bottom: 712 };
+        let m_low = upload_menu_layout(low, bounds, 1.0);
+        assert_eq!(m_low.menu.bottom, low.top - 8);
+        assert!(m_low.menu.right <= bounds.right - 4);
     }
 
     #[test]
