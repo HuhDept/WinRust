@@ -130,8 +130,8 @@ impl Action {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Pin => t!("Закрепить в быстром доступе", "Pin to Quick access", ar: "التثبيت في الوصول السريع", ja: "クイック アクセスにピン留め", pt: "Fixar no Acesso rápido", zh: "固定到快速访问", es: "Anclar a Acceso rápido", de: "An Schnellzugriff anheften", fr: "Épingler à l’accès rapide", tr: "Hızlı erişime sabitle", tw: "釘選到快速存取", uk: "Закріпити у швидкому доступі"),
-            Self::Unpin => t!("Открепить от быстрого доступа", "Unpin from Quick access", ar: "إلغاء التثبيت من الوصول السريع", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定", es: "Desanclar de Acceso rápido", de: "Von Schnellzugriff lösen", fr: "Désépingler de l’accès rapide", tr: "Hızlı erişimden kaldır", tw: "從快速存取取消釘選", uk: "Відкріпити від швидкого доступу"),
+            Self::Pin => t!("Закрепить в быстром доступе", "Pin to Quick access", ar: "التثبيت في الوصول السريع", ja: "クイック アクセスにピン留め", pt: "Fixar no Acesso rápido", zh: "固定到快速访问", es: "Anclar a Acceso rápido", de: "An Schnellzugriff anheften", fr: "Épingler à l’accès rapide", tr: "Hızlı erişime sabitle", tw: "釘選到快速存取", uk: "Закріпити у швидкому доступі", ko: "빠른 액세스에 고정"),
+            Self::Unpin => t!("Открепить от быстрого доступа", "Unpin from Quick access", ar: "إلغاء التثبيت من الوصول السريع", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定", es: "Desanclar de Acceso rápido", de: "Von Schnellzugriff lösen", fr: "Désépingler de l’accès rapide", tr: "Hızlı erişimden kaldır", tw: "從快速存取取消釘選", uk: "Відкріпити від швидкого доступу", ko: "빠른 액세스에서 고정 해제"),
         }
     }
 }

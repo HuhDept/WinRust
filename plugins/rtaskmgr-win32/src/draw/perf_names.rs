@@ -8,7 +8,7 @@ pub fn conn_name(adapter: &str) -> &'static str {
     } else if l.contains("bluetooth") {
         "Bluetooth"
     } else if l.contains("vmware") || l.contains("virtual") || l.contains("hyper-v") || l.contains("vethernet") || l.contains("vpn") || l.contains("tap-") || l.contains("tunnel") {
-        t!("Виртуальный адаптер", "Virtual adapter", ja: "仮想アダプター", pt: "Adaptador virtual", zh: "虚拟适配器", es: "Adaptador virtual", de: "Virtueller Adapter", fr: "Adaptateur virtuel", tr: "Sanal bağdaştırıcı", tw: "虛擬介面卡", uk: "Віртуальний адаптер")
+        t!("Виртуальный адаптер", "Virtual adapter", ja: "仮想アダプター", pt: "Adaptador virtual", zh: "虚拟适配器", es: "Adaptador virtual", de: "Virtueller Adapter", fr: "Adaptateur virtuel", tr: "Sanal bağdaştırıcı", tw: "虛擬介面卡", uk: "Віртуальний адаптер", ko: "가상 어댑터")
     } else {
         "Ethernet"
     }
@@ -16,7 +16,7 @@ pub fn conn_name(adapter: &str) -> &'static str {
 
 /// "Disk 0 (C:)". A disk without a letter, of another system or not formatted, has nothing to put in the brackets.
 pub(super) fn disk_title(number: u32, letters: &str) -> String {
-    let mut title = tf!("Диск {} ({})", "Disk {} ({})", ja: "ディスク {} ({})", pt: "Disco {} ({})", zh: "磁盘 {}（{}）", es: "Disco {} ({})", de: "Datenträger {} ({})", fr: "Disque {} ({})", tw: "磁碟 {}（{}）", uk: "Диск {} ({})", number, letters);
+    let mut title = tf!("Диск {} ({})", "Disk {} ({})", ja: "ディスク {} ({})", pt: "Disco {} ({})", zh: "磁盘 {}（{}）", es: "Disco {} ({})", de: "Datenträger {} ({})", fr: "Disque {} ({})", tw: "磁碟 {}（{}）", uk: "Диск {} ({})", ko: "디스크 {} ({})", number, letters);
     if letters.is_empty() { title.truncate(title.trim_end_matches([' ', '(', ')', '（', '）']).len()); }
     title
 }

@@ -90,7 +90,7 @@ pub(super) fn open(h: HWND, p: PathBuf) {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
     load_subs(h, &p.with_extension("srt"));
-    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", ar: "المشغّل", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı")));
+    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", ar: "المشغّل", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı", ko: "플레이어")));
     WAIT.set(1);
 }
 
@@ -129,7 +129,7 @@ pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
         files = read_text(&files[0]).map(|t| m3u(&t, &dir)).unwrap_or_default();
         files.retain(|f| is_media(f));
         if files.is_empty() {
-            return info(h, t!("В списке нет файлов", "The list has no files", ar: "لا توجد ملفات في القائمة", tw: "播放清單中沒有檔案", uk: "У списку немає файлів", es: "La lista no tiene archivos", fr: "La liste ne contient aucun fichier", de: "Die Liste enthält keine Dateien", tr: "Listede dosya yok"));
+            return info(h, t!("В списке нет файлов", "The list has no files", ar: "لا توجد ملفات في القائمة", tw: "播放清單中沒有檔案", uk: "У списку немає файлів", es: "La lista no tiene archivos", fr: "La liste ne contient aucun fichier", de: "Die Liste enthält keine Dateien", tr: "Listede dosya yok", ko: "목록에 파일이 없습니다"));
         }
     } else if files.len() < 2 {
         set_list(vec![]);
@@ -251,7 +251,7 @@ pub(super) fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", ar: "لا يمكن تشغيل هذا الملف (برنامج ترميز مفقود؟)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)"));
+                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", ar: "لا يمكن تشغيل هذا الملف (برنامج ترميز مفقود؟)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)", ko: "이 파일을 재생할 수 없습니다. 코덱이 없을 수 있습니다."));
             }
         }
     } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {

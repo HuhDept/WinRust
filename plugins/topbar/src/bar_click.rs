@@ -50,7 +50,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             NetRightClick::SettingsMenu => {
                 // right click with no wireless adapter: only Network settings (like Windows 11's Ethernet icon)
                 let items = vec![
-                    fly::MItem::new(t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі")),
+                    fly::MItem::new(t!("Параметры сети", "Network settings", ar: "إعدادات الشبكة", ja: "ネットワーク設定", pt: "Configurações de rede", zh: "网络设置", es: "Configuración de red", de: "Netzwerkeinstellungen", fr: "Paramètres réseau", tr: "Ağ ayarları", tw: "網路設定", uk: "Параметри мережі", ko: "네트워크 설정")),
                 ];
                 fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), WIFI_I), None, items, |_| {
                     open(&wide("ms-settings:network"));

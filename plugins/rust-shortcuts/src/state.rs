@@ -139,12 +139,8 @@ pub(crate) fn smoothstep(t: f32) -> f32 {
 
 pub(crate) fn matches_text(label: &str, tool_name: &str, tool_id: &str, sc: Shortcut, query: &str) -> bool {
     let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return true;
-    }
-    label.to_lowercase().contains(&q)
-        || tool_name.to_lowercase().contains(&q)
-        || tool_id.to_lowercase().contains(&q)
+    q.is_empty()
+        || [label, tool_name, tool_id].iter().any(|s| s.to_lowercase().contains(&q))
         || sc.display().to_lowercase().contains(&q)
         || sc.format().to_lowercase().contains(&q)
 }
@@ -320,6 +316,7 @@ mod tests {
         assert!(!matches_query(Action::BarTile, sc, "photoview"));
         let search_sc = Shortcut::parse("Alt+Space", true).unwrap();
         assert!(matches_query(Action::SearchOpen, search_sc, "alt+space"));
+        assert!(matches_text("검색 열기", "검색 (rust-search)", "rust-search", search_sc, "열기"));
         assert!(matches_text("Открыть поиск", "Поиск (rust-search)", "rust-search", search_sc, "поиск"));
         assert!(matches_text("Открыть поиск", "Поиск (rust-search)", "rust-search", search_sc, "ПОИСК"));
     }

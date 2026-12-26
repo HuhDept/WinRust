@@ -69,7 +69,7 @@ pub fn parse_manifest_version(text: &str) -> Option<String> {
 
 /// What the updater logs and saves when there was nothing to replace.
 pub fn up_to_date(version: &str) -> String {
-    tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", uk: "{}: усе актуально", version)
+    tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", uk: "{}: усе актуально", ko: "{}: 최신 상태", version)
 }
 
 /// How `up_to_date` ends in each language: the saved note stays in the language of the moment it was written.

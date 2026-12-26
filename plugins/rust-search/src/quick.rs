@@ -50,24 +50,24 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         let mut p: Vec<(u32, String)> = procs().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
         p.sort_by_key(|a| a.1.to_lowercase());
         for (pid, n) in p.into_iter().take(6) {
-            v.push(row(&tf!("Завершить {n}", "End {n}", ar: "إنهاء {n}", ja: "{n} を終了", pt: "Encerrar {n}", zh: "结束 {n}", es: "Finalizar {n}", de: "{n} beenden", fr: "Fin {n}", tr: "{n} işlemini sonlandır", tw: "結束 {n}", uk: "Завершити {n}"), &format!("PID {pid}"), "\u{E711}", &format!("kill:{pid}")));
+            v.push(row(&tf!("Завершить {n}", "End {n}", ar: "إنهاء {n}", ja: "{n} を終了", pt: "Encerrar {n}", zh: "结束 {n}", es: "Finalizar {n}", de: "{n} beenden", fr: "Fin {n}", tr: "{n} işlemini sonlandır", tw: "結束 {n}", uk: "Завершити {n}", ko: "{n} 종료"), &format!("PID {pid}"), "\u{E711}", &format!("kill:{pid}")));
         }
         return v;
     }
     let query_len = ql.chars().count();
-    // A whole tool name can be two Han characters (for example Terminal in Chinese).
+    // A whole tool name can be two Han characters or Hangul syllables.
     // Keep the three-character minimum for ordinary prefixes and mod commands.
-    let short_ideographs = query_len == 2 && ql.chars().all(|c| matches!(c,
-        '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
+    let short_localized = query_len == 2 && ql.chars().all(|c| matches!(c,
+        '\u{ac00}'..='\u{d7a3}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{20000}'..='\u{2ffff}' | '\u{30000}'..='\u{323af}'));
-    if query_len < 3 && !short_ideographs {
+    if query_len < 3 && !short_localized {
         return v;
     }
     for m in mods.iter().filter(|_| query_len >= 3) {
         if let Mod::Command { name, cmd } = m {
             if name.to_lowercase().contains(&ql) {
                 let shown = if cmd.starts_with(SCRIPT) { "" } else { cmd.as_str() }; // a script mod's command is its own name
-                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ar: "إضافة  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", es: "Mod  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
+                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ar: "إضافة  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", es: "Mod  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}", ko: "모드  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
             }
         }
     }
@@ -91,14 +91,14 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         ("ms-settings:dateandtime", "Дата и время, часовой пояс", "Date and time, time zone", "日付と時刻、タイム ゾーン", "Data e hora, fuso horário", "日期和时间、时区", "Fecha y hora, zona horaria"),
     ];
     // For a short localized Settings query, rank the Settings home above its individual pages and legacy applets.
-    let settings_home = short_ideographs
+    let settings_home = short_localized
         .then(|| crate::run::KNOWN.iter().find(|k| k.0 == "ms-settings:"))
         .flatten();
     let known = settings_home.into_iter()
         .chain(crate::run::KNOWN.iter().chain(SETTINGS).filter(|k| settings_home.is_none_or(|home| k.0 != home.0)))
         .filter(|k| !(ours && replaced(k.0) && !k.0.starts_with(&ql))).filter(|k| {
         let d = description(k).to_lowercase();
-        d.contains(&ql) || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
+        d.contains(&ql) || (!short_localized && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
     });
     for k in known.take(3) {
         v.push(row(description(k), k.0, "\u{E756}", &format!("run:{}", k.0)));
@@ -115,9 +115,9 @@ pub fn store_act(act: &str) -> Option<(bool, bool, &str)> {
 
 /// "mods" in the search card: the store opens in its own window; the folder and the how-to are one Enter away too.
 fn store_rows(v: &mut Vec<String>) {
-    v.push(row(t!("Открыть магазин модов", "Open the mod store", ar: "فتح متجر الإضافات", ja: "MOD ストアを開く", pt: "Abrir a loja de mods", zh: "打开模组商店", es: "Abrir la tienda de mods", de: "Mod-Store öffnen", fr: "Ouvrir la boutique de mods", tr: "Mod mağazasını aç", tw: "開啟模組商店", uk: "Відкрити магазин модів"), t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ar: "ميزات من المجتمع، فحصها مشرف", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором"), "\u{E719}", "store"));
-    v.push(row(t!("Папка модов", "Mods folder", ar: "مجلد الإضافات", ja: "MOD フォルダー", pt: "Pasta de mods", zh: "模组文件夹", es: "Carpeta de mods", de: "Mods-Ordner", fr: "Dossier des mods", tr: "Mod klasörü", tw: "模組資料夾", uk: "Тека модів"), r"%APPDATA%\WinRust\mods", "\u{E838}", "mods"));
-    v.push(row(t!("Сделать свой мод", "Make your own mod", ar: "إنشاء إضافتك الخاصة", ja: "自分の MOD を作る", pt: "Criar seu próprio mod", zh: "制作自己的模组", es: "Crea tu propio mod", de: "Eigenen Mod erstellen", fr: "Créez votre propre mod", tr: "Kendi modunu yap", tw: "製作自己的模組", uk: "Створити власний мод"), t!("Формат и как добавить его в магазин", "The format and how to add it to the store", ar: "التنسيق وكيفية إضافته إلى المتجر", ja: "形式とストアへの追加方法", pt: "O formato e como adicioná-lo à loja", zh: "格式以及如何加入商店", es: "El formato y cómo añadirlo a la tienda", de: "Das Format und wie man ihn zum Store hinzufügt", fr: "Le format et la procédure pour l’ajouter à la boutique", tr: "Biçim ve mağazaya ekleme rehberi", tw: "格式與如何新增至商店", uk: "Формат і як додати його до крамниці"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
+    v.push(row(t!("Открыть магазин модов", "Open the mod store", ar: "فتح متجر الإضافات", ja: "MOD ストアを開く", pt: "Abrir a loja de mods", zh: "打开模组商店", es: "Abrir la tienda de mods", de: "Mod-Store öffnen", fr: "Ouvrir la boutique de mods", tr: "Mod mağazasını aç", tw: "開啟模組商店", uk: "Відкрити магазин модів", ko: "모드 스토어 열기"), t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ar: "ميزات من المجتمع، فحصها مشرف", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором", ko: "커뮤니티에서 만들고 운영자가 검토한 기능"), "\u{E719}", "store"));
+    v.push(row(t!("Папка модов", "Mods folder", ar: "مجلد الإضافات", ja: "MOD フォルダー", pt: "Pasta de mods", zh: "模组文件夹", es: "Carpeta de mods", de: "Mods-Ordner", fr: "Dossier des mods", tr: "Mod klasörü", tw: "模組資料夾", uk: "Тека модів", ko: "모드 폴더"), r"%APPDATA%\WinRust\mods", "\u{E838}", "mods"));
+    v.push(row(t!("Сделать свой мод", "Make your own mod", ar: "إنشاء إضافتك الخاصة", ja: "自分の MOD を作る", pt: "Criar seu próprio mod", zh: "制作自己的模组", es: "Crea tu propio mod", de: "Eigenen Mod erstellen", fr: "Créez votre propre mod", tr: "Kendi modunu yap", tw: "製作自己的模組", uk: "Створити власний мод", ko: "나만의 모드 만들기"), t!("Формат и как добавить его в магазин", "The format and how to add it to the store", ar: "التنسيق وكيفية إضافته إلى المتجر", ja: "形式とストアへの追加方法", pt: "O formato e como adicioná-lo à loja", zh: "格式以及如何加入商店", es: "El formato y cómo añadirlo a la tienda", de: "Das Format und wie man ihn zum Store hinzufügt", fr: "Le format et la procédure pour l’ajouter à la boutique", tr: "Biçim ve mağazaya ekleme rehberi", tw: "格式與如何新增至商店", uk: "Формат і як додати його до крамниці", ko: "모드 형식과 스토어 등록 방법"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
 }
 
 /// Normalize calculator input without changing the original search query.
@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn two_ideograph_localized_tool_queries() {
+    fn two_character_localized_tool_queries() {
         use winrust_common::Lang;
         let simplified = "\u{7ec8}\u{7aef}";
         let traditional = "\u{7d42}\u{7aef}";
@@ -306,6 +306,9 @@ mod tests {
         let assert_top = |q: &str, lang, title: &str, action: &str| {
             assert_eq!(actions(q, lang).first(), Some(&(title.to_owned(), action.to_owned())), "query {q:?}");
         };
+        assert_top("설정", Lang::Ko, "Windows 설정", "run:ms-settings:");
+        assert_top("계산기", Lang::Ko, "계산기", "run:calc");
+        assert_top("언어", Lang::Ko, "언어 및 지역", "run:ms-settings:regionlanguage");
         assert_top("设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
         assert_top("設定", Lang::ZhTw, "Windows 設定", "run:ms-settings:");
         assert_top("语言", Lang::Zh, "语言和区域", "run:ms-settings:regionlanguage");

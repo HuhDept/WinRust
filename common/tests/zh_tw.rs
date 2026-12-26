@@ -26,6 +26,7 @@ fn isolated_switch() {
     for (tag, want, label) in [
         ("en", Lang::En, "Open search"),
         ("\u{feff}zh-TW\r\n", Lang::ZhTw, "開啟檔案搜尋"),
+        ("ko-KR", Lang::Ko, "검색 열기"),
         ("zh_CN", Lang::Zh, "打开文件搜索"),
         ("zh-Hant", Lang::ZhTw, "開啟檔案搜尋"),
         ("invalid", Lang::En, "Open search"),
@@ -35,7 +36,16 @@ fn isolated_switch() {
         assert_eq!(lang(), want);
         assert_eq!(Action::SearchOpen.label(), label);
         assert_eq!(Action::SearchOpen.id(), "search.open");
-        assert_eq!(tables::start_name("WinRust Notepad"), if want == Lang::ZhTw { "WinRust 記事本" } else { "WinRust Notepad" });
+        let notepad = match want {
+            Lang::ZhTw => "WinRust 記事本",
+            Lang::Ko => "WinRust 메모장",
+            _ => "WinRust Notepad",
+        };
+        assert_eq!(tables::start_name("WinRust Notepad"), notepad);
+        if want == Lang::Ko {
+            assert_eq!(tables::extra("File search", "File search"), "파일 검색");
+            assert_eq!(tables::extra("Text file", "Text file"), "텍스트 파일");
+        }
         assert_eq!(tables::start_name("My Notepad"), "My Notepad");
         if want == Lang::ZhTw {
             assert_eq!(tables::extra("Notepad", "Notepad"), "記事本");
