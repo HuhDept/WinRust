@@ -1,12 +1,12 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, accent_argb, draw_stack_on_outline, draw_pin_tile, draw_drag_ghost, draw_start_footer};
+use super::start_tiles::{lerp_rect, tile_inset, subtle_hover, accent_argb, draw_stack_on_outline, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
     let card = card();
-    let px = icon_px();
+    let icons = start_icon_sizes();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
@@ -54,6 +54,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let f = &layout.filtered;
     let pin_items = lock_pins().items.clone();
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
+    warm_pin_names(&pin_items);
     let apps = lock_apps();
 
     let saved = SaveDC(dc);
@@ -115,7 +116,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                 }
                 let is_hot = !drag_on && over == Some(Act::PinItem(*idx));
                 row_glow(dc, 2_000_000 + *idx as i32, is_hot, box_rc, base, if sel { mix(hov, pal().accent, 0.16) } else { hov }, sc(8));
-                draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, px);
+                draw_pin_tile(dc, rc, item, &apps, card, f_small, f_txt, icons.pin);
             }
             StartNode::AppRow { idx, left, top, right, bottom, tile } => {
                 let rc = start_node_rect(*left, *top, *right, *bottom, sy);
@@ -140,33 +141,30 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                     fill(dc, RECT { left: rc.left, top: rc.top + sc(10), right: rc.left + sc(3), bottom: rc.bottom - sc(10) }, pal().accent, sc(3));
                 }
                 let recent = layout.horizontal_recent && *idx < layout.recent_count;
-                let icon_size = if recent { px.min(sc(28)).min((rc.right - rc.left - sc(8)).max(1)) } else { px };
+                let icon_size = if recent { icons.recent.min((rc.right - rc.left - sc(8)).max(1)) } else if *tile { icons.pin } else { icons.list };
                 let folder = app.path_str.strip_prefix(GROUP);
                 if folder.is_some() {
                     SelectObject(dc, f_glyph);
-                    let at = if *tile { RECT { top: rc.top + sc(8), bottom: rc.top + sc(16) + px, ..rc } } else { RECT { left: rc.left + sc(8), right: rc.left + sc(44), ..rc } };
+                    let at = if *tile { RECT { top: rc.top + sc(10), bottom: rc.top + sc(10) + icon_size, ..rc } } else { RECT { left: rc.left + sc(10), right: rc.left + sc(38), ..rc } };
                     text(dc, if folder == Some(lock_open_group().as_str()) { "\u{E70D}" } else { "\u{E8B7}" }, at, pal().accent, DT_CENTER);
                     SelectObject(dc, f_txt);
                 } else {
-                    let ic = cached_icon(&app.path, px);
+                    let ic = cached_icon(&app.path, icons.pin);
                     if !ic.is_null() {
-                        let (ix, iy) = if *tile { ((rc.left + rc.right - icon_size) / 2, rc.top + sc(if recent { 7 } else { 12 })) } else { (rc.left + sc(13), (rc.top + rc.bottom - icon_size) / 2) };
+                        let (ix, iy) = if *tile { ((rc.left + rc.right - icon_size) / 2, rc.top + sc(if recent { 7 } else { 10 })) } else { (rc.left + sc(12), (rc.top + rc.bottom - icon_size) / 2) };
                         crate::mac::draw_icon(dc, ic, ix as f32, iy as f32, icon_size as f32, 0.0);
                     }
                 }
                 if *tile {
                     SelectObject(dc, f_small);
-                    let inset = sc(6).min((rc.right - rc.left) / 4);
-                    let label_top = rc.top + sc(if recent { 12 } else { 16 }) + icon_size;
-                    text(dc, &app.name, RECT { left: rc.left + inset, top: label_top, right: rc.right - inset, bottom: rc.bottom - sc(6) }, pal().text, DT_CENTER);
+                    let inset = sc(if recent { 6 } else { 4 }).min((rc.right - rc.left) / 4);
+                    let label_rc = RECT { left: rc.left + inset, top: rc.top + sc(if recent { 11 } else { 14 }) + icon_size, right: rc.right - inset, bottom: rc.bottom - sc(4) };
+                    if recent { text(dc, &app.name, label_rc, pal().text, DT_CENTER); } else { draw_tile_label(dc, &app.name, label_rc); }
                     SelectObject(dc, f_txt);
                     continue;
                 }
-                text(dc, &app.name, RECT { left: rc.left + sc(52), top: rc.top, right: rc.right - sc(110), bottom: rc.bottom }, pal().text, DT_LEFT);
-                SelectObject(dc, f_small);
                 let kind = if sel && !q.is_empty() { "Enter ↵" } else if app.is_store { t!("Приложение", "App", ja: "アプリ", pt: "App", zh: "应用", es: "Aplicación", fr: "Application", tr: "Uygulama", tw: "應用程式", uk: "Програма") } else { "" };
-                text(dc, kind, RECT { left: rc.right - sc(110), top: rc.top, right: rc.right - sc(14), bottom: rc.bottom }, pal().dim, DT_RIGHT);
-                SelectObject(dc, f_txt);
+                draw_list_row_text(dc, rc, rc.left + sc(46), &app.name, kind, f_txt, f_small);
             }
         }
     }
@@ -183,9 +181,9 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     }
 
     if q.is_empty() {
-        paint_open_group(dc, w, h, &apps, card, f_small, f_txt, f_title, px, active_drag);
+        paint_open_group(dc, w, h, &apps, card, f_small, f_txt, f_title, icons.pin, active_drag);
         if let Some(d) = active_drag {
-            draw_drag_ghost(dc, d, &pin_items, &apps, card, f_small, f_txt, px);
+            draw_drag_ghost(dc, d, &pin_items, &apps, card, f_small, f_txt, icons.pin);
         }
     }
 }
