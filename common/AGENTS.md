@@ -9,7 +9,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 
 - `t!(ru, en, ja: .., pt: .., zh: .., ..)` is a text in the current language; `tf!` is `format!` with the same arms (checked at compile time).
   A language without its arm shows English.
-- Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
+- Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk, ar, pl. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
 - `lang!()` and `en!()` return Russian under `cfg!(test)`, so unit tests keep Russian expectations. Use them, not `lang()`, in code that has tests.
 - Static tables of texts go through `tables.rs` (keyed by the English text; exempt from ADR-0001 line limits as a lookup data table).
 
@@ -26,7 +26,8 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `mft.rs`, `mft_walk.rs`, `mft_runs.rs` | NTFS MFT reader and data-run decoding, directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
 | `search/`, `apps/`, `content/`, `extract.rs` | rust-search pipe client and exclusion/pin rules (`search/{mod,rules}.rs`; `folder.rs` = names inside one folder), Start Menu / AppsFolder catalog (`apps/{mod,shell}.rs`, feature `apps`), search inside files (`content/{mod,stamp,cache}.rs`), text extraction |
 | `power_mode.rs` | Windows' power mode (efficiency / balanced / performance), the undocumented overlay calls |
-| `launch/`, `settings/`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs` | shell-less versions of what Explorer normally does (`launch/{mod,paths}.rs`, `settings/{mod,explorer}.rs`); for elevated programs `launch::trust_env` and `launch::as_user` |
+| `launch/`, `settings/`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs`, `window_memory.rs` (a window opens with the size and place it closed with) | shell-less versions of what Explorer normally does (`launch/{mod,paths}.rs`, `settings/{mod,explorer}.rs`); for elevated programs `launch::trust_env` and `launch::as_user` |
+| `startmenu.rs` | per-user Start menu appearance preferences (`%APPDATA%\WinRust\start-menu.txt`, legacy grid migration, reload broadcast) |
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
 | `numbers.rs` | commas and percents as typed into the two calculators (wintools, rust-search) |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, age-aware Temp cleaning (`clean_dir`), the desktop wallpaper bitmap |
@@ -35,7 +36,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `scrollbar.rs` | the thumb of a scrollbar a window draws itself: its place, a press on the strip, dragging it (pure, tested) |
 | `quiet.rs` | the "Do not disturb" switch shared by the bar and the notification centre |
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\WinRust\<name>-crash.log` |
-| `vulkan.rs` | `crashed()`: a Vulkan driver crashed one of our programs before, so rust-glass draws without Vulkan (#1727); notes such a crash in `%LOCALAPPDATA%\WinRust\vulkan-crash.txt` |
+| `vulkan.rs` | `avoid()`: a Vulkan driver crashed one of our programs before, or is an old Intel one known to crash, so rust-glass draws without Vulkan (#1727); notes a crash in `%LOCALAPPDATA%\WinRust\vulkan-crash.txt` |
 | `terminal.rs` | the WinRust look in Windows Terminal (a JSON fragment under %LOCALAPPDATA%, the scheme follows `style::broadcast`) and the logo greeting in cmd (`rust-settings --fetch`, through `Command Processor\AutoRun`) |
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
 | `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |

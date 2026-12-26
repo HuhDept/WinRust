@@ -43,20 +43,20 @@ pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
 }
 
 /// "New" as the menus show it.
-pub(super) fn new_label() -> &'static str { t!("Создать", "New", ar: "جديد", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", ko: "새로 만들기", uk: "Створити") }
+pub(super) fn new_label() -> &'static str { t!("Создать", "New", ar: "جديد", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", ko: "새로 만들기", uk: "Створити", pl: "Nowy") }
 
 /// The menu entry that makes a folder.
-pub(super) fn new_folder_label() -> &'static str { t!("Новая папка", "New folder", ar: "مجلد جديد", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾", ko: "새 폴더", uk: "Нова тека") }
+pub(super) fn new_folder_label() -> &'static str { t!("Новая папка", "New folder", ar: "مجلد جديد", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾", ko: "새 폴더", uk: "Нова тека", pl: "Nowy folder") }
 
 /// The menu entry that makes a text document.
-pub(super) fn new_text_label() -> &'static str { t!("Новый текстовый файл", "New text file", ar: "ملف نصي جديد", ja: "新しいテキスト ドキュメント", pt: "Novo arquivo de texto", zh: "新建文本文件", es: "Nuevo archivo de texto", de: "Neue Textdatei", fr: "Nouveau fichier texte", tr: "Yeni metin dosyası", tw: "新增文字檔", ko: "새 텍스트 파일", uk: "Новий текстовий файл") }
+pub(super) fn new_text_label() -> &'static str { t!("Новый текстовый файл", "New text file", ar: "ملف نصي جديد", ja: "新しいテキスト ドキュメント", pt: "Novo arquivo de texto", zh: "新建文本文件", es: "Nuevo archivo de texto", de: "Neue Textdatei", fr: "Nouveau fichier texte", tr: "Yeni metin dosyası", tw: "新增文字檔", ko: "새 텍스트 파일", uk: "Новий текстовий файл", pl: "Nowy plik tekstowy") }
 
 /// The name a new text document gets on disk.
-pub(super) fn new_text_name() -> &'static str { t!("Новый текстовый документ.txt", "New text document.txt", ar: "مستند نصي جديد.txt", ja: "新しいテキスト ドキュメント.txt", pt: "Novo documento de texto.txt", zh: "新建文本文档.txt", es: "Nuevo documento de texto.txt", de: "Neues Textdokument.txt", fr: "Nouveau document texte.txt", tr: "Yeni metin belgesi.txt", tw: "新增文字文件.txt", ko: "새 텍스트 문서.txt", uk: "Новий текстовий документ.txt") }
+pub(super) fn new_text_name() -> &'static str { t!("Новый текстовый документ.txt", "New text document.txt", ar: "مستند نصي جديد.txt", ja: "新しいテキスト ドキュメント.txt", pt: "Novo documento de texto.txt", zh: "新建文本文档.txt", es: "Nuevo documento de texto.txt", de: "Neues Textdokument.txt", fr: "Nouveau document texte.txt", tr: "Yeni metin belgesi.txt", tw: "新增文字文件.txt", ko: "새 텍스트 문서.txt", uk: "Новий текстовий документ.txt", pl: "Nowy dokument tekstowy.txt") }
 
 /// True when the current view can get new items: a real folder (not This PC, an archive, a phone or the Recycle Bin) and not search results.
 pub(super) fn can_create(dir: &Path) -> bool {
-    !ui::searching() && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf())
+    !ui::searching() && !no_folder(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf())
 }
 
 /// The name a new item gets on try `n`: "New folder", "New folder (2)", ...; a file keeps its extension.
@@ -67,7 +67,7 @@ pub(super) fn new_entry_name(base: &str, folder: bool, n: u32) -> String {
 }
 
 pub(super) fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> String {
-    tf!("Не удалось создать «{}» в папке {}: {}", "Couldn't create \"{}\" in {}: {}", ar: "تعذر إنشاء \"{}\" في {}: {}", ja: "{} を {} に作成できませんでした: {}", pt: "Não foi possível criar \"{}\" em {}: {}", zh: "无法创建“{}”（{}）：{}", es: "No se pudo crear \"{}\" en {}: {}", de: "\"{}\" konnte in {} nicht erstellt werden: {}", fr: "Impossible de créer « {} » dans {} : {}", tr: "\"{}\" {} klasöründe oluşturulamadı: {}", tw: "無法建立「{}」（{}）：{}", ko: "{}을(를) {}에 만들 수 없습니다: {}", uk: "Не вдалося створити «{}» у теці {}: {}", name, dir.display(), e)
+    tf!("Не удалось создать «{}» в папке {}: {}", "Couldn't create \"{}\" in {}: {}", ar: "تعذر إنشاء \"{}\" في {}: {}", ja: "{} を {} に作成できませんでした: {}", pt: "Não foi possível criar \"{}\" em {}: {}", zh: "无法创建“{}”（{}）：{}", es: "No se pudo crear \"{}\" en {}: {}", de: "\"{}\" konnte in {} nicht erstellt werden: {}", fr: "Impossible de créer « {} » dans {} : {}", tr: "\"{}\" {} klasöründe oluşturulamadı: {}", tw: "無法建立「{}」（{}）：{}", ko: "{}을(를) {}에 만들 수 없습니다: {}", uk: "Не вдалося створити «{}» у теці {}: {}", pl: "Nie udało się utworzyć „{}” w {}: {}", name, dir.display(), e)
 }
 
 /// New folder / new empty file with a free name ("New folder", "New folder (2)", ...); returns the name it got.
@@ -80,7 +80,7 @@ pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<Optio
 
 pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<Option<String>, String> {
     if zipx::split_zip(dir).is_some() {
-        return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ar: "هذا المجلد داخل أرشيف: لا يمكن إنشاء عناصر جديدة هنا", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다", uk: "Ця тека всередині архіву: тут не можна створювати файли й теки").to_string());
+        return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ar: "هذا المجلد داخل أرشيف: لا يمكن إنشاء عناصر جديدة هنا", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다", uk: "Ця тека всередині архіву: тут не можна створювати файли й теки", pl: "Ten folder znajduje się w archiwum: nie można tu tworzyć nowych elementów").to_string());
     }
     let mut last = (new_entry_name(base, folder, 1), None);
     for n in 1..=9999u32 {
@@ -157,8 +157,10 @@ mod open;
 pub(crate) use open::{is_lnk, link_runas, shell_execute_path};
 mod paste;
 mod pasted;
+mod shell_transfer;
 pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;
+pub(crate) use shell_transfer::{AfterTransfer, DropTransfer, ShellTransferDone, finish_shell_transfer};
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
@@ -168,7 +170,7 @@ pub(super) fn warn(h: HWND, text: &str) {
 
 /// What to say when `path` did not open; `why`: Windows' own words, if there are any.
 pub(super) fn not_opened_text(path: &Path, why: &str) -> String {
-    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", path.to_string_lossy());
+    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", pl: "Nie udało się otworzyć „{}”", path.to_string_lossy());
     format!("{header}\n\n{why}").trim_end().to_string()
 }
 
@@ -195,6 +197,9 @@ pub(super) fn zip_open(desktop: bool, default_app: bool) -> ZipOpen {
 
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
+    // a namespace row of the desktop (Recycle Bin, This PC, Control Panel, Network): desk_sys opens it, the rest of
+    // this function only ever sees real files
+    if activate_row(h, &p) { return; }
     // a file inside a zip: a real copy in the temp folder first
     if !is_dir && taken_by_job(h, std::slice::from_ref(&p), true) { return; }
     let p = match zip_names(std::slice::from_ref(&p)) {
@@ -208,11 +213,20 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if is_dir && unc_server(&p).is_some() { open_path(h, p) } // a computer: its shares are read, and a password asked for, on a worker
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
-    else { shell_open(h, p); }
+    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
+        winrust_common::files::add_to_recent(&p);
+        let _ = std::process::Command::new(exe).arg(&p).spawn();
+    }
+    else {
+        if !is_dir && p.is_file() {
+            winrust_common::files::add_to_recent(&p);
+        }
+        shell_open(h, p);
+    }
 }
 
 /// Opens a file with the user's default program on a worker thread (a zip too, when the folder menu's option is on,

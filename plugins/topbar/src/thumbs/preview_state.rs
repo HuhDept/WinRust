@@ -40,7 +40,7 @@ pub(super) struct PvState {
     pub(super) media: Vec<bool>,
     pub(super) media_hot: Option<(usize, u8)>,
     pub(super) tb: Vec<Vec<TbButton>>,
-    pub(super) cx: i32,
+    pub(super) cx: i32, // the button's screen x or y, before the popup is clamped to its monitor
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -241,7 +241,7 @@ pub(super) unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
             names.push(name);
         }
     }
-    let base = t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група", fr: "Groupe", de: "Gruppe", tr: "Grup");
+    let base = t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група", fr: "Groupe", de: "Gruppe", tr: "Grup", pl: "Grupa");
     if names.is_empty() {
         format!("{base} ({})", members.len())
     } else if names.len() == 1 {

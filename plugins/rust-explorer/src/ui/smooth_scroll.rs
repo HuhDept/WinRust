@@ -54,7 +54,7 @@ pub(crate) fn toggle() {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Плавная прокрутка", "Smooth scrolling", ja: "スムーズ スクロール", pt: "Rolagem suave", zh: "平滑滚动", cs: "Plynulé posouvání", es: "Desplazamiento suave", de: "Sanftes Scrollen", fr: "Défilement fluide", tr: "Yumuşak kaydırma", tw: "平滑捲動", ko: "부드러운 스크롤", uk: "Плавне прокручування")
+    t!("Плавная прокрутка", "Smooth scrolling", ja: "スムーズ スクロール", pt: "Rolagem suave", zh: "平滑滚动", cs: "Plynulé posouvání", es: "Desplazamiento suave", de: "Sanftes Scrollen", fr: "Défilement fluide", tr: "Yumuşak kaydırma", tw: "平滑捲動", ko: "부드러운 스크롤", uk: "Плавне прокручування", pl: "Płynne przewijanie")
 }
 
 /// Pure exponential smooth-scroll accumulator for one list control.
@@ -175,7 +175,7 @@ pub(crate) fn cancel_all() {
 /// Intercepts vertical `WM_MOUSEWHEEL` on a folder list when smooth scrolling is enabled.
 /// Returns `true` when consumed; returns `false` for Ctrl/Shift modifiers, desktop, disabled state or zero lines.
 pub(crate) unsafe fn on_wheel(h: HWND, wp: WPARAM) -> bool {
-    if !on() || desk() { return false; }
+    if !on() || desk() || SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_LIST as isize { return false; }
     let keys = (wp & 0xFFFF) as u32;
     if keys & (MK_CONTROL | MK_SHIFT) != 0 {
         cancel(h);
