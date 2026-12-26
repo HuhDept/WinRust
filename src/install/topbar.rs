@@ -126,7 +126,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
         let installed = dst.is_file();
         let had_run = super::starts_at_logon("topbar", &dst, "");
         let registration = register_bar(&dst, sid, !installed || had_run)?;
-        if registration.is_none() && !had_run && i18n::reg::exists(RUN_KEY, Some("topbar")) {
+        if registration.is_none() && !had_run && !matches!(i18n::reg::query_typed(RUN_KEY, "topbar"), Ok(None)) {
             return Err(format!(r"{RUN_KEY}\topbar"));
         }
         install_bar_files(d, &dst, sid, registration.is_some()).map_err(|e| {
@@ -150,9 +150,9 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     put(&d.join("reshell.exe"), &rsh)?;
     if logon_task("reshell", &rsh) {
-        let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
+        let _ = reg_del_val(RUN_KEY, "reshell");
     } else {
-        run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])?; // fallback
+        reg_add_str(RUN_KEY, "reshell", &format!("\"{}\"", rsh.display()))?; // fallback
     }
     let _ = winrust_common::launch::program(&rsh.to_string_lossy());
     run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
@@ -163,11 +163,11 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
             soft("topbar", Err(e));
         }
         if super::starts_at_logon("topbar", dst, "") {
-            soft("topbar", run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]));
+            soft("topbar", reg_del_val(RUN_KEY, "topbar"));
         }
     } else {
         WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
-        run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
+        reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
         if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(dst.display().to_string()); }
     }
     lyrics_install(d);
@@ -181,7 +181,7 @@ fn unblock_start() {
     for exe in i18n::shell_block::SHELL_EXES {
         let key = i18n::shell_block::ifeo_key(exe);
         if i18n::reg::get_text(&key, "Debugger").is_some_and(|d| i18n::shell_block::is_noop_debugger(&d)) {
-            soft(exe, run("reg", &["delete", &key, "/v", "Debugger", "/f"]));
+            soft(exe, reg_del_val(&key, "Debugger"));
         }
     }
 }
@@ -210,9 +210,9 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
 fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     unblock_start();
     if remove_run && super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") {
-        soft("topbar", run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]));
+        soft("topbar", reg_del_val(RUN_KEY, "topbar"));
     }
-    let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
+    let _ = reg_del_val(RUN_KEY, "reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);

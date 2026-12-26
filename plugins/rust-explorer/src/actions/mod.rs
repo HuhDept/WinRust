@@ -56,7 +56,7 @@ pub(super) fn new_text_name() -> &'static str { t!("Новый текстовы�
 
 /// True when the current view can get new items: a real folder (not This PC, an archive, a phone or the Recycle Bin) and not search results.
 pub(super) fn can_create(dir: &Path) -> bool {
-    !ui::searching() && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf())
+    !ui::searching() && !no_folder(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none() && !sh::is_portable(&dir.to_path_buf())
 }
 
 /// The name a new item gets on try `n`: "New folder", "New folder (2)", ...; a file keeps its extension.
@@ -213,6 +213,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if is_dir && unc_server(&p).is_some() { open_path(h, p) } // a computer: its shares are read, and a password asked for, on a worker
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
