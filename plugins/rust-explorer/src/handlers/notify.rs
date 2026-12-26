@@ -17,7 +17,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ITEMCHANGED | LVN_ODSTATECHANGED => {
-                if !desk() && let Some(bar) = ST.with(|s| s.try_borrow().ok().map(|s| s.tab)) && !bar.is_null() { InvalidateRect(bar, ptr::null(), 0); }
+                if !desk() && ui::win11::enabled() && let Some(bar) = ST.with(|s| s.try_borrow().ok().map(|s| s.tab)) && !bar.is_null() { InvalidateRect(bar, ptr::null(), 0); }
                 ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;

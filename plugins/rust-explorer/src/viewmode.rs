@@ -10,13 +10,13 @@ pub(super) const FIRST: usize = 200;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 /// Menu id of "Decrease space between items (compact view)" (#1786).
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
+const TITLE_TABS: usize = COMPACT_VIEW + 1;
 /// Menu id of "Alternating row colors" (#2773).
-pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
+pub(super) const ZEBRA_ROWS: usize = TITLE_TABS + 1;
 /// Menu id of "Smooth scrolling" (#2773).
 pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
-const TITLE_TABS: usize = SMOOTH_SCROLL + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = TITLE_TABS + 1;
+pub(super) const CHECKS: usize = SMOOTH_SCROLL + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -64,10 +64,10 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
+    if id == TITLE_TABS { return ui::win11::toggle(h); }
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
-    if id == TITLE_TABS { return ui::win11::toggle(h); }
     if id == CHECKS { return ui::checks::toggle(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
@@ -99,9 +99,10 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, TITLE_TABS, CHECKS] {
+        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
+        assert!(range.contains(&TITLE_TABS));
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
