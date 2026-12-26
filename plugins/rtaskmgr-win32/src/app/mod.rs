@@ -247,6 +247,7 @@ pub type StartupRead = (u32, Vec<crate::startup::Item>);
 
 pub const GATHERED: u32 = WM_APP + 0x51;
 pub const STARTUP_READ: u32 = WM_APP + 0x52;
+pub const STARTUP_SET: u32 = WM_APP + 0x53;
 
 pub(super) fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     static P: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
