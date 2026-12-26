@@ -162,6 +162,17 @@ pub(super) unsafe fn paint(hw: HWND) {
                     SelectObject(dc, f_body);
                     winrust_common::dwrite::draw_text(dc, &preview_text(s), content_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                 }
+                Content::Files(f) => {
+                    // a file glyph, the name (and how many more), the folder under it; dim when the file is gone
+                    let (ink, gone) = if files::gone(f) { (p.dim, true) } else { (p.text, false) };
+                    SelectObject(dc, f_glyph_lg);
+                    crate::text(dc, "\u{E8A5}", RECT { right: content_r.left + crate::sc(22), bottom: content_r.top + crate::sc(24), ..content_r }, if gone { p.dim } else { p.accent }, DT_CENTER);
+                    let lines = RECT { left: content_r.left + crate::sc(30), ..content_r };
+                    SelectObject(dc, f_body);
+                    winrust_common::dwrite::draw_text(dc, &files::title(f), RECT { bottom: lines.top + crate::sc(24), ..lines }, ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    SelectObject(dc, f_small);
+                    winrust_common::dwrite::draw_text(dc, files::folder(f), RECT { top: lines.top + crate::sc(26), ..lines }, p.dim, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
+                }
                 Content::Image { thumb, w: iw, h: ih, .. } => {
                     let img_area = RECT { bottom: content_r.bottom - crate::sc(16), ..content_r };
                     draw_dib_preview(dc, thumb, *iw, *ih, img_area);

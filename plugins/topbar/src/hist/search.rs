@@ -8,11 +8,12 @@ use super::*;
 /// Longer than anyone types to find a copy; the header has room for about this much.
 pub(super) const MAX_QUERY: usize = 48;
 
-/// Does the card stay while `needle` (lowercase already) is searched for? An image has no text to find.
+/// Does the card stay while `needle` (lowercase already) is searched for? An image has no text to find; files have their paths.
 fn matches(e: &Entry, needle: &str) -> bool {
     match &e.content {
         Content::Text(s) => s.to_lowercase().contains(needle),
         Content::Image { .. } => false,
+        Content::Files(f) => files::has(f, needle),
     }
 }
 

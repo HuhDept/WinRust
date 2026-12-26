@@ -38,6 +38,7 @@ pub(super) const EMPTY_H: i32 = 168;
 pub enum Content {
     Text(String),
     Image { dib: Packed, thumb: Vec<u8>, w: i32, h: i32 },
+    Files(Vec<String>), // the paths of a copy made in a file manager (#3398)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,13 +54,13 @@ impl Entry {
     pub(super) fn image_bytes(&self) -> usize {
         match &self.content {
             Content::Image { dib, thumb, .. } => dib.size() + thumb.len(),
-            Content::Text(_) => 0,
+            Content::Text(_) | Content::Files(_) => 0,
         }
     }
 
     pub(super) fn card_height(&self) -> i32 {
         match self.content {
-            Content::Text(_) => TEXT_CARD_H,
+            Content::Text(_) | Content::Files(_) => TEXT_CARD_H,
             Content::Image { .. } => IMG_CARD_H,
         }
     }
@@ -134,6 +135,7 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
 
 mod clipboard;
 mod draw;
+mod files;
 mod layout;
 pub(crate) use layout::clamp_to_work;
 mod pack;

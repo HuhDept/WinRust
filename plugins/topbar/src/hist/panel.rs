@@ -126,9 +126,12 @@ pub(super) unsafe fn paste_index(idx: usize) {
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
     close_panel();
     if let (Some(entry), Some((bar, target))) = (picked, ctx) {
-        if set_entry(bar, &entry) && !target.is_null() {
-            crate::force_fg(target);
-            crate::keys(&[VK_CONTROL, b'V' as u16]);
+        if set_entry(bar, &entry) {
+            if !target.is_null() {
+                crate::force_fg(target);
+                crate::keys(&[VK_CONTROL, b'V' as u16]);
+            }
+            HIST.with_borrow_mut(|v| store::push(v, entry.content)); // the newest again: `on_update` leaves our own copy alone
         }
     }
 }
