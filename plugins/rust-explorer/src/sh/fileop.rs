@@ -250,10 +250,16 @@ pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::syn
 
 mod extension;
 
+/// Flags for single-item Shell renames. `FOF_SILENT` suppresses the progress dialog (like Explorer) so
+/// Windows 11 26H2 shows the native "Rename File" confirmation on name collisions instead of failing inside
+/// `OperationStatusWindow` with `0x80070057` (`E_INVALIDARG`, #3014), while keeping "File In Use", folder merge
+/// and UAC prompts intact.
+const RENAME_FLAGS: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOF_SILENT.0 | FOFX_SHOWELEVATIONPROMPT.0);
+
 /// Rename through the shell: a file in use gets its "Try again" box and a taken name is asked about (#385).
 /// Returns the name the item has now, which can be another one than `new` (see `rename_sink::result`).
 /// Like `fileop`, not while ST is borrowed.
-pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<String>) { rename_with(h, from, new, FOF_ALLOWUNDO) }
+pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<String>) { rename_with(h, from, new, RENAME_FLAGS) }
 
 pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILEOPERATION_FLAGS) -> (Outcome, Option<String>) {
     if crate::exact::beyond_shell(from) {
@@ -313,5 +319,50 @@ mod tests {
         assert_eq!((outcome, name), (Outcome::Done, Some("bar".to_string())));
         assert!(crate::exact::symlink_metadata(&src).is_err());
         assert_eq!(std::fs::read_to_string(d.0.join("bar")).unwrap(), "dot");
+    }
+
+    #[test]
+    fn rename_flags_avoid_progress_window_while_keeping_prompts() {
+        assert_ne!(RENAME_FLAGS.0 & FOF_ALLOWUNDO.0, 0);
+        assert_ne!(RENAME_FLAGS.0 & FOF_SILENT.0, 0);
+        assert_ne!(RENAME_FLAGS.0 & FOFX_SHOWELEVATIONPROMPT.0, 0);
+        assert_eq!(RENAME_FLAGS.0 & FOF_NOCONFIRMATION.0, 0);
+        assert_eq!(RENAME_FLAGS.0 & FOF_NOERRORUI.0, 0);
+    }
+
+    #[test]
+    fn bat_file_rename_handles_free_case_extension_and_collision() {
+        unsafe { OleInitialize(None).unwrap() };
+        let d = TempDir(std::env::temp_dir().join(format!("winrust-fileop-bat-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&d.0);
+        std::fs::create_dir_all(&d.0).unwrap();
+
+        let bat = d.0.join("Grammar Correct (2).bat");
+        let start = d.0.join("Start.bat");
+        std::fs::write(&bat, "@echo off\r\necho a\r\n").unwrap();
+        std::fs::write(&start, "@echo off\r\necho start\r\n").unwrap();
+
+        // Free rename with production RENAME_FLAGS (no dialog shown)
+        let renamed = d.0.join("script.bat");
+        assert_eq!(rename(std::ptr::null_mut(), &bat, "script.bat"), (Outcome::Done, Some("script.bat".into())));
+        assert!(!bat.exists() && renamed.is_file());
+
+        // Case-only rename with production RENAME_FLAGS
+        assert_eq!(rename(std::ptr::null_mut(), &renamed, "Script.bat"), (Outcome::Done, Some("Script.bat".into())));
+        let actual: Vec<_> = std::fs::read_dir(&d.0).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(actual.iter().any(|n| n == "Script.bat"), "{actual:?}");
+
+        // Colliding rename against Start.bat (headless auto-confirm via FOF_RENAMEONCOLLISION | FOF_NO_UI)
+        assert_eq!(
+            rename_with(std::ptr::null_mut(), &d.0.join("Script.bat"), "start.bat", RENAME_FLAGS | FOF_RENAMEONCOLLISION | FOF_NO_UI),
+            (Outcome::Done, Some("start (2).bat".into()))
+        );
+        assert_eq!(std::fs::read_to_string(&start).unwrap(), "@echo off\r\necho start\r\n");
+        assert_eq!(std::fs::read_to_string(d.0.join("start (2).bat")).unwrap(), "@echo off\r\necho a\r\n");
+
+        // Extension change with production RENAME_FLAGS
+        assert_eq!(rename(std::ptr::null_mut(), &d.0.join("start (2).bat"), "start (2).txt"), (Outcome::Done, Some("start (2).txt".into())));
+        assert!(d.0.join("start (2).txt").is_file());
+        unsafe { OleUninitialize() };
     }
 }
