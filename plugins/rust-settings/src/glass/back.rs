@@ -151,7 +151,7 @@ fn aurora(w: usize, h: usize, base: u32, strength: f32, style: Style) -> Vec<u32
 }
 
 /// Fills `dst` (0x00RRGGBB pixels) with Aurora glows when active, or a clean uniform fill of `base` (COLORREF).
-fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strength: f32, style: Style, aurora_on: bool) {
+pub(crate) fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strength: f32, style: Style, aurora_on: bool) {
     if use_aurora(style, aurora_on) {
         let px = aurora(w, h, base, strength, style);
         dst.copy_from_slice(&px);
