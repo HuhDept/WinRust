@@ -32,13 +32,9 @@ pub(crate) fn start_night_light() {
     log(&format!("night light spawn -> {}", winrust_common::launch::new_instance(&exe, &args, "")));
 }
 
-/// The exe a Run command line points at, %VARS% expanded; None when it is not an .exe we can tell apart (scripts, URIs).
-pub(crate) fn exe_path(cmd: &str) -> Option<String> {
-    split_exe_command(cmd).map(|(exe, _)| exe)
-}
-
 pub(crate) struct Entry {
     pub(crate) cmd: String,
+    target: Target,
     run: bool,
     folder: bool,
 }
@@ -52,7 +48,7 @@ fn entries_with(run: Vec<String>, folder: Vec<String>, expand: impl Fn(&str) -> 
     // Only compare whole folder paths as Windows paths. Slashes and dots in arguments are significant.
     let paths: HashSet<_> = folder.iter().map(|c| PathBuf::from(c.trim_matches('"').to_lowercase())).collect();
     let mut indices = HashMap::<String, usize>::new();
-    let mut list: Vec<Entry> = Vec::new();
+    let mut list: Vec<(String, bool, bool)> = Vec::new();
     for (commands, from_run) in [(run, true), (folder, false)] {
         for cmd in commands {
             let expanded = from_run.then(|| expand(&cmd));
@@ -63,16 +59,21 @@ fn entries_with(run: Vec<String>, folder: Vec<String>, expand: impl Fn(&str) -> 
             }
             if let Some(&i) = indices.get(&key) {
                 if !from_run {
-                    list[i].folder = true;
-                    list[i].cmd = cmd;
+                    let (line, _, folder) = &mut list[i];
+                    *folder = true;
+                    *line = cmd;
                 }
             } else {
                 indices.insert(key, list.len());
-                list.push(Entry { cmd, run: from_run, folder: !from_run });
+                list.push((cmd, from_run, !from_run));
             }
         }
     }
-    list
+    // topbar's own helper (reshell) is started from our folder, not from its Run entry.
+    list.into_iter().filter(|(cmd, _, _)| {
+        let low = cmd.to_lowercase();
+        !low.contains("rs-shell") && !low.contains(r"\topbar\")
+    }).map(|(cmd, run, folder)| Entry { target: command::parse(&cmd), cmd, run, folder }).collect()
 }
 
 /// Everything the shell should start at logon (Run commands and Startup folder entries).
@@ -93,13 +94,8 @@ pub(crate) fn autostart() -> Vec<Entry> {
         }
     }
     let mut v = entries(run, folder);
-    // topbar's own helper (reshell) is started from our folder below, not from the Run entry that points into Program Files
-    v.retain(|entry| {
-        let low = entry.cmd.to_lowercase();
-        !low.contains("rs-shell") && !low.contains(r"\topbar\")
-    });
     // a Run entry whose exe is gone is skipped silently by explorer; `cmd /c start` would pop an error dialog (Rave did)
-    v.retain(|entry| exe_path(&entry.cmd).is_none_or(|p| exe_exists(&p)));
+    v.retain(|entry| !matches!(&entry.target, Target::Exe(path, _) if !exe_exists(path)));
     v
 }
 
@@ -194,8 +190,8 @@ fn dispatch_shell_with(args: &str, elevated: bool, as_user: impl FnOnce(&str, &s
 }
 
 /// Return the dispatched program for Store deduplication, including a shortcut's target when known.
-pub(crate) fn launch(c: &str) -> Option<(String, String)> {
-    let target = command::parse(c);
+pub(crate) fn launch(entry: Entry) -> Option<(String, String)> {
+    let target = entry.target;
     if let Target::Exe(exe, args) = target {
         let is_we = std::path::Path::new(&exe).file_name().map(|n| {
             let n = n.to_string_lossy().to_lowercase();
@@ -218,9 +214,9 @@ pub(crate) fn launch(c: &str) -> Option<(String, String)> {
         log(&format!("start {exe} -> {ok}"));
         return ok.then_some((exe, args));
     }
-    let args = if let Target::Script(args) = target { args } else { command::start_args(c) };
+    let args = if let Target::Script(args) = target { args } else { command::start_args(&entry.cmd) };
     let cmd = dispatch_shell(&args)?;
-    Some(lnk_target(c).unwrap_or((cmd, args)))
+    Some(lnk_target(&entry.cmd).unwrap_or((cmd, args)))
 }
 
 
@@ -230,21 +226,21 @@ enum Watch {
     Other,
 }
 
-fn watch(c: &str) -> Watch {
-    let path = match command::parse(c) {
-        Target::Exe(path, args) if !host(&path) => {
+fn watch(entry: &Entry) -> Watch {
+    let path = match &entry.target {
+        Target::Exe(path, args) if !host(path) => {
             // Squirrel's Update.exe exits immediately. Track the app it starts.
             if let Some((_, after)) = args.to_lowercase().split_once("--processstart") {
                 let (app, _) = command::first_arg(after.trim_start());
                 if !app.ends_with(".exe") { return Watch::Other; }
                 app.to_owned()
             } else {
-                path
+                path.clone()
             }
         }
         Target::Exe(..) | Target::Script(_) => return Watch::HostOrScript,
         Target::Other => {
-            let Some((path, _)) = lnk_target(c) else { return Watch::Other };
+            let Some((path, _)) = lnk_target(&entry.cmd) else { return Watch::Other };
             path
         }
     };
@@ -259,7 +255,7 @@ fn watch(c: &str) -> Watch {
 pub(crate) fn expected_autostart(list: &[Entry]) -> (Vec<String>, usize) {
     let mut exes = Vec::new();
     for entry in list {
-        if let Watch::Process(name) = watch(&entry.cmd) { exes.push(name); }
+        if let Watch::Process(name) = watch(entry) { exes.push(name); }
     }
     let untracked = list.len() - exes.len();
     exes.sort();
@@ -282,19 +278,30 @@ pub(crate) fn missing_autostart<'a>(expected: &'a [String], seen: &HashSet<Strin
 }
 
 /// A later overlay start must not reopen apps the user closed (#1296).
-pub(crate) fn fallback_commands(list: &[Entry], seen: &HashSet<String>, markers: Markers) -> Vec<String> {
+pub(crate) fn fallback_commands(mut list: Vec<Entry>, seen: &HashSet<String>, markers: Markers) -> Vec<Entry> {
     if markers.commands_handled { return Vec::new(); }
-    list.iter().filter(|e| match watch(&e.cmd) {
+    list.retain(|e| match watch(e) {
         Watch::Process(name) => !seen.contains(&name),
         Watch::Other if !e.folder => false,
         // A shared command may already have run through either source.
         Watch::HostOrScript | Watch::Other => !(e.run && markers.run || e.folder && markers.folder),
-    }).map(|e| e.cmd.clone()).collect()
+    });
+    list
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn commands(list: Vec<Entry>) -> Vec<String> {
+        list.into_iter().map(|e| e.cmd).collect()
+    }
+
+    #[test]
+    fn run_commands_keep_first_spelling_and_order_case_insensitively() {
+        let cmds = ["App.exe --a", "APP.EXE --a", "Other.exe", "other.exe"].map(String::from);
+        assert_eq!(commands(entries(cmds.into(), vec![])), ["App.exe --a", "Other.exe"]);
+    }
 
     #[test]
     fn markers_use_the_calling_session() {
@@ -306,7 +313,7 @@ mod tests {
     fn borrowing_explorer_preserves_only_the_passes_explorer_started() {
         let run = "cmd /c echo ready";
         let folder = r#""C:\Startup\sync.cmd""#;
-        let list = entries(vec![run.into()], vec![folder.into()]);
+        let list = || entries(vec![run.into()], vec![folder.into()]);
         for (ran, started, expected) in [
             (false, false, vec![run, folder]), (true, false, vec![folder]),
             (false, true, vec![run]), (true, true, vec![]),
@@ -316,20 +323,20 @@ mod tests {
                 "StartupHasBeenRun" => value.is_none() || !started,
                 _ => false,
             });
-            assert_eq!(fallback_commands(&list, &HashSet::new(), markers), expected);
+            assert_eq!(commands(fallback_commands(list(), &HashSet::new(), markers)), expected);
         }
-        assert!(fallback_commands(&list, &HashSet::new(), read_markers(|_, _| true)).is_empty());
+        assert!(fallback_commands(list(), &HashSet::new(), read_markers(|_, _| true)).is_empty());
     }
 
     #[test]
     fn direct_startup_prevents_repeat_commands_but_leaves_store_for_the_overlay() {
-        let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
         for (done, store_handled) in [(DIRECT_DONE, false), (OVERLAY_DONE, true)] {
+            let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
             let markers = read_markers(|name, value| name == "RunStuffHasBeenRun" || (name == done && value.is_none()));
             assert!(!markers.run); // ShellAppRuntime's suppression marker
             assert!(markers.commands_handled);
             assert_eq!(markers.store_handled, store_handled);
-            assert!(fallback_commands(&list, &HashSet::new(), markers).is_empty());
+            assert!(fallback_commands(list, &HashSet::new(), markers).is_empty());
         }
     }
 
@@ -379,7 +386,7 @@ mod tests {
         let list = entries([a, r"C:\My Startup\.\sync.cmd", b, r#""C:/My Startup/sync.cmd""#].map(String::from).into(), vec![folder.into()]);
         assert_eq!(list.iter().map(|e| e.cmd.as_str()).collect::<Vec<_>>(), [a, folder, b]);
         assert!(list[1].run && list[1].folder);
-        assert_eq!(fallback_commands(&list, &HashSet::new(), Markers::default()), [a, folder, b]);
+        assert_eq!(commands(fallback_commands(list, &HashSet::new(), Markers::default())), [a, folder, b]);
     }
 
     #[test]
@@ -399,7 +406,7 @@ mod tests {
         let both = r#""D:\Autostart\Shared.cmd""#;
         let shortcut = r#""D:\Autostart\missing.lnk""#;
         let unseen = r"C:\b\y.exe /bg";
-        let list = entries(
+        let list = || entries(
             [cmd, r"C:\a\x.exe", script, r#""D:\Autostart\shared.cmd""#, unseen, r#"CMD /C MKDIR "%TEMP%\WR-RAN""#].map(String::from).into(),
             vec![both.into(), shortcut.into()],
         );
@@ -410,8 +417,8 @@ mod tests {
             (true, false, vec![unseen, shortcut]),
             (true, true, vec![unseen]),
         ] {
-            assert_eq!(fallback_commands(&list, &seen, Markers { run, folder, ..Markers::default() }), expected);
-            assert!(fallback_commands(&list, &seen, Markers { run, folder, commands_handled: true, store_handled: true }).is_empty());
+            assert_eq!(commands(fallback_commands(list(), &seen, Markers { run, folder, ..Markers::default() })), expected);
+            assert!(fallback_commands(list(), &seen, Markers { run, folder, commands_handled: true, store_handled: true }).is_empty());
         }
     }
 
@@ -427,7 +434,7 @@ mod tests {
             r#""C:\Notes.txt" test.cmd"#, "script.ps1"].map(String::from));
         let list = entries(run, vec![]);
         assert_eq!(expected_autostart(&list), (vec![], list.len()));
-        assert_eq!(fallback_commands(&list, &HashSet::new(), Markers::default()), expected);
+        assert_eq!(commands(fallback_commands(list, &HashSet::new(), Markers::default())), expected);
     }
 
     #[test]

@@ -137,7 +137,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    let (list, expected) = if replace {
+    let (mut list, expected) = if replace {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
         log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
@@ -187,7 +187,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     record_running(&mut seen_procs, &processes);
                     store::observe(&mut pending, &processes);
                     if markers.store_handled { pending.clear(); }
-                    let missing_cmds = fallback_commands(&list, &seen_procs, markers);
+                    let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
                     mark_autostart_done(OVERLAY_DONE);
                     if !pending.is_empty() {
                         start_app_runtime();

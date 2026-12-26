@@ -158,6 +158,7 @@ mod tests {
     }
     #[test]
     fn finds_the_exe_in_run_commands() {
+        let exe_path = |cmd: &str| split_exe_command(cmd).map(|(exe, _)| exe);
         assert_eq!(exe_path(r#""C:\a b\x.exe" --hidden"#).as_deref(), Some(r"C:\a b\x.exe"));
         assert_eq!(exe_path(r"C:\d\y.exe /background").as_deref(), Some(r"C:\d\y.exe"));
         assert_eq!(exe_path("script.bat"), None);

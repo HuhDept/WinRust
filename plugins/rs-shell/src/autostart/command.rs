@@ -53,6 +53,14 @@ fn script(path: &str) -> bool {
     matches!(extension(path).as_str(), "bat" | "cmd" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "hta")
 }
 
+fn shell_target(path: &str) -> bool {
+    matches!(extension(path).as_str(), "ps1" | "msc" | "msi" | "lnk" | "reg" | "inf")
+}
+
+fn possible_path_tail(args: &str) -> bool {
+    !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root()
+}
+
 fn unc(path: &str) -> bool {
     use std::path::{Component, Prefix};
     matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
@@ -97,13 +105,18 @@ fn unquoted_target(line: &str) -> Option<Target> {
         let path = expand_env(raw);
         if path.contains('"') { break; }
         if path.to_ascii_lowercase().ends_with(".exe") {
-            if Path::new(&path).is_file() { return Some(Target::Exe(path, expand_env(line[end..].trim()))); }
+            // A shorter document prefix must not hide a missing executable from RunOnce.
+            if (other.is_some() && path.contains(['\\', '/'])) || Path::new(&path).is_file() {
+                return Some(Target::Exe(path, expand_env(line[end..].trim())));
+            }
         } else if host(&path) && path.contains(['\\', '/', ':']) {
             let exe = format!("{path}.exe");
             if Path::new(&exe).is_file() { return Some(Target::Exe(exe, expand_env(line[end..].trim()))); }
         } else {
             if !Path::new(&path).is_file() { continue; }
-            if script(&path) { return Some(script_command(&path, raw, line[end..].trim())); }
+            let args = line[end..].trim();
+            if script(&path) { return Some(script_command(&path, raw, args)); }
+            if shell_target(&path) || !possible_path_tail(args) { return Some(Target::Other); }
             other = Some(Target::Other);
         }
     }
@@ -143,8 +156,9 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     if !file_command(&first) { return Target::Other; }
     let is_script = script(&first);
     // A metadata query on an offline share can block every later RunOnce entry.
-    if is_script && unc(&first) {
-        return script_command(&first, raw, args);
+    if unc(&first) {
+        if is_script { return script_command(&first, raw, args); }
+        if shell_target(&first) { return Target::Other; }
     }
     if is_script && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
         return script_command(&first, raw, args);
@@ -160,8 +174,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     {
         if let Some(full) = unquoted_target(cmd) { return full; }
         // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
-        let possible_path_tail = !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root();
-        if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail {
+        if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail(args) {
             if let Some((exe, args)) = split_explicit_exe(cmd) {
                 return Target::Exe(exe, args);
             }
@@ -174,7 +187,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     if let Some(exe) = host_exe {
         return Target::Exe(exe, expand_env(args));
     }
-    if matches!(extension(&first).as_str(), "ps1" | "msc" | "msi" | "lnk" | "reg" | "inf") { return Target::Other; }
+    if shell_target(&first) { return Target::Other; }
     split_explicit_exe(cmd).map_or(Target::Other, |(exe, args)| Target::Exe(exe, args))
 }
 
@@ -237,7 +250,8 @@ mod tests {
     fn expanded_variables_can_include_host_switches() {
         let cmd = variable_command(r#""C:\My Tools\pwsh.exe""#, r"-File C:\jobs\sync.ps1").unwrap();
         assert_eq!(parse(&cmd), Target::Exe(r"C:\My Tools\pwsh.exe".into(), r"-File C:\jobs\sync.ps1".into()));
-        assert!(matches!(super::super::watch(&cmd), super::super::Watch::HostOrScript));
+        let list = super::super::entries(vec![cmd], vec![]);
+        assert!(matches!(super::super::watch(&list[0]), super::super::Watch::HostOrScript));
         assert_eq!(parse_job("%JOB% echo hi", "cmd /c"), Target::Exe(system_program("cmd"), "/c echo hi".into()));
         assert_eq!(parse_job("%JOB% sync.ps1", r#""C:\My Tools\pwsh.exe" -File"#),
             Target::Exe(r"C:\My Tools\pwsh.exe".into(), "-File sync.ps1".into()));
@@ -332,9 +346,14 @@ mod tests {
             std::fs::write(&path, []).unwrap();
             assert_eq!(parse(&path), Target::Other);
         }
+        assert_eq!(parse(&format!(r"{dir}\Agent.lnk cleanup helper.exe")), Target::Other);
         let app = parse(&format!(r"{dir}\Agent.exe -bg"));
         let target = parse(&format!(r"{dir}\start.cmd C:\tools\sync.exe"));
+        let list = super::super::entries(vec![format!(r"{dir}\start.cmd cleanup helper.exe")], vec![]);
         std::fs::remove_dir_all(&dir).unwrap();
+        // Watch and replay must keep the script path resolved while the file existed.
+        let replay = super::super::fallback_commands(list, &Default::default(), Default::default());
+        assert_eq!(replay[0].target, Target::Script(format!(r#"/d /s /c ""{dir}\start.cmd" cleanup helper.exe""#)));
         assert_eq!(app, Target::Exe(format!(r"{dir}\Agent.exe"), "-bg".into()));
         assert_eq!(parse(&format!(r"{dir}\Agent.exe -bg")), app);
         assert!(!exe_exists(&format!(r"{dir}\Agent.exe")));

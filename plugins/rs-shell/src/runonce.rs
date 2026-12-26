@@ -223,6 +223,21 @@ mod tests {
     }
 
     #[test]
+    fn deferred_missing_exe_survives_a_shorter_document_prefix() {
+        let dir = std::env::temp_dir().join(format!("rs-shell-retry-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("License"), []).unwrap();
+        let exe = dir.join("License Manager.exe");
+        let entries = [entry("!Retry", &format!("{} -s", exe.display()))];
+        let result = run_once_with(&entries, false, |_| unreachable!(), |path| {
+            assert_eq!(std::path::Path::new(path), exe.as_path());
+            false
+        }, sys_path, |_| unreachable!());
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(result, [("!Retry".to_string(), Outcome::DeferredMissingExe)]);
+    }
+
+    #[test]
     fn host_paths_and_shell_arguments_are_not_missing_executables() {
         let cmd = r"%SystemRoot%\System32\cmd /c del C:\Temp\old.exe";
         assert_eq!(resolve_command(cmd, sys_path), LaunchTarget::Exe {
@@ -232,6 +247,8 @@ mod tests {
             LaunchTarget::ShellCmd(r#"/d /s /c ""%TEMP%\finish.bat" C:\Temp\old.exe""#.into()));
         assert_eq!(resolve_command(r"C:\Temp\finish.ps1 C:\Temp\old.exe", sys_path),
             LaunchTarget::ShellCmd(r#"/d /c start "" C:\Temp\finish.ps1 C:\Temp\old.exe"#.into()));
+        assert_eq!(resolve_command(r"\\offline\share\finish.lnk /quiet", sys_path),
+            LaunchTarget::ShellCmd(r#"/d /c start "" \\offline\share\finish.lnk /quiet"#.into()));
     }
 
     #[test]
