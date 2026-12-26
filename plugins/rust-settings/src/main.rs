@@ -178,7 +178,8 @@ fn main() {
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         bright::refresh(ping);
         // SWP_FRAMECHANGED: Windows asks for the client area again, only then it takes the caption's place
-        SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "settings"));
         wifi::watch(hwnd);
         UpdateWindow(hwnd);
         if let Some(ver) = apply_ver {
