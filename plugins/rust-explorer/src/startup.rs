@@ -9,14 +9,31 @@ const FORWARDED: &str = "--wr-session-child";
 
 /// Keep ordinary folder windows at the session user's integrity level. A process launched
 /// from an elevated shell may otherwise start chat clients with elevated rights as well.
-pub(super) fn forward_file_window() -> bool {
-    if !winrust_common::proc::elevated() { return false; }
-    let args: Vec<_> = winrust_common::launch::args().skip(1).collect();
-    if args.last().is_some_and(|a| a == FORWARDED) { return false; }
-    let Ok(exe) = env::current_exe() else { return false };
+/// Return true whenever this process must stop, even if the handoff failed.
+pub(super) fn stop_for_forwarding() -> bool {
+    match forward_file_window_with(winrust_common::proc::elevated(), winrust_common::launch::args().skip(1), |args| {
+        env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
+    }) {
+        Forward::Continue => false,
+        Forward::Launched => true,
+        Forward::Failed => {
+            crate::actions::warn(ptr::null_mut(), t!("Не удалось открыть папку без повышения прав. Попробуйте открыть её из обычного сеанса рабочего стола.", "Could not open the folder without elevation. Try opening it from your normal desktop session.", ar: "تعذر فتح المجلد دون رفع الصلاحيات. حاول فتحه من جلسة سطح المكتب العادية.", ja: "管理者権限を使わずにフォルダーを開けませんでした。通常のデスクトップセッションから開いてください。", pt: "Não foi possível abrir a pasta sem elevar os privilégios. Tente abri-la na sessão normal da área de trabalho.", zh: "无法在不提升权限的情况下打开文件夹。请尝试从普通桌面会话打开。", es: "No se pudo abrir la carpeta sin elevar privilegios. Intente abrirla desde su sesión de escritorio habitual.", de: "Der Ordner konnte nicht ohne erhöhte Rechte geöffnet werden. Versuchen Sie, ihn in Ihrer normalen Desktopsitzung zu öffnen.", fr: "Impossible d’ouvrir le dossier sans élévation de privilèges. Essayez de l’ouvrir depuis votre session de bureau habituelle.", tr: "Klasör yükseltilmiş yetkiler olmadan açılamadı. Normal masaüstü oturumunuzdan açmayı deneyin.", tw: "無法以一般使用者權限開啟資料夾。請嘗試從一般桌面工作階段開啟。", ko: "관리자 권한 없이 폴더를 열 수 없습니다. 일반 데스크톱 세션에서 열어 보세요.", uk: "Не вдалося відкрити папку без підвищення прав. Спробуйте відкрити її зі звичайного сеансу робочого столу."));
+            true
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Forward { Continue, Launched, Failed }
+
+fn forward_file_window_with(elevated: bool, args: impl Iterator<Item = String>, launch: impl FnOnce(&[&str]) -> bool) -> Forward {
+    if !elevated { return Forward::Continue; }
+    let args: Vec<_> = args.collect();
+    // A child that still has an elevated token must neither keep running nor retry the handoff.
+    if args.last().is_some_and(|a| a == FORWARDED) { return Forward::Failed; }
     let mut refs: Vec<_> = args.iter().map(String::as_str).collect();
     refs.push(FORWARDED);
-    winrust_common::launch::executable_args(&exe, &refs)
+    if launch(&refs) { Forward::Launched } else { Forward::Failed }
 }
 
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
@@ -247,4 +264,35 @@ pub(super) fn on_resident_select(path: &Path, dir: &str) -> windows::core::Resul
     let exe = std::env::current_exe().map_err(|_| windows::Win32::Foundation::E_FAIL)?;
     std::process::Command::new(exe).raw_arg(format!("/select,\"{}\"", path.display())).spawn().map_err(|_| windows::Win32::Foundation::E_FAIL)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod forward_tests {
+    use super::*;
+
+    #[test]
+    fn normal_process_continues_without_relaunching() {
+        for args in [vec![], vec![FORWARDED]] {
+            assert_eq!(forward_file_window_with(false, args.into_iter().map(String::from), |_| panic!("unexpected relaunch")), Forward::Continue);
+        }
+    }
+
+    #[test]
+    fn elevated_process_stops_after_forwarding_arguments() {
+        let args = [r"C:\測試 folder", "--new-window"];
+        assert_eq!(forward_file_window_with(true, args.into_iter().map(String::from), |args| {
+            assert_eq!(args, [r"C:\測試 folder", "--new-window", FORWARDED]);
+            true
+        }), Forward::Launched);
+    }
+
+    #[test]
+    fn failed_relaunch_is_not_permission_to_continue() {
+        assert_eq!(forward_file_window_with(true, std::iter::empty(), |_| false), Forward::Failed);
+    }
+
+    #[test]
+    fn still_elevated_child_stops_without_relaunching_again() {
+        assert_eq!(forward_file_window_with(true, [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Failed);
+    }
 }
