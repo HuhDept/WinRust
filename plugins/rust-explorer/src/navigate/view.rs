@@ -16,6 +16,7 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
         return;
     }
     VIEW_SIZE.store(size, Relaxed);
+    viewmode::size_set(size);
     let (px, old_px, himl, ghiml, main_list, glist) = ST.with_borrow(|st| {
         (ui::sc(size), THUMB_PX.load(Relaxed), st.himl, st.ghiml, st.main_list, st.glist)
     });
@@ -27,7 +28,6 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
             let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
             ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
         }
-        viewmode::size_set(size);
         listing::pictures::forget(); // the pictures went with the old lists
     }
     if thumbs { cancel_dir_sizes(); }
@@ -45,6 +45,7 @@ pub(crate) fn toggle_view(h: HWND) {
     let keep = chosen();
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     viewmode::list_set(false);
+    viewmode::size_set(view_size());
     THUMBS.store(on, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
     if on { cancel_dir_sizes(); }
@@ -54,6 +55,7 @@ pub(crate) fn toggle_view(h: HWND) {
 
 /// Switches the folder window to List view (small icons, top to bottom in columns).
 pub(crate) fn set_list(h: HWND) {
+    if this_pc(&cur_dir()) { return; }
     let keep = chosen();
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (true, viewmode::LIST_SIZE)); }
     let (on, was_list) = ST.with_borrow_mut(|st| { let prev = st.thumbs; st.thumbs = true; (prev, viewmode::list()) });

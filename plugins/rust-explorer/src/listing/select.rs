@@ -27,16 +27,21 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
 /// "Small icons" and "List" stand in columns as wide as Explorer's. The list view goes back to its own guess, which cuts every name after a
 /// few letters, when it gets a new size or row count: `list_sub` calls this again before it paints.
 pub(crate) fn small_columns(list: HWND) {
+    const LVSICF_NOSCROLL: isize = 2;
     thread_local!(static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    struct Reset;
+    impl Drop for Reset { fn drop(&mut self) { BUSY.set(false); } }
     let view = put(list, LVM_GETVIEW, 0, 0) as u32;
     let wide = ui::sc(232) as isize;
-    if (view != LV_VIEW_SMALLICON && view != LV_VIEW_LIST) || put(list, LVM_GETITEMSPACING, 1, 0) & 0xFFFF == wide || BUSY.replace(true) { return; }
+    let before = put(list, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
+    if (view != LV_VIEW_SMALLICON && view != LV_VIEW_LIST) || !(1..=0xFFFF).contains(&wide) || before == wide || BUSY.replace(true) { return; }
+    let _reset = Reset;
     put(list, LVM_SETCOLUMNWIDTH, usize::MAX, wide); // -1: the columns of this view
-    // only a fresh count makes the virtual list place its rows by the new width: it drew a few of them, some astray
-    let flags = if view == LV_VIEW_LIST { 2 } else { 0 }; // LVSICF_NOSCROLL preserves horizontal scroll in List view
-    if list == ST.with_borrow(|st| st.main_list) { put(list, LVM_SETITEMCOUNT, put(list, LVM_GETITEMCOUNT, 0, 0) as usize, flags); }
-    unsafe { InvalidateRect(list, ptr::null(), 0) };
-    BUSY.set(false);
+    let flags = if view == LV_VIEW_LIST { LVSICF_NOSCROLL } else { 0 };
+    if ST.with(|c| c.try_borrow().is_ok_and(|st| st.main_list == list)) {
+        put(list, LVM_SETITEMCOUNT, put(list, LVM_GETITEMCOUNT, 0, 0) as usize, flags);
+    }
+    if put(list, LVM_GETITEMSPACING, 1, 0) & 0xFFFF != before { unsafe { InvalidateRect(list, ptr::null(), 0) }; }
 }
 
 /// (list, current dir, full paths of the selected rows)

@@ -43,7 +43,8 @@ pub(super) fn size_set(size: i32) { SMALL_ON.store(size == SMALL, Relaxed); }
 pub(super) fn list_set(on: bool) { LIST_ON.store(on, Relaxed); }
 /// The current view in `folders.txt` representation.
 pub(super) fn current_view() -> (bool, i32) {
-    if list() { (true, LIST_SIZE) } else { (ST.with_borrow(|st| st.thumbs), view_size()) }
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if thumbs && list() { (true, LIST_SIZE) } else { (thumbs, view_size()) }
 }
 
 /// Which named view a picture of `size` logical pixels is: Ctrl+wheel also stops between the named sizes.
