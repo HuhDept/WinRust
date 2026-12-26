@@ -129,19 +129,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     thread_local! {
-        static LIST_METRICS: Cell<(isize, [i32; 4], isize, i32, i32)> = const { Cell::new((0, [0; 4], 0, 0, 0)) };
+        static LIST_METRICS: Cell<(isize, [i32; 4], isize, i32, i32, i32)> = const { Cell::new((0, [0; 4], 0, 0, 0, 0)) };
     }
     let fetch_metrics = || {
-        let cw = [
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
-        ];
         let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
         let (mut iw, mut ih) = (0, 0);
         ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-        (list as isize, cw, himl, iw, ih)
+        (list as isize, widths_now(list), himl, iw, ih, synced::width(list))
     };
     let get_metrics = || {
         let m = LIST_METRICS.get();
@@ -166,9 +160,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             clear_below_rows(list, dc, cr, n);
             // The Explorer list theme draws column lines in the body, but the rows painted above cover them. Draw the
             // dividers over the whole body so they pass over the rows too, aligned with the header separators.
-            let cw = get_metrics().1;
+            let (_, cw, _, _, _, status) = get_metrics();
             let mut x = 0;
-            for w in cw {
+            for w in [cw[0], status, cw[1], cw[2], cw[3]].into_iter().filter(|&w| w > 0) {
                 x += w;
                 if x > 1 && x < cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
             }
@@ -247,8 +241,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
-            let (_, cw, himl, iw, ih) = get_metrics();
-            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
+            let (_, cw, himl, iw, ih, status) = get_metrics();
+            let after = r.left + cw[0] + status;
+            let x = [r.left, after, after + cw[1], after + cw[1] + cw[2]];
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
             let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
             if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
@@ -264,8 +259,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
             } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), pal().text, DT_LEFT);
+                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[0] + cw[0] - sc(8), pill.bottom), pal().text, DT_LEFT);
             }
+            if status > 0 && seen(rc(x[0] + cw[0], r.top, x[1], r.bottom)) { synced::draw_row(list, dc, i, rc(x[0] + cw[0] + sc(CELL_LEFT), pill.top, x[1], pill.bottom)); }
             SelectObject(dc, f_det as HFONT);
             let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
             let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };

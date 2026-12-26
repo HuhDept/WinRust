@@ -253,7 +253,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
             }
-            CDRF_DODEFAULT as isize
+            synced::on_item(cd)
         }
         CDDS_POSTPAINT => {
             if !overlays::list_surface(cd) { return CDRF_DODEFAULT as isize; }
@@ -280,7 +280,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             RestoreDC(dc, saved);
             CDRF_DODEFAULT as isize
         }
-        _ => CDRF_DODEFAULT as isize,
+        _ => synced::on_item(cd),
     }
 }
 

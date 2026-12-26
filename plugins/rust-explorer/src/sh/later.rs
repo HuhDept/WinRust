@@ -107,17 +107,31 @@ fn listen(main: isize, era: u32, path: &Path) -> bool {
         heard.dirs.retain(|(d, id)| d == dir || unsafe { !SHChangeNotifyDeregister(*id).as_bool() });
     }
     if heard.dirs.iter().any(|(d, _)| d == dir) { return true; }
+    let id = hear(main, dir, SHCNRF_ShellLevel, SHCNE_UPDATEITEM, crate::wm::WM_PICTURE);
+    if id != 0 { heard.dirs.push((dir.to_path_buf(), id)); true } else { false }
+}
+
+/// `main` gets `msg` when one of `events` is reported in the folder `dir`. The number is for `stop_hearing`; 0 = the shell refused.
+fn hear(main: isize, dir: &Path, from: SHCNRF_SOURCE, events: SHCNE_ID, msg: u32) -> u32 {
     let mut pidl = std::ptr::null_mut();
     unsafe {
-        if SHParseDisplayName(PCWSTR(wide(&dir.to_path_buf()).as_ptr()), None, &mut pidl, 0, None).is_err() { return false; }
+        if SHParseDisplayName(PCWSTR(wide(&dir.to_path_buf()).as_ptr()), None, &mut pidl, 0, None).is_err() { return 0; }
         let entry = SHChangeNotifyEntry { pidl, fRecursive: false.into() };
-        let id = SHChangeNotifyRegister(HWND(main as _), SHCNRF_ShellLevel | SHCNRF_NewDelivery, SHCNE_UPDATEITEM.0 as i32, crate::wm::WM_PICTURE, 1, &entry);
+        let id = SHChangeNotifyRegister(HWND(main as _), from | SHCNRF_NewDelivery, events.0 as i32, msg, 1, &entry);
         CoTaskMemFree(Some(pidl as _));
-        if id != 0 { heard.dirs.push((dir.to_path_buf(), id)); true } else { false }
+        id
     }
 }
 
-/// The file a WM_PICTURE is about.
+/// `main` gets WM_SYNC when the sync state of a file in `dir` may be another. OneDrive tells the shell only of some of them; the
+/// others are a change of the file's attributes on the disk. More than ten files at once come as the folder.
+pub fn hear_states(main: isize, dir: &Path) -> u32 {
+    hear(main, dir, SHCNRF_ShellLevel | SHCNRF_InterruptLevel, SHCNE_UPDATEITEM | SHCNE_ATTRIBUTES | SHCNE_UPDATEDIR, crate::wm::WM_SYNC)
+}
+
+pub fn stop_hearing(id: u32) { unsafe { let _ = SHChangeNotifyDeregister(id); } }
+
+/// The file a WM_PICTURE or WM_SYNC is about.
 pub unsafe fn picture_path(wp: usize, lp: isize) -> Option<PathBuf> {
     unsafe {
         let mut items: *mut *mut ITEMIDLIST = std::ptr::null_mut();

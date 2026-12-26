@@ -89,7 +89,7 @@ pub(crate) fn dragged(width: i32) { WIDTH.set((width, true)); }
 /// Right end of the rows: that of the last column.
 pub(crate) unsafe fn rows_right(list: HWND, client_width: i32) -> i32 {
     let full = columns_right(client_width);
-    if of(list) { full.min(widths_now(list).iter().sum()) } else { full }
+    if of(list) { full.min(columns_end(list)) } else { full }
 }
 
 /// Column widths after a drag of the divider right of column `k` to `target` px, in a list with room for `avail`: the other columns

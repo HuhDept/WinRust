@@ -192,7 +192,7 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
         }
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == LVCDI_ITEM { record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec); }
-            CDRF_DODEFAULT as isize
+            synced::on_item(cd)
         }
         CDDS_POSTPAINT => {
             if !list_surface(cd) { return CDRF_DODEFAULT as isize; }
@@ -209,7 +209,7 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             if let Some(mr) = marquee_rect_for(list) { draw_marquee(cd.nmcd.hdc, cr, mr); }
             CDRF_DODEFAULT as isize
         }
-        _ => CDRF_DODEFAULT as isize,
+        _ => synced::on_item(cd),
     }
 }
 

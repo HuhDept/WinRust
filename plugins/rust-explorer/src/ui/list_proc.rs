@@ -189,7 +189,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
                     let mut r: RECT = std::mem::zeroed();
                     GetClientRect(hdr, &mut r);
-                    r.left = widths_now(h).iter().sum();
+                    r.left = columns_end(h);
                     fill_rect_solid(nm.hdc, &r, pal().bg);
                     CDRF_DODEFAULT as isize
                 }

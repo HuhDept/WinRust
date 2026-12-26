@@ -49,6 +49,7 @@ pub(crate) const WM_ROWS: u32 = WM_APP + 48; // folder reader -> UI: wp = Box<li
 pub(crate) const WM_LINK_MADE: u32 = WM_APP + 49; // worker of the New shortcut dialog -> dialog: wp = Box<Result<file, error text>>
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 pub(crate) const WM_THUMB_ICON: u32 = WM_APP + 56; // thumbicons workers -> UI: ready placeholder icons waiting in inbox
+pub(crate) const WM_SYNC: u32 = WM_APP + 59; // the shell: the sync state of a file may be another (ui/synced.rs)
 pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> desktop: answer the liveness probe
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
 pub(crate) const WM_FENCE_EDIT_KILL: u32 = WM_APP + 53; // fence name box lost focus: commit on the next loop turn
@@ -301,6 +302,7 @@ mod tests {
             ("WM_SEARCH", WM_SEARCH),
             ("WM_GONE", WM_GONE),
             ("WM_PICTURE", WM_PICTURE),
+            ("WM_SYNC", WM_SYNC),
             ("WM_IMAGE", WM_IMAGE),
             ("WM_DESK_RENDER", WM_DESK_RENDER),
             ("WM_APPS", WM_APPS),

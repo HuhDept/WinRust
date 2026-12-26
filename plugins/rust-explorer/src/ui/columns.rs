@@ -106,23 +106,25 @@ pub(crate) unsafe fn fit_browser_columns_opt(list: HWND, client_width: i32, redr
         want = [1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
         min = want;
     }
-    let avail = columns_right(client_width);
+    let status = synced::wanted(list, columns_right(client_width) - sc(200) - min.iter().sum::<i32>());
+    let avail = columns_right(client_width) - status;
     let order = column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching());
     let widths = fitted::fit(list, column_widths(avail, want, min, name_floor(avail, min[order[0]]), order));
     let cur = widths_now(list);
-    if widths == cur { return; }
-    set_widths_opt(list, cur, widths, redraw_suppressed);
+    if widths == cur && status == synced::width(list) { return; }
+    set_widths_opt(list, cur, widths, status, redraw_suppressed);
     if !redraw_suppressed { InvalidateRect(list, ptr::null(), 0); }
 }
 
 /// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
 /// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
-pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
-    set_widths_opt(list, cur, widths, false);
+pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4], status: i32) {
+    set_widths_opt(list, cur, widths, status, false);
 }
 
-unsafe fn set_widths_opt(list: HWND, cur: [i32; 4], widths: [i32; 4], redraw_suppressed: bool) {
+unsafe fn set_widths_opt(list: HWND, cur: [i32; 4], widths: [i32; 4], status: i32, redraw_suppressed: bool) {
     if !redraw_suppressed { SendMessageW(list, WM_SETREDRAW, 0, 0); }
+    synced::set_width(list, status);
     for k in 0..4 {
         if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
     }
@@ -172,7 +174,7 @@ pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let min = COL_MIN.with(|c| c.get());
-    min != [0; 3] && columns_right(cr.right) >= sc(200) + min.iter().sum::<i32>()
+    min != [0; 3] && columns_right(cr.right) - synced::width(list) >= sc(200) + min.iter().sum::<i32>()
 }
 
 /// `cur` with no column but Name below its minimum; Name gives the room.
@@ -181,7 +183,10 @@ pub(crate) fn grown(cur: [i32; 4], min: [i32; 3]) -> [i32; 4] {
     [cur.iter().sum::<i32>() - rest.iter().sum::<i32>(), rest[0], rest[1], rest[2]]
 }
 
-/// The widths the columns have now.
+/// Where the last column ends.
+pub(crate) unsafe fn columns_end(list: HWND) -> i32 { widths_now(list).iter().sum::<i32>() + synced::width(list) }
+
+/// The widths the columns have now, without that of the Status column, which only `synced.rs` changes.
 pub(crate) unsafe fn widths_now(list: HWND) -> [i32; 4] { [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32) }
 
 /// Measures the header and the widest value of the Date modified, Type and Size columns: those widths are each
@@ -212,6 +217,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         SelectObject(dc, old);
     }
     let old = SelectObject(dc, f_reg as HGDIOBJ);
+    synced::measure(dc);
     let mut fit = |k: usize, s: &str| {
         let width = cell_width(dc, s, if k == 2 { size_inset() } else { sc(CELL_RIGHT) });
         min[k] = min[k].max(width.min(sc(280)));

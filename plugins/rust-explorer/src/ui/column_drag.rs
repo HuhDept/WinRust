@@ -5,7 +5,8 @@ use winrust_common::backbuf::BackBuffer;
 
 const MK_LBUTTON: usize = 0x0001;
 
-/// A divider being dragged: its column, how far from the divider it was taken, the widths at the start.
+/// A divider being dragged: its column, how far from the divider it was taken (with the Status column, whose width stays), the
+/// widths at the start.
 #[derive(Clone, Copy)]
 struct Drag { k: usize, grip: i32, from: [i32; 4] }
 
@@ -27,7 +28,7 @@ unsafe fn resize_column(list: HWND, from: [i32; 4], k: usize, target: i32) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let next = if fit {
-        fitted::resized(from, mins, k, target, columns_right(cr.right))
+        fitted::resized(from, mins, k, target, columns_right(cr.right) - synced::width(list))
     } else {
         let from = grown(from, min); // a folder size that arrived meanwhile may need more room than at the start
         resized(from, mins, k, target).unwrap_or(from)
@@ -35,12 +36,12 @@ unsafe fn resize_column(list: HWND, from: [i32; 4], k: usize, target: i32) {
     if fit && k == 0 { fitted::dragged(next[0]); }
     COL_W.set([next[1], next[2], next[3]]);
     let cur = widths_now(list);
-    let Some(left) = changed_from(cur, next, sc(60)) else { return };
+    let Some(left) = changed_from(cur, next, sc(60)).map(|x| if cur[0] == next[0] { x + synced::width(list) } else { x }) else { return };
     // on a big screen most of the list is the names left of the divider, which stay as they are: drawing them again for
     // each step took longer than a frame. Switching the redraw back on marks everything, so what was marked before is kept.
     let mut old: RECT = std::mem::zeroed();
     let waiting = GetUpdateRect(list, &mut old, 0) != 0;
-    set_widths(list, cur, next);
+    set_widths(list, cur, next, synced::width(list));
     ValidateRect(list, ptr::null());
     if waiting { InvalidateRect(list, &old, 0); }
     InvalidateRect(list, &rc(left, 0, cr.right, cr.bottom), 0);
@@ -103,9 +104,9 @@ pub(crate) unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LP
             let mut ht: HDHITTESTINFO = std::mem::zeroed();
             ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
-            if ht.flags & HHT_ONDIVIDER != 0 {
+            if ht.flags & (HHT_ONDIVIDER | HHT_ONDIVOPEN) != 0 { // the latter beside a column without width: Status, where nothing is synced
                 let list = GetParent(h);
-                let k = ht.iItem;
+                let k = if ht.iItem == synced::COLUMN as i32 { 0 } else { ht.iItem }; // both ends of the Status column move the end of Name
                 if m == WM_LBUTTONDOWN && (0..if fitted::on() { 4 } else { 3 }).contains(&k) && columns_resizable(list) {
                     let (k, from, x) = (k as usize, widths_now(list), ht.pt.x);
                     DRAG.set(Some(Drag { k, grip: x - from[..=k].iter().sum::<i32>(), from }));
