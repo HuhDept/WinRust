@@ -14,6 +14,14 @@ const WS_SYSMENU: u32 = 0x0008_0000;
 const WS_MINIMIZEBOX: u32 = 0x0002_0000;
 const WS_THICKFRAME: u32 = 0x0004_0000;
 
+/// VCL's hidden application window (Delphi/C++Builder): it is visible and carries `WS_EX_APPWINDOW`, but has no
+/// real frame. The app's visible forms are owned by it and stand for the app while it is not minimized. Once the
+/// user minimizes it, its forms are hidden and the proxy is iconic: `too_small` keeps iconic windows, so the proxy
+/// stands for the app until the user restores it from its button. (A zero-height, non-iconic proxy is dropped.)
+pub(crate) fn is_vcl_proxy_window(class: &str, ex: u32) -> bool {
+    class == "TApplication" && ex & WS_EX_APPWINDOW != 0
+}
+
 /// Facts read from one top-level window by the Win32 callbacks.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WinFacts<'a> {
@@ -23,6 +31,8 @@ pub(crate) struct WinFacts<'a> {
     pub(crate) ex: u32,
     pub(crate) style: u32,
     pub(crate) owned: bool,
+    /// Owned by a visible VCL `TApplication` proxy (see `is_vcl_proxy_window`): the real form stands for the app.
+    pub(crate) owner_vcl_proxy: bool,
     pub(crate) cloaked: bool,
     pub(crate) skipped: bool,
     pub(crate) iconic: bool,
@@ -63,7 +73,7 @@ pub(crate) fn visible_listable(f: &WinFacts<'_>) -> bool {
     if f.cloaked || f.skipped || is_helper_window(f.class, f.title) {
         return false;
     }
-    if !app_style(f.ex) || !owner_allows(f.owned, f.ex) {
+    if !app_style(f.ex) || !(owner_allows(f.owned, f.ex) || (f.owned && f.owner_vcl_proxy)) {
         return false;
     }
     // non-activatable transparent overlays (without WS_EX_APPWINDOW) are not app buttons
@@ -110,7 +120,7 @@ pub(crate) fn hidden_app_score(f: &WinFacts<'_>) -> Option<u64> {
     if (f.ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) != 0 {
         return None;
     }
-    if !app_style(f.ex) || !owner_allows(f.owned, f.ex) {
+    if !app_style(f.ex) || !(owner_allows(f.owned, f.ex) || (f.owned && f.owner_vcl_proxy)) {
         return None;
     }
     if (f.style & (WS_CHILD | WS_DISABLED)) != 0 {
@@ -256,6 +266,32 @@ mod tests {
     }
 
     #[test]
+    fn a_vcl_form_owned_by_the_tapplication_proxy_is_listed() {
+        // Delphi/C++Builder: the real form is owned by the visible, zero-height `TApplication` window that asks
+        // for a taskbar button; the form itself has no WS_EX_APPWINDOW. The form, not the proxy, is the button.
+        let form = WinFacts {
+            owned: true,
+            owner_vcl_proxy: true,
+            ..visible("TFormMain", "БАЗИС-Мебельщик 2025.12.25 (64-bit) - [ExportTest.fr3d]", 0x0001_0110, APP_FRAME)
+        };
+        assert!(visible_listable(&form));
+        assert!(is_vcl_proxy_window("TApplication", WS_EX_APPWINDOW));
+        assert!(!is_vcl_proxy_window("TApplication", 0));
+        assert!(!is_vcl_proxy_window("TFormMain", WS_EX_APPWINDOW));
+        // the proxy itself is no button while the form is visible: its zero-height rect is too small; once the
+        // form is hidden by minimizing the proxy, the iconic proxy keeps the taskbar button alive
+        let proxy = visible("TApplication", "БАЗИС-Мебельщик", WS_EX_APPWINDOW, WS_POPUP);
+        assert!(visible_listable(&proxy));
+        assert!(too_small(&WinFacts { width: 0, height: 40, ..proxy }));
+        let minimized_proxy = WinFacts { iconic: true, width: 166, height: 45, ..proxy };
+        assert!(!too_small(&minimized_proxy), "the minimized VCL proxy must stay on the bar");
+        // an ordinary owned dialog is still not a taskbar button, even next to a VCL form
+        let dialog = WinFacts { owned: true, ..visible("TFormDialog", "Dialog", 0, APP_FRAME) };
+        assert!(!visible_listable(&dialog));
+        assert!(!visible_listable(&WinFacts { owner_vcl_proxy: false, ..form }), "an owned form needs the VCL proxy owner or WS_EX_APPWINDOW");
+    }
+
+    #[test]
     fn tiny_non_iconic_windows_are_dropped_but_minimized_ones_are_not() {
         let tiny = WinFacts { width: 1, height: 1, ..Default::default() };
         assert!(too_small(&tiny));
@@ -296,6 +332,11 @@ mod tests {
         // a hidden dialog (owned, no WS_EX_APPWINDOW) is not the app's main window
         let dialog = WinFacts { owned: true, ..main };
         assert_eq!(hidden_app_score(&dialog), None);
+        // a hidden VCL form owned by the TApplication proxy is the app's real window; the zero-height proxy is not
+        let vcl_form = WinFacts { owned: true, owner_vcl_proxy: true, ..hidden("TFormMain", "БАЗИС-Мебельщик", 0x0001_0110, APP_FRAME, 1200, 800) };
+        assert!(hidden_app_score(&vcl_form).is_some());
+        let proxy = hidden("TApplication", "БАЗИС-Мебельщик", WS_EX_APPWINDOW, WS_POPUP, 0, 0);
+        assert_eq!(hidden_app_score(&proxy), None);
         // hung windows and tiny placeholders are skipped
         assert_eq!(hidden_app_score(&WinFacts { hung: true, ..main }), None);
         assert_eq!(hidden_app_score(&hidden("Qt51514QWindowIcon", "微信", 0, APP_FRAME, 80, 50)), None);

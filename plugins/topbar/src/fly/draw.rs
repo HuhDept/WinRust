@@ -245,7 +245,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
     };
     let tiles = [
         ("\u{E701}", "Wi‑Fi".to_string(), wsub),
-        ("\u{E702}", t!("Bluetooth", "Bluetooth", ar: "Bluetooth", ja: "Bluetooth", pt: "Bluetooth", zh: "蓝牙", es: "Bluetooth", tw: "藍牙", uk: "Bluetooth").to_string(), bt_sub),
+        ("\u{E702}", t!("Bluetooth", "Bluetooth", ar: "Bluetooth", ja: "Bluetooth", pt: "Bluetooth", zh: "蓝牙", es: "Bluetooth", tw: "藍牙", uk: "Bluetooth", de: "Bluetooth").to_string(), bt_sub),
         ("\u{E709}", t!("Авиарежим", "Airplane mode", ar: "وضع الطيران", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu", tw: "飛航模式", uk: "Режим польоту").to_string(), onoff(air)),
         ("\u{E776}", t!("Спец. возможности", "Accessibility", ar: "إمكانية الوصول", ja: "アクセシビリティ", pt: "Acessibilidade", zh: "辅助功能", es: "Accesibilidad", de: "Barrierefreiheit", fr: "Accessibilité", tr: "Erişilebilirlik", tw: "協助工具", uk: "Спец. можливості").to_string(), onoff(Some(acc))),
         ("\u{E945}", t!("Экономия энергии", "Energy saver", ar: "موفّر الطاقة", ja: "省エネ", pt: "Economia de energia", zh: "节能模式", es: "Modo ahorro", de: "Energiesparmodus", fr: "Économiseur d’énergie", tr: "Enerji tasarrufu", tw: "省電模式", uk: "Енергозбереження").to_string(), onoff(Some(eco))),
@@ -261,13 +261,12 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
 }
 
 unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
-    let (l, rr, m, th) = (rc.left + sc(10), rc.right - sc(10 + SL_PCT_W), (rc.top + rc.bottom) / 2, sc(3));
-    fill(dc, RECT { left: l, top: m - th, right: rr, bottom: m + th }, mix(card(), pal().text, 0.12), 2 * th);
-    let x = l + ((rr - l) as f32 * frac.clamp(0.0, 1.0)) as i32;
-    fill(dc, RECT { left: l, top: m - th, right: x.max(l + 2 * th), bottom: m + th }, pal().accent, 2 * th);
+    let (g, m, th) = (crate::slider::track_draw(slider_span(Kind::Quick, false, rc), frac), (rc.top + rc.bottom) / 2, sc(3));
+    fill(dc, RECT { left: g.left, top: m - th, right: g.right, bottom: m + th }, mix(card(), pal().text, 0.12), 2 * th);
+    fill(dc, RECT { left: g.left, top: m - th, right: g.thumb_x.max(g.left + 2 * th), bottom: m + th }, pal().accent, 2 * th);
     let kr = sc(10);
-    fill(dc, RECT { left: x - kr - 1, top: m - kr, right: x + kr + 1, bottom: m + kr + sc(2) }, mix(card(), 0, 0.22), 2 * kr + 2);
-    fill(dc, RECT { left: x - kr, top: m - kr, right: x + kr, bottom: m + kr }, if style().light() { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
+    fill(dc, RECT { left: g.thumb_x - kr - 1, top: m - kr, right: g.thumb_x + kr + 1, bottom: m + kr + sc(2) }, mix(card(), 0, 0.22), 2 * kr + 2);
+    fill(dc, RECT { left: g.thumb_x - kr, top: m - kr, right: g.thumb_x + kr, bottom: m + kr }, if style().light() { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
 }
 
 /// Corner radius of a panel of glass: menus are tighter, like a Mac's.

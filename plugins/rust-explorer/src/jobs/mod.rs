@@ -255,7 +255,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal};
+pub(crate) use delete::{recycle_modal, undo_copies};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]
@@ -448,6 +448,36 @@ mod tests {
     }
 
     #[test]
+    fn move_cleanup_keeps_same_size_edits_with_preserved_timestamps() {
+        use std::time::{Duration, UNIX_EPOCH};
+        for cancel in [true, false] {
+            let d = tmp(if cancel { "edited-copy" } else { "edited-source" });
+            let (src, dst) = (d.join("src"), d.join("dst"));
+            fs::write(&src, "old").unwrap();
+            let stamp = UNIX_EPOCH + Duration::from_millis(1_700_000_000_500);
+            let touch = |path: &std::path::Path| fs::File::options().write(true).open(path).unwrap().set_modified(stamp).unwrap();
+            touch(&src);
+            let mut entries = vec![];
+            walk(&src, "src".into(), &mut entries).unwrap();
+            fs::copy(&src, &dst).unwrap();
+            let edited = if cancel { &dst } else { &src };
+            fs::write(edited, "NEW").unwrap();
+            touch(edited);
+            assert_eq!(fs::metadata(&src).unwrap().modified().unwrap(), fs::metadata(&dst).unwrap().modified().unwrap());
+            let tops = [(src.clone(), dst.clone())];
+            let result = finish_move_with(&tops, &entries, &Progress::new(String::new()), || !cancel);
+            assert_eq!(fs::read_to_string(edited).unwrap(), "NEW");
+            assert_eq!(fs::read_to_string(if cancel { &src } else { &dst }).unwrap(), "old");
+            if cancel {
+                assert!(matches!(result, Ok(Copied::Cancelled)));
+            } else {
+                assert!(result.unwrap_err().moved.is_empty());
+            }
+            fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
     fn an_edit_within_two_seconds_counts_as_changed() {
         use std::time::{Duration, UNIX_EPOCH};
         let d = tmp("near");
@@ -566,7 +596,7 @@ mod tests {
         assert!(!free.exists());
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
-        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        assert!(matches!(result, Copied::Moved(paths) if paths == vec![(free, moved)]));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -594,7 +624,7 @@ mod tests {
         fs::write(src.join(&deep).join(&name), b"deep").unwrap();
         let p = Progress::new(String::new());
         let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
-        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        assert!(matches!(result, Ok(Copied::Copies(_))), "{result:?}");
         let copied = dst.join("src").join(&deep).join(&name);
         assert!(copied.as_os_str().len() > 260);
         assert_eq!(fs::read(&copied).unwrap(), b"deep");

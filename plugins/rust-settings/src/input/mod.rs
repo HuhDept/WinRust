@@ -57,7 +57,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 Some(Act::Pick(*op, idx, RECT { left, top, right: right - p(12), bottom: top + p(row_height(row)) - p(8) }))
             }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
-            Row::Slider(_, src) => {
+            Row::Slider(_, src, ..) => {
                 let (l, r) = track(cw, a.dpi);
                 (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
@@ -168,6 +168,17 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
+        Op::Terminal => {
+            use winrust_common::terminal;
+            let done = if terminal::enabled() {
+                terminal::disable()
+            } else {
+                std::env::current_exe().and_then(|exe| terminal::enable(&exe.to_string_lossy()))
+            };
+            if let Err(e) = done {
+                note(e.to_string());
+            }
+        }
         Op::Aurora if winrust_common::style::atmos::current().is_some() => note(look::colors::original_hint().into()),
         Op::Aurora => {
             if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
@@ -176,6 +187,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 unsafe { frame(_hwnd) };
             }
         }
+        Op::StartList | Op::StartGroups => startmenu_rows::toggle(op, _hwnd),
         _ => {}
     }
 }

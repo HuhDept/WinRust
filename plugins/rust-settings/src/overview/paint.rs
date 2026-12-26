@@ -67,7 +67,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                     }
                     Part::Vol => {
                         glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, snap.volume, glass::sound(t), t, a.dpi);
-                        ink.body(13.5, label(1, &|r| matches!(r, Row::Slider(_, Dial::Sound(audio::Src::Out)))), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
+                        ink.body(13.5, label(1, &|r| matches!(r, Row::Slider(_, Dial::Sound(audio::Src::Out), ..))), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
                         ink.bold(13.5, &percent_text(snap.volume), row, t.fg, DT_RIGHT);
                     }
                     Part::Scale | Part::Out => {

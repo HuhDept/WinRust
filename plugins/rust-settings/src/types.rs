@@ -11,8 +11,8 @@ pub(crate) enum Row {
     Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
-    /// The volume of the speakers, the microphone or one app, or the display's brightness.
-    Slider(String, Dial),
+    /// Volume (speakers, microphone, one app) or brightness; an app slider also has its icon (file, index).
+    Slider(String, Dial, Option<(String, i32)>),
     /// A row that does `Cmd` on a click; the value is shown dim on the right.
     Item(String, String, Cmd),
     /// One of the four slots of the display-arrangement picture; every slot draws its own quarter of it.
@@ -120,14 +120,14 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
+    Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
-    BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
+    BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
-    PictureScreen, LiveScreen, // which display "Choose a picture…" and the video rows act on
+    PictureScreen, PictureFit, LiveScreen, // which display "Choose a picture…", its fit mode, and the video rows act on
     LiveVolume,
     LiveSpeed,
     LiveFit,
@@ -158,7 +158,7 @@ pub(crate) enum Cmd {
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
     BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan,
+    BtScan, Portal,
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
@@ -188,7 +188,7 @@ pub(crate) enum Cmd {
     /// Defender's command line tool with these arguments.
     Defender(&'static [&'static str]),
     /// Opens a Windows Security (`windowsdefender://`) page directly.
-    DefenderUri(&'static str),
+    DefenderUri(&'static str), ThemesPage, // Themes: Windows Settings' Themes page
     /// Asks for a folder and scans it.
     ScanFolder,
     /// Takes this file out of quarantine.

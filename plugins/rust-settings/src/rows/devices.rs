@@ -33,11 +33,35 @@ pub(crate) fn wifi_note(n: &wifi::Net) -> String {
     }
 }
 
+pub(crate) fn wifi_offline(adapters: &[net::Adapter], networks: &[wifi::Net]) -> bool {
+    networks.iter().any(|n| n.connected) && adapters.iter().any(|a| a.wifi && a.up && a.internet == Some(false))
+}
+
+fn portal_row() -> Row {
+    Row::Item(
+        t!("Требуется вход", "Sign in required", ar: "يلزم تسجيل الدخول", ja: "サインインが必要です", pt: "Login necessário", zh: "需要登录", cs: "Vyžaduje přihlášení", es: "Inicio de sesión requerido", de: "Anmeldung erforderlich", fr: "Connexion requise", tr: "Oturum açma gerekli", tw: "需要登入", ko: "로그인 필요", uk: "Потрібен вхід").into(),
+        t!("Открыть страницу входа", "Open login page", ar: "فتح صفحة تسجيل الدخول", ja: "ログイン ページを開く", pt: "Abrir página de login", zh: "打开登录页面", cs: "Otevřít přihlašovací stránku", es: "Abrir página de inicio de sesión", de: "Anmeldeseite öffnen", fr: "Ouvrir la page de connexion", tr: "Giriş sayfasını aç", tw: "開啟登入頁面", ko: "로그인 페이지 열기", uk: "Відкрити сторінку входу").into(),
+        Cmd::Portal,
+    )
+}
+
+fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: bool) {
+    for n in networks.into_iter().take(12) {
+        let connected = n.connected;
+        let note = wifi_note(&n);
+        rows.push(Row::Wifi(n, note));
+        if connected && has_portal {
+            rows.push(portal_row());
+        }
+    }
+}
+
 /// Adapters with their addresses, Wi-Fi on/off, the visible networks, then the system pages for VPN and proxy.
 pub(crate) fn network_rows() -> Vec<Row> {
     let Some(data) = netdata::get() else {
         return vec![Row::Header(t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", ar: "جارٍ التحميل…").into())];
     };
+    let portal = if wifi_offline(&data.adapters, &data.networks) { winrust_common::portal::current() } else { None };
     let mut rows = vec![];
     let adapters = data.adapters;
     if !adapters.is_empty() {
@@ -66,10 +90,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Header("Wi-Fi".into()));
         let label = if hw { "Wi-Fi".into() } else { t!("Wi-Fi выключен кнопкой на устройстве", "Wi-Fi is off by the hardware switch", ar: "Wi-Fi متوقف بمفتاح الأجهزة", ja: "Wi-Fi がハードウェア スイッチでオフになっています", pt: "O Wi-Fi está desligado pela chave de hardware", zh: "Wi-Fi 已被硬件开关关闭", es: "El Wi-Fi está apagado con el interruptor físico", de: "Wi-Fi ist über den Hardwareschalter ausgeschaltet", fr: "Le Wi-Fi est désactivé par le commutateur matériel", tr: "Wi-Fi donanım anahtarıyla kapalı", tw: "Wi-Fi 已被硬體開關關閉", uk: "Wi-Fi вимкнено апаратним перемикачем на пристрої").into() };
         rows.push(Row::Switch(label, radio_on, Op::Radio));
-        for n in data.networks.into_iter().take(12) {
-            let note = wifi_note(&n);
-            rows.push(Row::Wifi(n, note));
-        }
+        push_wifi_rows(&mut rows, data.networks, portal.is_some());
         if wifi::DENIED.load(std::sync::atomic::Ordering::Relaxed) {
             rows.push(Row::Info(t!("Список сетей скрыт Windows", "Windows hides the networks", ar: "يُخفي Windows الشبكات", ja: "Windows がネットワークを非表示にしています", pt: "O Windows oculta as redes", zh: "Windows 隐藏了网络列表", es: "Windows oculta las redes", de: "Windows blendet die Netzwerke aus", fr: "Windows masque les réseaux", tr: "Windows ağları gizliyor", tw: "Windows 已隱藏網路清單", uk: "Список мереж приховано Windows").into(), t!("включите геолокацию для приложений", "turn on location for desktop apps", ar: "تشغيل الموقع لتطبيقات سطح المكتب", ja: "アプリの位置情報を有効にしてください", pt: "ative a localização para aplicativos", zh: "请为桌面应用开启定位", es: "activa la ubicación para las aplicaciones de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "activez la localisation pour les applications de bureau", tr: "masaüstü uygulamaları için konumu aç", tw: "請為桌面應用程式開啟位置權限", uk: "увімкніть геолокацію для програм").into()));
         }
@@ -133,7 +154,7 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
         Row::Switch(t!("HDR", "HDR", ar: "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     if bright::level().is_some() {
-        rows.push(Row::Slider(brightness_text().into(), Dial::Bright));
+        rows.push(Row::Slider(brightness_text().into(), Dial::Bright, None));
     }
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {
@@ -152,11 +173,11 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     let mut rows = vec![
         head(t!("Вывод", "Output", ar: "الإخراج", ja: "出力", pt: "Saída", zh: "输出", es: "Salida", de: "Ausgabe", fr: "Sortie", tr: "Çıkış", tw: "輸出", ko: "출력", uk: "Вивід")),
         Row::Cycle(t!("Устройство вывода", "Output device", ar: "جهاز الإخراج", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу").into(), out_dev_text, Op::OutDev),
-        Row::Slider(t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), Dial::Sound(audio::Src::Out)),
+        Row::Slider(t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", zh: "音量", es: "Volumen", de: "Lautstärke", tr: "Ses düzeyi", tw: "音量", ko: "볼륨", uk: "Гучність", fr: "Volume", de: "Lautstärke", tr: "Ses").into(), Dial::Sound(audio::Src::Out), None),
         Row::Switch(t!("Без звука", "Mute", ar: "كتم الصوت", ja: "ミュート", pt: "Silenciar", zh: "静音", es: "Silenciar", de: "Stumm", fr: "Muet", tr: "Sessize al", tw: "靜音", ko: "음소거", uk: "Вимкнути звук").into(), sound_muted, Op::Mute),
         head(t!("Ввод", "Input", ar: "الإدخال", ja: "入力", pt: "Entrada", zh: "输入", es: "Entrada", de: "Eingabe", fr: "Entrée", tr: "Giriş", tw: "輸入", ko: "입력", uk: "Введення")),
         Row::Cycle(t!("Устройство ввода", "Input device", ar: "جهاز الإدخال", ja: "入力デバイス", pt: "Dispositivo de entrada", zh: "输入设备", es: "Dispositivo de entrada", de: "Eingabegerät", fr: "Périphérique d’entrée", tr: "Giriş aygıtı", tw: "輸入裝置", ko: "입력 장치", uk: "Пристрій вводу").into(), in_dev_text, Op::InDev),
-        Row::Slider(t!("Микрофон", "Microphone", ar: "الميكروفون", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон", fr: "Microphone", de: "Mikrofon", tr: "Mikrofon").into(), Dial::Sound(audio::Src::Mic)),
+        Row::Slider(t!("Микрофон", "Microphone", ar: "الميكروفون", ja: "マイク", pt: "Microfone", zh: "麦克风", es: "Micrófono", de: "Mikrofon", tr: "Mikrofon", tw: "麥克風", ko: "마이크", uk: "Мікрофон", fr: "Microphone", de: "Mikrofon", tr: "Mikrofon").into(), Dial::Sound(audio::Src::Mic), None),
         Row::Switch(t!("Микрофон выключен", "Microphone muted", ar: "الميكروفون مكتوم", ja: "マイクをミュート中", pt: "Microfone silenciado", zh: "麦克风已静音", es: "Micrófono silenciado", de: "Mikrofon stummgeschaltet", fr: "Microphone coupé", tr: "Mikrofon sessizde", tw: "麥克風已靜音", ko: "마이크 음소거", uk: "Мікрофон вимкнено").into(), mic_muted, Op::MicMute),
         head(t!("Громкость приложений", "Volume per app", ar: "مستوى الصوت لكل تطبيق", ja: "アプリごとの音量", pt: "Volume por app", zh: "应用音量", es: "Volumen por aplicación", de: "Lautstärke pro App", fr: "Volume par application", tr: "Uygulama başına ses düzeyi", tw: "應用程式音量", ko: "앱별 볼륨", uk: "Гучність програм")),
     ];
@@ -165,8 +186,8 @@ pub(crate) fn sound_rows() -> Vec<Row> {
     if apps.is_empty() {
         rows.push(Row::Info(t!("Приложения со звуком", "Apps with sound", ar: "التطبيقات ذات الصوت", ja: "音を出しているアプリ", pt: "Apps com som", zh: "正在发声的应用", es: "Aplicaciones con sonido", de: "Apps mit Ton", fr: "Applications avec du son", tr: "Ses kullanan uygulamalar", tw: "正在播放音效的應用程式", uk: "Програми зі звуком").into(), t!("сейчас нет", "none right now", ar: "لا شيء الآن", ja: "現在なし", pt: "nenhum no momento", zh: "当前没有", es: "ninguna por ahora", de: "derzeit keine", fr: "aucune pour le moment", tr: "şu anda yok", tw: "目前無項目", uk: "зараз немає").into()));
     }
-    for (pid, name) in apps {
-        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid))));
+    for (pid, name, path) in apps {
+        rows.push(Row::Slider(name, Dial::Sound(audio::Src::App(pid)), path.map(|p| (p, 0))));
         if audio::app_out::offered(pid) {
             rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу", ar: "جهاز الإخراج").into(), String::new, Op::AppOut(pid)));
         }
@@ -244,4 +265,47 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         rows.push(Row::Item(t!("Получить файлы", "Receive files", ar: "تلقّي الملفات", ja: "ファイルを受信", pt: "Receber arquivos", zh: "接收文件", es: "Recibir archivos", de: "Dateien empfangen", fr: "Recevoir des fichiers", tr: "Dosya al", tw: "接收檔案", uk: "Отримати файли").into(), String::new(), Cmd::BtFiles("-receive")));
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adapter(wifi: bool, up: bool, internet: Option<bool>) -> net::Adapter {
+        net::Adapter {
+            name: "Net".into(), desc: String::new(), guid: "{00000000-0000-0000-0000-000000000001}".into(),
+            if_index: 1, ipv6_if_index: 1, wifi, up, speed: 0,
+            ipv4: vec![], ipv6: vec![], gateway: vec![], dns: vec![], static_dns: vec![],
+            mac: String::new(), traffic: (0, 0), dhcp: true, internet,
+        }
+    }
+
+    fn wifi_net(connected: bool) -> wifi::Net {
+        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(1) }
+    }
+
+    #[test]
+    fn wifi_offline_requires_connected_wifi_adapter_without_internet() {
+        assert!(wifi_offline(&[adapter(true, true, Some(false))], &[wifi_net(true)]));
+        assert!(!wifi_offline(&[adapter(true, true, Some(true))], &[wifi_net(true)]));
+        assert!(!wifi_offline(&[adapter(true, true, None)], &[wifi_net(true)]));
+        assert!(!wifi_offline(&[adapter(true, false, Some(false))], &[wifi_net(true)]));
+        assert!(!wifi_offline(&[adapter(false, true, Some(false))], &[wifi_net(true)]));
+        assert!(!wifi_offline(&[adapter(true, true, Some(false))], &[wifi_net(false)]));
+    }
+
+    #[test]
+    fn push_wifi_rows_places_portal_only_under_connected_network() {
+        let mut with_portal = vec![];
+        push_wifi_rows(&mut with_portal, vec![wifi_net(true), wifi_net(false)], true);
+        assert_eq!(with_portal.len(), 3);
+        assert!(matches!(with_portal[0], Row::Wifi(ref n, _) if n.connected));
+        assert!(matches!(with_portal[1], Row::Item(_, _, Cmd::Portal)));
+        assert!(matches!(with_portal[2], Row::Wifi(ref n, _) if !n.connected));
+
+        let mut without_portal = vec![];
+        push_wifi_rows(&mut without_portal, vec![wifi_net(true), wifi_net(false)], false);
+        assert_eq!(without_portal.len(), 2);
+        assert!(without_portal.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::Portal))));
+    }
 }
