@@ -22,6 +22,7 @@ mod feed;
 mod gfx;
 mod layout;
 mod screens;
+mod surface;
 mod tick;
 mod wnd;
 
@@ -32,6 +33,7 @@ use gfx::*;
 use layout::*;
 pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
+use surface::*;
 use tick::*;
 pub(crate) use wnd::wake;
 use wnd::proc;
@@ -160,6 +162,9 @@ struct State {
     moved: u64,       // and when it last moved there
     hot: Option<Btn>, // the button under the pointer
     hud: Option<Hud>,
+    fg: HWND,        // foreground window when the island opened; a switch folds it back to rest
+    fg_set: bool,    // `fg` was recorded (it may legitimately be zero on the desktop)
+    had_media: bool, // a player was showing on the last step: its session ending folds the island back too
     track: String, // the last title seen, to notice a new one
     phase: f32,    // the equalizer's animation clock
     shown: bool,
@@ -184,7 +189,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hot: None, hud: None, fg: null_mut(), fg_set: false, had_media: false, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
@@ -286,6 +291,14 @@ mod tests {
             assert!(stays_open(over, IDLE_MS, true)); // a click keeps it longer
             assert!(!stays_open(over, PIN_MS, true)); // but not for good
         }
+    }
+
+    #[test]
+    fn switching_windows_folds_the_open_island_back_to_rest() {
+        assert!(foreground_switched(0x100, 0x200));
+        assert!(foreground_switched(0, 0x200), "leaving the desktop for an app is a switch too");
+        assert!(!foreground_switched(0x100, 0x100));
+        assert!(!foreground_switched(0x100, 0), "a transient empty foreground is not a switch");
     }
 
     #[test]
