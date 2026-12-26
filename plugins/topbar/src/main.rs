@@ -23,6 +23,7 @@ mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
+mod system_theme;
 mod widgets; // the mods' widgets on the bar
 mod emoji;
 mod hist;

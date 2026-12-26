@@ -274,7 +274,7 @@ pub(crate) unsafe fn relook(moved: bool) {
     if moved {
         bar_anim(bar);
     }
-    apply_opacity(bar);
+    crate::system_theme::sync(); apply_opacity(bar);
     InvalidateRect(bar, null(), 0);
 }
 
