@@ -11,7 +11,7 @@ mod wheel;
 
 pub(crate) use focus::{force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, activate_request, activate_here};
-pub(crate) use wheel::wheel_window;
+pub(crate) use wheel::{WheelWindowMode, wheel_window, wheel_window_mode};
 #[cfg(test)]
 use launch::{instance_click, direct_app, packaged, shortcut_target_id};
 

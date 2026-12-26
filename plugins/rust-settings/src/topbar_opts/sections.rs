@@ -36,6 +36,10 @@ pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, _ => 0 }
 }
 
+pub(super) fn wheel_window_index(raw: u32) -> usize {
+    match raw { 2 => 1, 1 => 2, _ => 0 }
+}
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || t!("Системный", "System default", ar: "افتراضي النظام", tw: "系統預設", zh: "系统默认", ja: "システム既定", es: "Predeterminado del sistema", pt: "Padrão do sistema", uk: "Системний", fr: "Système", de: "Systemstandard", tr: "Sistem").into();
@@ -151,6 +155,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Windows 10", "Windows 10", ja: "Windows 10", pt: "Windows 10", zh: "Windows 10", cs: "Windows 10", es: "Windows 10", de: "Windows 10", fr: "Windows 10", tr: "Windows 10", tw: "Windows 10", ko: "Windows 10", uk: "Windows 10").into(),
             t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11").into(),
         ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
+        31 => (vec![
+            t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desligado", zh: "关", cs: "Vypnuto", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.").into(),
+            t!("Свернуть / Вернуть", "Minimize / Original", ar: "تصغير / الحالة الأصلية", ja: "最小化 / 元の状態", pt: "Minimizar / Original", zh: "最小化 / 恢复原状", cs: "Minimalizovat / Původní", es: "Minimizar / Original", de: "Minimieren / Original", fr: "Réduire / État d’origine", tr: "Küçült / Özgün", tw: "最小化 / 恢復原狀", ko: "최소화 / 원래 상태", uk: "Згорнути / Повернути").into(),
+            t!("Макс. / Обычн. / Мин.", "Max / Restore / Min", ar: "تكبير / استعادة / تصغير", ja: "最大化 / 元に戻す / 最小化", pt: "Max / Restaurar / Min", zh: "最大化 / 还原 / 最小化", cs: "Max / Obnovit / Min", es: "Máx / Restaurar / Mín", de: "Max / Normal / Min", fr: "Agrandir / Normal / Réduire", tr: "Büyüt / Geri yükle / Küçült", tw: "最大化 / 還原 / 最小化", ko: "최대화 / 복원 / 최소화", uk: "Макс. / Звич. / Мін.").into(),
+        ], Some(wheel_window_index(read_opt("topbar-wheel-window.txt")))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -192,6 +201,7 @@ pub(super) fn choose(id: u8, i: usize) {
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
+        31 => write_opt("topbar-wheel-window.txt", [0, 2, 1].get(i).copied().unwrap_or(0), 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }

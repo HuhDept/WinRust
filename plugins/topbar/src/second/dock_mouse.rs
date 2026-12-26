@@ -89,7 +89,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM) {
     if h == TASKVIEW {
         return; // the main dock steps through the desktops there; not a place to change the volume by accident
     }
-    let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
+    let wins = if h > 0 && crate::wheel_window_mode() != crate::WheelWindowMode::Off { wins_here(hwnd, h) } else { Vec::new() };
     let steps = crate::bar_input::wheel_notches(if wins.is_empty() { NONE } else { h }, wp);
     if steps == 0 {
         return; // part of a notch, from a touchpad

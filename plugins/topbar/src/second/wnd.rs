@@ -228,7 +228,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_MOUSEWHEEL if crate::opt(crate::Opt::WheelWindow) != 0 => {
+        WM_MOUSEWHEEL if crate::wheel_window_mode() != crate::WheelWindowMode::Off => {
             let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
             let wins = if h > 0 { wins_here(hwnd, h) } else { Vec::new() };
             let steps = crate::bar_input::wheel_notches(if wins.is_empty() { NONE } else { h }, wp);
