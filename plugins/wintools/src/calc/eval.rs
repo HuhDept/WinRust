@@ -26,10 +26,6 @@ fn factor_follows(rest: &[char]) -> bool { // 2(3+4), 2π, 3sqrt(16): no sign is
     matches!(rest.first(), Some('(' | '√' | 'π' | 'e')) || FUNCS.iter().chain(&["pi"]).any(|w| w.chars().eq(rest.iter().take(w.len()).copied()))
 }
 
-pub(super) fn int(v: f64) -> Option<i64> {
-    (v.fract() == 0.0 && v.abs() < 9e15).then_some(v as i64)
-}
-
 struct Parser {
     s: Vec<char>,
     i: usize,
@@ -249,35 +245,16 @@ pub fn clean(s: &str, programmer: bool) -> String {
     out
 }
 
-/// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
-/// The output parses back with `eval`; non-finite values return an empty string.
-pub fn show(v: f64) -> String {
-    if !v.is_finite() {
-        return String::new();
-    }
-    if let Some(n) = int(v) {
-        return n.to_string();
-    }
-    let r: f64 = format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v);
-    if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
-        let s = format!("{r:e}");
-        if let Some((m, e)) = s.split_once('e') {
-            return format!("({m}*10^{e})");
-        }
-    }
-    format!("{}", r + 0.0)
-}
-
 /// (category, units as (name, size in the base unit)). Temperature is handled apart.
 pub(super) type Units = &'static [(&'static str, f64)];
 pub(super) fn categories() -> [(&'static str, Units); 6] {
     [
-        (t!("Длина", "Length", ar: "الطول", tw: "長度", uk: "Довжина", es: "Longitud", fr: "Longueur", de: "Länge", tr: "Uzunluk"), &[("mm", 0.001), ("cm", 0.01), ("m", 1.0), ("km", 1000.0), ("in", 0.0254), ("ft", 0.3048), ("yd", 0.9144), ("mi", 1609.344)]),
-        (t!("Масса", "Mass", ar: "الكتلة", tw: "質量", uk: "Маса", es: "Masa", fr: "Masse", de: "Masse", tr: "Kütle"), &[("g", 0.001), ("kg", 1.0), ("t", 1000.0), ("oz", 0.028349523125), ("lb", 0.45359237)]),
-        (t!("Данные", "Data", ar: "البيانات", tw: "資料", uk: "Дані", es: "Datos", fr: "Données", de: "Daten", tr: "Veri"), &[("bit", 0.125), ("B", 1.0), ("KB", 1024.0), ("MB", 1048576.0), ("GB", 1073741824.0), ("TB", 1099511627776.0)]),
-        (t!("Скорость", "Speed", ar: "السرعة", tw: "速度", uk: "Швидкість", es: "Velocidad", fr: "Vitesse", de: "Geschwindigkeit", tr: "Hız"), &[("m/s", 1.0), ("km/h", 1.0 / 3.6), ("mph", 0.44704), ("knot", 1852.0 / 3600.0)]),
-        (t!("Площадь", "Area", ar: "المساحة", tw: "面積", uk: "Площа", es: "Área", fr: "Surface", de: "Fläche", tr: "Alan"), &[("cm²", 0.0001), ("m²", 1.0), ("ha", 10000.0), ("km²", 1e6), ("ft²", 0.09290304), ("acre", 4046.8564224)]),
-        (t!("Температура", "Temperature", ar: "درجة الحرارة", tw: "溫度", uk: "Температура", es: "Temperatura", fr: "Température", de: "Temperatur", tr: "Sıcaklık"), &[("°C", 0.0), ("°F", 1.0), ("K", 2.0)]),
+        (t!("Длина", "Length", ar: "الطول", ja: "長さ", pt: "Comprimento", zh: "长度", cs: "Délka", ko: "길이", tw: "長度", uk: "Довжина", es: "Longitud", fr: "Longueur", de: "Länge", tr: "Uzunluk"), &[("mm", 0.001), ("cm", 0.01), ("m", 1.0), ("km", 1000.0), ("in", 0.0254), ("ft", 0.3048), ("yd", 0.9144), ("mi", 1609.344)]),
+        (t!("Масса", "Mass", ar: "الكتلة", ja: "質量", pt: "Massa", zh: "质量", cs: "Hmotnost", ko: "질량", tw: "質量", uk: "Маса", es: "Masa", fr: "Masse", de: "Masse", tr: "Kütle"), &[("g", 0.001), ("kg", 1.0), ("t", 1000.0), ("oz", 0.028349523125), ("lb", 0.45359237)]),
+        (t!("Данные", "Data", ar: "البيانات", ja: "データ", pt: "Dados", zh: "数据", cs: "Data", ar: "البيانات", ko: "데이터", tw: "資料", uk: "Дані", es: "Datos", fr: "Données", de: "Daten", tr: "Veri"), &[("bit", 0.125), ("B", 1.0), ("KB", 1024.0), ("MB", 1048576.0), ("GB", 1073741824.0), ("TB", 1099511627776.0)]),
+        (t!("Скорость", "Speed", ar: "السرعة", ja: "速度", pt: "Velocidade", zh: "速度", cs: "Rychlost", ko: "속도", tw: "速度", uk: "Швидкість", es: "Velocidad", fr: "Vitesse", de: "Geschwindigkeit", tr: "Hız"), &[("m/s", 1.0), ("km/h", 1.0 / 3.6), ("mph", 0.44704), ("knot", 1852.0 / 3600.0)]),
+        (t!("Площадь", "Area", ar: "المساحة", ja: "面積", pt: "Área", zh: "面积", cs: "Plocha", ko: "넓이", tw: "面積", uk: "Площа", es: "Área", fr: "Surface", de: "Fläche", tr: "Alan"), &[("cm²", 0.0001), ("m²", 1.0), ("ha", 10000.0), ("km²", 1e6), ("ft²", 0.09290304), ("acre", 4046.8564224)]),
+        (t!("Температура", "Temperature", ar: "درجة الحرارة", ja: "温度", pt: "Temperatura", zh: "温度", cs: "Teplota", ko: "온도", tw: "溫度", uk: "Температура", es: "Temperatura", fr: "Température", de: "Temperatur", tr: "Sıcaklık"), &[("°C", 0.0), ("°F", 1.0), ("K", 2.0)]),
     ]
 }
 

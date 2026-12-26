@@ -152,7 +152,7 @@ Avec topbar, Win+R ouvre son mode Exécuter : historique, complétion de dossier
 <summary><b>rtaskmgr-win32</b> · Gestionnaire des tâches (Ctrl+Shift+Échap l’ouvre)</summary>
 <br>
 
-**Ce que cela change dans Windows :** `taskmgr.exe` y est redirigé (le fichier système reste intact). Installe aussi le nettoyeur **rs-du** (sa quarantaine de 30 jours est purgée en arrière-plan par la tâche horaire, et `--restore` / `--purge` sans lettre de lecteur couvrent tous les lecteurs). Les paramètres permettent aussi de désactiver la confirmation avant de terminer plusieurs processus ou une arborescence. La page **Vitesse** propose des options réversibles : profils Jeu / Travail, vidage du cache mémoire standby, blocage de Démarrer / widgets / Mobile connecté, `winget upgrade` hebdomadaire, exclusions Defender, NTFS plus rapide, hosts anti-pub, moins d’activité en arrière-plan (analyses planifiées de Defender en priorité basse comprises) et désactivation de VBS / intégrité de la mémoire (avec confirmation). **Démarrage** affiche aussi les tâches de connexion/démarrage et les services tiers ; **Ce qui ralentit** affiche DPC/interruptions, fenêtres figées, disque lent et temps de démarrage. La désinstallation rétablit tout.
+**Ce que cela change dans Windows :** `taskmgr.exe` y est redirigé (le fichier système reste intact). Installe aussi le nettoyeur **rs-du** (sa quarantaine de 30 jours est purgée en arrière-plan par la tâche horaire, et `--restore` / `--purge` sans lettre de lecteur couvrent tous les lecteurs). Les paramètres permettent aussi de désactiver la confirmation avant de terminer plusieurs processus ou une arborescence. La page **Vitesse** propose des options réversibles : profils Jeu / Travail, vidage du cache mémoire standby, programmes réduits en mode efficacité tant que topbar tourne, blocage de Démarrer / widgets / Mobile connecté, `winget upgrade` hebdomadaire, exclusions Defender, NTFS plus rapide, hosts anti-pub, moins d’activité en arrière-plan (analyses planifiées de Defender en priorité basse comprises) et désactivation de VBS / intégrité de la mémoire (avec confirmation). **Démarrage** affiche aussi les tâches de connexion/démarrage et les services tiers ; **Ce qui ralentit** affiche DPC/interruptions, fenêtres figées, disque lent et temps de démarrage. La désinstallation rétablit tout.
 
 </details>
 
@@ -242,9 +242,9 @@ Paramètres des raccourcis (`WinRust Shortcuts` dans le menu Démarrer) : affich
 <summary><b>purge</b> · Supprime les applications préinstallées comme Tiny11 · <b>IRRÉVERSIBLE, sans annulation</b></summary>
 <br>
 
-Supprime les applications préinstallées comme Tiny11 : Clipchamp, News, Weather, superpositions Xbox, Teams, Cortana, Widgets, Skype et autres, ainsi que les tâches de télémétrie.
+Supprime les applications préinstallées comme Tiny11 : Clipchamp, News, Weather, superpositions Xbox, Cortana, Widgets, Skype et autres, ainsi que les tâches de télémétrie.
 
-**Ce que cela change dans Windows :** **IRRÉVERSIBLE, sans annulation.** Applications retirées pour tous les utilisateurs et de l’image ; Store, Paramètres, Démarrer et runtimes conservés. Lancez d’abord `purge.exe` : il ne fait qu’afficher la liste. **Ligne de commande uniquement :** `install purge --yes` (OneDrive et Edge : `purge.exe --apply --onedrive --edge`).
+**Ce que cela change dans Windows :** **IRRÉVERSIBLE, sans annulation.** Applications retirées pour tous les utilisateurs et de l’image ; Store, Paramètres, Démarrer et runtimes conservés. Lancez d’abord `purge.exe` : il ne fait qu’afficher la liste. **Ligne de commande uniquement :** `install purge --yes` (OneDrive, Edge et les applications d’usage courant comme Outlook et Teams : `purge.exe --apply --onedrive --edge --all`).
 
 </details>
 

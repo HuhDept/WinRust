@@ -44,18 +44,28 @@ pub fn monitors(vx: i32, vy: i32) -> Vec<RECT> {
     v.iter().map(|r| RECT { left: r.left - vx, top: r.top - vy, right: r.right - vx, bottom: r.bottom - vy }).collect()
 }
 
-/// The BMP for the whole virtual screen (vx, vy, cw x ch): scaled with "fill" onto each monitor on its own, so a second
-/// monitor of another size or aspect gets a whole picture too; "span" is one picture over all of them, "tile" repeats it
-/// at its own size. A monitor with a picture of its own shows that one, and then every monitor is filled on its own.
-/// 0 = no wallpaper file.
+/// Pictures in paint order (0 = the common one). A switcher can put all the monitors' pictures in one bitmap (#2971).
+/// Span or tile it across the whole desktop before drawing any screen's own picture on top. Cropping from the middle
+/// separately for each remaining screen would show parts of its neighbours.
+fn layers(mut screens: Vec<(RECT, isize)>, cw: i32, ch: i32, fit: Fit) -> Vec<(RECT, isize)> {
+    if screens.is_empty() || (fit != Fit::Fill && screens.iter().any(|m| m.1 == 0)) {
+        screens.retain(|m| m.1 != 0);
+        screens.insert(0, (RECT { left: 0, top: 0, right: cw, bottom: ch }, 0));
+    }
+    screens
+}
+
+/// The BMP for the whole virtual screen (vx, vy, cw x ch). 0 = no wallpaper file.
 pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
-    let own = own_pictures(vx, vy);
-    let plain = own.is_empty();
+    let mut screens = own_pictures(vx, vy);
+    if screens.is_empty() && fit == Fit::Fill {
+        screens = monitors(vx, vy).into_iter().map(|m| (m, 0)).collect();
+    }
     unsafe {
         let src = LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
-        if src.is_null() && own.iter().all(|m| m.1 == 0) { return 0; }
+        if src.is_null() && screens.iter().all(|m| m.1 == 0) { return 0; }
         let screen = GetDC(std::ptr::null_mut());
         let (sdc, ddc) = (CreateCompatibleDC(screen), CreateCompatibleDC(screen));
         let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -79,36 +89,30 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
             if !ddc.is_null() { DeleteDC(ddc); }
             ReleaseDC(std::ptr::null_mut(), screen);
             if !src.is_null() { DeleteObject(src); }
-            for (_, own) in own { if own != 0 { DeleteObject(own as _); } }
+            for (_, own) in screens { if own != 0 { DeleteObject(own as _); } }
             return 0;
         }
         let o2 = SelectObject(ddc, dst);
         PatBlt(ddc, 0, 0, cw, ch, BLACKNESS); // the gaps between monitors of different heights
         SetStretchBltMode(ddc, HALFTONE);
-        let mut mons = if plain { monitors(vx, vy).into_iter().map(|m| (m, 0)).collect() } else { own };
-        if mons.is_empty() || (plain && fit == Fit::Span) { mons = vec![(RECT { left: 0, top: 0, right: cw, bottom: ch }, 0)]; }
-        if plain && fit == Fit::Tile {
-            let mut bm: BITMAP = std::mem::zeroed();
-            GetObjectW(src, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-            let (bw, bh) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
-            let o1 = SelectObject(sdc, src);
-            for y in (tile_start(vy, bh)..ch).step_by(bh as usize) {
-                for x in (tile_start(vx, bw)..cw).step_by(bw as usize) {
-                    BitBlt(ddc, x, y, bw, bh, sdc, 0, 0, SRCCOPY);
-                }
-            }
-            SelectObject(sdc, o1);
-            mons.clear();
-        }
-        for (m, own) in mons {
+        for (m, own) in layers(screens, cw, ch, fit) {
             let pic = if own != 0 { own as HBITMAP } else { src };
             if pic.is_null() { continue; }
             let mut bm: BITMAP = std::mem::zeroed();
             GetObjectW(pic, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-            let (mw, mh) = (m.right - m.left, m.bottom - m.top);
-            let (sx, sy, sw, sh) = fill_src(bm.bmWidth, bm.bmHeight, mw, mh);
             let o1 = SelectObject(sdc, pic);
-            StretchBlt(ddc, m.left, m.top, mw, mh, sdc, sx, sy, sw, sh, SRCCOPY);
+            if own == 0 && fit == Fit::Tile {
+                let (bw, bh) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
+                for y in (tile_start(vy, bh)..ch).step_by(bh as usize) {
+                    for x in (tile_start(vx, bw)..cw).step_by(bw as usize) {
+                        BitBlt(ddc, x, y, bw, bh, sdc, 0, 0, SRCCOPY);
+                    }
+                }
+            } else {
+                let (mw, mh) = (m.right - m.left, m.bottom - m.top);
+                let (sx, sy, sw, sh) = fill_src(bm.bmWidth, bm.bmHeight, mw, mh);
+                StretchBlt(ddc, m.left, m.top, mw, mh, sdc, sx, sy, sw, sh, SRCCOPY);
+            }
             SelectObject(sdc, o1);
             if own != 0 { DeleteObject(pic); }
         }
@@ -151,6 +155,43 @@ pub fn paint(dc: HDC, bmp: isize, cw: i32, ch: i32) {
 
 #[cfg(test)]
 mod tests {
+    use super::{Fit, RECT};
+
+    // A smaller screen to the left of the primary, with their bottom edges aligned. The primary is enumerated first.
+    fn layout(fit: Fit, primary: isize, left: isize) -> Vec<(i32, i32, i32, i32, isize)> {
+        let screens = vec![
+            (RECT { left: 1920, top: 0, right: 4480, bottom: 1440 }, primary),
+            (RECT { left: 0, top: 360, right: 1920, bottom: 1440 }, left),
+        ];
+        super::layers(screens, 4480, 1440, fit).into_iter().map(|(r, pic)| (r.left, r.top, r.right, r.bottom, pic)).collect()
+    }
+
+    #[test]
+    fn a_switchers_bitmap_covers_the_virtual_screen_once() {
+        for fit in [Fit::Span, Fit::Tile] {
+            let layers = super::layers(Vec::new(), 4480, 1440, fit);
+            let [(r, 0)] = layers[..] else { panic!("expected one common picture") };
+            assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 4480, 1440));
+        }
+    }
+
+    #[test]
+    fn a_screen_picture_does_not_shift_the_common_wallpaper() {
+        let desktop = (0, 0, 4480, 1440, 0);
+        for fit in [Fit::Span, Fit::Tile] {
+            assert_eq!(layout(fit, 0, 0), [desktop]); // a saved picture is missing or its monitor was unplugged
+            assert_eq!(layout(fit, 0, 1), [desktop, (0, 360, 1920, 1440, 1)]);
+            assert_eq!(layout(fit, 2, 0), [desktop, (1920, 0, 4480, 1440, 2)]);
+            assert_eq!(layout(fit, 2, 1), [(1920, 0, 4480, 1440, 2), (0, 360, 1920, 1440, 1)]);
+        }
+    }
+
+    #[test]
+    fn fill_still_crops_the_common_picture_per_monitor() {
+        assert_eq!(layout(Fit::Fill, 0, 0), [(1920, 0, 4480, 1440, 0), (0, 360, 1920, 1440, 0)]);
+        assert_eq!(layout(Fit::Fill, 0, 1), [(1920, 0, 4480, 1440, 0), (0, 360, 1920, 1440, 1)]);
+    }
+
     #[test]
     fn fill_crops_to_the_screen_aspect() {
         assert_eq!(super::fill_src(1920, 1080, 1920, 1080), (0, 0, 1920, 1080));
@@ -161,7 +202,7 @@ mod tests {
 
     #[test]
     fn windows_choice_of_span_and_tile_is_followed() {
-        use super::{Fit, fit_of};
+        use super::fit_of;
         assert_eq!(fit_of(Some("22"), Some("0")), Fit::Span);
         assert_eq!(fit_of(Some("0"), Some("1")), Fit::Tile);
         assert_eq!(fit_of(None, Some(" 1 ")), Fit::Tile);

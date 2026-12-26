@@ -22,6 +22,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
+        clear_clock_prefs();
         touchpad::setting_changed(hwnd, lp); // the touchpad swipes changed in Settings
         if wp == SPI_SETNONCLIENTMETRICS as usize && BAR.load(Relaxed) == hwnd as isize { // one style notice: open plugins rebuild their fonts too
             i18n::style::broadcast();
@@ -39,14 +40,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
     if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
         i18n::style::reload();
-        if !style().glass() {
-            liquid::stop();
-        }
-        reload_icons();
-        relook(true);
-        second::invalidate();
-        fly::invalidate();
-        island::update();
+        bar_timer::apply_style_change(hwnd);
     }
     if msg != 0 && msg == SH_MSG.get() {
         if wp == 5 && lp != 0 {
@@ -71,6 +65,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             _ => return 0,
         }
         sync_attention(hwnd);
+        if shell_hook_checks_fullscreen(wp, lp, FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
@@ -117,14 +112,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
-        ALT_TAB => {
-            dim::wake(hwnd);
-            alt_tab(wp == 1);
-        }
+        ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1); }
         WIN_TAB => {
             toggle_task_grid();
             dim::wake(hwnd);
         }
+        BAR_TOGGLE => toggle_bar_reveal(hwnd),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -139,28 +132,18 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         WIN_PANEL => match wp {
-            0x41 => {
-                fly::toggle(fly::Kind::Quick);
-                dim::wake(hwnd);
-            }
-            0x4E => {
-                fly::toggle(fly::Kind::Cal);
-                dim::wake(hwnd);
-            }
+            0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
+            0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }
             0x50 => fly::project(),
             _ => {}
         },
-        WIN_EMOJI => {
-            emoji::show();
-            dim::wake(hwnd);
-        }
+        WIN_EMOJI => { emoji::show(); dim::wake(hwnd); }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
-        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp),
-        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
-        ALT_UP => alt_done(wp == 1),
-        VOLUME_READ => { take_volume(); repaint_if_changed(hwnd, false); }
+        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp),
+        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
+        VOLUME_READ => { take_volume(); repaint_if_changed(hwnd, false); if matches!(fly::open_kind(), Some(fly::Kind::Volume | fly::Kind::Quick)) { fly::invalidate(); } }
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         TOAST => {
             let fresh: Vec<notif::Note> = notif::FRESH.lock().unwrap().drain(..).collect();
@@ -195,7 +178,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
             popups::show_vol_osd(hwnd);
-            InvalidateRect(hwnd, null(), 0);
+            InvalidateRect(hwnd, null(), 0); if fly::is_open(fly::Kind::Volume) { fly::invalidate(); }
         }
         WM_DROPFILES => on_drop(hwnd, wp as HDROP),
         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED => {
@@ -225,6 +208,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             place(hwnd);
         }
         WM_DISPLAYCHANGE => {
+            snapview::invalidate_monitors();
             fly::close_now();
             liquid::refresh(hwnd);
             reset_drift_gate();
@@ -248,8 +232,10 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
-            tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
-            lang::stop();
+            snapview::stop();
+            tiler::close(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
+            liquid::stop(); shelf::release(); mac::release_unused();
+            lang::stop(); desk_icons::reset();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();
             ab.cbSize = size_of::<APPBARDATA>() as u32;
@@ -258,7 +244,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             let [l, t, r, b] = barmon::rect();
             set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             second::release();
-            release_host(hwnd); touchpad::give_back();
+            release_host(hwnd); touchpad::give_back(); system_theme::restore();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
@@ -280,6 +266,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let clock_changed = settings::clock_format::reload();
+    if clock_changed { clear_clock_prefs(); }
     snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
@@ -288,6 +275,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
+    if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) { reload_icons(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }

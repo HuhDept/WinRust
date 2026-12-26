@@ -47,7 +47,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let cell_w = ((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28));
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
-    let (pad_top, gap, pad_bot, pad_x) = (ui::sc(6), ui::sc(5), ui::sc(6), ui::sc(4));
+    let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
 
     let mut items = Vec::with_capacity(count);
     for i in 0..count {
@@ -61,8 +61,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         };
         let st_bits = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
-        let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, 20, pad_top, gap, pad_bot, cw, ch);
-        let max_lbl_w = (tw - pad_x * 2).max(24);
+        let max_lbl_w = label_max_width(icon_px, cell_w);
         let (ref raw, ref name, is_dir, hdr, sys_idx) = rows_snap[i];
         let link = crate::desk_arrow::is_shortcut_name(raw); let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
         let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);

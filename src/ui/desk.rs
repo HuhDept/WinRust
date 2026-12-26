@@ -57,7 +57,12 @@ impl State {
             l.word = if self.rm.contains(&i) {
                 Some((t!("Будет удалён", "Will be removed", ar: "سيُزال", ja: "削除されます", pt: "Será removido", zh: "将被移除", es: "Se quitará", de: "Wird entfernt", fr: "Sera supprimé", tr: "Kaldırılacak", tw: "將會移除", uk: "Буде видалено"), true))
             } else if self.add.contains(&i) {
-                Some((t!("Будет установлен", "Will be installed", ar: "سيُثبّت", ja: "インストールされます", pt: "Será instalado", zh: "将被安装", es: "Se instalará", de: "Wird installiert", fr: "Sera installé", tr: "Yüklenecek", tw: "將會安裝", uk: "Буде встановлено"), false))
+                let msg = if PLUGINS[i].name == "wintools" && wt_action() == WtAction::Reconfigure {
+                    t!("Будет обновлён", "Will be updated", ja: "更新されます", pt: "Será atualizado", zh: "将被更新", es: "Se actualizarán", tw: "將會更新", uk: "Буде оновлено")
+                } else {
+                    t!("Будет установлен", "Will be installed", ar: "سيُثبّت", ja: "インストールされます", pt: "Será instalado", zh: "将被安装", es: "Se instalará", de: "Wird installiert", fr: "Sera installé", tr: "Yüklenecek", tw: "將會安裝", uk: "Буде встановлено")
+                };
+                Some((msg, false))
             } else {
                 installed.then(|| (here(), false))
             };
@@ -102,6 +107,7 @@ pub(super) fn primary() -> (String, u8) {
         (0, 0) if !rows().any(|i| INSTALLED[i].load(Relaxed)) => (t!("Ничего не выбрано", "Nothing selected", ar: "لم يُحدّد شيء", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", tw: "未選取任何項目", uk: "Нічого не вибрано").into(), 3),
         (0, 0) if any_stale() => (t!("Обновить…", "Update…", ar: "تحديث…", ja: "更新…", pt: "Atualizar…", zh: "更新…", es: "Actualización.", tw: "更新…", uk: "Оновити…").into(), 0), // not a dead button on an installed set (#932)
         (0, 0) => (t!("Всё актуально", "Up to date", ar: "محدّث", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Усе актуально").into(), 3),
+        (0, 1) if wt_action() == WtAction::Reconfigure && wt_index() == Some(add[0]) => (t!("Применить", "Apply", ja: "適用", pt: "Aplicar", zh: "应用", es: "Aplicar", de: "Anwenden", fr: "Appliquer", tr: "Uygula", tw: "套用", uk: "Застосувати").into(), 0),
         (0, a) => (tf!("Установить ({a})", "Install ({a})", ar: "تثبيت ({a})", ja: "インストール ({a})", pt: "Instalar ({a})", zh: "安装（{a}）", es: "Instalar ({a})", de: "Installieren ({a})", fr: "Installer ({a})", tr: "Yükle ({a})", tw: "安裝（{a}）", uk: "Установити ({a})"), 0),
         (r, 0) => (tf!("Удалить ({r})", "Remove ({r})", ar: "إزالة ({r})", ja: "削除 ({r})", pt: "Remover ({r})", zh: "移除（{r}）", es: "Quitar ({r})", de: "Entfernen ({r})", fr: "Supprimer ({r})", tr: "Kaldır ({r})", tw: "移除（{r}）", uk: "Видалити ({r})"), 2),
         (r, a) => (tf!("Применить +{a} −{r}", "Apply +{a} −{r}", ar: "تطبيق +{a} −{r}", ja: "適用 +{a} −{r}", pt: "Aplicar +{a} −{r}", zh: "应用 +{a} −{r}", es: "Aplicar +{a} −{r}", de: "Anwenden +{a} −{r}", fr: "Appliquer +{a} −{r}", tr: "Uygula +{a} -{r}", tw: "套用 +{a} −{r}", uk: "Застосувати +{a} −{r}"), 0),
@@ -123,6 +129,9 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     ui.gradient([0.0, 0.0, DESK_W, DESK_H], rgb(15, 42, 71), rgb(40, 112, 160));
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
+        if PLUGINS[i].name == "wintools" && s.page == 0 && !s.upd {
+            paint_wt_pill(ui, s.look(i).on, hover == Some(ID_WT_PILL));
+        }
         if PLUGINS[i].settings && s.page == 0 && !s.upd {
             let fg = match (s.look(i).on, hover == Some(ID_GEAR + i)) {
                 (true, false) => ON_ACCENT,
@@ -135,7 +144,8 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     if let Some(i) = PLUGINS.iter().position(|p| p.name == "topbar") {
         taskbar(ui, i, &s, hover);
     }
-    headline(ui, &s, hover.filter(|&h| h >= ID_CHECK).map(|h| h - ID_CHECK));
+    let over = if hover == Some(ID_WT_PILL) { wt_index() } else { hover.filter(|&h| (ID_CHECK..ID_CHECK + PLUGINS.len()).contains(&h)).map(|h| h - ID_CHECK) };
+    headline(ui, &s, over);
     footer(ui, &s, hover);
 }
 
@@ -166,15 +176,16 @@ pub(crate) unsafe fn window(ui: &Ui, i: usize, l: &Look, hot: bool) {
     let (body, cap, fg) = if l.on { (rgb(28, 31, 34), ACCENT, ON_ACCENT) } else { (rgb(233, 236, 239), rgb(211, 216, 221), INK) };
     // the caption: one line, or two when the name is long
     let name = p.title.get();
-    let cap_h = if ui.width(name, 12.0, 600) > b[2] - b[0] - 34.0 { 38.0 } else { 25.0 };
+    let cap_r = b[2] - if p.settings { 49.0 } else { 25.0 };
+    let cap_h = if ui.width(name, 12.0, 600) > cap_r - b[0] - 9.0 { 38.0 } else { 25.0 };
     ui.shape([b[0], b[1] + 10.0, b[2], b[3]], 7.0, argb(body, 255));
     ui.shape([b[0], b[1], b[2], b[1] + cap_h], 7.0, argb(cap, 255));
     ui.shape([b[0], b[1] + 10.0, b[2], b[1] + cap_h], 0.0, argb(cap, 255)); // square lower corners
     let one_line = if cap_h > 30.0 { DT_WORDBREAK | DT_EDITCONTROL } else { DT_SINGLELINE | DT_VCENTER };
     let top = if cap_h > 30.0 { 3.0 } else { 0.0 };
-    ui.text(name, [b[0] + 9.0, b[1] + top, b[2] - 25.0, b[1] + cap_h], 12.0, 600, fg, DT_LEFT | DT_END_ELLIPSIS | one_line);
+    ui.text(name, [b[0] + 9.0, b[1] + top, cap_r, b[1] + cap_h], 12.0, 600, fg, DT_LEFT | DT_END_ELLIPSIS | one_line);
     ui.text_in(mark(l), [b[2] - 25.0, b[1], b[2] - 7.0, b[1] + 25.0], 11.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
-    let foot = if l.word.is_some() { 22.0 } else { 8.0 };
+    let foot = if p.name == "wintools" && PAGE.get() == 0 && !UPD_ONLY.get() { 46.0 } else if l.word.is_some() { 22.0 } else { 8.0 };
     art(ui, p, [b[0] + 8.0, b[1] + cap_h + 6.0, b[2] - 8.0, b[3] - foot], l.on);
     if let Some((word, bad)) = l.word {
         ui.text(word, [b[0] + 6.0, b[3] - 21.0, b[2] - 6.0, b[3] - 4.0], 11.0, 600, word_color(l.on, bad), DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -233,7 +244,8 @@ pub(crate) unsafe fn headline(ui: &Ui, s: &State, over: Option<usize>) {
         0 => {
             let head = if s.upd { t!("Обновление", "Update", ja: "更新", pt: "Atualização", zh: "更新", es: "Actualizar", tw: "更新", uk: "Оновлення", ar: "التحديث") } else { t!("Щёлкните по тому, что хотите заменить", "Click what you want to replace", ja: "置き換えたいものをクリックしてください", pt: "Clique no que você quer substituir", zh: "点击想要替换的部分", cs: "Klikněte na to, co chcete nahradit", es: "Haz clic en lo que quieras reemplazar", de: "Klicken Sie auf das, was ersetzt werden soll", fr: "Cliquez sur ce que vous voulez remplacer", tr: "Değiştirmek istediğinize tıklayın", tw: "點選想要取代的部分", ko: "바꾸고 싶은 것을 클릭하세요", uk: "Клацніть те, що хочете замінити", ar: "انقر على ما تريد استبداله") };
             let (sub, fg) = if let Some(i) = over {
-                (kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].desc.get()).to_string(), SOFT)
+                let d = if PLUGINS[i].name == "wintools" { wt_hover_desc(PLUGINS[i].desc.get()) } else { kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].desc.get()).to_string() };
+                (d, SOFT)
             } else if !msg.is_empty() {
                 (msg, if ok { SOFT } else { red })
             } else if !winrust_common::proc::elevated() {

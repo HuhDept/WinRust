@@ -28,8 +28,10 @@ pub(crate) enum Row {
     Wifi(wifi::Net, String),
     /// A non-clickable status row of the Default apps page: label, status text, colour (green check: done).
     State(String, String, Tone),
-    /// A right-click menu extension: its switch blocks or unblocks the CLSID.
+    /// A right-click menu extension: its switch blocks or unblocks the CLSID; a click elsewhere expands its details.
     Menu(menu::Entry),
+    /// A compact, indented detail line under an expanded right-click menu entry.
+    Detail(menu::Detail),
     /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
     Optional(String, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
@@ -43,7 +45,6 @@ pub(crate) enum Row {
     /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
     BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool),
 }
-
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Dial {
@@ -68,7 +69,6 @@ impl Dial {
         }
     }
 }
-
 /// A slider being dragged and the ends of its bar (device px).
 pub(crate) struct Drag {
     pub(crate) dial: Dial,
@@ -113,6 +113,7 @@ pub(crate) enum Op {
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
+    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
@@ -131,15 +132,8 @@ pub(crate) enum Op {
     LivePause,
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
-    FwDomain,
-    FwPrivate,
-    FwPublic,
-    SmartScreen,
-    Pua,
-    EdgeSmartScreen,
-    EdgePua,
-    Cfa,
-    MemoryIntegrity,
+    FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -169,7 +163,7 @@ pub(crate) enum Cmd {
     Install,
     InstallPicked,
     PickUpdate(String),
-    Wallpaper,
+    Wallpaper, LockWallpaper, LockFromDesktop,
     /// Opens a site with free wallpapers in the browser.
     WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),
@@ -203,6 +197,7 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
+    Reveal(String),
 }
 pub(crate) struct Page {
     pub(crate) title: String,
@@ -243,6 +238,8 @@ pub(crate) enum Prompt {
     HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
+    /// Custom DNS servers for the selected adapter (prefill text).
+    Dns(String),
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]
@@ -279,7 +276,10 @@ impl Map {
 }
 
 pub(crate) enum Act {
+    /// Toggles the switch of a right-click menu handler (blocks or unblocks its CLSID).
     Menu(String, bool),
+    /// Opens or closes the details of a right-click menu handler.
+    MenuToggle(String),
     Home,
     Nav(sidebar::Nav),
     Part(usize, overview::Part, RECT),

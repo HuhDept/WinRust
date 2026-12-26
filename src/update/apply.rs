@@ -156,6 +156,25 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     outcome
 }
 
+/// The Spotify widget next to the user's own files: looked at and replaced with the user's rights, never with ours. True: it was
+/// replaced. None: nobody is signed in, so it is not known whether it is there.
+fn update_widget(work: &Path) -> Option<Result<bool, String>> {
+    const NAME: &str = "view-bar-spotify.exe";
+    let Some((_, bytes)) = PAYLOAD.iter().find(|(n, _)| *n == NAME).filter(|_| bar_dir().join("topbar.exe").is_file()) else { return Some(Ok(false)) };
+    let (exe, tmp) = (crate::install::vbs_exe()?, work.join(NAME));
+    if let Err(e) = fs::write(&tmp, bytes) {
+        return Some(Err(format!("{NAME}: {e}")));
+    }
+    i18n::launch::as_user(|| {
+        super::swap::recover(&exe);
+        let stale = needs_update(NAME, &exe, &sha256_hex(bytes))?;
+        if stale {
+            apply_targets(&tmp, std::slice::from_ref(&exe), &put)?;
+        }
+        Ok(stale)
+    })
+}
+
 /// A release may ship WinRust.exe alone (the plugins ride inside it). Once the auto-updater has put such a release in
 /// (version.txt is this copy's own version), this copy replaces installed plugins that differ from the ones it carries,
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
@@ -190,9 +209,17 @@ pub(super) fn from_self(work: &Path) -> Result<String, String> {
             Err(e) => errs.push(e),
         }
     }
+    let widget = update_widget(work);
+    match &widget {
+        Some(Ok(true)) => done.push("view-bar-spotify.exe"),
+        Some(Err(e)) => errs.push(e.clone()),
+        _ => {}
+    }
     let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", done.join(", ")) };
     if errs.is_empty() {
-        let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
+        if widget.is_some() { // else the next run looks again
+            let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
+        }
         sync_arp_version(&own);
         Ok(msg)
     } else { Err(format!("{msg}; {}", errs.join("; "))) }

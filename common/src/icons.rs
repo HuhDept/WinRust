@@ -43,7 +43,7 @@ fn look(s: Style, light: bool) -> u16 {
         Style::Road => 4,
         Style::Ruby => 5,
         Style::Win98 => 6,
-        Style::Win7 => 7,
+        Style::Win7 | Style::Win7Dark => 7,
     }
 }
 

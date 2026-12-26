@@ -61,7 +61,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
                 topbar_opts::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
-                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder)))
+                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::Detail(menu::Detail::Info(..)))))
             };
             let changed = std::mem::replace(&mut a.hover, now) != now;
             if changed {
@@ -189,6 +189,21 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 menu::set(&clsid, on);
                 refresh_page(hwnd);
             }
+            Some(Act::MenuToggle(clsid)) => {
+                menu::toggle_open(&clsid);
+                refresh_page(hwnd);
+                if menu::is_open(&clsid) {
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    APP.with_borrow_mut(|a| {
+                        let ch = rc.bottom * 96 / a.dpi.max(1);
+                        if let Some(pg) = a.pages.get(a.page) {
+                            a.scroll = reveal_open_menu(&pg.rows, a.scroll, ch);
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
             Some(Act::Wifi(n)) => wifi_click(hwnd, n),
             Some(Act::Adapter(name)) => {
                 EXPANDED.with_borrow_mut(|e| *e = if e.as_deref() == Some(name.as_str()) { None } else { Some(name) });
@@ -214,31 +229,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
         match wp as u16 {
-            VK_ESCAPE | VK_UP | VK_DOWN | VK_RETURN if APP.with_borrow(|a| a.pick.is_some()) => {
-                // keys in an open list: arrows move, Enter chooses, Esc closes
-                let key = wp as u16;
-                let go = APP.with_borrow_mut(|a| {
-                    let pk = a.pick.as_mut()?;
-                    let n = pk.items.len();
-                    match key {
-                        VK_UP | VK_DOWN => {
-                            let h = pk.hover.map_or(0, |h| if key == VK_UP { h.saturating_sub(1) } else { (h + 1).min(n - 1) });
-                            pk.hover = Some(h);
-                            pk.top = pk.top.min(h).max((h + 1).saturating_sub(PICK_MAX));
-                            None
-                        }
-                        VK_RETURN => a.pick.take().and_then(|pk| pk.hover.map(|h| (pk.op, h))),
-                        _ => {
-                            a.pick = None;
-                            None
-                        }
-                    }
-                });
-                if let Some((op, i)) = go {
-                    choose(hwnd, op, i);
-                }
-                InvalidateRect(hwnd, null(), 0);
-            }
+            k if APP.with_borrow(|a| a.pick.is_some()) && pick_keys::press(hwnd, k) => {}
             VK_K if GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if !APP.with_borrow(|a| !a.home && a.page == APPS_PAGE) && GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.page == APPS_PAGE) => {

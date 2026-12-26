@@ -80,12 +80,19 @@ fn capacity(root: &str) -> Option<(u64, u64)> {
     (ok != 0 && total > 0).then_some((free, total))
 }
 
-/// Takes the new capacity of each drive that had one, true if any changed. A drive without one is not asked: a network
-/// share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps the old value.
+/// What a drive's capacity looks like: the sizes in words, and the bar. Every program that writes anything moves the free
+/// space, and most of the time none of this changes.
+fn shown(cap: (u64, u64)) -> (String, String, String, u128) {
+    (size_text(cap.0), size_text(cap.1), free_text(cap), cap.0 as u128 * 1000 / cap.1.max(1) as u128)
+}
+
+/// Takes the new capacity of each drive that had one, if it looks different; true if any does. A drive without one is not
+/// asked: a network share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps
+/// the old value.
 fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
     let mut changed = false;
     for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
-        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c)) {
+        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c) && d.cap.map(shown) != Some(shown(c))) {
             d.cap = Some(cap);
             changed = true;
         }
@@ -178,7 +185,7 @@ pub fn nav_init(h: HWND) {
     NAVPINHOT.set(false);
     let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
     let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
-    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ar: "الوصول السريع", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ")), NavItem { title: t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
+    let mut v = vec![head(pins::heading()), NavItem { title: t!("Главная", "Home", ar: "الرئيسية", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
     let rows = pin_rows();
     let pin_count = rows.len();
     v.extend(rows);
@@ -206,6 +213,7 @@ pub fn nav_init(h: HWND) {
     if !crate::sh::portable_devices().is_empty() {
         v.push(NavItem { title: crate::sh::PORTABLE.into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None }); // cell phone glyph
     }
+    nav_icons::ask_again();
     NAV.with_borrow_mut(|n| *n = v);
     PIN_COUNT.set(pin_count);
 }
@@ -266,6 +274,14 @@ mod capacity_tests {
         assert!(!update_capacity(&mut drives, |_| Some((40, 100)))); // the same: nothing to repaint
         assert!(!update_capacity(&mut drives, |_| None)); // a failed read keeps what is shown
         assert_eq!(drives[0].cap, Some((40, 100)));
+    }
+
+    #[test]
+    fn a_few_bytes_that_no_text_shows_are_no_change() {
+        const GB: u64 = 1 << 30;
+        let mut drives = vec![drive("C:\\", Some((50 * GB, 100 * GB)))];
+        assert!(!update_capacity(&mut drives, |_| Some((50 * GB + 4096, 100 * GB))));
+        assert!(update_capacity(&mut drives, |_| Some((49 * GB, 100 * GB))));
     }
 }
 

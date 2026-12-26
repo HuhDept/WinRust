@@ -153,14 +153,15 @@ pub(super) unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, 
                 let p = pal();
                 let mut b = [0u16; 128];
                 let mut it: HDITEMW = unsafe { std::mem::zeroed() };
-                it.mask = HDI_TEXT;
+                it.mask = HDI_TEXT | HDI_FORMAT;
                 it.pszText = b.as_mut_ptr();
                 it.cchTextMax = 128;
                 send(c.hdr.hwndFrom, HDM_GETITEMW, c.dwItemSpec, &mut it as *mut _ as isize);
                 fill(c.hdc, &c.rc, p.bg);
                 fill(c.hdc, &RECT { left: c.rc.right - 1, ..c.rc }, p.line);
                 fill(c.hdc, &RECT { top: c.rc.bottom - 1, ..c.rc }, p.line);
-                label(c.hdc, &from_w(&b), RECT { left: c.rc.left + px(6), ..c.rc }, p.dim, DT_LEFT | DT_END_ELLIPSIS);
+                let arrow = if it.fmt & HDF_SORTUP != 0 { "  ↑" } else if it.fmt & HDF_SORTDOWN != 0 { "  ↓" } else { "" };
+                label(c.hdc, &(from_w(&b) + arrow), RECT { left: c.rc.left + px(6), ..c.rc }, p.dim, DT_LEFT | DT_END_ELLIPSIS);
                 return CDRF_SKIPDEFAULT as LRESULT;
             }
             _ => {}

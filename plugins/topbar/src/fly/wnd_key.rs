@@ -74,7 +74,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && quick_time::dismiss() {
                 OVER.set(None);
-            } else if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
+            } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
                 REM_PAST.set(false);
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
@@ -84,6 +84,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Start && asks_power() {
                 CONFIRM.set(-1); // ...then cancels the power question
                 OVER.set(None);
+            } else if k == Kind::Start && start_letters_active() {
+                close_start_letters(); // Esc closes the letter grid without closing Start
             } else if CTX.with_borrow(|c| c.is_some()) {
                 CTX.set(None);
             } else if PASS.with_borrow(|p| p.is_some()) {
@@ -105,6 +107,17 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             repaint_bar();
         }
         WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
+        WM_KEYDOWN if k == Kind::Volume => {
+            if let Some(delta) = draw::volume_key_delta(wp as u16) {
+                add_volume(delta);
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
+            } else if wp as u16 == VK_SPACE {
+                toggle_mute();
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
+            }
+        }
         WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
             if handle_group_rename_key(hw, wp) {
                 InvalidateRect(hw, null(), 0);
@@ -126,7 +139,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
             InvalidateRect(hw, null(), 0);
         }
-        WM_KEYDOWN if k == Kind::Start && !crate::start_mac() && !(crate::start_win7() && POWER_MENU.get())
+        WM_KEYDOWN if k == Kind::Start && !crate::start_mac() && !start_letters_active() && !(crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
             if move_start_sel(size(Kind::Start).0, wp) {
                 InvalidateRect(hw, null(), 0);
@@ -152,11 +165,12 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
+        WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
                 return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
-            } else if k == Kind::Cal && !CAL_MINI.get() {
+            } else if k == Kind::Cal && cal_reminders_on() {
                 // typing in the calendar goes to the reminder field (the month alone has none)
                 quick_time::dismiss();
                 REM_PAST.set(false);
@@ -181,6 +195,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Menu && c == 13 {
                 menu_keys::menu_enter();
                 return 0;
+            } else if panel_keys::has(k) {
+                if matches!(c, 13 | 32) && lp & (1 << 30) == 0 { // once, however long it is held
+                    panel_keys::click(k);
+                }
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {
@@ -202,6 +220,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     } else if asks_power() {
                         CONFIRM.set(-1); // the same for the power question: nothing behind it starts, and nothing is switched off by accident
                         OVER.set(None);
+                    } else if start_letters_active() {
+                        close_start_letters(); // Enter closes the letter grid without launching an app behind it
                     } else if !crate::start_mac() && OPEN_PIN_GROUP.get().is_some() {
                         if activate_pin_group_sel() {
                             close();

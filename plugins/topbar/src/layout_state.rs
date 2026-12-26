@@ -92,7 +92,7 @@ thread_local! {
 }
 
 
-pub(crate) const CHARGE_STEP_MS: u64 = 400; // charging pulse
+pub(crate) const CHARGE_STEP_MS: u64 = 600; // charging pulse (4 steps per 2.4 s cycle)
 
 thread_local! {
     pub(crate) static WIN_DIRTY: Cell<bool> = const { Cell::new(false) }; // a window refresh is already scheduled (timer 8)
@@ -101,9 +101,10 @@ thread_local! {
 
 // ITaskbarList3::SetOverlayIcon on the Windows task band. Keep a copy; callers own the original.
 pub(crate) const SET_OVERLAY: u32 = WM_USER + 79;
-// ITaskbarList3::ThumbBarAddButtons / ThumbBarUpdateButtons on the task band we named in TaskbandHWND (#1813).
+// ITaskbarList3::ThumbBarAddButtons / ThumbBarUpdateButtons / ThumbBarSetImageList on the task band we named in TaskbandHWND (#1813).
 pub(crate) const THUMBBAR_ADD: u32 = WM_USER + 76;
 pub(crate) const THUMBBAR_UPDATE: u32 = WM_USER + 77;
+pub(crate) const THUMBBAR_SET_IMAGELIST: u32 = WM_USER + 78;
 // Explorer sends this to the first Shell_TrayWnd (ours) on each touchpad four-finger desktop switch. Answered or not, it must
 // arrive: while UIPI dropped it at the elevated bar, the swipe switched nothing (Ctrl+Win+arrows, which skip it, still did).
 pub(crate) const DESKTOP_SWIPE: u32 = WM_USER + 449;
@@ -114,8 +115,6 @@ thread_local! {
 }
 
 // ---------- input ----------
-
-thread_local! { pub(crate) static DRAG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) }; }
 
 
 #[repr(C)]

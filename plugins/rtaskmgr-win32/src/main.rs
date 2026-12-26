@@ -94,6 +94,7 @@ fn bring_running_forward(hidden: bool) -> bool {
 }
 
 fn main() {
+    winrust_common::launch::trust_env();
     if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
         if let Some(out) = winrust_common::launch::args().nth(i + 1) {
             return net_selftest(&out);
@@ -121,7 +122,7 @@ fn main() {
             let _ = std::fs::create_dir_all(store::dir());
             let _ = std::fs::write(&tray_flag, "");
         }
-        if sys::run_elevated_task() {
+        if sys::run_elevated_task() && single::appeared(Duration::from_secs(5)) {
             return;
         }
         let _ = std::fs::remove_file(&tray_flag);
@@ -188,8 +189,9 @@ fn main() {
     if let Some(h) = win.handle.hwnd() {
         single::mark_window(h);
     }
-    let search = new_search_edit(win.handle.hwnd().unwrap(),
-        t!("Введите имя, издателя или PID для поиска", "Type a name, publisher or PID to search", ja: "名前、発行元、または PID を入力して検索", pt: "Digite um nome, editor ou PID para pesquisar", zh: "输入名称、发布者或 PID 进行搜索", es: "Escribe un nombre, editor o PID para buscar", de: "Namen, Herausgeber oder PID zum Suchen eingeben", fr: "Saisissez un nom, un éditeur ou un PID pour rechercher", tr: "Aramak için ad, yayıncı veya PID yazın", tw: "輸入名稱、發行者或 PID 以搜尋", uk: "Введіть назву, видавця або PID для пошуку", ar: "اكتب اسمًا أو ناشرًا أو PID للبحث"));
+    let fonts = Fonts::new(scale);
+    let cue = search_placeholder();
+    let search = new_search_edit(win.handle.hwnd().unwrap(), cue, Some(fonts.get(Font::Ui)));
     // поле ввода окна «Запустить новую задачу»: контрол создаётся сразу, показывается по требованию
     let mut run_input = nwg::TextInput::default();
     nwg::TextInput::builder()
@@ -243,12 +245,15 @@ fn main() {
         icon_big,
         data: RefCell::new(Data::new(cfg.clone())),
         ui: RefCell::new(ui),
-        fonts: Fonts::new(scale),
+        fonts,
         scale,
         edit_brush: Cell::new(0),
         search_rect: Cell::new(R::new(0, 0, 0, 0)),
+        search_cue: Cell::new(cue),
         run_rect: Cell::new(R::new(0, 0, 0, 0)),
         last_tick: Cell::new(Instant::now()),
+        painted: RefCell::default(),
+        dress: Cell::default(),
         gathering: Cell::new(false),
         gathered: std::sync::mpsc::channel(),
         startup_asked: Cell::new(0),

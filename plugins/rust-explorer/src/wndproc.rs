@@ -15,6 +15,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         if desk() && m == WM_SETTINGCHANGE {
             desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
         }
+        if m != WM_NULL && m == icons_only::msg() {
+            if icons_only::reload() { icons_only::apply(h); }
+            return 0;
+        }
+        if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
@@ -25,7 +30,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             if desk() {
                 ui::dark_mode();
-                desk_alpha::clear_label_cache();
+                desk_alpha::clear_label_cache(); fences::refresh_look();
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
                     if style_changed {
@@ -281,17 +286,20 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_ICON => { on_found(wp); 0 }
             WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
             wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
-            WM_LOOK => { look(wp); 0 }
+            WM_LOOK => { look(); 0 }
+            WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = wm::THUMB.take(wp);
-                listing::pictures::arrived(era, row, bmp);
+                if !icons_only::on() { listing::pictures::arrived(era, row, bmp); }
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
                 0
             }
             WM_DESTHUMB => {
                 let res = wm::DESTHUMB.take(wp);
-                let list = ST.with_borrow(|st| st.list);
-                desk_thumbs::on_result(list, res);
+                if !icons_only::on() {
+                    let list = ST.with_borrow(|st| st.list);
+                    desk_thumbs::on_result(list, res);
+                }
                 0
             }
             WM_GO => {
@@ -354,7 +362,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 if showing_drives() { reload_kept(h); }
                 0
             }
-            WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } // debounce
+            WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
@@ -388,14 +396,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 if set_desktop_spacing(list) { reload(h); }
                 desk::check_work_area(list);
                 desk::check_live(h, list);
-                follow_bin(list);
+                follow_bin(list); fences::refresh_look();
                 0
             }
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_move_close() || defer_job_close(h) => 0,
-            WM_DESTROY => { wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); } clipcue::leave(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

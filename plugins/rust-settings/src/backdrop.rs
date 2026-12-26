@@ -70,9 +70,14 @@ pub fn set(file: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// File-picker filter for desktop and lock screen pictures.
+pub fn image_filter() -> String {
+    format!("{}\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.jfif", t!("Изображения", "Images", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення", ar: "الصور"))
+}
+
 /// Asks for a picture and shows it. Ok(false) = cancelled.
 pub fn choose(owner: HWND) -> Result<bool, String> {
-    let Some(file) = sys::pick_file(owner, &format!("{}\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp", t!("Изображения", "Images", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення", ar: "الصور"))) else { return Ok(false) };
+    let Some(file) = sys::pick_file(owner, &image_filter()) else { return Ok(false) };
     set(&file).map(|()| true)
 }
 

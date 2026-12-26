@@ -41,8 +41,10 @@ impl App {
         }
         let mut widths: Vec<i32> = all.iter().map(|b| if b.1.is_empty() { px(ICON_BTN_W) } else { g.text_w(b.1, Font::Ui) + px(48.0) }).collect();
         let search_l = title.l + (g.text_w(page_title(ui.page), Font::Title) + px(20.0)).max(px(190.0));
+        let cue_w = g.text_w(search_placeholder(), Font::Ui);
+        let need_search = search_min_w(cue_w, s);
         if ui.page_has_search() {
-            let room = right - search_l - px(160.0 + 12.0) - px(4.0) * all.len() as i32;
+            let room = right - search_l - need_search - px(12.0) - px(4.0) * all.len() as i32;
             fit_buttons(&mut widths, px(ICON_BTN_W), room);
         }
         for ((btn, label, glyph), bw) in all.into_iter().zip(widths).rev() {
@@ -52,9 +54,10 @@ impl App {
         }
         buttons.reverse();
         let btn_left = buttons.first().map_or(band.r, |b| b.0.l);
-        let sw = px(440.0).min((btn_left - px(12.0) - search_l).max(px(160.0)));
+        let sw = px(SEARCH_MAX_LOGICAL).max(need_search).min((btn_left - px(12.0) - search_l).max(px(SEARCH_MIN_LOGICAL)));
         let sx = ((band.l + btn_left) / 2 - sw / 2 + px(60.0)).min(btn_left - px(12.0) - sw).max(search_l);
         let search = R::new(sx, px(10.0), sx + sw, px(10.0 + 32.0));
+        let search_cue = search_cue_for_width(sw, cue_w, s, lang!());
         let body = R::new(nav_w, band.b, w, h);
         let mut lay = Lay {
             client: R::new(0, 0, w, h),
@@ -64,6 +67,7 @@ impl App {
             band,
             title,
             search,
+            search_cue,
             buttons,
             body,
             header: R::new(0, 0, 0, 0),
@@ -185,7 +189,7 @@ impl App {
                 let mem = winapi::um::wingdi::CreateCompatibleDC(hdc);
                 let bmp = winapi::um::wingdi::CreateCompatibleBitmap(hdc, w, h);
                 let old = winapi::um::wingdi::SelectObject(mem, bmp as *mut _);
-                let g = G { dc: mem, s: self.scale, th: ui.th, fonts: &self.fonts };
+                let g = G { dc: mem, seen: hdc, s: self.scale, th: ui.th, fonts: &self.fonts };
                 let lay = self.compute_layout(&g, &ui, &d, w, h);
                 // прокрутка не должна выходить за содержимое
                 let area_h = self.scroll_area_h(&ui, &lay);
@@ -198,7 +202,7 @@ impl App {
                 }
                 let ui = &*ui;
                 let Some(lay) = &ui.lay else { unreachable!() };
-                g.fill(lay.client, ui.th.bg);
+                g.fill(R::new(ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom), ui.th.bg);
                 match ui.page {
                     Page::Performance => self.draw_performance(&g, ui, &d, lay),
                     Page::Insights => self.draw_insights(&g, ui, &d, lay),
@@ -209,6 +213,7 @@ impl App {
                 self.draw_nav(&g, ui, lay);
                 self.draw_overlay(&g, ui, lay.client);
                 self.draw_run_dialog(&g, ui, lay);
+                self.keep_looks(&g, ui, &d);
                 winapi::um::wingdi::BitBlt(hdc, 0, 0, w, h, mem, 0, 0, winapi::um::wingdi::SRCCOPY);
                 winapi::um::wingdi::SelectObject(mem, old);
                 winapi::um::wingdi::DeleteObject(bmp as *mut _);
@@ -255,6 +260,10 @@ impl App {
             self.search.set_position(lg(r.l) + 10, lg(r.t) + 7);
             self.search.set_size((lg(r.w()) - 44).max(40) as u32, 20);
             self.search.set_visible(show);
+        }
+        if self.search_cue.get() != lay.search_cue {
+            self.search_cue.set(lay.search_cue);
+            self.search.set_placeholder_text(Some(lay.search_cue));
         }
     }
 

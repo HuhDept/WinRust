@@ -14,6 +14,7 @@ use emoji_data::EMOJIS;
 mod emoji_tw;
 use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
+mod font;
 mod input;
 mod keys;
 mod recent;
