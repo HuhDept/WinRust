@@ -58,7 +58,7 @@ fn search_placeholder_for(l: winrust_common::Lang) -> &'static str {
     match l {
         Ru => "Поиск настроек", En => "Search settings", Ja => "設定を検索", Pt => "Buscar configurações",
         Zh => "搜索设置", Cs => "Hledat v nastavení", Es => "Buscar ajustes", De => "Einstellungen suchen",
-        Fr => "Rechercher", Tr => "Ayarlarda ara", ZhTw => "搜尋設定", Ko => "설정 검색", Uk => "Пошук налаштувань", Ar => "البحث في الإعدادات", Pl => "Szukaj ustawień",
+        Fr => "Rechercher", Tr => "Ayarlarda ara", ZhTw => "搜尋設定", Ko => "설정 검색", Uk => "Пошук налаштувань", Ar => "البحث في الإعدادات", Pl => "Szukaj ustawień", It => "Cerca impostazioni",
     }
 }
 
@@ -279,7 +279,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             }
         }
         if list.is_empty() {
-            ink.body(13.5, t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "見つかりませんでした", pt: "Nada encontrado", zh: "未找到结果", cs: "Nic nenalezeno", es: "Sin resultados", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Sonuç yok", tw: "找不到結果", ko: "결과 없음", uk: "Нічого не знайдено", pl: "Nic nie znaleziono"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
+            ink.body(13.5, t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "見つかりませんでした", pt: "Nada encontrado", zh: "未找到结果", cs: "Nic nenalezeno", es: "Sin resultados", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Sonuç yok", tw: "找不到結果", ko: "결과 없음", uk: "Нічого не знайдено", pl: "Nic nie znaleziono", it: "Nessun risultato"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
         }
         ink.clip = whole;
         RestoreDC(mem, saved);
@@ -370,8 +370,6 @@ mod tests {
 
     #[test]
     fn sidebar_search_placeholder_fits_all_locales_without_clipping_across_dpi() {
-        use winrust_common::Lang::*;
-        let langs = [En, Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk];
         unsafe {
             let dc = CreateCompatibleDC(null_mut());
             for dpi in [96, 120, 144, 192] {
@@ -384,7 +382,7 @@ mod tests {
                 let hint_font = CreateFontW(-hint_px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()) as isize;
                 let hint_w = text_width(dc, hint_font, "Ctrl+K");
                 assert!(hint_w <= hr.right - hr.left, "Ctrl+K clipped at dpi={dpi}: {hint_w} > {}", hr.right - hr.left);
-                for l in langs {
+                for l in winrust_common::Lang::ALL {
                     let s = search_placeholder_for(l);
                     let w = text_width(dc, body_font, s);
                     let avail = pr.right - pr.left;

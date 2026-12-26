@@ -25,9 +25,16 @@ pub enum Lang {
     /// full RTL mirroring is a separate change.
     Ar,
     Pl,
+    It,
 }
 
 impl Lang {
+    /// All UI languages in the order used by the language pickers and the cache.
+    pub const ALL: [Self; 16] = [
+        Self::En, Self::Ru, Self::Ja, Self::Pt, Self::Zh, Self::Cs, Self::Es, Self::De,
+        Self::Fr, Self::Tr, Self::ZhTw, Self::Ko, Self::Uk, Self::Ar, Self::Pl, Self::It,
+    ];
+
     /// The name of the language in itself (for the switch button).
     pub fn name(self) -> &'static str {
         match self {
@@ -46,32 +53,17 @@ impl Lang {
             Lang::Uk => "Українська",
             Lang::Ar => "العربية",
             Lang::Pl => "Polski",
+            Lang::It => "Italiano",
         }
     }
     /// The language after this one: the switch button goes round them.
     pub fn next(self) -> Lang {
-        match self {
-            Lang::En => Lang::Ru,
-            Lang::Ru => Lang::Ja,
-            Lang::Ja => Lang::Pt,
-            Lang::Pt => Lang::Zh,
-            Lang::Zh => Lang::Cs,
-            Lang::Cs => Lang::Es,
-            Lang::Es => Lang::De,
-            Lang::De => Lang::Fr,
-            Lang::Fr => Lang::Tr,
-            Lang::Tr => Lang::ZhTw,
-            Lang::ZhTw => Lang::Ko,
-            Lang::Ko => Lang::Uk,
-            Lang::Uk => Lang::Ar,
-            Lang::Ar => Lang::Pl,
-            Lang::Pl => Lang::En,
-        }
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "it"][self as usize]
     }
-    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
+    /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `it`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
     pub fn parse(s: &str) -> Lang {
         let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
@@ -91,6 +83,7 @@ impl Lang {
             Some("uk") => Lang::Uk,
             Some("ar") => Lang::Ar,
             Some("pl") => Lang::Pl,
+            Some("it") => Lang::It,
             _ => Lang::En,
         }
     }
@@ -114,23 +107,9 @@ pub fn lang() -> Lang {
     if now_ms().saturating_sub(LANG_AT.load(Relaxed)) > 1000 {
         reload_lang(); // another WinRust program may have switched it
     }
-    match LANG.load(Relaxed) {
-        0 => Lang::En,
-        1 => Lang::Ru,
-        2 => Lang::Ja,
-        3 => Lang::Pt,
-        4 => Lang::Zh,
-        5 => Lang::Cs,
-        6 => Lang::Es,
-        7 => Lang::De,
-        8 => Lang::Fr,
-        9 => Lang::Tr,
-        10 => Lang::ZhTw,
-        11 => Lang::Ko,
-        12 => Lang::Uk,
-        13 => Lang::Ar,
-        14 => Lang::Pl,
-        _ => {
+    match Lang::ALL.get(LANG.load(Relaxed) as usize) {
+        Some(&l) => l,
+        None => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
             LANG_AT.store(now_ms(), Relaxed);
@@ -162,6 +141,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x22 => Lang::Uk,
         0x01 => Lang::Ar,
         0x15 => Lang::Pl,
+        0x10 => Lang::It,
         _ => Lang::En,
     }
 }
@@ -223,6 +203,16 @@ mod tests {
     }
 
     #[test]
+    fn picker_order_matches_cache_and_saved_codes() {
+        for (index, l) in Lang::ALL.into_iter().enumerate() {
+            assert_eq!(l as usize, index);
+            assert_eq!(Lang::parse(l.code()), l);
+        }
+        assert_eq!(Lang::It.code(), "it");
+        assert_eq!(Lang::It.name(), "Italiano");
+    }
+
+    #[test]
     fn langid_maps_to_ui_language() {
         assert_eq!(lang_of_langid(0x0419), Lang::Ru); // ru-RU
         assert_eq!(lang_of_langid(0x0411), Lang::Ja);
@@ -241,6 +231,8 @@ mod tests {
         assert_eq!(lang_of_langid(0x0422), Lang::Uk); // uk-UA
         assert_eq!(lang_of_langid(0x0401), Lang::Ar); // ar-SA
         assert_eq!(lang_of_langid(0x0415), Lang::Pl); // pl-PL
+        assert_eq!(lang_of_langid(0x0410), Lang::It); // it-IT
+        assert_eq!(lang_of_langid(0x0810), Lang::It); // it-CH
     }
 
     #[test]

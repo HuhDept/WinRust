@@ -39,7 +39,7 @@ pub(crate) fn diff_user_label() -> &'static str {
         tw: "以其他使用者身分執行",
         ko: "다른 사용자로 실행",
         uk: "Запуск від імені іншого користувача", pl: "Uruchom jako inny użytkownik"
-    )
+    , it: "Esegui come altro utente")
 }
 
 pub(crate) enum Launcher {
