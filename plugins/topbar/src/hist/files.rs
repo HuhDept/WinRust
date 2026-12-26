@@ -61,7 +61,7 @@ pub(super) fn title(files: &[String]) -> String {
     let first = files.first().map_or("", |f| name(f));
     match files.len().saturating_sub(1) {
         0 => first.to_string(),
-        more => winrust_common::tf!("{} и ещё {}", "{} and {} more", ar: "{} و{} أخرى", ja: "{} ほか {} 件", pt: "{} e mais {}", zh: "{} 等另外 {} 项", es: "{} y {} más", de: "{} und {} weitere", fr: "{} et {} de plus", tr: "{} ve {} öğe daha", tw: "{} 和另外 {} 個", uk: "{} і ще {}", first, more),
+        more => winrust_common::tf!("{} и ещё {}", "{} and {} more", ar: "{} و{} أخرى", ja: "{} ほか {} 件", pt: "{} e mais {}", zh: "{} 等另外 {} 项", es: "{} y {} más", de: "{} und {} weitere", fr: "{} et {} de plus", tr: "{} ve {} öğe daha", tw: "{} 和另外 {} 個", uk: "{} і ще {}", pl: "{} i jeszcze {}", first, more),
     }
 }
 
