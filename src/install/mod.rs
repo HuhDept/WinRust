@@ -15,8 +15,9 @@ mod taskmgr;
 mod tools;
 mod topbar;
 mod trial;
+mod winreg;
 mod wintools_links;
-pub(crate) use {explorer::*, journal::*, put::*, search::*, session::*, shell::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*};
+pub(crate) use {explorer::*, journal::*, put::*, search::*, session::*, shell::*, sid::*, taskmgr::*, tools::*, topbar::*, trial::*, winreg::*};
 
 pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     // reg.exe: HKCU means the signed-in user's, not the elevated account's (see session.rs)
@@ -90,12 +91,12 @@ pub(crate) fn log(s: &str) {
 }
 
 pub(crate) fn reg_dword(key: &str, name: &str) -> Option<u32> {
-    i18n::reg::dword(&out("reg", &["query", key, "/v", name]).ok()?)
+    i18n::reg::get_dword(key, name)
 }
 
 /// A REG_SZ (or any string-like) value as text.
 pub(crate) fn reg_str(key: &str, name: &str) -> Option<String> {
-    i18n::reg::value(&out("reg", &["query", key, "/v", name]).ok()?).map(|(_, d)| d.to_string())
+    i18n::reg::get_text(key, name)
 }
 
 include!(concat!(env!("OUT_DIR"), "/payload.rs")); // PAYLOAD: the exes listed in payload.txt, embedded by build.rs
@@ -238,7 +239,7 @@ fn sweep(what: Settings) {
     }
     fail(winrust_common::launch::as_user(|| sweep::delete(&d, &sweep::settings(&d))));
     for key in [r"HKCU\Software\WinRust", r"HKCU\Software\rs-shell"] {
-        let _ = run("reg", &["delete", key, "/f"]); // fails when there is none
+        let _ = reg_del_tree(key);
     }
     let shared = program_data().join("WinRust");
     soft(&shared.display().to_string(), sweep::remove(&shared).map_err(|e| e.to_string()));

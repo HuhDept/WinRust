@@ -67,7 +67,7 @@ fn clear_folder_binding(sid: &str, verb: &str) -> Result<(), String> {
         return Ok(());
     }
     let key = i18n::reg::for_user(verb, sid);
-    run("reg", &["delete", &key, "/f"])?;
+    reg_del_tree(&key)?;
     if folder_verb_exists(sid, verb)? {
         return Err(tf!("{key}: не удалось удалить текущую привязку", "{key}: could not remove the current binding", ar: "{key}: تعذر إزالة الربط الحالي", ja: "{key}: 現在の関連付けを削除できませんでした", pt: "{key}: não foi possível remover a associação atual", zh: "{key}：无法删除当前关联", es: "{key}: no se pudo quitar la asociación actual", de: "{key}: Die aktuelle Zuordnung konnte nicht entfernt werden", fr: "{key} : impossible de supprimer l’association actuelle", tr: "{key}: mevcut bağlamayı kaldıramadı", tw: "{key}：無法移除目前的關聯", uk: "{key}: не вдалося видалити поточну прив'язку"));
     }
@@ -139,7 +139,7 @@ pub(super) fn export_sids() -> Vec<String> {
 
 pub(super) fn clear_user_switches(sid: &str) {
     let run_key = i18n::reg::for_user(RUN_KEY, sid);
-    let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
+    let _ = reg_del_val(&run_key, "rs-overlay");
     // Only undo the installer-owned switch. NativeDesktop is a user preference that must survive a reinstall.
     let _ = winrust_common::reg::delete_value(&i18n::reg::for_user(RX_SWITCH, sid), "ReplaceExplorer");
 }
