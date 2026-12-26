@@ -33,7 +33,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
     let p = pal();
     if crate::win7() {
-        crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
+        crate::paint::win7_layer(dc, cr); // the same Windows 7 pane as the main bar's, hairline included
     } else {
         fill(dc, cr, p.bg, 0);
         if crate::opt(crate::Opt::FlatBar) == 0 {

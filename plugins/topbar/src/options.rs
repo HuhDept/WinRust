@@ -121,9 +121,15 @@ pub(crate) fn side_titles() -> bool {
     opt(Opt::SideTitles) != 0 && vert()
 }
 
-/// Windows 7 style: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a dark
+/// Windows 7 look family: every taskbar button is a wide pane with the app's name on it, a two-column Start menu and a
 /// taskbar with its tools behind one dropdown.
 pub(crate) fn win7() -> bool {
+    style().is_win7()
+}
+
+/// The Aero look of the Windows 7 style: a glass bar, a round Start orb and a tile under each running app. The
+/// Win7 dark style has the same taskbar and Start menu without them.
+pub(crate) fn win7_aero() -> bool {
     style() == Style::Win7
 }
 
