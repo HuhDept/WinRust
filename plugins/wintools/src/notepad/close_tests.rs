@@ -79,17 +79,19 @@ fn only_tabs_close_and_the_selected_document_survives_restore() {
         let left = file(dir, "left");
         let next = file(dir, "next");
         let active = file(dir, "active");
+        let right = file(dir, "right");
+        switch(2);
         middle(edit(), px(12));
         middle(main_h(), client(main_h()).0 - px(10));
         middle(unsafe { GetDlgItem(main_h(), 90) }, px(12));
-        assert_eq!(DOCS.with_borrow(Vec::len), 3);
+        assert_eq!(DOCS.with_borrow(Vec::len), 4);
         middle(left, 0);
+        assert_eq!(CUR.get(), 1);
         assert_eq!(doc().tab, active as isize);
         let saved = load_session_in(dir).unwrap();
-        assert_eq!(saved.tabs.len(), 2);
+        assert_eq!(saved.tabs.len(), 3);
+        assert_eq!(saved.active, 1);
         assert_eq!(saved.tabs[saved.active].path, doc().path);
-        let right = file(dir, "right");
-        switch(1);
         middle(right, px(30));
         assert_eq!(doc().tab, active as isize);
         middle(active, client(active).0 - 1);
@@ -166,12 +168,17 @@ fn cancelling_save_as_keeps_the_last_tab_open() {
 }
 
 #[test]
-fn a_deferred_close_cannot_switch_tabs_under_a_modal_prompt() {
+fn queued_actions_cannot_switch_or_close_tabs_under_a_modal_prompt() {
     with_window(|dir| {
         let target = file(dir, "target");
         let current = file(dir, "current");
         unsafe { EnableWindow(main_h(), 0) };
+        send(main_h(), WM_COMMAND, 18, 0); // Ctrl+Tab
+        assert_eq!(doc().tab, current as isize);
+        send(main_h(), WM_COMMAND, 90, unsafe { GetDlgItem(main_h(), 90) } as isize);
+        assert_eq!(DOCS.with_borrow(Vec::len), 2);
         send(main_h(), actions::WM_CLOSE_TAB, target as usize, 0);
+        send(main_h(), WM_CLOSE, 0, 0);
         assert_eq!(DOCS.with_borrow(Vec::len), 2);
         assert_eq!(doc().tab, current as isize);
     });
