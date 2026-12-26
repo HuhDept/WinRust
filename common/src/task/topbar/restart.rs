@@ -1,6 +1,7 @@
 //! Verify the session and keep the same registered task alive across a stale-bar restart.
 use super::*;
 use crate::proc::session_id;
+use std::path::{Path, PathBuf};
 
 fn target_session(caller: Option<u32>, mut sessions: impl Iterator<Item = Option<u32>>) -> Option<u32> {
     let id = sessions.next()??;
@@ -14,39 +15,94 @@ pub(super) fn runnable(definition: &ITaskDefinition, enabled: bool) -> Result<bo
     Ok(enabled && demand == VARIANT_TRUE)
 }
 
-fn verified_task(folder: &ITaskFolder, sid: &str) -> Result<Option<IRegisteredTask>> {
-    let Some(task) = registered(folder)? else { return Ok(None) };
+fn verified_task(folder: &ITaskFolder, sid: &str, name: &str, exe: &Path) -> Result<Option<IRegisteredTask>> {
+    let Some(task) = registered(folder, name)? else { return Ok(None) };
     let definition = unsafe { task.Definition()? };
-    installed_principal(&definition, sid)?;
+    plain_principal(&definition, sid, exe)?;
     Ok(runnable(&definition, unsafe { task.Enabled()? } == VARIANT_TRUE)?.then_some(task))
 }
 
-pub(crate) fn restart_stale(caller: Option<u32>, pids: &[u32]) -> std::result::Result<(), String> {
+pub fn require_restartable(folder: &ITaskFolder, sid: &str) -> std::result::Result<(), String> {
+    verified_task(folder, sid, "topbar", &executable()).map_err(|e| format!("topbar: {e}"))?
+        .map(|_| ()).ok_or_else(|| text::failed().into())
+}
+
+fn retry(mut attempt: impl FnMut() -> bool) -> bool {
+    attempt() || attempt()
+}
+
+// IgnoreNew can still be draining an earlier instance after the process exited.
+fn launch(task: &IRegisteredTask, sid: &str, target: u32, path: &Path) -> bool {
+    retry(|| {
+        if account::session_sid(target).as_deref() != Some(sid) { return false }
+        let run = unsafe { task.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, target as i32, &BSTR::new()) };
+        run.is_ok() && process::wait_for_image(path, target)
+    })
+}
+
+/// A session-zero installation cannot launch the watchdog directly on the user's desktop.
+pub fn run_reshell(sid: &str, session: u32) -> std::result::Result<(), String> {
+    let folder = root()?;
+    let path = executable().with_file_name("reshell.exe");
+    let task = verified_task(&folder, sid, "reshell", &path).map_err(|e| format!("reshell: {e}"))?;
+    if task.is_some_and(|t| launch(&t, sid, session, &path)) { Ok(()) } else { Err(path.display().to_string()) }
+}
+
+/// Only a running bar with an unrestricted logon trigger can replace the Run entry.
+pub fn run_installed_bar(sid: &str, session: u32) -> std::result::Result<bool, String> {
+    let folder = root()?;
+    let path = executable();
+    let task = verified_task(&folder, sid, "topbar", &path).map_err(|e| format!("topbar: {e}"))?
+        .ok_or_else(|| text::failed().to_string())?;
+    let automatic = check_before_run(&task, sid).map_err(|e| format!("topbar: {e}"))?;
+    if launch(&task, sid, session, &path) { Ok(automatic) } else { Err(text::failed().into()) }
+}
+
+pub(crate) fn restart_stale(caller: Option<u32>, groups: &[(&PathBuf, Vec<u32>)]) -> std::result::Result<(), String> {
     let _writer = writer_lock()?;
     let failed = || text::failed().to_string();
-    let target = target_session(caller, pids.iter().map(|&pid| session_id(pid))).ok_or_else(failed)?;
+    let sessions = groups.iter().flat_map(|(_, pids)| pids.iter().map(|&pid| session_id(pid)));
+    let target = target_session(caller, sessions).ok_or_else(failed)?;
     let sid = account::session_sid(target).ok_or_else(failed)?;
-    let exe = executable();
-    if !exe.is_file() { return Err(exe.display().to_string()); }
     let folder = root()?;
-    let task = verified_task(&folder, &sid).map_err(|e| format!("topbar: {e}"))?;
-    // A deployment has no desktop token for the Run-only fallback.
     let interactive = caller == Some(target);
-    if task.is_none() && !interactive { return Err(failed()); }
-    for &pid in pids { stop_and_wait(pid, &exe, Some(target))?; }
-    if let Some(task) = task {
-        // Scheduler can still be processing the exit of an IgnoreNew task.
-        for _ in 0..2 {
-            let run = unsafe { task.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, target as i32, &BSTR::new()) };
-            if run.is_ok() && wait_for_bar(target) { return Ok(()); }
+    let mut plan = Vec::new();
+    // Validate the whole group before stopping any process. Session zero has no direct-launch fallback.
+    for &(path, ref pids) in groups {
+        if !path.is_file() { return Err(path.display().to_string()); }
+        let task = match path.file_stem().and_then(|s| s.to_str()) {
+            Some(name @ ("topbar" | "reshell")) => verified_task(&folder, &sid, name, path).map_err(|e| format!("{name}: {e}"))?,
+            _ => None,
+        };
+        let close_only = path.ends_with("oxid-settings.exe");
+        if task.is_none() && !interactive && !close_only { return Err(failed()); }
+        plan.push((path, pids, task, close_only));
+    }
+    for (path, pids, task, close_only) in plan {
+        for &pid in pids { stop_and_wait(pid, path, Some(target))?; }
+        if close_only || task.is_some_and(|t| launch(&t, &sid, target, path)) { continue; }
+        if !interactive || !crate::launch::program(&path.to_string_lossy())
+            || (!path.ends_with("rusty-lyrics.exe") && !process::wait_for_image(path, target)) {
+            return Err(path.display().to_string());
         }
     }
-    if interactive && crate::launch::program(&exe.to_string_lossy()) && wait_for_bar(target) { Ok(()) } else { Err(failed()) }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignore_new_gets_one_retry() {
+        let mut n = 0;
+        assert!(retry(|| { n += 1; n == 2 }));
+        assert_eq!(n, 2);
+        n = 0;
+        assert!(retry(|| { n += 1; true }));
+        assert_eq!(n, 1);
+        assert!(!retry(|| false));
+    }
 
     #[test]
     fn a_single_relaunch_can_replace_only_one_verified_desktop() {

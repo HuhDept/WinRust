@@ -44,18 +44,7 @@ pub fn run(name: &str) -> Result<(), String> {
         .map_err(|e| format!("task {name}: {e}"))
 }
 
-/// True only if the verified task started and can also replace a Run entry at sign-in.
-pub fn run_installed_bar(sid: &str, session: u32) -> Result<bool, String> {
-    use windows::Win32::System::TaskScheduler::TASK_RUN_USE_SESSION_ID;
-    let folder = root()?;
-    unsafe {
-        folder.GetTask(&BSTR::from("topbar")).and_then(|t| {
-            let automatic = topbar::check_before_run(&t, sid)?;
-            t.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, session as i32, &BSTR::new()).map(|_| automatic)
-        })
-    }
-    .map_err(|e| format!("task topbar: {e}"))
-}
+pub use topbar::run_installed_bar;
 
 /// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
 pub fn run_prefix(prefix: &str) -> usize {

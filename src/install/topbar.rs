@@ -112,7 +112,8 @@ pub(crate) fn bar_install() -> Result<(), String> {
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         // Neither unpack nor validation failure may trigger removal of an existing task.
         let had_run = super::starts_at_logon("topbar", &dst, "");
-        let startup = register_bar(&dst, sid, BarStartup::allow_run(installed, had_run))?;
+        let interactive = i18n::proc::session_id(std::process::id()) == Some(session);
+        let startup = register_bar(&dst, sid, BarStartup::allow_run(installed, had_run, interactive), installed && !interactive)?;
         if startup == BarStartup::Run && !had_run && !matches!(i18n::reg::query_typed(RUN_KEY, "topbar"), Ok(None)) {
             return Err(format!(r"{RUN_KEY}\topbar"));
         }
@@ -139,7 +140,11 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, session: u32, startup: Bar
     } else {
         reg_add_str(RUN_KEY, "reshell", &format!("\"{}\"", rsh.display()))?; // fallback
     }
-    let _ = winrust_common::launch::program(&rsh.to_string_lossy());
+    if i18n::proc::session_id(std::process::id()) == Some(session) {
+        let _ = winrust_common::launch::program(&rsh.to_string_lossy());
+    } else {
+        i18n::task::topbar::run_reshell(sid, session)?;
+    }
     replace_bar(&d.join("topbar.exe"), dst, sid, session, startup, installed)?;
     lyrics_install(d);
     soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
@@ -174,6 +179,7 @@ fn remove_bar_task(allow_run: bool) -> Result<(), String> {
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _writer = i18n::task::topbar::writer_lock()?;
+    let _update = crate::update::lock_install()?;
     if let Err(e) = remove_bar_task(true) {
         // Keep unverified tasks and the installed files for a retry, but give the desktop back now.
         if let Some(session) = i18n::proc::session_id(std::process::id()).filter(|&s| s != 0)

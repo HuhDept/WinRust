@@ -10,9 +10,10 @@ mod text;
 pub use text::{heading, label, search_text, timing, warning};
 mod settings;
 mod process;
-pub use process::{stop_and_wait, wait_for_bar};
+pub use process::{mark_ready, stop_and_wait, wait_for_bar};
 mod restart;
 pub(crate) use restart::restart_stale;
+pub use restart::{require_restartable, run_installed_bar, run_reshell};
 pub use settings::*;
 
 fn lock(name: windows_sys::core::PCWSTR) -> Option<OwnedHandle> {
@@ -40,8 +41,8 @@ fn level(principal: &IPrincipal) -> Result<bool> {
 }
 
 /// Only GetTask can report absence. A task we cannot verify must be left alone.
-fn registered(folder: &ITaskFolder) -> Result<Option<IRegisteredTask>> {
-    match unsafe { folder.GetTask(&BSTR::from("topbar")) } {
+fn registered(folder: &ITaskFolder, name: &str) -> Result<Option<IRegisteredTask>> {
+    match unsafe { folder.GetTask(&BSTR::from(name)) } {
         Ok(task) => Ok(Some(task)),
         Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => Ok(None),
         Err(e) => Err(e),
@@ -49,7 +50,7 @@ fn registered(folder: &ITaskFolder) -> Result<Option<IRegisteredTask>> {
 }
 
 pub fn existing_level(folder: &ITaskFolder, sid: &str) -> Result<Option<bool>> {
-    let Some(task) = registered(folder)? else { return Ok(None) };
+    let Some(task) = registered(folder, "topbar")? else { return Ok(None) };
     let definition = unsafe { task.Definition()? };
     let (principal, _) = installed_principal(&definition, sid)?;
     level(&principal).map(Some)
@@ -59,9 +60,9 @@ fn executable() -> std::path::PathBuf {
     std::path::PathBuf::from(crate::launch::program_files_dir()).join(r"topbar\topbar.exe")
 }
 
-fn matches_task(sid: &str, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
+fn matches_task(sid: &str, user: &str, logon: TASK_LOGON_TYPE, count: i32, (path, expected): (&str, &str), args: &str, cwd: &str) -> bool {
     logon == TASK_LOGON_INTERACTIVE_TOKEN && count == 1 && args.is_empty() && cwd.is_empty()
-        && executable().to_str().is_some_and(|p| path.eq_ignore_ascii_case(p))
+        && !path.is_empty() && path.eq_ignore_ascii_case(expected)
         && matches_user(sid, user)
 }
 
@@ -100,6 +101,10 @@ fn principal_sid(xml: &str) -> Option<String> {
 
 /// The principal of a definition, only when it is the plain logon task the installer registers for `sid`.
 fn installed_principal(definition: &ITaskDefinition, sid: &str) -> Result<(IPrincipal, TASK_LOGON_TYPE)> {
+    plain_principal(definition, sid, &executable())
+}
+
+fn plain_principal(definition: &ITaskDefinition, sid: &str, exe: &std::path::Path) -> Result<(IPrincipal, TASK_LOGON_TYPE)> {
     unsafe {
         let principal = definition.Principal()?;
         let mut user = BSTR::new();
@@ -122,7 +127,7 @@ fn installed_principal(definition: &ITaskDefinition, sid: &str) -> Result<(IPrin
             if let Some(id) = principal_sid(&xml.to_string()) { user = id; }
         }
         let principal_id = if valid_sid(&user) { user } else { account::name_sid(&user).ok_or(E_INVALIDARG)? };
-        if !matches_task(sid, &principal_id, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
+        if !matches_task(sid, &principal_id, logon, count, (&path.to_string(), &exe.to_string_lossy()), &args.to_string(), &cwd.to_string()) {
             return Err(E_INVALIDARG.into());
         }
         let triggers = definition.Triggers()?;
@@ -308,14 +313,14 @@ mod tests {
         let token = TASK_LOGON_INTERACTIVE_TOKEN;
         let exe = executable();
         let path = exe.to_str().unwrap();
-        assert!(matches_task(sid, sid, token, 1, &path.to_uppercase(), "", ""));
-        assert!(!matches_task(sid, "S-1-5-18", token, 1, path, "", ""));
-        assert!(!matches_task("", "S-1-5-18", token, 1, path, "", ""));
-        assert!(!matches_task(sid, "", token, 1, path, "", ""));
-        assert!(!matches_task(sid, sid, TASK_LOGON_PASSWORD, 1, path, "", ""));
-        assert!(!matches_task(sid, sid, token, 2, path, "", ""));
-        assert!(!matches_task(sid, sid, token, 1, r"C:\temp\topbar.exe", "", ""));
-        assert!(!matches_task(sid, sid, token, 1, path, "--restore", ""));
-        assert!(!matches_task(sid, sid, token, 1, path, "", r"C:\temp"));
+        assert!(matches_task(sid, sid, token, 1, (&path.to_uppercase(), path), "", ""));
+        assert!(!matches_task(sid, "S-1-5-18", token, 1, (path, path), "", ""));
+        assert!(!matches_task("", "S-1-5-18", token, 1, (path, path), "", ""));
+        assert!(!matches_task(sid, "", token, 1, (path, path), "", ""));
+        assert!(!matches_task(sid, sid, TASK_LOGON_PASSWORD, 1, (path, path), "", ""));
+        assert!(!matches_task(sid, sid, token, 2, (path, path), "", ""));
+        assert!(!matches_task(sid, sid, token, 1, (r"C:\temp\topbar.exe", path), "", ""));
+        assert!(!matches_task(sid, sid, token, 1, (path, path), "--restore", ""));
+        assert!(!matches_task(sid, sid, token, 1, (path, path), "", r"C:\temp"));
     }
 }

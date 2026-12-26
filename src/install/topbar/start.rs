@@ -24,13 +24,18 @@ pub(super) fn target_session(sid: &str) -> Result<u32, String> {
 }
 
 // An offline scheduler permits Run on a fresh install or an existing Run installation only.
-pub(super) fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<BarStartup, String> {
+pub(super) fn register_bar(dst: &Path, sid: &str, allow_run: bool, require_task: bool) -> Result<BarStartup, String> {
     let folder = match crate::task::root() {
         Ok(folder) => folder,
         Err(_) if allow_run => return Ok(BarStartup::Run),
         Err(e) => return Err(e),
     };
     // Reuse a verified task verbatim, including its enabled state and run level.
+    if require_task {
+        // Session zero cannot directly restart a Run-only bar, including during rollback.
+        i18n::task::topbar::require_restartable(&folder, sid)?;
+        return Ok(BarStartup::Existing);
+    }
     if bar_task_level(&folder)?.is_some() { return Ok(BarStartup::Existing); }
     let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest: true, when: crate::task::When::Logon };
     match task.register_with(TASK_CREATE) {
@@ -64,14 +69,14 @@ pub(super) fn replace_bar(src: &Path, dst: &Path, sid: &str, session: u32, start
             return direct(dst, session);
         }
         match i18n::task::run_installed_bar(sid, session) {
-            Ok(automatic) if i18n::task::topbar::wait_for_bar(session) => {
+            Ok(automatic) => {
                 if automatic && !restored && super::super::starts_at_logon("topbar", dst, "") {
                     soft("topbar", reg_del_val(RUN_KEY, "topbar"));
                 }
                 Ok(())
             }
-            result => {
-                let err = result.err().unwrap_or_else(|| dst.display().to_string());
+            Err(err) => {
+                if i18n::proc::session_id(std::process::id()) != Some(session) { return Err(err); }
                 direct(dst, session)?;
                 soft("topbar", Err(err));
                 Ok(())

@@ -162,7 +162,6 @@ pub(super) fn run() {
             return;
         }
         init_dpi_awareness(); // before any User32/GDI/GDI+ call so monitor rects and GetCursorPos share one DPI space
-        // Atomic single-instance guard (FindWindow alone raced when two launchers started us at once); the handle lives until exit.
         let m = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, wide("Local\\topbar-single").as_ptr());
         if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
             return; // already running
@@ -290,6 +289,7 @@ pub(super) fn run() {
                 }
             }
         });
+        let _ready = (!hwnd.is_null()).then(i18n::task::topbar::mark_ready);
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
             if fly::start_admin_key(&m) { continue; }

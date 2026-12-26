@@ -152,6 +152,7 @@ pub fn restart_stale_component(
     let mut relaunch: Vec<(PathBuf, Option<&'static str>)> = vec![];
     let mut night_light = None;
 
+    let mut groups = Vec::new();
     for path in &paths {
         let target = path.to_string_lossy().to_lowercase();
         let mtime = file_mtime_100ns(path);
@@ -160,15 +161,15 @@ pub fn restart_stale_component(
             .filter(|(pid, p, created)| is_running_stale(p, &target, *created, mtime) && selected(*pid))
             .map(|(pid, _, _)| *pid)
             .collect();
-        if stale_pids.is_empty() {
-            continue;
-        }
-        #[cfg(feature = "task")]
-        if id == "topbar" && path.ends_with("topbar.exe") {
-            crate::task::topbar::restart_stale(session, &stale_pids)?;
-            killed_any = true;
-            continue;
-        }
+        if !stale_pids.is_empty() { groups.push((path, stale_pids)); }
+    }
+    #[cfg(feature = "task")]
+    if id == "topbar" && !groups.is_empty() {
+        crate::task::topbar::restart_stale(session, &groups)?;
+        killed_any = true;
+        groups.clear();
+    }
+    for (path, stale_pids) in groups {
         let windows = super::close::windows_of(&stale_pids);
         if id == "wintools" {
             super::close::close(&stale_pids, &windows);
@@ -181,7 +182,7 @@ pub fn restart_stale_component(
         }
         if id == "rust-explorer" {
             need_overlay = true;
-        } else if id == "rust-search" && target.ends_with(r"\rs.exe") {
+        } else if id == "rust-search" && path.ends_with("rs.exe") {
             need_rs_search = true;
         } else if path.is_file() {
             let file_name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();

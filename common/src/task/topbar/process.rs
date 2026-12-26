@@ -35,16 +35,49 @@ fn is_bar(path: &str, expected: &str, actual: Option<u32>, target: u32) -> bool 
     actual == Some(target) && path.eq_ignore_ascii_case(expected)
 }
 
+fn ready_name(pid: u32) -> windows::core::HSTRING {
+    windows::core::HSTRING::from(format!(r"Global\WinRust.Topbar.Ready.{pid}"))
+}
+
+/// Session zero cannot inspect the target desktop's windows. Helpers never create this marker.
+pub fn mark_ready() -> Option<OwnedHandle> {
+    super::lock(ready_name(std::process::id()).as_ptr())
+}
+
+fn ready(pid: u32, local: bool) -> bool {
+    use windows_sys::Win32::{System::Threading::OpenMutexW, UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId}};
+    unsafe {
+        if local {
+            let hwnd = FindWindowW(windows_sys::w!("topbar"), std::ptr::null());
+            let mut owner = 0;
+            return !hwnd.is_null() && GetWindowThreadProcessId(hwnd, &mut owner) != 0 && owner == pid;
+        }
+        let h = OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, ready_name(pid).as_ptr());
+        if h.is_null() { return false }
+        drop(OwnedHandle::from_raw_handle(h));
+        true
+    }
+}
+
 /// Require a live instance of the current binary past the singleton check, in the selected desktop.
 pub fn wait_for_bar(target: u32) -> bool {
-    let exe = executable();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    wait_for_image(&executable(), target)
+}
+
+pub(super) fn wait_for_image(exe: &Path, target: u32) -> bool {
+    let Some(name) = exe.file_name().and_then(|n| n.to_str()) else { return false };
+    let bar = name == "topbar.exe";
+    let local = session_id(std::process::id()) == Some(target);
+    let started = Instant::now();
+    let mut deadline = started + Duration::from_secs(8);
     while Instant::now() < deadline {
-        for pid in pids("topbar.exe") {
+        for pid in pids(name) {
             let Some(process) = open(pid, 0) else { continue };
             let Some(path) = exe_path(pid) else { continue };
-            if is_bar(&path, &exe.to_string_lossy(), session_id(pid), target)
-                && unsafe { WaitForSingleObject(process.as_raw_handle(), 500) } == WAIT_TIMEOUT {
+            if !is_bar(&path, &exe.to_string_lossy(), session_id(pid), target) { continue; }
+            // At sign-in the bar itself can wait 45 seconds for Explorer.
+            deadline = started + Duration::from_secs(50);
+            if (!bar || ready(pid, local)) && unsafe { WaitForSingleObject(process.as_raw_handle(), 500) } == WAIT_TIMEOUT && (!bar || ready(pid, local)) {
                 return true;
             }
         }
@@ -56,6 +89,17 @@ pub fn wait_for_bar(target: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_helper_without_the_bar_window_or_marker_is_not_ready() {
+        let pid = std::process::id();
+        assert!(!ready(pid, true));
+        assert!(!ready(pid, false));
+        let marker = mark_ready().unwrap();
+        assert!(ready(pid, false));
+        drop(marker);
+        assert!(!ready(pid, false));
+    }
 
     #[test]
     fn only_the_installed_image_on_the_target_desktop_counts() {
