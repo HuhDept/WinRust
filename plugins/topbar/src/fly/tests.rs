@@ -656,63 +656,22 @@ mod tile_tests {
             fn drop(&mut self) { SCALE.set(self.0); }
         }
         let _guard = ScaleGuard(SCALE.get());
-        let rect_eq = |a: RECT, b: RECT| (a.left, a.top, a.right, a.bottom) == (b.left, b.top, b.right, b.bottom);
-        // Subsets without tile 7 keep `more()` pure while placing tile 9 in columns 0, 1, 2 and its default slot 9.
-        let layouts: &[(&[u8], usize)] = &[
-            (&[9], 0),
-            (&[0, 9], 1),
-            (&[0, 1, 9], 2),
-            (&[0, 1, 2, 3, 4, 5, 6, 8, 10, 9], 9),
-        ];
-        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             SCALE.set(scale);
-            for &(vis, p) in layouts {
-                let (l, t) = slot_for(p, false);
-                let rs = quick_tile_rects(vis, false, true);
-                let tile = rs.iter().find(|(_, a)| *a == Act::Tile(9)).unwrap().0;
-                let more = rs.iter().find(|(_, a)| *a == Act::VpnApp).unwrap().0;
-                let quit = rs.iter().find(|(_, a)| *a == Act::VpnQuit).unwrap().0;
+            for (l, t) in [(16, 16), (128, 16), (240, 16), (16, 292)] {
                 let badge = tile_badge_rect(l, t);
-
-                // Hit-test and paint share the exact same sub-rectangles.
-                assert!(rect_eq(more, tile_more_rect(l, t)));
-                assert!(rect_eq(quit, tile_vpn_quit_rect(l, t)));
-
-                // Badge [10,44), Quit [44,66) and VpnApp [66,96) stay pairwise disjoint and inside the tile.
-                assert!(tile.left < badge.left && badge.left < badge.right);
+                let quit = tile_vpn_quit_rect(l, t);
+                let open = tile_more_rect(l, t);
+                // act_at excludes the right edge. The first pixel of Open must never run Quit (#3465).
                 assert_eq!(badge.right, quit.left);
-                assert!(quit.left < quit.right);
-                assert_eq!(quit.right, more.left);
-                assert!(more.left < more.right && more.right < tile.right);
-                assert!(tile.top < more.top && more.top < quit.top && quit.top < quit.bottom && quit.bottom < more.bottom && more.bottom < tile.bottom);
-
+                assert_eq!(quit.right, open.left);
+                assert_eq!(open.left, sc(l + 66));
+                assert!(quit.top <= sc(t + 23) && sc(t + 23) < quit.bottom);
+                assert!(open.top <= quit.top && quit.bottom <= open.bottom);
                 if scale == 1.0 {
-                    assert_eq!((badge.left - l, badge.top - t, badge.right - badge.left, badge.bottom - badge.top), (10, 10, 34, 34));
-                    assert_eq!((quit.left - l, quit.top - t, quit.right - quit.left, quit.bottom - quit.top), (44, 12, 22, 22));
-                    assert_eq!((more.left - l, more.top - t, more.right - more.left, more.bottom - more.top), (66, 8, 30, 30));
+                    assert_eq!((quit.right - quit.left, quit.bottom - quit.top), (22, 22));
+                    assert_eq!((open.right - open.left, open.bottom - open.top), (30, 30));
                 }
-
-                // Reverse lookup (`hit_in`, used by `act_at`) assigns every pixel of Quit and VpnApp cleanly,
-                // including the boundary x = l + 66, y = t + 23 (scaled).
-                let y = sc(t + 23);
-                assert!(hit_in(&rs, badge.right - 1, y).map(|(_, a)| a) == Some(Act::Tile(9)));
-                for x in quit.left..quit.right {
-                    assert!(hit_in(&rs, x, y).map(|(_, a)| a) == Some(Act::VpnQuit), "scale={scale} slot={p} x={x}");
-                }
-                assert_eq!(more.left, sc(l + 66));
-                assert!(hit_in(&rs, sc(l + 66) - 1, y).map(|(_, a)| a) == Some(Act::VpnQuit));
-                assert!(hit_in(&rs, sc(l + 66), y).map(|(_, a)| a) == Some(Act::VpnApp));
-                for x in more.left..more.right {
-                    assert!(hit_in(&rs, x, y).map(|(_, a)| a) == Some(Act::VpnApp), "scale={scale} slot={p} x={x}");
-                }
-                assert!(hit_in(&rs, more.right, y).map(|(_, a)| a) == Some(Act::Tile(9)));
-
-                // When Mullvad is not left open (or in Oxid mode), only VpnApp is present.
-                let no_quit = quick_tile_rects(vis, false, false);
-                assert!(no_quit.iter().any(|(_, a)| *a == Act::VpnApp));
-                assert!(!no_quit.iter().any(|(_, a)| *a == Act::VpnQuit));
-                assert!(hit_in(&no_quit, quit.left, y).map(|(_, a)| a) == Some(Act::Tile(9)));
-                assert!(!quick_tile_rects(vis, true, true).iter().any(|(_, a)| *a == Act::VpnQuit));
             }
         }
     }

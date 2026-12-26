@@ -2,23 +2,19 @@
 
 use super::*;
 
-pub(super) fn quick_tile_rects(vis: &[u8], mac: bool, vpn_left_open: bool) -> Vec<(RECT, Act)> {
-    let mut v = Vec::new();
-    for (p, &i) in vis.iter().enumerate() {
-        let ((l, t), (w, h)) = (slot_for(p, mac), slot_size_for(p, mac));
-        v.push((r(l, t, l + w, t + h), Act::Tile(i)));
-        v.extend(more_rect_at(i, p, mac));
-        v.extend(vpn_quit_rect_at(i, (l, t), mac, vpn_left_open));
-    }
-    v
-}
-
 pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
     let (w, h) = size(k);
     match k {
         Kind::Quick => {
             // 3-column grid of supported tiles; Wi-Fi, Bluetooth and the hotspot have a round "more" button in the corner (found first: act_at searches backwards)
-            let mut v = quick_tile_rects(&visible_tiles(), crate::mac(), crate::quick::vpn_left_open());
+            let mut v = vec![];
+            for i in visible_tiles() {
+                if let Some(rc) = tile_rect(i) {
+                    v.push((rc, Act::Tile(i)));
+                }
+                v.extend(more_rect(i));
+                v.extend(vpn_quit_rect(i));
+            }
             let mc = media_card(w);
             let glass = crate::mac();
             for j in 0..3u8 {
@@ -276,13 +272,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
     }
 }
 
-pub(super) fn hit_in(rs: &[(RECT, Act)], x: i32, y: i32) -> Option<(RECT, Act)> {
-    rs.iter().rev().copied().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-}
-
 pub(super) fn act_at(k: Kind, x: i32, y: i32) -> Option<(RECT, Act)> {
     if k == Kind::Cal { return calendar_hit(x, y); }
-    hit_in(&rects(k), x, y)
+    rects(k).into_iter().rev().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 
 // ---------- open / close ----------
