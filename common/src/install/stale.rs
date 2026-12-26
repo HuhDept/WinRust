@@ -165,8 +165,9 @@ pub fn restart_stale_component(
         }
         #[cfg(feature = "task")]
         if id == "topbar" && path.ends_with("topbar.exe") {
-            if !path.is_file() { return Err(path.display().to_string()); }
-            crate::task::topbar::check_restart(session)?;
+            crate::task::topbar::restart_stale(session, &stale_pids)?;
+            killed_any = true;
+            continue;
         }
         let windows = super::close::windows_of(&stale_pids);
         if id == "wintools" {

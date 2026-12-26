@@ -9,6 +9,8 @@ use windows::core::{BSTR, Interface, Result};
 mod text;
 pub use text::{heading, label, search_text, timing, warning};
 mod settings;
+mod restart;
+pub(crate) use restart::restart_stale;
 pub use settings::*;
 
 fn lock(name: windows_sys::core::PCWSTR) -> Option<OwnedHandle> {
@@ -36,12 +38,16 @@ fn level(principal: &IPrincipal) -> Result<bool> {
 }
 
 /// Only GetTask can report absence. A task we cannot verify must be left alone.
+fn registered(folder: &ITaskFolder) -> Result<Option<IRegisteredTask>> {
+    match unsafe { folder.GetTask(&BSTR::from("topbar")) } {
+        Ok(task) => Ok(Some(task)),
+        Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn existing_level(folder: &ITaskFolder, sid: &str) -> Result<Option<bool>> {
-    let task = match unsafe { folder.GetTask(&BSTR::from("topbar")) } {
-        Ok(task) => task,
-        Err(e) if matches!(e.code().0 as u32, 0x80070002 | 0x80070003) => return Ok(None),
-        Err(e) => return Err(e),
-    };
+    let Some(task) = registered(folder)? else { return Ok(None) };
     let definition = unsafe { task.Definition()? };
     let (principal, _) = installed_principal(&definition, Some(sid))?;
     level(&principal).map(Some)
@@ -137,20 +143,16 @@ fn restart_owner(session: Option<u32>) -> Result<Option<String>> {
     }
 }
 
-/// Check the interactive owner before stopping a working copy. A Run-only install has no task.
-pub(crate) fn check_restart(session: Option<u32>) -> std::result::Result<(), String> {
-    let sid = restart_owner(session).map_err(|_| text::failed().to_string())?;
-    if let Some(sid) = sid {
-        let folder = root()?;
-        existing_level(&folder, &sid).map_err(|e| format!("topbar: {e}"))?;
-    }
-    Ok(())
-}
-
+// A bounded trigger can be expired or not yet active. Keep any working Run fallback.
 fn logon_enabled(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
-    let mut trigger = VARIANT_FALSE;
-    unsafe { definition.Triggers()?.get_Item(1)?.Enabled(&mut trigger)?; }
-    Ok(enabled && trigger == VARIANT_TRUE)
+    let (mut active, mut start, mut end) = (VARIANT_FALSE, BSTR::new(), BSTR::new());
+    unsafe {
+        let trigger = definition.Triggers()?.get_Item(1)?;
+        trigger.Enabled(&mut active)?;
+        trigger.StartBoundary(&mut start)?;
+        trigger.EndBoundary(&mut end)?;
+    }
+    Ok(enabled && active == VARIANT_TRUE && start.is_empty() && end.is_empty())
 }
 
 /// A restart runs the task only if it starts the bar.
@@ -176,8 +178,10 @@ fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
     }
     unsafe {
         let name = BSTR::from("topbar");
-        let definition = folder.GetTask(&name)?.Definition()?;
+        let task = folder.GetTask(&name)?;
+        let definition = task.Definition()?;
         let (principal, logon) = installed_principal(&definition, Some(&sid))?;
+        if !logon_enabled(&definition, task.Enabled()? == VARIANT_TRUE)? { return Err(E_INVALIDARG.into()); }
         let current = level(&principal)?;
         let Some(on) = change.filter(|&on| on != current) else { return Ok(current) };
         set_level(&principal, on)?;
@@ -268,6 +272,16 @@ mod tests {
             for sid in [Some(sid), None] {
                 assert!(installed_principal(&definition, sid).is_ok());
             }
+            definition.Settings().unwrap().SetAllowDemandStart(VARIANT_FALSE).unwrap();
+            assert!(!restart::runnable(&definition, true).unwrap());
+            definition.Settings().unwrap().SetAllowDemandStart(VARIANT_TRUE).unwrap();
+            assert!(restart::runnable(&definition, true).unwrap());
+            assert!(!restart::runnable(&definition, false).unwrap());
+            trigger.SetEndBoundary(&BSTR::from("2001-01-01T00:00:00")).unwrap();
+            assert!(!logon_enabled(&definition, true).unwrap());
+            trigger.SetStartBoundary(&BSTR::from("2000-01-01T00:00:00")).unwrap();
+            trigger.SetEndBoundary(&BSTR::new()).unwrap();
+            assert!(!logon_enabled(&definition, true).unwrap());
             assert!(installed_principal(&definition, Some("S-1-5-18")).is_err());
             action.SetPath(&BSTR::from(r"C:\other\topbar.exe")).unwrap();
             assert!(installed_principal(&definition, Some(sid)).is_err());

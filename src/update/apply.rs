@@ -62,6 +62,12 @@ fn already_running() -> String {
     t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується", de: "Auto-Update: läuft bereits").into()
 }
 
+/// A plugin install uses the same staging names as automatic updates.
+pub(crate) fn swap_installed(src: &Path, dst: &Path) -> Result<(), String> {
+    let _lock = UpdateLock::acquire().ok_or_else(already_running)?;
+    swap::swap_all(src, &[dst.to_owned()])
+}
+
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
 pub(crate) fn autoupdate_apply() -> Result<String, String> {
     // The same lock as `autoupdate`: this swaps plugin exes and writes plugins.txt, so it must not race a check.

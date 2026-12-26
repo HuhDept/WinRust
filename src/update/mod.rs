@@ -35,7 +35,7 @@ use release_targets::*;
 use stage2::*;
 use watch::*;
 
-pub(crate) use apply::{autoupdate, autoupdate_apply};
+pub(crate) use apply::{autoupdate, autoupdate_apply, swap_installed};
 pub(crate) use settings::{
     manual_check, probe_latest, set_autoupdate, set_notify_only, sync_updater_presence,
     tracked_version, updater_sync,

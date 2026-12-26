@@ -58,7 +58,7 @@ pub fn exe_name(pid: u32) -> Option<String> {
     exe_path(pid).map(|path| path.rsplit('\\').next().unwrap_or("").to_string())
 }
 
-pub(crate) fn session_id(pid: u32) -> Option<u32> {
+pub fn session_id(pid: u32) -> Option<u32> {
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut session = 0;
     (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)

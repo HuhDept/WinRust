@@ -131,9 +131,9 @@ pub(crate) fn bar_install() -> Result<(), String> {
             return Err(format!(r"{RUN_KEY}\topbar"));
         }
         install_bar_files(d, &dst, sid, startup != BarStartup::Run).map_err(|e| {
-            if installed && startup != BarStartup::Created { return e }
             let cleanup = startup.rollback(installed, || remove_bar_task(false), || bar_cleanup(!had_run));
-            super::rollback_error("topbar", e, cleanup)
+            // On update only our task registration was undone. Earlier file copies may have succeeded.
+            if installed && cleanup.is_ok() { e } else { super::rollback_error("topbar", e, cleanup) }
         })
     })
 }
@@ -143,8 +143,6 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
     widget_install(&d.join("view-bar-spotify.exe"));
-    stop_bar(dst);
-    put(&d.join("topbar.exe"), dst)?;
     fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
     put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
     let rsh = bar_dir().join("reshell.exe"); // Win+1/2/3 desktop hotkeys, no args = hotkeys
@@ -156,6 +154,14 @@ fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Resul
         reg_add_str(RUN_KEY, "reshell", &format!("\"{}\"", rsh.display()))?; // fallback
     }
     let _ = winrust_common::launch::program(&rsh.to_string_lossy());
+    // Finish the other fallible copies first. Stage and rename over a running bar before stopping it.
+    let src = d.join("topbar.exe");
+    if dst.is_file() {
+        crate::update::swap_installed(&src, dst)?;
+    } else {
+        put(&src, dst)?;
+    }
+    stop_bar(dst, None);
     run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
     if registered {
         match i18n::task::run_installed_bar(sid) {
@@ -207,7 +213,10 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _writer = i18n::task::topbar::writer_lock()?;
     if let Err(e) = remove_bar_task(true) {
         // Keep unverified tasks and the installed files for a retry, but give the desktop back now.
-        if let Err(restore) = restore_bar() { return Err(format!("{e} ({restore})")); }
+        if let Some(session) = i18n::proc::session_id(std::process::id()).filter(|&s| s != 0)
+            && let Err(restore) = restore_bar(Some(session)) {
+            return Err(format!("{e} ({restore})"));
+        }
         return Err(e);
     }
     bar_cleanup(true)
@@ -220,7 +229,7 @@ fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     let _ = reg_del_val(RUN_KEY, "reshell");
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
-    let r = restore_bar();
+    let r = restore_bar(None);
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
     let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
@@ -252,21 +261,25 @@ fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     r
 }
 
-fn stop_bar(exe: &Path) {
+fn stop_bar(exe: &Path, session: Option<u32>) {
     // A swap can leave the running process under an .old name while its image name stays topbar.exe.
     let target = exe.to_string_lossy().to_lowercase();
     for (pid, path, _) in i18n::install::running_exe_snapshot() {
-        if i18n::install::matches_exe_or_old(&path, &target) { i18n::proc::kill(pid); }
+        if i18n::install::matches_exe_or_old(&path, &target) && session.is_none_or(|id| i18n::proc::session_id(pid) == Some(id)) {
+            i18n::proc::kill(pid);
+        }
     }
 }
 
-fn restore_bar() -> Result<(), String> {
-    unblock_start();
+fn restore_bar(session: Option<u32>) -> Result<(), String> {
     let exe = bar_dir().join("topbar.exe");
-    stop_bar(&exe);
-    winrust_common::calm::wake_all();
+    stop_bar(&exe, session);
+    if session.is_none() {
+        unblock_start();
+        winrust_common::calm::wake_all();
+    }
     let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
-    if !rx_dir().join("rust-explorer.exe").is_file() {
+    if session.is_none() && !rx_dir().join("rust-explorer.exe").is_file() {
         winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
     }
     r
