@@ -319,7 +319,7 @@ mod tests {
         assert!(w.iter().all(|&w| w >= 84), "{w:?}");
         // too many to give each the least width
         assert_eq!(widths(&[1, 1, 1, 1], 200, 84), [50, 50, 50, 50]);
-        assert_eq!(widths(&[], 200, 84), []);
+        assert!(widths(&[], 200, 84).is_empty());
         assert!(widths(&[5, 5], -10, 84).iter().all(|&w| w >= 0));
     }
 
