@@ -13,6 +13,17 @@ HKLM is real.
 - The installer itself runs elevated and may run as another administrator: `src/install/session.rs` finds the real user and writes
   their HKCU through `reg.exe` with the right hive (`i18n::reg::user_args`).
 
+## Programs that run elevated
+
+topbar and the task manager are started elevated by a task, with no UAC prompt, but with the user's environment and files:
+
+- `main` starts with `launch::trust_env()`: a user's own `SystemRoot`, `ProgramFiles` or `COR_PROFILER` would otherwise choose
+  what runs as administrator. PowerShell for our own work gets `PSModulePath` = `launch::system_modules()`.
+- A DLL that may be missing is loaded with `LOAD_LIBRARY_SEARCH_SYSTEM32`: a bare name is looked for in the user's `PATH` too.
+- `curl.exe` gets `-q` first, or it obeys the user's `.curlrc`.
+- The installer and the updater write, rename and delete in the user's profile only inside `launch::as_user`: a junction there
+  can lead to a system folder.
+
 ## The installer cannot run its own tests
 
 `plugin-launcher.exe` has `test = false`: its manifest demands admin, so a test exe could not start from a normal shell. Testable
@@ -45,11 +56,11 @@ Do not drop the error with `let _ =`: log it, or the failure is silent.
 shell disables `explorer.exe`. Running them to "try a change" changes the user's live session. Use the tests and
 `scripts\shot-window.ps1` for the windows that are safe to open.
 
-## Two Cargo projects live outside the workspace
+## One Cargo project lives outside the workspace
 
-`plugins/rust-search` and `plugins/chrome-rs` need `panic = "unwind"` (rust-search's service threads must not take the process
-down, chrome-rs catches panics per page). The workspace profile is `panic = "abort"`. They have their own `target\` and `Cargo.lock`.
-`vendor/rust-glass` is a third project. A workspace-wide `cargo test` does not cover them: use `scripts\check.ps1`.
+`plugins/rust-search` needs `panic = "unwind"` (its service threads must not take the process down). The workspace profile is
+`panic = "abort"`. It has its own `target\` and `Cargo.lock`. `vendor/rust-glass` is another project. A workspace-wide
+`cargo test` does not cover them: use `scripts\check.ps1`.
 
 ## Formatting
 
@@ -60,10 +71,6 @@ code base accepts are listed in `[workspace.lints.clippy]` in the root `Cargo.to
 
 Unit tests expect Russian texts. In code that has tests write `lang!()` / `en!()` instead of `lang()`. New user-visible strings go
 through `t!`/`tf!` with all languages. Without `ja:`/`pt:`/`zh:` and the other tags the English text is shown.
-
-## Flaky test
-
-`cookies_redirects_and_methods_over_http` in chrome-rs fails now and then. Run it again before blaming your change.
 
 ## Documentation exists in many languages
 

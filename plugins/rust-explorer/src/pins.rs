@@ -10,16 +10,28 @@ pub struct KnownFolder { pub path: PathBuf, pub label: &'static str, pub glyph: 
 
 pub fn known_folders() -> Vec<KnownFolder> {
     [
-        (&FOLDERID_Desktop, t!("Рабочий стол", "Desktop", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", es: "Escritorio", fr: "Bureau", tr: "Masaüstü", tw: "桌面", ko: "바탕 화면"), "\u{E7F4}"),
-        (&FOLDERID_Downloads, t!("Загрузки", "Downloads", ja: "ダウンロード", pt: "Downloads", zh: "下载", es: "Descargas", fr: "Téléchargements", tr: "İndirilenler", tw: "下載", ko: "다운로드"), "\u{E896}"),
-        (&FOLDERID_Documents, t!("Документы", "Documents", ja: "ドキュメント", pt: "Documentos", zh: "文档", es: "Documentos", de: "Dokumente", tr: "Belgeler", tw: "文件", ko: "문서"), "\u{E8A5}"),
-        (&FOLDERID_Pictures, t!("Изображения", "Pictures", ja: "ピクチャ", pt: "Imagens", zh: "图片", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", tw: "圖片", ko: "사진"), "\u{E91B}"),
-        (&FOLDERID_Music, t!("Музыка", "Music", ja: "ミュージック", pt: "Música", zh: "音乐", es: "Música", de: "Musik", fr: "Musique", tr: "Müzik", tw: "音樂", ko: "음악"), "\u{E8D6}"),
-        (&FOLDERID_Videos, t!("Видео", "Videos", ja: "ビデオ", pt: "Vídeos", zh: "视频", fr: "Vidéos", tr: "Videolar", tw: "影片", ko: "동영상"), "\u{E714}"),
+        (&FOLDERID_Desktop, t!("Рабочий стол", "Desktop", ar: "سطح المكتب", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", es: "Escritorio", fr: "Bureau", tr: "Masaüstü", tw: "桌面", ko: "바탕 화면", uk: "Робочий стіл", de: "Desktop"), "\u{E7F4}"),
+        (&FOLDERID_Downloads, t!("Загрузки", "Downloads", ar: "التنزيلات", ja: "ダウンロード", pt: "Downloads", zh: "下载", es: "Descargas", fr: "Téléchargements", tr: "İndirilenler", tw: "下載", ko: "다운로드", uk: "Завантаження", de: "Downloads"), "\u{E896}"),
+        (&FOLDERID_Documents, t!("Документы", "Documents", ar: "المستندات", ja: "ドキュメント", pt: "Documentos", zh: "文档", es: "Documentos", de: "Dokumente", tr: "Belgeler", tw: "文件", ko: "문서", uk: "Документи"), "\u{E8A5}"),
+        (&FOLDERID_Pictures, t!("Изображения", "Pictures", ar: "الصور", ja: "ピクチャ", pt: "Imagens", zh: "图片", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", tw: "圖片", ko: "사진", uk: "Зображення"), "\u{E91B}"),
+        (&FOLDERID_Music, t!("Музыка", "Music", ar: "الموسيقى", ja: "ミュージック", pt: "Música", zh: "音乐", es: "Música", de: "Musik", fr: "Musique", tr: "Müzik", tw: "音樂", ko: "음악", uk: "Музика"), "\u{E8D6}"),
+        (&FOLDERID_Videos, t!("Видео", "Videos", ar: "مقاطع الفيديو", ja: "ビデオ", pt: "Vídeos", zh: "视频", es: "Vídeos", fr: "Vidéos", tr: "Videolar", tw: "影片", ko: "동영상", uk: "Відео", de: "Videos"), "\u{E714}"),
     ].into_iter().filter_map(|(id, label, glyph)| {
         let path = crate::sh::known_dir(id).and_then(|p| normalize(&p))?;
         path.is_dir().then_some(KnownFolder { path, label, glyph })
     }).collect()
+}
+
+pub fn heading() -> &'static str {
+    t!("Быстрый доступ", "Quick access", ar: "الوصول السريع", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", cs: "Rychlý přístup", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ")
+}
+
+/// The name a pin is shown by: a known folder's own, else the last part of the path (all of a drive or a share).
+pub fn title(path: &Path, folders: &[KnownFolder]) -> String {
+    match folders.iter().find(|f| same_path(&f.path, path)) {
+        Some(f) => f.label.into(),
+        None => path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+    }
 }
 
 fn file() -> io::Result<PathBuf> {
@@ -27,10 +39,25 @@ fn file() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))
 }
 
-fn normalize(path: &Path) -> Option<PathBuf> {
-    if !path.is_absolute() || path.to_str()?.contains(['\r', '\n', '\0']) { return None; }
+pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
+    let text = path.to_str()?;
+    if text.contains(['\r', '\n', '\0']) { return None; }
+    if let Some(server) = unc_server_root(text) {
+        // `\\server` (a share server's root) is not "absolute" to std::path, but is a valid pin.
+        return Some(PathBuf::from(format!(r"\\{server}")));
+    }
+    if !path.is_absolute() { return None; }
     // Normalize without resolving the target, which may be a disconnected share.
     Some(std::path::absolute(path).ok()?.components().collect())
+}
+
+/// The server name of a bare `\\server` (or `//server`) path, if that is all the path is.
+fn unc_server_root(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix(r"\\").or_else(|| text.strip_prefix("//"))?;
+    if rest.starts_with(['?', '.', '\\', '/']) { return None; }
+    let server = rest.trim_end_matches(['\\', '/']);
+    if server.is_empty() || server.contains(['\\', '/']) { return None; }
+    Some(server)
 }
 
 /// Compare paths that have already been normalized at input.
@@ -77,6 +104,32 @@ pub fn load(folders: &[KnownFolder]) -> Vec<PathBuf> {
     file().and_then(|f| read(&f, folders)).unwrap_or_else(|_| defaults(folders))
 }
 
+/// Fills a missing Quick access list from Windows Explorer's own pinned folders (#1109): Explorer's
+/// pins first, in Explorer's order, then the built-in folders not among them. Runs only while there
+/// is no list file yet, so a list the user already has (and every later edit) stays untouched.
+pub fn import_explorer_once(folders: &[KnownFolder]) {
+    let Ok(file) = file() else { return; };
+    if file.exists() { return; }
+    let _ = import_explorer(&file, folders);
+}
+
+fn import_explorer(file: &Path, folders: &[KnownFolder]) -> io::Result<()> {
+    // Another window may have started at the same time; only one of us writes the first list.
+    let _guard = EditLock::acquire()?;
+    if file.exists() { return Ok(()); }
+    let imported = crate::explorer_pins::pinned_folders();
+    let mut paths = Vec::<PathBuf>::new();
+    for path in imported {
+        let Some(path) = normalize(&path) else { continue };
+        if !paths.iter().any(|p| same_path(p, &path)) { paths.push(path); }
+    }
+    if paths.is_empty() { return Ok(()); } // nothing pinned in Explorer: keep the usual defaults
+    for folder in folders {
+        if !paths.iter().any(|p| same_path(p, &folder.path)) { paths.push(folder.path.clone()); }
+    }
+    write_list(file, &paths)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action { Pin, Unpin }
 
@@ -89,17 +142,19 @@ impl Action {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Pin => t!("Закрепить в быстром доступе", "Pin to Quick access", ja: "クイック アクセスにピン留め", pt: "Fixar no Acesso rápido", zh: "固定到快速访问", es: "Anclar a Acceso rápido", de: "An Schnellzugriff anheften", fr: "Épingler à l’accès rapide", tr: "Hızlı erişime sabitle", tw: "釘選到快速存取"),
-            Self::Unpin => t!("Открепить от быстрого доступа", "Unpin from Quick access", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定", es: "Desanclar de Acceso rápido", de: "Von Schnellzugriff lösen", fr: "Désépingler de l’accès rapide", tr: "Hızlı erişimden kaldır", tw: "從快速存取取消釘選"),
+            Self::Pin => t!("Закрепить в быстром доступе", "Pin to Quick access", ar: "التثبيت في الوصول السريع", ja: "クイック アクセスにピン留め", pt: "Fixar no Acesso rápido", zh: "固定到快速访问", es: "Anclar a Acceso rápido", de: "An Schnellzugriff anheften", fr: "Épingler à l’accès rapide", tr: "Hızlı erişime sabitle", tw: "釘選到快速存取", uk: "Закріпити у швидкому доступі"),
+            Self::Unpin => t!("Открепить от быстрого доступа", "Unpin from Quick access", ar: "إلغاء التثبيت من الوصول السريع", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定", es: "Desanclar de Acceso rápido", de: "Von Schnellzugriff lösen", fr: "Désépingler de l’accès rapide", tr: "Hızlı erişimden kaldır", tw: "從快速存取取消釘選", uk: "Відкріпити від швидкого доступу"),
         }
     }
 }
 
-struct EditLock(HANDLE);
+pub(crate) struct EditLock(HANDLE);
 
 impl EditLock {
-    fn acquire() -> io::Result<Self> {
-        let name = crate::w(r"Local\WinRust.RustExplorer.QuickAccessEdit");
+    pub(crate) fn acquire() -> io::Result<Self> { Self::named(r"Local\WinRust.RustExplorer.QuickAccessEdit") }
+
+    pub(crate) fn named(name: &str) -> io::Result<Self> {
+        let name = crate::w(name);
         let handle = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
         if handle.is_null() { return Err(io::Error::last_os_error()); }
         match unsafe { WaitForSingleObject(handle, 2_000) } {
@@ -150,13 +205,7 @@ pub fn drop_place(from: usize, gap: usize) -> usize {
     if gap > from { gap - 1 } else { gap }
 }
 
-/// Reads the list, lets `change` edit it and writes it back when it says it changed.
-fn update(folders: &[KnownFolder], change: impl FnOnce(&mut Vec<PathBuf>) -> bool) -> io::Result<()> {
-    let file = file()?;
-    // Two windows must not read the same old list and each overwrite the other's edit.
-    let _guard = EditLock::acquire()?;
-    let mut paths = read(&file, folders)?;
-    if !change(&mut paths) { return Ok(()); }
+fn write_list(file: &Path, paths: &[PathBuf]) -> io::Result<()> {
     fs::create_dir_all(file.parent().expect("settings directory"))?;
     let temp = file.with_extension(format!("{}.tmp", std::process::id()));
     let result = (|| {
@@ -164,10 +213,20 @@ fn update(folders: &[KnownFolder], change: impl FnOnce(&mut Vec<PathBuf>) -> boo
         writeln!(out, "{HEADER}")?;
         for path in paths { writeln!(out, "{}", path.display())?; }
         drop(out);
-        fs::rename(&temp, &file) // readers see either the complete old list or the complete new one
+        fs::rename(&temp, file) // readers see either the complete old list or the complete new one
     })();
     if result.is_err() { let _ = fs::remove_file(temp); }
     result
+}
+
+/// Reads the list, lets `change` edit it and writes it back when it says it changed.
+fn update(folders: &[KnownFolder], change: impl FnOnce(&mut Vec<PathBuf>) -> bool) -> io::Result<()> {
+    let file = file()?;
+    // Two windows must not read the same old list and each overwrite the other's edit.
+    let _guard = EditLock::acquire()?;
+    let mut paths = read(&file, folders)?;
+    if !change(&mut paths) { return Ok(()); }
+    write_list(&file, &paths)
 }
 
 pub fn changed_msg() -> u32 {
@@ -196,6 +255,14 @@ mod tests {
         assert_eq!(paths, [PathBuf::from(r"\\server\share\文件夹"), r"D:\My Pictures".into()]);
         assert!(decode(&format!("{HEADER}\n"), &folders()).unwrap().is_empty());
         assert!(decode("# WinRust Quick access v2\n", &folders()).is_err());
+    }
+
+    #[test]
+    fn a_share_server_root_is_a_valid_pin() {
+        let paths = decode(&format!("{HEADER}\r\n\\\\server\r\n\\\\Server\\\r\n//server/share/Sub\r\n\\\\server\\share\r\n"), &folders()).unwrap();
+        assert_eq!(paths, [PathBuf::from(r"\\server"), PathBuf::from(r"\\server\share\Sub"), PathBuf::from(r"\\server\share\")]);
+        assert!(normalize(Path::new(r"\server")).is_none());
+        assert!(normalize(Path::new(r"\\")).is_none());
     }
 
     #[test]
