@@ -20,8 +20,8 @@ thread_local! {
     static FHOT: Cell<i32> = const { Cell::new(-1) };
 }
 
-
 mod bright_osd;
+mod desk_osd;
 mod fly_wnd;
 mod notice;
 mod notice_draw;
@@ -33,16 +33,15 @@ use notice::thumb_drop;
 use notice_draw::notice_geo;
 use overflow::FlyPress;
 pub(crate) use bright_osd::{brightness_osd_read, poll_brightness_osd};
+pub(crate) use desk_osd::{show_desktop_osd, start_desktop_watch, stop_desktop_watch};
 pub(crate) use fly_wnd::{fly_proc, tray_flyout_on_bar, tray_flyout_on_primary, tray_foreground_changed};
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
 pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggle};
-#[cfg(test)]
-pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
+#[cfg(test)] pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
 pub(crate) use tip_wnd::tip_proc;
 pub(crate) use vol_osd::{TIP_EX_STYLE, request_vol_osd, show_vol_osd};
-use vol_osd::{OsdKind, set_tip_transparent, show_brightness_osd, show_osd_pill, tip_font};
-#[cfg(test)]
-use vol_osd::{OSD_SWP_FLAGS, tip_ex_style_for_osd, vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
+use vol_osd::{OsdKind, set_tip_transparent, show_brightness_osd, show_osd_pill, show_osd_pill_sized, tip_font};
+#[cfg(test)] use vol_osd::{OSD_SWP_FLAGS, tip_ex_style_for_osd, vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
 
 /// Tooltip text of a bar element ("" = none).
 pub(super) unsafe fn tip_text(h: i32) -> String {
