@@ -2,25 +2,23 @@
 
 use super::*;
 
-pub(super) unsafe fn slide(a: Act, x: i32, rect: RECT) -> bool {
-    let (left, len) = (rect.left + sc(8), rect.right - rect.left - sc(16 + SL_PCT_W));
-    if a == Act::VolSlide {
-        let (_, write) = crate::slider::volume_at(VOL.get().0, x, left, len);
-        if let Some(v) = write {
-            set_volume(v);
-            return true;
-        }
-        false
-    } else {
-        // the screen follows the drag, not only the release: write each level the pointer passes (#558)
-        let (v, write) = crate::slider::brightness_at(BRIGHT.get(), x, left, len);
+pub(super) fn slide_pick(k: Kind, mac: bool, a: Act, last: i32, x: i32, rect: RECT) -> (i32, Option<i32>) {
+    let span = slider_span(k, mac, rect);
+    if a == Act::VolSlide { crate::slider::volume_at(last, x, span) } else { crate::slider::brightness_at(last, x, span) }
+}
+
+pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
+    let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
+    let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
+    if a != Act::VolSlide {
         BRIGHT.set(v);
-        if let Some(v) = write {
-            set_brightness(v);
-            return true;
-        }
-        false
     }
+    if let Some(v) = write {
+        // brightness writes each level the pointer passes, not only on release (#558)
+        if a == Act::VolSlide { set_volume(v); } else { set_brightness(v); }
+        return true;
+    }
+    false
 }
 
 // Keep plain and elevated Enter on the same result, including the initial favourites view.
@@ -88,7 +86,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
             DRAG.set(if a == Act::VolSlide { 1 } else { 2 });
             SetCapture(FH.get());
-            slide(a, x, rect);
+            slide(FLY.get().unwrap_or(Kind::Quick), a, x, rect);
         }
         Act::WifiMore => toggle_on(Kind::Wifi, second_bar()),
         Act::BtMore => toggle_on(Kind::Bt, second_bar()),

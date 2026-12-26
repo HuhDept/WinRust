@@ -86,7 +86,7 @@ pub(super) fn order_file() -> std::path::PathBuf {
 // network), and an arrow to its list where it has one. The others are round buttons with the name under them, five a row.
 // Under them one slider a row, the player, and the battery beside the gear. Everything is a lighter patch of the
 // same glass, never a solid slab. Any switch can be dragged to any place and takes that place's shape.
-const QW: i32 = 408; // the panel's width
+pub(super) const QW: i32 = 408; // the panel's width
 pub(super) const QM: i32 = 14; // its margin
 const Q_WIDE: (i32, i32) = (186, 60); // room for "Mobile hotspot" beside the icon and the arrow
 const Q_ROUND: (i32, i32) = (76, 80);
