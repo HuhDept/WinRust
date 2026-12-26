@@ -234,3 +234,8 @@ fn hide_slide_row_offers_normal_fast_and_off() {
     assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
     assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
 }
+
+#[test]
+fn search_on_the_other_monitors_has_its_own_file() {
+    assert_eq!(crate::OPTS[Opt::SecondNoSearch as usize].1, "topbar-second-no-search.txt");
+}

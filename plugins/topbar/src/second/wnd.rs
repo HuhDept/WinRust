@@ -9,9 +9,12 @@ use super::layout::hit;
 
 const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 
-/// The previews of the windows behind the button the pointer rests on (#2550).
+/// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
 unsafe fn preview(hwnd: HWND) {
     let (on, h) = HOT.get();
+    if on == hwnd && h == SEARCH && !crate::mac_dock() && !fly::any_open() {
+        return search::tip(hwnd);
+    }
     if on != hwnd || h <= 0 || h >= TAPP || fly::any_open() {
         return;
     }
@@ -40,6 +43,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
+        SEARCH if msg == WM_LBUTTONDOWN => search::open(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
             if msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 2 { return; }
@@ -112,7 +116,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         CLOCK => clock_menu(cx),
         0 => start_menu(cx),
         i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
-        _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP
+        _ => return, // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
     }
     fly::move_menu(cx, hwnd, top);
 }
