@@ -24,22 +24,13 @@ pub(crate) unsafe fn fullscreen_now(bar: HWND) -> bool {
     fullscreen_monitors(bar).iter().any(|&m| m == crate::barmon::rect())
 }
 
-pub(super) fn quns_is_fullscreen(state: i32) -> bool {
-    matches!(state, 2..=4) // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
-}
-
-/// True when Windows reports a fullscreen game, video, or presentation via `SHQueryUserNotificationState`.
-pub(crate) unsafe fn quns_fullscreen() -> bool {
-    let mut q = 0;
-    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && quns_is_fullscreen(q)
-}
-
 /// Working on another screen leaves a fullscreen game in place, but Alt+Esc can lower it without minimizing it.
 pub(crate) fn keeps_fullscreen(is_fg: bool, fg_is_desktop: bool, fg_on_its_monitor: bool, covered: bool) -> bool {
     is_fg || (!covered && (fg_is_desktop || !fg_on_its_monitor))
 }
 
-unsafe fn desktop_class(w: HWND) -> bool {
+/// The desktop's window: Explorer's own or that of `rust-explorer --desktop`.
+pub(crate) unsafe fn desktop_class(w: HWND) -> bool {
     let mut cls = [0u16; 16];
     let n = GetClassNameW(w, cls.as_mut_ptr(), 16).max(0) as usize;
     matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW")
@@ -181,7 +172,12 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
             "picpick.exe",
         ].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    if capture || is_capture_overlay(exs) {
+    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
+    let qq_shot = file == "qq.exe"
+        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
+        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
+            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
+    if capture || is_capture_overlay(exs) || qq_shot {
         return None;
     }
     if fs {
@@ -208,7 +204,7 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
     let w = FS_WND.get() as HWND;
     let fg = GetForegroundWindow();
-    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
+    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
         FS_OFF.set(0);
         return false;
     }

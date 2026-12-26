@@ -153,7 +153,7 @@ pub(crate) fn labels(path: &str) -> (String, String) {
     if let Some((a, b, ..)) = quick::split(path) {
         return (a.into(), b.into());
     }
-    let application = || t!("Приложение", "Application", ar: "تطبيق", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱", uk: "Програма").to_string();
+    let application = || t!("Приложение", "Application", ar: "التطبيق", ja: "アプリケーション", pt: "Aplicativo", zh: "应用", es: "Aplicación", de: "Anwendung", tr: "Uygulama", tw: "應用程式", ko: "앱", uk: "Програма").to_string();
     // an app found by its name in the Apps folder (a Store app has no file to show)
     if let Some(id) = apps::id_of(path) {
         return (apps::name_of(path).unwrap_or_else(|| id.to_string()), application());
@@ -181,7 +181,7 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
             (format!("{name}{}", if line.ends_with('\\') { "\\" } else { "" }), dir.to_string())
         }
         Some(run::Src::Known(i)) => (line.to_string(), desc(i).into()),
-        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ar: "برنامج", ja: "プログラム", pt: "Programa", zh: "程序", es: "Programa", de: "Programm", fr: "Programme", tw: "程式", ko: "프로그램", uk: "Програма").into()),
+        Some(run::Src::Program) => (line.to_string(), t!("Программа", "Program", ar: "البرنامج", ja: "プログラム", pt: "Programa", zh: "程序", es: "Programa", de: "Programm", fr: "Programme", tw: "程式", ko: "프로그램", uk: "Програма").into()),
         _ => (line.to_string(), known.map_or(t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє").into(), |d| format!("{}  \u{00B7}  {d}", t!("Недавнее", "Recent", ar: "الأخيرة", ja: "最近", pt: "Recentes", zh: "最近", es: "Recientes", de: "Zuletzt verwendet", fr: "Récents", tr: "Son kullanılanlar", tw: "最近", ko: "최근 항목", uk: "Нещодавнє")))),
     }
 }

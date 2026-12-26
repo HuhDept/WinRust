@@ -29,7 +29,7 @@ thread_local! {
     pub(super) static QUERY_GEN: Cell<u64> = const { Cell::new(0) };
     pub(super) static PINNED_GEN: Cell<u64> = const { Cell::new(0) };
     pub(super) static OPEN_GROUP_GEN: Cell<u64> = const { Cell::new(0) };
-    pub(super) static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64, u64), Vec<usize>, Seg)>> = const { RefCell::new(None) };
+    pub(super) static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64, u64, u64), Vec<usize>, Seg)>> = const { RefCell::new(None) };
     pub(super) static SEG: Cell<Seg> = const { Cell::new(Seg { at: 0, n: 0, new: 0 }) }; // the recent apps in the list as it is shown
     pub(super) static SCROLL: Cell<usize> = const { Cell::new(0) };
     pub(super) static SELALL: Cell<bool> = const { Cell::new(false) }; // Ctrl+A in the search: the next key replaces the query
@@ -49,6 +49,7 @@ thread_local! {
     pub(super) static T0: Cell<u64> = const { Cell::new(0) }; // when it started opening
     pub(super) static JUST: RefCell<(String, u64)> = const { RefCell::new((String::new(), 0)) }; // the app pinned last and when: its row pulses
     pub(super) static GHOST: Cell<(HWND, u64, (i32, i32))> = const { Cell::new((null_mut(), 0, (0, 0))) }; // the closing flyout: window, start, position
+    pub(super) static REPLACING: Cell<HWND> = const { Cell::new(null_mut()) }; // previous flyout kept alive during seamless handoff
     pub(super) static READ_GENERATION: Cell<u64> = const { Cell::new(0) };
     pub(super) static SCAN_NETWORKS: Cell<bool> = const { Cell::new(false) };
     pub(super) static SCAN_SPIN: Cell<u64> = const { Cell::new(0) }; // when the refresh button was pressed
@@ -65,12 +66,19 @@ thread_local! {
 }
 
 
+pub(super) static FLY_HW: AtomicIsize = AtomicIsize::new(0); // current open flyout HWND for keyboard-hook Esc dismissal
 pub(super) static EXE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Current open flyout HWND (any kind), readable from the keyboard hook thread.
+pub(crate) fn active_hwnd() -> HWND {
+    FLY_HW.load(Acquire) as HWND
+}
 pub(super) static LOOSE_WORK: OnceLock<(Mutex<Option<(u64, String, isize)>>, Condvar)> = OnceLock::new();
 
 pub(super) struct NetworkSnapshot {
     pub(super) nets: Vec<Net>,
     pub(super) denied: bool,
+    pub(super) radio: Option<bool>,
 }
 
 // ---------- geometry ----------
@@ -160,7 +168,7 @@ pub use winrust_common::power::sleep_now;
 
 /// Start's restart and shut down buttons finish a waiting Windows update on the way (the macOS style).
 pub(super) fn update_at_power() -> bool {
-    crate::mac() && crate::mac::update_waits()
+    crate::start_mac() && crate::mac::update_waits()
 }
 
 #[derive(Clone, Copy)]
@@ -188,12 +196,14 @@ impl QuickState {
 // ---------- window proc ----------
 
 pub(super) unsafe fn query_changed(hw: HWND) {
+    close_start_letters();
     close_pin_group(hw, false);
     POWER_MENU.set(false);
     cancel_pin_drag(true);
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
     SCROLL.set(0);
     SCROLL_Y.set(0);
+    reset_start_wheel();
     SEL.set(0);
     find_loose_exes(hw);
 }
@@ -224,4 +234,3 @@ pub(super) fn focus_when_shown(title: &'static str) {
         }
     });
 }
-

@@ -56,7 +56,7 @@ unsafe fn output(hw: HWND, kind: Output) {
         let s = slot.as_ref()?;
         Some((s.bitmap()?, s.view.rect, s.screen, s.image.height() as i32))
     }) else {
-        failed(hw, t!("Не удалось создать длинный снимок", "Could not create scrolling capture", ar: "تعذّر إنشاء لقطة بالتمرير", zh: "无法创建长截屏画布", tw: "無法建立長截圖畫布", ja: "スクロール画像を作成できません", pt: "Não foi possível criar a captura", cs: "Nelze vytvořit dlouhý snímek", es: "No se pudo crear la captura larga", de: "Scrollaufnahme konnte nicht erstellt werden", fr: "Création de la capture impossible", tr: "Uzun görüntü oluşturulamadı", ko: "스크롤 캡처를 만들 수 없습니다"));
+        failed(hw, t!("Не удалось создать длинный снимок", "Could not create scrolling capture", ar: "تعذّر إنشاء لقطة تمرير", zh: "无法创建长截屏画布", tw: "無法建立長截圖畫布", ja: "スクロール画像を作成できません", pt: "Não foi possível criar a captura", cs: "Nelze vytvořit dlouhý snímek", es: "No se pudo crear la captura larga", de: "Scrollaufnahme konnte nicht erstellt werden", fr: "Création de la capture impossible", tr: "Uzun görüntü oluşturulamadı", ko: "스크롤 캡처를 만들 수 없습니다"));
         return;
     };
     let ok = match kind {
@@ -120,14 +120,14 @@ unsafe fn paint(hw: HWND) {
                 t!("Копировать", "Copy", ar: "نسخ", zh: "复制", tw: "複製", ja: "コピー", pt: "Copiar", cs: "Kopírovat", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", ko: "복사"),
                 t!("В PNG", "Save PNG", ar: "حفظ PNG", zh: "另存为 PNG", tw: "另存為 PNG", ja: "PNG 保存", pt: "Salvar PNG", cs: "Uložit PNG", es: "Guardar PNG", de: "Als PNG", fr: "En PNG", tr: "PNG kaydet", ko: "PNG 저장"),
                 t!("Закрепить", "Pin", ar: "تثبيت", zh: "贴图", tw: "釘圖", ja: "ピン留め", pt: "Fixar", cs: "Připnout", es: "Fijar", de: "Anheften", fr: "Épingler", tr: "Sabitle", ko: "고정"),
-                t!("Отмена", "Cancel", ar: "إلغاء", zh: "取消", tw: "取消", ja: "キャンセル", pt: "Cancelar", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", ko: "취소"),
+                t!("Отмена", "Cancel", ar: "إلغاء الأمر", zh: "取消", tw: "取消", ja: "キャンセル", pt: "Cancelar", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", ko: "취소"),
             ]
         } else {
             [
                 t!("Авто", "Auto scroll", ar: "تمرير تلقائي", zh: "自动滚动", tw: "自動捲動", ja: "自動", pt: "Automático", cs: "Auto", es: "Automático", de: "Automatisch", fr: "Auto", tr: "Otomatik", ko: "자동 스크롤"),
-                t!("Вручную", "Manual", ar: "دليل", zh: "手动滚轮", tw: "手動滾輪", ja: "手動", pt: "Manual", cs: "Ručně", es: "Manual", de: "Manuell", fr: "Manuel", tr: "Elle", ko: "수동 스크롤"),
+                t!("Вручную", "Manual", ar: "يدوي", zh: "手动滚轮", tw: "手動滾輪", ja: "手動", pt: "Manual", cs: "Ručně", es: "Manual", de: "Manuell", fr: "Manuel", tr: "Elle", ko: "수동 스크롤"),
                 t!("Готово", "Finish", ar: "إنهاء", zh: "完成", tw: "完成", ja: "完了", pt: "Concluir", cs: "Hotovo", es: "Terminar", de: "Fertig", fr: "Terminer", tr: "Bitir", ko: "완료"),
-                t!("Отмена", "Cancel", ar: "إلغاء", zh: "取消", tw: "取消", ja: "キャンセル", pt: "Cancelar", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", ko: "취소"),
+                t!("Отмена", "Cancel", ar: "إلغاء الأمر", zh: "取消", tw: "取消", ja: "キャンセル", pt: "Cancelar", cs: "Zrušit", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", ko: "취소"),
             ]
         };
         let selected = match s.phase { Phase::Export | Phase::Auto => 0, Phase::Manual => 1, Phase::Paused => 2 };

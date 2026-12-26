@@ -9,8 +9,12 @@
 use super::*;
 use std::sync::Mutex;
 
+mod draw;
 mod net;
-use net::{Rates, net_octets, rates};
+mod parts;
+pub(crate) use net::island_stats;
+use net::{NetUnit, Rates, format_rate, net_octets, rates};
+use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
@@ -114,19 +118,11 @@ mod gpu_tests {
     }
 }
 
-/// A rate in at most 4 characters ("512B", "34K", "1.2M", "120M"), so the pill never needs more than `sample` gives it.
-fn rate(bytes: u64) -> String {
-    let b = bytes as f64;
-    if bytes < 1000 { format!("{bytes}B") }
-    else if b < 1000.0 * 1024.0 { format!("{:.0}K", b / 1024.0) }
-    else if b < 10.0 * 1048576.0 { format!("{:.1}M", b / 1048576.0) }
-    else { format!("{:.0}M", (b / 1048576.0).min(999.0)) }
-}
-
-fn net_text() -> String {
+fn net_text(mode: u32) -> String {
     static LAST: Mutex<Rates> = Mutex::new(None);
+    let unit = NetUnit::from_opt(mode);
     let (down, up) = rates(&mut LAST.lock().unwrap(), net_octets()).unwrap_or((0, 0));
-    format!("↓{} ↑{}", rate(down), rate(up))
+    format!("↓{} ↑{}", format_rate(down, unit), format_rate(up, unit))
 }
 
 const HISTORY: usize = 6;
@@ -182,26 +178,6 @@ fn mem_load() -> u32 {
     m.dwMemoryLoad
 }
 
-/// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
-/// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
-pub(crate) fn island_stats() -> String {
-    type Last = (std::time::Instant, (u64, u64), String);
-    static NET: Mutex<Rates> = Mutex::new(None);
-    static LAST: Mutex<Option<Last>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
-    let now = std::time::Instant::now();
-    if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
-        return l.2.clone();
-    }
-    let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
-    // a rate needs two readings
-    let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
-    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
-    let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
-    *last = Some((now, cpu, text.clone()));
-    text
-}
-
 fn own() -> (Vec<String>, bool) {
     let mut changed = false;
     let mut v = Vec::new();
@@ -231,8 +207,13 @@ fn own() -> (Vec<String>, bool) {
     if crate::opt(Opt::GpuWidget) != 0 {
         v.push(format!("GPU {}%", gpu_load()));
     }
-    if crate::opt(Opt::NetWidget) != 0 {
-        v.push(net_text());
+    let net_mode = crate::opt(Opt::NetWidget);
+    static LAST_NET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if LAST_NET.swap(net_mode, std::sync::atomic::Ordering::Relaxed) != net_mode {
+        SLOTS.lock().unwrap().clear();
+    }
+    if net_mode != 0 {
+        v.push(net_text(net_mode));
     }
     (v, changed)
 }
@@ -277,23 +258,6 @@ fn parse(s: &str) -> Vec<String> {
 const PAD: i32 = 10; // inside a pill, each side
 const GAP: i32 = 4;
 
-/// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
-fn sample(s: &str) -> &str {
-    if s.contains('\n') {
-        "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
-    } else if s.starts_with("CPU ") {
-        "CPU 100%"
-    } else if s.starts_with("RAM ") {
-        "RAM 100%"
-    } else if s.starts_with("GPU ") {
-        "GPU 100%"
-    } else if s.starts_with('↓') {
-        "↓999M ↑999M"
-    } else {
-        s // a mod's own text: no pattern to widen it to, the latch below keeps it from wobbling
-    }
-}
-
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
 /// The pill widths by the digit cell they were latched at: bars on monitors of different scales must not reset each other's.
 static SLOTS: Mutex<Latched> = Mutex::new(Latched::new());
@@ -315,7 +279,9 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     let widths = latched(&mut all, cell, t.len());
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
-        let want = if sam.contains('\n') {
+        let want = if let Some(p) = winrust_common::mods::parts::decode(s) {
+            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(PAD)
+        } else if sam.contains('\n') {
             sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
         } else {
             (unsafe { text_size(dc, f, sam).0 }) + 2 * sc(PAD)
@@ -342,33 +308,37 @@ pub(crate) fn width() -> i32 {
 }
 
 pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
+    if !vert() { paint_for(dc, x0, top, bot, style().glass(), bar_alpha()); }
+}
+
+pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool, alpha: u8) {
     let meter = meter_width();
-    if meter > 0 {
-        paint_meter(dc, x0, (top + bot) / 2, meter);
-    }
+    if meter > 0 { paint_meter(dc, x0, (top + bot) / 2, meter); }
     let t = texts();
-    if t.is_empty() || vert() {
-        return;
-    }
+    if t.is_empty() { return; }
     let [_, f_small, _, _] = bar_fonts();
     let ws = slots(dc, f_small, &t); // the widths `width()` gave the layout: a pill keeps its size when it is repainted
     let mut x = x0 + meter + sc(GAP);
     let (pt, pb) = (top + sc(4), bot - sc(4));
     for (i, s) in t.iter().enumerate() {
         let w = ws.get(i).copied().unwrap_or(0);
-        fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));
+        let r = RECT { left: x, top: pt, right: x + w, bottom: pb };
+        let pill = mix(pal().bg, pal().hover, 0.8);
+        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
-        if s.contains('\n') {
+        if let Some(p) = winrust_common::mods::parts::decode(s) {
+            draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
+        } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;
             for (k, l) in s.lines().enumerate() {
                 let lt = pt + k as i32 * slot;
-                text(dc, l, RECT { left: x, top: lt, right: x + w, bottom: lt + slot }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                text(dc, l, RECT { top: lt, bottom: lt + slot, ..r }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         } else {
-            text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
+            text(dc, s, r, pal().text, DT_CENTER);
         }
-        x += w + sc(GAP);
+        x = r.right + sc(GAP);
     }
 }
 
@@ -376,13 +346,14 @@ pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
 mod tests {
     #[test]
     fn rates_are_short() {
-        assert_eq!(super::rate(0), "0B");
-        assert_eq!(super::rate(999), "999B");
-        assert_eq!(super::rate(1000), "1K");
-        assert_eq!(super::rate(34 * 1024), "34K");
-        assert_eq!(super::rate(1_500_000), "1.4M");
-        assert_eq!(super::rate(120 * 1048576), "120M");
-        assert_eq!(super::rate(u64::MAX), "999M");
+        let rate = |b| super::format_rate(b, super::NetUnit::Auto);
+        assert_eq!(rate(0), "0B");
+        assert_eq!(rate(999), "999B");
+        assert_eq!(rate(1000), "1K");
+        assert_eq!(rate(34 * 1024), "34K");
+        assert_eq!(rate(1_500_000), "1.4M");
+        assert_eq!(rate(120 * 1048576), "120M");
+        assert_eq!(rate(u64::MAX), "999M");
     }
 
     #[test]

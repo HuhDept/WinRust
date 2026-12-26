@@ -8,9 +8,12 @@ use std::sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}};
 
 mod repeat;
 mod text;
+mod time;
 pub use repeat::{Every, repeating};
-use repeat::{month_days, move_on, next_after, next_day, occurs};
+use repeat::{day_rows, month_days, move_on, next_after, next_day, occurs};
 use text::{line, to_line};
+use time::clock;
+pub(crate) use time::{bad_time, without_time};
 
 type Day = (i32, i32, i32); // y, m, d
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
@@ -75,24 +78,6 @@ fn save(v: &[Rem]) -> std::io::Result<()> {
     winrust_common::style::write_atomic_bytes(&file(), s.as_bytes()) // never half a list
 }
 
-fn clock(first: &str) -> Option<(i32, i32)> {
-    first.split_once(':').and_then(|(h, m)| Some((h.parse::<i32>().ok()?, m.parse::<i32>().ok()?))).filter(|&(h, m)| (0..24).contains(&h) && (0..60).contains(&m))
-}
-
-/// Starts like a time that no clock shows, `25:00`: a slip, not a text for nine o'clock.
-pub(crate) fn bad_time(input: &str) -> bool {
-    let first = input.split_whitespace().next().unwrap_or_default();
-    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-    clock(first).is_none() && first.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m))
-}
-
-/// Only replace a prefix the reminder parser would read as a time.
-pub(crate) fn without_time(draft: &str) -> &str {
-    let s = draft.trim_start();
-    let (first, rest) = s.split_once(' ').unwrap_or((s, ""));
-    if clock(first).is_some() { rest.trim_start() } else { draft }
-}
-
 fn word() -> &'static str {
     t!("Напоминание", "Reminder", ar: "تذكير", ja: "リマインダー", pt: "Lembrete", zh: "提醒", es: "Recordatorio", de: "Erinnerung", fr: "Rappel", tr: "Anımsatıcı", tw: "提醒", ko: "알림", uk: "Нагадування")
 }
@@ -144,7 +129,7 @@ pub fn marked_days(month: (i32, i32)) -> u32 {
 }
 /// The reminders of one day, in time order.
 pub fn on_day(d: (i32, i32, i32)) -> Vec<Rem> {
-    LIST.lock().unwrap().iter().filter(|r| occurs(r, d)).cloned().collect()
+    day_rows(&LIST.lock().unwrap(), d)
 }
 
 /// When a reminder of `at` comes back if it is put off at `n`. By the clock on the wall: in the hour that daylight saving
@@ -186,7 +171,7 @@ fn ask(due: &[Rem]) -> Option<Snooze> {
     }
     let buttons = [
         Button { id: 101, label: t!("Через 5 мин", "In 5 min", ar: "بعد 5 دقائق", ja: "5分後", pt: "Em 5 min", zh: "5 分钟后", es: "En 5 min", de: "In 5 Min.", fr: "Dans 5 min", tr: "5 dk sonra", tw: "5 分鐘後", ko: "5분 후", uk: "Через 5 хв"), color: None },
-        Button { id: 102, label: t!("Через 1 час", "In 1 hour", ar: "بعد ساعة", ja: "1時間後", pt: "Em 1 hora", zh: "1 小时后", es: "En 1 hora", de: "In 1 Std.", fr: "Dans 1 h", tr: "1 saat sonra", tw: "1 小時後", ko: "1시간 후", uk: "Через 1 годину"), color: None },
+        Button { id: 102, label: t!("Через 1 час", "In 1 hour", ar: "بعد ساعة واحدة", ja: "1時間後", pt: "Em 1 hora", zh: "1 小时后", es: "En 1 hora", de: "In 1 Std.", fr: "Dans 1 h", tr: "1 saat sonra", tw: "1 小時後", ko: "1시간 후", uk: "Через 1 годину"), color: None },
         Button { id: 103, label: t!("Завтра", "Tomorrow", ar: "غدًا", ja: "明日", pt: "Amanhã", zh: "明天", es: "Mañana", de: "Morgen", fr: "Demain", tr: "Yarın", tw: "明天", ko: "내일", uk: "Завтра"), color: None },
         Button { id: 104, label: t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Erledigt", fr: "Terminé", tr: "Tamam", tw: "完成", ko: "완료", uk: "Готово"), color: Some((pal().accent, on_accent())) },
     ];
@@ -322,6 +307,12 @@ mod tests {
 
     fn rem(at: When, every: Every) -> Rem {
         Rem { at, text: String::new(), every }
+    }
+
+    #[test]
+    fn a_day_goes_by_the_hour() {
+        let rows = [rem((2026, 12, 9, 18, 0), Every::Day), rem((2026, 12, 12, 9, 0), Every::Once), rem((2026, 12, 13, 8, 0), Every::Once)];
+        assert_eq!(day_rows(&rows, (2026, 12, 12)), [rows[1].clone(), rows[0].clone()]);
     }
 
     #[test]

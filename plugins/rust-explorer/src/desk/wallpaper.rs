@@ -5,8 +5,11 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
+const WPE_FAST_POLLS: u8 = 20;
+
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
+    WPE_POLL_LEFT.set(WPE_FAST_POLLS);
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
@@ -93,6 +96,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     // top-level pairs and dropped the adopted wall tracking.
     let adopted_alive = !adopted.is_null() && IsWindow(adopted) != 0 && GetParent(adopted) == h;
     if !adopted_alive {
+        if !adopted.is_null() { WPE_POLL_LEFT.set(WPE_FAST_POLLS); }
         WPE_ADOPTED.set(0);
         ensure_wpe_pair();
     } else {
@@ -104,8 +108,12 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // keep polling at 150ms until WE's wallpaper has been folded in (timer 7 keeps maintaining it afterwards)
-    if WPE_ADOPTED.get() == 0 {
+    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
+    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    if WPE_ADOPTED.get() != 0 {
+        WPE_POLL_LEFT.set(0);
+    } else if WPE_POLL_LEFT.get() > 0 {
+        WPE_POLL_LEFT.set(WPE_POLL_LEFT.get() - 1);
         SetTimer(h, 9, 150, None);
     }
     wallpaper_input(h, list, &screens, &cutouts);
@@ -167,8 +175,9 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
     };
     if row < 0 {
         bg_menu(h, Some(at));
-    } else if ST.with_borrow(|st| st.rows.get(row as usize).is_some_and(|r| r.name == BIN)) {
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[BIN.into()], &[], Some(at), false) { properties(&BIN.into()); }
+    } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
+        // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
+        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
@@ -210,6 +219,7 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
 thread_local! {
     static LIST_OFFSET: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static CHECK_WORK_AREA: Cell<bool> = const { Cell::new(true) };
+    static WPE_POLL_LEFT: Cell<u8> = const { Cell::new(0) };
 }
 
 pub fn list_offset() -> (i32, i32) { LIST_OFFSET.get() }

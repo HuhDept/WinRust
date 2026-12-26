@@ -3,11 +3,11 @@
 pub(super) use view::wheel_steps;
 
 use super::*;
-
 const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
 
-/// Back / forward along the visited-folder trail.
+/// Back / forward along the visited-folder trail. Search results are not on it: from them Back leads to the folder they cover.
 pub(super) fn nav(h: HWND, back: bool) {
+    if back && ui::searching() { return go(h, cur_dir()); }
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);
@@ -102,9 +102,9 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
     } else if p.is_absolute() && !remote(&p) && p.is_file() && zipx::split_zip(&p).is_none() {
         unsafe { activate(h, p, false) }; // a file's path opens the file, as in Explorer
     // a full path is no command: `go` reads it on a worker, asking here would freeze the window on a mapped drive that is offline
-    } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
+    } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() {
         go(h, p);
-    }
+    } else if !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) { go(h, typed::missing(p, &cur_dir())); }
 }
 
 pub(super) fn put(h: HWND, msg: u32, wp: usize, lp: isize) -> isize { unsafe { SendMessageW(h, msg, wp, lp) } }
@@ -127,7 +127,6 @@ pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
     unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) };
     fi.iIcon
 }
-
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
 /// Can take long on a slow disk: the file list asks through rowicons.rs.
 pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
@@ -140,6 +139,7 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
         unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut si) };
         return si.iSysImageIndex;
     }
+    if let Some(i) = crate::namespace_icon(p) { return i; } // desktop namespace rows (desk_sys.rs)
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     // a folder customized by desktop.ini is marked read-only or system: only those need the disk (#629)
     let custom = dir && {
@@ -215,6 +215,7 @@ pub(super) fn shown_name(name: &str, desktop: bool) -> String {
 /// row's own name otherwise.
 fn display_label(name: &str, desktop: bool, search: bool) -> String {
     if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").to_string(); }
+    if desktop { if let Some(n) = crate::display_name(name) { return n; } } // the other namespace rows (desk_sys.rs)
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name };
     if desktop { strip_link_ext(shown) } else { shown }.to_string()
@@ -278,17 +279,18 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
 
 mod closed;
 mod tabs;
+mod typed; pub(super) use typed::typed_path;
 mod view;
-pub(super) use closed::{Closed, tab_put_back, tab_reopen};
-pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select};
-pub(super) use view::{apply_folder_view, replace_normal_imagelist, rescale_thumbs, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
+pub(super) use closed::{Closed, tab_open_front, tab_put_back, tab_reopen};
+pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select, tab_show};
+pub(super) use view::{apply_folder_view, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]
 pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
     RefCell::new(State {
         list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, groups: vec![], collapsed: Default::default(), hidden: vec![], ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
         dir: PathBuf::from(dir), labels: vec![],
-        rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
+        rows: names.iter().map(|&n| Row { display_date: None, name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
         thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
     })
 }

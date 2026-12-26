@@ -21,7 +21,7 @@ pub fn row_height(list: HWND, on: bool) {
         let il = if on { ImageList_Create(1, sc(compact::cur().details_row_h), ILC_COLOR32, 1, 1) as isize } else { 0 };
         let old = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_STATE as usize, il);
         if old != 0 { ImageList_Destroy(old as _); }
-        if !on && !desk() { thumb_spacing(list); }
+        if !on && !desk() && !viewmode::list() { thumb_spacing(list); }
     }
 }
 
@@ -188,7 +188,7 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-    let left = r.left + sc(16) + iw + sc(12);
+    let left = r.left + icon_x() + iw + sc(12);
     let right = (r.left + cw0 - sc(12)).max(left + sc(48));
     let eh = sc(20).min((r.bottom - r.top - sc(8)).max(sc(16)));
     let top = (r.top + r.bottom - eh) / 2;

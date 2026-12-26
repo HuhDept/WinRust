@@ -12,8 +12,10 @@ mod cache;
 mod corners;
 mod fonts;
 mod glass;
+mod menus;
 mod own;
 mod palette;
+mod screens;
 mod storage;
 mod themes;
 mod windows_looks;
@@ -40,11 +42,13 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
-pub use own::{OwnStyle, set_own_style};
+pub use menus::{high_contrast, menus, set_menu_theme, uxtheme_mode};
+pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
@@ -69,13 +73,16 @@ pub enum Style {
     Road,     // "White road": light ivory, faint triangles in the background
     Ruby,     // deep ruby, a smooth glossy gradient
     Win98,    // BETA: classic grey, navy accent, square corners, Tahoma
-    Win7,     // sleek dark with a blue accent, wide labeled buttons, two-column Start menu, tools dropdown
+    Win7,     // Aero glass blue, wide labeled buttons, two-column Start menu, tools dropdown
+    Win7Dark, // the dark look #1422 was merged with: charcoal surfaces, the same taskbar, Start menu and tools, no Aero glass
     Win11Light,
     Win11Dark,
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
+    Sakura,     // blush pink, light, with soft glows
+    Lagoon,     // deep turquoise, dark, with soft glows
 }
 
-pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
+pub const ALL: [Style; 14] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -86,8 +93,11 @@ impl Style {
             Style::Tiling => "tiling",
             Style::Road => "road",
             Style::Ruby => "ruby",
+            Style::Sakura => "sakura",
+            Style::Lagoon => "lagoon",
             Style::Win98 => "win98",
             Style::Win7 => "win7",
+            Style::Win7Dark => "win7-dark",
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
@@ -96,17 +106,20 @@ impl Style {
     /// The name the user sees.
     pub fn title(self) -> &'static str {
         match self {
-            Style::Normal => crate::t!("Обычный", "Normal", ar: "عادي", ja: "通常", pt: "Normal", zh: "正常", es: "Normal", tw: "標準", ko: "기본", uk: "Звичайний"),
-            Style::Terminal => crate::t!("Терминал", "Terminal", ar: "محطة", ja: "ターミナル", pt: "Terminal", zh: "终端", es: "Terminal", tw: "終端機", ko: "터미널", uk: "Термінал"),
-            Style::Dock => crate::t!("Плавающий док", "Floating dock", ar: "حوض عائم", ja: "フローティング ドック", pt: "Dock flutuante", zh: "悬浮停靠", es: "Dock flotante", de: "Schwebendes Dock", fr: "Dock flottant", tr: "Yüzen dock", tw: "浮動 Dock", ko: "플로팅 도크", uk: "Плавучий док"),
-            Style::Tiling => crate::t!("Тайлинг", "Tiling", ar: "تبليط", ja: "タイル表示", pt: "Lado a lado", zh: "平铺", es: "Mosaico", de: "Kacheln", fr: "Mosaïque", tr: "Döşeme", tw: "並排", ko: "창 타일링", uk: "Тайлінг"),
+            Style::Normal => crate::t!("Обычный", "Normal", ar: "عادي", ja: "通常", pt: "Normal", zh: "正常", es: "Normal", tw: "標準", ko: "기본", uk: "Звичайний", de: "Normal"),
+            Style::Terminal => crate::t!("Терминал", "Terminal", ar: "الوحدة الطرفية", ja: "ターミナル", pt: "Terminal", zh: "终端", es: "Terminal", tw: "終端機", ko: "터미널", uk: "Термінал", de: "Terminal"),
+            Style::Dock => crate::t!("Плавающий док", "Floating dock", ar: "رصيف عائم", ja: "フローティング ドック", pt: "Dock flutuante", zh: "悬浮停靠", es: "Dock flotante", de: "Schwebendes Dock", fr: "Dock flottant", tr: "Yüzen dock", tw: "浮動 Dock", ko: "플로팅 도크", uk: "Плавучий док"),
+            Style::Tiling => crate::t!("Тайлинг", "Tiling", ar: "التجانب", ja: "タイル表示", pt: "Lado a lado", zh: "平铺", es: "Mosaico", de: "Kacheln", fr: "Mosaïque", tr: "Döşeme", tw: "並排", ko: "창 타일링", uk: "Тайлінг"),
             Style::Road => crate::t!("Белая дорога", "White road", ar: "الطريق الأبيض", ja: "白い道", pt: "Estrada branca", zh: "白色道路", es: "Camino blanco", de: "Weiße Straße", fr: "Route blanche", tr: "Beyaz yol", tw: "白色道路", ko: "화이트 로드", uk: "Біла дорога"),
-            Style::Ruby => crate::t!("Рубин", "Ruby", ar: "روبي", ja: "ルビー", pt: "Rubi", zh: "红宝石", es: "Rubí", de: "Rubin", fr: "Rubis", tr: "Yakut", tw: "紅寶石", ko: "루비", uk: "Рубін"),
+            Style::Ruby => crate::t!("Рубин", "Ruby", ar: "ياقوتي", ja: "ルビー", pt: "Rubi", zh: "红宝石", es: "Rubí", de: "Rubin", fr: "Rubis", tr: "Yakut", tw: "紅寶石", ko: "루비", uk: "Рубін"),
             Style::Win98 => "Windows 98",
             Style::Win7 => "Windows 7",
-            Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ar: "Windows 11 ضوء", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", es: "Windows 11 claro", tw: "Windows 11 淺色", uk: "Windows 11 (світла)"),
-            Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ar: "Windows 11 داكن", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", es: "Windows 11 oscuro", tw: "Windows 11 深色", uk: "Windows 11 (темна)"),
+            Style::Win7Dark => crate::t!("Windows 7 (тёмная)", "Windows 7 Dark", ar: "Windows 7 داكن", ja: "Windows 7 ダーク", pt: "Windows 7 escuro", zh: "Windows 7 深色", es: "Windows 7 oscuro", tw: "Windows 7 深色", uk: "Windows 7 (темна)", de: "Windows 7 (dunkel)"),
+            Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ar: "Windows 11 فاتح", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", es: "Windows 11 claro", tw: "Windows 11 淺色", uk: "Windows 11 (світла)", de: "Windows 11 (hell)"),
+            Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ar: "Windows 11 داكن", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", es: "Windows 11 oscuro", tw: "Windows 11 深色", uk: "Windows 11 (темна)", de: "Windows 11 (dunkel)"),
             Style::Mac => "Oxid",
+            Style::Sakura => crate::t!("Сакура", "Sakura", ar: "ساكورا", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃"),
+            Style::Lagoon => crate::t!("Лагуна", "Lagoon", ar: "لاغون", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -125,6 +138,10 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
+    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    pub fn is_win7(self) -> bool {
+        matches!(self, Style::Win7 | Style::Win7Dark)
+    }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     pub fn glass(self) -> bool {
         self == Style::Mac
@@ -132,9 +149,17 @@ impl Style {
     pub fn mono(self) -> bool {
         self == Style::Terminal
     }
+    /// The colours of the soft glows of the two tinted styles; None for the others.
+    pub fn glows(self) -> Option<[u32; 3]> {
+        match self {
+            Style::Sakura => Some([rgb(255, 143, 189), rgb(196, 156, 255), rgb(255, 184, 150)]),
+            Style::Lagoon => Some([rgb(20, 214, 190), rgb(36, 132, 224), rgb(110, 232, 170)]),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light) || (self == Style::Mac && mac_light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light())
     }
 }
 
@@ -150,6 +175,7 @@ fn store(s: Style) {
 pub fn reload() {
     invalidate_bar();
     invalidate_glass();
+    screens::invalidate();
     invalidate_colors();
     invalidate_fonts();
     invalidate_corners();
@@ -196,6 +222,7 @@ pub fn set_style(s: Style) {
 
 /// Notify windows after the effective look changes.
 pub fn broadcast() {
+    crate::terminal::sync();
     unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
 }
 
@@ -272,6 +299,16 @@ mod tests {
     }
 
     #[test]
+    fn win7_dark_is_the_dark_look_of_the_win7_family() {
+        assert_eq!(Style::parse("WIN7-DARK"), Style::Win7Dark);
+        assert!(Style::Win7.is_win7() && Style::Win7Dark.is_win7());
+        assert!(!Style::Win98.is_win7() && !Style::Win11Dark.is_win7());
+        let pal = &PALS[ALL.iter().position(|&s| s == Style::Win7Dark).unwrap()];
+        assert_eq!((pal.bg, pal.accent), (rgb(18, 20, 26), rgb(88, 156, 255)));
+        assert!(!Style::Win7Dark.light() && !Style::Win7Dark.glass() && !Style::Win7Dark.beta());
+    }
+
+    #[test]
     fn windows_11_styles_have_light_and_dark_palettes() {
         assert_eq!(Style::parse("WIN11-LIGHT"), Style::Win11Light);
         assert_eq!(Style::parse("win11-dark"), Style::Win11Dark);
@@ -279,10 +316,10 @@ mod tests {
         assert!(!Style::Win11Dark.light());
         assert!(!square_with(Style::Win11Light, Corners::Style) && !square_with(Style::Win11Dark, Corners::Style));
         assert!(!Style::Win11Light.beta() && !Style::Win11Dark.beta());
-        assert_eq!(PALS[8].bg, rgb(243, 243, 243));
-        assert_eq!(PALS[9].bg, rgb(32, 32, 32));
-        assert_eq!(PALS[8].accent, rgb(0, 103, 192));
-        assert_eq!(PALS[9].accent, rgb(96, 205, 255));
+        assert_eq!(PALS[9].bg, rgb(243, 243, 243));
+        assert_eq!(PALS[10].bg, rgb(32, 32, 32));
+        assert_eq!(PALS[9].accent, rgb(0, 103, 192));
+        assert_eq!(PALS[10].accent, rgb(96, 205, 255));
     }
 
     #[test]

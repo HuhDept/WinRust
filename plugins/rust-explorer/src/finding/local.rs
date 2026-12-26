@@ -2,12 +2,12 @@ use super::*;
 
 pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
     let mut more = if flipped {
-        tf!(" для «{}»", " for \u{201C}{}\u{201D}", ar: " لـ \"{}\"", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", tw: "（依「{}」）", uk: " для «{}»", flip_layout(q))
+        tf!(" для «{}»", " for \u{201C}{}\u{201D}", ar: " لـ“{}”", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", tw: "（依「{}」）", uk: " для «{}»", flip_layout(q))
     } else {
         String::new()
     };
     if cut {
-        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ar: "توقف مبكرًا: تضييق نطاق البحث", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит");
+        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ar: "، توقف مبكرًا: ضيّق البحث", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит");
     }
     more
 }
@@ -41,6 +41,12 @@ impl Wildcard {
         self.name.extend(name.chars().flat_map(char::to_lowercase));
         matches_chars(&self.name, &self.pattern)
     }
+}
+
+/// Whether a file name matches the lowercase search text, as `walk_local_search` decides it.
+pub(super) fn matcher(q: &str) -> impl FnMut(&str) -> bool {
+    let mut wildcard = has_wildcards(q).then(|| Wildcard::new(q));
+    move |name| match &mut wildcard { Some(w) => w.matches(name), None => name.to_lowercase().contains(q) }
 }
 
 #[cfg(test)]
@@ -177,7 +183,7 @@ pub(super) fn walk_local_search(
                 let make_row = || {
                     let size = if is_dir { SIZE_UNKNOWN } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
-                    Row { name: crate::exact::show_name(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)).as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { display_date: None, name: crate::exact::show_name(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)).as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());

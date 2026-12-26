@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use ui::has_invalid_name_chars;
 
 mod dialog;
+mod layout;
 mod plan;
 mod steps;
 use plan::{Item, key, name_of};
@@ -32,8 +33,7 @@ pub(super) fn start(h: HWND) {
         let now: Vec<PathBuf> = done.iter().map(|(_, now)| now.clone()).collect();
         record(UndoAction::Renames(done));
         if desk() || !ui::searching() { // search results stay on screen, `run` gave them their new names
-            reload(h);
-            if !desk() { unsafe { select_paths(&now) }; }
+            reload_then(h, move || if !desk() { unsafe { select_paths(&now) } });
         }
     }
     if let Some(e) = error { warn(h, &e); }
@@ -52,7 +52,7 @@ pub(super) fn run(h: HWND, pairs: &[(PathBuf, PathBuf)], stop: bool) -> (Vec<Pat
     // a swap that could be neither finished nor taken back: say where the file is
     text.extend(pairs.iter().zip(&at).filter(|((from, to), at)| *at != from && *at != to).map(|((from, _), at)| format!("{} → {}", name_of(from), name_of(at))));
     let done = pairs.iter().zip(&at).filter(|((_, to), at)| *at == to).count();
-    let text = tf!("Не удалось переименовать:\n{}\n\nПереименовано: {} из {}", "Couldn't rename:\n{}\n\nRenamed: {} of {}", ar: "تعذرت إعادة التسمية:\n{}\n\nأعيدت تسمية {} من {}", ja: "名前を変更できませんでした:\n{}\n\n変更済み: {} / {}", pt: "Não foi possível renomear:\n{}\n\nRenomeados: {} de {}", zh: "无法重命名：\n{}\n\n已重命名：{} / {}", es: "No se pudo cambiar el nombre:\n{}\n\nCambiados: {} de {}", de: "Konnte nicht umbenannt werden:\n{}\n\nUmbenannt: {} von {}", fr: "Impossible de renommer :\n{}\n\nRenommés : {} sur {}", tr: "Yeniden adlandırılamadı:\n{}\n\nYeniden adlandırılan: {} / {}", tw: "無法重新命名：\n{}\n\n已重新命名：{} / {}", ko: "이름을 바꿀 수 없습니다:\n{}\n\n바꾼 항목: {} / {}", uk: "Не вдалося перейменувати:\n{}\n\nПерейменовано: {} з {}", text.join("\n"), done, pairs.len());
+    let text = tf!("Не удалось переименовать:\n{}\n\nПереименовано: {} из {}", "Couldn't rename:\n{}\n\nRenamed: {} of {}", ar: "تعذرت إعادة التسمية:\n{}\n\nأُعيدت تسمية: {} من {}", ja: "名前を変更できませんでした:\n{}\n\n変更済み: {} / {}", pt: "Não foi possível renomear:\n{}\n\nRenomeados: {} de {}", zh: "无法重命名：\n{}\n\n已重命名：{} / {}", es: "No se pudo cambiar el nombre:\n{}\n\nCambiados: {} de {}", de: "Konnte nicht umbenannt werden:\n{}\n\nUmbenannt: {} von {}", fr: "Impossible de renommer :\n{}\n\nRenommés : {} sur {}", tr: "Yeniden adlandırılamadı:\n{}\n\nYeniden adlandırılan: {} / {}", tw: "無法重新命名：\n{}\n\n已重新命名：{} / {}", ko: "이름을 바꿀 수 없습니다:\n{}\n\n바꾼 항목: {} / {}", uk: "Не вдалося перейменувати:\n{}\n\nПерейменовано: {} з {}", text.join("\n"), done, pairs.len());
     (at, Some(text))
 }
 

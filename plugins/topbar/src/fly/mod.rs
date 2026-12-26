@@ -5,7 +5,10 @@ mod start;
 mod start_pins_ui;
 mod radio;
 mod bt;
+mod cal_keys;
+mod cal_wheel;
 mod calendar;
+mod cal_clock;
 mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
@@ -18,14 +21,19 @@ pub(crate) use draw::win7;
 mod hover;
 mod ime;
 mod reads;
+mod rem_rows;
 mod actions;
 mod actions_panel;
 mod layout;
+mod menu_keys;
 mod open;
 mod panel;
+mod panel_keys;
 mod pos;
+mod start_bar;
 mod state;
 mod sync;
+mod wheel;
 mod wnd;
 mod wnd_key;
 mod wnd_mouse;
@@ -33,21 +41,24 @@ mod wnd_mouse;
 mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
+use actions_panel::launch_from_start;
 use hover::*;
 use layout::*;
 use open::*;
-pub(crate) use open::preview_start_settings;
+pub(crate) use open::{move_over_second_pill, preview_start_settings};
 use panel::*;
 use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
 use state::*;
 use sync::*;
-use wnd::proc;
+use wheel::*;
+use wnd::{proc, unfocused_unwatch, unfocused_watch};
+pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
-pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};
+pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
-pub(crate) use state::{menu_row_h, menu_width};
+pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
 pub(crate) use sync::{bt_changed, radios_changed, wifi_changed};
 use reads::ReadSlot;
 pub(crate) use appicons::*;
@@ -57,6 +68,7 @@ use bt::*;
 pub(crate) use radio::brightness_fast; // the island reads it for its readout
 use start_pins_ui::*;
 use calendar::*;
+use cal_clock::*;
 use tiles::*;
 pub(crate) use menus::*;
 use menus::app_menu; // ours, not the bar's of the same name
@@ -67,10 +79,10 @@ use std::sync::{
     Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::{Acquire, Relaxed, Release}},
 };
-
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Quick,
+    Volume,
     Wifi,
     Bt,
     Cal,
@@ -78,7 +90,6 @@ pub enum Kind {
     Menu, // right-click menu of the bar
     Tools, // Win7: the dropdown strip of Search, Task View, Recycle Bin and the gear
 }
-
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     VolSlide,
@@ -99,7 +110,7 @@ enum Act {
     BtDev(usize),
     BtOff(usize),
     Net(usize),
-    NetOff(usize), // Disconnect of network i (shown on the connected row's hover)
+    NetOff(usize), Portal, // Disconnect of network i, or captive-portal sign-in link
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),
@@ -108,7 +119,7 @@ enum Act {
     CalPrev,
     CalNext,
     CalToday,
-    CalDay(i32), // a day of the shown month: the reminders below are for it
+    CalDay(i32), // a day counted from the shown month's 1st, the grey days around it too: the reminders below are for it
     RemEvery, // the reminder being typed: once, every day, week or month
     RemAdd,
     RemTime(Option<usize>), // clock button, or one of its presets
@@ -117,6 +128,10 @@ enum Act {
     NoteOpen(u32), // read it in full (#339)
     NoteClear,
     App(usize), // index into the filtered list
+    StartLetter(usize), // fixed first-letter navigation rail of the grouped All list
+    StartScroll, // the strip of Start’s scrollbar
+    LetterHeader(usize), // clickable Start All-apps letter header: opens the letter-jump grid
+    JumpLetter(usize), // enabled cell in the Start letter-jump grid
     PinItem(usize), // top-level Pinned Start App or Pinned Group index
     PinGroupBackdrop, // dimmed area behind an open Pinned Group card
     PinGroupCard, // empty area inside an open Pinned Group card
@@ -134,7 +149,6 @@ enum Act {
     Link(u8),   // a place or a tool at the right of Start (macOS style): index into START_LINKS
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
 }
-
 struct Net {
     ssid: String, // the label shown: unique per SSID, see ssid_label
     raw: Vec<u8>, // the SSID bytes themselves: identity, and what a new profile's SSID block needs
@@ -148,13 +162,11 @@ struct Net {
     ways: Vec<Way>, // the adapters that see it and are not connected to it
     conn: Option<Conn>,
 }
-
 /// The adapter to disconnect for the Disconnect action on network `i`: only that network's adapter,
 /// never every Wi-Fi adapter (a second adapter may carry another connection, #1335).
 fn disconnect_target(nets: &[Net], i: usize) -> Option<windows_sys::core::GUID> {
     nets.get(i).map(|n| n.g)
 }
-
 struct Conn {
     ssid: String,
     raw: Vec<u8>,
@@ -164,7 +176,6 @@ struct Conn {
     tx: u32,
     phy: &'static str,
 }
-
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
@@ -178,12 +189,10 @@ const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
-
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
 const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
-
 
 const GROUP: &str = "group:";
 static OPEN_GROUP: Mutex<String> = Mutex::new(String::new());
@@ -228,23 +237,27 @@ pub fn has_text_input() -> bool {
     matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
 }
 
-pub fn any_open() -> bool {
-    FLY.get().is_some()
-}
+pub fn any_open() -> bool { FLY.get().is_some() }
 
 /// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
     current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
 }
 
-pub(crate) fn current_hwnd() -> Option<HWND> {
-    let h = FH.get();
-    (!h.is_null() && FLY.get().is_some()).then_some(h)
-}
+pub(crate) fn current_hwnd() -> Option<HWND> { let h = FH.get(); (!h.is_null() && FLY.get().is_some()).then_some(h) }
+
+#[cfg(test)]
+pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 
 pub(super) unsafe fn invalidate() {
     let h = FH.get();
     if !h.is_null() { InvalidateRect(h, null(), 0); }
+}
+
+/// Shared Start prefs changed in rust-settings: reload, clamp the open panel's scroll range, repaint in place.
+pub(super) unsafe fn start_preferences_changed() {
+    crate::start_prefs::reload();
+    if is_open(Kind::Start) && !crate::mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
 }
 
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
@@ -252,7 +265,8 @@ pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
 /// Update Start without clearing its session history when switching between enabled layouts.
 pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
     crate::set_opt(crate::Opt::StartRecent, layout as u32);
-    if is_open(Kind::Start) && !crate::mac() {
+    if is_open(Kind::Start) && !crate::start_mac() {
+        close_start_letters();
         clamp_start_scroll(size(Kind::Start).0);
         unsafe { invalidate() };
     }
@@ -260,23 +274,27 @@ pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
 
 /// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) unsafe fn pinned_page_option_changed() {
-    if !is_open(Kind::Start) || crate::mac() {
+    if !is_open(Kind::Start) || crate::start_mac() {
         return;
     }
+    close_start_letters();
     close_pin_group(FH.get(), false);
     cancel_pin_drag(true);
     clamp_start_scroll(size(Kind::Start).0);
     invalidate();
 }
 
+/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
+pub(super) fn fly_glass(k: Kind) -> bool { fly_glass_of(style().glass(), k, crate::start_win7()) }
+pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
+
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
 pub fn note(s: &str) {
     NOTE.set(s.to_string());
 }
 
-
 /// Shared by the projection tile and Win+P.
 pub(super) unsafe fn project() {
-    close();
+    AllowSetForegroundWindow(u32::MAX); close_now();
     let _ = std::process::Command::new("DisplaySwitch.exe").spawn();
 }

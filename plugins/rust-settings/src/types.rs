@@ -11,8 +11,8 @@ pub(crate) enum Row {
     Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
-    /// The volume of the speakers, the microphone or one app, or the display's brightness.
-    Slider(String, Dial),
+    /// Volume (speakers, microphone, one app) or brightness; an app slider also has its icon (file, index).
+    Slider(String, Dial, Option<(String, i32)>),
     /// A row that does `Cmd` on a click; the value is shown dim on the right.
     Item(String, String, Cmd),
     /// One of the four slots of the display-arrangement picture; every slot draws its own quarter of it.
@@ -28,12 +28,14 @@ pub(crate) enum Row {
     Wifi(wifi::Net, String),
     /// A non-clickable status row of the Default apps page: label, status text, colour (green check: done).
     State(String, String, Tone),
-    /// A right-click menu extension: its switch blocks or unblocks the CLSID.
+    /// A right-click menu extension: its switch blocks or unblocks the CLSID; a click elsewhere expands its details.
     Menu(menu::Entry),
+    /// A compact, indented detail line under an expanded right-click menu entry.
+    Detail(menu::Detail),
     /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
     Optional(String, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
-    Styles(u8),
+    Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
@@ -43,7 +45,6 @@ pub(crate) enum Row {
     /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
     BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool),
 }
-
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Dial {
@@ -68,7 +69,6 @@ impl Dial {
         }
     }
 }
-
 /// A slider being dragged and the ends of its bar (device px).
 pub(crate) struct Drag {
     pub(crate) dial: Dial,
@@ -108,36 +108,32 @@ pub(crate) enum Op {
     Nop, // a live value that does nothing when clicked
     OutDev, // playback device
     InDev,  // recording device
+    AppOut(u32), // the playback device of one app (its process)
     Night,  // night-light strength
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
+    DnsAdapter, DnsPreset, DnsCustom, // adapter DNS configuration on the Network page
     Bt,     // Bluetooth radio
     Air,    // airplane mode
     Hot,    // mobile hotspot on/off
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    Look(u8), // a setting of the WinRust bar, see look.rs
+    Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
-    BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
+    BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
-    LiveScreen, // which display the video rows below act on
+    PictureScreen, PictureFit, LiveScreen, // which display "Choose a picture…", its fit mode, and the video rows act on
     LiveVolume,
     LiveSpeed,
     LiveFit,
     LivePause,
     DeskColor, // a solid color as the desktop background
-    FwDomain,
-    FwPrivate,
-    FwPublic,
-    SmartScreen,
-    Pua,
-    EdgeSmartScreen,
-    EdgePua,
-    Cfa,
-    MemoryIntegrity,
+    WallpaperLink, // the picture behind the link on the clipboard
+    FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -160,23 +156,25 @@ pub(crate) enum Cmd {
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
     BtDevice(String), // a paired device: click connects, right click offers to remove it
-    BtScan,
+    BtScan, Portal,
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
     Install,
     InstallPicked,
     PickUpdate(String),
-    Wallpaper,
+    Wallpaper, LockWallpaper, LockFromDesktop,
+    /// Opens a site with free wallpapers in the browser.
+    WallpaperSite(&'static str),
     OpenShortcuts(Option<&'static str>),
     /// A live wallpaper (a video of the user's own, or one of Wallpaper Engine's): a click plays it.
     Video(live::Video),
     LiveOff,
     /// Wallpaper Engine's own window.
-    Engine,
+    Engine, MoreWalls, // MoreWalls: every wallpaper, or only the first ones again
     /// Asks for a video of the user's own and plays it.
     AddVideo,
-    /// Removes a video file owned by WinRust after a second click.
+    /// Removes one of the user's own videos after a second click on its trash button.
     RemoveVideo(String),
     ResetColors,
     OpenPage(usize),
@@ -188,7 +186,7 @@ pub(crate) enum Cmd {
     /// Defender's command line tool with these arguments.
     Defender(&'static [&'static str]),
     /// Opens a Windows Security (`windowsdefender://`) page directly.
-    DefenderUri(&'static str),
+    DefenderUri(&'static str), ThemesPage, // Themes: Windows Settings' Themes page
     /// Asks for a folder and scans it.
     ScanFolder,
     /// Takes this file out of quarantine.
@@ -199,6 +197,7 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
+    Reveal(String),
 }
 pub(crate) struct Page {
     pub(crate) title: String,
@@ -239,6 +238,8 @@ pub(crate) enum Prompt {
     HotPass,
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
+    /// Custom DNS servers for the selected adapter (prefill text).
+    Dns(String),
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]
@@ -275,7 +276,10 @@ impl Map {
 }
 
 pub(crate) enum Act {
+    /// Toggles the switch of a right-click menu handler (blocks or unblocks its CLSID).
     Menu(String, bool),
+    /// Opens or closes the details of a right-click menu handler.
+    MenuToggle(String),
     Home,
     Nav(sidebar::Nav),
     Part(usize, overview::Part, RECT),

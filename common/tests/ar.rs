@@ -1,37 +1,49 @@
-//! Verify Arabic locale handling with an isolated language file, never the user's settings.
-use std::{env, fs, process::Command};
+//! Exercise the production language cache for Arabic without writing the user's WinRust settings.
+use std::{env, fs, path::PathBuf, process::Command, time::{SystemTime, UNIX_EPOCH}};
 use winrust_common::{Lang, lang, reload_lang, shortcuts::Action, tables};
 
+struct TempDir(PathBuf);
+impl Drop for TempDir {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
 #[test]
-fn arabic_language_switch() {
-    let root = env::temp_dir().join(format!("winrust-ar-{}", std::process::id()));
-    fs::create_dir_all(root.join("WinRust")).unwrap();
+fn language_switch_activates_arabic() {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let root = TempDir(env::temp_dir().join(format!("winrust-ar-{}-{nanos}", std::process::id())));
+    let _ = fs::remove_dir_all(&root.0);
+    fs::create_dir_all(root.0.join("WinRust")).unwrap();
     let status = Command::new(env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "isolated_arabic_switch"])
-        .env("ProgramData", &root)
-        .env("WINRUST_TEST_ROOT", &root)
+        .args(["--ignored", "--exact", "isolated_switch"])
+        .env("ProgramData", &root.0)
+        .env("WINRUST_TEST_ROOT", &root.0)
         .status().unwrap();
-    fs::remove_dir_all(&root).unwrap();
     assert!(status.success());
 }
 
 #[test]
-#[ignore = "run in an isolated language environment from the parent test"]
-fn isolated_arabic_switch() {
+#[ignore = "run with an isolated ProgramData from the parent test"]
+fn isolated_switch() {
     let root = std::path::PathBuf::from(env::var_os("WINRUST_TEST_ROOT").unwrap());
-    for tag in ["ar", "ar-SA", "ar_EG", "\u{feff}ar\r\n"] {
+    assert_eq!(Some(root.as_os_str()), env::var_os("ProgramData").as_deref());
+    for (tag, want, label) in [
+        ("en", Lang::En, "Open search"),
+        ("\u{feff}ar\r\n", Lang::Ar, "فتح البحث"),
+        ("ar-SA", Lang::Ar, "فتح البحث"),
+        ("ar_SA", Lang::Ar, "فتح البحث"),
+        ("invalid", Lang::En, "Open search"),
+    ] {
         fs::write(root.join("WinRust/lang.txt"), tag).unwrap();
         reload_lang();
-        assert_eq!(lang(), Lang::Ar);
-        assert_eq!(Action::SearchOpen.label(), "فتح البحث");
+        assert_eq!(lang(), want);
+        assert_eq!(Action::SearchOpen.label(), label);
         assert_eq!(Action::SearchOpen.id(), "search.open");
-        assert_eq!(tables::start_name("WinRust Notepad"), "مفكرة WinRust");
-        assert_eq!(tables::start_name("My Notepad"), "My Notepad");
-        assert_eq!(tables::extra("File search", "File search"), "البحث عن الملفات");
+        if want == Lang::Ar {
+            assert_eq!(tables::extra("Text file", "Text file"), "ملف نصي");
+            assert_eq!(tables::extra("Media file", "Media file"), "ملف وسائط");
+            assert_eq!(tables::extra("WinRust Notepad", "WinRust Notepad"), "مفكرة WinRust");
+            assert_eq!(tables::extra("File search", "File search"), "بحث الملفات");
+            assert_eq!(tables::start_name("WinRust Notepad"), "مفكرة WinRust");
+        }
     }
-    fs::write(root.join("WinRust/lang.txt"), "en").unwrap();
-    reload_lang();
-    assert_eq!(lang(), Lang::En);
-    assert_eq!(Action::SearchOpen.label(), "Open search");
-    assert_eq!(Action::SearchOpen.id(), "search.open");
 }

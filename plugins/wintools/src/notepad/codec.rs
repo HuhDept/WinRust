@@ -93,9 +93,9 @@ pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
     })
 }
 
-/// Case-insensitive replacement of every match; returns the new text and how many there were.
-pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
-    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+/// Replaces every match, in any letter case unless `case`; returns the new text and how many there were.
+pub fn replace_all(text: &str, needle: &str, with: &str, case: bool) -> (String, usize) {
+    let low = |c: char| if case { c } else { c.to_lowercase().next().unwrap_or(c) };
     let n: Vec<char> = needle.chars().map(low).collect();
     if n.is_empty() {
         return (text.to_owned(), 0);
@@ -135,6 +135,24 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     (out, count)
 }
 
+/// Where the UTF-16 position `at` of `text` lands after `replace_all`: the matches before it moved it.
+pub fn place_after(text: &str, at: usize, needle: &str, with: &str, case: bool) -> usize {
+    let mut units = 0;
+    let before = text.char_indices().find(|&(_, c)| {
+        units += c.len_utf16();
+        units > at
+    });
+    replace_all(&text[..before.map_or(text.len(), |b| b.0)], needle, with, case).0.encode_utf16().count()
+}
+
+/// Read the existing disk snapshot before the save conflict check.
+pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(p) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // a genuinely new or deleted file
+        Err(e) => Err(e), // unreadable is not missing: never overwrite without comparing
+    }
+}
 /// Writes beside the target and swaps it in: a failed write leaves the old file whole. An existing file keeps its
 /// permissions, encryption and streams (ReplaceFileW), a symlink stays a link.
 pub fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {

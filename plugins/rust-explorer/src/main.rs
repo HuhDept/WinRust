@@ -2,7 +2,7 @@
 // Virtual list (LVS_OWNERDATA, only visible rows are asked for text/icon), system icons, tabs,
 // IFileOperation (recycle bin / undo / elevation prompts), real shell context menu with submenus, OLE drag and drop.
 // Keys: Enter open, Backspace up, F2 rename, Del / Ctrl+D recycle, Ctrl+Z undo, Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste,
-// Ctrl+N new folder, Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
+// Ctrl+N new folder, Ctrl+T new tab, Ctrl+W close tab/window, Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+1..9 switch tabs, Ctrl+M thumbnails, Ctrl+L/F4 address bar,
 // Ctrl+F or "? terms" in the bar = instant search through the rs service, right click / Menu key = shell context menu.
 // Look: topbar's palette, painted tabs / toolbar / address pill and status line (src/ui.rs), dark title bar and list.
 // Clipboard is the system one (Ctrl+C/X/V interoperate with Explorer). Also: Alt+Left/Right back/forward, Alt+Up up,
@@ -39,27 +39,27 @@ mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
-mod pins; mod labels; // labels: colour labels of folders, the "Favorites" of the left pane (#2191)
+mod pins; mod jump_list; mod labels; // jump_list: the pins in the taskbar's menu (#3238); labels: colour labels of folders, the "Favorites" of the left pane (#2191)
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
-mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
+mod desk_arrow; mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps; also the shortcut arrow
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
 mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod slideshow; // Windows' desktop slideshow, moved on while Explorer is not there to do it (#1934)
-mod desktop;
+mod desktop; mod desk_sys; mod fences; // desktop system rows + desktop fences
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
-mod actions; mod ask_delete; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
+mod actions; mod ask_delete; mod icons_only; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
 mod menus;
 mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
 mod appchooser; // the "Choose an app" window of "Open with…": every app that can open the file, a search field, "Browse…" last
 mod drop_effect;
 mod startup; mod navigate;
-mod rowicons; // the icons of the file list, read in the background
+mod rowicons; mod thumbicons; // the icons of the file list and thumbnail placeholders, read in the background
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
 mod edits;
@@ -67,12 +67,12 @@ mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
-mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
-mod folders; // each folder's sort order, view and how often it is opened
+mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
+mod folder_dates; mod folders; // each folder's sort order, view and how often it is opened
 mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
-use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
+use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_PICTURE, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB, WM_THUMB_ICON};
 use places::*;
-use desktop::*;
+use desktop::*; use desk_sys::*;
 use listing::*;
 use actions::*;
 use undo::*;
@@ -144,7 +144,7 @@ fn main() {
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
-        ui::gdiplus_start(); ownstyle::load();
+        ui::gdiplus_start(); ownstyle::load(); icons_only::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
@@ -178,8 +178,8 @@ fn main() {
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
             let p = winrust_common::place::centered(ui::sc(1000), ui::sc(660));
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
-            winrust_common::icons::apply(win, 1);
-            match saved_place() {
+            winrust_common::icons::apply_explorer(win);
+            ui::show_painted(win, || match saved_place() {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
                 Some((max, r)) => {
                     let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
@@ -189,10 +189,10 @@ fn main() {
                     SetWindowPlacement(win, &wp);
                 }
                 None => { ShowWindow(win, SW_SHOWNORMAL); }
-            }
+            });
             // a folder opened from another app came up behind the window in front: Windows refused it the foreground (#272)
             if IsIconic(win) == 0 && GetForegroundWindow() != win { winrust_common::fg::force(win); }
-            win
+            jump_list::refresh(); win
         };
         let mut msg = std::mem::zeroed();
         while runtime_guard::next_message(&mut msg) {

@@ -38,9 +38,16 @@ mod tray_cases {
         let shown = SHOWN.replace(Some(vec!["a".into(), "d".into()]));
         let all = TEST_SHOW_ALL.replace(Some(false));
         assert_eq!((tray_count(), chevron_shown()), (3, true));
+        SHOWN.set(Some(vec!["b".into(), "d".into(), "a".into(), "b".into()]));
+        assert_eq!(bar_idx(), [2, 0, 1]);
+        TEST_SHOW_ALL.set(Some(true));
+        assert_eq!(bar_idx(), [2, 0, 1, 3]);
+        TEST_SHOW_ALL.set(Some(false));
         SHOWN.set(None);
+        assert!(bar_idx().is_empty());
         assert_eq!((tray_count(), chevron_shown()), (1, true));
         TEST_SHOW_ALL.set(Some(true));
+        assert_eq!(bar_idx(), [0, 1, 2, 3]);
         assert_eq!((tray_count(), chevron_shown()), (4, false));
         TEST_SHOW_ALL.set(Some(false));
         TAPPS.with_borrow_mut(|icons| icons.retain(|x| x.hidden));
@@ -271,7 +278,7 @@ mod tray_cases {
     }
 
     #[test]
-    fn an_app_that_adds_its_icon_from_a_new_window_gets_one_icon() {
+    fn live_windows_of_one_app_keep_their_icons_apart_under_one_uid() {
         unsafe {
             let make = || CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
                 WS_POPUP, -28000, -24900, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -291,13 +298,19 @@ mod tray_cases {
             ask_missing(b, msg as LPARAM);
             assert_eq!(PeekMessageW(&mut m, a, msg, msg, PM_REMOVE), 0);
             assert_ne!(PeekMessageW(&mut m, b, msg, msg, PM_REMOVE), 0);
-            tray_msg(&add(b, 3)); // same process and uid from a new window: the same icon
-            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, b));
+            // Qt gives every icon a window of its own and the uid 0: Windows tells them apart by the window (#3372)
+            assert_eq!(tray_msg(&add(b, 3)), (true, true));
+            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd, t[1].hwnd)), (2, a, b));
             tray_msg(&add(a, 4)); // another uid is another icon
-            assert_eq!(TAPPS.with_borrow(|t| t.len()), 2);
+            assert_eq!(TAPPS.with_borrow(|t| t.len()), 3);
+            // the window of one is gone: its icon moves to the new window, the living one keeps its own
+            DestroyWindow(b);
+            let c = make();
+            assert_eq!(tray_msg(&add(c, 3)), (true, false));
+            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd, t[1].hwnd)), (3, a, c));
             TAPPS.set(Vec::new());
             DestroyWindow(a);
-            DestroyWindow(b);
+            DestroyWindow(c);
         }
     }
 
@@ -315,6 +328,17 @@ mod tray_cases {
                 tray_msg(&m);
             }
             assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].uid)), (1, 7));
+            // a new window while the old one still lives is the same icon too (#799)
+            let w2 = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
+                WS_POPUP, -28000, -24900, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            EXE_CACHE.with_borrow_mut(|c| c.insert(w2 as usize, (window_pid(w2), "intelgraphicssoftware.exe".into())));
+            for x in [w2, w] {
+                m[12..16].copy_from_slice(&(x as i32).to_le_bytes());
+                tray_msg(&m);
+                assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, x));
+            }
+            EXE_CACHE.with_borrow_mut(|c| c.remove(&(w2 as usize)));
+            DestroyWindow(w2);
             m[4] = 2; // a late delete for an old ID must leave the current icon alone
             m[16] = 5;
             assert!(!tray_msg(&m).1);
@@ -322,6 +346,63 @@ mod tray_cases {
             assert!(tray_msg(&m).1);
             EXE_CACHE.with_borrow_mut(|c| c.remove(&(w as usize)));
             DestroyWindow(w);
+        }
+    }
+
+    #[test]
+    fn readding_an_icon_with_new_uid_and_same_tooltip_does_not_duplicate() {
+        unsafe {
+            let make = || CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
+                WS_POPUP, -28000, -24900, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let (w, w2) = (make(), make());
+            assert!(!w.is_null() && !w2.is_null());
+            TAPPS.set(Vec::new());
+            let add = |hwnd: HWND, uid: u32, tip: &str| {
+                let mut m = vec![0u8; TRAY_DATA];
+                m[12..16].copy_from_slice(&(hwnd as isize as i32).to_le_bytes());
+                m[16..20].copy_from_slice(&uid.to_le_bytes());
+                m[20..24].copy_from_slice(&4u32.to_le_bytes()); // NIF_TIP
+                for (i, u) in tip.encode_utf16().take(127).enumerate() {
+                    m[32 + i * 2..34 + i * 2].copy_from_slice(&u.to_le_bytes());
+                }
+                m
+            };
+            assert_eq!(tray_msg(&add(w, 1, "My App")), (true, true));
+            assert_eq!(tray_msg(&add(w, 2, "My App")), (true, false));
+            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].uid)), (1, 2));
+            assert_eq!(tray_msg(&add(w, 3, "My App - Secondary")), (true, true));
+            assert_eq!(tray_msg(&add(w2, 4, "My App")), (true, true)); // distinct live window stays separate
+            assert_eq!(tray_msg(&add(w, 5, "")), (true, true)); // empty tooltips stay separate
+            assert_eq!(tray_msg(&add(w, 6, "")), (true, true));
+            assert_eq!(TAPPS.with_borrow(|t| t.len()), 5);
+            TAPPS.set(Vec::new());
+            DestroyWindow(w);
+            DestroyWindow(w2);
+        }
+    }
+
+    #[test]
+    fn readding_an_icon_after_destroying_old_window_reuses_the_entry() {
+        unsafe {
+            let make = || CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
+                WS_POPUP, -28000, -24900, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let a = make();
+            assert!(!a.is_null());
+            TAPPS.set(Vec::new());
+            let add = |w: HWND, uid: u32| {
+                let mut m = vec![0u8; TRAY_DATA];
+                m[12..16].copy_from_slice(&(w as isize as i32).to_le_bytes());
+                m[16..20].copy_from_slice(&uid.to_le_bytes());
+                m
+            };
+            assert_eq!(tray_msg(&add(a, 5)), (true, true));
+            DestroyWindow(a);
+            let b = make();
+            assert!(!b.is_null());
+            assert_eq!(tray_msg(&add(b, 5)), (true, false));
+            assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, b));
+            TAPPS.set(Vec::new());
+            DestroyWindow(b);
         }
     }
 
@@ -540,6 +621,19 @@ mod tray_cases {
         skip.push(gone);
         assert!(!taskband(&mut skip, 1, b, alive));
         assert!(skip.is_empty(), "closed windows are forgotten");
+    }
+
+    #[test]
+    fn host_raise_and_rect_change_skip_redundant_swp() {
+        assert!(!host_needs_raise(false, false));
+        assert!(!host_needs_raise(false, true));
+        assert!(!host_needs_raise(true, true));
+        assert!(host_needs_raise(true, false));
+
+        let rc = [0, 1032, 1920, 1080];
+        assert!(rect_changed(None, rc));
+        assert!(!rect_changed(Some(rc), rc));
+        assert!(rect_changed(Some(rc), [0, 1032, 1920, 1079]));
     }
 }
 

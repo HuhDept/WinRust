@@ -4,7 +4,7 @@ use super::*;
 use winrust_common::style::{self, ALL, OwnStyle};
 
 /// Menu ids: `FIRST` as the bar, then as Windows' apps, then the styles.
-pub(super) const FIRST: usize = 70;
+pub(super) const FIRST: usize = 250;
 pub(super) const LAST: usize = FIRST + 1 + ALL.len();
 
 /// The choice, for every window of this user; no file = as the bar.
@@ -36,7 +36,7 @@ pub(super) unsafe fn append(m: HMENU) {
             if id == FIRST + 2 { menu::sep(sub); }
             menu::item(sub, id, "", label, choice(id) == now);
         }
-        menu::submenu(m, "\u{E790}", t!("Тема", "Theme", ar: "موضوع", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема"), sub);
+        menu::submenu(m, "\u{E790}", t!("Тема", "Theme", ar: "السمة", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마", uk: "Тема"), sub);
     }
 }
 

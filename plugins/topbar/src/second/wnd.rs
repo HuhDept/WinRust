@@ -7,6 +7,27 @@ use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
 
+const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+
+fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
+    (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
+}
+
+/// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
+unsafe fn preview(hwnd: HWND) {
+    if HOT.get() == (hwnd, SEARCH) && !crate::mac_dock() && !fly::any_open() {
+        return search::tip(hwnd);
+    }
+    let Some(h) = preview_target(hwnd, HOT.get()) else { return };
+    if fly::any_open() {
+        return;
+    }
+    let cx = at_monitor(hwnd, || if crate::mac_dock() { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
+    if !cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx, wins_here(hwnd, h))) {
+        crate::thumbs::hide_preview(); // another button's
+    }
+}
+
 /// Start and the calendar open next to this bar instead of the primary one.
 pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
     fly::toggle_click(kind);
@@ -24,10 +45,13 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     match i {
+        NONE if msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
+        SEARCH if msg == WM_LBUTTONDOWN => search::open(hwnd),
         0 if msg == WM_LBUTTONDOWN => if !crate::start_program::open_chosen() { panel(hwnd, fly::Kind::Start) },
         1.. => {
+            if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
             if msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 2 { return; }
             if (shift_click(msg, wp) || (msg == WM_MBUTTONDOWN && crate::opt(crate::Opt::MidNew) == 1)) && let Some(button) = button_key(i) {
                 launch_instance(button);
@@ -40,7 +64,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                     clear_toggle();
                     if !crate::click_group(&wins) {
                         if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
-                            bring(w);
+                            here::bring_here(w);
                         }
                     }
                 }
@@ -58,11 +82,12 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 _ => {}
             }
         }
+        i if (TAPP..TAPP + 64).contains(&i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
         _ => {}
     }
 }
 
-/// Screen x of the middle of button `i` on this bar, when the bar shows it.
+/// Screen x (horizontal) or screen y (vertical) of the middle of button `i` on this bar, when the bar shows it.
 unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
     if GetClientRect(hwnd, &mut r) == 0 || GetWindowRect(hwnd, &mut b) == 0 {
@@ -70,21 +95,24 @@ unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     }
     let list = shown(hwnd);
     let slot = list.iter().position(|&x| x as i32 == i)?;
-    let (sx, sw) = *slots(r.right, &list, right(hwnd).0.width()).get(slot)?;
-    Some(b.left + sx + sw / 2)
+    let axis = if vert() { r.bottom } else { r.right };
+    let (s0, slen) = *slots(axis, &list, right(hwnd).0.width()).get(slot)?;
+    Some(if vert() { b.top } else { b.left } + s0 + slen / 2)
 }
 
-/// Right click on this bar: the primary bar's menus, opened over this bar at the click. What the click hit is looked up in
-/// this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
-unsafe fn right_click(hwnd: HWND, x: i32) {
+/// Right click on this bar: the primary bar's menus, opened next to this bar at the click. What the click hit is looked
+/// up in this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
+unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
     let (h, cx) = at_monitor(hwnd, || {
-        let h = hit(hwnd, x);
+        let v = vert();
+        let h = hit(hwnd, if v { y } else { x });
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
+        let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => b.right - clock_w() / 2,
-            0.. => button_cx(hwnd, h).unwrap_or(b.left + x),
-            _ => b.left + x,
+            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            0.. => button_cx(hwnd, h).unwrap_or(fallback),
+            _ => fallback,
         };
         (h, cx)
     });
@@ -95,19 +123,22 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
         CLOCK => clock_menu(cx),
         0 => start_menu(cx),
         i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
-        _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP
+        _ => return, // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
     }
     fly::move_menu(cx, hwnd, top);
 }
 
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let x = (lp & 0xffff) as i16 as i32;
+    let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
         tray::hover::leave(hwnd);
+        KillTimer(hwnd, PREVIEW_TIMER);
     }
+    if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
-    // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
-    let over = || at_monitor(hwnd, || hit(hwnd, x));
+    // the pointer's position along the bar is in this bar's real pixels: the buttons are looked up at its monitor's own scale
+    let over = || at_monitor(hwnd, || hit(hwnd, if vert() { y } else { x }));
     match msg {
         WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
         WM_DROPFILES => {
@@ -119,7 +150,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let (h, inside) = at_monitor(hwnd, || {
                 let mut r: RECT = zeroed();
                 GetClientRect(hwnd, &mut r);
-                (hit(hwnd, pt.x), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
+                (hit(hwnd, if vert() { pt.y } else { pt.x }), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
             });
             // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
             let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
@@ -129,6 +160,10 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
+        WM_TIMER if wp == PREVIEW_TIMER => {
+            KillTimer(hwnd, wp);
+            preview(hwnd);
+        }
         WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
         WM_TIMER if wp == dock::FRAME_TIMER => {
             KillTimer(hwnd, wp);
@@ -136,6 +171,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
+        WM_TIMER if wp == dock_anim::ANIM_TIMER => dock_anim::step(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
         WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, wp),
@@ -152,6 +188,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
+                SetTimer(hwnd, PREVIEW_TIMER, crate::bar_input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if crate::mac_dock() && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -163,16 +200,17 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
                     if matches!(now.1, CLOCK | CHEV) {
-                        let cell = if now.1 == CLOCK {
-                            RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr }
-                        } else {
-                            let left = side.tray_x(cr.right, 0);
-                            RECT { left, right: left + side.cell, ..cr }
+                        let cell = match (now.1, vert()) {
+                            (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
+                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
+                            (_, true) => { let top = side.tray_x(cr.bottom, 0); RECT { top, bottom: top + side.cell, ..cr } }
+                            (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };
                         tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
                     } else {
                         let slot = (now.1 - TAPP) as usize;
-                        let cell = tray_icon_bounds(cr, &side, slot, sc(tray::tray_px()));
+                        let size = sc(tray::tray_px());
+                        let cell = if vert() { vertical::tray_icon_bounds(cr, &side, slot, size) } else { tray_icon_bounds(cr, &side, slot, size) };
                         tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
                     }
                 }); }
@@ -203,7 +241,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_RBUTTONDOWN => {
             clear_toggle();
-            right_click(hwnd, x);
+            right_click(hwnd, x, y);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_DPICHANGED => {
@@ -213,5 +251,17 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
+}
+
+#[cfg(test)]
+#[test]
+fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+    let bar = std::ptr::without_provenance_mut(1);
+    let other = std::ptr::without_provenance_mut(2);
+    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+    assert_eq!(preview_target(bar, (other, 1)), None);
+    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+        assert_eq!(preview_target(bar, (bar, hit)), None);
+    }
 }
 

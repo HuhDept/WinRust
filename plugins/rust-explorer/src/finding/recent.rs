@@ -91,7 +91,7 @@ fn existing(found: Vec<(PathBuf, u64)>) -> Vec<(PathBuf, u64, u64)> {
 fn rows_from(mut found: Vec<(PathBuf, u64, u64)>) -> Vec<Row> {
     found.sort_by_key(|f| std::cmp::Reverse(f.1));
     found.truncate(MOST);
-    found.into_iter().map(|(p, time, size)| Row { name: p.to_string_lossy().into_owned(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect()
+    found.into_iter().map(|(p, time, size)| Row { display_date: None, name: p.to_string_lossy().into_owned(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect()
 }
 
 #[cfg(test)]
@@ -106,6 +106,12 @@ mod tests {
         assert!(!allowed_by(None, Some(0), [None, None]));
         assert!(!allowed_by(None, None, [Some(1), None]));
         assert!(!allowed_by(None, None, [None, Some(1)]));
+    }
+
+    #[test]
+    fn the_window_is_called_recent_files_and_not_a_search() {
+        for live in [true, false] { assert_eq!(search_title(ui::RECENT, 2, recent_label(), "", live), recent_label()); }
+        assert!(search_title("a", 2, "", "", false).contains('2'));
     }
 
     #[test]

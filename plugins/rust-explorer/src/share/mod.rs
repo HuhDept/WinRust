@@ -49,7 +49,7 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
 
     push(
         "\u{E72D}",
-        t!("Системный обмен", "Windows Share", ar: "Windows شارك", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін").into(),
+        t!("Системный обмен", "Windows Share", ar: "Windows Share", ja: "Windows 共有", pt: "Compartilhar do Windows", zh: "系统分享", es: "Compartir de Windows", de: "Windows-Freigabe", fr: "Partage Windows", tr: "Windows Paylaşımı", tw: "系統分享", ko: "Windows 공유", uk: "Системний обмін").into(),
         ShareKind::SystemShare,
         false,
     );
@@ -67,7 +67,7 @@ pub fn build_entries(paths: &[PathBuf]) -> Vec<ShareEntry> {
     }
     push(
         "\u{E713}",
-        t!("Изменить…", "Edit…", ar: "تحرير ...", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…").into(),
+        t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…").into(),
         ShareKind::OpenConfig,
         true,
     );
@@ -94,7 +94,7 @@ pub fn execute(h: HWND, id: u32, entries: &[ShareEntry], paths: &[PathBuf]) -> b
     match &entry.kind {
         ShareKind::SystemShare => {
             if let Err(e) = show_system_share(h, paths) {
-                let msg = tf!("Не удалось открыть системный обмен: {}", "Couldn't open Windows Share: {}", ar: "لا يمكن فتح مشاركة Windows: {}", ja: "Windows 共有を開けませんでした: {}", pt: "Não foi possível abrir o Compartilhamento do Windows: {}", zh: "无法打开系统分享面板：{}", es: "No se pudo abrir Compartir de Windows: {}", de: "Windows-Freigabe konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir le partage Windows : {}", tr: "Windows Paylaşımı açılamadı: {}", tw: "無法開啟系統分享面板：{}", ko: "Windows 공유를 열 수 없습니다: {}", uk: "Не вдалося відкрити системний обмін: {}", e);
+                let msg = tf!("Не удалось открыть системный обмен: {}", "Couldn't open Windows Share: {}", ar: "تعذر فتح Windows Share: {}", ja: "Windows 共有を開けませんでした: {}", pt: "Não foi possível abrir o Compartilhamento do Windows: {}", zh: "无法打开系统分享面板：{}", es: "No se pudo abrir Compartir de Windows: {}", de: "Windows-Freigabe konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir le partage Windows : {}", tr: "Windows Paylaşımı açılamadı: {}", tw: "無法開啟系統分享面板：{}", ko: "Windows 공유를 열 수 없습니다: {}", uk: "Не вдалося відкрити системний обмін: {}", e);
                 warn(h, &msg);
             }
         }

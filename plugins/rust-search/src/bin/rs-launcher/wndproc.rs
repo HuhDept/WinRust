@@ -79,13 +79,15 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_MODGOT => {
-            let (file, checked, text) = *Box::from_raw(lp as *mut (String, bool, Option<String>));
-            mod_got(h, &file, checked, text);
+            let got = *Box::from_raw(lp as *mut ModGot);
+            mod_got(h, got);
             0
         }
         WM_PURGE => {
-            let p = *Box::from_raw(lp as *mut Purge);
-            set_purge(h, Some(p));
+            let msg = *Box::from_raw(lp as *mut PurgeMsg);
+            if let Some(p) = take_if_current(msg) {
+                set_purge(h, Some(p));
+            }
             0
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
@@ -163,8 +165,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 0x56 if ctrl => {
                     let text = get_clip();
-                    let line: Vec<_> = text.lines().next().unwrap_or("").encode_utf16().collect();
-                    if !line.is_empty() && st(|s| s.replace_edit(&line)) { text_changed(h); }
+                    if st(|s| s.paste(&text)) { text_changed(h); }
                 }
                 k @ (VK_LEFT | VK_RIGHT | VK_HOME | VK_END) => {
                     st(|s| s.navigate(k, GetKeyState(VK_SHIFT as i32) < 0, ctrl));
@@ -193,7 +194,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             start_anim(h);
             0
         }
-        WM_MOUSEMOVE | WM_MOUSEWHEEL | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE | WM_LBUTTONDOWN | WM_CAPTURECHANGED | WM_LBUTTONUP | WM_RBUTTONUP => {
+        WM_MOUSEMOVE | WM_MOUSEWHEEL | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_CAPTURECHANGED | WM_LBUTTONUP | WM_RBUTTONUP => {
             handle_pointer(h, m, wp, lp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
         }
         WM_PROGRAMS => {
@@ -218,15 +219,16 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
-        WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
-            place_ime(h);
-            DefWindowProcW(h, m, wp, lp)
-        }
+        // the field draws the composition itself: none of the three may reach DefWindowProc, which opens a window for it
+        WM_IME_STARTCOMPOSITION => { place_ime(h); 0 }
+        WM_IME_COMPOSITION => if compose(h, lp as u32) { 0 } else { DefWindowProcW(h, m, wp, lp) },
+        WM_IME_ENDCOMPOSITION => { compose_step(h, &[], &[], 0); 0 }
         // the input method changed (a different IME, a different keyboard layout, or the IME was switched on again): the old
         // position is gone with it, so state it once more. Without this the candidate list of the newly picked IME opened at
         // the screen's top-left corner, because a popup with no child controls has nothing for the IME to anchor to.
         WM_INPUTLANGCHANGE | WM_IME_SETCONTEXT | WM_SETFOCUS => {
             ime_follow(h);
+            let lp = if m == WM_IME_SETCONTEXT { lp & !(windows_sys::Win32::UI::Input::Ime::ISC_SHOWUICOMPOSITIONWINDOW as isize) } else { lp };
             DefWindowProcW(h, m, wp, lp)
         }
         // TSF input methods ask the window where the composition and the candidate list go instead of being told

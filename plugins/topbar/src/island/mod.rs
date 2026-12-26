@@ -4,15 +4,19 @@
 //! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
-//! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs.
+//! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs:
+//! only the answer to a key (the volume, the brightness, a lock key) still shows there, and not even that over a game
+//! that owns the screen.
 //!
 //! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque canvas,
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
+use crate::agent;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+mod card;
 mod draw;
 mod feed;
 mod gfx;
@@ -22,13 +26,15 @@ mod tick;
 mod wnd;
 
 use draw::*;
+pub(crate) use draw::{decode_island_opacity, encode_island_opacity};
 pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
-pub(crate) use layout::{alerting, hud_on, preview_size, SIZES};
+pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
 use tick::*;
+pub(crate) use tick::volume_changed;
 pub(crate) use wnd::wake;
 use wnd::proc;
 
@@ -56,6 +62,7 @@ const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
 const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, otherwise the lock virtual key
 const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
+const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -85,11 +92,14 @@ enum Size {
     Compact,
     Hud,
     Expanded,
+    Agent, // the clock pill's place while a Claude Code session is busy
+    Card,  // a permission request of Claude Code
 }
 
 /// What the open island's buttons do.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Btn {
+    Source,
     Seek,
     Prev,
     Play,
@@ -99,6 +109,9 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Deny,
+    Term,
+    Allow,
 }
 
 /// A change the island shows for a moment: an icon with a level (0..100) or, when the level is -1, a line of text.
@@ -108,6 +121,15 @@ struct Hud {
     level: i32,
     until: u64,
     paused: Option<u64>,
+    key: bool, // the answer to a key the user just pressed: shown over a fullscreen app as well (stays_away)
+}
+
+/// Who has the screen, as far as the island cares.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Screen {
+    Free,
+    Full,      // a fullscreen window: a video, a presentation, a borderless game
+    Exclusive, // a game that owns the screen: nothing may be raised over it
 }
 
 impl Hud {
@@ -182,7 +204,7 @@ mod tests {
 
     #[test]
     fn hovering_preserves_the_remaining_alert_time() {
-        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None };
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false };
         hud.hold(250, true);
         hud.hold(720, true);
         assert!(!hud.expired(720));
@@ -201,6 +223,39 @@ mod tests {
         assert_eq!(alert_percent(4), 180);
         assert_eq!(alert_dims(1.5, false), (294.0, 42.0));
         assert_eq!(alert_dims(1.5, true), (294.0, 48.0));
+    }
+
+    #[test]
+    fn over_a_fullscreen_app_only_the_answer_to_a_key_shows() {
+        // nothing has the screen: whatever it has to say shows
+        assert!(!stays_away(Screen::Free, false) && !stays_away(Screen::Free, true));
+        // a video or a borderless game: the volume, the brightness and the lock keys still answer, the rest waits
+        assert!(stays_away(Screen::Full, false));
+        assert!(!stays_away(Screen::Full, true));
+        // a game that owns the screen: a window raised over it throws it out of full screen and minimizes it (#723)
+        assert!(stays_away(Screen::Exclusive, false) && stays_away(Screen::Exclusive, true));
+    }
+
+    #[test]
+    fn who_has_the_screen() {
+        assert_eq!(screen_of(false, false, false), Screen::Free);
+        assert_eq!(screen_of(false, true, false), Screen::Full);
+        assert_eq!(screen_of(false, true, true), Screen::Exclusive);
+        assert_eq!(screen_of(false, false, true), Screen::Free); // no fullscreen app in front: nothing to stay away from
+        // "Show over full-screen apps too": the island is asked to stay whatever is in front
+        assert_eq!(screen_of(true, true, false), Screen::Free);
+        assert_eq!(screen_of(true, true, true), Screen::Free);
+    }
+
+    #[test]
+    fn the_answer_to_a_key_is_told_from_the_other_changes() {
+        ST.with_borrow_mut(|s| {
+            s.flash(G_NOTE, "a track".into(), -1, 1000);
+            assert!(s.hud.as_ref().is_some_and(|h| !h.key));
+            s.answer(G_SUN, String::new(), 40, 1000);
+            assert!(s.hud.as_ref().is_some_and(|h| h.key && h.level == 40));
+            s.hud = None;
+        });
     }
 
     #[test]
@@ -260,7 +315,7 @@ mod tests {
                 let (w, h) = (sc(size.0 as i32), sc(size.1 as i32));
                 let b = buttons(w, h, has_media, timer, date_w);
                 // the date is a button only without a player, and only once it has been drawn
-                assert_eq!(b.len(), if has_media { 8 } else if date_w > 0 { 5 } else { 4 });
+                assert_eq!(b.len(), if has_media { 9 } else if date_w > 0 { 5 } else { 4 });
                 assert!(b.iter().all(|(r, _)| r.left >= 0 && r.right <= w && r.top >= 0 && r.bottom <= h && r.left < r.right));
                 for (i, (a, _)) in b.iter().enumerate() {
                     for (c, _) in &b[i + 1..] {
@@ -274,5 +329,64 @@ mod tests {
     #[test]
     fn minutes_and_seconds() {
         assert_eq!((mmss(0), mmss(59_999), mmss(600_000), mmss(-5)), ("0:00".into(), "0:59".into(), "10:00".into(), "0:00".into()));
+    }
+
+    #[test]
+    fn island_opacity_follows_taskbar_by_default_and_overrides_explicitly() {
+        // Default (0 = Follow taskbar) preserves legacy behavior in every style.
+        assert_eq!(decode_island_opacity(0), None);
+        assert_eq!(encode_island_opacity(None), 0);
+        assert_eq!(resolve_island_opacity(100, 0, false), 100);
+        assert_eq!(resolve_island_opacity(70, 0, false), 70);
+        assert_eq!(resolve_island_opacity(0, 0, false), 40);
+        assert_eq!(resolve_island_opacity(0, 0, true), 100);
+
+        // Explicit 0% works even if the taskbar is 100% solid, including in Oxid/macOS.
+        assert_eq!(encode_island_opacity(Some(0)), 1);
+        assert_eq!(decode_island_opacity(1), Some(0));
+        assert_eq!(resolve_island_opacity(100, 1, false), 0);
+        assert_eq!(resolve_island_opacity(100, 1, true), 0);
+
+        // Explicit 100% works even if the taskbar is 0% transparent (#3290).
+        assert_eq!(encode_island_opacity(Some(100)), 101);
+        assert_eq!(decode_island_opacity(101), Some(100));
+        assert_eq!(resolve_island_opacity(0, 101, false), 100);
+        assert_eq!(resolve_island_opacity(0, 101, true), 100);
+
+        // Intermediate values and out-of-range clamping.
+        for pct in [30u8, 50, 55, 70, 80, 85] {
+            let encoded = encode_island_opacity(Some(pct));
+            assert_eq!(decode_island_opacity(encoded), Some(pct));
+            assert_eq!(resolve_island_opacity(0, encoded, false), pct);
+            assert_eq!(resolve_island_opacity(100, encoded, true), pct);
+        }
+        assert_eq!(encode_island_opacity(Some(255)), 101);
+        assert_eq!(decode_island_opacity(500), Some(100));
+        assert_eq!(resolve_island_opacity(250, 0, false), 100);
+        assert_eq!(resolve_island_opacity(0, u32::MAX, false), 100);
+    }
+
+    #[test]
+    fn island_opacity_alpha_conversion_and_compositing() {
+        assert_eq!(opacity_to_alpha(0), 0);
+        assert_eq!(opacity_to_alpha(40), 102);
+        assert_eq!(opacity_to_alpha(50), 128);
+        assert_eq!(opacity_to_alpha(100), 255);
+        assert_eq!(opacity_to_alpha(200), 255);
+
+        let bg = 0x0020_4060;
+        let text = 0x00FF_FFFF;
+        // 100% solid: background and text both keep full alpha inside mask.
+        assert_eq!(composite_island_pixel(bg, bg, 255, 255, 255), 0xFF20_4060);
+        assert_eq!(composite_island_pixel(bg, text, 255, 255, 255), 0xFFFF_FFFF);
+        // 0% transparent background: background disappears, text stays fully opaque.
+        assert_eq!(composite_island_pixel(bg, bg, 0, 255, 255), 0x0000_0000);
+        assert_eq!(composite_island_pixel(bg, text, 0, 255, 255), 0xFFFF_FFFF);
+        // Translucent background (50%): background fades, text stays opaque, animation fade scales both.
+        assert_eq!(composite_island_pixel(bg, bg, 128, 255, 255), 0x8010_2030);
+        assert_eq!(composite_island_pixel(bg, text, 128, 255, 255), 0xFFFF_FFFF);
+        assert_eq!(composite_island_pixel(bg, text, 128, 255, 128), 0x8080_8080);
+        // Outside mask: always zero.
+        assert_eq!(composite_island_pixel(bg, text, 255, 0, 255), 0);
     }
 }

@@ -11,6 +11,8 @@ pub(crate) fn refresh_buttons() {
         DestroyIcon(icon);
         false
     }));
+    progress::forget_closed();
+    unsafe { crate::tiler::sync(&wins); }
     BTNS.set(build_buttons(wins));
     unsafe { snap_group::refresh(); }
 }
@@ -47,12 +49,8 @@ unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
 }
 
 pub(super) fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
-    seen.retain(|w| wins.contains(w));
-    for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
-        if !seen.contains(&w) {
-            seen.push(w);
-        }
-    }
+    // z-order, top first: the oldest is usually at the bottom
+    super::order::refresh(seen, wins, wins.iter().rev());
 }
 
 pub(crate) fn in_seen_order(wins: &mut [HWND]) {
@@ -64,12 +62,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     let split = uncombine();
     let ordered = if split {
         ORDER.with_borrow_mut(|o| {
-            o.retain(|w| wins.contains(w));
-            for &w in &wins {
-                if !o.contains(&w) {
-                    o.push(w);
-                }
-            }
+            super::order::refresh(o, &wins, wins.iter());
             o.clone()
         })
     } else {
@@ -103,7 +96,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
             let id = unsafe { win_meta(w).0 };
             let keys = pinmatch::candidates(p.iter().enumerate().filter(|(_, p)| !p.file_manager).map(|(i, p)| (p.target.as_str(), (i, p.aumid.as_str()))), &exe, &id);
             if keys.is_empty() {
-                return (0..p.len()).find(|&i| !p[i].file_manager && pin_of_other_exe(&p[i].target, &p[i].args, &p[i].aumid, &exe, &id));
+                return pin_for_other_exe(p, &exe, &id);
             }
             pinmatch::pick_pin(&keys, &mut claimed, &id)
         });
@@ -138,8 +131,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         // EnumWindows lists by z-order, so clicking a window would jump its button to the front: keep the order they first appeared in
         let mut keys: Vec<String> = vec![String::new(); btns.len()]; // keys[i] belongs to btns[i]; "" matches nothing
         ORDER.with_borrow_mut(|o| {
-            o.retain(|w| loose.contains(w));
-            o.extend(loose.iter().filter(|w| !o.contains(w)).copied().collect::<Vec<_>>());
+            super::order::refresh(o, &loose, loose.iter());
             for &w in o.iter() {
                 // windows of one app share a button (a click then offers the list); a generic host (Store apps, java...) is told apart by
                 // the window's own AppUserModelID, which is part of the key: a web app installed from Brave runs as brave.exe too (#118, #117)

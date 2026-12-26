@@ -8,7 +8,6 @@ pub(super) const WM_DLG_LEAVE: u32 = 0x02A3;
 pub(super) const EN_CHANGE: usize = 0x0300;
 const ID_EXT: usize = 101;
 const ID_NAME: usize = 102;
-pub(super) const ERROR_RED: u32 = 0x00C4_2B1C;
 
 struct Dlg {
     win: HWND,
@@ -39,7 +38,7 @@ fn dlg_lay(w: i32, h: i32) -> DlgLay {
     DlgLay { ext_pill, ext_edit: inset(&ext_pill), name_pill, name_edit: inset(&name_pill), add, cancel }
 }
 
-pub(super) fn cancel_label() -> &'static str { t!("Отмена", "Cancel", ar: "إلغاء", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати") }
+pub(super) fn cancel_label() -> &'static str { t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати") }
 
 /// A button of our dialogs: the accent for the main one, a step up from the background for the others.
 pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot: bool) {
@@ -52,7 +51,7 @@ pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot
         winrust_common::style::mix(p.bg, p.text, 0.08)
     };
     ui::fill(dc, r, bg, ui::sc(16));
-    let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
+    let fg = if primary { winrust_common::style::on_accent() } else { p.text };
     ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
@@ -68,7 +67,7 @@ unsafe fn dlg_paint(hw: HWND) {
     let (f_lbl, f_btn) = (ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(14, 400, ui::ui_face()) as HFONT);
     let old = SelectObject(dc, f_lbl);
     SetBkMode(dc, TRANSPARENT as i32);
-    let ext_lbl = t!("Расширение (например, .md)", "Extension (for example .md)", ar: "ملحق  (على سبيل المثال .md)", ja: "拡張子 (例: .md)", pt: "Extensão (por exemplo, .md)", zh: "文件扩展名（例如 .md）", es: "Extensión (por ejemplo, .md)", de: "Erweiterung (zum Beispiel .md)", fr: "Extension (par exemple .md)", tr: "Uzantı (örneğin .md)", tw: "副檔名（例如 .md）", uk: "Розширення (наприклад, .md)");
+    let ext_lbl = t!("Расширение (например, .md)", "Extension (for example .md)", ar: "الامتداد (على سبيل المثال .md)", ja: "拡張子 (例: .md)", pt: "Extensão (por exemplo, .md)", zh: "文件扩展名（例如 .md）", es: "Extensión (por ejemplo, .md)", de: "Erweiterung (zum Beispiel .md)", fr: "Extension (par exemple .md)", tr: "Uzantı (örneğin .md)", tw: "副檔名（例如 .md）", uk: "Розширення (наприклад, .md)");
     ui::text(dc, ext_lbl, RECT { left: pad, top: ui::sc(18), right: rc.right - pad, bottom: ui::sc(38) }, p.dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     let name_lbl = t!("Название типа (необязательно)", "Type name (optional)", ar: "اسم النوع (اختياري)", ja: "種類の名前 (省略可)", pt: "Nome do tipo (opcional)", zh: "类型名称（可选）", es: "Nombre del tipo (opcional)", de: "Typname (optional)", fr: "Nom du type (facultatif)", tr: "Tür adı (isteğe bağlı)", tw: "類型名稱（選填）", uk: "Назва типу (необов'язково)");
     ui::text(dc, name_lbl, RECT { left: pad, top: ui::sc(84), right: rc.right - pad, bottom: ui::sc(104) }, p.dim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -76,7 +75,7 @@ unsafe fn dlg_paint(hw: HWND) {
     ui::fill(dc, l.name_pill, ui::pill(), ui::sc(8));
     let err = DLG.with_borrow(|d| d.as_ref().map(|d| d.error.clone()).unwrap_or_default());
     if !err.is_empty() {
-        ui::text(dc, &err, RECT { left: pad, top: ui::sc(142), right: rc.right - pad, bottom: ui::sc(162) }, ERROR_RED, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        ui::text(dc, &err, RECT { left: pad, top: ui::sc(142), right: rc.right - pad, bottom: ui::sc(162) }, ui::error_red(), DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     SelectObject(dc, f_btn);
     let hot = DLG.with_borrow(|d| d.as_ref().map(|d| d.hot).unwrap_or(0));
@@ -105,7 +104,7 @@ unsafe fn dlg_submit() {
     let name = dlg_text(name_h);
     let ok = add_type(&ext, &name);
     DLG.with_borrow_mut(|d| if let Some(d) = d {
-        if ok { d.done = true; } else { d.error = t!("Не удалось записать в реестр", "Could not write to the registry", ar: "تعذر الكتابة إلى التسجيل", ja: "レジストリに書き込めませんでした", pt: "Não foi possível gravar no registro", zh: "无法写入注册表", es: "No se pudo escribir en el registro", de: "Konnte nicht in die Registrierung schreiben", fr: "Impossible d’écrire dans le registre", tr: "Kayıt defterine yazılamadı", tw: "無法寫入登錄檔", uk: "Не вдалося записати в реєстр").into(); }
+        if ok { d.done = true; } else { d.error = t!("Не удалось записать в реестр", "Could not write to the registry", ar: "تعذرت الكتابة في السجل", ja: "レジストリに書き込めませんでした", pt: "Não foi possível gravar no registro", zh: "无法写入注册表", es: "No se pudo escribir en el registro", de: "Konnte nicht in die Registrierung schreiben", fr: "Impossible d’écrire dans le registre", tr: "Kayıt defterine yazılamadı", tw: "無法寫入登錄檔", uk: "Не вдалося записати в реєстр").into(); }
     });
     if !ok { InvalidateRect(win, ptr::null(), 0); }
 }
@@ -117,6 +116,7 @@ pub(super) unsafe extern "system" fn dlg_edit_proc(h: HWND, m: u32, wp: WPARAM, 
             return 0;
         }
         WM_CHAR if wp == 9 || wp == 13 || wp == 27 => return 0, // no beep; the parent handles the key
+        WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }
         _ => {}
     }
     DefSubclassProc(h, m, wp, lp)

@@ -15,14 +15,6 @@ pub(super) fn is_on(val: Option<u32>, on_when: u32, default: u32) -> bool {
     val.unwrap_or(default) == on_when
 }
 
-pub(super) fn row_at(y: i32, top: i32, h: i32, n: usize) -> Option<usize> {
-    if y < top {
-        return None;
-    }
-    let i = ((y - top) / h) as usize;
-    (i < n).then_some(i)
-}
-
 pub(super) fn os_name(product: &str, build: u32) -> String {
     // the registry still says "Windows 10" on Windows 11
     if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product.to_string() }
@@ -46,6 +38,9 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     // "winrust-update://..." and "ms-settings:winrust-updates" also contain Windows Update's word "update"
     if a.contains("winrust") {
         return WINRUST_UPDATE_PAGE;
+    }
+    if a.contains("personalization-background") || a.contains("lockscreen") {
+        return WALL_PAGE; // "personalization-background" also says "personal"
     }
     let idx = PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0);
     if page_visible_with(idx, has_topbar) { idx } else { 0 }
@@ -77,9 +72,9 @@ pub(super) fn topo_text() -> String {
 pub(super) fn topo_name(t: display::Topo) -> &'static str {
     use display::Topo::*;
     match t {
-        Extend => t!("Расширить", "Extend", ar: "تمديد", ja: "拡張", pt: "Estender", zh: "扩展", es: "Extender", de: "Erweitern", fr: "Étendre", tr: "Genişlet", tw: "延伸", uk: "Розширити"),
-        Duplicate => t!("Повторять", "Duplicate", ar: "مكررة", ja: "複製", pt: "Duplicar", zh: "复制", es: "Duplicar", de: "Duplizieren", fr: "Dupliquer", tr: "Çoğalt", tw: "同步顯示", uk: "Дублювати"),
-        PcOnly => t!("Только этот ПК", "PC screen only", ar: "شاشة الكمبيوتر  فقط", ja: "PC 画面のみ", pt: "Somente a tela do PC", zh: "仅电脑屏幕", es: "Solo la pantalla del PC", de: "Nur PC-Bildschirm", fr: "Écran du PC uniquement", tr: "Yalnızca bilgisayar ekranı", tw: "僅限電腦螢幕", uk: "Лише екран ПК"),
+        Extend => t!("Расширить", "Extend", ar: "توسيع", ja: "拡張", pt: "Estender", zh: "扩展", es: "Extender", de: "Erweitern", fr: "Étendre", tr: "Genişlet", tw: "延伸", uk: "Розширити"),
+        Duplicate => t!("Повторять", "Duplicate", ar: "تكرار", ja: "複製", pt: "Duplicar", zh: "复制", es: "Duplicar", de: "Duplizieren", fr: "Dupliquer", tr: "Çoğalt", tw: "同步顯示", uk: "Дублювати"),
+        PcOnly => t!("Только этот ПК", "PC screen only", ar: "شاشة الكمبيوتر فقط", ja: "PC 画面のみ", pt: "Somente a tela do PC", zh: "仅电脑屏幕", es: "Solo la pantalla del PC", de: "Nur PC-Bildschirm", fr: "Écran du PC uniquement", tr: "Yalnızca bilgisayar ekranı", tw: "僅限電腦螢幕", uk: "Лише екран ПК"),
         SecondOnly => t!("Только второй экран", "Second screen only", ar: "الشاشة الثانية فقط", ja: "2 番目の画面のみ", pt: "Somente a segunda tela", zh: "仅第二屏幕", es: "Solo la segunda pantalla", de: "Nur zweiter Bildschirm", fr: "Second écran uniquement", tr: "Yalnızca ikinci ekran", tw: "僅限第二個螢幕", uk: "Лише другий екран"),
     }
 }
@@ -87,7 +82,7 @@ pub(super) fn topo_name(t: display::Topo) -> &'static str {
 pub(super) fn primary_text() -> String {
     match display::monitor_info() {
         Some((_, _, _, true)) => t!("Этот дисплей основной", "This is the main display", ar: "هذه هي الشاشة الرئيسية", ja: "これがメイン ディスプレイです", pt: "Esta é a tela principal", zh: "这是主显示器", es: "Esta es la pantalla principal", de: "Das ist der Hauptbildschirm", fr: "Ceci est l’écran principal", tr: "Bu ana ekran", tw: "這是主顯示器", uk: "Цей дисплей основний").into(),
-        Some(_) => t!("Сделать основным", "Make main", ar: "جعل الرئيسي", ja: "メインにする", pt: "Tornar principal", zh: "设为主显示器", es: "Convertir en principal", de: "Zum Hauptbildschirm machen", fr: "Définir comme écran principal", tr: "Ana ekran yap", tw: "設為主顯示器", uk: "Зробити основним").into(),
+        Some(_) => t!("Сделать основным", "Make main", ar: "جعله الرئيسي", ja: "メインにする", pt: "Tornar principal", zh: "设为主显示器", es: "Convertir en principal", de: "Zum Hauptbildschirm machen", fr: "Définir comme écran principal", tr: "Ana ekran yap", tw: "設為主顯示器", uk: "Зробити основним").into(),
         None => "?".into(),
     }
 }
@@ -127,7 +122,7 @@ pub(super) fn orient_text() -> String {
 }
 
 pub(super) fn orient_names() -> [&'static str; 4] {
-    [t!("Альбомная", "Landscape", ar: "المناظر الطبيعية", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна"), t!("Книжная", "Portrait", ar: "صورة", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (umgedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "صورة شخصية (معكوسة)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (umgedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)")]
+    [t!("Альбомная", "Landscape", ar: "أفقي", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна"), t!("Книжная", "Portrait", ar: "عمودي", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова", fr: "Portrait", de: "Hochformat", tr: "Dikey"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ar: "أفقي (مقلوب)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (umgedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ar: "عمودي (مقلوب)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (umgedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)")]
 }
 
 pub(super) fn night_labels() -> Vec<String> {

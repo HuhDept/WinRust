@@ -2,6 +2,11 @@
 
 use super::*;
 
+pub(crate) unsafe fn is_open() -> bool {
+    let w = WIN.get();
+    !w.is_null() && IsWindow(w) != 0 && IsWindowVisible(w) != 0 && IsIconic(w) == 0
+}
+
 pub(crate) unsafe fn bar_settings() {
     let w = WIN.get();
     if !w.is_null() && IsWindow(w) != 0 {
@@ -70,8 +75,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             point(h, x, false);
             ReleaseCapture();
         }
+        WM_LBUTTONUP if scroll::release(h) => {}
         WM_MOUSEMOVE => {
             track_pointer(h, x, y);
+            if scroll::drag(h, y) {
+                return 0;
+            }
             if SELECTING.get() {
                 point(h, x, false);
                 return 0;
@@ -91,6 +100,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             KEYS.set(false);
             autoscroll(h, false, x, y);
             let clicked = hit(x, y);
+            if clicked == Some(Hit::Scroll) {
+                scroll::press(h, y); // an open text box stays open
+                return 0;
+            }
             if FIELD.with(|f| f.borrow().is_some()) {
                 let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(page().get(i).map(|r| &r.kind), Some(Kind::Field)));
                 if !on_field {
@@ -137,7 +150,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, Some(k));
                 }
-                None => {
+                Some(Hit::Scroll) | None => {
                     SEARCH_F.set(false); // a click outside the field blurs it
                     InvalidateRect(h, null(), 0);
                 }
@@ -152,6 +165,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CAPTURECHANGED => {
             SELECTING.set(false);
+            scroll::forget();
             MID_ON.set(false);
             KillTimer(h, MID_TIMER);
             InvalidateRect(h, null(), 0);
@@ -166,16 +180,23 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 let dy = ((pt.y - MIDS.get().1) as f32 / SCALE.get()) as i32;
                 let dead = sc(8);
                 MID_V.set(if dy.abs() <= dead { 0 } else { (dy - dead * dy.signum()) / 5 });
-                if MID_V.get() != 0 {
+                let now = crate::now_ms();
+                let (last, rest) = MID_AT.get();
+                let by = rest + MID_V.get() as f32 * now.saturating_sub(last).min(50) as f32 / 25.0;
+                MID_AT.set((now, by.fract()));
+                winrust_common::frames::next(h, MID_TIMER);
+                if by as i32 != 0 {
                     let total = TOPS.with_borrow(|v| v.last().copied().unwrap_or(0));
                     let max = max_scroll(total, content_h(h));
-                    SCROLL.set((SCROLL.get() + MID_V.get()).clamp(0, max));
+                    SCROLL.set((SCROLL.get() + by as i32).clamp(0, max));
                     POINTER.set(None);
                     InvalidateRect(h, null(), 0);
                 }
             } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
-                SLIDE.set(SLIDE.get().wrapping_add(33));
+                let now = crate::now_ms();
+                SLIDE.set(SLIDE.get().wrapping_add(now.saturating_sub(SLIDE_AT.replace(now)).min(50) as u32));
                 InvalidateRect(h, null(), 0);
+                winrust_common::frames::next(h, SLIDE_TIMER);
             } else if wp == GLIDE_TIMER as WPARAM {
                 glide(h);
             }
@@ -230,6 +251,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             KillTimer(h, SLIDE_TIMER);
             SLIDE_T.set(false);
             stop_glide(h);
+            scroll::forget();
             WIN.set(null_mut());
             HITS.set(Vec::new());
             SELECTING.set(false);

@@ -16,6 +16,7 @@ pub(super) const EDGE_TIMER: usize = 44;
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub(crate) struct Hides {
     pub(crate) start: bool,
+    pub(crate) search: bool,
     pub(crate) tray: bool,
     pub(crate) clock: bool,
     pub(crate) widgets: bool,
@@ -61,16 +62,14 @@ fn cells(entries: &[Entry], own: Option<isize>, no_pins: bool) -> Vec<usize> {
     pick(entries, own, false, no_pins)
 }
 
-/// Runs `f` with the buttons of the monitor `mon` in place of the main dock's; `f` gets their BTNS indices.
+/// Runs `f` with the buttons and the settings (own.rs) of the monitor `mon` in place of the main dock's; `f` gets their BTNS indices.
 unsafe fn with_cells<R>(mon: isize, f: impl FnOnce(&[usize]) -> R) -> R {
+    own::lend(mon, |hides, no_pins| lend_buttons(mon, hides, no_pins, f))
+}
+
+unsafe fn lend_buttons<R>(mon: isize, hides: Hides, no_pins: bool, f: impl FnOnce(&[usize]) -> R) -> R {
     let own = (crate::opt(crate::Opt::OwnMonitor) != 0).then_some(mon);
-    let list = cells(&entries(), own, crate::opt(crate::Opt::SecondNoPins) != 0);
-    let hides = Hides {
-        start: crate::opt(crate::Opt::SecondNoStart) != 0,
-        tray: crate::opt(crate::Opt::SecondNoTray) != 0,
-        clock: crate::opt(crate::Opt::SecondNoClock) != 0,
-        widgets: crate::opt(crate::Opt::SecondNoWidgets) != 0,
-    };
+    let list = cells(&entries(), own, no_pins);
     let mine: Vec<Btn> = BTNS.with_borrow(|b| list.iter().filter_map(|&i| b.get(i).cloned()).collect());
     let n = PRIMARY_N.replace(mine.len());
     let was = LENT.replace(Some(hides));
@@ -83,8 +82,9 @@ unsafe fn with_cells<R>(mon: isize, f: impl FnOnce(&[usize]) -> R) -> R {
 }
 
 /// `with_cells` for the dock `hwnd`, at its monitor's scale.
-unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
-    at_monitor(hwnd, || with_cells(crate::mon_id(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)), f))
+pub(super) unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
+    let mon = super::monitor_of(hwnd).unwrap_or_else(|| MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+    at_monitor(hwnd, || with_cells(crate::mon_id(mon), f))
 }
 
 /// A dock `w` wide and `h` high in the middle of the monitor's bottom edge, `gap` above it.
@@ -95,8 +95,7 @@ fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
 
 /// Where the dock of the monitor `m` (`id`: its `mon_id`) stands, at the scale in effect.
 pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
-    let w = with_cells(id, |_| mac::fitted_w(m[2] - m[0]));
-    centered(m, w, bar_h(), crate::dock_gap())
+    with_cells(id, |_| centered(m, mac::fitted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
 }
 
 /// Paints a dock: its glass, then `content` over it.
@@ -117,19 +116,23 @@ unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
     if !dc.is_null() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (w * h) as usize).fill(0);
         let _frame = liquid::frame(dc, bits, w, h);
+        liquid::home(super::dock_anim::home_pos(hwnd));
         liquid::base(hwnd, bits, w, h, mac::radius(h), liquid::Mat::Bar, true);
+        liquid::home(None);
         SetBkMode(dc, TRANSPARENT as i32);
         let fonts = bar_fonts();
         let of = SelectObject(dc, fonts[0]);
         content(dc, cr, fonts);
         liquid::present(hwnd, dc, bits, w, h);
         SelectObject(dc, of);
+        super::dock_anim::note_painted(hwnd);
     }
     EndPaint(hwnd, &ps);
 }
 
-/// Where the dock's window is now, shown or not.
+/// Where the dock's window stands at rest, shown or not.
 pub(super) unsafe fn stands(hwnd: HWND) -> [i32; 4] {
+    if let Some(r) = super::dock_anim::home_rect(hwnd) { return r; }
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
     [r.left, r.top, r.right, r.bottom]
@@ -162,8 +165,11 @@ pub(super) unsafe fn follow(hwnd: HWND) {
     KillTimer(hwnd, FOLLOW_TIMER);
     let Some((_, m)) = bars().into_iter().find(|b| b.0 == hwnd) else { return };
     let b = real_bar(m);
-    SetWindowPos(hwnd, null_mut(), b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOZORDER | SWP_NOACTIVATE);
-    InvalidateRect(hwnd, null(), 0);
+    at_monitor(hwnd, || {
+        let (px, py) = super::dock_anim::update_home(hwnd, b, m[3]);
+        SetWindowPos(hwnd, null_mut(), px, py, b[2] - b[0], b[3] - b[1], SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, null(), 0);
+    });
 }
 
 /// The BTNS index or the element at `x`.
@@ -255,6 +261,7 @@ pub(super) unsafe fn press(hwnd: HWND, h: i32) {
 /// Forgets the dock `hwnd`, which closes.
 pub(super) unsafe fn forget(hwnd: HWND) {
     watch(hwnd, false);
+    super::dock_anim::forget(hwnd);
     STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize)));
     liquid::forget(hwnd);
 }
@@ -268,14 +275,19 @@ pub(super) unsafe fn refresh(hwnd: HWND) {
 
 /// Once a second, as `mac::tick` for the main dock: the glass is made anew when what lies under it moved.
 pub(crate) unsafe fn tick() {
+    if own::changed() {
+        sync();
+        liquid::sync_gpu();
+        bars().into_iter().for_each(|(w, _)| refresh(w));
+    }
     let fg = GetForegroundWindow();
-    let every = i18n::style::glass_cfg().look as u32;
     let age = AGE.get().wrapping_add(1);
     AGE.set(age);
-    for (w, _) in bars() {
-        if IsWindowVisible(w) == 0 {
+    for (w, m) in bars() {
+        if IsWindowVisible(w) == 0 || super::dock_anim::is_sliding(w) {
             continue;
         }
+        let every = own::lend(own::id_of(m), |_, _| i18n::style::glass_cfg().look as u32);
         let now = mac::under(fg, w);
         let was = STATES.with_borrow_mut(|s| std::mem::replace(&mut s.entry(w as isize).or_default().under, now));
         let due = now.0 && every > 0 && age.is_multiple_of(every) && HOT.get().1 == NONE && !fly::any_open();

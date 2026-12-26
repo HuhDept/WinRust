@@ -64,20 +64,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
         },
         UndoAction::Move(pairs) => move_back(h, pairs),
         UndoAction::Renames(pairs) => rename_many(h, pairs, true),
-        UndoAction::Copy(pairs) => {
-            let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            if before.is_empty() { return noop(); }
-            let dests: Vec<PathBuf> = before.iter().map(|(_, dst)| dst.clone()).collect();
-            let outcome = jobs::recycle_modal(h as isize, &dests, false).outcome;
-            let completed: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_err()).cloned().collect();
-            let remaining: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            let error = match outcome { sh::Outcome::Failed(e) => Some(e), _ => None };
-            UndoOutcome {
-                remaining: (!remaining.is_empty()).then_some(UndoAction::Copy(remaining)),
-                completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)),
-                error,
-            }
-        }
+        UndoAction::Copy(items) => super::copies::undo(h, items),
         UndoAction::Layout { before, .. } => match layouts::apply_snapshot(before) {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
@@ -132,7 +119,7 @@ fn unsupported_text() -> &'static str {
 }
 
 fn wait_text() -> &'static str {
-    t!("Дождитесь окончания текущей операции", "Wait for the current file operation to finish", ar: "انتظر حتى تنتهي عملية الملف الحالية", ja: "現在のファイル操作が終わるまでお待ちください", pt: "Aguarde o término da operação de arquivo atual", zh: "请等待当前文件操作完成", es: "Espere a que termine la operación de archivo actual", de: "Warten Sie, bis der aktuelle Dateivorgang beendet ist", fr: "Attendez la fin de l’opération de fichier en cours", tr: "Mevcut dosya işleminin bitmesini bekleyin", tw: "請等待目前的檔案操作完成", ko: "현재 파일 작업이 끝날 때까지 기다리세요", uk: "Дочекайтеся завершення поточної операції")
+    t!("Дождитесь окончания текущей операции", "Wait for the current file operation to finish", ar: "انتظر انتهاء عملية الملف الحالية", ja: "現在のファイル操作が終わるまでお待ちください", pt: "Aguarde o término da operação de arquivo atual", zh: "请等待当前文件操作完成", es: "Espere a que termine la operación de archivo actual", de: "Warten Sie, bis der aktuelle Dateivorgang beendet ist", fr: "Attendez la fin de l’opération de fichier en cours", tr: "Mevcut dosya işleminin bitmesini bekleyin", tw: "請等待目前的檔案操作完成", ko: "현재 파일 작업이 끝날 때까지 기다리세요", uk: "Дочекайтеся завершення поточної операції")
 }
 
 /// A delete cannot be queued behind the running job: say so instead of doing nothing.

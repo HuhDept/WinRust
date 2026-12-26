@@ -62,10 +62,19 @@ fn wipe(p: &Path, min_age: std::time::Duration) {
 }
 
 /// Neither written nor created within `age` (a folder: nothing inside it either).
-fn older(p: &Path, age: std::time::Duration) -> bool {
+fn older(p: &Path, age: std::time::Duration) -> bool { older_depth(p, age, 64) }
+
+fn older_depth(p: &Path, age: std::time::Duration, depth: usize) -> bool {
     let Ok(m) = p.symlink_metadata() else { return false };
-    let own = [m.modified(), m.created()].into_iter().flatten().all(|t| t.elapsed().is_ok_and(|e| e >= age));
-    own && (!m.is_dir() || fs::read_dir(p).into_iter().flatten().flatten().all(|e| older(&e.path(), age)))
+    let own = [m.modified(), m.created()].into_iter().all(|t| t.is_ok_and(|t| t.elapsed().is_ok_and(|e| e >= age)));
+    if !own || m.file_type().is_symlink() || !m.is_dir() { return own; }
+    if depth == 0 { return false; }
+    let Ok(rd) = fs::read_dir(p) else { return false };
+    for e in rd {
+        let Ok(e) = e else { return false };
+        if !older_depth(&e.path(), age, depth - 1) { return false; }
+    }
+    true
 }
 
 /// `path_of(recs, id, _).1`, capped at `cap`, without building the path: stops walking once `cap` parts are counted.
@@ -138,7 +147,7 @@ fn main() {
         let j = |v: &[(String, u64)]| v.iter().map(|(p, s)| format!("{{\"path\":\"{}\",\"bytes\":{s}}}", json_escape(p))).collect::<Vec<_>>().join(",");
         println!("{{\"drive\":\"{drive}\",\"folders\":[{}],\"files\":[{}]}}", j(&d), j(&f));
     } else {
-        println!("{}", tf!("{drive}: записей {0}, всего {1} ({2}), {3:.2} с", "{drive}: {0} records, {1} total ({2}), {3:.2}s", ar: "{drive}: سجلات {0}، إجمالي {1} ({2})، {3:.2}s", ja: "{drive}: {0} レコード、合計 {1} ({2})、{3:.2} 秒", pt: "{drive}: {0} registros, {1} no total ({2}), {3:.2}s", zh: "{drive}: {0} 条记录，共 {1}（{2}），{3:.2} 秒", es: "{drive}: {0} registros, {1} en total ({2}), {3:.2}s", de: "{drive}: {0} Einträge, {1} gesamt ({2}), {3:.2} s", fr: "{drive} : {0} enregistrements, {1} au total ({2}), {3 :.2}s", tr: "{drive}: {0} kayıt, toplam {1} ({2}), {3:.2} sn", tw: "{drive}: {0} 筆記錄，總計 {1}（{2}），{3:.2} 秒", uk: "{drive}: записів {0}, усього {1} ({2}), {3:.2} с", recs.len(), human(tot.get(&ROOT).copied().unwrap_or(0)), if logical { t!("логический", "logical", ar: "منطقي", ja: "論理", pt: "lógico", zh: "逻辑大小", es: "lógico", de: "logisch", fr: "logique", tr: "mantıksal", tw: "邏輯大小", uk: "логічний") } else { t!("на диске", "on disk", ar: "على القرص", ja: "ディスク上", pt: "no disco", zh: "占用空间", es: "en disco", de: "auf dem Datenträger", fr: "sur le disque", tr: "diskte", tw: "磁碟佔用", uk: "на диску") }, t.elapsed().as_secs_f32()));
+        println!("{}", tf!("{drive}: записей {0}, всего {1} ({2}), {3:.2} с", "{drive}: {0} records, {1} total ({2}), {3:.2}s", ar: "{drive}: {0} سجل، {1} إجمالًا ({2})، {3:.2}s", ja: "{drive}: {0} レコード、合計 {1} ({2})、{3:.2} 秒", pt: "{drive}: {0} registros, {1} no total ({2}), {3:.2}s", zh: "{drive}: {0} 条记录，共 {1}（{2}），{3:.2} 秒", es: "{drive}: {0} registros, {1} en total ({2}), {3:.2}s", de: "{drive}: {0} Einträge, {1} gesamt ({2}), {3:.2} s", fr: "{drive} : {0} enregistrements, {1} au total ({2}), {3 :.2}s", tr: "{drive}: {0} kayıt, toplam {1} ({2}), {3:.2} sn", tw: "{drive}: {0} 筆記錄，總計 {1}（{2}），{3:.2} 秒", uk: "{drive}: записів {0}, усього {1} ({2}), {3:.2} с", recs.len(), human(tot.get(&ROOT).copied().unwrap_or(0)), if logical { t!("логический", "logical", ar: "منطقي", ja: "論理", pt: "lógico", zh: "逻辑大小", es: "lógico", de: "logisch", fr: "logique", tr: "mantıksal", tw: "邏輯大小", uk: "логічний") } else { t!("на диске", "on disk", ar: "على القرص", ja: "ディスク上", pt: "no disco", zh: "占用空间", es: "en disco", de: "auf dem Datenträger", fr: "sur le disque", tr: "diskte", tw: "磁碟佔用", uk: "на диску") }, t.elapsed().as_secs_f32()));
         println!("{}", tf!("\nПапки (глубина <= {depth}):", "\nFolders (depth <= {depth}):", ar: "\nالمجلدات (العمق <= {depth}):", ja: "\nフォルダー (深さ <= {depth}):", pt: "\nPastas (profundidade <= {depth}):", zh: "\n文件夹（深度 <= {depth}）：", es: "\nCarpetas (profundidad <= {depth}):", de: "\nOrdner (Tiefe <= {depth}):", fr: "\nDossiers (profondeur <= {depth}) :", tr: "\nKlasörler (derinlik <= {depth}):", tw: "\n資料夾（深度 <= {depth}）：", uk: "\nТеки (глибина <= {depth}):"));
         for (p, s) in &d { println!("{:>10}  {p}", human(*s)); }
         println!("{}", t!("\nФайлы:", "\nFiles:", ar: "\nالملفات:", ja: "\nファイル:", pt: "\nArquivos:", zh: "\n文件：", es: "\nArchivos:", de: "\nDateien:", fr: "\nFichiers :", tr: "\nDosyalar:", tw: "\n檔案：", uk: "\nФайли:"));
@@ -276,6 +285,37 @@ mod tests {
         let there = ["new", "new/old", "old"].map(|p| d.join(p).exists());
         fs::remove_dir_all(&d).unwrap();
         assert_eq!(there, [true, false, false], "a folder made just now stays, old ones go");
+    }
+
+    #[test]
+    fn older_fails_closed_on_missing_and_unreadable_dirs() {
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+        struct Guard(PathBuf, PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new(winrust_common::launch::system_program("icacls"))
+                    .arg(&self.1).args(["/remove:d", "*S-1-1-0", "/Q"]).output();
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let d = env::temp_dir().join(format!("rs-du-test-older-unreadable-{}", std::process::id()));
+        let locked = d.join("locked");
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(locked.join("inner")).unwrap();
+        let _guard = Guard(d.clone(), locked.clone());
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for p in [locked.join("inner"), locked.clone()] {
+            let f = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(p).unwrap();
+            f.set_times(fs::FileTimes::new().set_created(old).set_modified(old)).unwrap();
+        }
+        assert!(!older(&d.join("missing"), std::time::Duration::ZERO));
+        assert!(older(&locked, std::time::Duration::from_secs(3600)));
+        assert!(std::process::Command::new(winrust_common::launch::system_program("icacls"))
+            .arg(&locked).args(["/deny", "*S-1-1-0:(RD)", "/Q"]).output().unwrap().status.success());
+        assert!(locked.symlink_metadata().is_ok() && fs::read_dir(&locked).is_err());
+        assert!(!older(&locked, std::time::Duration::from_secs(3600)));
+        wipe(&d, std::time::Duration::from_secs(3600));
+        assert!(locked.exists(), "unreadable folder must not be wiped");
     }
 
     #[test]

@@ -15,9 +15,9 @@ pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String,
             v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
         if n.profile.is_some() {
-            v.push((t!("Забыть сеть", "Forget network", ar: "ننسى الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
+            v.push((t!("Забыть сеть", "Forget network", ar: "نسيان الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
         }
-        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة...", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
+        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
         v
     })
 }
@@ -49,23 +49,28 @@ pub(super) fn more(tile: u8) -> Option<Act> {
     }
 }
 
-/// Start's power buttons, see `start_power`.
-pub(super) fn power_order() -> &'static [u8] {
+/// Start's supported power buttons on this machine (system capabilities only), see `start_power`.
+pub(crate) fn base_power_order() -> &'static [u8] {
     static ORDER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     ORDER.get_or_init(|| crate::start_power(winrust_common::power::can_hibernate(), crate::has_other_accounts()))
+}
+
+/// Start's visible power buttons, filtered live by `Opt::HideStartPower`.
+pub(super) fn power_order() -> Vec<u8> {
+    crate::visible_start_power(base_power_order(), crate::opt(Opt::HideStartPower))
 }
 
 /// A power button's icon and what it is called.
 pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
-        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати")),
-        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон")),
-        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження")),
-        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "اغلاق", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу")),
-        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід")),
+        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати", fr: "Verrouiller", de: "Sperren", tr: "Kilitle")),
+        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон", fr: "Mettre en veille", de: "Energie sparen", tr: "Uyku")),
+        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat")),
+        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "إيقاف التشغيل", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat")),
+        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід", fr: "Se déconnecter", de: "Abmelden", tr: "Oturumu kapat")),
         6 => ("\u{E748}", t!("Сменить пользователя", "Switch user", ar: "تبديل المستخدم", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
-        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "السبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація")),
+        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "الإسبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація", fr: "Mettre en veille prolongée", de: "Ruhezustand", tr: "Hazırda beklet")),
     }
 }
 
@@ -73,9 +78,7 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
 /// A right click while a menu is open replaces it.
 pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
-    if is_open(Kind::Menu) {
-        close_now();
-    }
+    let old = detach_for_replace();
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
@@ -83,7 +86,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
     MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
-    toggle(Kind::Menu);
+    open_panel_replacing(Kind::Menu, old);
 }
 
 /// Moves the mark of the current choice in the open menu to row `on`.
@@ -205,9 +208,9 @@ pub fn context_menu(x: i32) {
     let mut ids: Vec<Option<B>> = Vec::new();
     if let Some(kind) = crate::arrange::undo_kind() {
         items.push(MItem::new(match kind {
-            B::Cascade => tf!("Отменить «Окна каскадом»", "Undo Cascade windows", ar: "التراجع عن النوافذ المتتالية", ja: "「重ねて表示」を元に戻す", pt: "Desfazer Janelas em cascata", zh: "撤销层叠窗口", es: "Deshacer Mostrar ventanas en cascada", de: "Fenster überlappen rückgängig machen", fr: "Annuler Fenêtres en cascade", tr: "Pencereleri basamakla geri al", tw: "復原層疊顯示視窗", uk: "Скасувати «Вікна каскадом»"),
-            B::Stacked => tf!("Отменить «Окна стопкой»", "Undo Show windows stacked", ar: "تراجع عن إظهار النوافذ المكدسة", ja: "「上下に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas empilhadas", zh: "撤销堆叠显示窗口", es: "Deshacer Mostrar ventanas apiladas", de: "Fenster stapeln rückgängig machen", fr: "Annuler Afficher les fenêtres empilées", tr: "Pencereleri yığın yap geri al", tw: "復原堆疊顯示視窗", uk: "Скасувати «Вікна стосом»"),
-            _ => tf!("Отменить «Окна рядом»", "Undo Show windows side by side", ar: "تراجع عن إظهار النوافذ جنبًا إلى جنب", ja: "「横に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas lado a lado", zh: "撤销并排显示窗口", es: "Deshacer Mostrar ventanas en paralelo", de: "Fenster nebeneinander anzeigen rückgängig machen", fr: "Annuler Afficher les fenêtres côte à côte", tr: "Pencereleri yan yana göster geri al", tw: "復原並排顯示視窗", uk: "Скасувати «Вікна поруч»"),
+            B::Cascade => tf!("Отменить «Окна каскадом»", "Undo Cascade windows", ar: "التراجع عن ترتيب النوافذ المتتالي", ja: "「重ねて表示」を元に戻す", pt: "Desfazer Janelas em cascata", zh: "撤销层叠窗口", es: "Deshacer Mostrar ventanas en cascada", de: "Fenster überlappen rückgängig machen", fr: "Annuler Fenêtres en cascade", tr: "Pencereleri basamakla geri al", tw: "復原層疊顯示視窗", uk: "Скасувати «Вікна каскадом»"),
+            B::Stacked => tf!("Отменить «Окна стопкой»", "Undo Show windows stacked", ar: "التراجع عن إظهار النوافذ مكدّسة", ja: "「上下に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas empilhadas", zh: "撤销堆叠显示窗口", es: "Deshacer Mostrar ventanas apiladas", de: "Fenster stapeln rückgängig machen", fr: "Annuler Afficher les fenêtres empilées", tr: "Pencereleri yığın yap geri al", tw: "復原堆疊顯示視窗", uk: "Скасувати «Вікна стосом»"),
+            _ => tf!("Отменить «Окна рядом»", "Undo Show windows side by side", ar: "التراجع عن إظهار النوافذ جنبًا إلى جنب", ja: "「横に並べて表示」を元に戻す", pt: "Desfazer Mostrar janelas lado a lado", zh: "撤销并排显示窗口", es: "Deshacer Mostrar ventanas en paralelo", de: "Fenster nebeneinander anzeigen rückgängig machen", fr: "Annuler Afficher les fenêtres côte à côte", tr: "Pencereleri yan yana göster geri al", tw: "復原並排顯示視窗", uk: "Скасувати «Вікна поруч»"),
         }));
         ids.push(None);
     }
@@ -237,7 +240,10 @@ pub fn context_menu(x: i32) {
         ids.push(Some(i));
     }
     menu(x, None, items, move |i| unsafe {
-        match ids.get(i).copied().flatten() {
+        let choice = ids.get(i).copied().flatten();
+        // The isolated preview can show the confirmation, but never perform a command.
+        if PREVIEW.load(Relaxed) && choice != Some(B::CloseBar) { return; }
+        match choice {
             None => crate::arrange::undo(), // the undo row at the top
             Some(B::Cascade) => crate::arrange::arrange(B::Cascade),
             Some(B::Stacked) => crate::arrange::arrange(B::Stacked),

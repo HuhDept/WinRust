@@ -49,7 +49,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             return 0; // rows under an open list do not light up
         }
-        let (changed, on_back) = APP.with_borrow_mut(|a| {
+        let (changed, nav_changed, on_back) = APP.with_borrow_mut(|a| {
             let p = |v: i32| v * a.dpi / 96;
             let nav = if x < p(SIDE) { sidebar::at(a, x, y, rc.bottom) } else { None };
             let now = if x < p(SIDE) || (chrome::on_track(a, rc.right, x, y) && view_max(a, rc.right, rc.bottom) > 0) {
@@ -61,18 +61,20 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
                 topbar_opts::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
-                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder)))
+                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::Detail(menu::Detail::Info(..)))))
             };
             let changed = std::mem::replace(&mut a.hover, now) != now;
             if changed {
                 a.keyed = None;
             }
-            let changed = std::mem::replace(&mut a.nav_hover, nav) != nav || changed;
-            (changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
+            let nav_changed = std::mem::replace(&mut a.nav_hover, nav) != nav;
+            (changed, nav_changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
         });
         let back = fx::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
             InvalidateRect(hwnd, null(), 0);
+        } else if nav_changed {
+            draw::invalidate_sidebar(hwnd, rc);
         }
         0
 }
@@ -86,13 +88,16 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             if !search.is_null() {
                 let r = search_rect(rc.right, APP.with_borrow(|a| a.dpi)).0;
                 if PtInRect(&r, POINT { x, y }) != 0 {
+                    APP.with_borrow_mut(|a| a.armed = None);
                     SetFocus(search);
                     return 0;
                 }
             }
         if let Some(picked) = APP.with_borrow_mut(|a| {
             let it = pick_item(a, rc.right, rc.bottom, x, y);
-            a.pick.take().map(|pk| it.map(|i| (pk.op, i)))
+            let pk = a.pick.take();
+            if pk.is_some() { a.armed = None; } // a click in or around an open list disarms
+            pk.map(|pk| it.map(|i| (pk.op, i)))
         }) {
             if let Some((op, i)) = picked {
                 choose(hwnd, op, i);
@@ -111,7 +116,12 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
             return 0;
         }
-        match click(x, y, rc.right, rc.bottom) {
+        let act = click(x, y, rc.right, rc.bottom);
+        // anything that is not a command row (a header, the sidebar, a blank margin) disarms a pending delete
+        if !matches!(&act, Some(Act::Cmd(_))) {
+            APP.with_borrow_mut(|a| a.armed = None);
+        }
+        match act {
             Some(Act::Do(Op::Radio)) => {
                 wifi::set_radio(!RADIO.get().is_some_and(|r| r.0));
                 SetTimer(hwnd, 2, 1500, None);
@@ -132,7 +142,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
                     security::close_view();
-                    topbar_opts::close_view();
+                    topbar_opts::go_cards();
                     go_home(hwnd);
                 }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
@@ -179,6 +189,21 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 menu::set(&clsid, on);
                 refresh_page(hwnd);
             }
+            Some(Act::MenuToggle(clsid)) => {
+                menu::toggle_open(&clsid);
+                refresh_page(hwnd);
+                if menu::is_open(&clsid) {
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    APP.with_borrow_mut(|a| {
+                        let ch = rc.bottom * 96 / a.dpi.max(1);
+                        if let Some(pg) = a.pages.get(a.page) {
+                            a.scroll = reveal_open_menu(&pg.rows, a.scroll, ch);
+                        }
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
             Some(Act::Wifi(n)) => wifi_click(hwnd, n),
             Some(Act::Adapter(name)) => {
                 EXPANDED.with_borrow_mut(|e| *e = if e.as_deref() == Some(name.as_str()) { None } else { Some(name) });
@@ -204,31 +229,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
         match wp as u16 {
-            VK_ESCAPE | VK_UP | VK_DOWN | VK_RETURN if APP.with_borrow(|a| a.pick.is_some()) => {
-                // keys in an open list: arrows move, Enter chooses, Esc closes
-                let key = wp as u16;
-                let go = APP.with_borrow_mut(|a| {
-                    let pk = a.pick.as_mut()?;
-                    let n = pk.items.len();
-                    match key {
-                        VK_UP | VK_DOWN => {
-                            let h = pk.hover.map_or(0, |h| if key == VK_UP { h.saturating_sub(1) } else { (h + 1).min(n - 1) });
-                            pk.hover = Some(h);
-                            pk.top = pk.top.min(h).max((h + 1).saturating_sub(PICK_MAX));
-                            None
-                        }
-                        VK_RETURN => a.pick.take().and_then(|pk| pk.hover.map(|h| (pk.op, h))),
-                        _ => {
-                            a.pick = None;
-                            None
-                        }
-                    }
-                });
-                if let Some((op, i)) = go {
-                    choose(hwnd, op, i);
-                }
-                InvalidateRect(hwnd, null(), 0);
-            }
+            k if APP.with_borrow(|a| a.pick.is_some()) && pick_keys::press(hwnd, k) => {}
             VK_K if GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if !APP.with_borrow(|a| !a.home && a.page == APPS_PAGE) && GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
             VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.page == APPS_PAGE) => {
@@ -254,12 +255,12 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }
-            // a page without a working wheel: Page Up / Page Down scroll it
-            k @ (VK_PRIOR | VK_NEXT) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
+            // a page without a working wheel: Page Up / Page Down scroll it, Home / End go to its ends
+            k @ (VK_PRIOR | VK_NEXT | VK_HOME | VK_END) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
                 let mut rc: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut rc);
-                let page = chrome::page_height(rc.bottom, APP.with_borrow(|a| a.dpi));
-                clamp_scroll(hwnd, if k == VK_PRIOR { -page } else { page });
+                let page = if matches!(k, VK_HOME | VK_END) { 1 << 24 } else { chrome::page_height(rc.bottom, APP.with_borrow(|a| a.dpi)) };
+                clamp_scroll(hwnd, if matches!(k, VK_PRIOR | VK_HOME) { -page } else { page });
                 InvalidateRect(hwnd, null(), 0);
             }
             _ => {}
@@ -281,8 +282,8 @@ fn step_page(cur: usize, len: usize, up: bool, visible: impl Fn(usize) -> bool) 
 #[test]
 fn arrow_keys_skip_hidden_topbar_page() {
     let vis = |i| page_visible_with(i, false);
-    assert_eq!(step_page(PERSONAL_PAGE, PAGE_KEYS.len(), false, vis), MENU_PAGE);
-    assert_eq!(step_page(MENU_PAGE, PAGE_KEYS.len(), true, vis), PERSONAL_PAGE);
+    assert_eq!(step_page(WALL_PAGE, PAGE_KEYS.len(), false, vis), MENU_PAGE);
+    assert_eq!(step_page(MENU_PAGE, PAGE_KEYS.len(), true, vis), WALL_PAGE);
     assert_eq!(step_page(0, PAGE_KEYS.len(), true, vis), 0);
     assert_eq!(step_page(PAGE_KEYS.len() - 1, PAGE_KEYS.len(), false, vis), PAGE_KEYS.len() - 1);
 }

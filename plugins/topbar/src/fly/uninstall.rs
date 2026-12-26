@@ -45,6 +45,7 @@ fn powershell(script: &str) -> Result<String, String> {
     const BELOW_NORMAL: u32 = 0x4000;
     let script = format!("$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(); try {{ {script} }} catch {{ $_.Exception.Message; exit 1 }}");
     let out = Command::new(winrust_common::launch::system_program("powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("PSModulePath", winrust_common::launch::system_modules())
         .creation_flags(NO_WINDOW | BELOW_NORMAL).output().map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() { Ok(text) } else if text.is_empty() { Err(out.status.to_string()) } else { Err(text) }
@@ -88,7 +89,7 @@ pub(super) unsafe fn ask(path: &str) {
     let Some(family) = family_of(path) else { return };
     let id = path.strip_prefix(r"shell:AppsFolder\").unwrap_or(path);
     let name = APP_NAMES.lock().unwrap().as_ref().map_or_else(|| vec![family.clone()], |(_, ids)| names_of(ids, id)).join(", ");
-    let question = tf!("Удалить «{}»?\nПриложение и его данные будут удалены для вашей учётной записи.", "Uninstall \"{}\"?\nThe app and its data will be removed for your account.", ar: "هل تريد إلغاء تثبيت \"{}\"؟\nسيُحذف التطبيق وبياناته من حسابك.", ja: "「{}」をアンインストールしますか?\nアプリとそのデータがこのアカウントから削除されます。", pt: "Desinstalar \"{}\"?\nO app e os dados dele serão removidos da sua conta.", zh: "要卸载“{}”吗？\n将从你的帐户中删除该应用及其数据。", cs: "Odinstalovat „{}“?\nAplikace a její data budou odebrány z vašeho účtu.", es: "¿Desinstalar «{}»?\nLa aplicación y sus datos se quitarán de tu cuenta.", de: "„{}“ deinstallieren?\nDie App und ihre Daten werden für Ihr Konto entfernt.", fr: "Désinstaller « {} » ?\nL’application et ses données seront supprimées pour votre compte.", tr: "\"{}\" kaldırılsın mı?\nUygulama ve verileri hesabınızdan kaldırılacak.", tw: "要解除安裝「{}」嗎？\n應用程式及其資料將從您的帳戶中移除。", ko: "\"{}\"을(를) 제거할까요?\n앱과 앱 데이터가 이 계정에서 제거됩니다.", uk: "Видалити «{}»?\nПрограму та її дані буде видалено для вашого облікового запису.", name);
+    let question = tf!("Удалить «{}»?\nПриложение и его данные будут удалены для вашей учётной записи.", "Uninstall \"{}\"?\nThe app and its data will be removed for your account.", ar: "إلغاء تثبيت \"{}\"؟\nستتم إزالة التطبيق وبياناته لحسابك.", ja: "「{}」をアンインストールしますか?\nアプリとそのデータがこのアカウントから削除されます。", pt: "Desinstalar \"{}\"?\nO app e os dados dele serão removidos da sua conta.", zh: "要卸载“{}”吗？\n将从你的帐户中删除该应用及其数据。", cs: "Odinstalovat „{}“?\nAplikace a její data budou odebrány z vašeho účtu.", es: "¿Desinstalar «{}»?\nLa aplicación y sus datos se quitarán de tu cuenta.", de: "„{}“ deinstallieren?\nDie App und ihre Daten werden für Ihr Konto entfernt.", fr: "Désinstaller « {} » ?\nL’application et ses données seront supprimées pour votre compte.", tr: "\"{}\" kaldırılsın mı?\nUygulama ve verileri hesabınızdan kaldırılacak.", tw: "要解除安裝「{}」嗎？\n應用程式及其資料將從您的帳戶中移除。", ko: "\"{}\"을(를) 제거할까요?\n앱과 앱 데이터가 이 계정에서 제거됩니다.", uk: "Видалити «{}»?\nПрограму та її дані буде видалено для вашого облікового запису.", name);
     if !crate::confirm("\u{E74D}", question, label(), true) {
         return;
     }

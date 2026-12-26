@@ -27,7 +27,7 @@ fn color_name(i: usize) -> &'static str {
 }
 
 pub(crate) fn menu_label() -> &'static str {
-    t!("Цветная метка", "Color label", ar: "وسم لوني", ja: "色ラベル", pt: "Etiqueta de cor", zh: "颜色标签", es: "Etiqueta de color", de: "Farbmarkierung", fr: "Étiquette de couleur", tr: "Renk etiketi", tw: "顏色標籤", ko: "색 라벨", uk: "Кольорова мітка")
+    t!("Цветная метка", "Color label", ar: "تسمية لونية", ja: "色ラベル", pt: "Etiqueta de cor", zh: "颜色标签", es: "Etiqueta de color", de: "Farbmarkierung", fr: "Étiquette de couleur", tr: "Renk etiketi", tw: "顏色標籤", ko: "색 라벨", uk: "Кольорова мітка")
 }
 
 pub(crate) fn favorites_label() -> &'static str {
@@ -139,7 +139,7 @@ unsafe fn fill_menu(m: HMENU, folder: &Path) -> Spots {
     if now.is_some() {
         unsafe {
             menu::sep(m);
-            menu::item(m, (MENU_COLOR + COLORS.len() as u32) as usize, "\u{E711}", t!("Убрать метку", "Remove label", ar: "إزالة الوسم", ja: "ラベルを外す", pt: "Remover etiqueta", zh: "移除标签", es: "Quitar etiqueta", de: "Markierung entfernen", fr: "Retirer l’étiquette", tr: "Etiketi kaldır", tw: "移除標籤", ko: "라벨 제거", uk: "Прибрати мітку"), false);
+            menu::item(m, (MENU_COLOR + COLORS.len() as u32) as usize, "\u{E711}", t!("Убрать метку", "Remove label", ar: "إزالة التسمية", ja: "ラベルを外す", pt: "Remover etiqueta", zh: "移除标签", es: "Quitar etiqueta", de: "Markierung entfernen", fr: "Retirer l’étiquette", tr: "Etiketi kaldır", tw: "移除標籤", ko: "라벨 제거", uk: "Прибрати мітку"), false);
         }
     }
     spots
@@ -171,7 +171,7 @@ pub(crate) fn is_color(id: u32) -> bool { (MENU_COLOR..=MENU_COLOR + COLORS.len(
 pub(crate) fn pick(h: HWND, folder: &Path, id: u32) {
     let color = Some((id - MENU_COLOR) as usize).filter(|&i| i < COLORS.len());
     if let Err(e) = set(folder, color) {
-        return warn(h, &tf!("Не удалось сохранить метку: {}", "Couldn't save the label: {}", ar: "تعذر حفظ الوسم: {}", ja: "ラベルを保存できませんでした: {}", pt: "Não foi possível salvar a etiqueta: {}", zh: "无法保存标签：{}", es: "No se pudo guardar la etiqueta: {}", de: "Markierung konnte nicht gespeichert werden: {}", fr: "Impossible d’enregistrer l’étiquette : {}", tr: "Etiket kaydedilemedi: {}", tw: "無法儲存標籤：{}", ko: "라벨을 저장할 수 없습니다: {}", uk: "Не вдалося зберегти мітку: {}", e));
+        return warn(h, &tf!("Не удалось сохранить метку: {}", "Couldn't save the label: {}", ar: "تعذر حفظ التسمية: {}", ja: "ラベルを保存できませんでした: {}", pt: "Não foi possível salvar a etiqueta: {}", zh: "无法保存标签：{}", es: "No se pudo guardar la etiqueta: {}", de: "Markierung konnte nicht gespeichert werden: {}", fr: "Impossible d’enregistrer l’étiquette : {}", tr: "Etiket kaydedilemedi: {}", tw: "無法儲存標籤：{}", ko: "라벨을 저장할 수 없습니다: {}", uk: "Не вдалося зберегти мітку: {}", e));
     }
     ui::nav_refresh_pins();
     let message = pins::changed_msg();

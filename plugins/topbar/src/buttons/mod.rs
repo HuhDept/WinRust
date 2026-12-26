@@ -13,6 +13,7 @@ thread_local! {
 
 
 mod build;
+mod order;
 mod status;
 mod drag;
 mod layout;
@@ -20,14 +21,14 @@ mod layout;
 pub(crate) use build::{refresh_buttons, in_seen_order, mon_id, primary_n};
 #[cfg(test)]
 pub(crate) use build::by_monitor;
-pub(crate) use status::{refresh, refresh_windows, refresh_status};
+pub(crate) use status::{on_power_broadcast, refresh, refresh_windows, refresh_status, prune_eject_icons};
 pub(crate) use status::win_meta;
 #[cfg(test)]
 pub(crate) use status::announce_due;
 pub(crate) use drag::{slot_key, compute_widths, glide_frame, slide_x, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};
 #[cfg(test)]
 pub(crate) use drag::{move_item, drag_slot};
-pub(crate) use layout::{layout, hit};
+pub(crate) use layout::{layout, layout_with_inset, hit};
 #[cfg(test)]
 use build::note_seen;
 

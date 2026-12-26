@@ -48,15 +48,16 @@ impl Surface {
 
 #[derive(Hash, PartialEq, Eq, Clone)]
 struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
-struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _buf: Box<[u32]> }
+struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
     pub sys_idx: i32,
+    pub link: bool,
     pub x: i32,
     pub y: i32,
 }
@@ -64,6 +65,7 @@ pub struct DragGhostIcon {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DragGhost {
     pub icons: Vec<DragGhostIcon>,
+    pub insert: Option<[i32; 4]>,
 }
 
 #[derive(Default)]
@@ -96,6 +98,7 @@ thread_local! {
     static STATE: RefCell<DeskState> = RefCell::new(DeskState { hot: -1, ..Default::default() });
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
+    static LABEL_TICK: Cell<u64> = const { Cell::new(0) };
     static SYS_FONT: RefCell<Option<(String, i32, LOGFONTW)>> = const { RefCell::new(None) };
 }
 
@@ -168,14 +171,36 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
     out
 }
 
+/// Composites crisp white glyph alpha into premultiplied PARGB with no drop shadow.
+pub fn composite_white_no_shadow(text_alpha: &[u8], w: usize, h: usize) -> Vec<u32> {
+    if w == 0 || h == 0 || text_alpha.len() < w * h { return vec![]; }
+    text_alpha[..w * h].iter().map(|&a| {
+        let a = a as u32;
+        (a << 24) | (a << 16) | (a << 8) | a
+    }).collect()
+}
 
+/// Composites desktop icon label glyphs into premultiplied PARGB, with or without a drop shadow.
+pub fn composite_label(text_alpha: &[u8], w: usize, h: usize, shadow: bool) -> Vec<u32> {
+    if shadow {
+        composite_white_over_shadow(text_alpha, w, h, 1, 1)
+    } else {
+        composite_white_no_shadow(text_alpha, w, h)
+    }
+}
+
+
+mod edit_box;
 mod font;
 mod input;
 mod label;
+mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+pub(crate) use font::{label_font_px, label_max_width, wrap_label};
+pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
-use font::{font_family_candidates, wrap_label};
+use font::font_family_candidates;
 #[cfg(test)]
 use input::{SuppressPostGuard, desk_list_sub, native_hit, tile_click_selection};
 #[cfg(test)]
@@ -222,13 +247,15 @@ mod tests {
     #[test]
     fn drag_ghost_bounds_cover_every_preview_icon() {
         let ghost = DragGhost { icons: vec![
-            DragGhostIcon { sys_idx: 1, x: 100, y: 100 },
-            DragGhostIcon { sys_idx: 2, x: 300, y: 50 },
-        ] };
+            DragGhostIcon { sys_idx: 1, link: false, x: 100, y: 100 },
+            DragGhostIcon { sys_idx: 2, link: false, x: 300, y: 50 },
+        ], insert: None };
         let r = drag_ghost_bounds(&ghost, 48).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
         assert!(r.right >= 350 && r.bottom >= 150);
-        assert!(drag_ghost_bounds(&DragGhost { icons: vec![] }, 48).is_none());
+        assert!(drag_ghost_bounds(&DragGhost { icons: vec![], insert: None }, 48).is_none());
+        let b = drag_ghost_bounds(&DragGhost { icons: vec![], insert: Some([1, 2, 30, 8]) }, 48).unwrap();
+        assert!(b.left <= 1 && b.top <= 2 && b.right >= 30 && b.bottom >= 8);
     }
 
     #[test]
@@ -265,6 +292,29 @@ mod tests {
     }
 
     #[test]
+    fn composite_label_omits_shadow_halo_when_disabled_and_draws_shadow_when_enabled() {
+        let mut mask = vec![0u8; 16 * 16];
+        for y in 5..11 { mask[y * 16 + 8] = 255; }
+        mask[7 * 16 + 7] = 128; // anti-aliased edge pixel
+
+        let plain = composite_label(&mask, 16, 16, false);
+        assert_eq!(plain.len(), 16 * 16);
+        for (i, &p) in plain.iter().enumerate() {
+            let a = mask[i] as u32;
+            let expected = (a << 24) | (a << 16) | (a << 8) | a;
+            assert_eq!(p, expected, "pixel {i} must be crisp premultiplied white with zero halo");
+        }
+        // Neighbors including (x+1, y+1) where text_alpha == 0 must stay completely transparent.
+        assert_eq!(plain[6 * 16 + 9], 0);
+        assert_eq!(plain[11 * 16 + 9], 0);
+
+        let shadowed = composite_label(&mask, 16, 16, true);
+        let down_right = shadowed[6 * 16 + 9];
+        assert!((down_right >> 24) > 0, "shadow enabled should darken down-right neighbor");
+        assert_eq!(down_right & 0x00FF_FFFF, 0, "shadow pixels must be black (RGB == 0)");
+    }
+
+    #[test]
     fn rect_union_and_clip_handle_empty_and_bounds() {
         let e = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         let (a, b) = (RECT { left: 10, top: 20, right: 50, bottom: 60 }, RECT { left: -5, top: 40, right: 120, bottom: 90 });
@@ -296,7 +346,7 @@ mod tests {
     #[test]
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
-            idx, name: format!("Item {idx}"), sys_idx: 0, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
+            idx, name: format!("Item {idx}"), sys_idx: 0, link: false, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
             cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
@@ -394,6 +444,10 @@ mod tests {
 
     #[test]
     fn tile_edge_double_click_with_mousemove_activates_without_spurious_drag() {
+        for moved in [false, true] { check_tile_edge_double_click(moved); }
+    }
+
+    fn check_tile_edge_double_click(moved: bool) {
         use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
         static BEGINS: AtomicUsize = AtomicUsize::new(0);
         static ACTIVATED: AtomicI32 = AtomicI32::new(-1);
@@ -448,13 +502,7 @@ mod tests {
                 subclassed: false, _suppress: None,
             };
 
-            // Place the unshown host so `edge_pt` aligns with the current cursor screen position:
-            // posted WM_MOUSEMOVE stamps msg.pt = GetCursorPos(), so real DragDetect sees 0 px delta
-            // from edge_pt while a forged icon-center DragDetect would see ~30 px and false-fire.
-            let mut cur = POINT { x: 0, y: 0 };
-            GetCursorPos(&mut cur);
-            let edge = POINT { x: 8, y: 66 };
-            guard.host = CreateWindowExW(WS_EX_TOOLWINDOW, guard.cls.as_ptr(), ptr::null(), WS_POPUP, cur.x - edge.x, cur.y - edge.y, 240, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            guard.host = CreateWindowExW(WS_EX_TOOLWINDOW, guard.cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 240, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             assert!(!guard.host.is_null());
             guard.lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 240, 240, guard.host, ptr::null_mut(), inst, ptr::null());
             assert!(!guard.lv.is_null());
@@ -468,20 +516,42 @@ mod tests {
             it.pszText = label.as_mut_ptr();
             it.iImage = 0;
             put(guard.lv, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+            // A different native icon position makes the old fixed edge hit the item on some layouts.
+            if moved { assert_ne!(put(guard.lv, LVM_SETITEMPOSITION, 0, 40 << 16), 0); }
 
             let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             assert_ne!(SendMessageW(guard.lv, LVM_GETITEMRECT, 0, &mut ri as *mut _ as isize), 0);
             let cx = (ri.left + ri.right) / 2;
             let iy = (ri.top + ri.bottom - 48) / 2;
-            // Confirm `edge` lies outside SysListView32's native hit rect (triggers tile-area path).
-            assert!(native_hit(guard.lv, edge) < 0, "expected edge point to miss native LVM_HITTEST");
+            // Keep the same synthetic tile size relative to the measured native icon. Choose a real
+            // native-miss point on its perimeter, far enough from the icon center to catch a false drag.
+            let tile = RECT { left: (cx - 37).max(0), top: (iy - 6).max(0), right: (cx + 37).min(240), bottom: (iy + 74).min(240) };
+            let edge = (tile.top..tile.bottom).flat_map(|y| [POINT { x: tile.left, y }, POINT { x: tile.right - 1, y }])
+                .chain((tile.left..tile.right).flat_map(|x| [POINT { x, y: tile.top }, POINT { x, y: tile.bottom - 1 }]))
+                .filter(|&pt| native_hit(guard.lv, pt) < 0)
+                .max_by_key(|pt| (pt.x - cx).abs().max((pt.y - iy - 24).abs()))
+                .expect("expected a tile edge outside native LVM_HITTEST");
+            assert!((edge.x - cx).abs() > GetSystemMetrics(SM_CXDRAG) || (edge.y - iy - 24).abs() > GetSystemMetrics(SM_CYDRAG));
+
+            // Align the unshown host with the current cursor, not the other way around. Posted
+            // WM_MOUSEMOVE stamps msg.pt = GetCursorPos(), so real DragDetect sees zero delta.
+            let mut cur = POINT { x: 0, y: 0 };
+            assert_ne!(GetCursorPos(&mut cur), 0);
+            let mut screen = edge;
+            assert_ne!(ClientToScreen(guard.lv, &mut screen), 0);
+            let mut hr: RECT = std::mem::zeroed();
+            assert_ne!(GetWindowRect(guard.host, &mut hr), 0);
+            assert_ne!(SetWindowPos(guard.host, ptr::null_mut(), hr.left + cur.x - screen.x, hr.top + cur.y - screen.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            let mut aligned = edge;
+            assert_ne!(ClientToScreen(guard.lv, &mut aligned), 0);
+            assert_eq!((aligned.x, aligned.y), (cur.x, cur.y));
 
             // Populate cached Win11 tile covering `edge`, attach subclass, and suppress render posts.
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
-                    idx: 0, name: "App".into(), sys_idx: 0, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
-                    tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
+                    idx: 0, name: "App".into(), sys_idx: 0, link: false, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
+                    tile, sel: false, drop_lit: false, clip: 0,
                 }]);
             });
             guard._suppress = Some(SuppressPostGuard::new());
@@ -503,6 +573,14 @@ mod tests {
             }
 
             drop(guard);
+
+            // DragDetect watches the real mouse: if someone moved it meanwhile, a drag is correct and proves nothing.
+            let mut now = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut now);
+            if (now.x, now.y) != (cur.x, cur.y) {
+                eprintln!("skipped: the mouse moved during the test");
+                return;
+            }
 
             assert_eq!(BEGINS.load(Relaxed), 0, "tile-edge click + mousemove must not false-trigger LVN_BEGINDRAG");
             assert_eq!(ACTIVATED.load(Relaxed), 0, "first double-click on tile edge must activate item 0");

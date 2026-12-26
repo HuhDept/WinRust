@@ -53,7 +53,7 @@ pub(super) unsafe fn rows(rows: &mut Vec<Row>, name: &str) {
     });
     if let Some((text, error)) = editing {
         prefix = text;
-        let hint = if error.is_empty() { t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", ar: "أدخل: حفظ، Esc: إلغاء", zh: "Enter 保存，Esc 取消", tw: "Enter 儲存，Esc 取消", ja: "Enter で保存、Esc でキャンセル", pt: "Enter: salvar, Esc: cancelar", cs: "Enter: uložit, Esc: zrušit", es: "Enter: guardar, Esc: cancelar", de: "Enter: speichern, Esc: abbrechen", fr: "Entrée : enregistrer, Échap : annuler", tr: "Enter: kaydet, Esc: iptal", ko: "Enter: 저장, Esc: 취소", uk: "Enter: зберегти, Esc: скасувати").to_string() } else { error };
+        let hint = if error.is_empty() { t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", ar: "Enter: حفظ، Esc: إلغاء", zh: "Enter 保存，Esc 取消", tw: "Enter 儲存，Esc 取消", ja: "Enter で保存、Esc でキャンセル", pt: "Enter: salvar, Esc: cancelar", cs: "Enter: uložit, Esc: zrušit", es: "Enter: guardar, Esc: cancelar", de: "Enter: speichern, Esc: abbrechen", fr: "Entrée : enregistrer, Échap : annuler", tr: "Enter: kaydet, Esc: iptal", ko: "Enter: 저장, Esc: 취소", uk: "Enter: зберегти, Esc: скасувати").to_string() } else { error };
         rows.push(Row::new(prefix.clone(), Kind::Field, |_| {}).hint(hint));
     } else {
         let edit = prefix.clone();

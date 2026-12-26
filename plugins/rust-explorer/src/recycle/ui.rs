@@ -18,7 +18,7 @@ pub fn run() {
         let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
         crate::ui::dark_title(h);
         winrust_common::icons::apply(h, 1);
-        ShowWindow(h, SW_SHOWNORMAL);
+        crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
         let mut msg: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);
@@ -36,9 +36,9 @@ pub(super) unsafe fn create(h: HWND) {
     let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
     put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
     let cols = [
-        (t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), 300),
-        (t!("Откуда удалено", "Deleted from", ar: "محذوف من", ja: "元の場所", pt: "Excluído de", zh: "原位置", es: "Eliminado de", de: "Gelöscht aus", fr: "Supprimé de", tr: "Silindiği konum", tw: "原位置", uk: "Звідки видалено"), 340),
-        (t!("Удалено", "Deleted", ar: "تم حذف", ja: "削除日時", pt: "Excluído em", zh: "删除时间", es: "Eliminado", de: "Gelöscht", fr: "Supprimé", tr: "Silinme tarihi", tw: "刪除日期", uk: "Видалено"), 170),
+        (t!("Имя", "Name", ar: "الاسم", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я", de: "Name"), 300),
+        (t!("Откуда удалено", "Deleted from", ar: "حُذف من", ja: "元の場所", pt: "Excluído de", zh: "原位置", es: "Eliminado de", de: "Gelöscht aus", fr: "Supprimé de", tr: "Silindiği konum", tw: "原位置", uk: "Звідки видалено"), 340),
+        (t!("Удалено", "Deleted", ar: "تاريخ الحذف", ja: "削除日時", pt: "Excluído em", zh: "删除时间", es: "Eliminado", de: "Gelöscht", fr: "Supprimé", tr: "Silinme tarihi", tw: "刪除日期", uk: "Видалено"), 170),
         (t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір"), 110),
     ];
     for (i, (text, width)) in cols.into_iter().enumerate() {
@@ -102,6 +102,7 @@ pub(super) unsafe fn apply(h: HWND) {
     none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
     put(lst, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // rows moved: nothing stays selected
     put(lst, LVM_SETITEMCOUNT, n, 0);
+    crate::ui::fit_columns(lst); // the vertical scroll bar came or went
     InvalidateRect(lst, ptr::null(), 0);
     InvalidateRect(h, ptr::null(), 0);
 }
@@ -109,7 +110,7 @@ pub(super) unsafe fn apply(h: HWND) {
 /// The search box: borderless, in the window's font and colours, with a hint while empty.
 pub(super) unsafe fn style_edit(edit: HWND) {
     SendMessageW(edit, WM_SETFONT, crate::ui::font(14, 400, crate::ui::ui_face()) as usize, 1);
-    let hint = w(t!("Поиск в корзине", "Search the Recycle Bin", ar: "ابحث في سلة المحذوفات", ja: "ごみ箱を検索", pt: "Pesquisar na Lixeira", zh: "搜索回收站", es: "Buscar en la Papelera de reciclaje", de: "Papierkorb durchsuchen", fr: "Rechercher dans la Corbeille", tr: "Geri Dönüşüm Kutusu'nda ara", tw: "搜尋資源回收筒", uk: "Пошук у Кошику"));
+    let hint = w(t!("Поиск в корзине", "Search the Recycle Bin", ar: "البحث في سلة المحذوفات", ja: "ごみ箱を検索", pt: "Pesquisar na Lixeira", zh: "搜索回收站", es: "Buscar en la Papelera de reciclaje", de: "Papierkorb durchsuchen", fr: "Rechercher dans la Corbeille", tr: "Geri Dönüşüm Kutusu'nda ara", tw: "搜尋資源回收筒", uk: "Пошук у Кошику"));
     SendMessageW(edit, 0x1501, 1, hint.as_ptr() as isize); // EM_SETCUEBANNER, shown while focused too
     let old = EDIT_BRUSH.replace(0);
     if old != 0 { DeleteObject(old as _); }
@@ -125,6 +126,7 @@ unsafe extern "system" fn edit_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id:
         }
     }
     if m == WM_CHAR && (wp == 0x1B || wp == 0x0D) { return 0; } // no beep
+    if m == WM_CHAR && wp == winrust_common::edits::CTRL_BACKSPACE { winrust_common::edits::delete_word(h); return 0; }
     DefSubclassProc(h, m, wp, lp)
 }
 
@@ -173,19 +175,19 @@ pub(super) unsafe fn command(h: HWND, id: usize) {
         RESTORE => each(h, &picked(&selected()), |it| restore(it).map(|_| ())),
         RESTORE_ALL => {
             let all = picked(&(0..count()).collect::<Vec<_>>());
-            if !all.is_empty() && ask(h, &tf!("Восстановить все объекты ({}) на прежние места?", "Restore all {} item(s) to where they were?", ar: "هل تريد استعادة جميع عناصر {} إلى حيث كانت؟", ja: "{} 個の項目をすべて元の場所に戻しますか?", pt: "Restaurar todos os {} itens para onde estavam?", zh: "将全部 {} 个项目还原到原位置？", es: "¿Restaurar los {} elemento(s) a su ubicación original?", de: "Alle {} Elemente an ihren ursprünglichen Ort wiederherstellen?", fr: "Restaurer les {} élément(s) à leur emplacement d’origine ?", tr: "{} öğe eski konumlarına geri yüklensin mi?", tw: "要將全部 {} 個項目還原到原位置嗎？", uk: "Відновити всі об'єкти ({}) на попередні місця?", all.len())) {
+            if !all.is_empty() && ask(h, &tf!("Восстановить все объекты ({}) на прежние места?", "Restore all {} item(s) to where they were?", ar: "استعادة جميع العناصر ({}) إلى أماكنها السابقة؟", ja: "{} 個の項目をすべて元の場所に戻しますか?", pt: "Restaurar todos os {} itens para onde estavam?", zh: "将全部 {} 个项目还原到原位置？", es: "¿Restaurar los {} elemento(s) a su ubicación original?", de: "Alle {} Elemente an ihren ursprünglichen Ort wiederherstellen?", fr: "Restaurer les {} élément(s) à leur emplacement d’origine ?", tr: "{} öğe eski konumlarına geri yüklensin mi?", tw: "要將全部 {} 個項目還原到原位置嗎？", uk: "Відновити всі об'єкти ({}) на попередні місця?", all.len())) {
                 each(h, &all, |it| restore(it).map(|_| ()));
             }
         }
         DELETE => {
             let sel = picked(&selected());
-            if !sel.is_empty() && ask(h, &tf!("Удалить навсегда ({})? Это нельзя отменить.", "Delete {} item(s) permanently? This cannot be undone.", ar: "هل تريد حذف عنصر (عناصر) {} نهائيًا؟ لا يمكن التراجع عن هذا.", ja: "{} 個の項目を完全に削除しますか? 元に戻せません。", pt: "Excluir {} item(ns) permanentemente? Isso não pode ser desfeito.", zh: "永久删除 {} 个项目？此操作无法撤消。", es: "¿Eliminar {} elemento(s) de forma permanente? No se puede deshacer.", de: "{} Elemente endgültig löschen? Das kann nicht rückgängig gemacht werden.", fr: "Supprimer définitivement {} élément(s) ? Cette action est irréversible.", tr: "{} öğe kalıcı olarak silinsin mi? Bu işlem geri alınamaz.", tw: "確定要永久刪除 {} 個項目嗎？此動作無法復原。", uk: "Видалити назавжди ({})? Цю дію не можна скасувати.", sel.len())) {
+            if !sel.is_empty() && ask(h, &tf!("Удалить навсегда ({})? Это нельзя отменить.", "Delete {} item(s) permanently? This cannot be undone.", ar: "حذف {} عنصر نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.", ja: "{} 個の項目を完全に削除しますか? 元に戻せません。", pt: "Excluir {} item(ns) permanentemente? Isso não pode ser desfeito.", zh: "永久删除 {} 个项目？此操作无法撤消。", es: "¿Eliminar {} elemento(s) de forma permanente? No se puede deshacer.", de: "{} Elemente endgültig löschen? Das kann nicht rückgängig gemacht werden.", fr: "Supprimer définitivement {} élément(s) ? Cette action est irréversible.", tr: "{} öğe kalıcı olarak silinsin mi? Bu işlem geri alınamaz.", tw: "確定要永久刪除 {} 個項目嗎？此動作無法復原。", uk: "Видалити назавжди ({})? Цю дію не можна скасувати.", sel.len())) {
                 each(h, &sel, purge);
             }
         }
         EMPTY => {
             let all: Vec<usize> = (0..ALL.with_borrow(|v| v.len())).collect(); // the whole bin, whatever the search shows
-            if !all.is_empty() && ask(h, &tf!("Очистить корзину ({})? Это нельзя отменить.", "Empty the Recycle Bin ({} item(s))? This cannot be undone.", ar: "هل تريد إفراغ سلة المحذوفات (عناصر {})؟ لا يمكن التراجع عن هذا.", ja: "ごみ箱を空にしますか ({} 個)? 元に戻せません。", pt: "Esvaziar a Lixeira ({} item(ns))? Isso não pode ser desfeito.", zh: "清空回收站（{} 个项目）？此操作无法撤消。", es: "¿Vaciar la Papelera de reciclaje ({} elemento(s))? No se puede deshacer.", de: "Papierkorb leeren ({} Elemente)? Das kann nicht rückgängig gemacht werden.", fr: "Vider la Corbeille ({} élément(s)) ? Cette action est irréversible.", tr: "Geri Dönüşüm Kutusu boşaltılsın mı ({} öğe)? Bu işlem geri alınamaz.", tw: "確定要清理資源回收筒（{} 個項目）嗎？此動作無法復原。", uk: "Очистити Кошик ({})? Цю дію неможливо скасувати.", all.len())) {
+            if !all.is_empty() && ask(h, &tf!("Очистить корзину ({})? Это нельзя отменить.", "Empty the Recycle Bin ({} item(s))? This cannot be undone.", ar: "إفراغ سلة المحذوفات ({} عنصر)؟ لا يمكن التراجع عن هذا الإجراء.", ja: "ごみ箱を空にしますか ({} 個)? 元に戻せません。", pt: "Esvaziar a Lixeira ({} item(ns))? Isso não pode ser desfeito.", zh: "清空回收站（{} 个项目）？此操作无法撤消。", es: "¿Vaciar la Papelera de reciclaje ({} elemento(s))? No se puede deshacer.", de: "Papierkorb leeren ({} Elemente)? Das kann nicht rückgängig gemacht werden.", fr: "Vider la Corbeille ({} élément(s)) ? Cette action est irréversible.", tr: "Geri Dönüşüm Kutusu boşaltılsın mı ({} öğe)? Bu işlem geri alınamaz.", tw: "確定要清理資源回收筒（{} 個項目）嗎？此動作無法復原。", uk: "Очистити Кошик ({})? Цю дію неможливо скасувати.", all.len())) {
                 if SHEmptyRecycleBinW(h, ptr::null(), SHERB_NOCONFIRMATION) >= 0 {
                     ALL.with_borrow_mut(|v| v.clear());
                     drop_big_icon();

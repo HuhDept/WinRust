@@ -1,6 +1,7 @@
 //! Clipboard history panel geometry, text preview formatting, and hit testing.
 
 use super::*;
+use std::borrow::Borrow;
 
 pub(super) const PREVIEW_CHARS: usize = 240;
 
@@ -43,7 +44,7 @@ pub(super) fn fit_image(w: i32, h: i32, max_w: i32, max_h: i32) -> (i32, i32) {
 }
 
 /// Clamps a `(w, h)` popup into the monitor's work area `work` with an 8px margin.
-pub(super) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32, i32) {
+pub(crate) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32, i32) {
     let min_x = work.left + 8;
     let max_x = (work.right - w - 8).max(min_x);
     let min_y = work.top + 8;
@@ -51,17 +52,17 @@ pub(super) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32,
     (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
 }
 
-/// Logical height of all cards stacked, and panel logical height.
-pub(super) fn content_and_panel_h(v: &[Entry]) -> (i32, i32) {
+/// Logical height of all cards stacked, and panel logical height. The cards are the history, or what a search leaves of it (`search::with_view`).
+pub(super) fn content_and_panel_h<E: Borrow<Entry>>(v: &[E]) -> (i32, i32) {
     if v.is_empty() {
         return (0, HEAD_H + EMPTY_H);
     }
-    let cards: i32 = v.iter().map(|e| e.card_height() + CARD_GAP).sum::<i32>() + 6;
+    let cards: i32 = v.iter().map(|e| e.borrow().card_height() + CARD_GAP).sum::<i32>() + 6;
     let total = (HEAD_H + cards).clamp(HEAD_H + TEXT_CARD_H + 18, PANEL_MAX_H);
     (cards, total)
 }
 
-pub(super) fn max_scroll(v: &[Entry], panel_h: i32) -> i32 {
+pub(super) fn max_scroll<E: Borrow<Entry>>(v: &[E], panel_h: i32) -> i32 {
     let (content_h, _) = content_and_panel_h(v);
     let view_h = (panel_h - HEAD_H).max(0);
     (content_h - view_h).max(0)
@@ -85,16 +86,28 @@ pub(super) fn clear_btn_rect() -> RECT {
 }
 
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
-pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
+pub(super) fn card_spans<E: Borrow<Entry>>(v: &[E]) -> Vec<(i32, i32)> {
     let mut y = 2;
     v.iter()
         .map(|e| {
-            let h = e.card_height();
+            let h = e.borrow().card_height();
             let span = (y, y + h);
             y += h + CARD_GAP;
             span
         })
         .collect()
+}
+
+/// The card Home, End, PageUp or PageDown goes to from `sel` in a view `view_h` tall; a page is at least one card.
+pub(super) fn jump(spans: &[(i32, i32)], view_h: i32, sel: usize, vk: u16) -> usize {
+    let last = spans.len().saturating_sub(1);
+    let Some(&(top, bottom)) = spans.get(sel) else { return last };
+    match vk {
+        VK_HOME => 0,
+        VK_END => last,
+        VK_PRIOR => spans.partition_point(|s| s.0 < bottom - view_h).min(sel.saturating_sub(1)),
+        _ => spans.partition_point(|s| s.1 <= top + view_h).saturating_sub(1).max(sel + 1).min(last),
+    }
 }
 
 pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT, RECT) {
@@ -108,11 +121,11 @@ pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, REC
     (card, rem, pin, lock)
 }
 
-pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
+pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
-    if v.iter().any(|e| !e.kept()) && pt_in(clear_btn_rect(), x, y) {
+    if v.iter().any(|e| !e.borrow().kept()) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
     }
     let view_top = crate::sc(HEAD_H);

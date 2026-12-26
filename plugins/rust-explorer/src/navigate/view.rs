@@ -6,12 +6,20 @@ use super::w;
 /// Applies a folder's saved view `(thumbs, logical size)` to this window's list controls before rows are loaded.
 /// Never writes to disk; navigation only reads what the folder remembers.
 pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
+    let list_mode = thumbs && size == viewmode::LIST_SIZE;
+    viewmode::list_set(list_mode);
+    THUMBS.store(thumbs, Relaxed);
+    ST.with_borrow_mut(|st| st.thumbs = thumbs);
+    if list_mode {
+        viewmode::size_set(size);
+        cancel_dir_sizes();
+        return;
+    }
     VIEW_SIZE.store(size, Relaxed);
+    viewmode::size_set(size);
     let (px, old_px, himl, ghiml, main_list, glist) = ST.with_borrow(|st| {
         (ui::sc(size), THUMB_PX.load(Relaxed), st.himl, st.ghiml, st.main_list, st.glist)
     });
-    THUMBS.store(thumbs, Relaxed);
-    ST.with_borrow_mut(|st| st.thumbs = thumbs);
     if px != old_px {
         THUMB_PX.store(px, Relaxed);
         unsafe {
@@ -20,8 +28,7 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
             let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
             ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
         }
-        viewmode::size_set(size);
-        THUMB_ICONS.with_borrow_mut(|m| m.clear());
+        listing::pictures::forget(); // the pictures went with the old lists
     }
     if thumbs { cancel_dir_sizes(); }
 }
@@ -29,19 +36,41 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
 /// The window came to a monitor with another scaling: the pictures are asked for again at their new size. Call before
 /// `ui::restyle`, which spaces them. A search still streaming in keeps its size: new pictures would stop it.
 pub(crate) fn rescale_thumbs() {
-    if !ST.with_borrow(|st| st.thumbs) || ui::sc(view_size()) == thumb() || search_live() { return; }
+    if !ST.with_borrow(|st| st.thumbs) || viewmode::list() || ui::sc(view_size()) == thumb() || search_live() { return; }
     reset_thumbs();
     apply_folder_view(view_size(), true);
-    ST.with_borrow_mut(|st| st.rows.iter_mut().chain(st.hidden.iter_mut().flatten()).for_each(|r| r.thumb = -2));
 }
 
 pub(crate) fn toggle_view(h: HWND) {
+    let keep = chosen();
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
+    viewmode::list_set(false);
+    viewmode::size_set(view_size());
     THUMBS.store(on, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
     if on { cancel_dir_sizes(); }
-    reload(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
+    relist(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
+    choose_again(&keep);
 }
+
+/// Switches the folder window to List view (small icons, top to bottom in columns).
+pub(crate) fn set_list(h: HWND) {
+    if this_pc(&cur_dir()) { return; }
+    let keep = chosen();
+    if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (true, viewmode::LIST_SIZE)); }
+    let (on, was_list) = ST.with_borrow_mut(|st| { let prev = st.thumbs; st.thumbs = true; (prev, viewmode::list()) });
+    THUMBS.store(true, Relaxed);
+    viewmode::list_set(true);
+    viewmode::size_set(viewmode::LIST_SIZE);
+    if !on || !was_list {
+        cancel_dir_sizes();
+        relist(h);
+    }
+    choose_again(&keep);
+}
+
+/// After another view: the items chosen before it, in view.
+fn choose_again(keep: &[PathBuf]) { if !desk() && !keep.is_empty() { unsafe { select_paths(keep) }; } }
 
 /// Thumbnails (true) or details, whichever is not showing yet.
 pub(crate) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
@@ -101,9 +130,13 @@ pub(crate) unsafe fn replace_normal_imagelist(list: HWND, old: isize, w: i32, h:
 
 /// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for this folder.
 pub(crate) fn set_thumb_size(h: HWND, size: i32) {
+    let keep = chosen();
+    let was_list = viewmode::list();
+    viewmode::list_set(false);
     VIEW_SIZE.store(size, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (true, size)); }
     let (px, on, himl, ghiml, main_list, glist) = ST.with_borrow(|st| (ui::sc(size), st.thumbs, st.himl, st.ghiml, st.main_list, st.glist));
+    let mut relisted = false;
     if px != thumb() {
         THUMB_PX.store(px, Relaxed);
         unsafe {
@@ -113,15 +146,17 @@ pub(crate) fn set_thumb_size(h: HWND, size: i32) {
             ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
         }
         viewmode::size_set(size);
-        THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
-        if on { reload(h); } // the pictures again, at the new size, spaced anew
+        listing::pictures::forget(); // the pictures went with the old lists
+        if on { relist(h); relisted = true; } // the pictures again, at the new size, spaced anew
     }
-    if !on {
+    if !on || (was_list && !relisted) {
+        viewmode::size_set(size);
         ST.with_borrow_mut(|st| st.thumbs = true);
         THUMBS.store(true, Relaxed);
         cancel_dir_sizes();
-        reload(h);
+        relist(h);
     }
+    choose_again(&keep);
 }
 
 /// Wheel `delta` on top of the `rest` of earlier ones -> (whole notches of 120, new rest). Fine wheels and touchpads send
@@ -141,8 +176,8 @@ pub(crate) fn zoom(h: HWND, delta: i32) {
     if !desk() {
         let on = ST.with_borrow(|st| st.thumbs);
         let last = THUMB_SIZES.len() as i32 - 1;
-        // -1 = details; otherwise the nearest size step to what is shown now
-        let level = if on { THUMB_SIZES.iter().position(|&s| ui::sc(s) >= thumb()).map_or(last, |i| i as i32) } else { -1 };
+        // -1 = details or list; otherwise the nearest size step to what is shown now
+        let level = if on && !viewmode::list() { THUMB_SIZES.iter().position(|&s| ui::sc(s) >= thumb()).map_or(last, |i| i as i32) } else { -1 };
         let next = (level + steps).clamp(-1, last);
         if next == level { return; }
         if next < 0 { return set_thumbs(h, false); }
@@ -162,6 +197,14 @@ mod imagelist_resize_tests {
     #[test]
     fn repitch_details_applies_the_compact_pitch_in_place() {
         let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
+        for dpi in [96, 120] {
+            ui::set_dpi(dpi);
+            check_repitch_details();
+        }
+        ui::set_dpi(96);
+    }
+
+    fn check_repitch_details() {
         unsafe {
             InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
@@ -171,12 +214,20 @@ mod imagelist_resize_tests {
             let il = ImageList_Create(16, 16, ILC_COLOR32, 4, 4) as isize;
             put(lv, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il);
             let h = || { let mut r: RECT = std::mem::zeroed(); assert_ne!(put(lv, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize), 0); r.bottom - r.top };
-            compact::set(false);
+            // Measure both native pitches after an explicit view switch. SysListView32
+            // can add different padding across Windows versions and DPI scales.
+            compact::set(true);
             ui::row_height(lv, true);
             put(lv, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
             put(lv, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
             put(lv, LVM_SETITEMCOUNT, 40, 0);
-            assert_eq!(h(), 41);
+            let compact_pitch = h();
+            compact::set(false);
+            ui::row_height(lv, true);
+            put(lv, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
+            put(lv, LVM_SETVIEW, LV_VIEW_DETAILS as usize, 0);
+            let normal_pitch = h();
+            assert!(compact_pitch > 0 && compact_pitch < normal_pitch);
             let mut sel: LVITEMW = std::mem::zeroed();
             sel.stateMask = LVIS_SELECTED;
             sel.state = LVIS_SELECTED;
@@ -184,12 +235,13 @@ mod imagelist_resize_tests {
             put(lv, LVM_ENSUREVISIBLE, 30, 1);
             let (top, selected) = (put(lv, LVM_GETTOPINDEX, 0, 0), put(lv, LVM_GETITEMSTATE, 17, LVIS_SELECTED as isize));
             assert!(top > 0);
+            assert_eq!(selected, LVIS_SELECTED as isize);
             compact::set(true);
             // the state image list alone does not re-measure the rows
             ui::row_height(lv, true);
-            assert_eq!(h(), 41);
+            assert_eq!(h(), normal_pitch);
             repitch_details(lv);
-            assert_eq!(h(), 29);
+            assert_eq!(h(), compact_pitch);
             assert_eq!(put(lv, LVM_GETTOPINDEX, 0, 0), top);
             assert_eq!(put(lv, LVM_GETITEMSTATE, 17, LVIS_SELECTED as isize), selected);
             compact::set(false);

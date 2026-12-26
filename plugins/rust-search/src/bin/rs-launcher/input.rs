@@ -112,6 +112,10 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             editor::press(h, lp as i16 as i32, (lp >> 16) as i16 as i32, false);
             0
         }
+        WM_LBUTTONDBLCLK => {
+            editor::press_word(h, lp as i16 as i32, (lp >> 16) as i16 as i32);
+            0
+        }
         WM_CAPTURECHANGED => { st(|s| s.edit.drag = false); 0 }
         WM_MOUSEMOVE => {
             // Windows also sends this when the content under a *still* cursor changes (window appears,
@@ -203,6 +207,7 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             0
         }
         WM_RBUTTONUP => {
+            finish_ime(h);
             let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
             match row_at(y) {
                 Some(i) if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(i).is_some_and(|r| s.run || quick::split(r).is_none())) => open_menu(h, i, x, y),

@@ -1,18 +1,25 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
-//! dock itself, drawn a second time (dock.rs).
-//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips
-//! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
-//! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
+//! dock itself, drawn a second time (dock.rs); on the Left and Right edges it stands vertically along the monitor's height.
+//! A button with windows shows their previews on hover, and a click on one with several steps through them. A right click
+//! opens the same menus as on the primary bar (app menu, the bar menu, Start, the clock), next to this bar at the click.
 use super::*;
+use super::workarea::{bar_rect_edge, work_edge};
+#[cfg(test)]
 use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 mod dock; // the Oxid dock on these monitors
+mod dock_anim;
 mod dock_mouse;
+mod notch;
+mod own; // the settings a dock has of its own
 pub(crate) use dock::{hides, icon_for, lent, tick};
+pub(crate) use dock_anim::is_sliding as dock_sliding;
 pub(crate) use dock_mouse::fly_pos;
+pub(crate) use notch::{notch, notches};
+pub(crate) use own::{any_bell, any_liquid};
 
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());
@@ -20,7 +27,7 @@ thread_local! {
     // the scale the rest of the bar (and the shared icon caches) run at, noted while a bar is drawn at its own monitor's scale
     static BASE: Cell<f32> = const { Cell::new(1.0) };
     static DEPTH: Cell<u32> = const { Cell::new(0) };
-    // icon caches of the other scales (scale in percent): the shared ones hold icons rendered at the main bar's pixel size,
+    // icon caches of the other scales (scale in percent; an Oxid dock: minus the icon's size, px): the shared ones hold icons rendered at the main bar's pixel size,
     // and a 24 px icon stretched over 42 px is jagged, so each scale gets icons rendered at its own size
     pub(super) static ICONS: RefCell<HashMap<i32, HashMap<String, HICON>>> = RefCell::new(HashMap::new());
     pub(super) static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
@@ -108,12 +115,25 @@ pub(crate) fn set_enabled(on: bool) {
     }
 }
 
+/// The two switches that are files of their own, not in `OPTS`: the other monitors' bars and the power buttons. True when
+/// WinRust Settings changed one; explorer's taskbars come back where our bars go, as in the bar's own settings.
+pub(crate) fn follow_settings() -> bool {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+    let on = enabled();
+    let now = u32::from(on) | u32::from(power_shown()) << 1;
+    let old = LAST.swap(now, Relaxed);
+    if !on && old & 1 != 0 {
+        set_enabled(false);
+    }
+    old != now
+}
+
 pub(crate) fn bars() -> Vec<(HWND, [i32; 4])> {
     BARS.with_borrow(|b| b.clone())
 }
 
 /// Whether `w` is the bar window of one of the other monitors.
-pub(super) fn is_bar(w: HWND) -> bool {
+pub(crate) fn is_bar(w: HWND) -> bool {
     BARS.with_borrow(|b| b.iter().any(|&(h, _)| h == w))
 }
 
@@ -144,10 +164,20 @@ pub(super) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
 /// main bar's anyway or the shell has none): pins by their shortcut, running apps the way the main bar finds theirs.
 pub(super) unsafe fn crisp_icon(b: &Btn, fallback: HICON) -> HICON {
     let scale = SCALE.get();
-    if (scale - BASE.get()).abs() < 0.01 {
+    // an Oxid dock may have its own icon size: its icons are kept by their size in pixels (negative, apart from the scales)
+    let px = if crate::mac_dock() { -crate::mac::icon_load_px() } else { 0 };
+    let main_px = if px == 0 {
+        0
+    } else {
+        SCALE.set(BASE.get());
+        let main = i18n::style::lend(None, crate::mac::icon_load_px);
+        SCALE.set(scale);
+        -main
+    };
+    if (scale - BASE.get()).abs() < 0.01 && px == main_px {
         return fallback;
     }
-    let key = (scale * 100.0).round() as i32;
+    let key = if px == 0 { (scale * 100.0).round() as i32 } else { px };
     let ic = match b.pin {
         Some(p) => {
             let pin = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.lnk.clone(), p.target.clone(), p.file_manager)));
@@ -191,14 +221,53 @@ pub(crate) unsafe fn clear_icons() {
     }
 }
 
+/// The screen edge the bars currently stand on.
+pub(crate) fn current_edge() -> workarea::Edge {
+    match i18n::style::side() {
+        i18n::style::Side::Left => workarea::Edge::Left,
+        i18n::style::Side::Right => workarea::Edge::Right,
+        _ if at_top() => workarea::Edge::Top,
+        _ => workarea::Edge::Bottom,
+    }
+}
+
 mod clock_width;
 mod draw;
 mod layout;
 mod monitors;
+mod search;
+mod vertical;
 mod wnd;
 #[cfg(test)]
 mod second_tests;
 
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
-pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+
+pub(crate) unsafe fn raise() {
+    for (w, _) in bars() {
+        if IsWindowVisible(w) != 0 {
+            SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
+pub(crate) use vertical::{menu_pos, panel_pos, panel_room, preview_pos, start_y};
+
+/// The rectangle of the bar `hwnd` on the screen and that of its monitor, None for a window that is not one of these bars.
+pub(crate) unsafe fn bar_and_monitor(hwnd: HWND) -> Option<(RECT, [i32; 4])> {
+    let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
+    let mut r: RECT = zeroed();
+    (GetWindowRect(hwnd, &mut r) != 0).then_some((r, m))
+}
+
+/// The monitor a secondary bar belongs to (from its stored monitor rect, even while sliding off-screen).
+pub(crate) unsafe fn monitor_of(hwnd: HWND) -> Option<HMONITOR> {
+    let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
+    Some(MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST))
+}
+
+/// The bar and the button the pointer is on.
+pub(crate) fn hovered() -> (HWND, i32) {
+    HOT.get()
+}

@@ -128,7 +128,7 @@ pub(super) unsafe fn populate(new: HMENU) -> Choices {
         if i == 0 { menu::item(new, NEW_SHORTCUT_ID as usize, "\u{E71B}", t!("Ярлык…", "Shortcut…", ar: "اختصار…", ja: "ショートカット…", pt: "Atalho…", zh: "快捷方式…", es: "Acceso directo…", de: "Verknüpfung…", fr: "Raccourci…", tr: "Kısayol…", tw: "捷徑…", ko: "바로 가기…", uk: "Ярлик…"), false); }
     }
     menu::sep(new);
-    menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", t!("Добавить тип файла…", "Add new file type…", ar: "إضافة نوع ملف جديد...", ja: "ファイルの種類を追加…", pt: "Adicionar tipo de arquivo…", zh: "新建文件类型…", es: "Agregar tipo de archivo…", de: "Dateityp hinzufügen…", fr: "Ajouter un type de fichier…", tr: "Dosya türü ekle…", tw: "新增檔案類型…", uk: "Додати новий тип файлу…"), false);
+    menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", t!("Добавить тип файла…", "Add new file type…", ar: "إضافة نوع ملف جديد…", ja: "ファイルの種類を追加…", pt: "Adicionar tipo de arquivo…", zh: "新建文件类型…", es: "Agregar tipo de archivo…", de: "Dateityp hinzufügen…", fr: "Ajouter un type de fichier…", tr: "Dosya türü ekle…", tw: "新增檔案類型…", uk: "Додати новий тип файлу…"), false);
     Choices { kinds: new_kinds, icons: new_icons }
 }
 
@@ -152,8 +152,7 @@ impl Choices {
         if id == NEW_SHORTCUT_ID {
             if !can_create(&dir) { return true; }
             if let Some(lnk) = unsafe { shortcut::ask(h, &dir) } {
-                reload(h);
-                if !desk() { unsafe { select_paths(&[lnk]); } }
+                reload_then(h, move || if !desk() { unsafe { select_paths(&[lnk]) } });
             }
             return true;
         }
@@ -164,8 +163,7 @@ impl Choices {
             if desk() {
                 if let Some(pt) = at { desk::expect_new_at(name, pt); }
             }
-            reload(h);
-            rename_new(made);
+            reload_then(h, || rename_new(made));
         }
         true
     }
@@ -175,7 +173,7 @@ impl Choices {
 pub(super) fn create_kind(dir: &PathBuf, kind: &Kind) -> Option<String> {
     if !can_create(dir) { return None; }
     match try_create_kind(dir, kind) {
-        Ok(name) => Some(name),
+        Ok(name) => name,
         Err(e) => {
             let list = ST.with_borrow(|st| st.list);
             warn(unsafe { GetParent(list) }, &e);
@@ -184,7 +182,7 @@ pub(super) fn create_kind(dir: &PathBuf, kind: &Kind) -> Option<String> {
     }
 }
 
-fn try_create_kind(dir: &PathBuf, kind: &Kind) -> Result<String, String> {
+fn try_create_kind(dir: &PathBuf, kind: &Kind) -> Result<Option<String>, String> {
     use std::io::Write;
     match &kind.action {
         Action::Directory | Action::Empty => new_entry(dir, &kind.base, kind.is_folder()),
@@ -218,11 +216,11 @@ mod tests {
         let mut k = Kind { label: "Test".into(), ext: ".bin".into(), base: "Test.bin".into(), action: Action::Data(vec![1, 0, 2]) };
         let original = d.join("Test.bin");
         fs::write(&original, b"original").unwrap();
-        let data = try_create_kind(&d, &k).unwrap();
+        let data = try_create_kind(&d, &k).unwrap().unwrap();
         assert_eq!(data, "Test (2).bin");
         assert_eq!(fs::read(d.join(data)).unwrap(), [1, 0, 2]);
         k.action = Action::Template(original.to_string_lossy().into_owned());
-        let copy = try_create_kind(&d, &k).unwrap();
+        let copy = try_create_kind(&d, &k).unwrap().unwrap();
         assert_eq!(copy, "Test (3).bin");
         assert_eq!(fs::read(d.join(copy)).unwrap(), b"original");
         assert_eq!(fs::read(&original).unwrap(), b"original");

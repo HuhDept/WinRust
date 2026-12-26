@@ -9,10 +9,10 @@ mod dialog;
 mod close;
 mod paint;
 
-pub(crate) use actions::{power_keys, power_name, hibernate_glyph, power_shown, set_power_shown, power_question, power_verb, power_cancel, ask_power, power_click, restart_menu, sleep_menu, start_power, has_other_accounts, switch_user};
+pub(crate) use actions::{power_keys, power_name, hibernate_glyph, power_shown, set_power_shown, power_confirm, power_question, power_verb, power_cancel, ask_power, power_click, restart_menu, sleep_menu, start_power, start_power_shown, visible_start_power, toggle_power_bit, has_other_accounts, switch_user};
 pub(crate) use close::{close_bar};
 pub(crate) use dialog::{Button, ask_choice, confirm};
-pub(crate) use paint::{paint_power, tools_keys, lead_keys, paint_lead};
+pub(crate) use paint::{paint_power, symbol_font, tools_keys, lead_icon, lead_keys, paint_lead, search_field, search_slots, SEARCH_GLYPH};
 #[cfg(test)]
 use actions::{pill_keys};
 #[cfg(test)]
@@ -88,6 +88,12 @@ mod tests {
             assert!(fixed.into_iter().zip(auto).all(|(new, old)| new > old));
             assert_eq!(tray, [22, 22]);
 
+            // Network, volume and battery stand next to the tray icons and have their size, whatever "Icons" says.
+            assert_eq!(status_sc(16), 22);
+            set(Opt::TrayIconPx, 0);
+            assert_eq!(status_sc(16), 16);
+            set(Opt::TrayIconPx, 22);
+
             // The flyout has its own scale (1 here), independently of a 150% bar.
             SCALE.set(1.5);
             assert_eq!(tray::tray_px(), 22);
@@ -160,7 +166,7 @@ mod tests {
 
     #[test]
     fn every_power_action_has_its_own_question() {
-        let qs: Vec<&str> = (0..=5).map(power_question).collect();
+        let qs: Vec<&str> = (0..=6).map(power_question).collect();
         assert!(qs.iter().all(|q| q.ends_with('?') || q.ends_with('？') || q.ends_with(" ?")), "{qs:?}");
         for (i, a) in qs.iter().enumerate() {
             assert!(qs.iter().skip(i + 1).all(|b| a != b), "two actions share a question: {qs:?}");

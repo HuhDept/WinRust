@@ -9,7 +9,7 @@ mod swap;
 mod engine;
 
 use ed25519_dalek::{Signer, SigningKey};
-use engine::{ReleaseConfig, ReleaseTransport, check_release, combine_outcomes, available_version, needs_update};
+use engine::{ReleaseConfig, ReleaseTransport, check_release, combine_outcomes, available_version, needs_update, place_own};
 use manifest::{hex, sha256_hex};
 use std::{
     collections::HashMap,
@@ -67,10 +67,11 @@ fn swaps_outdated_exe_installs_companion_and_records_version() {
     let (transport, pubkey) = build_release(base, "v0.8.7", &[
         ("topbar.exe", b"new-topbar"),
         ("oxid-settings.exe", b"new-oxid"),
+        ("rusty-lyrics.exe", b"new-lyrics"),
         ("purge.exe", b"not-installed"),
     ]);
     let resolve = |name: &str| match name {
-        "topbar.exe" | "oxid-settings.exe" => vec![bar.join(name)],
+        "topbar.exe" | "oxid-settings.exe" | "rusty-lyrics.exe" => vec![bar.join(name)],
         "purge.exe" => vec![root.join("purge").join(name)],
         _ => vec![],
     };
@@ -81,8 +82,44 @@ fn swaps_outdated_exe_installs_companion_and_records_version() {
     assert!(!msg.contains("purge.exe"));
     assert_eq!(fs::read(bar.join("topbar.exe")).unwrap(), b"new-topbar");
     assert_eq!(fs::read(bar.join("oxid-settings.exe")).unwrap(), b"new-oxid");
+    assert_eq!(fs::read(bar.join("rusty-lyrics.exe")).unwrap(), b"new-lyrics");
     assert!(!root.join("purge").join("purge.exe").exists());
     assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.8.7");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_installed_copy_is_replaced_while_it_runs() {
+    let root = temp_root("running");
+    let (new, dst) = (root.join("new.exe"), root.join("WinRust.exe"));
+    let old_bytes = fs::read(r"C:\Windows\System32\ping.exe").unwrap();
+    let new_bytes = [&old_bytes[..], b"new"].concat();
+    fs::write(&dst, &old_bytes).unwrap();
+    fs::write(&new, &new_bytes).unwrap();
+    let null = std::process::Stdio::null;
+    let mut watcher = std::process::Command::new(&dst).args(["-n", "60", "127.0.0.1"]).stdin(null()).stdout(null()).stderr(null()).spawn().unwrap();
+    let copied = copy_place(&new, &dst);
+    let placed = place_own(&new, &dst, &copy_place);
+    let again = place_own(&new, &dst, &copy_place); // the next plugin of the same run
+    let runs = watcher.try_wait().unwrap().is_none();
+    watcher.kill().unwrap();
+    watcher.wait().unwrap();
+    assert!(runs, "the program still ran while its exe was replaced");
+    assert!(copied.is_err(), "Windows does not let a plain copy overwrite a running exe");
+    assert_eq!((placed, again), (Ok(()), Ok(())));
+    assert!(fs::read(&dst).unwrap() == new_bytes);
+    assert!(fs::read(root.join("WinRust.exe.old")).unwrap() == old_bytes);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 3, "the second call leaves no further copy behind");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_missing_installed_copy_is_put_in_place() {
+    let root = temp_root("first");
+    let (new, dst) = (root.join("new.exe"), root.join("WinRust.exe"));
+    fs::write(&new, b"new").unwrap();
+    place_own(&new, &dst, &copy_place).unwrap();
+    assert_eq!(fs::read(&dst).unwrap(), b"new");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -200,5 +237,44 @@ fn plugin_staleness_compares_installed_files_with_the_installer_payload() {
     // an older installer must not offer its payload as an update (#836)
     assert!(manifest::marker_outdated("v0.8.8", "v0.8.9"));
     assert!(!manifest::marker_outdated("v0.8.9", "v0.8.9"));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn first_upgrade_seeds_plugins_marker_before_advancing_version_txt() {
+    let root = temp_root("plugins-seed");
+    let (work, home, bar) = (root.join("work"), root.join("home"), root.join("topbar"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&bar).unwrap();
+    fs::write(home.join("version.txt"), "v0.8.9\r\n").unwrap();
+    fs::write(bar.join("WinRust.exe"), b"old-self").unwrap();
+
+    let base = "https://example.test/releases";
+    let (transport, pubkey) = build_release(base, "v0.9.0", &[("WinRust.exe", b"new-self")]);
+    let resolve = |name: &str| if name == "WinRust.exe" { vec![bar.join(name)] } else { vec![] };
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &pubkey, approved: None };
+    check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
+    assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.0");
+    assert_eq!(fs::read_to_string(home.join("plugins.txt")).unwrap(), "v0.8.9");
+    // Probe against the seeded plugin marker still offers v0.9.0 for retry.
+    assert_eq!(available_version(base, &work, &pubkey, &fs::read_to_string(home.join("plugins.txt")).unwrap(), &transport).unwrap().as_deref(), Some("v0.9.0"));
+
+    // Existing plugins.txt must never be overwritten.
+    fs::write(home.join("version.txt"), "v0.8.9").unwrap();
+    fs::write(home.join("plugins.txt"), "v0.8.8").unwrap();
+    check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
+    assert_eq!(fs::read_to_string(home.join("plugins.txt")).unwrap(), "v0.8.8");
+
+    // Failed target copy must not seed plugins.txt when version.txt does not advance.
+    let (fail_transport, fail_key) = build_release(base, "v0.9.1", &[("WinRust.exe", b"expected")]);
+    let mut bad = FakeTransport { files: fail_transport.files };
+    bad.files.insert(format!("{base}/download/v0.9.1/WinRust.exe"), b"tampered".to_vec());
+    fs::write(home.join("version.txt"), "v0.9.0").unwrap();
+    let _ = fs::remove_file(home.join("plugins.txt"));
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &fail_key, approved: None };
+    assert!(check_release(&cfg, &bad, &resolve, &copy_place).is_err());
+    assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.0");
+    assert!(!home.join("plugins.txt").exists());
     let _ = fs::remove_dir_all(&root);
 }

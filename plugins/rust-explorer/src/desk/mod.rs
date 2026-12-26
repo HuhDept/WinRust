@@ -15,6 +15,7 @@ struct DragItem {
     cell: (i32, i32),
     icon: (i32, i32),
     sys_idx: i32,
+    link: bool,
 }
 
 struct DragPreview {
@@ -70,7 +71,7 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
     use windows_sys::Win32::Storage::FileSystem::*;
     let file = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(crate::exact::exact(path)).ok()?;
     let mut info = FILE_ID_INFO::default();
     if unsafe { GetFileInformationByHandleEx(file.as_raw_handle() as _, FileIdInfo, (&raw mut info).cast(), size_of::<FILE_ID_INFO>() as u32) } == 0
         || info.FileId.Identifier == [0; 16] { return None; }
@@ -84,11 +85,11 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, O
         .filter(|_| rename_names(from, new) == Some((true, false)));
     let before = old.as_ref().and_then(|_| rename_entry(from));
     let (outcome, name) = sh::rename(h as _, from, new);
-    let to = from.with_file_name(new);
-    if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done)
-        && rename_names(from, new) == Some((false, true))
-        && before.as_ref().is_some_and(|(_, id)| rename_entry(&to).is_some_and(|(_, actual)| actual == *id))) {
-        let stored = if Path::new(&old).is_absolute() { to.to_string_lossy().into_owned() } else { new.to_string() };
+    if let Some((old, actual_name)) = old.zip(name.as_deref()).filter(|(_, n)| matches!(&outcome, sh::Outcome::Done)
+        && rename_names(from, n) == Some((false, true))
+        && before.as_ref().is_some_and(|(_, id)| rename_entry(&from.with_file_name(n)).is_some_and(|(_, actual)| actual == *id))) {
+        let to = from.with_file_name(actual_name);
+        let stored = if Path::new(&old).is_absolute() { to.to_string_lossy().into_owned() } else { actual_name.to_string() };
         layouts::rename_position(h, &old, &stored);
     }
     RENAMING.store(was_renaming, Relaxed);
@@ -261,31 +262,27 @@ fn layout_grid(list: HWND, persist_new: bool) {
         }
     }
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
-    let moved_count = plan.placements.len();
     for (i, c) in plan.placements {
         set_pos(list, i, g.at(c));
     }
-    // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
-    // for partial `later`, append only the newly created entries so renames keep their cell (#1763).
-    // Outside boot (`relayout` / work-area change), persist assigned cells so the next reload does not move them again.
-    if !RENAMING.load(Relaxed) {
-        if persist_new {
-            if plan.only_new { save(list); }
-            else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
-        } else if moved_count > 0 && g.cells.len() >= 16 {
-            save(list);
-        }
+    // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
+    // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
+    if persist_new && !RENAMING.load(Relaxed) {
+        if plan.only_new { save(list); }
+        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
     }
     unsafe { desk_alpha::request_render(list) };
 }
 
 // ---------- moving icons ----------
 
+pub(crate) mod autosort;
 mod drag;
 mod place;
 mod wallpaper;
 mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
+pub(crate) use drag::inserting;
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
@@ -348,6 +345,24 @@ mod tests {
                 assert!(g.at(c).0 + cell <= width, "{cell} px cells on {width} px");
             }
         }
+    }
+
+    #[test]
+    fn adaptive_grid_preserves_edge_icon_positions_across_refresh() {
+        // #2634: 1920x1080 @ 100% Medium with 48px taskbar (work area 1920x1020) uses 80x92 cells (24x11).
+        let cx = super::super::desktop_col_spacing(1920, 78);
+        let cy = super::super::desktop_row_spacing(1020, 98);
+        assert_eq!((cx, cy), (80, 92));
+        let g = Grid::new(cx, cy, &[(0, 0, 1920, 1020)]);
+        assert!(g.edge.is_empty(), "adaptive 80px columns fill 1920px cleanly without an overlapping edge column");
+        for c in [(0, 0), (0, 10), (23, 0), (23, 10)] {
+            let saved = g.at(c);
+            assert_eq!(g.cell(saved), Some(c));
+            assert_eq!(super::place::loose_cell(&g, saved), Some(c));
+        }
+        assert_eq!(g.at((23, 10)), (23 * 80, 10 * 92));
+        assert_eq!(g.cell((1920, 0)), None);
+        assert_eq!(g.cell((0, 1020)), None);
     }
 
     #[test]

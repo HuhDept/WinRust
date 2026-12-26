@@ -1,10 +1,9 @@
 use super::*;
 use std::result::Result::Ok;
-use super::font::{desktop_logfont, open_gp_font, wrap_label};
+use super::font::{desktop_logfont, wrap_label};
 use super::input::{desk_list_sub};
 use super::render::{render_core};
 use std::{mem::size_of, ptr};
-use crate::{w};
 use crate::wm::WM_DESK_RENDER;
 
 /// Draws the wrapped, centred label with GDI (hinted glyphs, grayscale AA) into a white-on-black DIB
@@ -62,22 +61,43 @@ unsafe fn gdi_text_mask(lf: &LOGFONTW, text: &str, max_w: i32, lines: u8, pad: i
     Some((alpha, bw, bh, measured_h))
 }
 
+fn next_label_tick() -> u64 {
+    let t = LABEL_TICK.get().wrapping_add(1);
+    LABEL_TICK.set(t);
+    t
+}
+
 unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let max_w = key.max_w.max(24);
     let pad = 4i32; // the 5x5 blur reaches 2 px, the shadow sits 1 px down and right
     let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont(), &key.text, max_w, key.lines, pad)?;
-    let mut final_px = composite_white_over_shadow(&alpha_mask, bw as usize, bh as usize, 1, 1).into_boxed_slice();
+    let shadow = crate::desktop::shadow::desktop_label_shadows();
+    let mut final_px = composite_label(&alpha_mask, bw as usize, bh as usize, shadow).into_boxed_slice();
     let mut gp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(bw, bh, bw * 4, PX_PARGB, final_px.as_mut_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return None; }
-    Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, _buf: final_px })
+    Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, used: next_label_tick(), _buf: final_px })
+}
+
+fn evict_cutoff(ticks: &mut [u64], evict: usize) -> u64 {
+    let idx = evict.min(ticks.len().saturating_sub(1));
+    *ticks.select_nth_unstable(idx).1
 }
 
 pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
     let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines };
-    if let Some(hit) = LABELS.with_borrow(|m| m.get(&key).map(|c| (c.gp, c.w, c.h, c.text_h, c.pad))) { return Some(hit); }
+    if let Some(hit) = LABELS.with_borrow_mut(|m| m.get_mut(&key).map(|c| { c.used = next_label_tick(); (c.gp, c.w, c.h, c.text_h, c.pad) })) {
+        return Some(hit);
+    }
     let built = build_cached_label(&key)?;
     let info = (built.gp, built.w, built.h, built.text_h, built.pad);
-    LABELS.with_borrow_mut(|m| { if m.len() > 512 { m.clear(); } m.insert(key, built); });
+    LABELS.with_borrow_mut(|m| {
+        if m.len() >= 512 {
+            let mut ticks: Vec<u64> = m.values().map(|c| c.used).collect();
+            let cut = evict_cutoff(&mut ticks, 128);
+            m.retain(|_, c| c.used > cut);
+        }
+        m.insert(key, built);
+    });
     Some(info)
 }
 
@@ -92,26 +112,6 @@ pub(super) unsafe fn draw_crisp_marquee(g: *mut GpGraphics, mr: RECT, accent: u3
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
 }
-
-pub(super) unsafe fn draw_plain_text(g: *mut GpGraphics, s: &str, r: RECT, font_px: f32, color: u32) {
-    let Some((fam, font)) = open_gp_font(font_px) else { return };
-    let (mut fmt, mut br) = (ptr::null_mut(), ptr::null_mut());
-    if GdipCreateStringFormat(StringFormatFlagsNoWrap, 0, &mut fmt) == 0 && !fmt.is_null() {
-        GdipSetStringFormatAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatLineAlign(fmt, StringAlignmentCenter);
-        GdipSetStringFormatTrimming(fmt, StringTrimmingEllipsisCharacter);
-        if GdipCreateSolidFill(color, &mut br) == 0 && !br.is_null() {
-            let wide = w(s);
-            let rf = RectF { X: r.left as f32, Y: r.top as f32, Width: (r.right - r.left).max(1) as f32, Height: (r.bottom - r.top).max(1) as f32 };
-            GdipDrawString(g, wide.as_ptr(), wide.len().saturating_sub(1) as i32, font, &rf, fmt, br as *mut GpBrush);
-            GdipDeleteBrush(br as *mut GpBrush);
-        }
-        GdipDeleteStringFormat(fmt);
-    }
-    GdipDeleteFont(font); GdipDeleteFontFamily(fam);
-}
-
-// ---------- Public Control API ----------
 
 pub unsafe fn clear_label_cache() {
     LABELS.with_borrow_mut(|m| m.clear());
@@ -171,6 +171,7 @@ pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {
         let r = RECT { left: icon.x - 2, top: icon.y - 2, right: icon.x + px + 2, bottom: icon.y + px + 2 };
         bounds = rect_union(bounds, r);
     }
+    if let Some([left, top, right, bottom]) = g.insert { bounds = rect_union(bounds, RECT { left, top, right, bottom }); }
     (!rect_empty(bounds)).then_some(bounds)
 }
 
@@ -209,4 +210,16 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
         if GetClientRect(list, &mut cr) == 0 { return (0, 0); }
         (cr.right, cr.bottom)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn evict_cutoff_drops_oldest_quarter_and_keeps_recent() {
+    let mut ticks: Vec<u64> = (1..=512).rev().collect();
+    let cut = evict_cutoff(&mut ticks, 128);
+    let kept: Vec<u64> = (1..=512).filter(|&t| t > cut).collect();
+    assert_eq!(cut, 129);
+    assert_eq!(kept.len(), 383);
+    assert_eq!(kept[0], 130);
+    assert_eq!(*kept.last().unwrap(), 512);
 }

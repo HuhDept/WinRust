@@ -14,7 +14,8 @@ fn acts(row: &Row) -> bool {
         Row::Hint(inner, _) => acts(inner),
         Row::Cycle(_, _, op) => !matches!(op, Op::Nop),
         Row::Toggle { .. } | Row::Slider(..) | Row::Item(..) | Row::Adapter(..) | Row::Switch(..) | Row::Wifi(..) | Row::Menu(_) | Row::Optional(..) => true,
-        Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => false,
+        Row::Detail(d) => matches!(d, menu::Detail::File { .. }),
+        Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => false,
     }
 }
 
@@ -24,6 +25,8 @@ fn stops(a: &App, cw: i32) -> Vec<usize> {
         (0..overview::parts(cw, a.dpi, 0).len()).collect()
     } else if a.page == SECURITY_PAGE && security::is_home() {
         (0..security::card_count()).collect()
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        (0..topbar_opts::card_count()).collect()
     } else {
         a.pages.get(a.page).map_or(vec![], |p| p.rows.iter().enumerate().filter(|(_, r)| acts(r)).map(|(i, _)| i).collect())
     }
@@ -46,10 +49,14 @@ fn place(a: &App, cw: i32, i: usize, scroll: i32) -> Option<RECT> {
         overview::parts(cw, a.dpi, scroll).get(i).map(|x| x.1)
     } else if a.page == SECURITY_PAGE && security::is_home() {
         Some(security::card_rect(i, cw, a.dpi, scroll))
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        Some(topbar_opts::card_rect(i, cw, a.dpi, scroll))
     } else {
         let (left, right) = col(cw, a.dpi);
-        let top = p(ROWS_TOP + ROW_H * i as i32) - scroll;
-        Some(inset(RECT { left, top, right, bottom: top + p(ROW_H) }, p(4)))
+        let rows = &a.pages.get(a.page)?.rows;
+        let row = rows.get(i)?;
+        let top = p(ROWS_TOP + row_top(rows, i)) - scroll;
+        Some(inset(RECT { left, top, right, bottom: top + p(row_height(row)) }, p(4)))
     }
 }
 
@@ -84,7 +91,7 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
             let dial = match (part, a.pages.get(a.page).and_then(|p| p.rows.get(i))) {
                 (Some((overview::Part::Bright, _)), _) => Some(Dial::Bright),
                 (Some((overview::Part::Vol, _)), _) => Some(Dial::Sound(audio::Src::Out)),
-                (None, Some(Row::Slider(_, d))) => Some(*d),
+                (None, Some(Row::Slider(_, d, ..))) => Some(*d),
                 _ => None,
             };
             Some((i, part, dial, place(a, rc.right, i, a.scroll * a.dpi / 96)?))

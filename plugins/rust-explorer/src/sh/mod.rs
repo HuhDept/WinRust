@@ -7,35 +7,44 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
+mod copy_sink;
 mod rename_sink;
 mod clip;
+mod later;
 #[allow(clippy::duplicate_mod)]
 mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
+mod bg_menu;
+mod drop_async;
 mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable};
+pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
 use portable::name_of;
 
+pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
 pub use fileop::{paste_items, fileop, move_as, copy_as, delete_recycle, rename};
 #[cfg(test)]
 pub use fileop::test_provider_conflicts;
 
-pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for};
+pub use later::picture_path;
+pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 
 pub use menu_util::{menu_msg, MenuChoice};
 #[cfg(test)]
 pub(crate) use menu_util::system_zip_name;
 pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};
 
-pub use menu::show;
+pub use menu::{show, is_busy};
+pub use bg_menu::show_folder_bg;
 #[cfg(test)]
 pub use menu::menu_dump;
 
 pub use drop_util::{drag, takes_files, open_with_files, create_shortcut, write_shortcut};
+pub use drop_async::end_async_drop;
+pub(crate) use drop_async::dispatch_drop;
 pub use drop::register_drop;
 pub use tab_drop::register_tab_drop;
 

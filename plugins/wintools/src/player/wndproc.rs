@@ -1,5 +1,5 @@
 use super::layout::{activate, fullscreen, hit, layout, make_menus};
-use super::media::{frac, load_subs, open_all, save_list, seek_to, set_rate, step, tick, toggle};
+use super::media::{frac, load_subs, open_all, save_list, seek_by, seek_to, set_rate, step, tick, toggle};
 use super::paint::{paint_main, paint_screen};
 use super::state::*;
 use crate::{draw, gui::*};
@@ -196,7 +196,9 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 redraw(h);
                 return 0;
             }
-            return unsafe { DefWindowProcW(h, msg, wp, lp) };
+            // elsewhere the wheel is the volume: a notch is as much as an arrow key
+            set_vol(volume() + (wp >> 16) as i16 as f32 / 120.0 * 0.05);
+            redraw(h);
         }
         WM_SETCURSOR if wp as HWND == h && (lp & 0xffff) == HTCLIENT as isize => {
             let mut pt = POINT { x: 0, y: 0 };
@@ -228,7 +230,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 if let Some(p) = open_file(h, "*.srt|*.srt|") {
                     load_subs(h, &p);
                     if SUBS.with_borrow(Vec::is_empty) {
-                        info(h, t!("В файле нет субтитров", "No subtitles in that file", ar: "لا توجد ترجمة في هذا الملف", tw: "該檔案中沒有字幕", uk: "У файлі немає субтитрів", es: "Ese archivo no tiene subtítulos"));
+                        info(h, t!("В файле нет субтитров", "No subtitles in that file", ar: "لا توجد ترجمة مرئية في هذا الملف", tw: "該檔案中沒有字幕", uk: "У файлі немає субтитрів", es: "Ese archivo no tiene subtítulos", fr: "Ce fichier ne contient aucun sous-titre", de: "Keine Untertitel in dieser Datei", tr: "Bu dosyada altyazı yok"));
                     }
                 }
             }
@@ -238,7 +240,18 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 layout(h);
             }
             25 => fullscreen(h, false),
+            26 => {
+                mute();
+                redraw(h);
+            }
             id @ 30..=35 => set_rate(RATES[id - 30]),
+            id @ 50..=52 => REPEAT.set(REPEATS[id - 50].1),
+            40 => seek_by(h, -5),
+            41 => seek_by(h, 5),
+            id @ 42..=43 => {
+                set_vol(volume() + if id == 42 { 0.05 } else { -0.05 });
+                redraw(h);
+            }
             _ => {}
             }
         }
@@ -253,6 +266,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             open_all(h, files);
         }
         WM_DESTROY => {
+            save_vol();
             unsafe {
                 KillTimer(h, 1);
                 MENUS.with_borrow_mut(|v| for m in v.drain(..) {

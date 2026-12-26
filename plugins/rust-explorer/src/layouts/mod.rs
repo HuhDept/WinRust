@@ -3,7 +3,7 @@
 mod store;
 
 pub use store::Store;
-use store::{bad, read, validate, CopyPoint};
+use store::{atomic, bad, read, validate, CopyPoint};
 #[cfg(test)]
 use store::unique;
 use super::*;
@@ -14,15 +14,21 @@ const SAVE: i32 = 90;
 const UNDO: i32 = 91;
 
 fn report(h: HWND, error: io::Error) {
-    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", ar: "تعذر حفظ أو استعادة تخطيط الرمز.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar o restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.")));
+    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", ar: "تعذر حفظ تخطيط الرموز أو استعادته.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar o restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.", fr: "Impossible d’enregistrer ou de restaurer la disposition des icônes.", de: "Die Symbolanordnung konnte nicht gespeichert oder wiederhergestellt werden.", tr: "Simge düzeni kaydedilemedi veya geri yüklenemedi.")));
 }
 
 pub fn on_first_fill(list: HWND) {
     static SEEN: AtomicBool = AtomicBool::new(false);
     if SEEN.swap(true, Relaxed) { return; }
     let result = Store::local().and_then(|s| {
+        // An update or crash that lost the live file gets the last saved arrangement back instead of a fresh auto grid.
+        s.restore_backup()?;
         if let Some(raw) = read(&s.live)? {
-            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) { s.remember(text)?; }
+            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) {
+                s.remember(text)?;
+                // a layout edited by hand (or restored from an older backup) becomes the update-safe copy too
+                atomic(&s.backup(), &raw)?;
+            }
         }
         Ok(())
     });
@@ -43,7 +49,7 @@ pub fn persist(list: HWND, text: &str) {
 pub fn apply_snapshot(text: &str) -> Result<(), String> {
     let list = ST.with_borrow(|st| st.list);
     Store::local().and_then(|s| s.persist(text))
-        .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", ar: "تعذر حفظ أو استعادة تخطيط الرمز.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar ni restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.")))?;
+        .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", ar: "تعذر حفظ تخطيط الرموز أو استعادته.", tw: "無法儲存或還原圖示版面配置。", zh: "无法保存或恢复图标布局。", es: "No se pudo guardar ni restaurar la disposición de los iconos.", uk: "Не вдалося зберегти або відновити розташування значків.", fr: "Impossible d’enregistrer ou de restaurer la disposition des icônes.", de: "Die Symbolanordnung konnte nicht gespeichert oder wiederhergestellt werden.", tr: "Simge düzeni kaydedilemedi veya geri yüklenemedi.")))?;
     if !list.is_null() { desk::relayout(list); }
     Ok(())
 }
@@ -74,14 +80,14 @@ impl Menu {
     pub unsafe fn append(&mut self, parent: HMENU, store: io::Result<Store>) {
         unsafe {
             let m = CreatePopupMenu();
-            menu::item(m, SAVE as usize, "\u{E74E}", t!("Сохранить расположение", "Save layout", ar: "حفظ التخطيط", tw: "儲存版面配置", zh: "保存当前布局", es: "Guardar disposición", uk: "Зберегти розташування"), false);
+            menu::item(m, SAVE as usize, "\u{E74E}", t!("Сохранить расположение", "Save layout", ar: "حفظ التخطيط", tw: "儲存版面配置", zh: "保存当前布局", es: "Guardar disposición", uk: "Зберегти розташування", fr: "Enregistrer la disposition", de: "Anordnung speichern", tr: "Düzeni kaydet"), false);
             let mut failed = true;
             if let Ok(s) = store {
                 self.undo = read(&s.undo()).ok().flatten().and_then(|v| CopyPoint::decode(&v).ok());
                 if let (Ok(manual), Ok(auto)) = (s.saved(), s.history()) {
                     failed = false;
-                    for (title, items) in [(t!("Восстановить сохранённое", "Restore saved layout", ar: "استعادة التخطيط المحفوظ", tw: "還原已儲存的版面配置", zh: "恢复已保存的布局", es: "Restaurar disposición guardada", uk: "Відновити збережене"), manual),
-                                           (t!("Восстановить автоматическую копию", "Restore automatic backup", ar: "استعادة النسخة الاحتياطية التلقائية", tw: "還原自動備份", zh: "恢复自动备份", es: "Restaurar copia de seguridad automática", uk: "Відновити автоматичну копію"), auto)] {
+                    for (title, items) in [(t!("Восстановить сохранённое", "Restore saved layout", ar: "استعادة التخطيط المحفوظ", tw: "還原已儲存的版面配置", zh: "恢复已保存的布局", es: "Restaurar disposición guardada", uk: "Відновити збережене", fr: "Restaurer une disposition enregistrée", de: "Gespeicherte Anordnung wiederherstellen", tr: "Kayıtlı düzeni geri yükle"), manual),
+                                           (t!("Восстановить автоматическую копию", "Restore automatic backup", ar: "استعادة النسخة الاحتياطية التلقائية", tw: "還原自動備份", zh: "恢复自动备份", es: "Restaurar copia de seguridad automática", uk: "Відновити автоматичну копію", fr: "Restaurer une sauvegarde automatique", de: "Automatische Sicherung wiederherstellen", tr: "Otomatik yedeği geri yükle"), auto)] {
                         if items.is_empty() { menu::item_off(m, 0, "\u{E8B5}", title); continue; }
                         let sub = CreatePopupMenu();
                         for p in items {
@@ -93,11 +99,11 @@ impl Menu {
                     }
                 }
             }
-            if failed { menu::item_off(m, 0, "", t!("История недоступна", "History unavailable", ar: "سجل  غير متاح", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", es: "Historial no disponible", uk: "Історія недоступна")); }
-            let title = t!("Отменить восстановление", "Undo restore", ar: "التراجع عن الاستعادة", tw: "復原還原動作", zh: "撤销恢复", es: "Deshacer restauración", uk: "Скасувати відновлення");
+            if failed { menu::item_off(m, 0, "", t!("История недоступна", "History unavailable", ar: "المحفوظات غير متوفرة", tw: "無法取得歷史記錄", zh: "布局历史记录不可用", es: "Historial no disponible", uk: "Історія недоступна", fr: "Historique indisponible", de: "Verlauf nicht verfügbar", tr: "Geçmiş kullanılamıyor")); }
+            let title = t!("Отменить восстановление", "Undo restore", ar: "التراجع عن الاستعادة", tw: "復原還原動作", zh: "撤销恢复", es: "Deshacer restauración", uk: "Скасувати відновлення", fr: "Annuler la restauration", de: "Wiederherstellung rückgängig machen", tr: "Geri yüklemeyi geri al");
             if self.undo.is_some() { menu::item(m, UNDO as usize, "\u{E7A7}", title, false); }
             else { menu::item_off(m, UNDO as usize, "\u{E7A7}", title); }
-            menu::submenu(parent, "\u{E8A9}", t!("Расположение значков", "Icon layout", ar: "تخطيط أيقونة", tw: "圖示版面配置", zh: "图标布局", es: "Disposición de iconos", uk: "Розташування значків"), m);
+            menu::submenu(parent, "\u{E8A9}", t!("Расположение значков", "Icon layout", ar: "تخطيط الرموز", tw: "圖示版面配置", zh: "图标布局", es: "Disposición de iconos", uk: "Розташування значків", fr: "Disposition des icônes", de: "Symbolanordnung", tr: "Simge düzeni"), m);
         }
     }
 
@@ -117,7 +123,7 @@ impl Menu {
         match result {
             Err(e) => report(h, e),
             Ok(()) if id == SAVE => unsafe {
-                MessageBoxW(h, w(t!("Расположение значков сохранено.", "Icon layout saved.", ar: "تم حفظ تخطيط الرمز .", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", es: "Disposición de iconos guardada.", uk: "Розташування значків збережено.")).as_ptr(),
+                MessageBoxW(h, w(t!("Расположение значков сохранено.", "Icon layout saved.", ar: "حُفظ تخطيط الرموز.", tw: "已儲存圖示版面配置。", zh: "图标布局已保存。", es: "Disposición de iconos guardada.", uk: "Розташування значків збережено.", fr: "Disposition des icônes enregistrée.", de: "Symbolanordnung gespeichert.", tr: "Simge düzeni kaydedildi.")).as_ptr(),
                     w("WinRust Explorer").as_ptr(), MB_OK | MB_ICONINFORMATION);
             },
             Ok(()) => {
@@ -324,6 +330,27 @@ mod tests {
             assert_eq!(menu.choices[1].data,B);
             assert_eq!(menu.choices[2].data,A);
             DestroyMenu(root);
+        });
+    }
+
+    #[test]
+    fn backup_restores_the_layout_when_the_live_file_is_lost_or_damaged() {
+        isolated(|s| {
+            s.persist(A).unwrap();
+            assert_eq!(fs::read_to_string(s.backup()).unwrap(), A);
+            fs::remove_file(&s.live).unwrap();
+            assert!(s.restore_backup().unwrap());
+            assert_eq!(fs::read_to_string(&s.live).unwrap(), A);
+            fs::write(&s.live, b"not a layout\n").unwrap();
+            assert!(s.restore_backup().unwrap());
+            assert_eq!(fs::read_to_string(&s.live).unwrap(), A);
+            s.persist(B).unwrap();
+            assert_eq!(fs::read_to_string(s.backup()).unwrap(), B);
+            // "arrange" is the user's own reset: neither file may bring the old layout back
+            s.arrange().unwrap();
+            assert!(!s.backup().exists());
+            assert!(!s.restore_backup().unwrap());
+            assert!(!s.live.exists());
         });
     }
 }

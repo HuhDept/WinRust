@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub(crate) mod start_dir;
+
 const FORWARDED: &str = "--wr-session-child";
 
 /// Keep ordinary folder windows at the session user's integrity level. A process launched
@@ -20,10 +22,16 @@ pub(super) fn forward_file_window() -> bool {
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
 /// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
 pub(super) fn start_target() -> (PathBuf, Option<String>) {
-    parse_start_target(winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED))
+    parse_start_target_with(start_args(), &start_dir::default_start_dir())
 }
 
-pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
+fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+
+/// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
+pub(super) fn start_path() -> PathBuf { parse_start_path_with(start_args(), &start_dir::loading_start_dir()).0 }
+
+/// The path, and whether it is to be selected in its folder.
+fn parse_start_path_with(args: impl Iterator<Item = String>, default_dir: &Path) -> (PathBuf, bool) {
     let mut explicit_select = false;
     let mut rest: Vec<String> = Vec::new();
     for raw in args.filter(|arg| arg != "--new-window") {
@@ -73,17 +81,24 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
             rest.push(clean.to_string());
         }
     }
-    if rest.is_empty() {
-        return (PathBuf::from("C:\\"), None);
-    }
     let p = normalize_launch_path(&rest.join(" "));
-    if p.as_os_str().is_empty() {
-        return (PathBuf::from("C:\\"), None);
-    }
+    if p.as_os_str().is_empty() { (default_dir.to_path_buf(), false) } else { (p, explicit_select) }
+}
+
+#[cfg(test)]
+pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
+    parse_start_target_with(args, Path::new(start_dir::DEFAULT_DIR))
+}
+
+pub(super) fn parse_start_target_with(args: impl Iterator<Item = String>, default_dir: &Path) -> (PathBuf, Option<String>) {
+    let (p, explicit_select) = parse_start_path_with(args, default_dir);
     if explicit_select {
         if let (Some(d), Some(name)) = (p.parent(), p.file_name()) {
             return (d.to_path_buf(), Some(name.to_string_lossy().into_owned()));
         }
+        return (p, None);
+    }
+    if this_pc(&p) {
         return (p, None);
     }
     // a .zip is an archive, opened like a folder: the archive itself, not its folder with the file selected (#1788)
@@ -137,8 +152,8 @@ pub(super) fn shell_select(h: isize, p: PathBuf) {
     let h = h as HWND;
     let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return };
     // search results list other rows than the folder itself
-    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { load(h, dir.to_path_buf()); }
-    select_row(&name.to_string_lossy());
+    let name = name.to_string_lossy().into_owned();
+    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { go_then(h, dir.to_path_buf(), move || select_row(&name)); } else { select_row(&name); }
     unsafe {
         if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
         winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)

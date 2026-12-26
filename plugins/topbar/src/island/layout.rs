@@ -3,9 +3,22 @@
 use super::*;
 
 impl State {
+    /// Closes the open island: it stays closed until the pointer has left.
+    pub(super) fn fold(&mut self) {
+        (self.hover, self.pinned, self.block) = (false, false, true);
+        self.hud = None;
+    }
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });
         self.dirty = true;
+    }
+    /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
+    /// itself (a new track, the charger, a reminder) it is shown over a fullscreen app as well: see `stays_away`.
+    pub(super) fn answer(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
+        self.flash(glyph, text, level, ms);
+        if let Some(hud) = &mut self.hud {
+            hud.key = true;
+        }
     }
 }
 
@@ -20,7 +33,7 @@ pub(super) fn rest_mode() -> u32 {
     crate::opt(Opt::IslandRest).min(2)
 }
 /// It shows changes by itself.
-pub(super) fn alerts_enabled(setting: u32, island: bool) -> bool {
+pub(crate) fn alerts_enabled(setting: u32, island: bool) -> bool {
     setting == 2 || (setting == 0 && island)
 }
 
@@ -61,10 +74,7 @@ pub(super) fn now() -> u64 {
 /// A fullscreen game, video or presentation, as Windows itself reports it (QUNS_BUSY / D3D fullscreen / presentation).
 /// Not the bar's own rule: a maximized app must never hide the island.
 /// Asked at most twice a second (it is not free, and every animation frame wants it).
-pub(super) unsafe fn fullscreen_app() -> bool {
-    if crate::opt(Opt::IslandFullscreen) != 0 {
-        return false; // asked to stay over games and videos too
-    }
+unsafe fn fullscreen_app() -> bool {
     // the bar's own look at the window in front comes first: Windows' answer below needs Explorer's taskbar, which is
     // not there under WinRust (it then says nothing at all, and the island stood over videos and games)
     if FULLSCREEN.load(Relaxed) {
@@ -78,6 +88,48 @@ pub(super) unsafe fn fullscreen_app() -> bool {
     let v = crate::quns_fullscreen();
     FS.set((now(), v));
     v
+}
+
+/// Who has the screen now. `everywhere`: the island was asked to stay over games and videos too (IslandFullscreen).
+/// `exclusive` only tells a fullscreen app that owns the screen from one that does not: by itself it hides nothing.
+pub(super) fn screen_of(everywhere: bool, full: bool, exclusive: bool) -> Screen {
+    if everywhere || !full {
+        Screen::Free
+    } else if exclusive {
+        Screen::Exclusive
+    } else {
+        Screen::Full
+    }
+}
+/// Asked at most twice a second, like `fullscreen_app`.
+unsafe fn exclusive_app() -> bool {
+    thread_local! { static EX: Cell<(u64, bool)> = const { Cell::new((0, false)) }; }
+    let (at, v) = EX.get();
+    if at != 0 && now().saturating_sub(at) < 500 {
+        return v;
+    }
+    let v = crate::exclusive_fullscreen();
+    EX.set((now(), v));
+    v
+}
+pub(super) unsafe fn screen() -> Screen {
+    if crate::opt(Opt::IslandFullscreen) != 0 {
+        return Screen::Free; // asked to stay over games and videos too
+    }
+    let full = fullscreen_app();
+    screen_of(false, full, full && exclusive_app())
+}
+
+/// Does the island stay away now? Over a fullscreen app it does, but for the answer to a key the user just pressed
+/// (`key`: the volume, the brightness, a lock key), which said nothing at all over a video. Over a game that owns the
+/// screen nothing is shown, whatever it is: a window raised there throws the game out of full screen and minimizes
+/// it (#723).
+pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
+    match screen {
+        Screen::Free => false,
+        Screen::Full => !key,
+        Screen::Exclusive => true,
+    }
 }
 
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
@@ -111,11 +163,13 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Hidden => (NUB.0, 2.0),
         Size::Nub => NUB,
         Size::Compact if wide => COMPACT_WIDE,
-        Size::Compact if stats() => COMPACT_STATS,
+        Size::Compact if stats() => (COMPACT_STATS.0 + if matches!(crate::opt(Opt::NetWidget), 2 | 3) { 48.0 } else { 0.0 }, COMPACT_STATS.1),
         Size::Compact => COMPACT,
         Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media => EXPANDED,
         Size::Expanded => EXPANDED_IDLE,
+        Size::Agent => COMPACT_STATS,
+        Size::Card => card::SIZE,
     };
     // the notch's extra height is for what it shows; the line at rest stays as thin as it is
     (w, h + if notch() && !matches!(s, Size::Hidden | Size::Nub) { NOTCH_EXTRA } else { 0.0 })
@@ -145,7 +199,7 @@ pub(super) unsafe fn edge_y() -> i32 {
     crate::barmon::top() + if at_top() { bar_h() } else { 0 }
 }
 
-/// The open island's buttons, in window px. With a player: its position line and previous, play / pause, next at the
+/// The open island's buttons, in window px. With a player: the track's name, its position line and previous, play / pause, next at the
 /// left of the bottom row. Always: mute, the next sound output, a screenshot and the timer (wider while it runs: it
 /// shows the time left) at the right, in the bottom row with a player and beside the clock without one. Without a player
 /// the date line under the clock (`date_w` px wide, 0 when it is not drawn) opens the month; it stops short of the battery.
@@ -158,6 +212,11 @@ pub(super) fn buttons(w: i32, h: i32, has_media: bool, timer: bool, date_w: i32)
     let cy = h - sc(if has_media { 22 } else { 57 });
     let sq = |x: i32, d: i32| RECT { left: x, top: cy - d / 2, right: x + d, bottom: cy - d / 2 + d };
     if has_media {
+        // the note and the track's name: open the player (a notch's extra height is above them)
+        if crate::opt(Opt::IslandNoOpen) == 0 {
+            let top = h - sc(EXPANDED.1 as i32) + sc(8);
+            v.push((RECT { left: sc(10), top, right: w - sc(10), bottom: top + sc(43) }, Btn::Source));
+        }
         v.push((RECT { left: sc(14), top: h - sc(53), right: w - sc(14), bottom: h - sc(39) }, Btn::Seek));
         v.push((sq(sc(14), sc(26)), Btn::Prev));
         v.push((sq(sc(46), sc(30)), Btn::Play));

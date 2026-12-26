@@ -10,7 +10,8 @@ pub(super) unsafe fn autoscroll(h: HWND, on: bool, x: i32, y: i32) {
         MIDS.set((x, y));
         MID_V.set(0);
         SetCapture(h);
-        SetTimer(h, MID_TIMER, 16, None);
+        MID_AT.set((crate::now_ms(), 0.0));
+        winrust_common::frames::next(h, MID_TIMER);
         InvalidateRect(h, null(), 0);
     } else if !on && MID_ON.get() {
         MID_ON.set(false);
@@ -40,7 +41,7 @@ pub(super) unsafe fn wheel(h: HWND, delta: i32) {
     if !winrust_common::motion::enabled() {
         SCROLL.set(to);
     } else if GLIDE.replace(Some((last, at, to))).is_none() {
-        SetTimer(h, GLIDE_TIMER, 10, None);
+        winrust_common::frames::next(h, GLIDE_TIMER);
     }
 }
 
@@ -53,6 +54,7 @@ pub(super) unsafe fn glide(h: HWND) {
             SCROLL.set(next);
             GLIDE.set(Some((now, next, to)));
             InvalidateRect(h, null(), 0);
+            winrust_common::frames::next(h, GLIDE_TIMER);
         }
         _ => stop_glide(h),
     }
@@ -68,6 +70,17 @@ pub(super) fn glide_step(at: i32, to: i32, ms: u64) -> i32 {
     let left = (to - at) as f32;
     let by = left * (1.0 - (-0.014 * ms as f32).exp());
     at + if by.abs() < 1.0 { (to - at).signum() } else { by.round() as i32 }
+}
+
+/// Where a name longer than its place has slid to at `ms`: out to the end of its room and back, at 24 px a
+/// second, so the whole word crosses the screen but never leaves its area. `span` = the room it has to gain.
+pub(super) fn slide_offset(span: i32, ms: u32) -> i32 {
+    if span <= 0 {
+        return 0;
+    }
+    let path = span as u64;
+    let t = (ms as u64 * 24 / 1000) % (2 * path);
+    (if t <= path { t } else { 2 * path - t }) as i32
 }
 
 /// The next row the keyboard can stand on after `from`, downwards or upwards; stays put at the ends.

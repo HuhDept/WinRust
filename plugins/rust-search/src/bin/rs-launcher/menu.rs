@@ -8,12 +8,12 @@ pub(crate) fn menu_labels() -> [&'static str; 9] {
         winrust_common::t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити"),
         winrust_common::t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора"),
         winrust_common::t!("Показать в папке", "Show in folder", ar: "إظهار في المجلد", ja: "フォルダーで表示", pt: "Mostrar na pasta", zh: "在文件夹中显示", es: "Mostrar en la carpeta", de: "Im Ordner anzeigen", fr: "Afficher dans le dossier", tr: "Klasörde göster", tw: "在資料夾中顯示", ko: "폴더에서 보기", uk: "Показати в теці"),
-        winrust_common::t!("Копировать как путь", "Copy as path", ar: "انسخ كمسار", ja: "パスとしてコピー", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès", tr: "Yol olarak kopyala", tw: "複製為路徑", ko: "경로로 복사", uk: "Копіювати як шлях"),
-        winrust_common::t!("Добавить в Пуск", "Add to Start", ar: "أضف إلى البداية", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску"),
-        winrust_common::t!("Закрепить вверху поиска", "Pin to top of search", ar: "قم بتثبيته في أعلى البحث", ja: "検索の先頭にピン留め", pt: "Fixar no topo da busca", zh: "在搜索中置顶", es: "Fijar al principio de la búsqueda", de: "In der Suche oben anheften", fr: "Épingler en haut de la recherche", tr: "Aramada en üste sabitle", tw: "在搜尋中置頂", ko: "검색 결과 맨 위에 고정", uk: "Закріпити вгорі пошуку"),
+        winrust_common::t!("Копировать как путь", "Copy as path", ar: "نسخ كمسار", ja: "パスとしてコピー", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès", tr: "Yol olarak kopyala", tw: "複製為路徑", ko: "경로로 복사", uk: "Копіювати як шлях"),
+        winrust_common::t!("Добавить в Пуск", "Add to Start", ar: "الإضافة إلى ابدأ", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가", uk: "Додати до Пуску"),
+        winrust_common::t!("Закрепить вверху поиска", "Pin to top of search", ar: "التثبيت في أعلى البحث", ja: "検索の先頭にピン留め", pt: "Fixar no topo da busca", zh: "在搜索中置顶", es: "Fijar al principio de la búsqueda", de: "In der Suche oben anheften", fr: "Épingler en haut de la recherche", tr: "Aramada en üste sabitle", tw: "在搜尋中置頂", ko: "검색 결과 맨 위에 고정", uk: "Закріпити вгорі пошуку"),
         winrust_common::t!("Переименовать", "Rename", ar: "إعادة تسمية", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати"),
-        winrust_common::t!("В корзину", "Move to Recycle Bin", ar: "انتقل إلى سلة المحذوفات", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站", es: "Mover a la Papelera de reciclaje", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusu'na taşı", tw: "移至資源回收筒", ko: "휴지통으로 이동", uk: "У Кошик"),
-        winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ar: "حذف السجل نهائيًا + تنظيفه", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表", es: "Eliminar para siempre + limpiar el registro", de: "Endgültig löschen + Registrierung bereinigen", fr: "Supprimer définitivement et nettoyer le registre", tr: "Kalıcı sil + kayıt defterini temizle", tw: "永久刪除並清理登錄檔", ko: "영구 삭제 및 레지스트리 정리", uk: "Видалити назавжди й очистити реєстр"),
+        winrust_common::t!("В корзину", "Move to Recycle Bin", ar: "النقل إلى سلة المحذوفات", ja: "ごみ箱に移動", pt: "Mover para a Lixeira", zh: "移动到回收站", es: "Mover a la Papelera de reciclaje", de: "In den Papierkorb verschieben", fr: "Déplacer vers la Corbeille", tr: "Geri Dönüşüm Kutusu'na taşı", tw: "移至資源回收筒", ko: "휴지통으로 이동", uk: "У Кошик"),
+        winrust_common::t!("Удалить навсегда и очистить реестр", "Delete forever + clean registry", ar: "الحذف نهائيًا + تنظيف السجل", ja: "完全に削除してレジストリを整理", pt: "Excluir para sempre e limpar o registro", zh: "永久删除并清理注册表", es: "Eliminar para siempre + limpiar el registro", de: "Endgültig löschen + Registrierung bereinigen", fr: "Supprimer définitivement et nettoyer le registre", tr: "Kalıcı sil + kayıt defterini temizle", tw: "永久刪除並清理登錄檔", ko: "영구 삭제 및 레지스트리 정리", uk: "Видалити назавжди й очистити реєстр"),
     ]
 }
 
@@ -163,7 +163,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
                 refresh(h); // re-rank now: the pinned row moves to the top (an unpinned one back to its place)
             }
             Err(e) => {
-                ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ar: "لا يمكن حفظ الدبوس: \n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", uk: "Не вдалося зберегти закріплення:\n{}", e), MB_OK | MB_ICONERROR);
+                ask_box(h, &winrust_common::tf!("Не удалось сохранить закрепление:\n{}", "Cannot save the pin:\n{}", ar: "تعذر حفظ التثبيت:\n{}", ja: "ピン留めを保存できません:\n{}", pt: "Não foi possível salvar o item fixado:\n{}", zh: "无法保存固定项：\n{}", es: "No se puede guardar el anclaje:\n{}", de: "Anheften kann nicht gespeichert werden:\n{}", fr: "Impossible d’enregistrer l’épingle :\n{}", tr: "Sabitleme kaydedilemedi:\n{}", tw: "無法儲存釘選項目：\n{}", uk: "Не вдалося зберегти закріплення:\n{}", e), MB_OK | MB_ICONERROR);
             }
         },
         6 => begin_rename(h, &p),
@@ -233,7 +233,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
     let new = st(|s| String::from_utf16_lossy(&s.text)).trim().to_string();
     let (dir, cur) = old.rsplit_once('\\').unwrap_or(("", &old));
     if new.is_empty() || new.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-        ask_box(h, winrust_common::t!("Имя не может быть пустым или содержать \\ / : * ? \" < > |", "A name cannot be empty or contain \\ / : * ? \" < > |", ar: "لا يجوز أن يكون الاسم فارغًا أو يحتوي على \\\\ / : * ? \" < > |", ja: "名前を空にしたり \\ / : * ? \" < > | を含めたりすることはできません", pt: "O nome não pode ficar vazio nem conter \\ / : * ? \" < > |", zh: "名称不能为空，也不能包含 \\ / : * ? \" < > |", cs: "Název nesmí být prázdný ani obsahovat \\ / : * ? \" < > |", es: "El nombre no puede estar vacío ni contener \\ / : * ? \" < > |", de: "Ein Name darf nicht leer sein und \\ / : * ? \" < > | nicht enthalten", fr: "Un nom ne peut pas être vide ni contenir \\ / : * ? \" < > |", tr: "Ad boş olamaz ve \\ / : * ? \" < > | içeremez", tw: "名稱不能空白，也不能包含 \\ / : * ? \" < > |", ko: "이름은 비워 둘 수 없으며 \\ / : * ? \" < > | 문자를 포함할 수 없습니다", uk: "Назва не може бути порожньою або містити \\ / : * ? \" < > |"), MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::t!("Имя не может быть пустым или содержать \\ / : * ? \" < > |", "A name cannot be empty or contain \\ / : * ? \" < > |", ar: "لا يمكن أن يكون الاسم فارغًا أو أن يحتوي على \\ / : * ؟ \" < > |", ja: "名前を空にしたり \\ / : * ? \" < > | を含めたりすることはできません", pt: "O nome não pode ficar vazio nem conter \\ / : * ? \" < > |", zh: "名称不能为空，也不能包含 \\ / : * ? \" < > |", cs: "Název nesmí být prázdný ani obsahovat \\ / : * ? \" < > |", es: "El nombre no puede estar vacío ni contener \\ / : * ? \" < > |", de: "Ein Name darf nicht leer sein und \\ / : * ? \" < > | nicht enthalten", fr: "Un nom ne peut pas être vide ni contenir \\ / : * ? \" < > |", tr: "Ad boş olamaz ve \\ / : * ? \" < > | içeremez", tw: "名稱不能空白，也不能包含 \\ / : * ? \" < > |", ko: "이름은 비워 둘 수 없으며 \\ / : * ? \" < > | 문자를 포함할 수 없습니다", uk: "Назва не може бути порожньою або містити \\ / : * ? \" < > |"), MB_OK | MB_ICONWARNING);
         return; // stay in rename mode so it can be fixed
     }
     let dst = format!("{dir}\\{new}");
@@ -242,7 +242,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
         let taken = new.to_lowercase() != cur.to_lowercase() && fs::symlink_metadata(&dst).is_ok();
         let renamed = if taken { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(&old, &dst) };
         if let Err(e) = renamed {
-            ask_box(h, &format!("{}:\n{e}", winrust_common::t!("Не удалось переименовать", "Cannot rename", ar: "تعذّرت إعادة التسمية", zh: "无法重命名", tw: "無法重新命名", ja: "名前を変更できません", pt: "Não foi possível renomear", cs: "Nelze přejmenovat", es: "No se puede cambiar el nombre", de: "Umbenennen nicht möglich", fr: "Impossible de renommer", tr: "Yeniden adlandırılamadı", ko: "이름을 바꿀 수 없습니다", uk: "Не вдалося перейменувати")), MB_OK | MB_ICONERROR);
+            ask_box(h, &format!("{}:\n{e}", winrust_common::t!("Не удалось переименовать", "Cannot rename", ar: "تعذر إعادة التسمية", zh: "无法重命名", tw: "無法重新命名", ja: "名前を変更できません", pt: "Não foi possível renomear", cs: "Nelze přejmenovat", es: "No se puede cambiar el nombre", de: "Umbenennen nicht möglich", fr: "Impossible de renommer", tr: "Yeniden adlandırılamadı", ko: "이름을 바꿀 수 없습니다", uk: "Не вдалося перейменувати")), MB_OK | MB_ICONERROR);
             return;
         }
         recent::rename(&old, &dst);
@@ -265,7 +265,7 @@ pub(crate) fn recycle(p: &str) -> Result<(), String> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI) as u16;
     let rc = unsafe { SHFileOperationW(&mut op) };
     let aborted = op.fAnyOperationsAborted;
-    if rc != 0 || aborted != 0 { Err(winrust_common::tf!("Корзина не приняла файл (код {})", "Recycle Bin refused it (code {})", ar: "تم رفض سلة المحذوفات  (الرمز {})", ja: "ごみ箱が受け付けませんでした (コード {})", pt: "A Lixeira recusou (código {})", zh: "回收站拒绝了该项目（代码 {}）", es: "La Papelera lo rechazó (código {})", de: "Der Papierkorb hat es abgelehnt (Code {})", fr: "La Corbeille l’a refusé (code {})", tr: "Geri Dönüşüm Kutusu reddetti (kod {})", tw: "資源回收筒拒絕了（代碼 {}）", uk: "Кошик не прийняв файл (код {})", rc)) } else { Ok(()) }
+    if rc != 0 || aborted != 0 { Err(winrust_common::tf!("Корзина не приняла файл (код {})", "Recycle Bin refused it (code {})", ar: "رفضته سلة المحذوفات (الرمز {})", ja: "ごみ箱が受け付けませんでした (コード {})", pt: "A Lixeira recusou (código {})", zh: "回收站拒绝了该项目（代码 {}）", es: "La Papelera lo rechazó (código {})", de: "Der Papierkorb hat es abgelehnt (Code {})", fr: "La Corbeille l’a refusé (code {})", tr: "Geri Dönüşüm Kutusu reddetti (kod {})", tw: "資源回收筒拒絕了（代碼 {}）", uk: "Кошик не прийняв файл (код {})", rc)) } else { Ok(()) }
 }
 
 pub(crate) fn note(text: &str, flags: u32) {
@@ -286,7 +286,7 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
     let p = p.to_string();
     std::thread::spawn(move || {
         if let Err(e) = recycle(&p) {
-            note(&format!("{}:\n{e}", winrust_common::t!("Не удалось удалить", "Cannot delete", ar: "تعذّر الحذف", zh: "无法删除", tw: "無法刪除", ja: "削除できません", pt: "Não foi possível excluir", cs: "Nelze odstranit", es: "No se puede eliminar", de: "Löschen nicht möglich", fr: "Suppression impossible", tr: "Silinemedi", ko: "삭제할 수 없습니다", uk: "Не вдалося видалити")), MB_OK | MB_ICONERROR);
+            note(&format!("{}:\n{e}", winrust_common::t!("Не удалось удалить", "Cannot delete", ar: "تعذر الحذف", zh: "无法删除", tw: "無法刪除", ja: "削除できません", pt: "Não foi possível excluir", cs: "Nelze odstranit", es: "No se puede eliminar", de: "Löschen nicht möglich", fr: "Suppression impossible", tr: "Silinemedi", ko: "삭제할 수 없습니다", uk: "Не вдалося видалити")), MB_OK | MB_ICONERROR);
         }
     });
 }

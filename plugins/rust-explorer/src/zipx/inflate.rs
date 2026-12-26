@@ -15,7 +15,7 @@ struct Bits<R: Read> {
 }
 
 fn eof() -> io::Error {
-    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::t!("Данные обрываются раньше времени", "compressed data ends too early", ar: "انتهت البيانات المضغوطة قبل الأوان", zh: "压缩数据提前结束", tw: "壓縮資料提前結束", ja: "圧縮データが途中で終了しました", pt: "Dados compactados incompletos", cs: "Předčasný konec komprimovaných dat", es: "Datos comprimidos incompletos", de: "Komprimierte Daten enden vorzeitig", fr: "Données compressées tronquées", tr: "Sıkıştırılmış veri eksik", ko: "압축 데이터가 잘렸습니다", uk: "Стиснені дані обриваються"))
+    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::t!("Данные обрываются раньше времени", "compressed data ends too early", ar: "تنتهي البيانات المضغوطة مبكرًا جدًا", zh: "压缩数据提前结束", tw: "壓縮資料提前結束", ja: "圧縮データが途中で終了しました", pt: "Dados compactados incompletos", cs: "Předčasný konec komprimovaných dat", es: "Datos comprimidos incompletos", de: "Komprimierte Daten enden vorzeitig", fr: "Données compressées tronquées", tr: "Sıkıştırılmış veri eksik", ko: "압축 데이터가 잘렸습니다", uk: "Стиснені дані обриваються"))
 }
 
 pub(super) fn bad(m: &str) -> io::Error {
@@ -105,7 +105,7 @@ impl Table {
             code = (code + count[b - 1]) << 1;
             next[b] = code;
             if count[b] > 0 && code + count[b] > 1 << b {
-                return Err(bad(winrust_common::t!("Переполнено дерево Хаффмана", "oversubscribed Huffman code", ar: "رمز Huffman يتجاوز السعة", zh: "哈夫曼码超出编码空间", tw: "霍夫曼編碼超出編碼空間", ja: "ハフマン符号が多すぎます", pt: "Árvore de Huffman saturada", cs: "Přeplněný Huffmanův strom", es: "Árbol de Huffman saturado", de: "Überbelegter Huffman-Code", fr: "Arbre de Huffman surchargé", tr: "Huffman ağacı taşmış", ko: "허프만 코드 공간 초과", uk: "Переповнене дерево Гаффмана")));
+                return Err(bad(winrust_common::t!("Переполнено дерево Хаффмана", "oversubscribed Huffman code", ar: "رمز Huffman مفرط التحديد", zh: "哈夫曼码超出编码空间", tw: "霍夫曼編碼超出編碼空間", ja: "ハフマン符号が多すぎます", pt: "Árvore de Huffman saturada", cs: "Přeplněný Huffmanův strom", es: "Árbol de Huffman saturado", de: "Überbelegter Huffman-Code", fr: "Arbre de Huffman surchargé", tr: "Huffman ağacı taşmış", ko: "허프만 코드 공간 초과", uk: "Переповнене дерево Гаффмана")));
             }
         }
         let mut t = vec![0u16; 1 << max];
@@ -176,7 +176,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 b.take(b.n % 8)?;
                 let len = b.bits(16)? as usize;
                 if b.bits(16)? as usize != !len & 0xFFFF {
-                    return Err(bad(winrust_common::t!("Неверная длина несжатого блока", "stored block length", ar: "طول كتلة مخزنة", zh: "未压缩数据块长度错误", tw: "未壓縮資料區塊長度錯誤", ja: "非圧縮ブロック長が不正です", pt: "Tamanho incorreto do bloco sem compressão", cs: "Chybná délka nekomprimovaného bloku", es: "Longitud incorrecta del bloque sin comprimir", de: "Falsche Länge des unkomprimierten Blocks", fr: "Longueur du bloc non compressé invalide", tr: "Sıkıştırılmamış blok uzunluğu hatalı", ko: "비압축 블록 길이 오류", uk: "Хибна довжина нестисненого блока")));
+                    return Err(bad(winrust_common::t!("Неверная длина несжатого блока", "stored block length", ar: "طول الكتلة المخزنة", zh: "未压缩数据块长度错误", tw: "未壓縮資料區塊長度錯誤", ja: "非圧縮ブロック長が不正です", pt: "Tamanho incorreto do bloco sem compressão", cs: "Chybná délka nekomprimovaného bloku", es: "Longitud incorrecta del bloque sin comprimir", de: "Falsche Länge des unkomprimierten Blocks", fr: "Longueur du bloc non compressé invalide", tr: "Sıkıştırılmamış blok uzunluğu hatalı", ko: "비압축 블록 길이 오류", uk: "Хибна довжина нестисненого блока")));
                 }
                 b.bytes(len, &mut out)?;
                 if out.len() >= FLUSH_AT {
@@ -190,7 +190,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                 } else {
                     let (hlit, hdist, hclen) = (b.bits(5)? as usize + 257, b.bits(5)? as usize + 1, b.bits(4)? as usize + 4);
                     if hlit > 286 || hdist > 30 {
-                        return Err(bad(winrust_common::t!("Слишком много кодов", "too many codes", ar: "عدد الرموز كبير جدًا", zh: "编码数量超出限制", tw: "編碼數量超出限制", ja: "符号が多すぎます", pt: "Códigos em excesso", cs: "Příliš mnoho kódů", es: "Demasiados códigos", de: "Zu viele Codes", fr: "Trop de codes", tr: "Çok fazla kod", ko: "코드가 너무 많습니다", uk: "Забагато кодів")));
+                        return Err(bad(winrust_common::t!("Слишком много кодов", "too many codes", ar: "رموز كثيرة جدًا", zh: "编码数量超出限制", tw: "編碼數量超出限制", ja: "符号が多すぎます", pt: "Códigos em excesso", cs: "Příliš mnoho kódů", es: "Demasiados códigos", de: "Zu viele Codes", fr: "Trop de codes", tr: "Çok fazla kod", ko: "코드가 너무 많습니다", uk: "Забагато кодів")));
                     }
                     let mut cl = [0u8; 19];
                     for &o in &CL_ORDER[..hclen] {
@@ -203,12 +203,12 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         let s = ct.sym(&mut b)?;
                         let (v, rep) = match s {
                             0..=15 => (s as u8, 1),
-                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::t!("Нет кода для повтора", "repeat with nothing before", ar: "تكرار دون رمز سابق", zh: "重复指令前缺少编码", tw: "重複指令前缺少編碼", ja: "繰り返す符号がありません", pt: "Nenhum código para repetir", cs: "Chybí kód k opakování", es: "No hay código que repetir", de: "Kein Code zum Wiederholen", fr: "Aucun code à répéter", tr: "Yinelenecek kod yok", ko: "반복할 코드 없음", uk: "Немає коду для повторення")))?, 3 + b.bits(2)? as usize),
+                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::t!("Нет кода для повтора", "repeat with nothing before", ar: "تكرار دون شيء قبله", zh: "重复指令前缺少编码", tw: "重複指令前缺少編碼", ja: "繰り返す符号がありません", pt: "Nenhum código para repetir", cs: "Chybí kód k opakování", es: "No hay código que repetir", de: "Kein Code zum Wiederholen", fr: "Aucun code à répéter", tr: "Yinelenecek kod yok", ko: "반복할 코드 없음", uk: "Немає коду для повторення")))?, 3 + b.bits(2)? as usize),
                             17 => (0, 3 + b.bits(3)? as usize),
                             _ => (0, 11 + b.bits(7)? as usize),
                         };
                         if i + rep > lens.len() {
-                            return Err(bad(winrust_common::t!("Длины кодов вне диапазона", "code lengths overrun", ar: "تجاوز أطوال الرموز الحد", zh: "编码长度超出范围", tw: "編碼長度超出範圍", ja: "符号長が範囲外です", pt: "Comprimentos fora dos limites", cs: "Délka kódů mimo rozsah", es: "Longitudes fuera del intervalo", de: "Codelängen außerhalb des Bereichs", fr: "Longueurs de code hors limites", tr: "Kod uzunlukları sınır dışında", ko: "코드 길이 범위 초과", uk: "Довжина кодів поза межами")));
+                            return Err(bad(winrust_common::t!("Длины кодов вне диапазона", "code lengths overrun", ar: "تجاوز أطوال الرموز", zh: "编码长度超出范围", tw: "編碼長度超出範圍", ja: "符号長が範囲外です", pt: "Comprimentos fora dos limites", cs: "Délka kódů mimo rozsah", es: "Longitudes fuera del intervalo", de: "Codelängen außerhalb des Bereichs", fr: "Longueurs de code hors limites", tr: "Kod uzunlukları sınır dışında", ko: "코드 길이 범위 초과", uk: "Довжина кодів поза межами")));
                         }
                         lens[i..i + rep].fill(v);
                         i += rep;
@@ -234,7 +234,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         }
                         let dist = DBASE[d] as usize + b.bits(DEXT[d] as u32)? as usize;
                         if dist > out.len() {
-                            return Err(bad(winrust_common::t!("Ссылка перед началом данных", "distance reaches before the start", ar: "المسافة تتجاوز بداية البيانات", zh: "回溯距离超出已解压数据范围", tw: "回溯距離超出已解壓資料範圍", ja: "参照先がデータの先頭より前です", pt: "Referência anterior ao início dos dados", cs: "Odkaz před začátek dat", es: "Referencia anterior al inicio de los datos", de: "Verweis vor den Datenanfang", fr: "Référence avant le début des données", tr: "Başvurunun konumu veri başlangıcından önce", ko: "데이터 시작 이전을 참조합니다", uk: "Посилання перед початком даних")));
+                            return Err(bad(winrust_common::t!("Ссылка перед началом данных", "distance reaches before the start", ar: "تصل المسافة إلى ما قبل البداية", zh: "回溯距离超出已解压数据范围", tw: "回溯距離超出已解壓資料範圍", ja: "参照先がデータの先頭より前です", pt: "Referência anterior ao início dos dados", cs: "Odkaz před začátek dat", es: "Referencia anterior al inicio de los datos", de: "Verweis vor den Datenanfang", fr: "Référence avant le début des données", tr: "Başvurunun konumu veri başlangıcından önce", ko: "데이터 시작 이전을 참조합니다", uk: "Посилання перед початком даних")));
                         }
                         copy_match(&mut out, dist, len);
                     }

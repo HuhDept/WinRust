@@ -79,7 +79,7 @@ pub(super) unsafe fn paint(h: HWND) {
     SelectObject(dc, f_body);
     let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
     if q.is_empty() {
-        text(dc, t!("Найти настройку", "Find a setting", ar: "ابحث عن الإعداد", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색", uk: "Знайти налаштування"), tx, p.dim, DT_LEFT);
+        text(dc, t!("Найти настройку", "Find a setting", ar: "البحث عن إعداد", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색", uk: "Знайти налаштування"), tx, p.dim, DT_LEFT);
     } else if SEARCH_F.get() {
         Q.with_borrow_mut(|q| q.draw(dc, tx));
     } else {
@@ -93,7 +93,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let (_, n, s) = secs[SEC.get().min(secs.len() - 1)];
         (n, s)
     } else {
-        (t!("Найдено в настройках", "Search results", ar: "نتائج البحث", ja: "検索結果", pt: "Resultados da busca", zh: "搜索结果", es: "Resultados de la búsqueda", de: "Suchergebnisse", fr: "Résultats de la recherche", tr: "Arama sonuçları", tw: "搜尋結果", ko: "검색 결과", uk: "Знайдено в налаштуваннях"), t!("Клик по строке открывает настройку в её разделе", "A click opens the setting in its section", ar: "نقرة واحدة تفتح الإعداد في القسم الخاص به", ja: "クリックでその設定のセクションを開きます", pt: "Um clique abre a configuração em sua seção", zh: "点击后在对应分区中打开该设置", es: "Un clic abre la configuración en su sección", de: "Ein Klick öffnet die Einstellung in ihrem Bereich", fr: "Un clic ouvre le réglage dans sa section", tr: "Tıklama, ayarı kendi bölümünde açar", tw: "按一下即可在對應分類中開啟設定", ko: "클릭하면 해당 설정의 섹션에서 엽니다", uk: "Клацання по рядку відкриває налаштування в його розділі"))
+        (t!("Найдено в настройках", "Search results", ar: "نتائج البحث", ja: "検索結果", pt: "Resultados da busca", zh: "搜索结果", es: "Resultados de la búsqueda", de: "Suchergebnisse", fr: "Résultats de la recherche", tr: "Arama sonuçları", tw: "搜尋結果", ko: "검색 결과", uk: "Знайдено в налаштуваннях"), t!("Клик по строке открывает настройку в её разделе", "A click opens the setting in its section", ar: "النقر يفتح الإعداد في قسمه", ja: "クリックでその設定のセクションを開きます", pt: "Um clique abre a configuração em sua seção", zh: "点击后在对应分区中打开该设置", es: "Un clic abre la configuración en su sección", de: "Ein Klick öffnet die Einstellung in ihrem Bereich", fr: "Un clic ouvre le réglage dans sa section", tr: "Tıklama, ayarı kendi bölümünde açar", tw: "按一下即可在對應分類中開啟設定", ko: "클릭하면 해당 설정의 섹션에서 엽니다", uk: "Клацання по рядку відкриває налаштування в його розділі"))
     };
     // the reset pill hugs its icon and word, with the same air on both sides and the same gap to the title
     let reset_label = t!("Сброс", "Reset", ar: "إعادة تعيين", ja: "リセット", pt: "Restaurar", zh: "重置", es: "Restablecer", de: "Zurücksetzen", fr: "Réinitialiser", tr: "Sıfırla", tw: "重設", ko: "초기화", uk: "Скидання");
@@ -159,10 +159,12 @@ pub(super) unsafe fn paint(h: HWND) {
     RestoreDC(dc, saved);
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
     hits.retain(|(r, h)| matches!(h, Hit::Side(_) | Hit::Search | Hit::Reset) || r.bottom > top);
+    scroll::push_hit(&mut hits, tops[rs.len()], cw, ch);
     // The wheel can put a different row under the same pointer without a WM_MOUSEMOVE.
     HOVER.set(hov.and_then(|(x, y)| pick(&hits, x, y)));
     // the autoscroll's mark: where the middle click anchored, its chevrons light in the direction it moves
     winrust_common::dwrite::finish_text_frame();
+    scroll::paint(dc, cw, ch, tops[rs.len()]);
     if MID_ON.get() {
         let (ax, ay) = MIDS.get();
         let d = sc(16);
@@ -177,7 +179,8 @@ pub(super) unsafe fn paint(h: HWND) {
     // the slide timer runs only while a name is actually sliding (arm it or retire it once, not on every paint)
     if ANIM.get() != SLIDE_T.replace(ANIM.get()) {
         if ANIM.get() {
-            SetTimer(h, SLIDE_TIMER, 33, None);
+            SLIDE_AT.set(crate::now_ms());
+            winrust_common::frames::next(h, SLIDE_TIMER);
         } else {
             KillTimer(h, SLIDE_TIMER);
         }
