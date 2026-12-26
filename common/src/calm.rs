@@ -196,12 +196,16 @@ mod tests {
         use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
         let mut child = Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap();
         let h = open(child.id()).unwrap();
+        // memory priority is inherited: start from a known baseline, a runner or a parent may start us low
+        throttle(h, false);
+        set_memory_priority(h, MEMORY_PRIORITY_NORMAL);
         let start = (memory_priority(h), throttled(h));
         calm(h);
         let slowed = (memory_priority(h), throttled(h));
         wake(h);
         let woken = (memory_priority(h), throttled(h));
         throttle(h, true); // efficiency mode set by someone else
+        let before = (memory_priority(h), throttled(h));
         calm(h);
         wake(h);
         let foreign = (memory_priority(h), throttled(h));
@@ -211,6 +215,7 @@ mod tests {
         assert_eq!(start, (Some(MEMORY_PRIORITY_NORMAL), false));
         assert_eq!(slowed, (Some(MARK), true));
         assert_eq!(woken, start);
-        assert_eq!(foreign, (Some(MEMORY_PRIORITY_NORMAL), true), "not ours: left alone");
+        // efficiency mode set elsewhere is not ours: whatever it reads back as, calm and wake leave it alone
+        assert_eq!(foreign, before, "not ours: left alone");
     }
 }
