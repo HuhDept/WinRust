@@ -303,7 +303,7 @@ mod tests {
                 let font = font(13, 400, ui_face()) as HFONT;
                 let old = SelectObject(dc, font);
                 let width = ["1024 KB", "1024.0 MB", "9999.99 GB"].map(|s| cell_width(dc, s, size_inset())).into_iter().max().unwrap();
-                for s in ["750 KB", "7.2 MB", "7.4 MB", "101.0 MB", "999.9 MB", "1536.45 GB"] {
+                for s in ["750 KB", "7.2 MB", "7.4 MB", "101.0 MB", "999.9 MB", "1023.99 GB", "1.25 TB", "1024.00 TB"] {
                     for scrollbar in [0, sc(17)] {
                         let pill = rc(sc(CARD_X), 0, columns_right(sc(800) - scrollbar) - sc(CARD_X), sc(28));
                         let cell = size_cell(pill, width);
