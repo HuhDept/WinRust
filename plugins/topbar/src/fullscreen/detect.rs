@@ -250,7 +250,7 @@ pub(crate) fn bare(style: u32) -> bool {
 
 /// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
 /// Fails closed (returns true) if monitor info cannot be queried during a display mode switch.
-unsafe fn covers_own_monitor(w: HWND) -> bool {
+pub(crate) unsafe fn covers_own_monitor(w: HWND) -> bool {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return true; }
