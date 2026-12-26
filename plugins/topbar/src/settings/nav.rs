@@ -172,7 +172,7 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
         return; // the policy forbids changing bar settings
     }
     let rows = page();
-    let Some(r) = rows.get(i).filter(|r| r.live() && !matches!(r.kind, Kind::Toggle(None))) else { return };
+    let Some(r) = rows.get(i).filter(|r| r.live()) else { return };
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);

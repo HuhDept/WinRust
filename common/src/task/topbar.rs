@@ -106,12 +106,14 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
         action.Arguments(&mut args)?;
         action.WorkingDirectory(&mut cwd)?;
         let mut user = user.to_string();
-        if sid.is_some() && !user.is_empty() && !user.starts_with("S-") && !user.contains(['\\', '\0']) {
+        if user.is_empty() || user.contains('\0') { return Err(E_INVALIDARG.into()); }
+        if !user.starts_with("S-") && !user.contains('\\') {
             let mut xml = BSTR::new();
             definition.XmlText(&mut xml)?;
             if let Some(id) = principal_sid(&xml.to_string()) { user = id; }
         }
-        if !matches_task(sid, &user, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
+        let principal_id = if user.starts_with("S-") { user } else { account::name_sid(&user).ok_or(E_INVALIDARG)? };
+        if !matches_task(sid, &principal_id, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
             return Err(E_INVALIDARG.into());
         }
         let triggers = definition.Triggers()?;
@@ -120,7 +122,8 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
         let trigger: ILogonTrigger = triggers.get_Item(1)?.cast()?;
         let mut target = BSTR::new();
         trigger.UserId(&mut target)?;
-        if !matches_user(sid, &target.to_string()) { return Err(E_INVALIDARG.into()); }
+        // Even in session zero the trigger must belong to the task principal.
+        if !matches_user(Some(&principal_id), &target.to_string()) { return Err(E_INVALIDARG.into()); }
         Ok((principal, logon))
     }
 }
@@ -230,6 +233,7 @@ mod tests {
             let trigger: ILogonTrigger = definition.Triggers().unwrap().Create(TASK_TRIGGER_LOGON).unwrap().cast().unwrap();
             trigger.SetUserId(&BSTR::from("S-1-5-18")).unwrap();
             assert!(installed_principal(&definition, Some(sid)).is_err());
+            assert!(installed_principal(&definition, None).is_err());
             trigger.SetUserId(&BSTR::from(sid)).unwrap();
             // None is a restart from session 0, which has no user
             for sid in [Some(sid), None] {

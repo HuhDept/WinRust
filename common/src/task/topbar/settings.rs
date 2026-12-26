@@ -15,6 +15,7 @@ struct State {
     reading: bool,
     changes: u32,
     on: Option<bool>,
+    shown: Option<bool>,
     note: &'static str,
 }
 
@@ -26,7 +27,8 @@ enum Job {
 
 impl State {
     fn start_change(&mut self) -> Option<Job> {
-        let on = self.on.filter(|_| !self.busy)?;
+        // A refresh can finish between activation and the click. Never invert an unseen value.
+        let on = self.shown.filter(|_| !self.busy && self.shown == self.on)?;
         self.busy = true;
         self.changes += 1;
         Some(Job::Change(!on))
@@ -52,11 +54,12 @@ impl State {
     }
 }
 
-static STATE: Mutex<State> = Mutex::new(State { window: 0, busy: false, reading: false, changes: 0, on: None, note: "" });
+static STATE: Mutex<State> = Mutex::new(State { window: 0, busy: false, reading: false, changes: 0, on: None, shown: None, note: "" });
 
-pub fn value() -> Option<bool> {
-    let s = STATE.lock().unwrap();
-    if s.busy { None } else { s.on }
+pub fn paint_value() -> Option<bool> {
+    let mut s = STATE.lock().unwrap();
+    s.shown = if s.busy { None } else { s.on };
+    s.shown
 }
 
 pub fn status() -> &'static str {
@@ -84,7 +87,10 @@ pub fn toggle(window: HWND) { request(window, true) }
 
 fn request(window: HWND, toggle: bool) {
     let mut state = STATE.lock().unwrap();
-    state.window = window as isize;
+    if state.window != window as isize {
+        state.shown = None;
+        state.window = window as isize;
+    }
     let Some(job) = (if toggle { state.start_change() } else { state.start_read() }) else { return };
     if std::thread::Builder::new().spawn(move || {
         let result = match job {
@@ -113,7 +119,7 @@ mod tests {
 
     #[test]
     fn a_read_never_blocks_or_overwrites_a_change() {
-        let mut s = State { window: 0, busy: false, reading: false, changes: 0, on: Some(true), note: "" };
+        let mut s = State { window: 0, busy: false, reading: false, changes: 0, on: Some(true), shown: Some(true), note: "" };
         let Some(Job::Read(before)) = s.start_read() else { panic!("no read") };
         assert!(matches!(s.start_change(), Some(Job::Change(false))));
         assert!(s.start_change().is_none() && s.start_read().is_none());
@@ -123,6 +129,15 @@ mod tests {
         let Some(Job::Read(now)) = s.start_read() else { panic!("no read") };
         s.finish_read(now, Some(true));
         assert_eq!(s.on, Some(true));
+    }
+
+    #[test]
+    fn activation_click_cannot_reverse_a_change_from_another_window() {
+        let mut s = State { window: 0, busy: false, reading: true, changes: 0, on: Some(true), shown: Some(true), note: "" };
+        s.finish_read(0, Some(false));
+        assert!(s.start_change().is_none());
+        s.shown = s.on;
+        assert!(matches!(s.start_change(), Some(Job::Change(true))));
     }
 
     #[test]

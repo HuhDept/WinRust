@@ -28,7 +28,8 @@ enum Kind {
     MenuList, // the Bar menu editor's picture of the menu: it grows to fit the menu it draws
     PosPicker, // four clickable monitor previews for taskbar edge (Bottom, Top, Left, Right)
     Radio(bool),
-    Toggle(Option<bool>),
+    Toggle(bool),
+    BarAdmin,
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
     Action,
     Danger,
@@ -38,7 +39,6 @@ enum Kind {
 struct Row {
     label: String,
     hint: String,
-    search: String,
     kind: Kind,
     swatch: Option<u32>,
     confirm: bool, // a second click does it ("click again")
@@ -48,7 +48,7 @@ struct Row {
 
 impl Row {
     fn new(label: impl Into<String>, kind: Kind, act: impl Fn(usize) + 'static) -> Row {
-        Row { label: label.into(), hint: String::new(), search: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
+        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
     }
     fn preference(mut self, key: &'static str) -> Row {
         self.preference = Some(key);
@@ -62,6 +62,10 @@ impl Row {
         self.swatch = Some(c);
         self
     }
+    fn matches(&self, q: &str) -> bool {
+        let hint = if matches!(self.kind, Kind::BarAdmin) { &i18n::task::topbar::search_text() } else { &self.hint };
+        row_matches(&self.label, hint, q)
+    }
     fn live(&self) -> bool {
         !matches!(self.kind, Kind::Head | Kind::Note)
     }
@@ -74,7 +78,7 @@ fn radio(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
     Row::new(label, Kind::Radio(on), move |_| f())
 }
 fn toggle(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
-    Row::new(label, Kind::Toggle(Some(on)), move |_| f())
+    Row::new(label, Kind::Toggle(on), move |_| f())
 }
 fn choice<T: Copy + PartialEq + 'static>(label: &str, opts: &[(T, String)], cur: T, f: impl Fn(T) + 'static) -> Row {
     let vals: Vec<T> = opts.iter().map(|o| o.0).collect();
@@ -156,7 +160,7 @@ unsafe fn current_rows() -> Vec<Row> {
     let mut v: Vec<Row> = Vec::new();
     for s in 0..secs.len() {
         for (i, r) in rows(s).into_iter().enumerate() {
-            if r.live() && row_matches(&r.label, if r.search.is_empty() { &r.hint } else { &r.search }, &q) {
+            if r.live() && r.matches(&q) {
                 let name = secs[s].1;
                 v.push(Row::new(r.label, Kind::Action, move |_| {
                     let h = WIN.get();

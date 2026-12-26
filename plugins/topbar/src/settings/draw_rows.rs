@@ -120,7 +120,8 @@ pub(super) unsafe fn paint_rows(
                 }
                 rx -= sc(30);
             }
-            Kind::Toggle(value) => {
+            Kind::Toggle(_) | Kind::BarAdmin => {
+                let value = if let Kind::Toggle(on) = r.kind { Some(on) } else { i18n::task::topbar::paint_value() };
                 let on = value.unwrap_or(false);
                 if value.is_none() { label_c = p.dim; }
                 let (w, th) = (sc(40), sc(22));

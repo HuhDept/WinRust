@@ -95,72 +95,84 @@ fn widget_install(src: &Path) {
     let _ = winrust_common::launch::program(&exe.to_string_lossy());
 }
 
-pub(super) fn bar_task_level() -> Result<Option<bool>, String> {
-    let folder = crate::task::root()?;
+pub(super) fn bar_task_level(folder: &i18n::task::Folder) -> Result<Option<bool>, String> {
     let sid = init().map_or("", |session| &session.sid);
-    i18n::task::topbar::existing_level(&folder, sid).map_err(|e| format!("topbar: {e}"))
+    i18n::task::topbar::existing_level(folder, sid).map_err(|e| format!("topbar: {e}"))
 }
 
-pub(super) fn bar_task_plan(sid: &str, installed: bool) -> Result<Option<(bool, TASK_CREATION)>, String> {
+// An offline scheduler permits Run on a fresh install or an existing Run installation only.
+fn register_bar(dst: &Path, sid: &str, allow_run: bool) -> Result<Option<TASK_CREATION>, String> {
     let folder = match crate::task::root() {
         Ok(folder) => folder,
-        Err(_) if !installed || i18n::reg::exists(RUN_KEY, Some("topbar")) => return Ok(None),
+        Err(_) if allow_run => return Ok(None),
         Err(e) => return Err(e),
     };
-    let existing = i18n::task::topbar::existing_level(&folder, sid).map_err(|e| format!("topbar: {e}"))?;
-    Ok(Some(crate::task::topbar_plan(existing)))
+    let existing = bar_task_level(&folder)?;
+    let (highest, mode) = crate::task::topbar_plan(existing);
+    let task = crate::task::Task { name: "topbar", exe: dst, args: "", user: Some(sid), highest, when: crate::task::When::Logon };
+    match task.register_with(mode) {
+        Ok(()) => Ok(Some(mode)),
+        Err(_) if mode == TASK_CREATE && bar_task_level(&folder)?.is_none() => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
+    let _writer = i18n::task::topbar::writer_lock()?;
     let dst = bar_dir().join("topbar.exe");
     let sid = &init()?.sid;
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
-        // Check and register before stopping any working component. A failed update keeps its existing task.
-        let registered = match bar_task_plan(sid, dst.is_file())? {
-            None => false,
-            Some((highest, mode)) => {
-                let task = crate::task::Task { name: "topbar", exe: &dst, args: "", user: Some(sid), highest, when: crate::task::When::Logon };
-                match task.register_with(mode) {
-                    Ok(()) => true,
-                    Err(_) if mode == TASK_CREATE && bar_task_level()?.is_none() => false,
-                    Err(e) => return Err(e),
-                }
-            }
-        };
-        fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
-        let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
-        put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
-        widget_install(&d.join("view-bar-spotify.exe"));
-        let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
-        put(&d.join("topbar.exe"), &dst)?;
-        fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
-        put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
-        let rsh = bar_dir().join("reshell.exe"); // Win+1/2/3 desktop hotkeys, no args = hotkeys
-        let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
-        put(&d.join("reshell.exe"), &rsh)?;
-        if logon_task("reshell", &rsh) {
-            let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
-        } else {
-            run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])?; // fallback
+        // Neither unpack nor validation failure may trigger removal of an existing task.
+        let installed = dst.is_file();
+        let had_run = super::starts_at_logon("topbar", &dst, "");
+        let registration = register_bar(&dst, sid, !installed || had_run)?;
+        if registration.is_none() && !had_run && i18n::reg::exists(RUN_KEY, Some("topbar")) {
+            return Err(format!(r"{RUN_KEY}\topbar"));
         }
-        let _ = winrust_common::launch::program(&rsh.to_string_lossy());
-        run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
-        if registered {
-            let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
-            if let Err(e) = i18n::task::run_installed_bar(sid) {
-                // A one-off launch failure must not give the task a competing Run entry at sign-in.
-                if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(e); }
-                soft("topbar", Err(e));
-            }
-        } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
-            run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
-            if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(dst.display().to_string()); }
-        }
-        lyrics_install(d);
-        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
-        Ok(())
+        install_bar_files(d, &dst, sid, registration.is_some()).map_err(|e| {
+            if installed { return e }
+            let cleanup = crate::task::rollback_topbar(registration, remove_bar_task, || bar_cleanup(!had_run));
+            super::rollback_error("topbar", e, cleanup)
+        })
     })
+}
+
+fn install_bar_files(d: &Path, dst: &Path, sid: &str, registered: bool) -> Result<(), String> {
+    fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
+    let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
+    put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
+    widget_install(&d.join("view-bar-spotify.exe"));
+    let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+    put(&d.join("topbar.exe"), dst)?;
+    fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
+    put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?; // topbar menu "Чистильщик диска"
+    let rsh = bar_dir().join("reshell.exe"); // Win+1/2/3 desktop hotkeys, no args = hotkeys
+    let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
+    put(&d.join("reshell.exe"), &rsh)?;
+    if logon_task("reshell", &rsh) {
+        let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
+    } else {
+        run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])?; // fallback
+    }
+    let _ = winrust_common::launch::program(&rsh.to_string_lossy());
+    run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
+    if registered {
+        if let Err(e) = i18n::task::run_installed_bar(sid) {
+            // A one-off launch failure must not give the task a competing Run entry at sign-in.
+            if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(e); }
+            soft("topbar", Err(e));
+        }
+        if super::starts_at_logon("topbar", dst, "") {
+            soft("topbar", run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]));
+        }
+    } else {
+        WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Sie startet über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора").into());
+        run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
+        if !winrust_common::launch::program(&dst.to_string_lossy()) { return Err(dst.display().to_string()); }
+    }
+    lyrics_install(d);
+    soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
+    Ok(())
 }
 
 /// The task manager's Speed page can block the Windows Start menu and widgets (boost/shell.rs), but only while the bar stands in
@@ -174,13 +186,32 @@ fn unblock_start() {
     }
 }
 
-pub(crate) fn bar_uninstall() -> Result<(), String> {
-    let _writer = i18n::task::topbar::writer_lock()?;
-    if bar_task_level()?.is_some() {
+fn remove_bar_task() -> Result<(), String> {
+    let folder = match crate::task::root() {
+        Ok(folder) => folder,
+        Err(e) if super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") => {
+            soft("topbar", Err(e));
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    if bar_task_level(&folder)?.is_some() {
         crate::task::delete("topbar")?;
     }
+    Ok(())
+}
+
+pub(crate) fn bar_uninstall() -> Result<(), String> {
+    let _writer = i18n::task::topbar::writer_lock()?;
+    remove_bar_task()?;
+    bar_cleanup(true)
+}
+
+fn bar_cleanup(remove_run: bool) -> Result<(), String> {
     unblock_start();
-    let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
+    if remove_run && super::starts_at_logon("topbar", &bar_dir().join("topbar.exe"), "") {
+        soft("topbar", run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]));
+    }
     let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);

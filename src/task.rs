@@ -83,6 +83,16 @@ pub fn topbar_plan(existing: Option<bool>) -> (bool, TASK_CREATION) {
     }
 }
 
+/// Called under the original writer lock. Always restore the desktop, even if Scheduler went offline.
+pub fn rollback_topbar(
+    registration: Option<TASK_CREATION>,
+    remove: impl FnOnce() -> Result<(), String>,
+    cleanup: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let task = if registration == Some(TASK_CREATE) { remove() } else { Ok(()) };
+    task.and(cleanup())
+}
+
 /// A logon task can survive the program it starts. Match the command as well as the task name.
 pub fn launches(name: &str, exe: &Path) -> bool {
     let Ok(folder) = root() else { return false };
@@ -123,6 +133,16 @@ mod tests {
         assert_eq!(topbar_plan(None), (true, TASK_CREATE));
         for highest in [false, true] {
             assert_eq!(topbar_plan(Some(highest)), (highest, TASK_UPDATE));
+        }
+    }
+
+    #[test]
+    fn rollback_removes_only_a_new_task_and_always_cleans_up() {
+        for registration in [None, Some(TASK_UPDATE), Some(TASK_CREATE)] {
+            let mut cleaned = false;
+            let result = rollback_topbar(registration, || Err("offline".into()), || { cleaned = true; Ok(()) });
+            assert_eq!(result.is_err(), registration == Some(TASK_CREATE));
+            assert!(cleaned);
         }
     }
 

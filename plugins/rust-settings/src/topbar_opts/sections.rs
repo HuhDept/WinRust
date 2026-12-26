@@ -206,7 +206,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             let mut rows = look::topbar_core_rows();
             rows.extend([
                 Row::Header(admin::heading().into()),
-                Row::Hint(Box::new(Row::Switch(admin::label().into(), admin::value, Op::BarAdmin)), format!("{}\n{}", admin::warning(), admin::timing())),
+                Row::Hint(Box::new(Row::Switch(admin::label().into(), admin::paint_value, Op::BarAdmin)), format!("{}\n{}", admin::warning(), admin::timing())),
             ]);
             rows
         }
