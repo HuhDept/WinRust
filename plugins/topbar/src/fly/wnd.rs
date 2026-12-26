@@ -2,6 +2,72 @@
 
 use super::*;
 
+pub(super) const FLY_DISMISS: u32 = WM_APP + 22;
+
+thread_local! {
+    static NOFG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
+}
+
+unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
+    if w.is_null() || IsWindowVisible(w) == 0 {
+        return false;
+    }
+    let mut r: RECT = zeroed();
+    GetWindowRect(w, &mut r) != 0 && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+}
+
+unsafe fn point_in_any_bar(pt: POINT) -> bool {
+    point_in_window(BAR.load(Relaxed) as HWND, pt)
+        || crate::second::bars().into_iter().any(|(b, _)| point_in_window(b, pt))
+}
+
+unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if n >= 0 && matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+        let hw = FH.get();
+        if hw.is_null() || FLY.get().is_none() || GetForegroundWindow() == hw {
+            unfocused_unwatch();
+        } else {
+            let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
+            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
+                unfocused_unwatch();
+                PostMessageW(hw, FLY_DISMISS, 0, 0);
+            }
+        }
+    }
+    CallNextHookEx(null_mut(), n, w, l)
+}
+
+/// Fallback outside-click watcher used only when a flyout opens without acquiring foreground.
+pub(super) unsafe fn unfocused_watch() {
+    if NOFG_HOOK.get().is_null() {
+        NOFG_HOOK.set(SetWindowsHookExW(WH_MOUSE_LL, Some(nofg_mouse_hook), GetModuleHandleW(null()), 0));
+    }
+}
+
+pub(super) unsafe fn unfocused_unwatch() {
+    let h = NOFG_HOOK.replace(null_mut());
+    if !h.is_null() {
+        UnhookWindowsHookEx(h);
+    }
+}
+
+/// Dismisses an open flyout when foreground moves to another process (covers flyouts that never became active).
+pub(crate) unsafe fn on_external_foreground() {
+    if PREVIEW.load(Relaxed) || RECLAIM_TRIES.get() > 0 {
+        return;
+    }
+    let hw = FH.get();
+    let Some(k) = FLY.get() else { return };
+    if hw.is_null() || GetForegroundWindow() == hw {
+        return;
+    }
+    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+        SetTimer(hw, 6, 30, None);
+    } else {
+        close();
+    }
+}
+
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hw);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
@@ -81,11 +147,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             InvalidateRect(hw, null(), 0);
         }
+        FLY_DISMISS => close(),
+        WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
-                SetTimer(hw, 6, 150, None);
+                SetTimer(hw, 6, 30, None);
             } else if crate::run::suppressing_stock_start()
                 && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
             {

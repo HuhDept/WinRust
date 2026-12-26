@@ -329,6 +329,41 @@ mod fly_tests {
     }
 
     #[test]
+    fn toggle_click_never_blocks_closing_a_live_open_panel() {
+        // Stale DEACT within 400ms must not block closing a live open Start panel.
+        assert!(!should_suppress_toggle_click(Some(Kind::Start), true, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        // When already closed (or HWND dead), DEACT within 400ms still suppresses an accidental reopen.
+        assert!(should_suppress_toggle_click(None, false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        assert!(should_suppress_toggle_click(Some(Kind::Start), false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_100));
+        // Past 400ms, for a different panel kind, or for the island mini-calendar, reopen is allowed.
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Start), 1_000), Kind::Start, false, 1_400));
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Quick), 1_000), Kind::Start, false, 1_100));
+        assert!(!should_suppress_toggle_click(None, false, (Some(Kind::Cal), 1_000), Kind::Cal, true, 1_100));
+    }
+
+    #[test]
+    fn toggle_click_and_dismiss_message_close_open_start_panel() {
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            toggle(Kind::Start);
+            assert!(is_open(Kind::Start));
+            // Simulate a stale DEACT left from an earlier dismissal within 400ms.
+            DEACT.set((Some(Kind::Start), now_ms()));
+            toggle_click(Kind::Start);
+            assert!(!is_open(Kind::Start), "clicking Start while open must close it even with a recent DEACT");
+            close_now();
+
+            toggle(Kind::Start);
+            let hw = FH.get();
+            assert!(is_open(Kind::Start) && start_hwnd() == hw);
+            proc(hw, wnd::FLY_DISMISS, 0, 0);
+            assert!(!is_open(Kind::Start) && start_hwnd().is_null(), "FLY_DISMISS must close Start and clear START_HW");
+            close_now();
+        }
+    }
+
+    #[test]
     fn ranking() {
         assert_eq!(score("visual studio code", "vis"), Some(0));
         assert_eq!(score("visual studio code", "cod"), Some(1));

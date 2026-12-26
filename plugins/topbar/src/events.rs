@@ -103,6 +103,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
                 }
             } else {
                 APP_FG.set(w);
+                fly::on_external_foreground();
             }
             island::wake(); // back on top of the newly active app at once
             shelf::update(); // the dot under the app in front
