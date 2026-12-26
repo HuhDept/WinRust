@@ -54,6 +54,37 @@ pub fn relaunch_as_admin(args: &str) -> bool {
     unsafe { winapi::um::shellapi::ShellExecuteW(null_mut(), verb.as_ptr(), path.as_ptr(), params.as_ptr(), std::ptr::null(), 1) as usize > 32 }
 }
 
+/// Runs this program elevated with `args` and waits for its exit code. Err: the Win32 error, 1223 when UAC was declined.
+/// `owner` is the window asking: without one Windows may leave the prompt as a flashing taskbar button.
+pub fn run_as_admin(owner: usize, args: &str) -> Result<u32, u32> {
+    use winapi::um::{
+        processthreadsapi::GetExitCodeProcess,
+        shellapi::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+        synchapi::WaitForSingleObject,
+        winbase::INFINITE,
+    };
+    let exe = std::env::current_exe().map_err(|e| e.raw_os_error().unwrap_or(2) as u32)?;
+    let (verb, path, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(args));
+    unsafe {
+        let mut i: SHELLEXECUTEINFOW = std::mem::zeroed();
+        i.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        i.hwnd = owner as _;
+        i.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC; // the calling thread has no message loop
+        (i.lpVerb, i.lpFile, i.lpParameters) = (verb.as_ptr(), path.as_ptr(), params.as_ptr());
+        if ShellExecuteExW(&mut i) == 0 {
+            return Err(GetLastError());
+        }
+        if i.hProcess.is_null() {
+            return Err(6); // ERROR_INVALID_HANDLE: started, but there is nothing to wait for
+        }
+        WaitForSingleObject(i.hProcess, INFINITE);
+        let mut code = 1;
+        GetExitCodeProcess(i.hProcess, &mut code);
+        CloseHandle(i.hProcess);
+        Ok(code)
+    }
+}
+
 /// The Properties window of a file.
 pub fn properties(path: &str) {
     use winapi::um::{shellapi::{SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW}, winuser::SW_SHOW};

@@ -204,9 +204,27 @@ pub(super) unsafe fn work_area_drifted() -> bool {
 }
 
 /// Explorer can insist on its own work area and answer every correction with another change: maximized windows then
-/// resized without end (#312). Three corrections a minute, then Explorer's answer stays until the minute is over.
-pub(super) fn drift_gate((start, n): (u64, u32), now: u64) -> ((u64, u32), bool) {
-    if n == 0 || now.saturating_sub(start) > 60_000 { ((now, 1), true) } else { ((start, n.min(3) + 1), n < 3) }
+/// resized without end (#312). Allow an initial burst of three corrections, then back off (3 s, 10 s, 30 s, 60 s) so
+/// transient bursts recover within seconds (#3446) while a lasting fight still cannot resize windows without end.
+pub(super) fn drift_gate((last, n): (u64, u32), now: u64) -> ((u64, u32), bool) {
+    let elapsed = now.saturating_sub(last);
+    if n == 0 || elapsed > 60_000 {
+        return ((now, 1), true);
+    }
+    if n < 3 {
+        return ((now, n + 1), true);
+    }
+    let wait = match n {
+        3 => 3_000,
+        4 => 10_000,
+        5 => 30_000,
+        _ => 60_000,
+    };
+    if elapsed >= wait {
+        ((now, n.saturating_add(1).min(6)), true)
+    } else {
+        ((last, n), false)
+    }
 }
 
 pub(super) unsafe fn may_fix_drift() -> bool {
@@ -220,10 +238,10 @@ pub(super) fn reset_drift_gate() {
 }
 
 /// Clears stale drift-correction counts once the work area has stayed intact for 10 s
-/// (so isolated resets minutes apart do not accumulate into a 60 s lockout).
+/// (so isolated resets minutes apart do not accumulate into a long backoff).
 pub(super) unsafe fn note_work_area_healthy() {
-    let (start, n) = DRIFT_GATE.get();
-    if n > 0 && n < 3 && now_ms().saturating_sub(start) >= 10_000 {
+    let (last, n) = DRIFT_GATE.get();
+    if n > 0 && now_ms().saturating_sub(last) >= 10_000 {
         DRIFT_GATE.set((0, 0));
     }
 }
@@ -251,4 +269,23 @@ fn negative_monitor_coordinates_are_not_an_empty_reservation() {
     assert!(!bar_needs_rgn(true, true, false, false)); // Oxid glass never clips via SetWindowRgn on Win10
     assert!(bar_needs_rgn(true, false, false, false)); // non-glass floating dock on Win10 still uses region fallback
     assert!(!bar_needs_rgn(true, false, false, true)); // Win11 uses DWM corner preference
+}
+
+#[cfg(test)]
+#[test]
+fn drift_gate_recovers_after_burst_and_backs_off_on_sustained_fight() {
+    let mut g = (0, 0);
+    let step = |g: &mut (u64, u32), t: u64| { let (next, ok) = drift_gate(*g, t); *g = next; ok };
+    // Four resets in < 1 s: first 3 pass, 4th is gated
+    assert_eq!([100, 400, 700, 900].map(|t| step(&mut g, t)), [true, true, true, false]);
+    // Still gated before 3 s, then allowed at +3 s (recovers in seconds instead of 60 s, #3446)
+    assert!(!step(&mut g, 3_699));
+    assert!(step(&mut g, 3_700));
+    // Sustained fight backs off: 10 s, then 30 s, then 60 s (#312)
+    assert!(!step(&mut g, 13_699));
+    assert!(step(&mut g, 13_700));
+    assert!(!step(&mut g, 43_699));
+    assert!(step(&mut g, 43_700));
+    assert!(!step(&mut g, 103_699));
+    assert!(step(&mut g, 103_700));
 }
