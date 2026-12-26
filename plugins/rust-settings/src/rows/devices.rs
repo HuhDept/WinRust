@@ -45,6 +45,17 @@ fn portal_row() -> Row {
     )
 }
 
+fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: bool) {
+    for n in networks.into_iter().take(12) {
+        let connected = n.connected;
+        let note = wifi_note(&n);
+        rows.push(Row::Wifi(n, note));
+        if connected && has_portal {
+            rows.push(portal_row());
+        }
+    }
+}
+
 /// Adapters with their addresses, Wi-Fi on/off, the visible networks, then the system pages for VPN and proxy.
 pub(crate) fn network_rows() -> Vec<Row> {
     let Some(data) = netdata::get() else {
@@ -79,14 +90,7 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Header("Wi-Fi".into()));
         let label = if hw { "Wi-Fi".into() } else { t!("Wi-Fi выключен кнопкой на устройстве", "Wi-Fi is off by the hardware switch", ar: "Wi-Fi متوقف بمفتاح الأجهزة", ja: "Wi-Fi がハードウェア スイッチでオフになっています", pt: "O Wi-Fi está desligado pela chave de hardware", zh: "Wi-Fi 已被硬件开关关闭", es: "El Wi-Fi está apagado con el interruptor físico", de: "Wi-Fi ist über den Hardwareschalter ausgeschaltet", fr: "Le Wi-Fi est désactivé par le commutateur matériel", tr: "Wi-Fi donanım anahtarıyla kapalı", tw: "Wi-Fi 已被硬體開關關閉", uk: "Wi-Fi вимкнено апаратним перемикачем на пристрої").into() };
         rows.push(Row::Switch(label, radio_on, Op::Radio));
-        for n in data.networks.into_iter().take(12) {
-            let connected = n.connected;
-            let note = wifi_note(&n);
-            rows.push(Row::Wifi(n, note));
-            if connected && portal.is_some() {
-                rows.push(portal_row());
-            }
-        }
+        push_wifi_rows(&mut rows, data.networks, portal.is_some());
         if wifi::DENIED.load(std::sync::atomic::Ordering::Relaxed) {
             rows.push(Row::Info(t!("Список сетей скрыт Windows", "Windows hides the networks", ar: "يُخفي Windows الشبكات", ja: "Windows がネットワークを非表示にしています", pt: "O Windows oculta as redes", zh: "Windows 隐藏了网络列表", es: "Windows oculta las redes", de: "Windows blendet die Netzwerke aus", fr: "Windows masque les réseaux", tr: "Windows ağları gizliyor", tw: "Windows 已隱藏網路清單", uk: "Список мереж приховано Windows").into(), t!("включите геолокацию для приложений", "turn on location for desktop apps", ar: "تشغيل الموقع لتطبيقات سطح المكتب", ja: "アプリの位置情報を有効にしてください", pt: "ative a localização para aplicativos", zh: "请为桌面应用开启定位", es: "activa la ubicación para las aplicaciones de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "activez la localisation pour les applications de bureau", tr: "masaüstü uygulamaları için konumu aç", tw: "請為桌面應用程式開啟位置權限", uk: "увімкніть геолокацію для програм").into()));
         }
@@ -288,5 +292,20 @@ mod tests {
         assert!(!wifi_offline(&[adapter(true, false, Some(false))], &[wifi_net(true)]));
         assert!(!wifi_offline(&[adapter(false, true, Some(false))], &[wifi_net(true)]));
         assert!(!wifi_offline(&[adapter(true, true, Some(false))], &[wifi_net(false)]));
+    }
+
+    #[test]
+    fn push_wifi_rows_places_portal_only_under_connected_network() {
+        let mut with_portal = vec![];
+        push_wifi_rows(&mut with_portal, vec![wifi_net(true), wifi_net(false)], true);
+        assert_eq!(with_portal.len(), 3);
+        assert!(matches!(with_portal[0], Row::Wifi(ref n, _) if n.connected));
+        assert!(matches!(with_portal[1], Row::Item(_, _, Cmd::Portal)));
+        assert!(matches!(with_portal[2], Row::Wifi(ref n, _) if !n.connected));
+
+        let mut without_portal = vec![];
+        push_wifi_rows(&mut without_portal, vec![wifi_net(true), wifi_net(false)], false);
+        assert_eq!(without_portal.len(), 2);
+        assert!(without_portal.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::Portal))));
     }
 }

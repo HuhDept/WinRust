@@ -58,7 +58,11 @@ pub fn current() -> Option<String> {
 
 /// Opens the currently detected portal URL with the user's default browser (de-elevated if admin).
 pub fn open_current() -> bool {
-    current().is_some_and(|u| crate::launch::url(&u))
+    open_current_with(crate::launch::url)
+}
+
+fn open_current_with(open: impl FnOnce(&str) -> bool) -> bool {
+    current().is_some_and(|u| open(&u))
 }
 
 /// Advances on-demand probing and returns `true` if the visible portal URL changed since the last call.
@@ -121,7 +125,11 @@ fn probe_http() -> Option<String> {
     let mut addrs: Vec<_> = (PROBE_HOST, PROBE_PORT).to_socket_addrs().ok()?.collect();
     // Prefer IPv4 first: many captive portals intercept only IPv4 HTTP traffic.
     addrs.sort_by_key(|a| !a.is_ipv4());
-    let mut stream = addrs.into_iter().find_map(|addr| TcpStream::connect_timeout(&addr, IO_TIMEOUT).ok())?;
+    probe_http_at(&addrs)
+}
+
+fn probe_http_at(addrs: &[std::net::SocketAddr]) -> Option<String> {
+    let mut stream = addrs.iter().find_map(|addr| TcpStream::connect_timeout(addr, IO_TIMEOUT).ok())?;
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let req = format!("GET {PROBE_PATH} HTTP/1.1\r\nHost: {PROBE_HOST}\r\nConnection: close\r\nUser-Agent: Microsoft NCSI\r\n\r\n");
@@ -276,6 +284,7 @@ mod tests {
 
     #[test]
     fn update_clears_cached_url_immediately_when_online() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         clear();
         let t0 = Instant::now();
         let mut spawned = 0;
@@ -294,5 +303,95 @@ mod tests {
         assert!(update_with(false, t0 + Duration::from_secs(2), |_| spawned += 1));
         assert_eq!(current(), None);
         assert!(!update_with(false, t0 + Duration::from_secs(3), |_| spawned += 1));
+    }
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn serve_once(response: String) -> (std::net::SocketAddr, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept loopback");
+            let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+            let mut req = Vec::with_capacity(512);
+            let mut chunk = [0u8; 512];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut chunk).expect("read request");
+                if n == 0 {
+                    break;
+                }
+                req.extend_from_slice(&chunk[..n]);
+            }
+            let text = String::from_utf8_lossy(&req).into_owned();
+            stream.write_all(response.as_bytes()).expect("write response");
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            text
+        });
+        (addr, handle)
+    }
+
+    #[test]
+    fn simulated_captive_portal_redirect_detects_and_opens_login_page() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clear();
+        let (login_addr, login_srv) = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body>Portal Sign In</body></html>".into(),
+        );
+        let expected_url = format!("http://{login_addr}/signin?next=http://www.msftconnecttest.com/connecttest.txt");
+        let (probe_addr, probe_srv) = serve_once(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {expected_url}\r\nConnection: close\r\n\r\n"
+        ));
+
+        let t0 = Instant::now();
+        assert!(!update_with(true, t0, |generation| {
+            let found = probe_http_at(&[probe_addr]);
+            let mut s = lock();
+            if s.generation == generation {
+                s.url = found;
+                s.probing = false;
+            }
+        }));
+        let probe_req = probe_srv.join().expect("probe server join");
+        assert!(probe_req.starts_with("GET /connecttest.txt HTTP/1.1\r\n"), "{probe_req:?}");
+        assert!(probe_req.contains("Host: www.msftconnecttest.com\r\n"), "{probe_req:?}");
+
+        assert!(update_with(true, t0 + Duration::from_secs(1), |_| panic!("must not re-probe")));
+        assert_eq!(current().as_deref(), Some(expected_url.as_str()));
+
+        let mut opened_body = String::new();
+        let opened = open_current_with(|url| {
+            assert!(crate::launch::is_safe_http_url(url));
+            assert_eq!(url, expected_url);
+            let path = url.strip_prefix(&format!("http://{login_addr}")).expect("loopback login URL");
+            let mut stream = TcpStream::connect_timeout(&login_addr, IO_TIMEOUT).expect("connect login server");
+            let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+            let req = format!("GET {path} HTTP/1.1\r\nHost: {login_addr}\r\nConnection: close\r\n\r\n");
+            stream.write_all(req.as_bytes()).expect("send login GET");
+            stream.read_to_string(&mut opened_body).expect("read login response");
+            true
+        });
+        assert!(opened);
+        let login_req = login_srv.join().expect("login server join");
+        assert!(login_req.starts_with("GET /signin?next=http://www.msftconnecttest.com/connecttest.txt HTTP/1.1\r\n"), "{login_req:?}");
+        assert!(opened_body.starts_with("HTTP/1.1 200 OK\r\n"), "{opened_body:?}");
+        assert!(opened_body.contains("Portal Sign In"), "{opened_body:?}");
+
+        assert!(update(false));
+        assert_eq!(current(), None);
+    }
+
+    #[test]
+    fn simulated_captive_portal_online_and_meta_refresh_over_tcp() {
+        let (online_addr, online_srv) = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Length: 22\r\nConnection: close\r\n\r\nMicrosoft Connect Test".into(),
+        );
+        assert_eq!(probe_http_at(&[online_addr]), None);
+        let _ = online_srv.join().expect("online server join");
+
+        let (meta_addr, meta_srv) = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<meta http-equiv=\"refresh\" content=\"0; url='http://127.0.0.1:8080/captive'\">".into(),
+        );
+        assert_eq!(probe_http_at(&[meta_addr]).as_deref(), Some("http://127.0.0.1:8080/captive"));
+        let _ = meta_srv.join().expect("meta server join");
     }
 }

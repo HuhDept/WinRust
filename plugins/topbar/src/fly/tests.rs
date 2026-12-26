@@ -688,6 +688,13 @@ mod disconnect_tests {
         assert_eq!(label_portal, label_plain.map(|y| y + 24));
         assert_eq!(h_portal, h_plain + 24);
         assert_eq!(rows_portal[1].0, rows_plain[1].0 + 24);
+        // The sign-in link sits strictly inside the connected card and clear of the 32 px Disconnect button.
+        let (t, b) = rows_portal[0];
+        let w = 360;
+        let disconnect = r(w - 12 - 108, t + 14, w - 24, t + 46);
+        let portal = r(12 + 44, b - 28, w - 24, b - 4);
+        assert!(portal.top >= t && portal.bottom <= b && portal.left >= 12 && portal.right <= w - 12);
+        assert!(portal.top >= disconnect.bottom);
     }
 }
 
