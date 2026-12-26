@@ -42,7 +42,7 @@ pub(super) fn gone(dir: &Path) -> bool {
 }
 
 /// A local poll job dispatched to the single reusable poll worker so timer 11 does not spawn a new OS thread every 1.5s.
-struct LocalPoll { _guard: ScanGuard, view: View, look: bool, shown: (u32, u64), hw: isize, seen: Option<SystemTime> }
+struct LocalPoll { _guard: ScanGuard<'static>, view: View, look: bool, shown: (u32, u64), hw: isize, seen: Option<SystemTime> }
 
 fn run_local_poll(job: LocalPoll) {
     let LocalPoll { _guard, view, look, shown, hw, seen } = job;

@@ -193,7 +193,7 @@ pub(super) fn tick(dir: &Path) -> bool {
     drop(view);
     if std::thread::Builder::new().spawn(move || {
         let dates = scan(&dir, opts, era).unwrap_or_default();
-        if wm::LISTING.is_live(era) && options() == opts && let Ok(mut view) = VIEW.lock() {
+        if wm::LISTING.is_live(era) && live_options() == opts && let Ok(mut view) = VIEW.lock() {
             if view.as_ref().map_or(!dates.is_empty(), |v| v.dates != dates) { CHANGED.store(true, Relaxed); }
             *view = Some(View { dir, opts, dates, checked: Instant::now() });
         }

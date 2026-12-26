@@ -110,7 +110,7 @@ unsafe fn ask(list: HWND) {
     ROW.set(row);
     let (asked, to) = (ASKED.get(), list as usize);
     let shared = PREVIEW_SLOT.get_or_init(|| {
-        let shared = Arc::new((Mutex::new(None), Condvar::new()));
+        let shared = Arc::new((Mutex::new(None::<PreviewJob>), Condvar::new()));
         let worker = Arc::clone(&shared);
         std::thread::spawn(move || {
             let (lock, cvar) = &*worker;
