@@ -11,7 +11,7 @@ mod sizes;
 
 use super::*;
 use gone::{drop_waiting, show_title};
-pub(crate) use gone::{after_job, drop_hits};
+pub(crate) use gone::{after_job, drop_hits, relist_hits};
 use local::{local_search_note, walk_local_search};
 #[cfg(test)]
 use local::{Listed, scan_dir, wide_path};
@@ -70,6 +70,7 @@ pub(crate) fn find_pattern_wide(dir: &Path) -> Vec<u16> {
 }
 
 fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> String {
+    if q == ui::RECENT { return recent_label().into(); } // shown like hits, but nobody searched
     if live {
         if n == 0 {
             tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", uk: "пошук: {} - триває…{}", q, where_)
