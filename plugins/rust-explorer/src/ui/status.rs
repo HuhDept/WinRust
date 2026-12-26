@@ -2,6 +2,16 @@
 use super::*;
 use winrust_common::{tf};
 
+/// Repaints the strip left of the list. The main window draws it, with a piece of the header when the list shows details,
+/// so a list that changes its view leaves the old piece there.
+pub(crate) unsafe fn margin_dirty(list: HWND) {
+    let parent = GetParent(list);
+    let mut r: RECT = std::mem::zeroed();
+    if parent.is_null() || GetClientRect(list, &mut r) == 0 { return; }
+    MapWindowPoints(list, parent, &mut r as *mut RECT as *mut POINT, 2);
+    InvalidateRect(parent, &rc(r.left - sc(LIST_MARGIN), r.top, r.left, r.bottom), 0);
+}
+
 /// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -93,4 +103,8 @@ pub unsafe fn status_dirty(h: HWND) {
     GetClientRect(h, &mut cr);
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
     InvalidateRect(h, &strip, 0);
+    if checks::on() { // the box over the list tells whether all are selected
+        let hdr = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |st| put(st.list, LVM_GETHEADER, 0, 0) as HWND));
+        if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+    }
 }
