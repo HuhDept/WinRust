@@ -102,7 +102,7 @@ pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
     let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
     match fly::typed().filter(|q| !q.is_empty()) {
         Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
-        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук"), at, pal().dim, DT_LEFT),
+        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Szukaj"), at, pal().dim, DT_LEFT),
     }
     SelectObject(dc, f_glyph);
 }
