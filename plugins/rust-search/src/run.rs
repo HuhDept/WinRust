@@ -258,9 +258,20 @@ mod tests {
     #[test]
     fn programs_come_from_path_without_exe() {
         let p = programs();
+        let catalog = winrust_common::apps::catalog();
         assert!(p.iter().any(|n| n.eq_ignore_ascii_case("cmd")), "System32 is on PATH");
-        assert!(p.iter().all(|n| !n.to_lowercase().ends_with(".exe")));
+        assert!(
+            p.iter()
+                .filter(|n| n.to_lowercase().ends_with(".exe"))
+                .all(|n| catalog.iter().any(|a| same_name(&a.name, n))),
+            "only installed app display names may keep a .exe suffix"
+        );
         assert!(p.windows(2).all(|w| w[0].to_lowercase() < w[1].to_lowercase()), "sorted, no duplicates");
+        let merged = programs_from(
+            ["cmd.EXE", "Tool.exe", "readme.txt"].into_iter().map(String::from),
+            ["Example.exe", "CMD"].into_iter().map(String::from),
+        );
+        assert_eq!(merged, ["cmd", "Example.exe", "Tool"]);
     }
 
     #[test]

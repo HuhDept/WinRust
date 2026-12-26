@@ -1,6 +1,6 @@
 use super::*;
 
-fn same_name(a: &str, b: &str) -> bool {
+pub(super) fn same_name(a: &str, b: &str) -> bool {
     if a.is_ascii() && b.is_ascii() { a.eq_ignore_ascii_case(b) } else { a.to_lowercase() == b.to_lowercase() }
 }
 
@@ -42,24 +42,32 @@ pub(super) fn alias_target(data: &[u16]) -> Option<String> {
     Some(format!("{}{}", winrust_common::apps::ROW_PREFIX, String::from_utf16(id).ok()?))
 }
 
-/// Program names from PATH, App Paths and the installed apps shown in Start.
-/// Sorted, no duplicates, without ".exe".
+/// Program names from PATH and App Paths (without ".exe") plus installed apps shown in Start.
+/// Sorted, no duplicates.
 pub fn programs() -> Vec<String> {
-    let mut v: Vec<String> = std::env::var_os("PATH")
+    let path = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
         .unwrap_or_default()
-        .iter()
+        .into_iter()
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flatten()
         .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .chain(app_paths())
+        .map(|e| e.file_name().to_string_lossy().into_owned());
+    programs_from(path.chain(app_paths()), winrust_common::apps::catalog().iter().map(|a| a.name.clone()))
+}
+
+pub(super) fn programs_from(
+    exe_names: impl IntoIterator<Item = String>,
+    app_names: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let mut v: Vec<String> = exe_names
+        .into_iter()
         .filter_map(|mut n| {
             if !n.as_bytes().last_chunk::<4>()?.eq_ignore_ascii_case(b".exe") { return None; }
             n.truncate(n.len() - 4);
             Some(n)
         })
-        .chain(winrust_common::apps::catalog().iter().map(|a| a.name.clone()))
+        .chain(app_names)
         .collect();
     v.sort_by_cached_key(|s| s.to_lowercase());
     v.dedup_by(|a, b| same_name(a, b));
