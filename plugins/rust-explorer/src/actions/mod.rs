@@ -72,12 +72,13 @@ pub(super) fn creation_error(dir: &Path, name: &str, e: &std::io::Error) -> Stri
 
 /// New folder / new empty file with a free name ("New folder", "New folder (2)", ...); returns the name it got.
 /// An existing item is never opened or truncated: folders are made with mkdir, files with CREATE_NEW, and a name taken
-/// since the last try is simply the next number. Failures come back as a text for the user, never as a silent None.
-pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<String, String> {
+/// since the last try is simply the next number. Failures come back as a text for the user; None: the user was asked for
+/// administrator rights and said no.
+pub(super) fn new_entry(dir: &PathBuf, base: &str, folder: bool) -> Result<Option<String>, String> {
     new_entry_with(dir, base, folder, |_| Ok(()))
 }
 
-pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<String, String> {
+pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<Option<String>, String> {
     if zipx::split_zip(dir).is_some() {
         return Err(t!("Эта папка находится внутри архива: здесь нельзя создавать файлы и папки", "This folder is inside an archive: new items cannot be created here", ar: "هذا المجلد داخل أرشيف: لا يمكن إنشاء عناصر جديدة هنا", ja: "このフォルダーはアーカイブ内にあります: ここでは新しい項目を作成できません", pt: "Esta pasta está dentro de um arquivo: não é possível criar novos itens aqui", zh: "此文件夹位于压缩文件内：无法在此创建新项目", es: "Esta carpeta está dentro de un archivo: no se pueden crear elementos nuevos aquí", de: "Dieser Ordner liegt in einem Archiv: Hier können keine neuen Elemente erstellt werden", fr: "Ce dossier se trouve dans une archive : impossible d’y créer de nouveaux éléments", tr: "Bu klasör bir arşivin içinde: burada yeni öğe oluşturulamaz", tw: "此資料夾位於壓縮檔內：無法在此建立新項目", ko: "이 폴더는 압축 파일 안에 있어 새 항목을 만들 수 없습니다", uk: "Ця тека всередині архіву: тут не можна створювати файли й теки").to_string());
     }
@@ -103,9 +104,17 @@ pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: 
         match made {
             Ok(()) => {
                 record_created(&path, folder);
-                return Ok(name);
+                return Ok(Some(name));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = (name, Some(e)),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                if fs::symlink_metadata(&path).is_ok() { last = (name, Some(e)); continue; } // taken: the shell would offer to replace it
+                return match as_admin::create(&path, folder, &mut fill) {
+                    Ok(true) => { record_created(&path, folder); Ok(Some(name)) }
+                    Ok(false) => Ok(None),
+                    Err(_) => Err(creation_error(dir, &name, &e)),
+                };
+            }
             Err(e) => return Err(creation_error(dir, &name, &e)),
         }
     }
@@ -118,9 +127,7 @@ pub(super) fn new_entry_with(dir: &PathBuf, base: &str, folder: bool, mut fill: 
 pub(super) fn create_entry(h: HWND, dir: &PathBuf, folder: bool) {
     let base = if folder { new_folder_label() } else { new_text_name() };
     match new_entry(dir, base, folder) {
-        Ok(name) => {
-            reload_then(h, || rename_new(Some(name)));
-        }
+        Ok(name) => if name.is_some() { reload_then(h, || rename_new(name)) },
         Err(e) => warn(h, &e),
     }
 }
@@ -136,6 +143,7 @@ pub(super) fn rename_new(name: Option<String>) {
 // A same-drive move can merge two trees one file at a time. Keep the shell's conflict
 // dialogs and undo, but never wait for PerformOperations in the browser's message loop.
 
+mod as_admin;
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod from_zip;
@@ -264,15 +272,15 @@ mod new_entry_tests {
         let d = temp_dir("taken");
         fs::write(d.join("New text document.txt"), "keep me").unwrap();
         fs::create_dir(d.join("New folder")).unwrap();
-        let file = new_entry(&d, "New text document.txt", false).unwrap();
-        let folder = new_entry(&d, "New folder", true).unwrap();
+        let file = new_entry(&d, "New text document.txt", false).unwrap().unwrap();
+        let folder = new_entry(&d, "New folder", true).unwrap().unwrap();
         assert_eq!(file, "New text document (2).txt");
         assert_eq!(folder, "New folder (2)");
         assert_eq!(fs::read_to_string(d.join("New text document.txt")).unwrap(), "keep me");
         assert!(d.join(&file).is_file() && fs::metadata(d.join(&file)).unwrap().len() == 0);
         assert!(d.join(&folder).is_dir());
         fs::write(d.join("New text document (2).txt"), "").unwrap();
-        assert_eq!(new_entry(&d, "New text document.txt", false).unwrap(), "New text document (3).txt");
+        assert_eq!(new_entry(&d, "New text document.txt", false).unwrap().unwrap(), "New text document (3).txt");
         let _ = fs::remove_dir_all(&d);
     }
 
