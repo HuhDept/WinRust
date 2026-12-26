@@ -165,7 +165,7 @@ pub(crate) fn brightness(level: i32) {
     }
     let level = level.clamp(0, 100);
     let h = ST.with_borrow_mut(|s| {
-        if !s.hwnd.is_null() && !(s.hover || s.pinned) {
+        if !(s.hwnd.is_null() || s.hover || s.pinned) {
             s.bright = Some(level);
             s.answer(G_SUN, String::new(), level, 1600);
         }
