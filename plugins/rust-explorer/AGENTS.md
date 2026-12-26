@@ -20,7 +20,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
 | `finding/` | search, folder sizes, network drives and the pane's "Recent files" (`mod.rs`, `gone.rs`, `indexed.rs` = answers of the rust-search service, on workers, `net.rs`, `recent.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
-| `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
+| `folders.rs` | what is remembered about each folder: its sort order, its view (a folder without one takes that of the nearest folder above) and how often it is opened (`folders.txt`). |
 | `handlers/` | the big arms of the window procedure. |
 | `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`, `tar_rar.rs`). |
 | `labels.rs` | colour labels of folders (#2191): the file, the menu, the "Favorites" of the left pane. |
