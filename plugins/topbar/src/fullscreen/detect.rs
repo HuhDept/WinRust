@@ -3,7 +3,7 @@ use super::rules::{back_to_own_window, left_for_real};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
-pub(super) unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
+unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
     let now = now_ms();
     let (was, since) = FS_FRONT.get();
     let since = if was == fg as isize {
@@ -140,9 +140,9 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     let m = mi.rcMonitor;
     // A fullscreen game brought back with Alt+Tab gets the foreground while still minimized and only then switches the screen
     // over: if the bar stayed on top then, the game lost fullscreen again. The window that was fullscreen counts as such
-    // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen, unless the keys left it.
+    // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
     let mut quns = 0;
-    if !super::alt_esc::left_with_keys(fg) && windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
+    if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
         return Some(m); // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {

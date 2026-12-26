@@ -1,5 +1,5 @@
 use crate::accent::swatches;
-use crate::Glass;
+use crate::{Glass, screens};
 use rust_glass::prelude::*;
 use winrust_common::style as st;
 
@@ -47,9 +47,20 @@ impl Glass {
         }
         let mut apps = self.apps.clone();
         let page = self.page;
+        if page == 2 && self.screens.picked != 0 {
+            self.pick_screen(0); // Start and the clock are one for all bars
+            cfg = self.cfg;
+            (tint, clarity, appearance, round, icon) = (self.tint, self.clarity, self.appearance, self.round, self.icon);
+            (search, fill, float) = (self.search, self.fill, self.float);
+        }
+        let (mut picked, mut own, mut parts) = (self.screens.picked, self.screens.own, self.screens.parts);
+        let bars = &self.screens.bars;
+        let main_bar = picked == 0;
         Panel::new("main", content).padding(18.0).show(ctx, |ui| {
             ScrollArea::new().show(ui, |ui| match page {
+                0 | 1 if !main_bar && !own => screens::picker(ui, bars, &mut picked, &mut own),
                 0 => {
+                    screens::picker(ui, bars, &mut picked, &mut own);
                     section(ui, t!("Материал", "Material", ar: "الخامة", zh: "材质", es: "Material", tw: "材質", uk: "Матеріал", de: "Material"), |ui| {
                         ui.spacing = 4.0;
                         SettingsRow::new(t!("Жидкое стекло", "Liquid Glass", zh: "液态玻璃", es: "Vidrio líquido", tw: "液態玻璃", uk: "Рідке скло", ar: "زجاج سائل", de: "Liquid Glass")).icon(Icon::Drop, Color::TEAL).show(ui, |ui| {
@@ -85,6 +96,9 @@ impl Glass {
                             });
                         }
                     });
+                    if !main_bar {
+                        return; // the accent and the font are one for all bars
+                    }
                     section(ui, t!("Акцент", "Accent", ar: "لون التمييز", zh: "强调色", es: "Énfasis", tw: "強調色", uk: "Акцент", de: "Akzent"), |ui| {
                         ui.horizontal(|ui| swatches(ui, &mut accent));
                     });
@@ -104,6 +118,10 @@ impl Glass {
                     });
                 }
                 1 => {
+                    screens::picker(ui, bars, &mut picked, &mut own);
+                    if !main_bar {
+                        screens::parts(ui, &mut parts);
+                    }
                     section(ui, t!("Док", "Dock", ar: "شريط الإرساء", zh: "停靠栏", es: "Dock", tw: "Dock", uk: "Док", de: "Dock"), |ui| {
                         ui.spacing = 4.0;
                         let mut height = st::nearest_size(&st::DOCK_HEIGHTS, cfg.dock as f32);
@@ -124,6 +142,9 @@ impl Glass {
                     section(ui, t!("Развёрнутые окна", "Maximized apps", zh: "最大化窗口", es: "Aplicaciones maximizadas", tw: "最大化視窗", uk: "Розгорнуті вікна", ar: "التطبيقات المكبّرة", de: "Maximierte Apps"), |ui| {
                         ui.spacing = 4.0;
                         ui.add(Segmented::new(&mut fill, &[t!("Над доком", "With the dock below", zh: "停靠栏下方显示", es: "Con el dock debajo", tw: "停留在 Dock 上方", uk: "Над доком", ar: "مع شريط الإرساء أسفله", de: "Mit Dock darunter"), t!("Во весь экран", "Full screen", zh: "全屏显示", es: "Pantalla completa", tw: "全螢幕", uk: "На весь екран", ar: "ملء الشاشة", de: "Vollbild")]).fit());
+                        if !main_bar {
+                            return; // the apps and the notch are one for all bars
+                        }
                         ui.caption(if fill == 1 { t!("Развёрнутые окна занимают весь экран. Выбранные ниже приложения останавливаются над доком.", "Maximized apps take the whole screen. The apps switched on below keep the dock under them instead.", zh: "最大化窗口默认铺满屏幕。下方单独开启的应用会为停靠栏留出空间。", es: "Las aplicaciones maximizadas ocupan toda la pantalla. Las aplicaciones activadas abajo dejan el dock debajo de ellas.", tw: "最大化視窗會佔滿整個螢幕。下方開啟的應用程式則會改為停留在 Dock 上方。", uk: "Розгорнуті вікна займають увесь екран. Вибрані нижче програми зупиняються над доком.", ar: "تشغل التطبيقات المكبّرة الشاشة كلها. أما التطبيقات المفعّلة أدناه فتُبقي شريط الإرساء أسفلها بدلًا من ذلك.", de: "Maximierte Apps nehmen den ganzen Bildschirm ein. Bei den unten aktivierten Apps bleibt das Dock darunter.") } else { t!("Развёрнутые окна останавливаются над доком. Выбранные ниже приложения занимают весь экран.", "Maximized apps stop above the dock. The apps switched on below take the whole screen instead.", zh: "最大化窗口默认停在停靠栏上方。下方单独开启的应用会铺满屏幕。", es: "Las aplicaciones maximizadas se detienen encima del dock. Las aplicaciones activadas abajo ocupan toda la pantalla.", tw: "最大化視窗會停留在 Dock 上方。下方開啟的應用程式則會改為佔滿整個螢幕。", uk: "Розгорнуті вікна зупиняються над доком. Вибрані нижче програми займають увесь екран.", ar: "تتوقف التطبيقات المكبّرة فوق شريط الإرساء. أما التطبيقات المفعّلة أدناه فتشغل الشاشة كلها بدلًا من ذلك.", de: "Maximierte Apps enden über dem Dock. Bei den unten aktivierten Apps nehmen sie stattdessen den ganzen Bildschirm ein.") });
                         ui.separator();
                         SettingsRow::new(t!("Док поверх полноэкранного окна", "Dock over a full-screen app", zh: "全屏应用上的停靠栏", es: "Dock sobre una aplicación en pantalla completa", tw: "全螢幕視窗上的 Dock", uk: "Док поверх повноекранного вікна", ar: "شريط الإرساء فوق تطبيق بملء الشاشة", de: "Dock über einer Vollbild-App")).icon(Icon::Eye, Color::TEAL).show(ui, |ui| {
@@ -239,6 +260,7 @@ impl Glass {
                 }
             });
         });
+        (self.screens.picked, self.screens.own, self.screens.parts) = (picked, own, parts);
         self.cfg = cfg;
         (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent) = (tint, clarity, appearance, round, font, icon, accent);
         (self.search, self.fill, self.float) = (search, fill, float);

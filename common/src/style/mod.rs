@@ -15,6 +15,7 @@ mod glass;
 mod menus;
 mod own;
 mod palette;
+mod screens;
 mod storage;
 mod themes;
 mod windows_looks;
@@ -26,9 +27,9 @@ pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
     alttab_per_monitor, autohide, autohide_mode, bar_opacity, bar_size, floating, icon_size,
     reset_side, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, set_bar_size,
-    set_floating, set_icon_size, set_side, set_start_left, set_tray_all, shown_opacity, side, start_left,
+    set_floating, set_icon_size, set_side, set_start_left, set_tray_all, side, start_left,
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
-    transparency_effects, try_set_icon_size, try_set_side, try_set_start_left,
+    try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use fonts::{
@@ -47,6 +48,7 @@ pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
@@ -173,6 +175,7 @@ fn store(s: Style) {
 pub fn reload() {
     invalidate_bar();
     invalidate_glass();
+    screens::invalidate();
     invalidate_colors();
     invalidate_fonts();
     invalidate_corners();
