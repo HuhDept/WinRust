@@ -12,7 +12,7 @@ mod ops;
 mod value;
 
 use ops::{delete, edit_value, export, import, new_key, new_value, rename};
-use value::{ROOTS, kind, preview, readable, show};
+use value::{ROOTS, kind, listed, readable, show};
 
 thread_local! {
     pub(super) static TREE: Cell<isize> = const { Cell::new(0) };
@@ -76,10 +76,7 @@ pub(super) fn show_values() {
     let mut v = if item == 0 { vec![] } else { reg::values(&readable(&path)) };
     v.sort_by_key(|v| v.0.to_lowercase());
     for (name, ty, data) in &v {
-        let mut shown = preview(*ty, data, 300);
-        if *ty == 7 {
-            shown = shown.replace('|', " ");
-        }
+        let shown = listed(*ty, data);
         row(list_h(), &[if name.is_empty() { t!("(по умолчанию)", "(Default)", tw: "(預設值)", uk: "(за замовчуванням)", es: "(Predeterminado)", fr: "(par défaut)", de: "(Standard)", tr: "(Varsayılan)") } else { name }, kind(*ty), &shown]);
     }
     SHOWN.set(v);
@@ -294,7 +291,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::value::{parse, preview, show};
+    use super::value::{listed, parse, preview, show};
 
     #[test]
     fn typed_values_round_trip() {
@@ -306,6 +303,15 @@ mod tests {
         assert_eq!(parse(4, "0x100000000"), None);
         assert_eq!(parse(3, "abc"), None);
         assert_eq!(parse(3, "ёё"), None);
+    }
+
+    #[test]
+    fn the_list_tells_numbers_in_decimal_too() {
+        assert_eq!(listed(4, &4_294_967_295u32.to_le_bytes()), "0xffffffff (4294967295)");
+        assert_eq!(listed(11, &90u64.to_le_bytes()), "0x5a (90)");
+        assert_eq!(listed(4, &[1, 2]), "01 02"); // damaged: not a number
+        assert_eq!(listed(1, &parse(1, "0x10|a").unwrap()), "0x10|a");
+        assert_eq!(listed(7, &parse(7, "a\r\nb").unwrap()), "a b");
     }
 
     #[test]
