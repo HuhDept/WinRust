@@ -38,7 +38,11 @@ pub(super) fn readable(path: &str) -> String {
     path.replacen("HKEY_CURRENT_CONFIG", r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Hardware Profiles\Current", 1)
 }
 
+/// The type of a default value that is not there: `show_values` lists it, only "Modify" does something with it.
+pub(super) const UNSET: u32 = u32::MAX;
+
 pub(super) fn kind(ty: u32) -> &'static str {
+    let ty = if ty == UNSET { 1 } else { ty };
     ["REG_NONE", "REG_SZ", "REG_EXPAND_SZ", "REG_BINARY", "REG_DWORD", "REG_DWORD_BIG_ENDIAN", "REG_LINK", "REG_MULTI_SZ", "REG_RESOURCE_LIST", "REG_FULL_RESOURCE_DESCRIPTOR", "REG_RESOURCE_REQUIREMENTS_LIST", "REG_QWORD"].get(ty as usize).copied().unwrap_or("?")
 }
 
