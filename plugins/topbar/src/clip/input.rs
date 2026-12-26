@@ -196,7 +196,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
 }
 
 pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
-    ReleaseCapture();
+    if !wnd::rbtn_cancel_armed() { ReleaseCapture(); }
     let mut changed = false;
     let mut start_anim = false;
     ST.with_borrow_mut(|slot| {

@@ -11,6 +11,10 @@ thread_local! {
     static RBTN_CANCEL: Cell<bool> = const { Cell::new(false) };
 }
 
+pub(super) fn rbtn_cancel_armed() -> bool {
+    RBTN_CANCEL.get()
+}
+
 unsafe fn pin_selection(hw: HWND) {
     // Leave focused text fields, modal dialogs and in-progress gestures alone.
     if GetFocus() == hw && ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| {
@@ -104,16 +108,20 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_MOUSEMOVE => on_mouse_move(hw, wp, lp),
         WM_LBUTTONUP => on_lbutton_up(hw),
         // Destroy on button-up so the release cannot reach a context menu behind the overlay.
-        WM_RBUTTONDOWN | WM_RBUTTONUP => {
-            let mut armed = RBTN_CANCEL.get();
-            let cancel = rbutton_action(msg, &mut armed);
-            RBTN_CANCEL.set(armed);
-            if msg == WM_RBUTTONDOWN && GetCapture() != hw {
-                SetCapture(hw);
-            } else if cancel {
+        WM_RBUTTONDOWN => {
+            RBTN_CANCEL.set(true);
+            if GetCapture() != hw { SetCapture(hw); }
+            0
+        }
+        WM_RBUTTONUP => {
+            if RBTN_CANCEL.replace(false) {
                 if GetCapture() == hw { ReleaseCapture(); }
                 DestroyWindow(hw);
             }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            if lp as HWND != hw { RBTN_CANCEL.set(false); }
             0
         }
         WM_KEYDOWN => {
@@ -155,30 +163,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
     }
 }
 
-fn rbutton_action(msg: u32, armed: &mut bool) -> bool {
-    match msg {
-        WM_RBUTTONDOWN => {
-            *armed = true;
-            false
-        }
-        WM_RBUTTONUP => std::mem::take(armed),
-        _ => false,
-    }
-}
-
 fn redo_key(key: u16, ctrl: bool, shift: bool, alt: bool) -> bool {
     ctrl && !alt && matches!((key, shift), (VK_Y, false) | (VK_Z, true))
-}
-
-#[test]
-fn rbutton_cancels_only_on_matching_release() {
-    let mut armed = false;
-    assert!(!rbutton_action(WM_RBUTTONUP, &mut armed));
-    assert!(!rbutton_action(WM_RBUTTONDOWN, &mut armed));
-    assert!(armed);
-    assert!(rbutton_action(WM_RBUTTONUP, &mut armed));
-    assert!(!armed);
-    assert!(!rbutton_action(WM_RBUTTONUP, &mut armed));
 }
 
 #[test]
