@@ -1,4 +1,4 @@
-use super::{eval::{categories, clean, convert, show, calc}, history, keys::press, num::Num};
+use super::{eval::{categories, clean, convert, calc}, history, keys::press, num::{Num, show}};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;

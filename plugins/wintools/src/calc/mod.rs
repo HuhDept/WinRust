@@ -26,7 +26,7 @@ fn after_result(r: &str, s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, keys::{memory_step, negated, with_hex_digit}, num::Num, ui::{closed, show_converted}};
+    use super::{eval::{calc_with, clean, convert, eval}, keys::{memory_step, negated, with_hex_digit}, num::{Num, show}, ui::{closed, show_converted}};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
@@ -63,6 +63,17 @@ mod tests {
         // fractions and larger numbers are rounded as before
         assert_eq!(show(1234567890123456.5), "(1.23456789012346*10^15)");
         assert_eq!(show(9e15), "(9*10^15)");
+    }
+
+    #[test]
+    fn displayed_subnormal_results_can_be_used_in_the_next_calculation() {
+        for expr in ["2^-1074", "-(2^-1074)", "2^-1073", "2^-1060", "2^-1023"] {
+            let result = calc_with(expr, false).unwrap();
+            assert!(result.v.is_subnormal());
+            let shown = result.show();
+            let reused = calc_with(&shown, false).unwrap().v;
+            assert!((reused / result.v - 1.0).abs() < 1e-14, "{expr} displayed as {shown} and evaluated as {reused:e}");
+        }
     }
 
     #[test]
