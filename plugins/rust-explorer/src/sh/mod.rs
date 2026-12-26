@@ -7,6 +7,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
+mod copy_sink;
 mod rename_sink;
 mod clip;
 mod later;
@@ -15,13 +16,15 @@ mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
 mod bg_menu;
+mod drop_async;
 mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable};
+pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
 use portable::name_of;
 
+pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
 pub use fileop::{paste_items, fileop, move_as, copy_as, delete_recycle, rename};
 #[cfg(test)]
 pub use fileop::test_provider_conflicts;
@@ -40,6 +43,8 @@ pub use bg_menu::show_folder_bg;
 pub use menu::menu_dump;
 
 pub use drop_util::{drag, takes_files, open_with_files, create_shortcut, write_shortcut};
+pub use drop_async::end_async_drop;
+pub(crate) use drop_async::dispatch_drop;
 pub use drop::register_drop;
 pub use tab_drop::register_tab_drop;
 

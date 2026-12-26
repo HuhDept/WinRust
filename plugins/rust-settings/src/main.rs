@@ -56,7 +56,9 @@ mod labels;
 mod live;
 mod look;
 mod topbar_opts;
+mod startmenu_rows; // Start menu appearance switches on Personalization
 mod rows;
+mod deskicon_rows; // desktop-icon switches on the Appearance page
 mod security;
 mod sidebar;
 mod draw;
@@ -120,6 +122,9 @@ fn main() {
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
+    if args.get(1).map(String::as_str) == Some("--fetch") {
+        return winrust_common::terminal::fetch(); // the greeting of the WinRust profile of Windows Terminal
+    }
     if args.get(1).map(String::as_str) == Some("--nightlight") {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
@@ -133,7 +138,7 @@ fn main() {
     let start = start_page(arg1);
     let class = wide("WinRustSettings");
     let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-    let mini_start = mini::load() && start.is_none();
+    let mini_start = mini::load() && start.is_none() && apply_ver.is_none();
     // Share one window per desktop. An update URI must always run its own action.
     let _home_instance = if apply_ver.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -170,12 +175,15 @@ fn main() {
         winrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         mini::register(hwnd);
-        // Measure the custom frame before recording its client size for the first switch.
-        SetWindowPos(hwnd,null_mut(),0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
-        if mini_start { mini::restore_mini(hwnd); } else { bright::refresh(ping); }
-        SetWindowPos(hwnd,null_mut(),0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_SHOWWINDOW);
-        UpdateWindow(hwnd);
+        // Restore the large window while hidden so Mini can expand to the remembered bounds.
+        SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        let show = winrust_common::window_memory::restore(hwnd, "settings");
+        if mini_start { mini::startup(hwnd, show); } else { bright::refresh(ping); }
+        ShowWindow(hwnd, if mini::active() { SW_SHOW } else { show });
         wifi::watch(hwnd);
+        UpdateWindow(hwnd);
+        // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
+        winrust_common::fg::force(hwnd);
         if let Some(ver) = apply_ver {
             let already = winrust_common::install::installed_version()
                 .and_then(|cur| winrust_common::install::parse_ver(&cur))

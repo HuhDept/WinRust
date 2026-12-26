@@ -9,8 +9,10 @@ use winrust_common::{t, tf};
 mod copy;
 mod message;
 mod rows;
+mod saved;
 use message::{Publishers, message, said};
 use rows::{level, local_time};
+use saved::{is_file, open_saved};
 
 const COUNT: usize = 1000; // shortcut: newest 1000 per log, add paging when someone needs older ones
 const LOGS: [&str; 4] = ["System", "Application", "Security", "Setup"]; // first in the list, then every other channel
@@ -114,7 +116,7 @@ fn export(h: HWND, query: &str) -> bool {
     let mut tmp = to.clone().into_os_string();
     tmp.push(format!(".{}.evtx", std::process::id()));
     let log = channel();
-    let ok = unsafe { EvtExportLog(0, w(&log).as_ptr(), w(query).as_ptr(), w(&tmp.to_string_lossy()).as_ptr(), EvtExportLogChannelPath) } != 0
+    let ok = unsafe { EvtExportLog(0, w(&log).as_ptr(), w(query).as_ptr(), w(&tmp.to_string_lossy()).as_ptr(), if is_file(&log) { EvtExportLogFilePath } else { EvtExportLogChannelPath }) } != 0
         && std::fs::rename(&tmp, &to).is_ok();
     if !ok {
         let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
@@ -126,6 +128,9 @@ fn export(h: HWND, query: &str) -> bool {
 
 fn clear_log(h: HWND) {
     let log = channel();
+    if is_file(&log) {
+        return info(h, t!("Это сохранённый журнал: очистить можно только журналы Windows", "This is a saved log: only the logs of Windows can be cleared", ar: "هذا سجل محفوظ: لا يمكن مسح سوى سجلات Windows", ja: "これは保存されたログです。消去できるのは Windows のログだけです", pt: "Este é um log salvo: só os logs do Windows podem ser limpos", zh: "这是已保存的日志：只能清除 Windows 的日志", es: "Este es un registro guardado: solo se pueden borrar los registros de Windows", de: "Das ist ein gespeichertes Protokoll: Nur die Protokolle von Windows lassen sich löschen", fr: "Ceci est un journal enregistré : seuls les journaux de Windows peuvent être effacés", tr: "Bu kayıtlı bir günlük: yalnızca Windows günlükleri temizlenebilir", tw: "這是已儲存的記錄檔：只能清除 Windows 的記錄檔", uk: "Це збережений журнал: очистити можна лише журнали Windows"));
+    }
     let ask = tf!("Очистить журнал «{log}»? Сначала сохраните его копию: без неё журнал не очищается.", "Clear the '{log}' log? Save a copy first: without one it is not cleared.", ar: "مسح سجل '{log}'؟ احفظ نسخة أولًا: دونها لن يُمسح.", tw: "要清除「{log}」記錄嗎？請先儲存複本：若未儲存複本，將不會清除記錄。", uk: "Очистити журнал «{log}»? Спочатку збережіть його копію: без неї журнал не очищується.", es: "¿Borrar el registro «{log}»? Guarde primero una copia: sin ella no se borra.", fr: "Effacer le journal « {log} » ? Enregistrez d’abord une copie : sans elle, il n’est pas effacé.", de: "Das Protokoll „{log}“ löschen? Speichern Sie zuerst eine Kopie: Ohne sie wird es nicht gelöscht.", tr: "\"{log}\" günlüğü temizlensin mi? Önce bir kopyasını kaydedin: kopya olmadan temizlenmez.");
     // the copy holds everything, whatever the level filter says
     if !confirm(h, &ask) || !export(h, "*") {
@@ -177,7 +182,7 @@ fn load(h: HWND) {
     set_text(ctl_h(2), "");
     ROWS.set(Vec::new());
     EVENTS.set(Vec::new());
-    let q = unsafe { EvtQuery(0, w(log).as_ptr(), w(query()).as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection) };
+    let q = unsafe { EvtQuery(0, w(log).as_ptr(), w(query()).as_ptr(), if is_file(log) { EvtQueryFilePath } else { EvtQueryChannelPath } | EvtQueryReverseDirection) };
     if q == 0 {
         let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
         return os_error(h, log, code); // Security needs administrator
@@ -216,7 +221,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let text = ctl(h, "EDIT", "", WS_VSCROLL | (ES_MULTILINE | ES_READONLY) as u32, WS_EX_CLIENTEDGE, 3);
             CTL.set([combo as isize, list as isize, text as isize, level as isize, search as isize]);
             sort_mark(list, rows::sorted_by().0, rows::sorted_by().1);
-            menu(h, &[(t!("Действие", "Action", ar: "الإجراء", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem"), &[(8, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ar: "نسخ\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C")), (0, ""), (2, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5")), (6, t!("Экспорт в .evtx…", "Export as .evtx…", ar: "التصدير بصيغة .evtx…", tw: "匯出為 .evtx…", uk: "Експорт у .evtx…", es: "Exportar como .evtx…", fr: "Exporter en .evtx…", de: "Als .evtx exportieren…", tr: ".evtx olarak dışa aktar…")), (7, t!("Очистить журнал…", "Clear log…", ar: "مسح السجل…", tw: "清除記錄…", uk: "Очистити журнал…", es: "Borrar registro…", fr: "Effacer le journal…", de: "Protokoll löschen…", tr: "Günlüğü temizle…")), (3, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat"))])]);
+            menu(h, &[(t!("Действие", "Action", ar: "الإجراء", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem"), &[(8, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ar: "نسخ\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C")), (0, ""), (2, t!("Обновить\tF5", "Refresh\tF5", ar: "تحديث\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5", fr: "Actualiser\tF5", de: "Aktualisieren\tF5", tr: "Yenile\tF5")), (9, t!("Открыть сохранённый журнал…", "Open saved log…", ar: "فتح سجل محفوظ…", ja: "保存されたログを開く…", pt: "Abrir log salvo…", zh: "打开保存的日志…", es: "Abrir registro guardado…", de: "Gespeichertes Protokoll öffnen…", fr: "Ouvrir un journal enregistré…", tr: "Kayıtlı günlüğü aç…", tw: "開啟已儲存的記錄檔…", uk: "Відкрити збережений журнал…")), (6, t!("Экспорт в .evtx…", "Export as .evtx…", ar: "التصدير بصيغة .evtx…", tw: "匯出為 .evtx…", uk: "Експорт у .evtx…", es: "Exportar como .evtx…", fr: "Exporter en .evtx…", de: "Als .evtx exportieren…", tr: ".evtx olarak dışa aktar…")), (7, t!("Очистить журнал…", "Clear log…", ar: "مسح السجل…", tw: "清除記錄…", uk: "Очистити журнал…", es: "Borrar registro…", fr: "Effacer le journal…", de: "Protokoll löschen…", tr: "Günlüğü temizle…")), (3, t!("Перезапустить от администратора", "Restart as administrator", ar: "إعادة التشغيل كمسؤول", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador", fr: "Redémarrer en tant qu’administrateur", de: "Als Administrator neu starten", tr: "Yönetici olarak yeniden başlat"))])]);
         }
         WM_SIZE => {
             let (cx, cy) = client(h);
@@ -258,6 +263,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     export(h, query());
                 }
                 7 if lp == 0 => clear_log(h),
+                9 if lp == 0 => saved::ask(h),
                 8 if lp == 0 => copy::copy(h),
                 _ => {}
             }
@@ -268,10 +274,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     0
 }
 
-pub fn run() {
+pub fn run(file: Option<std::path::PathBuf>) {
     let h = window("wintools-events", t!("Просмотр событий", "Event Viewer", ar: "عارض الأحداث", tw: "事件檢視器", uk: "Перегляд подій", es: "Visor de eventos", fr: "Observateur d’événements", de: "Ereignisanzeige", tr: "Olay Görüntüleyicisi"), 900, 620, proc, MAIN, 0);
-    send(ctl_h(0), CB_SETCURSEL, 0, 0);
-    load(h);
+    match file {
+        Some(file) => open_saved(h, &file),
+        None => load(h),
+    }
     keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 2)]);
 }

@@ -4,53 +4,143 @@ use super::cache::SURFACE;
 use super::popups::{paint_bar, paint_pick};
 use super::rows::paint_rows;
 use super::*;
+use std::cell::Cell;
+
+thread_local! {
+    // Only a complete, stationary frame can be reused across sidebar hovers.
+    static STILL: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
+    static NAV_DIRTY: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn forget_frame() { STILL.set(None); }
+
+fn can_reuse(a: &App) -> bool {
+    if a.pick.is_some() || a.drag.is_some() || a.arr.is_some() || a.thumb.is_some()
+        || a.pending != 0 || a.prompt.is_some() || a.edit != 0 || a.msg.is_some() || a.connecting.is_some() {
+        return false;
+    }
+    // The clock and island previews read the current time while painting.
+    a.home || a.page != TOPBAR_PAGE || !a.pages.get(a.page).is_some_and(|page| {
+        page.rows.iter().any(|row| matches!(row, Row::BarPreview(0 | 1, _)))
+    })
+}
+
+pub(crate) unsafe fn invalidate_sidebar(hwnd: HWND, rc: RECT) {
+    let dpi = APP.with_borrow(|a| a.dpi);
+    if STILL.get() == Some((rc.right, rc.bottom, dpi)) {
+        let side = RECT { right: SIDE * dpi / 96, ..rc };
+        NAV_DIRTY.set(true);
+        unsafe { InvalidateRect(hwnd, &side, 0); }
+    } else {
+        unsafe { InvalidateRect(hwnd, null(), 0); }
+    }
+}
+
+// Windows merges invalidations. A wider update must also paint the page.
+fn sidebar_only(update: RECT, rc: RECT, dpi: i32, still: Option<(i32, i32, i32)>) -> bool {
+    still == Some((rc.right, rc.bottom, dpi)) && update.left == 0 && update.top == 0
+        && update.right == SIDE * dpi / 96 && update.right < rc.right && update.bottom == rc.bottom
+}
+
+unsafe fn paint_sidebar(hwnd: HWND, dc: HDC, rc: RECT, update: RECT) -> bool {
+    let dpi = APP.with_borrow(|a| a.dpi);
+    if !sidebar_only(update, rc, dpi, STILL.get()) { return false; }
+    let Some((bmp, _, _)) = SURFACE.get().filter(|&(b, w, h)| !b.is_null() && (w, h) == (rc.right, rc.bottom)) else { return false };
+    unsafe {
+        let mem = CreateCompatibleDC(dc);
+        if mem.is_null() { return false; }
+        let old = SelectObject(mem, bmp);
+        if old.is_null() { DeleteDC(mem); return false; }
+        // Restrict both the cached backdrop copy and DirectWrite's BindDC.
+        let clipped = IntersectClipRect(mem, 0, 0, update.right, update.bottom) > 1;
+        if clipped {
+            let t = theme();
+            glass::backdrop(mem, rc.right, rc.bottom, &t, dpi);
+            let searching = !GetDlgItem(hwnd, sidebar::NAV_SEARCH).is_null();
+            APP.with_borrow(|a| {
+                let mut ink = Ink::new(update, 1.0);
+                sidebar::paint(mem, a, &t, rc.bottom, searching, &mut ink);
+                ink.flush(mem, update, a);
+            });
+        }
+        let copied = clipped && BitBlt(dc, 0, 0, update.right, update.bottom, mem, 0, 0, SRCCOPY) != 0;
+        SelectObject(mem, old);
+        DeleteDC(mem);
+        copied
+    }
+}
 
 thread_local! {
     static READY: std::cell::Cell<Option<(i32,i32,u32)>> = const { std::cell::Cell::new(None) };
 }
 
-/// Complete the first frame in our regular backbuffer before changing the live window.
+/// Complete the first frame before the live window switches out of the compact view.
 pub(crate) unsafe fn prepare_large(hwnd: HWND, rc: RECT, zoomed: bool) {
     unsafe {
+        READY.set(None);
         let dc = GetDC(hwnd);
-        if !dc.is_null() && rc.right>0 && rc.bottom>0 {
-            let (hz,_)=render(hwnd,dc,rc,zoomed,false);
-            READY.set(Some((rc.right,rc.bottom,hz)));
+        if dc.is_null() { return; }
+        if rc.right > 0 && rc.bottom > 0 {
+            let (hz, _, complete) = render(hwnd, dc, rc, zoomed, false);
+            if complete { READY.set(Some((rc.right, rc.bottom, hz))); }
         }
-        if !dc.is_null() { ReleaseDC(hwnd,dc); }
+        ReleaseDC(hwnd, dc);
+    }
+}
+
+unsafe fn present_ready(dc: HDC, rc: RECT) -> Option<(u32, bool, bool)> {
+    let (cw, ch, hz) = READY.take().filter(|&(w, h, _)| (w, h) == (rc.right, rc.bottom))?;
+    let (bmp, _, _) = SURFACE.get().filter(|&(b, w, h)| !b.is_null() && (w, h) == (cw, ch))?;
+    unsafe {
+        let mem = CreateCompatibleDC(dc);
+        if mem.is_null() { return None; }
+        let old = SelectObject(mem, bmp);
+        let copied = !old.is_null() && BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        if !old.is_null() { SelectObject(mem, old); }
+        DeleteDC(mem);
+        copied.then_some((hz, false, true))
     }
 }
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
     unsafe {
+        let nav_dirty = NAV_DIRTY.replace(false);
+        // A message can invalidate row values after the hover but before BeginPaint.
+        if nav_dirty && STILL.get().is_none() { InvalidateRect(hwnd, null(), 0); }
         let mut ps = PAINTSTRUCT::default();
         let dc = BeginPaint(hwnd, &mut ps);
         let mut rc = RECT::default();
         GetClientRect(hwnd, &mut rc);
-        let ready = READY.take().filter(|&(w,h,_)| (w,h)==(rc.right,rc.bottom));
-        let (hz,pulse) = if let Some((_,_,hz))=ready {
-            if let Some((bmp,w,h))=SURFACE.get().filter(|&(b,_,_)| !b.is_null()) {
-                let mem = CreateCompatibleDC(dc);
-                let old = SelectObject(mem,bmp);
-                BitBlt(dc,0,0,w,h,mem,0,0,SRCCOPY);
-                SelectObject(mem,old);
-                DeleteDC(mem);
-            } else {
-                shape(dc,rc,theme().bg,0);
-            }
-            (hz,false)
-        } else {
-            render(hwnd,dc,rc,IsZoomed(hwnd)!=0,true)
-        };
+        let (cw, ch) = (rc.right, rc.bottom);
+        if cw <= 0 || ch <= 0 || IsIconic(hwnd) != 0 {
+            forget_frame();
+            READY.set(None);
+            EndPaint(hwnd, &ps);
+            frame::set_animating(hwnd, 60, false);
+            return;
+        }
+        if nav_dirty && paint_sidebar(hwnd, dc, rc, ps.rcPaint) {
+            EndPaint(hwnd, &ps);
+            return;
+        }
+        forget_frame();
+        let (hz, pulse, copied) = present_ready(dc, rc)
+            .unwrap_or_else(|| render(hwnd, dc, rc, IsZoomed(hwnd) != 0, true));
         EndPaint(hwnd, &ps);
         let moving = pulse || fx::FX.with_borrow(|f| f.moving());
         frame::set_animating(hwnd, hz, moving);
-        if !moving { fx::FX.with_borrow_mut(|f| f.idle()); }
+        if !moving {
+            fx::FX.with_borrow_mut(|f| f.idle());
+            APP.with_borrow(|a| {
+                if copied && can_reuse(a) { STILL.set(Some((cw, ch, a.dpi))); }
+            });
+        }
     }
 }
 
-unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> (u32,bool) {
+unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> (u32, bool, bool) {
     unsafe {
+        forget_frame();
         refresh_fonts();
         let (cw, ch) = (rc.right, rc.bottom);
         let mem = CreateCompatibleDC(dc);
@@ -65,12 +155,12 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> 
                 bmp
             }
         });
-        if bmp.is_null() {
-            if present { shape(dc,rc,theme().bg,0); }
-            DeleteDC(mem);
-            return (60,false);
+        let old = if mem.is_null() || bmp.is_null() { null_mut() } else { SelectObject(mem, bmp) };
+        if old.is_null() {
+            if !mem.is_null() { DeleteDC(mem); }
+            if present { shape(dc, rc, theme().bg, 0); }
+            return (60, false, false);
         }
-        let old = SelectObject(mem, bmp);
         let t = theme();
         let hz = frame::display_refresh_hz(hwnd);
         fx::FX.with_borrow_mut(|f| f.begin(hz));
@@ -113,11 +203,11 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> 
             paint_bar(mem, a, &t, cw, ch);
             paint_pick(mem, a, &t, cw, ch);
         });
-        let pulse=mini::flash(mem,rc);
-        if present { BitBlt(dc,0,0,cw,ch,mem,0,0,SRCCOPY); }
-        SelectObject(mem,old);
+        let pulse = mini::flash(mem, rc);
+        let copied = !present || BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        SelectObject(mem, old);
         DeleteDC(mem);
-        (hz,pulse)
+        (hz, pulse, copied)
     }
 }
 
@@ -162,5 +252,45 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
         // the title ends before the caption buttons, the line under it runs below them
         ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
         ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_needs_a_matching_frame_and_no_page_damage() {
+        let rc = RECT { left: 0, top: 0, right: 1280, bottom: 900 };
+        let side = RECT { right: SIDE * 144 / 96, ..rc };
+        let still = Some((1280, 900, 144));
+        assert!(sidebar_only(side, rc, 144, still));
+        assert!(!sidebar_only(rc, rc, 144, still));
+        assert!(!sidebar_only(RECT { right: side.right + 1, ..side }, rc, 144, still));
+        assert!(!sidebar_only(side, RECT { right: 1400, ..rc }, 144, still));
+        assert!(!sidebar_only(side, rc, 120, still));
+        STILL.set(still);
+        stale();
+        assert!(!sidebar_only(side, rc, 144, STILL.get()));
+    }
+
+    #[test]
+    fn prompts_countdowns_and_live_clocks_keep_the_full_paint_path() {
+        let mut a = App { page: TOPBAR_PAGE, ..App::default() };
+        a.pages.resize_with(TOPBAR_PAGE + 1, || Page { title: String::new(), rows: Vec::new() });
+        for kind in [0, 1] {
+            a.pages[TOPBAR_PAGE].rows = vec![Row::BarPreview(kind, 0), Row::BarPreview(kind, 1)];
+            assert!(!can_reuse(&a));
+        }
+        a.home = true;
+        assert!(can_reuse(&a));
+        a.prompt = Some(Prompt::Ssid);
+        assert!(!can_reuse(&a));
+        a.prompt = None;
+        a.pending = 1;
+        assert!(!can_reuse(&a));
+        a.pending = 0;
+        a.thumb = Some(0);
+        assert!(!can_reuse(&a));
     }
 }

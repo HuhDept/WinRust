@@ -194,7 +194,7 @@ pub(super) use cache::clear_caches;
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
 pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
-pub(super) use paint::{paint, prepare_large};
+pub(super) use paint::{invalidate_sidebar, paint, prepare_large};
 pub(super) use values::stale;
 
 #[cfg(test)]

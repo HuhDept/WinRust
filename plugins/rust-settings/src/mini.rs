@@ -98,6 +98,16 @@ pub(crate) fn back() -> bool { BACK.get() }
 pub(crate) unsafe fn enter(hwnd: HWND) { unsafe { window::collapse(hwnd, true); } }
 pub(crate) unsafe fn restore_mini(hwnd: HWND) { unsafe { window::collapse(hwnd, false); } }
 
+pub(crate) unsafe fn startup(hwnd: HWND, show: SHOW_WINDOW_CMD) {
+    unsafe { restore_mini(hwnd); }
+    if show == SW_SHOWMAXIMIZED {
+        if let Some((mut wp, client)) = SAVED.get() {
+            wp.showCmd = SW_SHOWMAXIMIZED as u32;
+            SAVED.set(Some((wp, client)));
+        }
+    }
+}
+
 pub(crate) unsafe fn register(hwnd: HWND) {
     unsafe { SetPropW(hwnd, wide(PROP).as_ptr(), 1isize as _); }
 }
@@ -110,7 +120,7 @@ pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>) -> bool {
         if !ours && page.is_some() { return false; }
         if IsIconic(old) != 0 { ShowWindowAsync(old, SW_RESTORE); }
         let popup = GetLastActivePopup(old);
-        SetForegroundWindow(popup);
+        winrust_common::fg::force(popup);
         if ours && popup == old && IsWindowEnabled(old)!=0 {
             PostMessageW(old,REOPEN,page.map_or(0, |p| p+1),0);
         }

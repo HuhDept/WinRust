@@ -38,14 +38,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let right = cr.right - sc(8) - nav_bar::room(&cr); // where the rows end
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
-        let mut y = sc(8) - NAVSCROLL.get();
-        for (i, it) in n.iter().enumerate() {
+        for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
+            if this_pc(&it.path) { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
-                let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
-                if drop { fill(dc, rc(sc(8), y, right, y + sc(spacing.nav_head)), pal().hover, sc(8)); }
-                SelectObject(dc, f_head);
-                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), right, y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
-                y += sc(spacing.nav_head);
+                paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
                 continue;
             }
             let hgt = nav_h(it);
@@ -89,7 +85,6 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             }
             if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
             if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
-            y += hgt;
         }
     });
     nav_bar::paint(dc, &cr);
@@ -170,7 +165,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if nav_bar::drag(h, y) { return 0; }
             let grip = NAVDRAG.get().is_none() && nav_on_grip(h, x);
             let bar = nav_bar::point(h, NAVDRAG.get().is_none() && nav_bar::hit(h, x));
-            let k = if grip || bar { -1 } else { nav_hit(y).map_or(-1, |i| i as i32) };
+            let k = if grip || bar { -1 } else { nav_row_at(y).map_or(-1, |i| i as i32) };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
@@ -178,7 +173,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if let Some((i, y0, moving)) = NAVDRAG.get() {
                 if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {
                     NAVDRAG.set(Some((i, y0, true)));
-                    let gap = in_pane(h, x).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
+                    let gap = in_pane(h, x, y).then(|| pin_gap(y)); // off the pane: no gap, a release there cancels
                     if NAVGAP.replace(gap) != gap || !moving { InvalidateRect(h, ptr::null(), 0); }
                 }
             }
@@ -196,7 +191,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 // the rows moved under a dragged pin: its gap follows (the wheel gives screen coordinates)
                 let mut pt = POINT { x, y };
                 ScreenToClient(h, &mut pt);
-                NAVGAP.set(in_pane(h, pt.x).then(|| pin_gap(pt.y)));
+                NAVGAP.set(in_pane(h, pt.x, pt.y).then(|| pin_gap(pt.y)));
                 InvalidateRect(h, ptr::null(), 0);
             }
         }
@@ -241,15 +236,21 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(h, ptr::null(), 0);
             } else if nav_bar::hit(h, x) {
                 nav_bar::press(h, y);
-            } else if let Some(i) = nav_hit(y) {
-                PRESS.set((5000 + i as i32, now()));
-                InvalidateRect(h, ptr::null(), 0);
-                if is_pin(i) && PIN_COUNT.get() > 1 {
-                    // a pin can be dragged to another place: it opens on the release unless it moved
-                    NAVDRAG.set(Some((i, y, false)));
-                    SetCapture(h);
+            } else if let Some(i) = nav_row_at(y) {
+                if let Some(sec) = NAV.with_borrow(|n| n.get(i).and_then(|it| it.sec)) {
+                    set_section_folded(sec, !section_folded(sec));
+                    NAVHOT.set(-1);
+                    nav_refresh();
                 } else {
-                    PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                    PRESS.set((5000 + i as i32, now()));
+                    InvalidateRect(h, ptr::null(), 0);
+                    if is_pin(i) && PIN_COUNT.get() > 1 {
+                        // a pin can be dragged to another place: it opens on the release unless it moved
+                        NAVDRAG.set(Some((i, y, false)));
+                        SetCapture(h);
+                    } else {
+                        PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+                    }
                 }
             }
         }
@@ -260,7 +261,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 places::save_nav_w(nav_w_cur());
                 InvalidateRect(h, ptr::null(), 0);
             } else if let Some((i, _, moving)) = NAVDRAG.take() {
-                let gap = NAVGAP.take().filter(|_| in_pane(h, x));
+                let gap = NAVGAP.take().filter(|_| in_pane(h, x, y));
                 ReleaseCapture();
                 InvalidateRect(h, ptr::null(), 0);
                 if !moving {

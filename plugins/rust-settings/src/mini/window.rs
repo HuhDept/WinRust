@@ -112,6 +112,8 @@ pub(super) unsafe fn collapse(hwnd: HWND, remember: bool) {
             return;
         }
         if wp.showCmd != SW_SHOWMAXIMIZED as u32 { wp.showCmd = SW_SHOWNORMAL as u32; }
+        // The popup has no sizing frame, so window_memory ignores it at WM_DESTROY.
+        if IsWindowVisible(hwnd) != 0 { winrust_common::window_memory::save(hwnd, "settings"); }
         SAVED.set(Some((wp,client)));
         sidebar::close_search(hwnd);
         let search = GetDlgItem(hwnd,APP_SEARCH);
