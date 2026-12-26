@@ -225,27 +225,19 @@ fn wstr(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())])
 }
 
-pub fn is_open(k: Kind) -> bool {
-    FLY.get() == Some(k)
-}
+pub fn is_open(k: Kind) -> bool { FLY.get() == Some(k) }
 
 /// The panel or menu that is open.
-pub(crate) fn open_kind() -> Option<Kind> {
-    FLY.get()
-}
+pub(crate) fn open_kind() -> Option<Kind> { FLY.get() }
 
 /// The calendar is open as the month alone, the island's: the bar's clock does not light up for it.
-pub fn month_only() -> bool {
-    FLY.get() == Some(Kind::Cal) && CAL_MINI.get()
-}
+pub fn month_only() -> bool { FLY.get() == Some(Kind::Cal) && CAL_MINI.get() }
 
 pub fn has_text_input() -> bool {
     matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
 }
 
-pub fn any_open() -> bool {
-    FLY.get().is_some()
-}
+pub fn any_open() -> bool { FLY.get().is_some() }
 
 /// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
@@ -294,9 +286,7 @@ pub(super) fn fly_glass(k: Kind) -> bool { fly_glass_of(style().glass(), k, crat
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
-pub fn note(s: &str) {
-    NOTE.set(s.to_string());
-}
+pub fn note(s: &str) { NOTE.set(s.to_string()); }
 
 
 /// Shared by the projection tile and Win+P.

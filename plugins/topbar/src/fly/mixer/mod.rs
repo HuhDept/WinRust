@@ -45,7 +45,7 @@ thread_local! {
 pub(in crate::fly) fn title() -> &'static str {
     t!(
         "Микшер громкости", "Volume mixer",
-        ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti",
+        ar: "خالط مستوى الصوت", ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti",
         es: "Mezclador de volumen", de: "Lautstärkemixer", fr: "Mélangeur de volume",
         tr: "Ses düzeyi karıştırıcısı", tw: "音量混音器", ko: "볼륨 믹서", uk: "Мікшер гучності"
     )
@@ -54,7 +54,7 @@ pub(in crate::fly) fn title() -> &'static str {
 pub(in crate::fly) fn sound_settings_label() -> &'static str {
     t!(
         "Параметры звука", "Sound settings",
-        ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku",
+        ar: "إعدادات الصوت", ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku",
         es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio",
         tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку"
     )

@@ -274,11 +274,7 @@ pub(super) unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
 
 /// Corner radius of a panel of glass: menus are tighter, like a Mac's.
 fn glass_radius(k: Kind) -> i32 {
-    match k {
-        Kind::Menu => sc(12),
-        Kind::Quick => sc(28), // rounder: what is in it is capsules and circles
-        _ => sc(20),
-    }
+    match k { Kind::Menu => sc(12), Kind::Quick => sc(28), _ => sc(20) }
 }
 
 #[test]
