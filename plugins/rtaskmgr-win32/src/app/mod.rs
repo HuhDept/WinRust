@@ -25,7 +25,9 @@ pub use columns::HeadDrag;
 pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
-pub(crate) use search_edit::new_search_edit;
+pub(crate) use search_edit::{
+    SEARCH_MAX_LOGICAL, SEARCH_MIN_LOGICAL, new_search_edit, search_cue_for_width, search_min_w, search_placeholder,
+};
 #[cfg(test)]
 pub use row_actions::descendants;
 
@@ -76,6 +78,7 @@ pub struct Lay {
     pub band: R,
     pub title: R,
     pub search: R,
+    pub search_cue: &'static str,
     pub buttons: Vec<(R, Btn, &'static str, char)>,
     pub body: R,
     pub header: R,
@@ -222,6 +225,7 @@ pub struct App {
     pub scale: f64,
     pub edit_brush: Cell<isize>,
     pub search_rect: Cell<R>,
+    pub search_cue: Cell<&'static str>,
     pub run_rect: Cell<R>,
     pub last_tick: Cell<Instant>,
     /// What the table on screen shows, part by part.

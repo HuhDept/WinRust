@@ -73,8 +73,9 @@ impl Data {
         self.procs.reserve(cur.len());
 
         // ---- processes and suspicious activity ----
-        static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
+        let windir = winrust_common::launch::windows_dir();
+        let progfiles = winrust_common::launch::program_files_dir();
+        let self_pid = std::process::id();
         let lang = lang!();
         for p in src.sys.processes().values() {
             let pid = p.pid().as_u32();
@@ -86,7 +87,7 @@ impl Data {
                 _ => suspect::Sig::Unknown,
             };
             let name = p.name().to_string_lossy().into_owned();
-            let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir };
+            let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir: &windir, progfiles: &progfiles, is_self: pid == self_pid };
             let reasons = self.assessed.reasons(pid, &facts, lang, suspect::assess);
             let used = src.usage.get(&pid).copied().unwrap_or_default();
             let start_time = p.start_time();

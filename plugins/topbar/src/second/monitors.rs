@@ -105,15 +105,17 @@ fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     per_monitor(|| {
         let edge = current_edge();
-        let bar_list = if enabled() { with_bar() } else { Vec::new() };
-        let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
-        let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
-            .into_iter()
-            .map(|(m, w)| (m, w, strip(m, real_bar(m), edge)))
-            .collect();
-        for (m, w) in free_work_areas(&barred) {
-            others.push((m, w, 0)); // whole monitor: nothing reserves a strip there
-        }
+        let all = monitors();
+        if all.is_empty() { return workarea::drifted_edge(primary, &[], edge); }
+        let list = hidden();
+        let on = enabled();
+        let barred: Vec<[i32; 4]> = all.iter().filter(|(.., d)| on && !hidden_display(&list, d)).map(|&(m, ..)| m).collect();
+        let taskbars = taskbar_monitors();
+        let others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
+            if barred.contains(&m) { Some((m, w, strip(m, real_bar(m), edge))) }
+            else if workarea::free_monitor(m, &barred, &taskbars) { Some((m, w, 0)) }
+            else { None }
+        }).collect();
         workarea::drifted_edge(primary, &others, edge)
     })
 }
@@ -241,8 +243,9 @@ pub(crate) unsafe fn update(main: HWND) {
                 preview_open: crate::thumbs::preview_open_on_bar(w),
                 ..Default::default()
             };
-            let wanted = !hides || keep.any();
-            let fs = covered.contains(&m);
+            let revealed = crate::fullscreen::bar_revealed();
+            let wanted = !hides || keep.any() || revealed;
+            let fs = covered.contains(&m) && !revealed;
             let show = !fs
                 && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(wanted, shown, now, delay));
             if dock {

@@ -32,6 +32,10 @@ const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
 const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
 const JPG_QUALS: [u32; 6] = [60, 75, 85, 90, 95, 100];
 
+pub(super) fn start_logo_index(raw: u32) -> usize {
+    match raw { 1 => 1, 2 => 2, _ => 0 }
+}
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || t!("Системный", "System default", ar: "افتراضي النظام", tw: "系統預設", zh: "系统默认", ja: "システム既定", es: "Predeterminado del sistema", pt: "Padrão do sistema", uk: "Системний", fr: "Système", de: "Systemstandard", tr: "Sistem").into();
@@ -142,6 +146,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").into(),
             t!("Выкл.", "Off", ja: "オフ", pt: "Desativada", zh: "关闭", cs: "Vypnuto", es: "Desactivada", de: "Aus", fr: "Désactivée", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.").into(),
         ], Some(super::hide_slide_index(read_opt(super::HIDE_SLIDE_FILE)))),
+        30 => (vec![
+            t!("Как в теме", "Follow theme", ja: "テーマに従う", pt: "Seguir tema", zh: "跟随主题", cs: "Podle motivu", es: "Seguir tema", de: "Wie Design", fr: "Selon le thème", tr: "Temaya göre", tw: "跟隨佈景主題", ko: "테마에 따름", uk: "Як у темі").into(),
+            t!("Windows 10", "Windows 10", ja: "Windows 10", pt: "Windows 10", zh: "Windows 10", cs: "Windows 10", es: "Windows 10", de: "Windows 10", fr: "Windows 10", tr: "Windows 10", tw: "Windows 10", ko: "Windows 10", uk: "Windows 10").into(),
+            t!("Windows 11", "Windows 11", ja: "Windows 11", pt: "Windows 11", zh: "Windows 11", cs: "Windows 11", es: "Windows 11", de: "Windows 11", fr: "Windows 11", tr: "Windows 11", tw: "Windows 11", ko: "Windows 11", uk: "Windows 11").into(),
+        ], Some(start_logo_index(read_opt("topbar-start-icon.txt")))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -182,6 +191,7 @@ pub(super) fn choose(id: u8, i: usize) {
         24 => { let f = clock_format(); set_clock_format(ClockFormat { hour: [0, 12, 24].get(i).copied().unwrap_or(0), ..f }); }
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
+        30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
@@ -236,6 +246,8 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 Row::Header(t!("Значки и индикаторы", "Icons & indicators", ar: "الأيقونات والمؤشرات", zh: "图标与指示器", tw: "圖示與指示器", es: "Iconos e indicadores", ja: "アイコンとインジケーター", pt: "Ícones e indicadores", uk: "Значки та індикатори", fr: "Icônes et repères", de: "Symbole und Markierungen", tr: "Simgeler ve göstergeler").into()),
                 ch_h::<6>(t!("Значки кнопок навигации", "Navigation button icons", ar: "أيقونات أزرار التنقل", ja: "ナビゲーションボタンのアイコン", pt: "Ícones de navegação", zh: "导航按钮图标", es: "Iconos de navegación", tw: "導覽按鈕圖示", uk: "Значки кнопок навігації", fr: "Icônes des boutons de navigation", de: "Symbole der Navigationsschaltflächen", tr: "Gezinti düğmesi simgeleri"),
                     t!("Пуск, Поиск и Представление задач", "Start, Search and Task View buttons", ar: "أزرار ابدأ والبحث وعرض المهام", zh: "开始、搜索与任务视图按钮", tw: "開始、搜尋與工作檢視按鈕", es: "Botones de Inicio, Buscar y Vista de tareas", ja: "スタート・検索・タスクビュー", pt: "Iniciar, Busca e Visão de Tarefas", uk: "Пуск, Пошук і Подання завдань", fr: "Boutons Démarrer, Recherche et Affichage des tâches", de: "Schaltflächen für Start, Suche und Aufgabenansicht", tr: "Başlat, Arama ve Görev Görünümü düğmeleri")),
+                ch_h::<30>(t!("Логотип кнопки «Пуск»", "Start button logo", ja: "スタート ボタンのロゴ", pt: "Logotipo do botão Iniciar", zh: "开始按钮图标", cs: "Logo tlačítka Start", es: "Logotipo del botón Inicio", de: "Start-Schaltflächenlogo", fr: "Logo du bouton Démarrer", tr: "Başlat düğmesi logosu", tw: "「開始」按鈕圖示", ko: "시작 버튼 로고", uk: "Логотип кнопки «Пуск»"),
+                    t!("Меняет только значок кнопки; меню «Пуск» и его действие остаются прежними", "Changes only the button artwork; Start menu and click behavior stay the same", ja: "ボタンのロゴのみ変更し、スタート メニューやクリック動作は変えません", pt: "Altera apenas o ícone do botão; o menu Iniciar e o clique continuam iguais", zh: "仅更改按钮图案，不影响开始菜单和点击行为", cs: "Mění jen vzhled tlačítka; nabídka Start i chování při kliknutí zůstávají stejné", es: "Solo cambia el diseño del botón; el menú Inicio y el clic siguen igual", de: "Ändert nur das Symbol; Startmenü und Klickverhalten bleiben unverändert", fr: "Modifie uniquement le logo du bouton\u{00A0}; le menu Démarrer et le clic restent identiques", tr: "Yalnızca düğme logosunu değiştirir; Başlat menüsü ve tıklama davranışı aynı kalır", tw: "僅變更按鈕圖案，開始功能表與點擊行為維持不變", ko: "버튼 로고만 변경하며 시작 메뉴와 클릭 동작은 그대로 유지됩니다", uk: "Змінює лише зображення кнопки; меню «Пуск» і клік залишаються без змін")),
                 ch::<7>(t!("Значки трея", "Tray icons", ar: "أيقونات منطقة الإعلام", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", es: "Iconos de la bandeja", tw: "系統匣圖示", uk: "Значки трея", fr: "Icônes de notification", de: "Infobereichsymbole", tr: "Sistem tepsisi simgeleri")),
                 ch_h::<8>(t!("Значки программ", "App icon size", ar: "حجم أيقونة التطبيق", ja: "アプリのアイコン サイズ", pt: "Tamanho dos ícones", zh: "应用图标大小", es: "Tamaño de iconos", tw: "應用程式圖示大小", uk: "Розмір значків програм", fr: "Taille des icônes d’applications", de: "Größe der App-Symbole", tr: "Uygulama simgesi boyutu"),
                     t!("Переопределяет размер значков запущенных и закреплённых программ", "Overrides running and pinned app icons (Auto uses Icon size)", ar: "يتجاوز أيقونات التطبيقات قيد التشغيل والمثبّتة (يستخدم «تلقائي» حجم الأيقونة)", zh: "覆盖运行中与固定应用的图标大小（自动跟随百分比）", tw: "覆寫執行中與釘選應用程式圖示大小（自動跟隨百分比）", es: "Anula el tamaño de apps abiertas y ancladas", ja: "実行中・ピン留めアプリアイコンの大きさを上書き", pt: "Substitui o tamanho dos ícones de apps", uk: "Перевизначає розмір значків програм (Авто бере %)", fr: "Pour les applications ouvertes et épinglées (Auto suit la taille des icônes)", de: "Für geöffnete und angeheftete Apps (Auto folgt der Symbolgröße)", tr: "Açık ve sabitlenmiş uygulamalar için (Otomatik, simge boyutunu kullanır)")),
