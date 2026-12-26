@@ -224,9 +224,7 @@ pub(crate) const OPTS: [(Opt, &str); 99] = [
     (Opt::ColorRgb, "topbar-shot-color-rgb.txt"),
     (Opt::ShotHint, "topbar-shot-hint.txt"),
     (Opt::IslandAlertSize, "topbar-island-alert-size.txt"),
-    (Opt::DimIdle, "topbar-dim-idle.txt"),
-    (Opt::DimStrength, "topbar-dim-strength.txt"),
-    (Opt::DimDelay, "topbar-dim-delay.txt"),
+    (Opt::DimIdle, "topbar-dim-idle.txt"), (Opt::DimStrength, "topbar-dim-strength.txt"), (Opt::DimDelay, "topbar-dim-delay.txt"),
     (Opt::NoNet, "topbar-no-network.txt"), // 1: no network icon in the system group; the volume icon opens the same panel
     (Opt::NoSound, "topbar-no-sound.txt"), // 1: no sound/volume icon in the system group
     (Opt::NoClock, "topbar-no-clock.txt"), // 1: no clock on the primary bar
