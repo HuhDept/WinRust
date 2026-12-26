@@ -46,18 +46,27 @@ pub(super) unsafe fn open_launcher() -> bool {
     true
 }
 
-/// Opens Windows Terminal when its app execution alias exists, falling back to PowerShell.
-pub(crate) unsafe fn open_terminal() {
+fn terminal_target() -> String {
     let wt = std::env::var_os("LOCALAPPDATA")
         .map(|b| PathBuf::from(b).join(r"Microsoft\WindowsApps\wt.exe"))
         .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| !m.is_dir())); // an app alias: is_file() cannot follow it
-    let target = match wt {
+    match wt {
         Some(p) => p.to_string_lossy().into_owned(),
         None => std::env::var_os("SystemRoot")
             .map(|r| PathBuf::from(r).join(r"System32\WindowsPowerShell\v1.0\powershell.exe").to_string_lossy().into_owned())
             .unwrap_or_else(|| "powershell.exe".into()),
-    };
-    open(&wide(&target));
+    }
+}
+
+/// Opens Windows Terminal when its app execution alias exists, falling back to PowerShell.
+pub(crate) unsafe fn open_terminal() {
+    open(&wide(&terminal_target()));
+}
+
+/// Opens Windows Terminal (or PowerShell) elevated via `runas`.
+pub(crate) unsafe fn open_terminal_admin() {
+    AllowSetForegroundWindow(u32::MAX);
+    ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&terminal_target()).as_ptr(), null(), null(), SW_SHOWNORMAL);
 }
 
 /// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.
@@ -96,6 +105,7 @@ pub(super) unsafe fn start_menu(cx: i32) {
         let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
         match to {
             "!term" => open_terminal(),
+            "!term_admin" => open_terminal_admin(),
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
