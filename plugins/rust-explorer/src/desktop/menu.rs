@@ -110,6 +110,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         viewmode::append(views);
         menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ar: "فرز حسب", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування"), sort);
+        selmenu::append(m);
         menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ar: "معاينة عند التمرير", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні"), !preview::is_off());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ar: "العناصر المخفية", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи"), SHOW_HIDDEN.load(Relaxed));
@@ -157,7 +158,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(view, "\u{E8D2}", t!("Размер подписей значков", "Icon label size", ar: "حجم تسمية الرمز", ja: "アイコン名の文字サイズ", pt: "Tamanho do texto dos ícones", zh: "图标文字大小", cs: "Velikost popisků ikon", es: "Tamaño del texto de los iconos", de: "Größe der Symbolbeschriftung", fr: "Taille du texte des icônes", tr: "Simge yazısı boyutu", tw: "圖示文字大小", ko: "아이콘 글자 크기", uk: "Розмір підписів значків"), labels);
         menu::item(view, 67, "\u{E8D2}", super::shadow::label(), super::shadow::desktop_label_shadows());
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ar: "ترتيب الرموز", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示", uk: "Упорядкувати значки"), false);
-        menu::item(view, 69, "\u{E8CB}", t!("Динамическая автосортировка", "Dynamic auto-sort", zh: "动态自动排序", tw: "動態自動排序"), desk::autosort::enabled());
+        menu::item(view, 69, "\u{E8CB}", t!("Динамическая автосортировка", "Dynamic auto-sort", es: "Orden automático dinámico", zh: "动态自动排序", tw: "動態自動排序"), desk::autosort::enabled());
         let lbl = if icons_hidden() { t!("Показать значки рабочего стола", "Show desktop icons", ar: "إظهار رموز سطح المكتب", ja: "デスクトップ アイコンを表示", pt: "Mostrar ícones da área de trabalho", zh: "显示桌面图标", es: "Mostrar íconos del escritorio", de: "Desktopsymbole anzeigen", fr: "Afficher les icônes du bureau", tr: "Masaüstü simgelerini göster", tw: "顯示桌面圖示", uk: "Показувати значки робочого стола") } else { t!("Скрыть значки рабочего стола", "Hide desktop icons", ar: "إخفاء رموز سطح المكتب", ja: "デスクトップ アイコンを非表示", pt: "Ocultar ícones da área de trabalho", zh: "隐藏桌面图标", es: "Ocultar íconos del escritorio", de: "Desktopsymbole ausblenden", fr: "Masquer les icônes du bureau", tr: "Masaüstü simgelerini gizle", tw: "隱藏桌面圖示", uk: "Приховати значки робочого стола") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
         menu::item(view, 45, "\u{E74D}", t!("Показать корзину", "Show Recycle Bin", ar: "إظهار سلة المحذوفات", ja: "ごみ箱を表示", pt: "Mostrar Lixeira", zh: "显示回收站", es: "Mostrar Papelera de reciclaje", de: "Papierkorb anzeigen", fr: "Afficher la Corbeille", tr: "Geri Dönüşüm Kutusu'nu göster", tw: "顯示資源回收筒", ko: "휴지통 표시", uk: "Показати Кошик"), !bin_hidden());
@@ -217,6 +218,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
         _ if (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),
         44 => return flip_marker(&desktop_menu_theme()),

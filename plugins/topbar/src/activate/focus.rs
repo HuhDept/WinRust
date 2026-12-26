@@ -51,7 +51,14 @@ pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
     match action {
         ToggleAction::Minimize => {
             SWITCH_GEN.fetch_add(1, Relaxed);
-            minimize(if active_now { fg } else { w });
+            let target = if active_now {
+                let owned = !fg.is_null() && !GetWindow(fg, GW_OWNER).is_null();
+                let appwindow = fg.is_null() || GetWindowLongW(fg, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW != 0;
+                grouping::minimize_target(w as usize, fg as usize, owned, appwindow) as HWND
+            } else {
+                w
+            };
+            minimize(target);
         }
         ToggleAction::Restore => here::bring_here(w),
     }

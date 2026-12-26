@@ -36,7 +36,7 @@ pub(crate) use bright_osd::{brightness_osd_read, poll_brightness_osd};
 pub(crate) use desk_osd::{show_desktop_osd, start_desktop_watch, stop_desktop_watch};
 pub(crate) use fly_wnd::{fly_proc, tray_flyout_on_bar, tray_flyout_on_primary, tray_foreground_changed};
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
-pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggle};
+pub(crate) use overflow::{fly_over, fly_px, fly_refresh, fly_toggle};
 #[cfg(test)] pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
 pub(crate) use tip_wnd::tip_proc;
 pub(crate) use vol_osd::{TIP_EX_STYLE, request_vol_osd, show_vol_osd};

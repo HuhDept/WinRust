@@ -49,7 +49,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (31, "topbar-no-drag-snap.txt", true),
     (32, "topbar-own-monitor.txt", false),
     (33, "topbar-second-no-start.txt", true),
-    (99, "topbar-second-no-search.txt", true),
+    (101, "topbar-second-no-search.txt", true),
     (34, "topbar-second-no-pins.txt", true),
     (35, "topbar-second-no-tray.txt", true),
     (36, "topbar-second-no-clock.txt", true),
@@ -79,6 +79,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (82, "topbar-cal-no-notifs.txt", false),
     (89, "topbar-shot-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
+    (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -434,6 +435,15 @@ mod tests {
             assert!(seen.insert(id), "duplicate flag id {id}");
         }
         assert!(FLAGS.contains(&(87, "topbar-no-power-confirm.txt", true)));
+    }
+
+    #[test]
+    fn plain_flags_stay_out_of_the_numbers_handled_on_their_own() {
+        for &(id, file, _) in FLAGS {
+            let id = id as u8;
+            assert!(!(START_POWER_FLAG_BASE..=96).contains(&id) && id != tiler::FLAG, "{file}: {id} is taken");
+        }
+        assert!(FLAGS.contains(&(99, "topbar-join-copies.txt", false)));
     }
 
     #[test]

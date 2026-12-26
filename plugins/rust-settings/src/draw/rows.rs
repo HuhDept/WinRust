@@ -1,6 +1,6 @@
 //! The rows of a page: their cards, texts, switches, sliders, fields and pictures.
 
-use super::cache::preview_picture;
+use super::cache::{preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
 use super::video::walls_row;
 use super::*;
@@ -251,9 +251,16 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.clip = whole;
                     RestoreDC(mem, sv);
                 }
-                Row::Slider(label, dial) => {
+                Row::Slider(label, dial, icon) => {
                     let (l, rt) = track(cw, a.dpi);
-                    ink.body(14.5, label, RECT { right: l - p(64), ..inner }, t.fg, DT_LEFT);
+                    let mut lab = RECT { right: l - p(64), ..inner };
+                    if icon.is_some() {
+                        // an app's icon on the left, like the Apps and Windows' own volume lists
+                        let sz = p(24);
+                        DrawIconEx(mem, lab.left, (r.top + r.bottom - sz) / 2, program_icon(icon, sz), sz, sz, 0, null_mut(), DI_NORMAL);
+                        lab.left += sz + p(12);
+                    }
+                    ink.body(14.5, label, lab, t.fg, DT_LEFT);
                     let v = match value(i, || Value::Level(dial.level())) {
                         Value::Level(v) => v,
                         _ => None,

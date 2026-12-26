@@ -17,7 +17,7 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | `suspect.rs` | hints about suspicious processes: attention hints, not an antivirus |
 | `restart.rs` | "Restart" for the shell's explorer.exe: when it is offered, end and start again in the background |
 | `store.rs` | settings, rules and history as plain text under `%APPDATA%\rtaskmgr` |
-| `sys/` (`mod`, `process`, `launch`, `diag`, `desktops`) | thin Win32 wrappers: services, priority, cores, suspend, elevation/launch, diagnostics, and virtual desktops |
+| `sys/` (`mod`, `process`, `launch`, `diag`, `desktops`, `bounds`) | thin Win32 wrappers: services, priority, cores, suspend, elevation/launch, diagnostics, virtual desktops, and window bounds |
 | `single.rs`, `typeahead.rs`, `tray_icon.rs` | one instance only; letter input on a list; live CPU meter icon and tooltip in the notification tray |
 
 `rs-du.exe` (the disk cleaner, `plugins/rs-du`) is installed next to it and is read by this program as a child process (UTF-8 output over a pipe).

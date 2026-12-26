@@ -126,8 +126,10 @@ pub(crate) fn install() -> Result<(), String> {
 }
 
 pub(crate) fn uninstall() -> Result<(), String> {
-    // Restore Windows Search before removing the launcher. An error leaves the plugin available for a retry.
-    journal()?.undo()?;
+    // Restore Windows Search before removing the launcher, keeping an empty journal until rs.exe is gone so a
+    // retry never mistakes the already-restored install for a pre-journal one and replays legacy defaults (#3315).
+    let j = journal()?;
+    j.give_back()?;
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
     let _ = crate::task::delete("rs-launcher");
@@ -139,5 +141,6 @@ pub(crate) fn uninstall() -> Result<(), String> {
     if let Some(local) = user_local_appdata() {
         winrust_common::launch::as_user(|| fs::remove_file(local.join(r"rs-search\content.bin")));
     }
+    j.finish_if(files.is_ok() && !prog_dir().join("rs.exe").is_file());
     files
 }

@@ -1,4 +1,4 @@
-use super::value::{Key, kind, open, parse, show, split};
+use super::value::{Key, UNSET, kind, open, parse, show, split};
 use super::{SHOWN, current, list_h, multi, path_of, select_value, show_values, tree_h};
 use crate::gui::*;
 use std::os::windows::process::CommandExt;
@@ -44,7 +44,7 @@ pub(super) fn import(h: HWND) {
 
 /// Does the key shown have a value called `name`? The registry ignores the case of every letter, not only of A-Z.
 fn taken(name: &str) -> bool {
-    SHOWN.with_borrow(|v| v.iter().any(|v| super::value::same_name(&v.0, name)))
+    SHOWN.with_borrow(|v| v.iter().any(|v| v.1 != UNSET && super::value::same_name(&v.0, name)))
 }
 
 pub(super) fn rename(h: HWND) {
@@ -53,7 +53,7 @@ pub(super) fn rename(h: HWND) {
         return;
     }
     if unsafe { GetFocus() } == list_h() {
-        let Some((old, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())) else { return };
+        let Some((old, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).filter(|v| v.1 != UNSET).cloned())) else { return };
         let Some(new) = prompt(h, t!("Новое имя значения", "New value name", ar: "اسم القيمة الجديدة", tw: "新值名稱", uk: "Нова назва значення", es: "Nombre del nuevo valor", fr: "Nouveau nom de la valeur", de: "Neuer Name des Werts", tr: "Değerin yeni adı"), &old).filter(|n| !n.eq_ignore_ascii_case(&old)) else { return };
         if taken(&new) {
             return info(h, t!("Такое значение уже есть", "That value already exists", ar: "هذه القيمة موجودة بالفعل", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe", fr: "Cette valeur existe déjà", de: "Diesen Wert gibt es bereits", tr: "Bu değer zaten var"));
@@ -110,6 +110,7 @@ pub(super) fn set_value(h: HWND, path: &str, name: &str, ty: u32, data: &[u8]) {
 pub(super) fn edit_value(h: HWND) {
     let (_, path) = current();
     let Some((name, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())) else { return };
+    let ty = if ty == UNSET { 1 } else { ty };
     let title = format!("{} ({})", if name.is_empty() { "@" } else { &name }, kind(ty));
     let shown = if ty == 7 { multi::lines(&data) } else { show(ty, &data) };
     if ty == 7 && multi::holds_breaks(&data) {
@@ -168,7 +169,7 @@ pub(super) fn delete(h: HWND) {
         return;
     }
     if unsafe { GetFocus() } == list_h() {
-        let Some(name) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).map(|v| v.0.clone()))) else { return };
+        let Some(name) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).filter(|v| v.1 != UNSET).map(|v| v.0.clone()))) else { return };
         if confirm(h, &tf!("Удалить значение «{name}»?", "Delete the value '{name}'?", ar: "هل تريد حذف القيمة '{name}'؟", tw: "要刪除值「{name}」嗎？", uk: "Видалити значення «{name}»?", es: "¿Eliminar el valor «{name}»?", fr: "Supprimer la valeur « {name} » ?", de: "Den Wert „{name}“ löschen?", tr: "\"{name}\" değeri silinsin mi?")) && backup(h, &path) {
             match open(&path, KEY_SET_VALUE).map(|k| unsafe { RegDeleteValueW(k.0, w(&name).as_ptr()) }) {
                 Ok(0) => show_values(),

@@ -193,7 +193,7 @@ where
     out
 }
 
-/// Right-click on the chevron: checked list of which tray icons stay on the bar (touchpad-friendly: two-finger tap).
+/// Right-click on the tray list background: checked list of which tray icons stay on the bar (touchpad-friendly: two-finger tap).
 pub(crate) unsafe fn choose_shown() {
     let shown = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
     let all: Vec<(String, String)> = TAPPS.with_borrow(|t| {
