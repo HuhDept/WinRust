@@ -261,8 +261,12 @@ mod fly_tests {
 
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
+    // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
+    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn win_button_always_opens_start() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             SetProcessDPIAware();
             init(GetModuleHandleW(null()));
@@ -343,6 +347,7 @@ mod fly_tests {
 
     #[test]
     fn toggle_click_and_dismiss_message_close_open_start_panel() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             SetProcessDPIAware();
             init(GetModuleHandleW(null()));
