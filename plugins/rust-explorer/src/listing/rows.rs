@@ -65,10 +65,10 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
 pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return t!("Компьютер", "Computer", ar: "كمبيوتر", ja: "コンピューター", pt: "Computador", zh: "计算机", cs: "Počítač", es: "Equipo", de: "Computer", fr: "Ordinateur", tr: "Bilgisayar", tw: "電腦", ko: "컴퓨터", uk: "Комп'ютер").into(); }
-    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
+    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return t!("Компьютер", "Computer", ar: "كمبيوتر", ja: "コンピューター", pt: "Computador", zh: "计算机", cs: "Počítač", es: "Equipo", de: "Computer", fr: "Ordinateur", tr: "Bilgisayar", tw: "電腦", ko: "컴퓨터", uk: "Комп'ютер", pl: "Komputer").into(); }
+    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами", pl: "Folder plików").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
+    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", pl: "Plik {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл", pl: "Plik").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
@@ -237,14 +237,17 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let thumbs = ST.with_borrow(|st| st.thumbs);
     let minimized = unsafe { IsIconic(h) != 0 };
     if should_auto_calc_folder_sizes(
-        auto_sizes_marker().exists(),
+        smart::enabled() || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),
         can_calc_folder_sizes(dir),
         is_drive_root(dir),
     ) {
-        super::size_watch::start(h, dir);
+        // The journal strategy validates on demand. Only the classic automatic
+        // counter needs the live watcher and its auto_sizes_marker readiness gate.
+        if smart::enabled() { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        else { super::size_watch::start(h, dir); }
     }
 }
 

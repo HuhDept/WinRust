@@ -117,7 +117,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
-        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
+        let col = atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), pal().text));
         let (bw, bh) = (status_sc(SYS_BAT_W).min(sc(SYS_BAT_W)), status_sc(11).min(sc(11)));
         let (bx, by) = (cx - bw / 2 - sc(1), y1 + sc(vol_slot()));
         if !crate::status::themes::battery(dc, cx, by + bw/2, bw + sc(1), col) {
