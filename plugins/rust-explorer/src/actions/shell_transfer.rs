@@ -125,12 +125,13 @@ fn run_fileop_worker(
     if let Err(e) = unsafe { OleInitialize(None) } {
         return ShellTransferDone { id, done: false, undo: None, invalidate_undo: false, error: Some(e.to_string()) };
     }
+    let tracker = undo::copies::Tracker::default();
     let outcome = {
         let _portable = sh::enter_portable(pidls);
-        sh::fileop(hw as _, op, paths, dir)
+        sh::tracked_fileop(hw as _, op, paths, dir, (!cut && !plan.is_empty()).then_some(&tracker))
     };
     unsafe { OleUninitialize() };
-    let (done, undo, invalidate_undo) = undo::classify_shell_outcome(&outcome, cut, paths.len(), plan);
+    let (done, undo, invalidate_undo) = undo::classify_shell_outcome(&outcome, cut, paths.len(), plan, &tracker);
     ShellTransferDone { id, done, undo, invalidate_undo, error: None }
 }
 

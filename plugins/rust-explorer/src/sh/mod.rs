@@ -7,6 +7,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
+mod copy_sink;
 mod rename_sink;
 mod clip;
 mod later;
@@ -23,6 +24,7 @@ mod tab_drop;
 pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
 use portable::name_of;
 
+pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
 pub use fileop::{paste_items, fileop, move_as, copy_as, delete_recycle, rename};
 #[cfg(test)]
 pub use fileop::test_provider_conflicts;

@@ -109,6 +109,10 @@ fn main() {
         }
         std::process::exit(!errs.is_empty() as i32);
     }
+    // the elevated copy the Startup page asks for: one entry on or off, no window
+    if args.first().is_some_and(|a| a == startup::SWITCH_FLAG) {
+        std::process::exit(startup::run_cli(&args[1..]) as i32);
+    }
     // повторный вызов с правами администратора из start_real_taskmgr: только открыть системный диспетчер
     if args.first().is_some_and(|a| a == "--real-taskmgr") {
         sys::start_real_taskmgr(&args[1..].join(" "), false);

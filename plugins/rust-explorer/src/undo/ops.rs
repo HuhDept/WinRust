@@ -20,11 +20,11 @@ pub(crate) fn paste_plan(paths: &[PathBuf], dir: &Path, clash: bool) -> Vec<(Pat
 
 /// Classifies a completed Shell copy/move into `(done, undo_action, invalidate_undo)` on the worker thread so
 /// metadata checks for large batches stay off the UI thread.
-pub(crate) fn classify_shell_outcome(outcome: &sh::Outcome, cut: bool, count: usize, plan: Vec<(PathBuf, PathBuf)>) -> (bool, Option<UndoAction>, bool) {
+pub(crate) fn classify_shell_outcome(outcome: &sh::Outcome, cut: bool, count: usize, plan: Vec<(PathBuf, PathBuf)>, tracker: &super::copies::Tracker) -> (bool, Option<UndoAction>, bool) {
     match outcome {
         sh::Outcome::Done => {
             if plan.len() == count && plan.iter().all(|(src, dst)| !pins::same_path(src, dst) && fs::symlink_metadata(dst).is_ok()) {
-                let action = if cut { UndoAction::Move(plan) } else { UndoAction::Copy(plan) };
+                let action = if cut { UndoAction::Move(plan) } else { UndoAction::Copy(tracker.finish(plan)) };
                 (true, Some(action), false)
             } else {
                 (true, None, true)
@@ -129,20 +129,22 @@ mod tests {
 
         // Cancelled before anything reached the destination: undo history stays intact.
         let plan = vec![(src.clone(), dst.clone())];
-        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Cancelled, false, 1, plan.clone());
+        let tracker = crate::undo::copies::Tracker::default();
+        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Cancelled, false, 1, plan.clone(), &tracker);
         assert!(!done && undo.is_none() && !invalidate);
 
         // Clean copy completed: undoable Copy action.
         std::fs::write(&dst, "x").unwrap();
-        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Done, false, 1, plan.clone());
-        assert!(done && matches!(undo, Some(UndoAction::Copy(ref p)) if *p == plan) && !invalidate);
+        tracker.copied(Path::new("a.txt"), &dst);
+        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Done, false, 1, plan.clone(), &tracker);
+        assert!(done && matches!(undo, Some(UndoAction::Copy(ref p)) if p.len() == 1 && p[0].src == src && p[0].dst == dst && p[0].unchanged(|| true)) && !invalidate);
 
         // Cancelled after destination file appeared: must invalidate undo history.
-        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Cancelled, false, 1, plan.clone());
+        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Cancelled, false, 1, plan.clone(), &tracker);
         assert!(!done && undo.is_none() && invalidate);
 
         // Done with empty plan (clash/merge): must invalidate undo history.
-        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Done, false, 1, Vec::new());
+        let (done, undo, invalidate) = classify_shell_outcome(&sh::Outcome::Done, false, 1, Vec::new(), &tracker);
         assert!(done && undo.is_none() && invalidate);
 
         let _ = std::fs::remove_dir_all(&d);

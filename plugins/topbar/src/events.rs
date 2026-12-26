@@ -168,7 +168,7 @@ pub(super) unsafe fn view_sig() -> u64 {
     });
     let p = pal();
     (uncombine(), GetForegroundWindow() as usize, BAT.get(), (CHARGING.load(Relaxed), SAVER.load(Relaxed)), VOL.get(), WIFI.get(), INET.get(), EXPLORER_UP.load(Relaxed), clock_texts()).hash(&mut h);
-    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), i18n::style::transparency_effects(), opt(Opt::FlatBar), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
+    (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::FlatBar), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
     PINS.with_borrow(|pins| pins.iter().for_each(|p| (p.icon as usize, p.file_manager).hash(&mut h)));
     TAPPS.with_borrow(|t| t.iter().for_each(|x| (x.hwnd as usize, x.uid, x.icon as usize, x.hidden, &x.tip).hash(&mut h)));
     h.finish()
@@ -177,7 +177,10 @@ pub(super) unsafe fn view_sig() -> u64 {
 /// Presses the keys in order, releases them in reverse (e.g. Win+A).
 pub(super) unsafe fn keys(vks: &[u16]) {
     let send = |vk: u16, up: bool| {
-        let i = key_input(vk, if up { KEYEVENTF_KEYUP } else { 0 }, SYNTH_TAG);
+        let mut i: INPUT = zeroed();
+        i.r#type = INPUT_KEYBOARD;
+        i.Anonymous.ki.wVk = vk;
+        i.Anonymous.ki.dwFlags = if up { KEYEVENTF_KEYUP } else { 0 };
         SendInput(1, &i, size_of::<INPUT>() as i32);
     };
     vks.iter().for_each(|&v| send(v, false));
