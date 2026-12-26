@@ -24,6 +24,7 @@ mod actions_panel;
 mod layout;
 mod open;
 mod panel;
+mod panel_keys;
 mod pos;
 mod state;
 mod sync;
