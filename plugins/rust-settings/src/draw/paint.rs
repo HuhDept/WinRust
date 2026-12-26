@@ -5,17 +5,57 @@ use super::popups::{paint_bar, paint_pick};
 use super::rows::paint_rows;
 use super::*;
 
+thread_local! {
+    static READY: std::cell::Cell<Option<(i32,i32,u32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Complete the first frame in our regular backbuffer before changing the live window.
+pub(crate) unsafe fn prepare_large(hwnd: HWND, rc: RECT, zoomed: bool) {
+    unsafe {
+        let dc = GetDC(hwnd);
+        if !dc.is_null() && rc.right>0 && rc.bottom>0 {
+            let (hz,_)=render(hwnd,dc,rc,zoomed,false);
+            READY.set(Some((rc.right,rc.bottom,hz)));
+        }
+        if !dc.is_null() { ReleaseDC(hwnd,dc); }
+    }
+}
+
 pub(crate) unsafe fn paint(hwnd: HWND) {
     unsafe {
-        refresh_fonts();
-        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        let mut ps = PAINTSTRUCT::default();
         let dc = BeginPaint(hwnd, &mut ps);
-        let mut rc: RECT = std::mem::zeroed();
+        let mut rc = RECT::default();
         GetClientRect(hwnd, &mut rc);
+        let ready = READY.take().filter(|&(w,h,_)| (w,h)==(rc.right,rc.bottom));
+        let (hz,pulse) = if let Some((_,_,hz))=ready {
+            if let Some((bmp,w,h))=SURFACE.get().filter(|&(b,_,_)| !b.is_null()) {
+                let mem = CreateCompatibleDC(dc);
+                let old = SelectObject(mem,bmp);
+                BitBlt(dc,0,0,w,h,mem,0,0,SRCCOPY);
+                SelectObject(mem,old);
+                DeleteDC(mem);
+            } else {
+                shape(dc,rc,theme().bg,0);
+            }
+            (hz,false)
+        } else {
+            render(hwnd,dc,rc,IsZoomed(hwnd)!=0,true)
+        };
+        EndPaint(hwnd, &ps);
+        let moving = pulse || fx::FX.with_borrow(|f| f.moving());
+        frame::set_animating(hwnd, hz, moving);
+        if !moving { fx::FX.with_borrow_mut(|f| f.idle()); }
+    }
+}
+
+unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool) -> (u32,bool) {
+    unsafe {
+        refresh_fonts();
         let (cw, ch) = (rc.right, rc.bottom);
         let mem = CreateCompatibleDC(dc);
         let bmp = SURFACE.with(|c| match c.get() {
-            Some((bmp, w, h)) if (w, h) == (cw, ch) => bmp,
+            Some((bmp, w, h)) if !bmp.is_null() && (w, h) == (cw, ch) => bmp,
             _ => {
                 if let Some((old, ..)) = c.get() {
                     DeleteObject(old as _);
@@ -25,12 +65,18 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 bmp
             }
         });
+        if bmp.is_null() {
+            if present { shape(dc,rc,theme().bg,0); }
+            DeleteDC(mem);
+            return (60,false);
+        }
         let old = SelectObject(mem, bmp);
         let t = theme();
         let hz = frame::display_refresh_hz(hwnd);
         fx::FX.with_borrow_mut(|f| f.begin(hz));
         let has = |id: i32| !GetDlgItem(hwnd, id).is_null();
-        let (searching, app_search) = (has(sidebar::NAV_SEARCH), has(APP_SEARCH));
+        let (searching, app_search) = (has(sidebar::NAV_SEARCH), has(APP_SEARCH) ||
+            APP.with_borrow(|a| !a.home && a.page==APPS_PAGE));
         APP.with_borrow(|a| {
             let p = |v: i32| v * a.dpi / 96;
             glass::backdrop(mem, cw, ch, &t, a.dpi);
@@ -62,21 +108,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
                 glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
             }
-            chrome::paint_buttons(mem, a, &t, cw, IsZoomed(hwnd) != 0, &mut ink);
+            chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
             ink.flush(mem, rc, a);
             paint_bar(mem, a, &t, cw, ch);
             paint_pick(mem, a, &t, cw, ch);
         });
-        BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, old);
+        let pulse=mini::flash(mem,rc);
+        if present { BitBlt(dc,0,0,cw,ch,mem,0,0,SRCCOPY); }
+        SelectObject(mem,old);
         DeleteDC(mem);
-        EndPaint(hwnd, &ps);
-        // the next frame, at the display's own rate, only while something moves
-        let moving = fx::FX.with_borrow(|f| f.moving());
-        frame::set_animating(hwnd, hz, moving);
-        if !moving {
-            fx::FX.with_borrow_mut(|f| f.idle());
-        }
+        (hz,pulse)
     }
 }
 

@@ -11,6 +11,7 @@ use windows_sys::Win32::{
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if let Some(r) = mini::message(hwnd, msg, wp, lp) { return r; }
         if let Some(r) = chrome::message(hwnd, msg, wp, lp) {
             return r;
         }
@@ -209,7 +210,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             winrust_common::touch::WM_GESTURE => on_gesture(hwnd, wp, lp),
             WM_TIMER if wp == 2 => on_refresh_timer(hwnd),
-            WM_TIMER => {
+            WM_TIMER if wp == 1 => {
                 // the countdown of an unconfirmed display change: at 0 it goes back by itself
                 if APP.with_borrow_mut(|a| (a.pending > 0).then(|| a.pending -= 1).is_some_and(|_| a.pending == 0)) {
                     finish_confirm(hwnd, false);

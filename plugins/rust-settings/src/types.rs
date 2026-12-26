@@ -97,8 +97,7 @@ pub(crate) enum Op {
     Topology, // extend / duplicate / one screen only
     Primary,  // make the selected display the main one
     BarHere,  // the topbar's taskbar on the selected display (not the main one)
-    Screen,
-    Sleep,
+    Screen, Sleep,
     Lid { battery: bool, actions: power::LidActions },
     SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
@@ -120,6 +119,7 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
+    MiniButton,
     Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts

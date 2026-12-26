@@ -81,9 +81,9 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
     (l, l + w)
 }
 
-/// Only a page inside a page (a view of Security) needs a way back: the sidebar leads everywhere else.
+/// Return to the compact list or the parent of a nested page.
 pub(super) fn show_back(a: &App) -> bool {
-    !a.home && ((a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
+    !a.home && (mini::back() || (a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
 }
 
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {
@@ -126,12 +126,21 @@ pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
 }
 
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
+pub(super) fn frame_color(t:&Theme) -> u32 {
+    mix(t.bg,t.fg,if t.light {0.2} else {0.32})
+}
+
 pub(super) unsafe fn frame(hwnd: HWND) {
+    use windows_sys::Win32::Graphics::Dwm::*;
     let t = theme();
-    let set = |attr: u32, v: u32| unsafe { windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as _, 4) };
-    set(20, !t.light as u32);
-    set(34, mix(t.bg, t.fg, if t.light { 0.2 } else { 0.32 }));
-    set(33, if t.square { 1 } else { 2 });
+    let compact = mini::active();
+    let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd,attr as u32,&v as *const u32 as _,4) };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE,!t.light as u32);
+    // DWM draws its own smaller corners outside our shaped popup. Only the
+    // normal window should have a non-client border and compositor rounding.
+    set(DWMWA_BORDER_COLOR,if compact { DWMWA_COLOR_NONE } else { frame_color(&t) });
+    let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+    set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
 }
 
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
@@ -185,7 +194,7 @@ pub(super) use cache::clear_caches;
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
 pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
-pub(super) use paint::paint;
+pub(super) use paint::{paint, prepare_large};
 pub(super) use values::stale;
 
 #[cfg(test)]
