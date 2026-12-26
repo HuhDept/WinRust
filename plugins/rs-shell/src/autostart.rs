@@ -1,4 +1,6 @@
-use crate::lnk::lnk_target_name;
+pub(crate) mod store;
+
+use crate::lnk::lnk_target;
 use crate::shell::{log, wide};
 use crate::{NO_WINDOW, quiet};
 use std::{os::windows::process::CommandExt, ptr};
@@ -113,9 +115,18 @@ pub(crate) fn startup_run() -> bool {
     ["RunStuffHasBeenRun", "StartupHasBeenRun"].iter().all(|n| winrust_common::reg::exists(&format!(r"{k}\{n}"), None))
 }
 
-fn session_info() -> String {
+fn session_id(pid: u32) -> Option<u32> {
     let mut sid = 0;
-    unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(std::process::id(), &mut sid) };
+    let ok = unsafe { windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId(pid, &mut sid) };
+    (ok != 0).then_some(sid)
+}
+
+pub(crate) fn same_session(pid: u32) -> bool {
+    session_id(pid).is_some_and(|id| Some(id) == session_id(std::process::id()))
+}
+
+fn session_info() -> String {
+    let sid = session_id(std::process::id()).unwrap_or_default();
     format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}")
 }
 
@@ -149,7 +160,8 @@ pub(crate) fn autostart_handled() -> bool {
     session_value("WinRustAutostartDone")
 }
 
-pub(crate) fn launch(c: &str) {
+/// The executable actually dispatched and its raw arguments, including Startup shortcut targets.
+pub(crate) fn launch(c: &str) -> Option<(String, String)> {
     if let Some((exe, args)) = split_exe_command(c) {
         let is_we = std::path::Path::new(&exe).file_name().map(|n| {
             let n = n.to_string_lossy().to_lowercase();
@@ -163,17 +175,19 @@ pub(crate) fn launch(c: &str) {
                 if we64.exists() {
                     let ok = winrust_common::launch::executable_args(&we64, &["-silent"]);
                     log(&format!("start WE wallpaper64 -silent (cwd {}) -> {ok}", dir.display()));
-                    return;
+                    return ok.then(|| (we64.to_string_lossy().into_owned(), "-silent".into()));
                 }
             }
         }
         // Uses CreateProcessW -> ShellExecuteW (or as_session_user when elevated), avoiding `cmd /c start` space/metacharacter parsing
         let ok = winrust_common::launch::new_instance(&exe, &args, "");
         log(&format!("start {c} -> {ok}"));
-        return;
+        return ok.then_some((exe, args));
     }
+    let target = lnk_target(c);
     let r = quiet("cmd").raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
-    log(&format!("start {c} -> {:?}", r.map(|_| ())));
+    log(&format!("start {c} -> {:?}", r.as_ref().map(|_| ())));
+    r.ok().and(target)
 }
 
 
@@ -196,9 +210,8 @@ pub(crate) fn expected_autostart(list: &[String]) -> (Vec<String>, usize) {
             };
             app.filter(|a| a.ends_with(".exe")).map(str::to_owned)
         } else {
-            exe_path(c)
-                .and_then(|p| std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_lowercase()))
-                .or_else(|| lnk_target_name(c))
+            split_exe_command(c).or_else(|| lnk_target(c))
+                .and_then(|(p, _)| std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_lowercase()))
         }?;
         if transient(&name) { return None; }
         // wallpaper32.exe (Run key) and wallpaper64.exe (Steam/manual) are the same app: track one canonical name

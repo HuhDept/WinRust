@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ};
 use windows::Win32::UI::Shell::{
-    ACTIVATEOPTIONS, ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, IApplicationActivationManager, IEnumShellItems, IShellItem, IShellLinkW,
+    ACTIVATEOPTIONS, AO_NOERRORUI, AO_NONE, ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, IApplicationActivationManager, IEnumShellItems, IShellItem, IShellLinkW,
     KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellLink,
 };
 use windows::core::{Interface, PCWSTR};
@@ -55,12 +55,23 @@ pub fn apps_folder() -> Vec<(String, String)> {
 /// Starts a Store app by its app id through the activation manager. This works without Explorer as the shell, where
 /// `shell:AppsFolder\<id>` handed to ShellExecute fails with "class not registered". false = it did not start.
 pub fn activate(aumid: &str) -> bool {
+    activate_with(aumid, "", AO_NONE).is_ok()
+}
+
+/// Sign-in has no caller to dismiss activation errors. Return the PID or HRESULT to the startup worker.
+pub fn activate_startup(aumid: &str, args: &str) -> Result<u32, i32> {
+    activate_with(aumid, args, AO_NOERRORUI)
+}
+
+fn activate_with(aumid: &str, args: &str, options: ACTIVATEOPTIONS) -> Result<u32, i32> {
     let id: Vec<u16> = aumid.encode_utf16().chain([0]).collect();
+    let args: Vec<u16> = args.encode_utf16().chain([0]).collect();
+    let params = if args.len() == 1 { PCWSTR::null() } else { PCWSTR(args.as_ptr()) };
     unsafe {
         let _com = Apartment::new();
         CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_ALL)
-            .and_then(|m| m.ActivateApplication(PCWSTR(id.as_ptr()), PCWSTR::null(), ACTIVATEOPTIONS(0)))
-            .is_ok()
+            .and_then(|m| m.ActivateApplication(PCWSTR(id.as_ptr()), params, options))
+            .map_err(|e| e.code().0)
     }
 }
 
