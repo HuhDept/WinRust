@@ -59,6 +59,14 @@ pub(crate) unsafe fn folder_wheel(msg: &MSG) -> bool { unsafe {
         if msg.hwnd != list && !ui::over_list_area(list, msg.lParam) { return false; }
         zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
     } else {
+        if !desk() && ui::over_tab_bar(msg.lParam) {
+            let tab = ST.with_borrow(|st| st.tab);
+            if msg.hwnd != tab {
+                SendMessageW(tab, WM_MOUSEWHEEL, msg.wParam, msg.lParam);
+                return true;
+            }
+            return false;
+        }
         if desk() || msg.hwnd != GetParent(list) || !ui::over_list_area(list, msg.lParam) { return false; }
         SendMessageW(list, WM_MOUSEWHEEL, msg.wParam, msg.lParam);
     }
