@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+mod names;
 mod pick;
 pub use pick::size_of;
 mod read;
@@ -117,7 +118,7 @@ pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
-use read::{CP437_HIGH, decode_name};
+use names::{CP437_HIGH, decode_name};
 
 /// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
 fn plain_name(name: &str) -> String {
@@ -342,6 +343,73 @@ mod tests {
             z.by_name(n).unwrap().read_to_end(&mut got).unwrap();
             assert_eq!(got, fs::read(d.join(f)).unwrap(), "{n}");
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_archive_after_other_data_opens() {
+        let d = tmp("sfx");
+        fs::write(d.join("a.txt"), sample(5000, 23)).unwrap();
+        for limit in [u32::MAX as u64, 100] { // 100: with a ZIP64 directory
+            let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap()).with_limit(limit);
+            w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+            w.finish().unwrap();
+            fs::write(d.join("sfx.zip"), [noise(3000), fs::read(d.join("o.zip")).unwrap()].concat()).unwrap();
+            assert_eq!(list_dir(&d.join("sfx.zip"), "").unwrap().len(), 1, "limit {limit}");
+            let out = d.join(format!("back{limit}"));
+            extract(&d.join("sfx.zip"), &out, |_| {}, |_| true).unwrap();
+            assert_eq!(fs::read(d.join("a.txt")).unwrap(), fs::read(out.join("a.txt")).unwrap(), "limit {limit}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn streamed_entry_cd_matches_local_header() {
+        let d = tmp("stream_cd");
+        let small = sample(4_000, 40);
+        let streamed = sample(12_000, 41);
+        fs::write(d.join("small.txt"), &small).unwrap();
+        fs::write(d.join("streamed.txt"), &streamed).unwrap();
+        let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
+        w.add_dir("dir", (0, 0x21)).unwrap();
+        w.add_prepared(prepare("dir/small.txt".into(), &d.join("small.txt")).unwrap()).unwrap();
+        w.add_stream("dir/streamed.txt".into(), &d.join("streamed.txt"), |_| true).unwrap();
+        w.finish().unwrap();
+
+        // strict third-party extraction checks local vs central directory flags and version (#2863)
+        let mut z = zip::ZipArchive::new(fs::File::open(d.join("o.zip")).unwrap()).unwrap();
+        z.validate_header_consistency().unwrap();
+        z.extract(d.join("third")).unwrap();
+        assert_eq!(fs::read(d.join("third/dir/small.txt")).unwrap(), small);
+        assert_eq!(fs::read(d.join("third/dir/streamed.txt")).unwrap(), streamed);
+
+        // verify central directory version_needed and data descriptor flag directly
+        let raw = fs::read(d.join("o.zip")).unwrap();
+        let eocd = raw.windows(4).rposition(|w| w == 0x0605_4b50u32.to_le_bytes()).unwrap();
+        let cd_start = u32::from_le_bytes(raw[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+        let cd_count = u16::from_le_bytes(raw[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
+        let mut pos = cd_start;
+        let mut seen = Vec::new();
+        for _ in 0..cd_count {
+            assert_eq!(&raw[pos..pos + 4], &0x0201_4b50u32.to_le_bytes());
+            let ver = u16::from_le_bytes([raw[pos + 6], raw[pos + 7]]);
+            let flags = u16::from_le_bytes([raw[pos + 8], raw[pos + 9]]);
+            let nl = u16::from_le_bytes([raw[pos + 28], raw[pos + 29]]) as usize;
+            let el = u16::from_le_bytes([raw[pos + 30], raw[pos + 31]]) as usize;
+            let cl = u16::from_le_bytes([raw[pos + 32], raw[pos + 33]]) as usize;
+            let name = std::str::from_utf8(&raw[pos + 46..pos + 46 + nl]).unwrap().to_string();
+            seen.push((name, ver, flags));
+            pos += 46 + nl + el + cl;
+        }
+        assert_eq!(seen, vec![
+            ("dir/".to_string(), 20, 0x0800),
+            ("dir/small.txt".to_string(), 20, 0x0800),
+            ("dir/streamed.txt".to_string(), 45, 0x0808),
+        ]);
+
+        extract(&d.join("o.zip"), &d.join("back"), |_| {}, |_| true).unwrap();
+        assert_eq!(fs::read(d.join("back/dir/small.txt")).unwrap(), small);
+        assert_eq!(fs::read(d.join("back/dir/streamed.txt")).unwrap(), streamed);
         let _ = fs::remove_dir_all(&d);
     }
 

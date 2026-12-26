@@ -40,6 +40,9 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
+        if crate::agent::command_line(&argv) {
+            return;
+        }
         if let Some(id) = activate_request(&argv) {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
@@ -131,11 +134,11 @@ pub(super) fn run() {
                     row("README.md - Notepad"),
                     row("notes.txt - Notepad"),
                     row("todo.txt - Notepad"),
-                    fly::MItem::new(t!("Новое окно", "New window", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere", tw: "開啟新視窗", uk: "Нове вікно")).sep(),
-                    fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес", cs: "Ukončit proces", ko: "프로세스 종료")).danger().sep(),
-                    fly::MItem::new(t!("Закрыть все окна", "Close all windows", ja: "すべてのウィンドウを閉じる", pt: "Fechar todas as janelas", zh: "关闭所有窗口", es: "Cerrar todas las ventanas", de: "Alle Fenster schließen", fr: "Fermer toutes les fenêtres", tr: "Tüm pencereleri kapat", tw: "關閉所有視窗", uk: "Закрити всі вікна", cs: "Zavřít všechna okna", ko: "모든 창 닫기")).hint("Alt+F4"),
+                    fly::MItem::new(t!("Новое окно", "New window", ar: "نافذة جديدة", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere", tw: "開啟新視窗", uk: "Нове вікно")).sep(),
+                    fly::MItem::new(t!("Завершить процесс", "End process", ar: "إنهاء العملية", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес", cs: "Ukončit proces", ko: "프로세스 종료")).danger().sep(),
+                    fly::MItem::new(t!("Закрыть все окна", "Close all windows", ar: "إغلاق كل النوافذ", ja: "すべてのウィンドウを閉じる", pt: "Fechar todas as janelas", zh: "关闭所有窗口", es: "Cerrar todas las ventanas", de: "Alle Fenster schließen", fr: "Fermer toutes les fenêtres", tr: "Tüm pencereleri kapat", tw: "關閉所有視窗", uk: "Закрити всі вікна", cs: "Zavřít všechna okna", ko: "모든 창 닫기")).hint("Alt+F4"),
                 ];
-                let sub = tf!("Запущено · {}", "Running · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", windows_ru(3));
+                let sub = tf!("Запущено · {}", "Running · {}", ar: "قيد التشغيل · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", windows_ru(3));
                 fly::menu(barmon::width() / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
                 fly::menu_closer(|_| {});
             } else if p == "lang" {
@@ -209,7 +212,7 @@ pub(super) fn run() {
         TRAYFLY.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, fc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         let tipc = wide("topbar_tip");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: hi, lpszClassName: tipc.as_ptr(), ..zeroed() });
-        TIPWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, tipc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
+        TIPWND.set(CreateWindowExW(popups::TIP_EX_STYLE, tipc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
         let swc = wide("topbar_alttab");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(sw_proc), hInstance: hi, lpszClassName: swc.as_ptr(), ..zeroed() });
         SWWND.set(CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, swc.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null()));
@@ -232,7 +235,7 @@ pub(super) fn run() {
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
         place(hwnd);
-        refresh();
+        tiler::load(); refresh(); // the tiler first: before the first look at the windows
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
         announce(); // apps already running re-add their icons to us

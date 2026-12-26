@@ -30,7 +30,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_icon_size(60);
             st::set_autohide_mode(st::AutoHide::Off);
             st::set_floating(false);
-            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::DockSpace, Opt::Spacing, Opt::TrayIconPx, Opt::NoChargeAnim, Opt::SideTitles, Opt::NavigationIconPx);
+            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::DockSpace, Opt::Spacing, Opt::TrayIconPx, Opt::SystemIcons, Opt::NoChargeAnim, Opt::SideTitles, Opt::NavigationIconPx);
             reload_icons();
             refresh_buttons();
             second::invalidate();
@@ -40,7 +40,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(false);
-            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent);
+            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartWin7, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent, Opt::HideStartPower);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -49,6 +49,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         4 => {
             preferences::reset();
             crate::set_stick(false);
+            crate::tiler::stop();
             st::set_alttab_per_monitor(false);
             off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::AltTabPointer, Opt::NoToasts, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::SecondNoWidgets, Opt::DragCancel, Opt::NoEmoji);
             crate::barmon::set_chosen("");
@@ -102,6 +103,7 @@ pub(super) unsafe fn reset_everything() {
     crate::barmon::set_chosen("");
     crate::set_power_shown(true);
     crate::set_stick(false);
+    crate::tiler::stop();
     _ = std::fs::remove_file(crate::barmenu::file()); // the menu's order and the lock go back to their own defaults too
     _ = std::fs::remove_file(crate::arrange::lock_file());
     crate::arrange::LOCK.store(0xFF, Relaxed);

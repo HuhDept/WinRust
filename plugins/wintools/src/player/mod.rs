@@ -29,7 +29,7 @@ pub fn run(path: Option<PathBuf>) {
     }
     g::start();
     state::load_vol();
-    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı"), 900, 580, proc, MAIN, 0);
+    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", ar: "المشغّل", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
     }
@@ -119,6 +119,16 @@ mod tests {
         assert_eq!(moved(2 * TICKS, len, -5), Some(0.0));
         assert_eq!(moved(98 * TICKS, len, 5), Some(1.0));
         assert_eq!(moved(0, 0, 5), None);
+    }
+
+    #[test]
+    fn a_pointer_rests_until_it_moves() {
+        use super::media::rested;
+
+        let once = rested(((5, 5), 0), (5, 5));
+        assert_eq!(once, ((5, 5), 1));
+        assert_eq!(rested(once, (5, 5)), ((5, 5), 2));
+        assert_eq!(rested(once, (6, 5)), ((6, 5), 0));
     }
 
     #[test]

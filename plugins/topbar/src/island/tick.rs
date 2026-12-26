@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000);
+            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", ar: "انتهى المؤقّت", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti").to_string(), -1, 6000);
         }
         rang
     });
@@ -44,7 +44,7 @@ pub(super) unsafe fn watch(t: u64) {
                 s.out = name;
             } else if s.vol.is_some_and(|old| old != v) && !open {
                 if v.1 {
-                    s.answer(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", fr: "Son coupé", de: "Stumm", tr: "Ses kapalı").to_string(), -1, 1600);
+                    s.answer(G_MUTE, t!("Без звука", "Muted", ar: "مكتوم", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", fr: "Son coupé", de: "Stumm", tr: "Ses kapalı").to_string(), -1, 1600);
                 } else {
                     s.answer(vol_glyph(v.0), String::new(), v.0, 1600);
                 }
@@ -53,7 +53,7 @@ pub(super) unsafe fn watch(t: u64) {
         }
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor") } else { t!("От батареи", "On battery", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde") };
+            let what = if ac { t!("Заряжается", "Charging", ar: "جارٍ الشحن", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor") } else { t!("От батареи", "On battery", ar: "على البطارية", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -101,13 +101,18 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
-        let size = if on() {
+        let mut size = if on() {
             target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
         } else if s.hud.is_some() {
             Size::Hud
         } else {
             Size::Hidden
         };
+        if agent::lock().card.is_some() {
+            size = Size::Card; // it asks: over everything
+        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
+            size = Size::Agent;
+        }
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
@@ -145,7 +150,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
-        let draw = animating || s.dirty || s.hover || t.saturating_sub(s.last_draw) >= every;
+        let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;
             s.dirty = false;

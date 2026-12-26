@@ -19,6 +19,9 @@ impl App {
         if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().page == Page::Performance {
             return self.do_act(Act::CopyPerf);
         }
+        if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().sel.is_some() {
+            return self.do_act(Act::CopyRow);
+        }
         if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
             unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
             return;
@@ -128,10 +131,9 @@ impl App {
         }
         self.search.set_text("");
         {
-            let mut d = self.data.borrow_mut();
             match p {
-                Page::Startup => d.load_startup(),
-                Page::History => d.load_history(),
+                Page::Startup => self.load_startup(),
+                Page::History => self.data.borrow_mut().load_history(),
                 _ => {}
             }
         }
@@ -149,9 +151,9 @@ impl App {
             let ctx = BuildCtx { page: ui.page, search: &ui.search, expanded: &ui.expanded, sort: ui.sort_of(ui.page) };
             build_rows(&d, &ctx)
         };
-        // While the pointer is over the list or a row is selected the order stays put; the numbers keep
-        // refreshing in place, so a process cannot move away right as it is clicked.
-        if ui.hover_list || ui.sel.is_some() {
+        // While the pointer is over the list the order stays put; the numbers keep refreshing in place, so a
+        // process cannot move away right as it is clicked. A selection alone must not stop the sorting.
+        if ui.hover_list {
             let prev = ui.hold.take().unwrap_or_else(|| ui.rows.iter().map(|r| r.key.clone()).collect());
             rows = keep_order(rows, &prev);
             ui.hold = Some(rows.iter().map(|r| r.key.clone()).collect());
@@ -231,13 +233,26 @@ impl App {
         self.ticked(notes);
     }
 
+    pub fn update_tray_meter(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.update(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
+    pub fn restore_tray_icon(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.restore(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
     fn ticked(&self, mut notes: Vec<String>) {
+        self.update_tray_meter();
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
         notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {
             let msg = notes.join("; ");
             self.toast(&msg);
-            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
+            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
         }
         if self.hidden() {
             return; // the table, the page lists and the repaint wait until the window is shown
@@ -245,8 +260,8 @@ impl App {
         {
             let page = self.ui.borrow().page;
             let mut d = self.data.borrow_mut();
-            if page == Page::Startup && d.every(10) {
-                d.load_startup();
+            if page == Page::Startup && d.every(10) && self.startup_got.get() == self.startup_asked.get() {
+                self.load_startup();
             }
             if page == Page::History && d.every(30) {
                 d.load_history();

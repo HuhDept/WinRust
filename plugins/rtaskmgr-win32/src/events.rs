@@ -25,11 +25,22 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
-    if activate_msg != 0 && crate::sys::is_admin() {
-        // A standard launch must be able to wake this elevated tray window.
-        // Allow only the registered, payload-free show request on this HWND.
+    let style_msg = winrust_common::style::msg();
+    let taskbar_msg = crate::tray_icon::taskbar_created_message();
+    if crate::sys::is_admin() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW};
-        unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), activate_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+        if activate_msg != 0 {
+            // A standard launch must be able to wake this elevated tray window.
+            // Allow only the registered, payload-free show request on this HWND.
+            unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), activate_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+        }
+        if style_msg != 0 {
+            // Unelevated rust-settings / topbar broadcast WinRustStyleChanged; UIPI drops it otherwise (#2886).
+            unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), style_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+        }
+        if taskbar_msg != 0 {
+            unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), taskbar_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+        }
     }
 
     let minimized = std::cell::Cell::new(false);
@@ -44,9 +55,14 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.refresh_system_theme();
                 None
             }
-            m if m == winrust_common::style::msg() => {
+            m if style_msg != 0 && m == style_msg => {
                 winrust_common::style::reload();
                 a.apply_theme();
+                a.update_tray_meter();
+                None
+            }
+            m if taskbar_msg != 0 && m == taskbar_msg => {
+                a.restore_tray_icon();
                 None
             }
             WM_ERASEBKGND => Some(1),
@@ -57,6 +73,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             },
             WM_DISPLAYCHANGE => {
                 single::ensure_on_screen(hwnd);
+                a.update_tray_meter();
                 None
             }
             WM_SIZE => {
@@ -125,6 +142,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             }
             GATHERED => {
                 a.on_gathered();
+                Some(0)
+            }
+            STARTUP_READ => {
+                a.on_startup_read();
                 Some(0)
             }
             WM_TIMER if w == REPAINT_TIMER => unsafe {

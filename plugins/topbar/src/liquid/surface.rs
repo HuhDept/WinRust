@@ -1,7 +1,7 @@
 //! Glass surface baking (`base`), alpha finishing (`finish`), layered presentation (`present`), and PNG dump.
 
 use super::*;
-use super::capture::{Area, CACHE, HOME, cut, flat, grab_for, keep, look_again, take_look, trace};
+use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
 use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
 use super::tilt_fill::{TILT, show_tilted};
@@ -31,7 +31,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let (vr, vb) = (vx + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy + GetSystemMetrics(SM_CYVIRTUALSCREEN));
     let scene = Area { left: wr.left - m, top: wr.top - m, right: wr.left + w + m, bottom: wr.top + h + m };
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
-    let want = if id == crate::BAR.load(Relaxed) { Area { left: vx, right: vr, ..need } } else { need };
+    let want = bar_capture_area(need, id == crate::BAR.load(Relaxed), crate::barmon::rect());
     let use_gpu = gpu && ready();
     CACHE.with_borrow_mut(|c| {
         if !c.contains_key(&id) {
@@ -249,17 +249,15 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
         return; // never handed to Windows: the panel stays unseen and clicks pass through where it would be
     }
     // the dock that lies down and stands up keeps its frame, to lean it without painting again
-    let lean = TILT.with_borrow_mut(|t| {
-        if t.hwnd != hwnd as isize {
-            return 0.0;
-        }
+    let lean = TILT.with_borrow_mut(|m| {
+        let Some(t) = m.get_mut(&(hwnd as isize)) else { return 0.0 };
         t.frame.clear();
         t.frame.extend_from_slice(frame);
         (t.w, t.h) = (w, h);
         t.k
     });
     // new glass that comes while the dock slides is simply there: no going over to it
-    let sliding = hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding();
+    let sliding = (hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding()) || crate::second::dock_sliding(hwnd);
     fade_frame(hwnd, frame, w, h, lean > 0.0 || sliding);
     if lean > 0.0 {
         show_tilted(hwnd);

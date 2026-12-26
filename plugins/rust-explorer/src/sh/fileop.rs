@@ -9,7 +9,7 @@ pub(super) fn wide(p: &PathBuf) -> Vec<u16> { p.as_os_str().encode_wide().chain(
 pub(super) fn item(p: &PathBuf) -> Result<IShellItem> {
     match ITEMS.with_borrow(|m| m.get(p).cloned()) {
         Some(it) => Ok(it),
-        None if crate::exact::beyond_shell(p) => Err(Error::new(E_INVALIDARG, t!("Имя кончается точкой или пробелом либо зарезервировано, и Windows не может работать с этим файлом. Переименуйте его (F2) или удалите насовсем (Shift+Delete).", "The name ends in a dot or a space, or is reserved, and Windows cannot work with this file. Rename it (F2) or delete it for good (Shift+Delete).", ja: "名前の末尾がピリオドか空白、または予約名のため、Windows はこのファイルを扱えません。名前を変更する (F2) か、完全に削除 (Shift+Delete) してください。", pt: "O nome termina com ponto ou espaço, ou é reservado, e o Windows não consegue usar este arquivo. Renomeie-o (F2) ou exclua-o definitivamente (Shift+Delete).", zh: "名称以句点或空格结尾，或为保留名称，Windows 无法处理此文件。请重命名 (F2) 或永久删除 (Shift+Delete)。", es: "El nombre termina en punto o espacio, o está reservado, y Windows no puede usar este archivo. Cámbiale el nombre (F2) o elimínalo definitivamente (Shift+Supr).", de: "Der Name endet mit einem Punkt oder Leerzeichen oder ist reserviert; Windows kann mit dieser Datei nicht arbeiten. Benennen Sie sie um (F2) oder löschen Sie sie endgültig (Umschalt+Entf).", fr: "Le nom se termine par un point ou une espace, ou il est réservé : Windows ne peut pas utiliser ce fichier. Renommez-le (F2) ou supprimez-le définitivement (Maj+Suppr).", tr: "Ad nokta veya boşlukla bitiyor ya da ayrılmış; Windows bu dosyayla çalışamaz. Yeniden adlandırın (F2) veya kalıcı olarak silin (Shift+Delete).", tw: "名稱以句點或空格結尾，或為保留名稱，Windows 無法處理此檔案。請重新命名 (F2) 或永久刪除 (Shift+Delete)。", uk: "Ім’я закінчується крапкою чи пробілом або зарезервоване, і Windows не може працювати з цим файлом. Перейменуйте його (F2) або видаліть назавжди (Shift+Delete)."))),
+        None if crate::exact::beyond_shell(p) => Err(Error::new(E_INVALIDARG, t!("Имя кончается точкой или пробелом либо зарезервировано, и Windows не может работать с этим файлом. Переименуйте его (F2) или удалите насовсем (Shift+Delete).", "The name ends in a dot or a space, or is reserved, and Windows cannot work with this file. Rename it (F2) or delete it for good (Shift+Delete).", ar: "ينتهي الاسم بنقطة أو مسافة، أو أنه محجوز، ولا يستطيع Windows التعامل مع هذا الملف. أعد تسميته (F2) أو احذفه نهائيًا (Shift+Delete).", ja: "名前の末尾がピリオドか空白、または予約名のため、Windows はこのファイルを扱えません。名前を変更する (F2) か、完全に削除 (Shift+Delete) してください。", pt: "O nome termina com ponto ou espaço, ou é reservado, e o Windows não consegue usar este arquivo. Renomeie-o (F2) ou exclua-o definitivamente (Shift+Delete).", zh: "名称以句点或空格结尾，或为保留名称，Windows 无法处理此文件。请重命名 (F2) 或永久删除 (Shift+Delete)。", es: "El nombre termina en punto o espacio, o está reservado, y Windows no puede usar este archivo. Cámbiale el nombre (F2) o elimínalo definitivamente (Shift+Supr).", de: "Der Name endet mit einem Punkt oder Leerzeichen oder ist reserviert; Windows kann mit dieser Datei nicht arbeiten. Benennen Sie sie um (F2) oder löschen Sie sie endgültig (Umschalt+Entf).", fr: "Le nom se termine par un point ou une espace, ou il est réservé : Windows ne peut pas utiliser ce fichier. Renommez-le (F2) ou supprimez-le définitivement (Maj+Suppr).", tr: "Ad nokta veya boşlukla bitiyor ya da ayrılmış; Windows bu dosyayla çalışamaz. Yeniden adlandırın (F2) veya kalıcı olarak silin (Shift+Delete).", tw: "名稱以句點或空格結尾，或為保留名稱，Windows 無法處理此檔案。請重新命名 (F2) 或永久刪除 (Shift+Delete)。", uk: "Ім’я закінчується крапкою чи пробілом або зарезервоване, і Windows не може працювати з цим файлом. Перейменуйте його (F2) або видаліть назавжди (Shift+Delete)."))),
         None => unsafe { SHCreateItemFromParsingName(PCWSTR(wide(p).as_ptr()), None) },
     }
 }
@@ -258,7 +258,7 @@ pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<Str
 pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILEOPERATION_FLAGS) -> (Outcome, Option<String>) {
     if crate::exact::beyond_shell(from) {
         return match crate::exact::rename_in_place(from, new) {
-            Ok(()) => (Outcome::Done, Some(new.to_string())),
+            Ok(name) => (Outcome::Done, Some(name)),
             Err(e) => (Outcome::Failed(e.to_string()), None),
         };
     }
@@ -280,5 +280,38 @@ pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILE
             Ok(fo) => rename_sink::result(perform(fo), new, report.take()),
             Err(e) => (Outcome::Failed(e.message()), None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(format!(r"\\?\{}", self.0.display())); }
+    }
+
+    #[test]
+    fn rename_with_propagates_trimmed_name_and_errors_for_beyond_shell() {
+        let d = TempDir(std::env::temp_dir().join(format!("winrust-fileop-exact-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(format!(r"\\?\{}", d.0.display()));
+        std::fs::create_dir_all(&d.0).unwrap();
+
+        let src = d.0.join("foo.");
+        let taken = d.0.join("taken");
+        std::fs::write(crate::exact::exact(&src), "dot").unwrap();
+        std::fs::write(&taken, "kept").unwrap();
+
+        let (outcome, name) = rename_with(std::ptr::null_mut(), &src, "taken. ", FOF_NO_UI);
+        assert!(matches!(outcome, Outcome::Failed(ref e) if !e.is_empty()), "expected Failed, got {outcome:?}");
+        assert_eq!(name, None);
+        assert_eq!(crate::exact::read(&src).unwrap(), b"dot");
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "kept");
+
+        let (outcome, name) = rename_with(std::ptr::null_mut(), &src, "bar. ", FOF_NO_UI);
+        assert_eq!((outcome, name), (Outcome::Done, Some("bar".to_string())));
+        assert!(crate::exact::symlink_metadata(&src).is_err());
+        assert_eq!(std::fs::read_to_string(d.0.join("bar")).unwrap(), "dot");
     }
 }

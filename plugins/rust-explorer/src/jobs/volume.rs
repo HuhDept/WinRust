@@ -99,8 +99,8 @@ fn physical_disk(p: &Path) -> Option<u32> {
 }
 
 /// How many copy/delete threads the disks can take without starving the rest of the machine: one at a time on a
-/// spinning disk (or between two partitions of one physical disk), two when a probe could not tell, and the usual
-/// up-to-8 only when both ends are separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
+/// spinning disk, four within one SSD, two when a probe could not tell, and the usual up-to-8 only when both ends are
+/// separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
 /// streams, which is what made moving a big folder freeze the window and the taskbar.
 pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
     let probes: Vec<Option<bool>> = from.iter().map(|p| seek_probe(p)).collect();
@@ -115,7 +115,7 @@ pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
         // both ends are known SSDs: are they the same physical disk anyway?
         let (Some(a), Some(b)) = (from.first().and_then(|p| physical_disk(p)), physical_disk(to)) else { return 2 };
         if a == b {
-            return 1;
+            return 4; // measured on one SSD: 2 MB files copy 2 to 3 times as fast as with one thread, 16 KB ones 1.5 times
         }
     }
     // two separate SSDs: eight parallel streams, as before, at the background priority set on each worker
@@ -219,7 +219,7 @@ pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) 
 /// drives: the sources go away only when every file arrived.
 pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool {
     let then_delete = cut.is_some();
-    let what = if then_delete { t!("Перемещение", "Moving", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення") } else { t!("Копирование", "Copying", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання") }.to_string();
+    let what = if then_delete { t!("Перемещение", "Moving", ar: "جارٍ النقل", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення") } else { t!("Копирование", "Copying", ar: "جارٍ النسخ", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання") }.to_string();
     spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
 }
 

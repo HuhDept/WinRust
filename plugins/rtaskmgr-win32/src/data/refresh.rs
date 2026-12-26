@@ -90,13 +90,13 @@ impl Data {
                 start_time,
                 cpu: cur.get(&pid).copied().unwrap_or(0.0),
                 avg: self.ema.get(&pid).copied().unwrap_or(0.0),
-                mem: p.memory(),
+                mem: slow.private_ws.get(&pid).copied().unwrap_or_else(|| p.memory()),
                 commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
                 disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / real },
                 net: self.net.get(&pid).copied().unwrap_or(0.0),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
-                user: self.user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
+                user: self.user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
                 title: titles.remove(&pid),
             });
         }
