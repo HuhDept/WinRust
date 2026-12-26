@@ -21,7 +21,12 @@ pub struct Rule {
 
 impl Rule {
     pub fn matches(&self, name: &str) -> bool {
-        self.enabled && (self.proc == "*" || self.proc.to_lowercase() == name.to_lowercase())
+        if !self.enabled { return false; }
+        if self.proc == "*" { return true; }
+        if self.proc.is_ascii() && name.is_ascii() {
+            return self.proc.eq_ignore_ascii_case(name);
+        }
+        self.proc.to_lowercase() == name.to_lowercase()
     }
 }
 
@@ -248,6 +253,23 @@ pub fn read_history(limit: usize) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rule_names_keep_unicode_lowercase_matching() {
+        let mut rule = Rule { proc: "kernel.exe".into(), cpu: 0.0, secs: 1,
+            act: RuleAct::Notify, hits: 0, enabled: true };
+        assert!(rule.matches("KeRnEl.EXE"));
+        assert!(!rule.matches("kernels.exe"));
+        assert!(rule.matches("Kernel.exe"));
+        rule.proc = "Kernel.exe".into();
+        assert!(rule.matches("kernel.EXE"));
+        rule.proc = "ПРИМЕР.exe".into();
+        assert!(rule.matches("пример.EXE"));
+        rule.proc = "*".into();
+        assert!(rule.matches("example.exe"));
+        rule.enabled = false;
+        assert!(!rule.matches("example.exe"));
+    }
 
     #[test]
     fn saving_replaces_the_file_and_never_empties_it() {

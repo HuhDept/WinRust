@@ -4,22 +4,38 @@ use super::{CRITICAL, Data, Proc, group_key};
 
 impl Data {
     pub(super) fn apply_rules(&mut self, step: u32) -> Vec<String> {
+        fn critical(name: &str) -> bool {
+            if name.is_ascii() { CRITICAL.iter().any(|c| name.eq_ignore_ascii_case(c)) }
+            else { CRITICAL.contains(&name.to_lowercase().as_str()) }
+        }
+        const INDEX_AT: usize = 16;
         let mut notes: Vec<String> = vec![];
+        if self.rules.is_empty() { return notes; }
+        // For many named rules, fold each process name just once per refresh.
+        // Keep the original process order within each name and the rule order below.
+        let mut by_name: HashMap<String, Vec<&Proc>> = HashMap::new();
+        let named = self.rules.iter().filter(|r| r.enabled && r.proc != "*");
+        if named.take(INDEX_AT).count() == INDEX_AT {
+            for p in &self.procs {
+                by_name.entry(p.name.to_lowercase()).or_default().push(p);
+            }
+        }
         for ri in 0..self.rules.len() {
+            if !self.rules[ri].enabled { continue; }
             let rule = self.rules[ri].clone();
-            for p in self.procs.iter().filter(|p| rule.matches(&p.name)) {
+            let apply = |p: &Proc| {
                 if let RuleAct::Priority(class) = rule.act {
-                    if !CRITICAL.contains(&p.name.to_lowercase().as_str()) && sys::ensure_priority(p.pid, &p.name, class) {
+                    if !critical(&p.name) && sys::ensure_priority(p.pid, &p.name, class) {
                         self.rules[ri].hits += 1;
                     }
-                    continue;
+                    return;
                 }
                 // An explicit priority takes precedence over the CPU-threshold lowering rule.
                 if rule.act == RuleAct::Lower && self.rules.iter().any(|r| matches!(r.act, RuleAct::Priority(_)) && r.matches(&p.name)) {
                     self.rule_cnt.remove(&(ri, p.pid));
-                    continue;
+                    return;
                 }
-                if p.cpu > rule.cpu && !CRITICAL.contains(&p.name.to_lowercase().as_str()) {
+                if p.cpu > rule.cpu && !critical(&p.name) {
                     let c = self.rule_cnt.entry((ri, p.pid)).or_insert(0);
                     *c += step;
                     if *c >= rule.secs {
@@ -42,6 +58,13 @@ impl Data {
                 } else {
                     self.rule_cnt.remove(&(ri, p.pid));
                 }
+            };
+            if rule.proc == "*" {
+                self.procs.iter().for_each(apply);
+            } else if by_name.is_empty() {
+                self.procs.iter().filter(|p| rule.matches(&p.name)).for_each(apply);
+            } else if let Some(group) = by_name.get(&rule.proc.to_lowercase()) {
+                group.iter().copied().for_each(apply);
             }
         }
         notes
@@ -148,6 +171,49 @@ pub fn boot_hint(log: &crate::startup::BootLog) -> Option<String> {
         t += &tf!(" Больше всего замедляли: {}. Отключить можно на странице «Автозагрузка» (колонка «Замедляет загрузку»).", " The worst slowdowns: {}. Disable them on the 'Startup' page ('Slows boot by' column).", ar: " أشد حالات البطء: {}. عطّلها في صفحة «بدء التشغيل» (عمود «يبطئ الإقلاع بمقدار»).", ja: " 特に遅くしているもの: {}。「スタートアップ」ページ (「起動を遅らせる時間」列) で無効にできます。", pt: " Maiores atrasos: {}. Desative-os na página 'Inicialização' (coluna 'Atrasa a inicialização em').", zh: " 拖慢最多的项目：{}。可在「启动项」页面（「拖慢启动」列）禁用。", es: " Lo que más lo ralentiza: {}. Deshabilítalos en la página «Inicio» (columna «Retrasa el arranque»).", de: " Die größten Bremsen: {}. Deaktivieren Sie sie auf der Seite „Autostart“ (Spalte „Verlangsamt den Start um“).", fr: " Les ralentissements les plus importants : {}. Désactivez-les dans la page « Démarrage » (colonne « Ralentit le démarrage de »).", tr: " En büyük gecikmeler: {}. 'Başlangıç' sayfasındaki 'Açılışı geciktirme' sütunundan devre dışı bırak.", tw: " 拖慢最多者：{}。可至「開機啟動」頁面（「拖慢開機」欄）將其停用。", uk: " Найбільше сповільнювали: {}. Вимкнути можна на сторінці «Автозавантаження» (стовпець «Сповільнює запуск»).", slow.join(", "));
     }
     Some(t)
+}
+
+#[cfg(test)]
+#[test]
+fn named_rules_preserve_notification_order_and_timers() {
+    use crate::store::{Rule, Settings};
+
+    let process = |pid, name: &str| Proc {
+        pid, ppid: 0, name: name.into(), exe: None, cmd: String::new(), start_time: 0,
+        cpu: 20.0, avg: 0.0, mem: 0, commit: 0, disk: 0.0, net: 0.0,
+        gpu: 0.0, reasons: vec![], title: None, user: String::new(),
+    };
+    let rule = |name: &str| Rule {
+        proc: name.into(), cpu: 10.0, secs: 2, act: RuleAct::Notify, hits: 0, enabled: true,
+    };
+    let run = |named: usize| {
+        let mut d = Data::new_inner(Settings::default(), false);
+        assert!(d.apply_rules(1).is_empty());
+        d.procs = vec![process(3, "Kernel.exe"), process(2, "other.exe"), process(1, "KERNEL.EXE")];
+        for (i, name) in CRITICAL.iter().enumerate() {
+            d.procs.push(process(10 + i as u32, &name.to_ascii_uppercase()));
+        }
+        d.rules = vec![rule("kernel.exe"), rule("*"), Rule { enabled: false, ..rule("*") }];
+        d.rules.resize(named + 2, rule("absent.exe"));
+        assert!(d.apply_rules(1).is_empty());
+        let notes = d.apply_rules(1);
+        assert_eq!((d.rules[0].hits, d.rules[1].hits, d.rules[2].hits), (2, 3, 0));
+        d.procs[0].cpu = 0.0;
+        assert!(d.apply_rules(1).is_empty());
+        (notes, d.rule_cnt)
+    };
+    assert_eq!(run(15), run(16));
+
+    let mut d = Data::new_inner(Settings::default(), false);
+    d.procs = vec![process(0, "SyStEm")];
+    d.rules = vec![
+        Rule { act: RuleAct::Lower, ..rule("*") },
+        Rule { act: RuleAct::Priority(0), ..rule("system") },
+    ];
+    d.rule_cnt.insert((0, 0), 1);
+    assert!(d.apply_rules(1).is_empty());
+    assert!(d.rule_cnt.is_empty());
+    assert!(d.rules.iter().all(|r| r.hits == 0));
 }
 
 #[cfg(test)]
