@@ -242,16 +242,16 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
                     ));
                 }
                 winrust_common::install::CompState::RestartNeeded => {
-                    rows.push(Row::Info(label.into(), t!("Перезапуск…", "Restarting…", ar: "جارٍ إعادة التشغيل…", ja: "再起動中…", pt: "Reiniciando…", zh: "正在重启…", es: "Reiniciando…", de: "Wird neu gestartet…", fr: "Redémarrage…", tr: "Yeniden başlatılıyor…", tw: "正在重新啟動…", ko: "다시 시작 중…", uk: "Перезапуск…", pl: "Ponowne uruchamianie…").into()))
+                    rows.push(Row::Info(label.into(), t!("Перезапуск…", "Restarting…", ar: "جارٍ إعادة التشغيل…", ja: "再起動中…", pt: "Reiniciando…", zh: "正在重启…", es: "Reiniciando…", de: "Wird neu gestartet…", fr: "Redémarrage…", tr: "Yeniden başlatılıyor…", tw: "正在重新啟動…", ko: "다시 시작 중…", uk: "Перезапуск…", pl: "Ponowne uruchamianie…").into()));
                 }
                 winrust_common::install::CompState::UpdateAvailable => {
-                    rows.push(Row::Info(label.into(), t!("Есть обновление", "Update available", ar: "يتوفر تحديث", ja: "更新あり", pt: "Atualização disponível", zh: "有可用更新", es: "Actualización disponible", de: "Update verfügbar", fr: "Mise à jour disponible", tr: "Güncelleme mevcut", tw: "有可用更新", ko: "업데이트 가능", uk: "Є оновлення", pl: "Dostępna aktualizacja").into())
+                    rows.push(Row::Info(label.into(), t!("Есть обновление", "Update available", ar: "يتوفر تحديث", ja: "更新あり", pt: "Atualização disponível", zh: "有可用更新", es: "Actualización disponible", de: "Update verfügbar", fr: "Mise à jour disponible", tr: "Güncelleme mevcut", tw: "有可用更新", ko: "업데이트 가능", uk: "Є оновлення", pl: "Dostępna aktualizacja").into());
                 }
                 winrust_common::install::CompState::UpToDate if !checked_any => {
-                    rows.push(Row::Info(label.into(), t!("Установлено", "Installed", ar: "المثبتة", ja: "インストール済み", pt: "Instalado", zh: "已安装", es: "Instalado", de: "Installiert", fr: "Installé", tr: "Yüklü", tw: "已安裝", ko: "설치됨", uk: "Встановлено", pl: "Zainstalowano").into())
+                    rows.push(Row::Info(label.into(), t!("Установлено", "Installed", ar: "المثبتة", ja: "インストール済み", pt: "Instalado", zh: "已安装", es: "Instalado", de: "Installiert", fr: "Installé", tr: "Yüklü", tw: "已安裝", ko: "설치됨", uk: "Встановлено", pl: "Zainstalowano").into());
                 }
                 winrust_common::install::CompState::UpToDate => {
-                    rows.push(Row::Info(label.into(), t!("Актуально", "Up to date", ar: "محدّث", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新", ko: "최신", uk: "Актуально", pl: "Aktualne").into())
+                    rows.push(Row::Info(label.into(), t!("Актуально", "Up to date", ar: "محدّث", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新", ko: "최신", uk: "Актуально", pl: "Aktualne").into());
                 }
             }
         }
