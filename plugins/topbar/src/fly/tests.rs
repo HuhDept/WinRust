@@ -912,4 +912,106 @@ mod classic_flyout_tests {
             assert!(start_hwnd().is_null());
         }
     }
+
+    struct ScaleGuard(f32);
+    impl ScaleGuard {
+        fn set(s: f32) -> Self { Self(SCALE.replace(s)) }
+    }
+    impl Drop for ScaleGuard {
+        fn drop(&mut self) { SCALE.set(self.0); }
+    }
+
+    fn drawn_thumb_x(k: Kind, mac: bool, rc: RECT, pct: i32) -> i32 {
+        let frac = pct as f32 / 100.0;
+        if mac {
+            let c = slider_capsule(k, rc);
+            crate::slider::capsule_draw(c.left, c.top, c.right, c.bottom, frac).center_x().round() as i32
+        } else {
+            crate::slider::track_draw(slider_span(k, false, rc), frac).thumb_x
+        }
+    }
+
+    #[test]
+    fn quick_and_volume_sliders_round_trip_drawn_thumb_under_scaling() {
+        const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+
+        // 96 DPI regression values from #3460: non-Oxid Quick Settings volume row 64..296 and brightness row 64..336
+        {
+            let _g = ScaleGuard::set(1.0);
+            let vrc = quick_slider_rect(360, 200, false, Act::VolSlide);
+            assert_eq!((vrc.left, vrc.right), (64, 296));
+            let vspan = slider_span(Kind::Quick, false, vrc);
+            assert_eq!(crate::slider::track_draw(vspan, 0.0).thumb_x, 74);
+            assert_eq!(crate::slider::track_draw(vspan, 0.10).thumb_x, 91);
+            assert_eq!(crate::slider::track_draw(vspan, 1.0).thumb_x, 240);
+            assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 10, 91, vrc), (10, None));
+            assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 100, 240, vrc), (100, None));
+            assert_eq!(slide_pick(Kind::Quick, false, Act::VolSlide, 0, 74, vrc), (0, None));
+
+            let brc = quick_slider_rect(360, 156, false, Act::BrightSlide);
+            assert_eq!((brc.left, brc.right), (64, 336));
+            let bspan = slider_span(Kind::Quick, false, brc);
+            assert_eq!(crate::slider::track_draw(bspan, 1.0).thumb_x, 280);
+            assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 100, 280, brc), (100, None));
+            assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 50, brc.left, brc), (1, Some(1)));
+            assert_eq!(slide_pick(Kind::Quick, false, Act::BrightSlide, 1, brc.left, brc), (1, None));
+        }
+
+        for scale in SCALES {
+            let _g = ScaleGuard::set(scale);
+            let (vw, vh) = draw::volume_size();
+            let vol_panel_rc = draw::volume_rects(vw, vh).into_iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0;
+            let cases = [
+                (Kind::Quick, false, Act::VolSlide, quick_slider_rect(360, 200, false, Act::VolSlide), 0),
+                (Kind::Quick, false, Act::BrightSlide, quick_slider_rect(360, 156, false, Act::BrightSlide), 1),
+                (Kind::Quick, true, Act::VolSlide, quick_slider_rect(QW, 200, true, Act::VolSlide), 0),
+                (Kind::Quick, true, Act::BrightSlide, quick_slider_rect(QW, 156, true, Act::BrightSlide), 1),
+                (Kind::Volume, false, Act::VolSlide, vol_panel_rc, 0),
+                (Kind::Volume, true, Act::VolSlide, vol_panel_rc, 0),
+            ];
+            for (k, mac, act, rc, min_v) in cases {
+                if mac {
+                    let cap = slider_capsule(k, rc);
+                    assert!(cap.left >= rc.left && cap.right <= rc.right && cap.top >= rc.top && cap.bottom <= rc.bottom, "capsule inside hit rect at scale {scale}");
+                    assert_eq!(slide_pick(k, true, act, 50, cap.left, rc), (min_v, Some(min_v)));
+                    assert_eq!(slide_pick(k, true, act, 50, cap.right - 1, rc), (100, Some(100)));
+                }
+                for v in min_v..=100 {
+                    let x = drawn_thumb_x(k, mac, rc, v);
+                    assert!(x >= rc.left && x < rc.right, "thumb x={x} inside hit rect [{}, {}) at scale {scale}", rc.left, rc.right);
+                    // Clicking the drawn thumb at its current level must round-trip without triggering a write.
+                    assert_eq!(slide_pick(k, mac, act, v, x, rc), (v, None), "{k:?} mac={mac} v={v} x={x} scale={scale}");
+                    // Dragging to that thumb from a different level writes the exact target level once.
+                    let other = if v == 50 { 25 } else { 50 };
+                    assert_eq!(slide_pick(k, mac, act, other, x, rc), (v, Some(v)), "drag {k:?} mac={mac} v={v} scale={scale}");
+                }
+                // Endpoints beyond the hit rect still clamp cleanly and preserve brightness minimum 1.
+                assert_eq!(slide_pick(k, mac, act, 50, rc.left - 20, rc), (min_v, Some(min_v)));
+                assert_eq!(slide_pick(k, mac, act, min_v, rc.left - 20, rc), (min_v, None));
+                assert_eq!(slide_pick(k, mac, act, 50, rc.right + 20, rc), (100, Some(100)));
+                assert_eq!(slide_pick(k, mac, act, 100, rc.right + 20, rc), (100, None));
+            }
+
+            // Live hit-test dispatch via rects() / act_at() for both Quick Settings and the separate Volume flyout.
+            let prev_bright = BRIGHT.replace(50);
+            let mac = crate::mac();
+            for (k, act, min_v) in [(Kind::Quick, Act::BrightSlide, 1), (Kind::Quick, Act::VolSlide, 0), (Kind::Volume, Act::VolSlide, 0)] {
+                let rs = rects(k);
+                let rc = rs.iter().find(|(_, a)| *a == act).unwrap().0;
+                for &(other_rc, other_act) in &rs {
+                    if other_act != act {
+                        assert!(!overlaps(rc, other_rc), "slider {k:?} overlapped another control at scale {scale}");
+                    }
+                }
+                let mid_y = (rc.top + rc.bottom) / 2;
+                for v in [min_v, 10, 15, 29, 50, 73, 100] {
+                    let x = drawn_thumb_x(k, mac, rc, v);
+                    let hit = act_at(k, x, mid_y);
+                    assert!(hit.is_some_and(|(hrc, ha)| ha == act && hrc.left == rc.left && hrc.right == rc.right), "act_at missed thumb at v={v} scale={scale}");
+                    assert_eq!(slide_pick(k, mac, act, v, x, rc), (v, None));
+                }
+            }
+            BRIGHT.set(prev_bright);
+        }
+    }
 }
