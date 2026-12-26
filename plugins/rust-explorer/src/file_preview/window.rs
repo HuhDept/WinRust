@@ -39,7 +39,7 @@ unsafe fn completed(h: HWND) {
     if seq != SEQ.load(Ordering::Relaxed) || !enabled() || visible_width() == 0 { return; }
     if let Content::Text(data) = &mut body {
         if data.body.is_empty() {
-            body = Content::Message(t!("Пустой файл", "Empty file", de: "Leere Datei", ja: "空のファイル", pt: "Arquivo vazio", zh: "空文件", cs: "Prázdný soubor", es: "Archivo vacío", fr: "Fichier vide", tr: "Boş dosya", tw: "空白檔案", ko: "빈 파일", uk: "Порожній файл"));
+            body = Content::Message(t!("Пустой файл", "Empty file", ar: "ملف فارغ", de: "Leere Datei", ja: "空のファイル", pt: "Arquivo vazio", zh: "空文件", cs: "Prázdný soubor", es: "Archivo vacío", fr: "Fichier vide", tr: "Boş dosya", tw: "空白檔案", ko: "빈 파일", uk: "Порожній файл"));
         } else {
             show_text(h, &data.body);
         }

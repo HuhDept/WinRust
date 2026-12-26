@@ -236,7 +236,7 @@ pub(super) unsafe fn paint(dc: HDC, r: RECT, video: bool) -> String {
     paint::button(dc, MUTE, g.mute, if muted { "\u{E74F}" } else { "\u{E995}" }, true);
     slider(dc, g.volume, if muted { 0.0 } else { VOLUME_LEVEL.get() as f64 / 100.0 }, VOLUME);
     match s.phase {
-        Phase::Error => t!("Ошибка воспроизведения", "Cannot play this file", de: "Wiedergabe fehlgeschlagen", ja: "このファイルを再生できません", pt: "Não foi possível reproduzir este arquivo", zh: "无法播放此文件", cs: "Soubor nelze přehrát", es: "No se puede reproducir este archivo", fr: "Impossible de lire ce fichier", tr: "Bu dosya oynatılamıyor", tw: "無法播放此檔案", ko: "이 파일을 재생할 수 없습니다", uk: "Не вдалося відтворити цей файл").into(),
+        Phase::Error => t!("Ошибка воспроизведения", "Cannot play this file", ar: "تعذّر تشغيل هذا الملف", de: "Wiedergabe fehlgeschlagen", ja: "このファイルを再生できません", pt: "Não foi possível reproduzir este arquivo", zh: "无法播放此文件", cs: "Soubor nelze přehrát", es: "No se puede reproducir este archivo", fr: "Impossible de lire ce fichier", tr: "Bu dosya oynatılamıyor", tw: "無法播放此檔案", ko: "이 파일을 재생할 수 없습니다", uk: "Не вдалося відтворити цей файл").into(),
         Phase::Opening | Phase::Loading => "VLC  ·  …".into(),
         _ => format!("VLC  ·  {}%", if muted { 0 } else { VOLUME_LEVEL.get() }),
     }

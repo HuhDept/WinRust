@@ -67,7 +67,7 @@ thread_local! {
 }
 
 pub(crate) fn title() -> &'static str {
-    t!("Предпросмотр", "Preview", de: "Vorschau", fr: "Aperçu", ja: "プレビュー", zh: "预览", es: "Vista previa", pt: "Prévia", tr: "Önizleme", tw: "預覽", cs: "Náhled", ko: "미리 보기", uk: "Перегляд")
+    t!("Предпросмотр", "Preview", ar: "معاينة", de: "Vorschau", fr: "Aperçu", ja: "プレビュー", zh: "预览", es: "Vista previa", pt: "Prévia", tr: "Önizleme", tw: "預覽", cs: "Náhled", ko: "미리 보기", uk: "Перегляд")
 }
 
 fn file(name: &str) -> PathBuf { place_file().with_file_name(name) }
@@ -190,9 +190,9 @@ unsafe fn request(h: HWND) {
         Target::File { path, .. } | Target::Folder { path, .. } => {
             let folder = if let Target::Folder { hidden, system, .. } = t { Some((*hidden, *system)) } else { None };
             let _ = worker(path, folder.is_some()).send(Request { seq, hwnd: h as isize, path: path.clone(), page: PAGE.get(), folder });
-            t!("Загрузка…", "Loading…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")
+            t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")
         }
-        Target::Virtual(_) => t!("Нет предпросмотра", "No preview available", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний"),
+        Target::Virtual(_) => t!("Нет предпросмотра", "No preview available", ar: "المعاينة غير متوفرة", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний"),
         _ => "",
     });
     BODY.set(Content::Message(msg));
@@ -226,7 +226,7 @@ fn worker(path: &Path, folder: bool) -> &'static mpsc::Sender<Request> {
 fn load(req: &Request, stale: impl Fn() -> bool) -> Content {
     let path = &req.path;
     if let Some((hidden, system)) = req.folder { return folder::read(path, hidden, system, stale); }
-    let unavailable = Content::Message(t!("Нет предпросмотра", "No preview available", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний"));
+    let unavailable = Content::Message(t!("Нет предпросмотра", "No preview available", ar: "المعاينة غير متوفرة", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний"));
     let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     if !preview::local_file(path) {
         if let Some((zip, inner)) = zipx::split_zip(path) && !inner.is_empty() && preview::local_file(&zip)
@@ -241,7 +241,7 @@ fn load(req: &Request, stale: impl Fn() -> bool) -> Content {
     if jobs::is_archive(path) || matches!(ext.as_str(), "jar" | "apk" | "cbz" | "epub" | "nupkg" | "whl") {
         return match jobs::preview_headers(path, stale) {
             Ok((rows, cut)) => Content::Archive(rows, cut),
-            Err(_) => Content::Message(t!("Не удалось прочитать архив", "Cannot read this archive", de: "Archiv nicht lesbar", ja: "このアーカイブを読み取れません", pt: "Não foi possível ler este arquivo compactado", zh: "无法读取此压缩包", cs: "Archiv nelze přečíst", es: "No se puede leer este archivo comprimido", fr: "Impossible de lire cette archive", tr: "Bu arşiv okunamıyor", tw: "無法讀取此壓縮檔", ko: "이 압축 파일을 읽을 수 없습니다", uk: "Не вдалося прочитати цей архів")),
+            Err(_) => Content::Message(t!("Не удалось прочитать архив", "Cannot read this archive", ar: "تعذّرت قراءة هذا الأرشيف", de: "Archiv nicht lesbar", ja: "このアーカイブを読み取れません", pt: "Não foi possível ler este arquivo compactado", zh: "无法读取此压缩包", cs: "Archiv nelze přečíst", es: "No se puede leer este archivo comprimido", fr: "Impossible de lire cette archive", tr: "Bu arşiv okunamıyor", tw: "無法讀取此壓縮檔", ko: "이 압축 파일을 읽을 수 없습니다", uk: "Не вдалося прочитати цей архів")),
         };
     }
     if let Some(doc) = office::document(path, &ext) { return Content::Office(doc); }

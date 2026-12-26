@@ -175,7 +175,7 @@ pub(super) unsafe fn fallback(h: HWND) {
             READER.set(true);
             web::present(h, false);
         } else {
-            BODY.set(Content::Message(t!("Нет предпросмотра", "No preview available", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний")));
+            BODY.set(Content::Message(t!("Нет предпросмотра", "No preview available", ar: "المعاينة غير متوفرة", de: "Keine Vorschau verfügbar", ja: "プレビューできません", pt: "Prévia indisponível", zh: "无法预览", cs: "Náhled není k dispozici", es: "Vista previa no disponible", fr: "Aperçu indisponible", tr: "Önizleme yok", tw: "無法預覽", ko: "미리 보기 없음", uk: "Попередній перегляд недоступний")));
         }
         InvalidateRect(h, ptr::null(), 0);
     }

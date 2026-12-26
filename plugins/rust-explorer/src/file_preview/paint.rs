@@ -47,7 +47,7 @@ unsafe fn archive(dc: HDC, r: RECT, rows: &[jobs::ArchiveItem]) {
     let start = (SCROLL.get() as usize).min(rows.len().saturating_sub(visible));
     SCROLL.set(start as i32);
     if rows.is_empty() {
-        message(dc, r, "\u{E8B7}", t!("Пустой архив", "Empty archive", de: "Leeres Archiv", ja: "空のアーカイブ", pt: "Arquivo compactado vazio", zh: "空压缩包", cs: "Prázdný archiv", es: "Archivo comprimido vacío", fr: "Archive vide", tr: "Boş arşiv", tw: "空的壓縮檔", ko: "빈 압축 파일", uk: "Порожній архів"));
+        message(dc, r, "\u{E8B7}", t!("Пустой архив", "Empty archive", ar: "أرشيف فارغ", de: "Leeres Archiv", ja: "空のアーカイブ", pt: "Arquivo compactado vazio", zh: "空压缩包", cs: "Prázdný archiv", es: "Archivo comprimido vacío", fr: "Archive vide", tr: "Boş arşiv", tw: "空的壓縮檔", ko: "빈 압축 파일", uk: "Порожній архів"));
         return;
     }
     for (i, row) in rows.iter().skip(start).take(visible).enumerate() {
@@ -88,10 +88,10 @@ unsafe fn content(dc: HDC, outer: RECT, r: RECT, target: &Target, body: &Content
         Target::Folder { path, size, .. } => (path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(), *size),
         Target::Virtual(name) => (name.clone(), SIZE_UNKNOWN),
         Target::Multiple(count) => {
-            return message(dc, r, "\u{E8B3}", &format!("{}\n{}", ui::items_text(*count), t!("Выберите один файл", "Select one file to preview", de: "Eine Datei auswählen", ja: "プレビューするファイルを 1 つ選択してください", pt: "Selecione apenas um arquivo para visualizar", zh: "请选择一个文件进行预览", cs: "Vyberte jeden soubor k náhledu", es: "Selecciona un solo archivo para la vista previa", fr: "Sélectionnez un seul fichier à prévisualiser", tr: "Önizleme için tek bir dosya seçin", tw: "請選取單一檔案以預覽", ko: "미리 볼 파일 하나를 선택하세요", uk: "Виберіть один файл для перегляду")));
+            return message(dc, r, "\u{E8B3}", &format!("{}\n{}", ui::items_text(*count), t!("Выберите один файл", "Select one file to preview", ar: "حدّد ملفًا واحدًا لمعاينته", de: "Eine Datei auswählen", ja: "プレビューするファイルを 1 つ選択してください", pt: "Selecione apenas um arquivo para visualizar", zh: "请选择一个文件进行预览", cs: "Vyberte jeden soubor k náhledu", es: "Selecciona un solo archivo para la vista previa", fr: "Sélectionnez un seul fichier à prévisualiser", tr: "Önizleme için tek bir dosya seçin", tw: "請選取單一檔案以預覽", ko: "미리 볼 파일 하나를 선택하세요", uk: "Виберіть один файл для перегляду")));
         }
         Target::Empty => {
-            return message(dc, r, "\u{E8A5}", t!("Выберите файл для просмотра", "Select a file to preview", de: "Datei für die Vorschau auswählen", ja: "プレビューするファイルを選択してください", pt: "Selecione um arquivo para visualizar", zh: "选择要预览的文件", cs: "Vyberte soubor k náhledu", es: "Selecciona un archivo para la vista previa", fr: "Sélectionnez un fichier à prévisualiser", tr: "Önizlemek için bir dosya seçin", tw: "選取要預覽的檔案", ko: "미리 볼 파일을 선택하세요", uk: "Виберіть файл для перегляду"));
+            return message(dc, r, "\u{E8A5}", t!("Выберите файл для просмотра", "Select a file to preview", ar: "حدّد ملفًا لمعاينته", de: "Datei für die Vorschau auswählen", ja: "プレビューするファイルを選択してください", pt: "Selecione um arquivo para visualizar", zh: "选择要预览的文件", cs: "Vyberte soubor k náhledu", es: "Selecciona un archivo para la vista previa", fr: "Sélectionnez un fichier à prévisualiser", tr: "Önizlemek için bir dosya seçin", tw: "選取要預覽的檔案", ko: "미리 볼 파일을 선택하세요", uk: "Виберіть файл для перегляду"));
         }
     };
     font(dc, 14, 600);
@@ -115,25 +115,25 @@ unsafe fn content(dc: HDC, outer: RECT, r: RECT, target: &Target, body: &Content
                 let b = source_button(outer);
                 if HOT.get() == 6 { fill(dc, b, pal().hover, sc(7)); }
                 font(dc, 12, 400);
-                let label = if office::reader() { "Office" } else { t!("Чтение", "Reader", de: "Lesemodus", ja: "閲覧表示", pt: "Leitor", zh: "阅读模式", cs: "Čtečka", es: "Lector", fr: "Lecture", tr: "Okuyucu", tw: "閱讀模式", ko: "읽기 모드", uk: "Читання") };
+                let label = if office::reader() { "Office" } else { t!("Чтение", "Reader", ar: "وضع القراءة", de: "Lesemodus", ja: "閲覧表示", pt: "Leitor", zh: "阅读模式", cs: "Čtečka", es: "Lector", fr: "Lecture", tr: "Okuyucu", tw: "閱讀模式", ko: "읽기 모드", uk: "Читання") };
                 draw(dc, label, b, pal().accent, DT_CENTER);
             }
-            message(dc, r, "\u{E7C3}", t!("Загрузка…", "Loading…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…"));
+            message(dc, r, "\u{E7C3}", t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…"));
             d.kind.to_owned()
         }
         Content::Web(d) => {
-            if !web::visible() && !web::source() { message(dc, r, "\u{E7C3}", t!("Загрузка…", "Loading…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")); }
+            if !web::visible() && !web::source() { message(dc, r, "\u{E7C3}", t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", de: "Wird geladen…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")); }
             let b = source_button(outer);
             if HOT.get() == 5 { fill(dc, b, pal().hover, sc(7)); }
             font(dc, 12, 400);
-            let mode = if web::source() { super::title() } else { t!("Исходник", "Source", de: "Quelltext", ja: "ソース", pt: "Código-fonte", zh: "源代码", cs: "Zdroj", es: "Código fuente", fr: "Source", tr: "Kaynak", tw: "原始碼", ko: "소스", uk: "Код") };
+            let mode = if web::source() { super::title() } else { t!("Исходник", "Source", ar: "المصدر", de: "Quelltext", ja: "ソース", pt: "Código-fonte", zh: "源代码", cs: "Zdroj", es: "Código fuente", fr: "Source", tr: "Kaynak", tw: "原始碼", ko: "소스", uk: "Код") };
             draw(dc, mode, b, pal().accent, DT_CENTER);
             if d.original.cut { format!("{} · 128 KB", d.kind) } else { d.kind.to_string() }
         }
         Content::Text(data) => {
-            if data.cut { format!("{}  ·  {}", data.encoding, t!("Первые 128 КБ", "First 128 KB", de: "Erste 128 KB", ja: "先頭の 128 KB", pt: "Primeiros 128 KB", zh: "前 128 KB", cs: "Prvních 128 KB", es: "Primeros 128 KB", fr: "128 premiers Ko", tr: "İlk 128 KB", tw: "前 128 KB", ko: "처음 128KB", uk: "Перші 128 КБ")) }
+            if data.cut { format!("{}  ·  {}", data.encoding, t!("Первые 128 КБ", "First 128 KB", ar: "أول 128 كيلوبايت", de: "Erste 128 KB", ja: "先頭の 128 KB", pt: "Primeiros 128 KB", zh: "前 128 KB", cs: "Prvních 128 KB", es: "Primeros 128 KB", fr: "128 premiers Ko", tr: "İlk 128 KB", tw: "前 128 KB", ko: "처음 128KB", uk: "Перші 128 КБ")) }
             else if data.body.lines().count() == 1 { data.encoding.to_string() }
-            else { format!("{}  ·  {}", data.encoding, tf!("Строк: {}", "{} lines", de: "{} Zeilen", ja: "{} 行", pt: "{} linhas", zh: "{} 行", cs: "Počet řádků: {}", es: "{} líneas", fr: "{} lignes", tr: "{} satır", tw: "{} 行", ko: "{}줄", uk: "Рядків: {}", data.body.lines().count())) }
+            else { format!("{}  ·  {}", data.encoding, tf!("Строк: {}", "{} lines", ar: "عدد الأسطر: {}", de: "{} Zeilen", ja: "{} 行", pt: "{} linhas", zh: "{} 行", cs: "Počet řádků: {}", es: "{} líneas", fr: "{} lignes", tr: "{} satır", tw: "{} 行", ko: "{}줄", uk: "Рядків: {}", data.body.lines().count())) }
         }
         Content::Image(bmp) | Content::Pdf(bmp, _) => {
             let pad = sc(6);
@@ -147,7 +147,7 @@ unsafe fn content(dc: HDC, outer: RECT, r: RECT, target: &Target, body: &Content
         Content::Directory(list) => folder::paint(dc, r, list),
         Content::Archive(rows, cut) => {
             archive(dc, r, rows);
-            if *cut { tf!("Показано: {}", "Showing first {} entries", de: "Erste {} Einträge", ja: "先頭の {} 件を表示", pt: "Mostrando os primeiros {} itens", zh: "显示前 {} 个项目", cs: "Zobrazeno prvních {} položek", es: "Se muestran los primeros {} elementos", fr: "Affichage des {} premières entrées", tr: "İlk {} öğe gösteriliyor", tw: "顯示前 {} 個項目", ko: "처음 {}개 항목 표시 중", uk: "Показано перші {} елементів", rows.len()) }
+            if *cut { tf!("Показано: {}", "Showing first {} entries", ar: "عرض أول {} من العناصر", de: "Erste {} Einträge", ja: "先頭の {} 件を表示", pt: "Mostrando os primeiros {} itens", zh: "显示前 {} 个项目", cs: "Zobrazeno prvních {} položek", es: "Se muestran los primeros {} elementos", fr: "Affichage des {} premières entrées", tr: "İlk {} öğe gösteriliyor", tw: "顯示前 {} 個項目", ko: "처음 {}개 항목 표시 중", uk: "Показано перші {} елементів", rows.len()) }
             else { ui::items_text(rows.len()) }
         }
     };

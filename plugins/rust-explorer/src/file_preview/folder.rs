@@ -19,7 +19,7 @@ fn sort(rows: &mut [Item], mixed: bool) {
 }
 
 pub(super) fn read(dir: &Path, hidden: bool, system: bool, stale: impl Fn() -> bool) -> Content {
-    let unavailable = Content::Message(t!("Нет доступа к папке", "Cannot read this folder", de: "Ordner kann nicht gelesen werden", ja: "このフォルダーを読み取れません", pt: "Não foi possível ler esta pasta", zh: "无法读取此文件夹", cs: "Složku nelze přečíst", es: "No se puede leer esta carpeta", fr: "Impossible de lire ce dossier", tr: "Bu klasör okunamıyor", tw: "無法讀取此資料夾", ko: "이 폴더를 읽을 수 없습니다", uk: "Не вдалося прочитати цю теку"));
+    let unavailable = Content::Message(t!("Нет доступа к папке", "Cannot read this folder", ar: "تعذّرت قراءة هذا المجلد", de: "Ordner kann nicht gelesen werden", ja: "このフォルダーを読み取れません", pt: "Não foi possível ler esta pasta", zh: "无法读取此文件夹", cs: "Složku nelze přečíst", es: "No se puede leer esta carpeta", fr: "Impossible de lire ce dossier", tr: "Bu klasör okunamıyor", tw: "無法讀取此資料夾", ko: "이 폴더를 읽을 수 없습니다", uk: "Не вдалося прочитати цю теку"));
     let mut rows = vec![];
     let mut cut = false;
     let start = Instant::now();
@@ -80,8 +80,8 @@ pub(super) unsafe fn paint(dc: HDC, area: RECT, list: &Listing) -> String {
     let offset = (SCROLL.get() as usize).min(n.saturating_sub(count));
     SCROLL.set(offset as i32);
     if n == 0 {
-        let s = if list.cut { t!("Нет доступа к папке", "Cannot read this folder", de: "Ordner kann nicht gelesen werden", ja: "このフォルダーを読み取れません", pt: "Não foi possível ler esta pasta", zh: "无法读取此文件夹", cs: "Složku nelze přečíst", es: "No se puede leer esta carpeta", fr: "Impossible de lire ce dossier", tr: "Bu klasör okunamıyor", tw: "無法讀取此資料夾", ko: "이 폴더를 읽을 수 없습니다", uk: "Не вдалося прочитати цю теку") }
-            else { t!("Папка пуста", "This folder is empty", de: "Dieser Ordner ist leer", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", cs: "Tato složka je prázdná", es: "Esta carpeta está vacía", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "폴더가 비어 있습니다", uk: "Ця тека порожня") };
+        let s = if list.cut { t!("Нет доступа к папке", "Cannot read this folder", ar: "تعذّرت قراءة هذا المجلد", de: "Ordner kann nicht gelesen werden", ja: "このフォルダーを読み取れません", pt: "Não foi possível ler esta pasta", zh: "无法读取此文件夹", cs: "Složku nelze přečíst", es: "No se puede leer esta carpeta", fr: "Impossible de lire ce dossier", tr: "Bu klasör okunamıyor", tw: "無法讀取此資料夾", ko: "이 폴더를 읽을 수 없습니다", uk: "Не вдалося прочитати цю теку") }
+            else { t!("Папка пуста", "This folder is empty", ar: "هذا المجلد فارغ", de: "Dieser Ordner ist leer", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", cs: "Tato složka je prázdná", es: "Esta carpeta está vacía", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "폴더가 비어 있습니다", uk: "Ця тека порожня") };
         paint::message(dc, area, "\u{E8B7}", s);
     }
     let icons = ui::small_icons();
@@ -110,7 +110,7 @@ pub(super) unsafe fn paint(dc: HDC, area: RECT, list: &Listing) -> String {
         let y = area.top + sc(6) + (room - len) * offset as i32 / (n - count) as i32;
         fill(dc, rc(area.right - sc(6), y, area.right - sc(3), y + len), pal().dim, sc(3));
     }
-    if list.cut { tf!("Показано: {}", "Showing {} items", de: "{} Elemente angezeigt", ja: "{} 項目を表示", pt: "Mostrando {} itens", zh: "显示 {} 个项目", cs: "Zobrazeno {} položek", es: "Se muestran {} elementos", fr: "{} éléments affichés", tr: "{} öğe gösteriliyor", tw: "顯示 {} 個項目", ko: "항목 {}개 표시 중", uk: "Показано елементів: {}", n) } else { ui::items_text(n) }
+    if list.cut { tf!("Показано: {}", "Showing {} items", ar: "عرض {} من العناصر", de: "{} Elemente angezeigt", ja: "{} 項目を表示", pt: "Mostrando {} itens", zh: "显示 {} 个项目", cs: "Zobrazeno {} položek", es: "Se muestran {} elementos", fr: "{} éléments affichés", tr: "{} öğe gösteriliyor", tw: "顯示 {} 個項目", ko: "항목 {}개 표시 중", uk: "Показано елементів: {}", n) } else { ui::items_text(n) }
 }
 
 #[cfg(test)]
