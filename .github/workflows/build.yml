@@ -1,4 +1,4 @@
-# Builds and tests pushes to main and pull requests. Only pushes to main retain the installer artifact.
+# Builds and tests pushes to main and pull requests (every one: `build` is a required check). Only pushes to main retain the installer artifact.
 name: build
 on:
   push:
@@ -18,20 +18,6 @@ on:
       - '.github/workflows/store-manifest.yml'
       - 'tests/moderation/**'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/labeler.yml'
-      - '.github/workflows/ai-moderator.yml'
-      - '.github/moderation/**'
-      - '.github/workflows/comment-moderation.yml'
-      - '.github/workflows/issue-claim.yml'
-      - '.github/workflows/labeler.yml'
-      - '.github/workflows/moderation-tests.yml'
-      - '.github/workflows/no-claude-credit.yml'
-      - '.github/workflows/store-manifest.yml'
-      - 'tests/moderation/**'
   workflow_dispatch:
 
 concurrency:

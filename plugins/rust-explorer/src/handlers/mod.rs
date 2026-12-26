@@ -23,6 +23,7 @@ fn look_soon(list: HWND, row: usize) {
 /// which rows are on it.
 pub(super) unsafe fn look() {
     let Some(row) = LOOKING.take() else { return };
+    if icons_only::on() { return; }
     let (list, n, grouped) = ST.with_borrow(|st| (st.list, st.rows.len(), st.grouped_icons));
     let on_screen = |i: usize| i < n && put(list, LVM_ISITEMVISIBLE, i, 0) != 0;
     if !on_screen(row) { return thumbq::THUMBS.look_anywhere(); }
@@ -39,7 +40,7 @@ pub(super) unsafe fn look() {
 
 /// Has the picture of row `i` made, unless it was asked for already.
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
-    if r.thumb != -2 || r.hdr { return; }
+    if icons_only::on() || r.thumb != -2 || r.hdr { return; }
     r.thumb = -1;
     thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }

@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoDeviceBattery"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "WheelVolIcon"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -224,4 +224,13 @@ fn start_power_visibility_toggles_appear_in_buttons_section() {
         assert!(row.is_some(), "missing Start power toggle for id {id} ({label})");
     }
     assert_eq!(crate::OPTS[Opt::HideStartPower as usize].1, "topbar-hide-start-power.txt");
+}
+
+#[test]
+fn hide_slide_row_offers_normal_fast_and_off() {
+    let row = rows_bar::hide_slide_row();
+    assert_eq!(row.label, "Анимация выдвижения");
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected slide speed choices") };
+    assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
+    assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
 }

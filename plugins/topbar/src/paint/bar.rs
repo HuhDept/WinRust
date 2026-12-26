@@ -2,7 +2,7 @@
 
 use super::*;
 use super::icons::battery_level;
-use super::surface::{bg_layer, frame_buffer};
+use super::surface::{bg_layer, frame_buffer, layer_matches};
 use super::vertical::paint_vert;
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
@@ -20,7 +20,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     // Keep the other pixels and the animation timers from the last full frame.
-    if previous == FRAME.get().bmp && !vert() && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
+    if previous == FRAME.get().bmp && !vert() && layer_matches(hwnd, style().glass() || per_pixel) && super::strip::repaint(hwnd, wdc, dc, bits, cr, ps.rcPaint, alpha) { EndPaint(hwnd, &ps); return; }
     BUSY.set(false); super::strip::note_frame(cr, alpha);
     if style().glass() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);

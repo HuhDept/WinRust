@@ -6,6 +6,10 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 ## Terminé
 
+### Après v0.8.9
+
+- **Programmes discrets en arrière-plan** (*testé ; jamais lancé sur un système réel, gain non mesuré*) : une nouvelle option de la page Vitesse, désactivée par défaut : les programmes dont toutes les fenêtres sont réduites passent en mode efficacité avec une priorité mémoire plus basse, et retrouvent leur pleine vitesse dès qu’une fenêtre est restaurée.
+
 ### v0.8.9
 
 - **Nouveautés de la barre** (*compilé, testé ; jamais lancé sur un système réel*) : le dock Oxid sur chaque écran (#2024), une alerte de batterie faible sans l’Explorateur (#2104), les captures avec défilement (#1854), l’épinglage et les outils au pixel dans la capture (#1438), le format de l’horloge, les dates lunaires, les jours fériés et le numéro de semaine, des rappels que l’on peut reporter, des tuiles Ne pas déranger et clair / sombre, le mélangeur depuis le menu du haut-parleur, les boutons des programmes sous les aperçus, l’export et l’import sélectif des réglages (#1579), un autre programme pour Démarrer ou la touche Win (#2150), la barre atténuée au repos, l’ancrage entre deux écrans, les titres sur une barre latérale ; les styles Windows 7 et 98 avec verre Aero, bouton Démarrer rond et reliefs 3D.

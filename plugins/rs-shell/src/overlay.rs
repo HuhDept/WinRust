@@ -42,10 +42,9 @@ impl DesktopPolicy {
 
 /// Ends the Explorer that runs as the shell (started without arguments). Folder windows (started with a path) and the COM
 /// host (`/factory ... -Embedding`) are other explorer.exe processes and keep running.
-fn kill_shell_explorer() -> bool {
+fn kill_shell_explorer() {
     let n = winrust_common::proc::kill_shell_explorers();
     log(&format!("explorer shell stopped: {n}"));
-    n > 0
 }
 
 
@@ -159,35 +158,34 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             if stable >= 3 {
                 let missing = missing_autostart(&expected, &seen_procs);
                 log(&format!("handoff to WinRust desktop (markers: {}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
-                let ended = kill_shell_explorer();
+                kill_shell_explorer();
                 killed = true;
-                if ended {
-                    thread::sleep(Duration::from_millis(600));
-                    // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
-                    // its host window on the first try.
-                    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
-                    if !progman.is_null() {
-                        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-                        let mut res: usize = 0;
-                        unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
-                    }
-                    let include_untracked_startup = !startup_folder_ran();
-                    let processes = winrust_common::proc::list();
-                    record_running(&mut seen_procs, &processes);
-                    store::observe(&mut pending, &processes);
-                    let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                    mark_autostart_done();
-                    mark_session_value("StartupHasBeenRun");
-                    mark_session_value("WinRustAutostartDone");
-                    if !pending.is_empty() {
-                        start_app_runtime();
-                        runtime_check = Some(Instant::now());
-                    }
-                    // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
-                    if !missing_cmds.is_empty() || !pending.is_empty() {
-                        let tasks = std::mem::take(&mut pending);
-                        thread::spawn(move || store::replay(missing_cmds, tasks));
-                    }
+                // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
+                thread::sleep(Duration::from_millis(600));
+                // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
+                // its host window on the first try.
+                let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
+                if !progman.is_null() {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
+                    let mut res: usize = 0;
+                    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
+                }
+                let include_untracked_startup = !startup_folder_ran();
+                let processes = winrust_common::proc::list();
+                record_running(&mut seen_procs, &processes);
+                store::observe(&mut pending, &processes);
+                let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
+                mark_autostart_done();
+                mark_session_value("StartupHasBeenRun");
+                mark_session_value("WinRustAutostartDone");
+                if !pending.is_empty() {
+                    start_app_runtime();
+                    runtime_check = Some(Instant::now());
+                }
+                // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
+                if !missing_cmds.is_empty() || !pending.is_empty() {
+                    let tasks = std::mem::take(&mut pending);
+                    thread::spawn(move || store::replay(missing_cmds, tasks));
                 }
                 crate::runonce::start_hkcu_run_once(replace);
             }

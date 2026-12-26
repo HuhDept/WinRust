@@ -17,6 +17,7 @@ pub mod bar_displays;
 pub mod barmenu;
 pub mod brightness;
 pub mod bt;
+pub mod calm;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]

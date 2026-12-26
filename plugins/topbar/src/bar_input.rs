@@ -27,6 +27,21 @@ pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
     steps
 }
 
+/// Whether the wheel over `hot` changes the volume: anywhere the wheel has no other use, or over the sound icon only (#3244).
+pub(super) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
+    !icon_only || hot == VOL_I
+}
+
+#[cfg(test)]
+#[test]
+fn the_wheel_can_be_kept_to_the_sound_icon() {
+    for hot in [NONE, 0, 3, TAPP, TAPP + 1, WIFI_I, BAT_I, CLOCK] {
+        assert!(wheel_sets_volume(hot, false));
+        assert!(!wheel_sets_volume(hot, true));
+    }
+    assert!(wheel_sets_volume(VOL_I, false) && wheel_sets_volume(VOL_I, true));
+}
+
 /// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
 /// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
 pub(super) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
@@ -74,6 +89,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(h) != h {
+                HOT_TASKVIEW.store(h == TASKVIEW, Relaxed);
                 tray::hover::leave(hwnd);
                 // the previews stay: the way up to them leaves the app's button, often across a neighbour's. They
                 // close by themselves a moment after the pointer has left both them and their app (thumbs: timer 1)
@@ -93,6 +109,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             hide_tip(hwnd);
             KillTimer(hwnd, 42); // (not the previews: they are above the dock, and the pointer leaves it to reach them)
             HOT.set(-1);
+            HOT_TASKVIEW.store(false, Relaxed);
             InvalidateRect(hwnd, null(), 0);
         }
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
@@ -112,6 +129,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
             }
+            if !wheel_sets_volume(HOT.get(), opt(Opt::WheelVolIcon) != 0) { return; }
             add_volume(2 * steps); // wheel anywhere else on the bar = volume
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
             KillTimer(hwnd, 2);

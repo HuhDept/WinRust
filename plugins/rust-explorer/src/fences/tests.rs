@@ -560,7 +560,8 @@
             assert!(all.iter().all(|line| measure_fence_text(scratch.dc, line).0 <= w), "{all:?}");
             let spaced_name = "SampleTool 示例.bat";
             let spaced = wrapped_icon_label(scratch.dc, spaced_name, w, usize::MAX);
-            assert_eq!(spaced.concat(), spaced_name, "expanded wrapping keeps the complete caption at any font width: {spaced:?}");
+            // A line may break at the space, which then ends neither line.
+            assert_eq!(spaced.concat().replace(' ', ""), spaced_name.replace(' ', ""), "expanded wrapping keeps the complete caption at any font width: {spaced:?}");
             assert!(spaced.iter().all(|line| !line.contains('\u{2026}')), "{spaced:?}");
         }
     }

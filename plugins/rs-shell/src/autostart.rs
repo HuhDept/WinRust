@@ -95,7 +95,7 @@ pub(crate) fn autostart() -> Vec<String> {
         let disabled = startup::disabled_names(scope); // Startup folder items are listed by file name
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            if name == "desktop.ini" || disabled.contains(&name) { continue; }
+            if name == "desktop.ini" || disabled.contains(&name) || e.path().is_dir() { continue; } // Explorer skips subfolders
             v.push(format!("\"{}\"", e.path().display()));
         }
     }

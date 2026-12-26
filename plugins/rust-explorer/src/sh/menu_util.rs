@@ -5,7 +5,9 @@ use super::fileop::wide;
 pub(super) const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
 pub(super) const CMIC_MASK_NOASYNC: u32 = 0x0000_0100;
 const CMIC_MASK_UNICODE: u32 = SEE_MASK_UNICODE; // 0x0000_4000
-pub(super) const QUERY_TIMEOUT_MS: u64 = 4_000;
+// Executable/script types such as .bat load extra shell handlers (Compatibility, GPU, AV) on cold open (#3014);
+// Esc still cancels immediately in wait_menu_event.
+pub(super) const QUERY_TIMEOUT_MS: u64 = 10_000;
 
 #[derive(Clone)]
 pub(super) enum MenuMessages {
@@ -190,6 +192,15 @@ pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u3
             }
         }
     }
+}
+
+pub(super) fn query_populated(hr: HRESULT, items: i32) -> bool { hr.is_ok() || items > 0 }
+
+/// Populates `menu` from `cm`, keeping any items already inserted if a shell extension reports an error afterwards.
+pub(super) unsafe fn query_shell_menu(cm: &IContextMenu, menu: HMENU, flags: u32) -> Result<()> {
+    let hr = unsafe { cm.QueryContextMenu(menu, 0, 1, 0x7FFF, flags) };
+    if !query_populated(hr, unsafe { GetMenuItemCount(Some(menu)) }) { hr.ok()?; }
+    Ok(())
 }
 
 fn path_to_acp(dir: &Path) -> Vec<u8> {

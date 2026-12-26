@@ -18,6 +18,8 @@ pub struct Slow {
     nvml_tried: bool,
     /// По PID: сколько проверок подряд файла нет, и секунда следующей проверки.
     files: HashMap<u32, (u8, f64)>,
+    /// Набор номеров физических дисков с прошлого такта — при смене перечитываем топологию пулов.
+    last_disks: Vec<u32>,
 }
 
 /// `None` — на этом такте не читалось, остаётся прежнее.
@@ -26,6 +28,7 @@ pub(super) struct SlowSample {
     pub svcs: Option<Vec<sys::Svc>>,
     pub titles: Option<HashMap<u32, String>>,
     pub disk_total: Option<u64>,
+    pub storage: Option<hw::StorageTopology>,
     pub hung: Vec<(u32, String)>,
     pub temps: HashMap<Luid, f32>,
     /// Процессы, файла которых нет.
@@ -33,12 +36,17 @@ pub(super) struct SlowSample {
 }
 
 impl Slow {
-    pub(super) fn read(&mut self, dt: f64, sys: &System) -> SlowSample {
+    pub(super) fn read(&mut self, dt: f64, sys: &System, disk_nums: &[u32]) -> SlowSample {
         self.pass(dt);
+        let disks_changed = self.last_disks != disk_nums;
+        if disks_changed {
+            self.last_disks = disk_nums.to_vec();
+        }
         SlowSample {
             svcs: self.every(5.0).then(sys::services),
             titles: self.every(2.0).then(sys::window_titles),
             disk_total: self.every(30.0).then(disk_capacity),
+            storage: (self.every(30.0) || disks_changed).then(hw::discover_topology),
             hung: sys::hung_windows(),
             temps: self.temps(),
             gone: self.gone(sys.processes().values().map(|p| (p.pid().as_u32(), p.exe().map(|e| e.display().to_string()).unwrap_or_default()))),

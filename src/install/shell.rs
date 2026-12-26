@@ -1,6 +1,7 @@
 //! Child process setup for installer helper commands (`out()`).
-//! Clears `PSModulePath` when starting PowerShell so Windows PowerShell 5.1 does not inherit PowerShell 7's
-//! module path and fail to autoload built-in modules such as `Microsoft.PowerShell.Security`.
+//! PowerShell gets the system's `PSModulePath`: Windows PowerShell 5.1 must not inherit PowerShell 7's module path and fail to
+//! autoload built-in modules such as `Microsoft.PowerShell.Security`. Not just removed: it would put the user's own folder first,
+//! and we run elevated.
 use std::{os::windows::process::CommandExt, path::Path, process::Command};
 
 /// True for Windows PowerShell (`powershell.exe`) and PowerShell 7 (`pwsh.exe`), whether bare or full path.
@@ -12,12 +13,12 @@ pub(crate) fn is_powershell(prog: &str) -> bool {
         || name.eq_ignore_ascii_case("pwsh.exe")
 }
 
-/// Builds a hidden child command, removing `PSModulePath` for PowerShell invocations.
+/// Builds a hidden child command, with the system's `PSModulePath` for PowerShell invocations.
 pub(crate) fn child_command(resolved: &str, args: &[String]) -> Command {
     let mut cmd = Command::new(resolved);
     cmd.args(args).creation_flags(0x0800_0000);
     if is_powershell(resolved) {
-        cmd.env_remove("PSModulePath");
+        cmd.env("PSModulePath", winrust_common::launch::system_modules());
     }
     cmd
 }
@@ -52,20 +53,22 @@ mod tests {
     }
 
     #[test]
-    fn child_command_removes_psmodulepath_only_for_powershell() {
+    fn child_command_sets_psmodulepath_only_for_powershell() {
+        let modules = winrust_common::launch::system_modules();
+        let set = |c: &Command| c.get_envs().any(|(k, v)| k == OsStr::new("PSModulePath") && v == Some(OsStr::new(&modules)));
         let args = vec!["-NoProfile".into(), "-Command".into(), "Get-ExecutionPolicy".into()];
         let ps = child_command(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", &args);
-        assert!(ps.get_envs().any(|(k, v)| k == OsStr::new("PSModulePath") && v.is_none()));
+        assert!(set(&ps));
 
         let pwsh = child_command(r"C:\Program Files\PowerShell\7\pwsh.exe", &args);
-        assert!(pwsh.get_envs().any(|(k, v)| k == OsStr::new("PSModulePath") && v.is_none()));
+        assert!(set(&pwsh));
 
         let reg = child_command(r"C:\Windows\System32\reg.exe", &["query".into()]);
         assert!(!reg.get_envs().any(|(k, _)| k == OsStr::new("PSModulePath")));
     }
 
     #[test]
-    fn powershell_51_rebuilds_clean_module_path_when_psmodulepath_is_removed() {
+    fn powershell_51_finds_its_modules_despite_a_polluted_psmodulepath() {
         let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let ps51 = format!(r"{sysroot}\System32\WindowsPowerShell\v1.0\powershell.exe");
         if !Path::new(&ps51).is_file() {

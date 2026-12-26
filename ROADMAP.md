@@ -6,6 +6,10 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 ## Done
 
+### After v0.8.9
+
+- **Quiet background programs** (*tests; not run on a live system, gain not measured*): a new switch on the Speed page, off by default: programs with all windows minimized get efficiency mode and a lower memory priority, and full speed again once a window is restored.
+
 ### v0.8.9
 
 - **New, the bar** (*built, tests; not run on a live system*): the Oxid dock on every monitor (#2024), a low battery notice without Explorer (#2104), scrolling screenshots (#1854), pins and pixel tools in the snipping overlay (#1438), clock format, lunar dates, days off and the week number, reminders that can be put off, a Do not disturb and a light / dark tile, the mixer from the speaker menu, thumbnail-toolbar buttons under previews, export and selective import of bar settings (#1579), Start or the Win key opening another program (#2150), an idle dimmed bar, snapping between two monitors, titles on a side bar; Windows 7 and 98 looks with Aero glass, a Start orb and 3D bevels.

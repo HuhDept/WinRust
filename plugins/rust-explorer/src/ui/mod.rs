@@ -12,6 +12,7 @@ mod list_draw;
 mod overlays;
 pub(crate) mod zebra;
 pub(crate) mod smooth_scroll;
+pub(crate) mod type_badges;
 mod groups;
 mod columns;
 mod column_drag;

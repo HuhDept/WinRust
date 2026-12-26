@@ -95,6 +95,7 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM) {
     if !wins.is_empty() {
         return crate::wheel_window(&wins, steps);
     }
+    if !crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) { return; }
     crate::status::add_volume(2 * steps);
     press(hwnd, VOL_I);
 }

@@ -94,7 +94,7 @@ fn known_folder_opt(id: &windows_sys::core::GUID) -> Option<String> {
     Some(s)
 }
 
-fn known_folder(id: &windows_sys::core::GUID, fallback: &str) -> String {
+pub(super) fn known_folder(id: &windows_sys::core::GUID, fallback: &str) -> String {
     known_folder_opt(id).unwrap_or_else(|| fallback.into())
 }
 

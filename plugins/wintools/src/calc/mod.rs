@@ -12,6 +12,7 @@ use winrust_common::t;
 
 pub fn run() {
     let h = window("wintools-calc", t!("Калькулятор", "Calculator", ar: "الحاسبة", tw: "小算盤", uk: "Калькулятор", es: "Calculadora", fr: "Calculatrice", de: "Rechner", tr: "Hesap Makinesi", ko: "계산기"), 560, 500, proc, MAIN, 0);
+    keep_focus(h);
     set_mode(h, last::mode());
     let ctrl = |k: u8, id| (true, k as u16, id);
     crate::gui::run(h, &[(false, VK_RETURN, 8), (false, VK_ESCAPE, 9), ctrl(b'1', 10), ctrl(b'2', 11), ctrl(b'3', 12), ctrl(b'4', 13)]);

@@ -17,13 +17,10 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     let spacings: Vec<(u32, String)> = [
         (1, t!("Плотно", "Tight", ar: "ضيّق", ja: "狭い", pt: "Apertado", zh: "紧凑", es: "Estrecho", de: "Eng", fr: "Serré", tr: "Sıkı", tw: "緊密", ko: "좁게", uk: "Щільно")),
         (2, t!("Чуть плотнее", "Tighter", ar: "أضيق", ja: "やや狭い", pt: "Um pouco apertado", zh: "稍紧", es: "Algo estrecho", de: "Etwas enger", fr: "Plus serré", tr: "Biraz sıkı", tw: "稍緊", ko: "약간 좁게", uk: "Щільніше")),
-        (0, t!("Обычно", "Normal", ar: "عادي", ja: "標準", pt: "Normal", zh: "正常", es: "Normal", de: "Normal", fr: "Normal", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайно")),
+        (0, t!("Обычно", "Normal", ar: "عادي", ja: "標準", pt: "Normal", ar: "عادي", zh: "正常", es: "Normal", ar: "عادي", de: "Normal", ar: "عادي", fr: "Normal", ar: "عادي", tr: "Normal", ar: "عادي", tw: "正常", ko: "보통", uk: "Звичайно")),
         (3, t!("Шире", "Wide", ar: "واسع", ja: "広い", pt: "Largo", zh: "宽", es: "Amplio", de: "Weit", fr: "Large", tr: "Geniş", tw: "寬", ko: "넓게", uk: "Ширше")),
         (4, t!("Очень широко", "Very wide", ar: "واسع جدًا", ja: "とても広い", pt: "Muito largo", zh: "很宽", es: "Muy amplio", de: "Sehr weit", fr: "Très large", tr: "Çok geniş", tw: "很寬", ko: "아주 넓게", uk: "Дуже широко")),
-    ]
-    .into_iter()
-    .map(|(v, n)| (v, n.to_string()))
-    .collect();
+    ].into_iter().map(|(v, n)| (v, n.to_string())).collect();
     let mut rows = vec![
         head(t!("Положение", "Position", ar: "الموضع", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення", fr: "Position", de: "Position", tr: "Konum")),
         Row::new(String::new(), Kind::PosPicker, move |k| {
@@ -58,26 +55,14 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         rows.push(choice(t!("Прятать, если включено, через", "When hiding is on, hide after", ar: "عند تشغيل الإخفاء، الإخفاء بعد", ja: "自動的に隠すまでの時間", pt: "Com ocultação ativa, esconder após", zh: "启用隐藏时，延迟", es: "Con la ocultación activa, ocultar tras", de: "Wenn Ausblenden aktiv ist, ausblenden nach", fr: "Délai avant masquage automatique", tr: "Gizleme açıkken şu süre sonra gizle", tw: "啟用自動隱藏時，延遲隱藏", ko: "자동 숨김 대기 시간", uk: "Ховати, якщо ввімкнено, через", cs: "Při zapnutém skrývání skrýt po"), &delays, match crate::opt(Opt::HideDelay) { 0 => 2000, v => v }, |ms| {
             crate::set_opt(Opt::HideDelay, if ms == 2000 { 0 } else { ms })
         }));
+        rows.push(hide_slide_row());
     }
     rows.extend([
         head(t!("Размер и отступы", "Size & spacing", ar: "الحجم والتباعد", zh: "大小与间距", tw: "大小與間距", es: "Tamaño y espaciado", ja: "サイズと間隔", pt: "Tamanho e espaçamento", uk: "Розмір і відступи", fr: "Taille et espacement", de: "Größe und Abstand", tr: "Boyut ve aralık", ko: "크기 및 간격")),
-        choice(t!("Размер панели", "Bar size", ar: "حجم الشريط", ja: "バーのサイズ", pt: "Tamanho da barra", zh: "任务栏大小", es: "Tamaño de la barra", de: "Größe der Leiste", fr: "Taille de la barre", tr: "Çubuk boyutu", tw: "工作列大小", ko: "작업 표시줄 크기", uk: "Розмір панелі"), &sizes, st::bar_size(), |n| {
-            st::set_bar_size(n);
-            relook(true);
-        }),
-        toggle(t!("Сжимать панель по значкам", "Shrink bar to fit icons", ar: "تقليص الشريط ليناسب الأيقونات", ja: "内容に合わせた幅", pt: "Ajustar largura aos ícones", zh: "宽度随图标收缩", es: "Ajustar barra a los iconos", tw: "寬度隨圖示收縮", uk: "Стискати панель за значками", fr: "Réduire la barre à la largeur des icônes", de: "Leiste an die Symbole anpassen", tr: "Çubuğu simgelere göre daralt", ko: "아이콘에 맞게 작업 표시줄 축소"), crate::opt(Opt::FitContent) != 0, || {
-            flip(Opt::FitContent);
-            relook(true);
-        }),
-        choice(t!("Расстояние между значками", "Space between icons", ar: "المسافة بين الأيقونات", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距", es: "Espacio entre iconos", de: "Abstand zwischen Symbolen", fr: "Espace entre les icônes", tr: "Simgeler arası boşluk", tw: "圖示間距", ko: "아이콘 간격", uk: "Відстань між значками"), &spacings, crate::opt(Opt::Spacing), |v| {
-            crate::set_opt(Opt::Spacing, v);
-            second::invalidate();
-            relook(true);
-        }),
-        choice(t!("Размер текста панели", "Bar text size", ar: "حجم نص الشريط", ja: "バーの文字サイズ", pt: "Tamanho do texto da barra", zh: "任务栏文字大小", es: "Tamaño del texto de la barra", tw: "工作列文字大小", uk: "Розмір тексту панелі", fr: "Taille du texte de la barre", de: "Textgröße der Leiste", tr: "Çubuk metin boyutu", ko: "작업 표시줄 텍스트 크기"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| {
-            crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v });
-            relook(false);
-        }),
+        choice(t!("Размер панели", "Bar size", ar: "حجم الشريط", ja: "バーのサイズ", pt: "Tamanho da barra", zh: "任务栏大小", es: "Tamaño de la barra", de: "Größe der Leiste", fr: "Taille de la barre", tr: "Çubuk boyutu", tw: "工作列大小", ko: "작업 표시줄 크기", uk: "Розмір панелі"), &sizes, st::bar_size(), |n| { st::set_bar_size(n); relook(true); }),
+        toggle(t!("Сжимать панель по значкам", "Shrink bar to fit icons", ar: "تقليص الشريط ليناسب الأيقونات", ja: "内容に合わせた幅", pt: "Ajustar largura aos ícones", zh: "宽度随图标收缩", es: "Ajustar barra a los iconos", tw: "寬度隨圖示收縮", uk: "Стискати панель за значками", fr: "Réduire la barre à la largeur des icônes", de: "Leiste an die Symbole anpassen", tr: "Çubuğu simgelere göre daralt", ko: "아이콘에 맞게 작업 표시줄 축소"), crate::opt(Opt::FitContent) != 0, || { flip(Opt::FitContent); relook(true); }),
+        choice(t!("Расстояние между значками", "Space between icons", ar: "المسافة بين الأيقونات", ja: "アイコンの間隔", pt: "Espaço entre os ícones", zh: "图标间距", es: "Espacio entre iconos", de: "Abstand zwischen Symbolen", fr: "Espace entre les icônes", tr: "Simgeler arası boşluk", tw: "圖示間距", ko: "아이콘 간격", uk: "Відстань між значками"), &spacings, crate::opt(Opt::Spacing), |v| { crate::set_opt(Opt::Spacing, v); second::invalidate(); relook(true); }),
+        choice(t!("Размер текста панели", "Bar text size", ar: "حجم نص الشريط", ja: "バーの文字サイズ", pt: "Tamanho do texto da barra", zh: "任务栏文字大小", es: "Tamaño del texto de la barra", tw: "工作列文字大小", uk: "Розмір тексту панелі", fr: "Taille du texte de la barre", de: "Textgröße der Leiste", tr: "Çubuk metin boyutu", ko: "작업 표시줄 텍스트 크기"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| { crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v }); relook(false); }),
         head(t!("Значки и индикаторы", "Icons & indicators", ar: "الأيقونات والمؤشرات", zh: "图标与指示器", tw: "圖示與指示器", es: "Iconos e indicadores", ja: "アイコンとインジケーター", pt: "Ícones e indicadores", uk: "Значки та індикатори", fr: "Icônes et repères", de: "Symbole und Markierungen", tr: "Simgeler ve göstergeler", ko: "아이콘 및 표시기")),
         choice(t!("Значки", "Icons", ar: "الأيقونات", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘", uk: "Значки"), &icons, st::icon_size(), |v| {
             st::set_icon_size(v);
@@ -113,7 +98,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         choice(t!("Уведомления приложений", "App attention", ar: "تنبيه التطبيق", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", es: "Avisos de aplicaciones", tw: "訊息提醒", uk: "Сповіщення програм", fr: "Alertes des applications", de: "Hinweise der Apps", tr: "Uygulama uyarıları", ko: "앱 주의 알림"), &[
             (0, t!("Постоянная подсветка", "Steady", ar: "ثابت", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", es: "Fijo", tw: "持續亮起", uk: "Постійне підсвічування", fr: "Fixe", de: "Dauerhaft", tr: "Sabit", ko: "고정").to_string()),
             (1, t!("Мигание", "Blink", ar: "الوميض", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", es: "Parpadeo", tw: "閃爍提醒", uk: "Блимання", fr: "Clignotant", de: "Blinkend", tr: "Yanıp sönen", ko: "깜박임").to_string()),
-            (2, t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", ko: "끄기").to_string()),
+            (2, t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", ko: "끔").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
         choice(t!("Метка запущенной программы", "Running app mark", ar: "علامة التطبيق قيد التشغيل", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", es: "Marca de aplicación en ejecución", tw: "執行中應用程式的標記", uk: "Позначка запущеної програми", fr: "Repère des applications ouvertes", de: "Markierung geöffneter Apps", tr: "Açık uygulama işareti", ko: "실행 중인 앱 표시"), &[
             (0, t!("Полоска", "Pill", ar: "كبسولة", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка", fr: "Pastille", de: "Pille", tr: "Hap", ko: "알약 모양").to_string()),
@@ -159,6 +144,15 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }));
     }
     rows
+}
+
+pub(super) fn hide_slide_row() -> Row {
+    use crate::anim::SlideSpeed;
+    choice(t!("Анимация выдвижения", "Slide animation", ja: "スライドアニメーション", pt: "Animação de deslize", zh: "滑动动画", cs: "Animace vysunutí", es: "Animación de deslizamiento", de: "Gleit-Animation", fr: "Animation de glissement", tr: "Kayma animasyonu", tw: "滑動動畫", ko: "슬라이드 애니메이션", uk: "Анімація висунення"), &[
+        (SlideSpeed::Normal, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()),
+        (SlideSpeed::Fast, t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").to_string()),
+        (SlideSpeed::Off, t!("Выкл.", "Off", ja: "オフ", pt: "Desativada", zh: "关闭", cs: "Vypnuto", es: "Desactivada", de: "Aus", fr: "Désactivée", tr: "Kapalı", tw: "關閉", ko: "끔", uk: "Вимк.").to_string()),
+    ], crate::anim::slide_speed(), |v| crate::set_opt(Opt::HideSlide, v as u32))
 }
 
 pub(super) unsafe fn buttons_rows() -> Vec<Row> {

@@ -551,6 +551,14 @@ mod tests {
 
             drop(guard);
 
+            // DragDetect watches the real mouse: if someone moved it meanwhile, a drag is correct and proves nothing.
+            let mut now = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut now);
+            if (now.x, now.y) != (cur.x, cur.y) {
+                eprintln!("skipped: the mouse moved during the test");
+                return;
+            }
+
             assert_eq!(BEGINS.load(Relaxed), 0, "tile-edge click + mousemove must not false-trigger LVN_BEGINDRAG");
             assert_eq!(ACTIVATED.load(Relaxed), 0, "first double-click on tile edge must activate item 0");
         }
