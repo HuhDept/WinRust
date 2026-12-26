@@ -16,15 +16,15 @@ pub(super) unsafe fn mk_font(px: i32, weight: i32, face: &str) -> HFONT {
     CreateFontIndirectW(&lf)
 }
 
-/// Spawns near the mouse cursor, clamped to that cursor's monitor work area (multi-monitor safe).
-unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
+/// Spawns near the mouse cursor (or with its corner at `at`), clamped to that cursor's monitor work area (multi-monitor safe).
+unsafe fn cursor_origin(pw: i32, ph: i32, at: Option<POINT>) -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
+    if let Some(at) = at { pt = at; }
     let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let want_x = pt.x - pw / 2;
-    let want_y = pt.y + crate::sc(14);
+    let (want_x, want_y) = if at.is_some() { (pt.x, pt.y) } else { (pt.x - pw / 2, pt.y + crate::sc(14)) };
     if GetMonitorInfoW(mon, &mut mi) != 0 {
         clamp_to_work(want_x, want_y, pw, ph, mi.rcWork)
     } else {
@@ -32,7 +32,7 @@ unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
     }
 }
 
-pub(super) unsafe fn close_panel() {
+pub(crate) unsafe fn close_panel() {
     PANEL_HW.store(0, Ordering::SeqCst);
     if let Some(st) = PANEL.take() {
         if !st.hwnd.is_null() {
@@ -142,7 +142,16 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
         close_panel();
         return;
     }
-    let target = GetForegroundWindow();
+    crate::emoji::close();
+    open(bar, GetForegroundWindow(), None);
+}
+
+/// Goes over from the emoji panel, with the window's corner at `at`; what is picked still goes to `target`.
+pub(crate) unsafe fn show_tab(target: HWND, at: POINT) {
+    open(crate::BAR.load(Ordering::Relaxed) as HWND, target, Some(at));
+}
+
+unsafe fn open(bar: HWND, target: HWND, at: Option<POINT>) {
     let hi = GetModuleHandleW(null());
     let cls = crate::wide("WinRustClipboard");
     if !CLASS_READY.replace(true) {
@@ -158,7 +167,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     let shown = HIST.with_borrow(|v| search::visible(v, ""));
     let (_, ph) = HIST.with_borrow(|v| content_and_panel_h(v));
     let (pw_px, ph_px) = (crate::sc(PANEL_W), crate::sc(ph));
-    let (x, y) = cursor_origin(pw_px, ph_px);
+    let (x, y) = cursor_origin(pw_px, ph_px, at);
     let hw = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         cls.as_ptr(),

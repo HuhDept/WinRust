@@ -179,6 +179,14 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_LBUTTONUP => {
             match acted_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
+                Some(Hit::Tab(tab)) => {
+                    let target = PANEL.with_borrow(|p| p.as_ref().map_or(null_mut(), |s| s.target));
+                    let mut at: RECT = zeroed();
+                    if tab != crate::emoji::tabs::Tab::Clipboard && GetWindowRect(hw, &mut at) != 0 {
+                        close_panel();
+                        crate::emoji::show_tab(tab, target, POINT { x: at.left, y: at.top });
+                    }
+                }
                 Some(Hit::Clear) => {
                     HIST.with_borrow_mut(clear);
                     resize_and_repaint(hw);

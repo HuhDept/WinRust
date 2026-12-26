@@ -91,13 +91,15 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, f_glyph);
     crate::text(dc, "\u{E711}", close_rc, if hover == Some(Hit::Close) { p.text } else { p.dim }, DT_CENTER);
 
+    crate::emoji::tabs::paint_tabs(dc, w, crate::emoji::tabs::Tab::Clipboard, match hover { Some(Hit::Tab(t)) => Some(t), _ => None });
+
     // Header row: Clipboard icon + title on left, "Clear all" flush with card right edge. While a search is typed
     // (#3397) its text stands where the title is, under a magnifier.
     SelectObject(dc, f_glyph_lg);
-    crate::text(dc, if query.is_empty() { "\u{E77F}" } else { "\u{E721}" }, rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
+    crate::text(dc, if query.is_empty() { "\u{E77F}" } else { "\u{E721}" }, rc(PAD_X, 60, PAD_X + 22, 86), p.accent, DT_CENTER);
     SelectObject(dc, f_title);
     let title = winrust_common::t!("Буфер обмена", "Clipboard", ar: "الحافظة", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну", pl: "Schowek");
-    crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
+    crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 60, PANEL_W - PAD_X - 96, 86), p.text, DT_LEFT | DT_END_ELLIPSIS);
 
     search::with_view(|v| {
         if !v.is_empty() {

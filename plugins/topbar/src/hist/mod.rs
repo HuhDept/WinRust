@@ -26,7 +26,7 @@ pub(super) const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer 
 // Panel layout in logical pixels (scaled by crate::sc).
 pub(super) const PANEL_W: i32 = 356;
 pub(super) const PANEL_MAX_H: i32 = 474;
-pub(super) const HEAD_H: i32 = 64;
+pub(super) const HEAD_H: i32 = 94; // with the tabs of emoji/tabs.rs
 pub(super) const PAD_X: i32 = 14;
 pub(super) const CARD_GAP: i32 = 8;
 pub(super) const TEXT_CARD_H: i32 = 76;
@@ -69,6 +69,7 @@ impl Entry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Hit {
     Close,
+    Tab(crate::emoji::tabs::Tab),
     Clear,
     Card(usize),
     Remove(usize),
@@ -152,3 +153,4 @@ pub(crate) use clipboard::{get_text_capped, open as open_clipboard, set_text};
 use clipboard::PANEL_HW;
 use pack::Packed;
 pub use panel::show;
+pub(crate) use panel::{close_panel as close, show_tab};

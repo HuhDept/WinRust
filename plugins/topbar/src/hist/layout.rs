@@ -82,7 +82,7 @@ pub(super) fn close_btn_rect() -> RECT {
 
 /// Right edge aligns flush with the clipboard cards (`PANEL_W - PAD_X`).
 pub(super) fn clear_btn_rect() -> RECT {
-    rc(PANEL_W - PAD_X - 88, 30, PANEL_W - PAD_X, 56)
+    rc(PANEL_W - PAD_X - 88, 60, PANEL_W - PAD_X, 86)
 }
 
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
@@ -124,6 +124,9 @@ pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, REC
 pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
+    }
+    if let Some((_, t)) = crate::emoji::tabs::rects(crate::sc(PANEL_W)).into_iter().find(|t| pt_in(t.0, x, y)) {
+        return Some(Hit::Tab(t));
     }
     if v.iter().any(|e| !e.borrow().kept()) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);

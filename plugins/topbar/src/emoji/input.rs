@@ -105,8 +105,14 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
                         InvalidateRect(hw, null(), 0);
                     }
                 }
-                Some(Hit::Mode(sym)) => {
-                    SYM_MODE.set(sym);
+                Some(Hit::Tab(Tab::Clipboard)) => {
+                    let mut rc: RECT = zeroed();
+                    GetWindowRect(hw, &mut rc);
+                    close_picker();
+                    crate::hist::show_tab(TARGET.get(), POINT { x: rc.left, y: rc.top });
+                }
+                Some(Hit::Tab(tab)) => {
+                    MODE.set(tab);
                     SEL.set(0);
                     SCROLL.set(0);
                     SEL_ALL.set(false);
@@ -114,7 +120,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
                     InvalidateRect(hw, null(), 0);
                 }
                 Some(Hit::Cat(c)) => {
-                    CAT.set(c);
+                    if MODE.get() == Tab::Kaomoji { KCAT.set(c) } else { CAT.set(c) }
                     SEL.set(0);
                     SCROLL.set(0);
                     SEL_ALL.set(false);
@@ -138,7 +144,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
         WM_MOUSEWHEEL => {
             let steps = crate::bar_input::wheel_notches(i32::MIN + 1, wp); // a touchpad sends many small parts of a notch
             let by = 3 * steps.unsigned_abs() as usize;
-            let total_rows = current_items().len().div_ceil(COLS);
+            let total_rows = current_items().len().div_ceil(cols(MODE.get()));
             let vis = VISIBLE_ROWS.get();
             let cur = SCROLL.get();
             let next = if steps > 0 { cur.saturating_sub(by) } else { (cur + by).min(total_rows.saturating_sub(vis)) };
@@ -155,7 +161,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
         winrust_common::touch::WM_GESTURE => {
             if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, at_scale(|| crate::sc(28)).max(1)) {
                 if steps != 0 {
-                    let total_rows = current_items().len().div_ceil(COLS);
+                    let total_rows = current_items().len().div_ceil(cols(MODE.get()));
                     let vis = VISIBLE_ROWS.get();
                     let cur = SCROLL.get();
                     let next = if steps < 0 {

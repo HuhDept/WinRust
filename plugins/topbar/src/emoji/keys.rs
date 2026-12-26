@@ -108,7 +108,7 @@ pub(super) unsafe fn on_keydown(hw: HWND, vk: u16) {
             pick_char(items[idx]);
         }
         VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if n > 0 => {
-            let (sel, scroll) = arrow(vk, SEL.get(), SCROLL.get(), VISIBLE_ROWS.get(), n);
+            let (sel, scroll) = arrow(vk, SEL.get(), SCROLL.get(), VISIBLE_ROWS.get(), n, cols(MODE.get()));
             SEL.set(sel);
             SCROLL.set(scroll);
             InvalidateRect(hw, null(), 0);

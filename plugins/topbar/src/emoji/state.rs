@@ -1,10 +1,7 @@
 use super::*;
-use super::input::wnd_proc;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
-use std::sync::Once;
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, ClientToScreen, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH,
     FF_DONTCARE, GetMonitorInfoW, HFONT, MONITOR_DEFAULTTONEAREST, MONITORINFO,
@@ -21,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub(super) enum Hit {
     Close,
     Grip,
-    Mode(bool), // false = emoji, true = symbols
+    Tab(Tab),
     Cat(u8),
     Pick(usize),
     Quick(usize),
@@ -31,8 +28,9 @@ pub(super) enum Hit {
 thread_local! {
     pub(super) static HW: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(super) static TARGET: Cell<HWND> = const { Cell::new(null_mut()) };
-    pub(super) static SYM_MODE: Cell<bool> = const { Cell::new(false) };
+    pub(super) static MODE: Cell<Tab> = const { Cell::new(Tab::Emoji) };
     pub(super) static CAT: Cell<u8> = const { Cell::new(1) };
+    pub(super) static KCAT: Cell<u8> = const { Cell::new(0) }; // the group of kaomoji
     pub(super) static SEL: Cell<usize> = const { Cell::new(0) };
     pub(super) static SCROLL: Cell<usize> = const { Cell::new(0) };
     pub(super) static VISIBLE_ROWS: Cell<usize> = const { Cell::new(4) };
@@ -43,6 +41,16 @@ thread_local! {
     pub(super) static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// What a tab of this window has to offer.
+pub(super) fn pool(mode: Tab) -> &'static [Entry] {
+    match mode { Tab::Symbols => SYMBOLS, Tab::Kaomoji => KAOMOJI, _ => EMOJIS }
+}
+
+/// Cells in a row: kaomoji are wide.
+pub(super) fn cols(mode: Tab) -> usize { if mode == Tab::Kaomoji { 3 } else { COLS } }
+
+pub(super) fn cat() -> u8 { if MODE.get() == Tab::Kaomoji { KCAT.get() } else { CAT.get() } }
+
 pub(super) fn push_mru(v: &mut Vec<&'static str>, ch: &'static str) {
     v.retain(|&x| x != ch);
     v.insert(0, ch);
@@ -50,40 +58,40 @@ pub(super) fn push_mru(v: &mut Vec<&'static str>, ch: &'static str) {
 }
 
 #[cfg(test)]
-pub(super) fn filter_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str]) -> Vec<&'static str> {
-    filter_localized(sym_mode, cat, query, mru, lang!() == winrust_common::Lang::ZhTw)
+pub(super) fn filter_items(mode: Tab, cat: u8, query: &str, mru: &[&'static str]) -> Vec<&'static str> {
+    filter_localized(mode, cat, query, mru, lang!() == winrust_common::Lang::ZhTw)
 }
 
-pub(super) fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Vec<&'static str> {
+pub(super) fn filter_localized(mode: Tab, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Vec<&'static str> {
     let q = query.trim().to_ascii_lowercase();
-    let pool = if sym_mode { SYMBOLS } else { EMOJIS };
+    let pool = pool(mode);
     if !q.is_empty() {
         return pool
             .iter()
             .enumerate()
             .filter(|(i, e)| q.split_whitespace().all(|word| e.name.contains(word) || e.kw.contains(word) ||
-                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(word) || kw.contains(word)))))
+                (tw && labels_tw(mode).get(*i).is_some_and(|(_, name, kw)| name.contains(word) || kw.contains(word)))))
             .map(|(_, e)| e.ch)
             .collect();
     }
-    if sym_mode {
+    if mode == Tab::Symbols {
         return SYMBOLS.iter().map(|e| e.ch).collect();
     }
-    if cat == 0 {
+    if mode == Tab::Emoji && cat == 0 {
         return mru.to_vec();
     }
-    EMOJIS.iter().filter(|e| e.cat == cat).map(|e| e.ch).collect()
+    pool.iter().filter(|e| e.cat == cat).map(|e| e.ch).collect()
 }
 
 /// Where an arrow key puts the selection among `n` items, and the first row the grid must then show.
-pub(super) fn arrow(key: u16, sel: usize, scroll: usize, visible: usize, n: usize) -> (usize, usize) {
+pub(super) fn arrow(key: u16, sel: usize, scroll: usize, visible: usize, n: usize, cols: usize) -> (usize, usize) {
     let sel = match key {
         VK_LEFT => sel.saturating_sub(1),
-        VK_UP => sel.saturating_sub(COLS),
-        VK_DOWN => (sel + COLS).min(n - 1),
+        VK_UP => sel.saturating_sub(cols),
+        VK_DOWN => (sel + cols).min(n - 1),
         _ => (sel + 1).min(n - 1),
     };
-    let row = sel / COLS;
+    let row = sel / cols;
     // the nearest first row that has the selection's row on screen: the wheel may have left it on either side
     (sel, scroll.clamp(row.saturating_sub(visible.saturating_sub(1)), row))
 }
@@ -112,7 +120,7 @@ pub(super) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32,
 }
 
 /// The caret of `target` (else the pointer) and its monitor.
-unsafe fn anchor(target: HWND) -> (POINT, HMONITOR) {
+pub(super) unsafe fn anchor(target: HWND) -> (POINT, HMONITOR) {
     let mut pt = POINT { x: 0, y: 0 };
     let mut found = false;
     if !target.is_null() {
@@ -136,7 +144,7 @@ unsafe fn anchor(target: HWND) -> (POINT, HMONITOR) {
     (pt, MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST))
 }
 
-unsafe fn anchor_pos((pt, mon): (POINT, HMONITOR), w: i32, h: i32) -> (i32, i32) {
+pub(super) unsafe fn anchor_pos((pt, mon): (POINT, HMONITOR), w: i32, h: i32) -> (i32, i32) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(mon, &mut mi) != 0 {
@@ -173,53 +181,52 @@ pub(super) unsafe fn pick_char(ch: &'static str) {
     if inputs.is_empty() || SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) == 0 {
         return;
     }
-    if !SYM_MODE.get() && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.is_empty())) {
+    if MODE.get() == Tab::Emoji && (CAT.get() != 0 || QUERY.with_borrow(|q| !q.is_empty())) {
         MRU.with_borrow_mut(|v| { push_mru(v, ch); super::recent::save(v); });
         let hw = HW.get();
         if !hw.is_null() { InvalidateRect(hw, null(), 0); }
     }
 }
 
-pub(super) fn entry_name(sym_mode: bool, ch: &str) -> &'static str {
-    if lang!() == winrust_common::Lang::ZhTw {
-        return labels_tw(sym_mode).iter().find(|e| e.0 == ch).map(|e| e.1).unwrap_or("");
+pub(super) fn entry_name(mode: Tab, ch: &str) -> &'static str {
+    if mode != Tab::Kaomoji && lang!() == winrust_common::Lang::ZhTw {
+        return labels_tw(mode).iter().find(|e| e.0 == ch).map(|e| e.1).unwrap_or("");
     }
-    let pool = if sym_mode { SYMBOLS } else { EMOJIS };
-    pool.iter().find(|e| e.ch == ch).map(|e| e.name).unwrap_or("")
+    pool(mode).iter().find(|e| e.ch == ch).map(|e| e.name).unwrap_or("")
 }
 
 // Paint and input handlers share the last result without holding a borrow across Win32 calls.
 struct ItemCache {
-    sym_mode: bool,
+    mode: Tab,
     cat: u8,
     query: String,
     tw: bool,
     items: Rc<[&'static str]>,
 }
 
-fn cached_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Rc<[&'static str]> {
+fn cached_items(mode: Tab, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Rc<[&'static str]> {
     thread_local! {
         static CACHE: RefCell<Option<ItemCache>> = const { RefCell::new(None) };
     }
     let query = query.trim();
-    let recent = !sym_mode && cat == 0 && query.is_empty();
+    let recent = mode == Tab::Emoji && cat == 0 && query.is_empty();
     CACHE.with_borrow_mut(|cache| {
         if let Some(last) = cache.as_ref() {
-            if last.sym_mode == sym_mode && last.cat == cat && last.tw == tw
+            if last.mode == mode && last.cat == cat && last.tw == tw
                 && last.query.eq_ignore_ascii_case(query) && (!recent || last.items.as_ref() == mru)
             {
                 return Rc::clone(&last.items);
             }
         }
-        let items: Rc<[_]> = filter_localized(sym_mode, cat, query, mru, tw).into_iter().filter(|ch| sym_mode || super::font::has(ch)).collect();
-        *cache = Some(ItemCache { sym_mode, cat, query: query.to_owned(), tw, items: Rc::clone(&items) });
+        let items: Rc<[_]> = filter_localized(mode, cat, query, mru, tw).into_iter().filter(|ch| mode != Tab::Emoji || super::font::has(ch)).collect();
+        *cache = Some(ItemCache { mode, cat, query: query.to_owned(), tw, items: Rc::clone(&items) });
         items
     })
 }
 
 pub(super) fn current_items() -> Rc<[&'static str]> {
     let tw = lang!() == winrust_common::Lang::ZhTw;
-    QUERY.with_borrow(|q| MRU.with_borrow(|mru| cached_items(SYM_MODE.get(), CAT.get(), q, mru, tw)))
+    QUERY.with_borrow(|q| MRU.with_borrow(|mru| cached_items(MODE.get(), cat(), q, mru, tw)))
 }
 
 pub(super) unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT, bool, u32)]) -> bool {
@@ -239,83 +246,24 @@ pub(super) unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT
     )
 }
 
-/// Win+. / Win+;: opens the emoji picker near the active caret (or cursor), toggling closed if already open.
-pub unsafe fn show() {
-    static REG: Once = Once::new();
-    let cls = wide("topbar_emoji");
-    REG.call_once(|| {
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(wnd_proc),
-            hInstance: GetModuleHandleW(null()),
-            lpszClassName: cls.as_ptr(),
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            ..zeroed()
-        };
-        RegisterClassW(&wc);
-    });
-
-    let mut hw = HW.get();
-    if !hw.is_null() && IsWindowVisible(hw) != 0 {
-        close_picker();
-        return;
-    }
-
-    let target = GetForegroundWindow();
-    TARGET.set(target);
-    SEL.set(0);
-    SCROLL.set(0);
-    HOVER.set(None);
-    SEL_ALL.set(false);
-    QUERY.with_borrow_mut(|q| q.clear());
-
-    let anchor = anchor(target);
-    let (mut dpi, mut dy) = (96, 96);
-    windows_sys::Win32::UI::HiDpi::GetDpiForMonitor(anchor.1, 0, &mut dpi, &mut dy); // 0: MDT_EFFECTIVE_DPI
-    super::input::PICKER_SCALE.set(dpi as f32 / 96.0);
-    let (w, h) = super::input::at_scale(|| (sc(W_DP), sc(H_DP)));
-    if hw.is_null() {
-        hw = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            cls.as_ptr(),
-            null(),
-            WS_POPUP,
-            0, 0, w, h,
-            null_mut(), null_mut(), GetModuleHandleW(null()), null(),
-        );
-        if hw.is_null() {
-            return;
-        }
-        HW.set(hw);
-        let corner: i32 = 2; // DWMWCP_ROUND
-        DwmSetWindowAttribute(hw, 33, &corner as *const i32 as _, 4);
-    }
-
-    let (x, y) = anchor_pos(anchor, w, h);
-    SetWindowPos(hw, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
-    super::keys::OPEN_HW.store(hw as isize, Ordering::SeqCst);
-    super::input::sync_mouse_state();
-    SetTimer(hw, super::input::CLOSE_TIMER, super::input::CLOSE_POLL_MS, None);
-    InvalidateRect(hw, null(), 0);
-}
-
 #[cfg(test)]
 mod cache_tests {
     use super::*;
 
     #[test]
     fn reuses_equivalent_searches_and_refreshes_changed_inputs() {
-        let first = cached_items(false, 1, " Crab ", &[], false);
-        assert!(Rc::ptr_eq(&first, &cached_items(false, 1, "crab", &[], false)));
-        assert!(cached_items(false, 1, "螃蟹", &[], false).is_empty());
-        assert!(cached_items(false, 1, "螃蟹", &[], true).contains(&"🦀"));
+        let first = cached_items(Tab::Emoji, 1, " Crab ", &[], false);
+        assert!(Rc::ptr_eq(&first, &cached_items(Tab::Emoji, 1, "crab", &[], false)));
+        assert!(cached_items(Tab::Emoji, 1, "螃蟹", &[], false).is_empty());
+        assert!(cached_items(Tab::Emoji, 1, "螃蟹", &[], true).contains(&"🦀"));
         assert!(first.contains(&"🦀"));
 
-        for (sym, cat, mru) in [
-            (false, 1, &["🔥", "👍"]), (false, 0, &["🔥", "👍"]),
-            (false, 0, &["👍", "🔥"]), (true, 0, &["👍", "🔥"]),
+        for (mode, cat, mru) in [
+            (Tab::Emoji, 1, &["🔥", "👍"]), (Tab::Emoji, 0, &["🔥", "👍"]),
+            (Tab::Emoji, 0, &["👍", "🔥"]), (Tab::Symbols, 0, &["👍", "🔥"]),
         ] {
-            let all = filter_items(sym, cat, "", mru);
-            assert_eq!(cached_items(sym, cat, "", mru, false).to_vec(), all.into_iter().filter(|ch| sym || crate::emoji::font::has(ch)).collect::<Vec<_>>());
+            let all = filter_items(mode, cat, "", mru);
+            assert_eq!(cached_items(mode, cat, "", mru, false).to_vec(), all.into_iter().filter(|ch| mode != Tab::Emoji || crate::emoji::font::has(ch)).collect::<Vec<_>>());
         }
     }
 }

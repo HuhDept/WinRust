@@ -25,6 +25,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |
 | `discord.rs` | Discord's unread count, read from its window title ("(3) Discord \| Friends"). Under Explorer the app's own ove |
 | `emoji.rs` | Win+. / Win+; without Explorer (#581): borderless Windows 11 Fluent emoji & symbol picker. Captures the foregr |
+| `emoji/tabs.rs`, `emoji/kaomoji.rs` | the row of tabs Win+. and Win+V share (emoji, kaomoji, symbols, clipboard; a tab of the other window closes this one and opens that one in the same place); the kaomoji and ASCII emoticons. |
 | `emoji/recent.rs` | the emoji used last, saved for the next start of the bar. |
 | `emoji/font.rs` | leaves out the emoji that the font of this Windows does not have. |
 | `emoji_data.rs` | Generated from Unicode emoji-test.txt (fully-qualified, base emojis). |
