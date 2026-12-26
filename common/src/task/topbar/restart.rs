@@ -1,6 +1,6 @@
 //! Verify the session and keep the same registered task alive across a stale-bar restart.
 use super::*;
-use crate::proc::{kill, session_id};
+use crate::proc::session_id;
 
 fn target_session(caller: Option<u32>, mut sessions: impl Iterator<Item = Option<u32>>) -> Option<u32> {
     let id = sessions.next()??;
@@ -17,7 +17,7 @@ pub(super) fn runnable(definition: &ITaskDefinition, enabled: bool) -> Result<bo
 fn verified_task(folder: &ITaskFolder, sid: &str) -> Result<Option<IRegisteredTask>> {
     let Some(task) = registered(folder)? else { return Ok(None) };
     let definition = unsafe { task.Definition()? };
-    installed_principal(&definition, Some(sid))?;
+    installed_principal(&definition, sid)?;
     Ok(runnable(&definition, unsafe { task.Enabled()? } == VARIANT_TRUE)?.then_some(task))
 }
 
@@ -33,13 +33,15 @@ pub(crate) fn restart_stale(caller: Option<u32>, pids: &[u32]) -> std::result::R
     // A deployment has no desktop token for the Run-only fallback.
     let interactive = caller == Some(target);
     if task.is_none() && !interactive { return Err(failed()); }
-    for &pid in pids { kill(pid); }
-    std::thread::sleep(std::time::Duration::from_millis(250));
+    for &pid in pids { stop_and_wait(pid, &exe, Some(target))?; }
     if let Some(task) = task {
-        let run = unsafe { task.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, target as i32, &BSTR::new()) };
-        if run.is_ok() { return Ok(()); }
+        // Scheduler can still be processing the exit of an IgnoreNew task.
+        for _ in 0..2 {
+            let run = unsafe { task.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, target as i32, &BSTR::new()) };
+            if run.is_ok() && wait_for_bar(target) { return Ok(()); }
+        }
     }
-    if interactive && crate::launch::program(&exe.to_string_lossy()) { Ok(()) } else { Err(failed()) }
+    if interactive && crate::launch::program(&exe.to_string_lossy()) && wait_for_bar(target) { Ok(()) } else { Err(failed()) }
 }
 
 #[cfg(test)]

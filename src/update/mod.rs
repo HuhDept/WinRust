@@ -10,7 +10,7 @@ mod engine;
 mod manifest;
 mod schedule;
 mod swap;
-pub(crate) use swap::target_files;
+pub(crate) use swap::{recover_install, swap_and_start, target_files};
 use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, combine_outcomes, available_version, needs_update, place_own};
 use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
 use manifest::{marker_outdated, sha256_hex, ver};
@@ -35,7 +35,7 @@ use release_targets::*;
 use stage2::*;
 use watch::*;
 
-pub(crate) use apply::{autoupdate, autoupdate_apply, swap_installed};
+pub(crate) use apply::{autoupdate, autoupdate_apply, lock_install};
 pub(crate) use settings::{
     manual_check, probe_latest, set_autoupdate, set_notify_only, sync_updater_presence,
     tracked_version, updater_sync,

@@ -48,9 +48,18 @@ pub(crate) fn target_files(t: &Path) -> Vec<PathBuf> {
 
 /// A swap cut between its two renames leaves no exe, only `.old*` and `.new`: puts the version it had just moved aside back.
 pub(crate) fn recover(t: &Path) {
-    if t.try_exists().is_ok_and(|e| !e) && let Some((_, old)) = olds(t).pop() {
-        let _ = fs::rename(old, t);
+    let _ = recover_install(t);
+}
+
+/// The installer must distinguish a new install from an interrupted update before enabling first-install cleanup.
+pub(crate) fn recover_install(t: &Path) -> Result<bool, String> {
+    let err = |e| format!("{}: {e}", t.display());
+    if t.try_exists().map_err(err)? {
+        return if t.is_file() { Ok(true) } else { Err(t.display().to_string()) };
     }
+    let Some((_, old)) = olds(t).pop() else { return Ok(false) };
+    fs::rename(old, t).map_err(err)?;
+    Ok(true)
 }
 
 /// Only remove leftovers belonging to this target. Keep the backups if recovery failed.
@@ -65,6 +74,21 @@ pub(crate) fn sweep_target(t: &Path, restore: bool) {
 }
 
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
+    swap_files(new, targets).map(|_| ())
+}
+
+/// Keep the exact backup until the replacement has started. On failure restart the restored copy.
+pub(crate) fn swap_and_start(new: &Path, dst: &Path, start: impl Fn(bool) -> Result<(), String>) -> Result<(), String> {
+    let old = swap_files(new, &[dst.to_owned()])?.pop().unwrap();
+    if let Err(e) = start(false) {
+        fs::rename(&old, dst).map_err(|r| format!("{e} ({}: {r})", old.display()))?;
+        start(true).map_err(|r| format!("{e} ({}: {r})", dst.display()))?;
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn swap_files(new: &Path, targets: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     for t in targets {
         let stage = with_ext(t, "new");
@@ -93,7 +117,7 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    Ok(done.into_iter().map(|(_, path)| path).collect())
 }
 
 /// Removes a folder, trying again for up to `tries` x 100 ms: a program that was just ended holds its exe a little longer.
@@ -321,6 +345,32 @@ mod tests {
         assert!(swap_all(&n, &[a.clone(), b]).is_err());
         assert_eq!(fs::read_to_string(&a).unwrap(), "old");
         assert!(!d.join("a.exe.new").exists() && !d.join("b.exe.new").exists());
+    }
+
+    #[test]
+    fn interrupted_install_and_failed_launch_keep_the_working_version() {
+        let d = dir("bar-restart");
+        let t = d.join("bar.exe");
+        let src = d.join("payload");
+        fs::write(&src, b"broken").unwrap();
+        assert!(!recover_install(&t).unwrap());
+        fs::write(with_ext(&t, "old42"), b"good").unwrap();
+        fs::write(with_ext(&t, "new"), b"partial").unwrap();
+        assert!(recover_install(&t).unwrap());
+        let calls = std::cell::Cell::new(0);
+        let result = swap_and_start(&src, &t, |restored| {
+            calls.set(calls.get() + 1);
+            if restored {
+                assert_eq!(fs::read(&t).unwrap(), b"good");
+                Ok(())
+            } else {
+                assert_eq!(fs::read(&t).unwrap(), b"broken");
+                Err("launch".into())
+            }
+        });
+        assert_eq!(result, Err("launch".into()));
+        assert_eq!(calls.get(), 2);
+        assert_eq!(fs::read(&t).unwrap(), b"good");
     }
 
     #[test]

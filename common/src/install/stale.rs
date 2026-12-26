@@ -186,6 +186,7 @@ pub fn restart_stale_component(
         } else if path.is_file() {
             let file_name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             let (task, should_relaunch) = match file_name.as_str() {
+                #[cfg(not(feature = "task"))]
                 "topbar.exe" => (Some("topbar"), true),
                 "reshell.exe" => (Some("reshell"), true),
                 "rs-launcher.exe" => (Some("rs-launcher"), true),

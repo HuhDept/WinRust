@@ -63,9 +63,8 @@ fn already_running() -> String {
 }
 
 /// A plugin install uses the same staging names as automatic updates.
-pub(crate) fn swap_installed(src: &Path, dst: &Path) -> Result<(), String> {
-    let _lock = UpdateLock::acquire().ok_or_else(already_running)?;
-    swap::swap_all(src, &[dst.to_owned()])
+pub(crate) fn lock_install() -> Result<impl Drop, String> {
+    UpdateLock::acquire().ok_or_else(already_running)
 }
 
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.

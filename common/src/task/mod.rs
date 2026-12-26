@@ -36,23 +36,25 @@ pub fn root() -> Result<Folder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    run_task(name, None).map(|_| ())
+    // Topbar launches require the verified, session-specific paths below or in restart_stale.
+    if name.eq_ignore_ascii_case("topbar") { return Err(name.into()); }
+    let folder = root()?;
+    unsafe { folder.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }
+        .map(|_| ())
+        .map_err(|e| format!("task {name}: {e}"))
 }
 
 /// True only if the verified task started and can also replace a Run entry at sign-in.
-pub fn run_installed_bar(sid: &str) -> Result<bool, String> {
-    run_task("topbar", Some(sid))
-}
-
-fn run_task(name: &str, installed_for: Option<&str>) -> Result<bool, String> {
+pub fn run_installed_bar(sid: &str, session: u32) -> Result<bool, String> {
+    use windows::Win32::System::TaskScheduler::TASK_RUN_USE_SESSION_ID;
     let folder = root()?;
     unsafe {
-        folder.GetTask(&BSTR::from(name)).and_then(|t| {
-            let automatic = name == "topbar" && topbar::check_before_run(&t, installed_for)?;
-            t.Run(&VARIANT::default()).map(|_| automatic)
+        folder.GetTask(&BSTR::from("topbar")).and_then(|t| {
+            let automatic = topbar::check_before_run(&t, sid)?;
+            t.RunEx(&VARIANT::default(), TASK_RUN_USE_SESSION_ID.0, session as i32, &BSTR::new()).map(|_| automatic)
         })
     }
-    .map_err(|e| format!("task {name}: {e}"))
+    .map_err(|e| format!("task topbar: {e}"))
 }
 
 /// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.

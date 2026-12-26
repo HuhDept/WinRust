@@ -9,6 +9,8 @@ use windows::core::{BSTR, Interface, Result};
 mod text;
 pub use text::{heading, label, search_text, timing, warning};
 mod settings;
+mod process;
+pub use process::{stop_and_wait, wait_for_bar};
 mod restart;
 pub(crate) use restart::restart_stale;
 pub use settings::*;
@@ -49,7 +51,7 @@ fn registered(folder: &ITaskFolder) -> Result<Option<IRegisteredTask>> {
 pub fn existing_level(folder: &ITaskFolder, sid: &str) -> Result<Option<bool>> {
     let Some(task) = registered(folder)? else { return Ok(None) };
     let definition = unsafe { task.Definition()? };
-    let (principal, _) = installed_principal(&definition, Some(sid))?;
+    let (principal, _) = installed_principal(&definition, sid)?;
     level(&principal).map(Some)
 }
 
@@ -57,15 +59,15 @@ fn executable() -> std::path::PathBuf {
     std::path::PathBuf::from(crate::launch::program_files_dir()).join(r"topbar\topbar.exe")
 }
 
-fn matches_task(sid: Option<&str>, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
+fn matches_task(sid: &str, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
     logon == TASK_LOGON_INTERACTIVE_TOKEN && count == 1 && args.is_empty() && cwd.is_empty()
         && executable().to_str().is_some_and(|p| path.eq_ignore_ascii_case(p))
         && matches_user(sid, user)
 }
 
-fn matches_user(sid: Option<&str>, user: &str) -> bool {
+fn matches_user(sid: &str, user: &str) -> bool {
     !user.is_empty() && !user.contains('\0')
-        && sid.is_none_or(|sid| !sid.is_empty() && (user == sid || (!valid_sid(user) && account::name_sid(user).as_deref() == Some(sid))))
+        && !sid.is_empty() && (user == sid || (!valid_sid(user) && account::name_sid(user).as_deref() == Some(sid)))
 }
 
 fn current_sid() -> Result<String> {
@@ -96,8 +98,8 @@ fn principal_sid(xml: &str) -> Option<String> {
     None
 }
 
-/// The principal of a definition, only when it is the plain logon task the installer registers for `sid` (`None`: any user).
-fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Result<(IPrincipal, TASK_LOGON_TYPE)> {
+/// The principal of a definition, only when it is the plain logon task the installer registers for `sid`.
+fn installed_principal(definition: &ITaskDefinition, sid: &str) -> Result<(IPrincipal, TASK_LOGON_TYPE)> {
     unsafe {
         let principal = definition.Principal()?;
         let mut user = BSTR::new();
@@ -130,16 +132,8 @@ fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Resul
         let mut target = BSTR::new();
         trigger.UserId(&mut target)?;
         // Even in session zero the trigger must belong to the task principal.
-        if !matches_user(Some(&principal_id), &target.to_string()) { return Err(E_INVALIDARG.into()); }
+        if !matches_user(&principal_id, &target.to_string()) { return Err(E_INVALIDARG.into()); }
         Ok((principal, logon))
-    }
-}
-
-fn restart_owner(session: Option<u32>) -> Result<Option<String>> {
-    match session {
-        Some(0) => Ok(None), // SSH or SYSTEM deployment starts the task in its owner's session.
-        Some(id) => account::session_sid(id).map(Some).ok_or_else(|| E_INVALIDARG.into()),
-        None => Err(E_INVALIDARG.into()),
     }
 }
 
@@ -155,15 +149,25 @@ fn logon_enabled(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
     Ok(enabled && active == VARIANT_TRUE && start.is_empty() && end.is_empty())
 }
 
-/// A restart runs the task only if it starts the bar.
-pub(super) fn check_before_run(task: &IRegisteredTask, installed_for: Option<&str>) -> Result<bool> {
-    let definition = unsafe { task.Definition()? };
-    if let Some(sid) = installed_for {
-        installed_principal(&definition, Some(sid))?;
-        return logon_enabled(&definition, unsafe { task.Enabled()? } == VARIANT_TRUE);
+// A manual start on AC cannot prove that the task will start at sign-in on battery.
+fn replaces_run(definition: &ITaskDefinition, enabled: bool) -> Result<bool> {
+    if !logon_enabled(definition, enabled)? { return Ok(false); }
+    let mut restricted = [VARIANT_FALSE; 4];
+    unsafe {
+        let settings = definition.Settings()?;
+        settings.DisallowStartIfOnBatteries(&mut restricted[0])?;
+        settings.StopIfGoingOnBatteries(&mut restricted[1])?;
+        settings.RunOnlyIfIdle(&mut restricted[2])?;
+        settings.RunOnlyIfNetworkAvailable(&mut restricted[3])?;
     }
-    let sid = restart_owner(crate::proc::session_id(std::process::id()))?;
-    installed_principal(&definition, sid.as_deref()).map(|_| false)
+    Ok(restricted == [VARIANT_FALSE; 4])
+}
+
+/// A restart runs the task only if it starts the bar.
+pub(super) fn check_before_run(task: &IRegisteredTask, sid: &str) -> Result<bool> {
+    let definition = unsafe { task.Definition()? };
+    installed_principal(&definition, sid)?;
+    replaces_run(&definition, unsafe { task.Enabled()? } == VARIANT_TRUE)
 }
 
 fn set_level(principal: &IPrincipal, on: bool) -> Result<()> {
@@ -180,7 +184,7 @@ fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
         let name = BSTR::from("topbar");
         let task = folder.GetTask(&name)?;
         let definition = task.Definition()?;
-        let (principal, logon) = installed_principal(&definition, Some(&sid))?;
+        let (principal, logon) = installed_principal(&definition, &sid)?;
         if !logon_enabled(&definition, task.Enabled()? == VARIANT_TRUE)? { return Err(E_INVALIDARG.into()); }
         let current = level(&principal)?;
         let Some(on) = change.filter(|&on| on != current) else { return Ok(current) };
@@ -221,13 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn only_session_zero_may_restart_without_an_owner() {
-        assert_eq!(restart_owner(Some(0)).unwrap(), None);
-        assert!(restart_owner(None).is_err());
-        assert!(restart_owner(Some(0x7fff_ffff)).is_err());
-    }
-
-    #[test]
     fn topbar_admin_accepts_only_the_two_exact_commands() {
         let parse = |line: &str| requested(&line.split(' ').map(String::from).collect::<Vec<_>>());
         assert_eq!(parse("topbar-admin on"), Some(true));
@@ -252,26 +249,29 @@ mod tests {
             principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN).unwrap();
             let action: IExecAction = definition.Actions().unwrap().Create(TASK_ACTION_EXEC).unwrap().cast().unwrap();
             action.SetPath(&BSTR::from(executable().to_str().unwrap())).unwrap();
-            assert!(installed_principal(&definition, Some(sid)).is_err()); // on demand only
+            assert!(installed_principal(&definition, sid).is_err()); // on demand only
             let trigger: ILogonTrigger = definition.Triggers().unwrap().Create(TASK_TRIGGER_LOGON).unwrap().cast().unwrap();
             trigger.SetUserId(&BSTR::from("S-1-5-18")).unwrap();
-            assert!(installed_principal(&definition, Some(sid)).is_err());
-            assert!(installed_principal(&definition, None).is_err());
+            assert!(installed_principal(&definition, sid).is_err());
+            assert!(installed_principal(&definition, "").is_err());
             trigger.SetUserId(&BSTR::from(sid)).unwrap();
             trigger.SetEnabled(VARIANT_FALSE).unwrap();
             assert!(!logon_enabled(&definition, true).unwrap());
             trigger.SetEnabled(VARIANT_TRUE).unwrap();
             assert!(!logon_enabled(&definition, false).unwrap());
             assert!(logon_enabled(&definition, true).unwrap());
+            let settings = definition.Settings().unwrap();
+            settings.SetDisallowStartIfOnBatteries(VARIANT_TRUE).unwrap();
+            assert!(!replaces_run(&definition, true).unwrap());
+            settings.SetDisallowStartIfOnBatteries(VARIANT_FALSE).unwrap();
+            settings.SetStopIfGoingOnBatteries(VARIANT_FALSE).unwrap();
+            assert!(replaces_run(&definition, true).unwrap());
             for on in [true, false] {
                 set_level(&principal, on).unwrap();
-                let (read_back, _) = installed_principal(&definition, Some(sid)).unwrap();
+                let (read_back, _) = installed_principal(&definition, sid).unwrap();
                 assert_eq!(level(&read_back).unwrap(), on);
             }
-            // None is a restart from session 0, which has no user
-            for sid in [Some(sid), None] {
-                assert!(installed_principal(&definition, sid).is_ok());
-            }
+            assert!(installed_principal(&definition, sid).is_ok());
             definition.Settings().unwrap().SetAllowDemandStart(VARIANT_FALSE).unwrap();
             assert!(!restart::runnable(&definition, true).unwrap());
             definition.Settings().unwrap().SetAllowDemandStart(VARIANT_TRUE).unwrap();
@@ -282,14 +282,12 @@ mod tests {
             trigger.SetStartBoundary(&BSTR::from("2000-01-01T00:00:00")).unwrap();
             trigger.SetEndBoundary(&BSTR::new()).unwrap();
             assert!(!logon_enabled(&definition, true).unwrap());
-            assert!(installed_principal(&definition, Some("S-1-5-18")).is_err());
+            assert!(installed_principal(&definition, "S-1-5-18").is_err());
             action.SetPath(&BSTR::from(r"C:\other\topbar.exe")).unwrap();
-            assert!(installed_principal(&definition, Some(sid)).is_err());
+            assert!(installed_principal(&definition, sid).is_err());
             action.SetPath(&BSTR::from(executable().to_str().unwrap())).unwrap();
             action.SetArguments(&BSTR::from("--restore")).unwrap();
-            for sid in [Some(sid), None] {
-                assert!(installed_principal(&definition, sid).is_err());
-            }
+            assert!(installed_principal(&definition, sid).is_err());
         }
     }
 
@@ -310,14 +308,14 @@ mod tests {
         let token = TASK_LOGON_INTERACTIVE_TOKEN;
         let exe = executable();
         let path = exe.to_str().unwrap();
-        assert!(matches_task(Some(sid), sid, token, 1, &path.to_uppercase(), "", ""));
-        assert!(!matches_task(Some(sid), "S-1-5-18", token, 1, path, "", ""));
-        assert!(matches_task(None, "S-1-5-18", token, 1, path, "", ""));
-        assert!(!matches_task(None, "", token, 1, path, "", ""));
-        assert!(!matches_task(Some(sid), sid, TASK_LOGON_PASSWORD, 1, path, "", ""));
-        assert!(!matches_task(Some(sid), sid, token, 2, path, "", ""));
-        assert!(!matches_task(Some(sid), sid, token, 1, r"C:\temp\topbar.exe", "", ""));
-        assert!(!matches_task(Some(sid), sid, token, 1, path, "--restore", ""));
-        assert!(!matches_task(Some(sid), sid, token, 1, path, "", r"C:\temp"));
+        assert!(matches_task(sid, sid, token, 1, &path.to_uppercase(), "", ""));
+        assert!(!matches_task(sid, "S-1-5-18", token, 1, path, "", ""));
+        assert!(!matches_task("", "S-1-5-18", token, 1, path, "", ""));
+        assert!(!matches_task(sid, "", token, 1, path, "", ""));
+        assert!(!matches_task(sid, sid, TASK_LOGON_PASSWORD, 1, path, "", ""));
+        assert!(!matches_task(sid, sid, token, 2, path, "", ""));
+        assert!(!matches_task(sid, sid, token, 1, r"C:\temp\topbar.exe", "", ""));
+        assert!(!matches_task(sid, sid, token, 1, path, "--restore", ""));
+        assert!(!matches_task(sid, sid, token, 1, path, "", r"C:\temp"));
     }
 }
