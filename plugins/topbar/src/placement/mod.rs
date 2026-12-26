@@ -195,6 +195,7 @@ pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) {
 /// Explorer and display changes can reset the work area after the bar has already claimed its edge.
 pub(super) unsafe fn work_area_drifted() -> bool {
     let Some(want) = cached_work(BAR_WORK.get()) else { return false };
+    if screen_owned() { return false; }
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let hmon = MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST);
@@ -252,7 +253,7 @@ mod unlock;
 
 use fit::fit_maximized;
 pub(crate) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
-pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
+pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, refit_strays, workspace};
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};
 

@@ -195,3 +195,17 @@ pub(crate) unsafe fn fit_restored(w: HWND) {
     SetWindowPos(w, null_mut(), work.left, work.top, work.right - work.left, work.bottom - work.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
 }
 
+/// Maximized windows that kept the monitor-sized frame of a fullscreen state (a browser leaving F11 fullscreen, a
+/// screenshot overlay closing) still have their top edge under the bar although the work area is right again: the
+/// work area did not change, so `set_work_area` never re-seated them. Fit them back without restoring (#569's case).
+pub(crate) unsafe fn refit_strays() {
+    let Some(want) = cached_work(BAR_WORK.get()) else { return };
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let mon = MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST);
+    if GetMonitorInfoW(mon, &mut mi) == 0 {
+        return;
+    }
+    let wf = WorkFit { mon, screen: mi.rcMonitor, old: want, want, refit_all: true };
+    EnumWindows(Some(fit_maximized), &wf as *const WorkFit as isize);
+}

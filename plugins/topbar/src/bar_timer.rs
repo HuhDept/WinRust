@@ -155,6 +155,14 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         }
         _ if wp == HOST_TIMER => host_back(hwnd),
         _ if wp == UNLOCK_TIMER => unlock_look(hwnd),
+        _ if wp == DRIFT_DEBOUNCE_TIMER => {
+            // Explorer broadcasts SPI_SETWORKAREA several times while a fullscreen app or capture overlay opens and
+            // closes: fuse the burst into one correction instead of spending the whole budget on one transition
+            KillTimer(hwnd, DRIFT_DEBOUNCE_TIMER);
+            if work_area_drifted() && may_fix_drift() {
+                fix_work_area_drift(hwnd);
+            }
+        }
         _ if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
@@ -248,7 +256,12 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             hide_taskbar_if_shown();
             desk_icons::ensure();
             tray::appbar::prune_dead();
-            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+            if work_area_drifted() {
+                if may_fix_drift() { fix_work_area_drift(hwnd); }
+            } else if !screen_owned() {
+                note_work_area_healthy();
+                refit_strays();
+            }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();

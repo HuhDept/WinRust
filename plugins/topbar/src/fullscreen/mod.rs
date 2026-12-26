@@ -13,12 +13,14 @@ thread_local! {
 
 
 mod autohide;
+mod capture;
 mod detect;
 mod dock;
 mod exclusive;
 mod rules;
 
 pub(crate) use autohide::{AutoHideState, KeepOpen, classic_menu_on, keep_bar_awake, on_monitor, pointer_over_secondary_popup, primary_keep_open, primary_over_edge, should_dismiss_tray_flyout, step_primary_autohide, tray_in_use};
+pub(crate) use capture::capture_overlay_fullscreen;
 pub(crate) use detect::{desktop_class, fullscreen_now, fullscreen_monitors, bare, covers_monitor};
 pub(crate) use exclusive::{exclusive_fullscreen, quns_exclusive_fullscreen, quns_fullscreen};
 #[cfg(test)]
@@ -31,6 +33,15 @@ pub(crate) use exclusive::{quns_is_exclusive_fullscreen, quns_is_fullscreen};
 pub(crate) use dock::{bar_revealed, clear_bar_reveal, front_covers, fs_update, hide_delay, keep_in_place, toggle_bar_reveal};
 #[cfg(test)]
 pub(crate) use dock::{in_the_way, hide_for_fullscreen};
+
+/// True while a fullscreen app, the WinRust clip overlay, or a capture overlay owns the screen. Windows sets the
+/// work area to the whole monitor for them: that is not drift to correct, and the maximized windows are left alone
+/// until the fullscreen state is over. Fighting it used up the correction budget mid-transition, so leaving
+/// fullscreen was left uncorrected for up to a minute (a browser restored with its top edge under the bar).
+pub(crate) unsafe fn screen_owned() -> bool {
+    let bar = BAR.load(Relaxed) as HWND;
+    FULLSCREEN.load(Relaxed) || clip::running() || capture_overlay_fullscreen() || (!bar.is_null() && fullscreen_now(bar))
+}
 
 #[cfg(test)]
 mod quns_tests {

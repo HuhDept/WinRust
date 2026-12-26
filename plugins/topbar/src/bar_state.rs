@@ -75,6 +75,7 @@ pub(crate) const BRIGHTNESS_SET: u32 = WM_APP + 32; // posted by bar_wheel's wor
 pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held: previous layout)
 pub(crate) const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 pub(crate) const DIM_TIMER: usize = 49; // idle taskbar dimming fade and hover poll
+pub(crate) const DRIFT_DEBOUNCE_TIMER: usize = 50; // fuses a burst of work-area notices into one correction
 pub(crate) const DIM_CHANGED: u32 = WM_APP + 28; // dim settings updated
 pub(crate) const LANG_TIMER: usize = 10; // 9 is the charging animation
 pub(crate) const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
