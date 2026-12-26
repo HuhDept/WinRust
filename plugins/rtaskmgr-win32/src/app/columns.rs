@@ -40,7 +40,7 @@ impl App {
         let shown = order::shown(&self.col_order(page));
         let mut v: Vec<MI> = columns(page).iter().enumerate().skip(1).map(|(i, c)| MI::Check(c.title, Act::ToggleCol(i), shown.contains(&i))).collect();
         v.push(MI::Sep);
-        v.push(MI::Item(t!("Вернуть колонки по умолчанию", "Reset columns", ja: "列を既定に戻す", pt: "Restaurar colunas", zh: "恢复默认列", es: "Restablecer columnas", de: "Spalten zurücksetzen", fr: "Réinitialiser les colonnes", tr: "Sütunları sıfırla", tw: "重設欄位", cs: "Obnovit sloupce", ko: "열 초기화", uk: "Скинути стовпці"), Act::ResetCols));
+        v.push(MI::Item(t!("Вернуть колонки по умолчанию", "Reset columns", ar: "إعادة تعيين الأعمدة", ja: "列を既定に戻す", pt: "Restaurar colunas", zh: "恢复默认列", es: "Restablecer columnas", de: "Spalten zurücksetzen", fr: "Réinitialiser les colonnes", tr: "Sütunları sıfırla", tw: "重設欄位", cs: "Obnovit sloupce", ko: "열 초기화", uk: "Скинути стовпці"), Act::ResetCols));
         v
     }
 
@@ -115,12 +115,19 @@ impl App {
         }
     }
 
-    /// The mouse was taken away in the middle of a drag (Alt+Tab, a message box): the column stays where it was.
+    /// The mouse was taken away in the middle of a drag (Alt+Tab, a message box): a moved column stays where it was, a
+    /// width or the scroll bar stays as it is now. The button goes up elsewhere, so nobody else ends the drag.
     pub fn on_capture_lost(&self) {
-        if let Ok(mut ui) = self.ui.try_borrow_mut() {
-            if ui.head_drag.take().is_some() {
-                self.invalidate();
-            }
+        let (any, resized) = {
+            let Ok(mut ui) = self.ui.try_borrow_mut() else { return };
+            let resized = ui.col_drag.take().is_some();
+            (ui.head_drag.take().is_some() | ui.drag.take().is_some() | resized, resized)
+        };
+        if resized {
+            self.save_settings();
+        }
+        if any {
+            self.invalidate();
         }
     }
 

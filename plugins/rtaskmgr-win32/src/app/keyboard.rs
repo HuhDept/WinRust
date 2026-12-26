@@ -19,6 +19,9 @@ impl App {
         if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().page == Page::Performance {
             return self.do_act(Act::CopyPerf);
         }
+        if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().sel.is_some() {
+            return self.do_act(Act::CopyRow);
+        }
         if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
             unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
             return;
@@ -230,13 +233,26 @@ impl App {
         self.ticked(notes);
     }
 
+    pub fn update_tray_meter(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.update(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
+    pub fn restore_tray_icon(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.restore(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
     fn ticked(&self, mut notes: Vec<String>) {
+        self.update_tray_meter();
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
         notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {
             let msg = notes.join("; ");
             self.toast(&msg);
-            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
+            self.tray.show(&msg, Some(t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань")), None, None);
         }
         if self.hidden() {
             return; // the table, the page lists and the repaint wait until the window is shown

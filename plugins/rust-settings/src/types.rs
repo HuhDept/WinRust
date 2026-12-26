@@ -33,7 +33,7 @@ pub(crate) enum Row {
     /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
     Optional(String, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
-    Styles(u8),
+    Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
@@ -119,7 +119,7 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    Look(u8), // a setting of the WinRust bar, see look.rs
+    Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
@@ -143,7 +143,7 @@ pub(crate) enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-pub(crate) const LANGS: [winrust_common::Lang; 13] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk];
+pub(crate) const LANGS: [winrust_common::Lang; 14] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar];
 
 #[derive(Clone)]
 pub(crate) enum Cmd {
@@ -177,7 +177,7 @@ pub(crate) enum Cmd {
     Video(live::Video),
     LiveOff,
     /// Wallpaper Engine's own window.
-    Engine,
+    Engine, MoreWalls, // MoreWalls: every wallpaper, or only the first ones again
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     /// Removes one of the user's own videos after a second click on its trash button.

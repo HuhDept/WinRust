@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::*,
+    System::{DataExchange::*, Memory::*},
     UI::{
         Controls::{Dialogs::*, EM_SETEXTENDEDSTYLE, EM_SETLIMITTEXT, EM_SETSEL, ES_EX_CONVERT_EOL_ON_PASTE},
         Input::KeyboardAndMouse::{EnableWindow, GetKeyState, SetFocus, VK_CONTROL, VK_ESCAPE, VK_RETURN, VK_TAB},
@@ -11,6 +12,29 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
+
+/// Puts `text` on the clipboard.
+pub fn copy_text(h: HWND, text: &str) {
+    const CF_UNICODETEXT: u32 = 13;
+    let text = w(text);
+    unsafe {
+        if OpenClipboard(h) == 0 {
+            return;
+        }
+        EmptyClipboard();
+        let block = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
+        let to = GlobalLock(block);
+        if !to.is_null() {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), to.cast(), text.len());
+            GlobalUnlock(block);
+        }
+        // the clipboard owns the block from here on
+        if to.is_null() || SetClipboardData(CF_UNICODETEXT, block).is_null() {
+            GlobalFree(block);
+        }
+        CloseClipboard();
+    }
+}
 
 // ---- dialogs ----
 fn file_dialog(owner: HWND, save: bool, initial: &str, filter: &str) -> Option<std::path::PathBuf> {
@@ -109,7 +133,7 @@ fn ask(owner: HWND, title: &str, initial: &str, lines: bool) -> Option<String> {
         return None;
     };
     let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
-    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", tw: "取消", uk: "Скасувати", es: "Cancelar", fr: "Annuler", de: "Abbrechen", tr: "İptal"), WS_TABSTOP, 0, IDCANCEL as usize);
+    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", ar: "إلغاء الأمر", tw: "取消", uk: "Скасувати", es: "Cancelar", fr: "Annuler", de: "Abbrechen", tr: "İptal"), WS_TABSTOP, 0, IDCANCEL as usize);
     let (cx, cy) = client(h);
     place(edit, px(12), px(16), cx - px(24), if lines { cy - px(68) } else { px(24) });
     place(ok, cx - px(196), cy - px(40), px(90), px(28));

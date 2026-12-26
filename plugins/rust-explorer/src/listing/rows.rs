@@ -32,16 +32,20 @@ fn resort(list: HWND, col: usize, asc: bool) -> usize {
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
     let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
+    let mut focus_idx = None;
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
+            let is_focus = !r.hdr && focus.as_deref() == Some(r.name.as_str());
+            if is_focus { focus_idx = Some(i); }
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
-                | (if !r.hdr && focus.as_deref() == Some(r.name.as_str()) { LVIS_FOCUSED } else { 0 });
+                | (if is_focus { LVIS_FOCUSED } else { 0 });
             if state == 0 { continue; }
             item.stateMask = state;
             item.state = state;
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
+    put(list, LVM_SETSELECTIONMARK, 0, focus_idx.map_or(-1, |i| i as isize));
     n
 }
 
@@ -61,15 +65,19 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
 pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir { return t!("Папка с файлами", "File folder", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
+    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
+    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
 }
 
-/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB.
+/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
 pub(crate) fn size_text(b: u64) -> String {
-    const MB: u64 = 1 << 20;
-    if b < MB { format!("{} KB", b.div_ceil(1024)) } else if b < 1 << 30 { format!("{:.1} MB", b as f64 / MB as f64) } else { format!("{:.2} GB", b as f64 / (1u64 << 30) as f64) }
+    match b {
+        0..0x10_0000 => format!("{} KB", b.div_ceil(1024)),
+        0x10_0000..0x4000_0000 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
+        0x4000_0000..0x100_0000_0000 => format!("{:.2} GB", b as f64 / (1u64 << 30) as f64),
+        _ => format!("{:.2} TB", b as f64 / (1u64 << 40) as f64),
+    }
 }
 
 pub(crate) fn date_text(ft: u64) -> String {
@@ -165,25 +173,33 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
     exact::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
+fn row_eq(a: &Row, b: &Row) -> bool {
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.display_date == b.display_date && a.grp == b.grp
+}
+
+#[cfg(test)]
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
-    shown.len() != fresh.len()
-        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.display_date != b.display_date || a.grp != b.grp)
+    shown.len() != fresh.len() || shown.iter().zip(fresh).any(|(a, b)| !row_eq(a, b))
 }
 
 pub(super) fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
     ST.with_borrow(|st| {
         if st.dir != *dir { return true; }
-        let mut shown: Vec<&Row> = Vec::with_capacity(fresh.len());
+        let mut i = 0;
         for r in &st.rows {
             if r.hdr {
                 if let Some(bucket) = usize::try_from(r.grp).ok().and_then(|g| st.hidden.get(g)) {
-                    shown.extend(bucket.iter());
+                    for h in bucket {
+                        if fresh.get(i).is_none_or(|b| !row_eq(h, b)) { return true; }
+                        i += 1;
+                    }
                 }
             } else {
-                shown.push(r);
+                if fresh.get(i).is_none_or(|b| !row_eq(r, b)) { return true; }
+                i += 1;
             }
         }
-        rows_differ(&shown, fresh)
+        i != fresh.len()
     })
 }
 
