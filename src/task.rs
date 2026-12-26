@@ -3,7 +3,7 @@
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 pub use winrust_common::task::{root, run};
-use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_CREATION, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
+use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
@@ -63,36 +63,12 @@ impl Task<'_> {
 
     /// Creates or replaces the task in the root folder.
     pub fn register(&self) -> Result<(), String> {
-        self.register_with(TASK_CREATE_OR_UPDATE)
-    }
-
-    pub fn register_with(&self, mode: TASK_CREATION) -> Result<(), String> {
         let logon = if self.user.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
         let v = VARIANT::default();
         let folder = root()?;
-        unsafe { folder.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), mode.0, &v, &v, logon, &v) }
+        unsafe { folder.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
             .map(|_| ())
             .map_err(|e| format!("task {}: {e}", self.name))
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum BarStartup { Existing, Created, Run }
-
-impl BarStartup {
-    pub fn allow_run(installed: bool, had_run: bool) -> bool {
-        !installed || had_run
-    }
-
-    /// Only undo our new task on update. A first install also restores the desktop if deletion fails.
-    pub fn rollback(
-        self,
-        installed: bool,
-        remove: impl FnOnce() -> Result<(), String>,
-        cleanup: impl FnOnce() -> Result<(), String>,
-    ) -> Result<(), String> {
-        let task = if self == Self::Created { remove() } else { Ok(()) };
-        if installed { task } else { task.and(cleanup()) }
     }
 }
 
@@ -150,25 +126,6 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_first_install_can_introduce_a_run_entry() {
-        assert!(BarStartup::allow_run(false, false));
-        assert!(BarStartup::allow_run(true, true));
-        assert!(!BarStartup::allow_run(true, false));
-    }
-
-    #[test]
-    fn rollback_removes_a_new_task_even_on_a_run_only_update() {
-        for startup in [BarStartup::Run, BarStartup::Existing, BarStartup::Created] {
-            for installed in [false, true] {
-                let mut cleaned = false;
-                let result = startup.rollback(installed, || Err("offline".into()), || { cleaned = true; Ok(()) });
-                assert_eq!(result.is_err(), startup == BarStartup::Created);
-                assert_eq!(cleaned, !installed);
-            }
-        }
-    }
 
     #[test]
     #[ignore = "creates a real scheduled task of the current user for a moment"]

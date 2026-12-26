@@ -1,6 +1,7 @@
 //! Both windows read this snapshot. Only a worker touches COM or waits for UAC.
 use super::{checked, root, text};
 use crate::task::{ElevatedErr, run_elevated_hidden};
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::Mutex;
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -67,9 +68,19 @@ pub fn status() -> &'static str {
     if s.busy || (s.reading && s.on.is_none()) { "…" } else if !s.note.is_empty() { s.note } else if s.on.is_none() { text::unavailable() } else { "" }
 }
 
+// None while another process holds the name.
+fn lock(name: windows_sys::core::PCWSTR) -> Option<OwnedHandle> {
+    use windows_sys::Win32::{Foundation::{ERROR_ALREADY_EXISTS, GetLastError}, System::Threading::CreateMutexW};
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name) };
+    if handle.is_null() { return None }
+    let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    (!exists).then_some(handle)
+}
+
 fn apply(on: bool) -> std::result::Result<u32, ElevatedErr> {
     // The two settings windows run in different processes. Allow just one UAC prompt.
-    let _prompt = super::lock(windows_sys::w!(r"Local\WinRust.TopbarAdmin")).ok_or(ElevatedErr::Failed)?;
+    let _prompt = lock(windows_sys::w!(r"Local\WinRust.TopbarAdmin")).ok_or(ElevatedErr::Failed)?;
     run_elevated_hidden(&crate::install::self_exe(), if on { "topbar-admin on" } else { "topbar-admin off" })
 }
 

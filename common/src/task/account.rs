@@ -30,7 +30,7 @@ fn wts_user(session: u32) -> Option<String> {
 }
 
 /// The SID of an account name ("DOMAIN\user" or "user").
-pub(super) fn name_sid(account: &str) -> Option<String> {
+fn name_sid(account: &str) -> Option<String> {
     let name: Vec<u16> = account.encode_utf16().chain([0]).collect();
     unsafe {
         let mut sid = [0u8; 68]; // SECURITY_MAX_SID_SIZE

@@ -35,24 +35,6 @@ pub fn root() -> Result<Folder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    run_task(name, None)
-}
-
-/// The installer already resolved the desktop user, possibly through the shell process.
-pub fn run_installed_bar(sid: &str) -> Result<(), String> {
-    run_task("topbar", Some(sid))
-}
-
-fn run_task(name: &str, installed_for: Option<&str>) -> Result<(), String> {
     let folder = root()?;
-    unsafe {
-        folder.GetTask(&BSTR::from(name)).and_then(|t| {
-            if name == "topbar" {
-                topbar::check_before_run(&t, installed_for)?;
-            }
-            t.Run(&VARIANT::default())
-        })
-    }
-    .map(|_| ())
-    .map_err(|e| format!("task {name}: {e}"))
+    unsafe { folder.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
 }
