@@ -129,6 +129,7 @@ pub(super) fn command(id: usize) {
         }
         9 => print(),
         10 => close_tab(),
+        29 => super::closed::reopen(),
         11 => {
             send(edit(), EM_UNDO, 0, 0);
         }
@@ -170,7 +171,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             set_kind(ctl(h, "BUTTON", "+", BS_PUSHBUTTON as u32, 0, 90), KIND_FLAT_STRIP);
             unsafe { SetPropW(h, w("wr-strip").as_ptr(), 1 as HANDLE) };
             menu(h, &[
-                (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N", tw: "新增索引標籤\tCtrl+N", uk: "Нова вкладка\tCtrl+N", es: "Nueva pestaña\tCtrl+N", fr: "Nouvel onglet\tCtrl+N", de: "Neuer Tab\tStrg+N", tr: "Yeni sekme\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O", fr: "Ouvrir…\tCtrl+O", de: "Öffnen…\tStrg+O", tr: "Aç…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S", tw: "儲存\tCtrl+S", uk: "Зберегти\tCtrl+S", es: "Guardar\tCtrl+S", fr: "Enregistrer\tCtrl+S", de: "Speichern\tStrg+S", tr: "Kaydet\tCtrl+S")), (4, t!("Сохранить как…\tCtrl+Shift+S", "Save as…\tCtrl+Shift+S", tw: "另存新檔…\tCtrl+Shift+S", uk: "Зберегти як…", es: "Guardar como…", fr: "Enregistrer sous…\tCtrl+Shift+S", de: "Speichern unter…\tStrg+Umschalt+S", tr: "Farklı kaydet…\tCtrl+Shift+S")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P", tw: "列印…\tCtrl+P", uk: "Друк…\tCtrl+P", es: "Imprimir…\tCtrl+P", fr: "Imprimer…\tCtrl+P", de: "Drucken…\tStrg+P", tr: "Yazdır…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W", tw: "關閉索引標籤\tCtrl+W", uk: "Закрити вкладку\tCtrl+W", es: "Cerrar pestaña\tCtrl+W", fr: "Fermer l’onglet\tCtrl+W", de: "Tab schließen\tStrg+W", tr: "Sekmeyi kapat\tCtrl+W")), (5, t!("Выход", "Exit", tw: "結束", uk: "Вихід", es: "Salir", fr: "Quitter", de: "Beenden", tr: "Çıkış"))]),
+                (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo", fr: "Fichier", de: "Datei", tr: "Dosya"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N", tw: "新增索引標籤\tCtrl+N", uk: "Нова вкладка\tCtrl+N", es: "Nueva pestaña\tCtrl+N", fr: "Nouvel onglet\tCtrl+N", de: "Neuer Tab\tStrg+N", tr: "Yeni sekme\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O", fr: "Ouvrir…\tCtrl+O", de: "Öffnen…\tStrg+O", tr: "Aç…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S", tw: "儲存\tCtrl+S", uk: "Зберегти\tCtrl+S", es: "Guardar\tCtrl+S", fr: "Enregistrer\tCtrl+S", de: "Speichern\tStrg+S", tr: "Kaydet\tCtrl+S")), (4, t!("Сохранить как…\tCtrl+Shift+S", "Save as…\tCtrl+Shift+S", tw: "另存新檔…\tCtrl+Shift+S", uk: "Зберегти як…", es: "Guardar como…", fr: "Enregistrer sous…\tCtrl+Shift+S", de: "Speichern unter…\tStrg+Umschalt+S", tr: "Farklı kaydet…\tCtrl+Shift+S")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P", tw: "列印…\tCtrl+P", uk: "Друк…\tCtrl+P", es: "Imprimir…\tCtrl+P", fr: "Imprimer…\tCtrl+P", de: "Drucken…\tStrg+P", tr: "Yazdır…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W", tw: "關閉索引標籤\tCtrl+W", uk: "Закрити вкладку\tCtrl+W", es: "Cerrar pestaña\tCtrl+W", fr: "Fermer l’onglet\tCtrl+W", de: "Tab schließen\tStrg+W", tr: "Sekmeyi kapat\tCtrl+W")),
+                    (29, t!("Открыть закрытую вкладку\tCtrl+Shift+T", "Reopen closed tab\tCtrl+Shift+T", ja: "閉じたタブを開く\tCtrl+Shift+T", pt: "Reabrir aba fechada\tCtrl+Shift+T", zh: "重新打开关闭的标签页\tCtrl+Shift+T", tw: "重新開啟關閉的索引標籤\tCtrl+Shift+T", uk: "Відкрити закриту вкладку\tCtrl+Shift+T", es: "Reabrir pestaña cerrada\tCtrl+Shift+T", fr: "Rouvrir l’onglet fermé\tCtrl+Shift+T", de: "Geschlossenen Tab wieder öffnen\tStrg+Umschalt+T", tr: "Kapatılan sekmeyi yeniden aç\tCtrl+Shift+T")), (5, t!("Выход", "Exit", tw: "結束", uk: "Вихід", es: "Salir", fr: "Quitter", de: "Beenden", tr: "Çıkış"))]),
                 (t!("Правка", "Edit", tw: "編輯", uk: "Редагування", es: "Editar", fr: "Édition", de: "Bearbeiten", tr: "Düzen"), &[(11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z", tw: "復原\tCtrl+Z", uk: "Скасувати\tCtrl+Z", es: "Deshacer\tCtrl+Z", fr: "Annuler\tCtrl+Z", de: "Rückgängig\tStrg+Z", tr: "Geri al\tCtrl+Z")), (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y", tw: "重做\tCtrl+Y", uk: "Повторити\tCtrl+Y", es: "Rehacer\tCtrl+Y", fr: "Rétablir\tCtrl+Y", de: "Wiederholen\tStrg+Y", tr: "Yinele\tCtrl+Y")), (0, ""),
                     (21, t!("Вырезать\tCtrl+X", "Cut\tCtrl+X", ja: "切り取り\tCtrl+X", pt: "Recortar\tCtrl+X", zh: "剪切\tCtrl+X", tw: "剪下\tCtrl+X", uk: "Вирізати\tCtrl+X", es: "Cortar\tCtrl+X", fr: "Couper\tCtrl+X", de: "Ausschneiden\tStrg+X", tr: "Kes\tCtrl+X")),
                     (22, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C")),
@@ -231,6 +233,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
         }
         WM_COMMAND => command(wp & 0xffff),
+        // sent while the button still handles the press: the tab goes once that is over
+        WM_PARENTNOTIFY if wp as u32 & 0xffff == WM_MBUTTONDOWN => if let Some(tab) = super::closed::tab_under(h, lp) {
+            unsafe { PostMessageW(h, WM_CLOSE_TAB, tab as usize, 0) };
+        },
+        WM_CLOSE_TAB => super::closed::close(wp as isize),
         WM_COPYDATA => return open_request(h, lp),
         WM_SHOW_ME => winrust_common::fg::force_restore(h),
         WM_SESSION_SYNC => on_session_sync(wp != 0),
