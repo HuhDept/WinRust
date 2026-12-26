@@ -379,4 +379,71 @@ mod tests {
             DeleteDC(dc);
         }
     }
+
+    #[test]
+    fn sta_thread_decodes_scales_and_prepares_print_image() {
+        fn crc(d: &[u8]) -> u32 {
+            let mut c = !0u32;
+            for &b in d {
+                c ^= b as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                }
+            }
+            !c
+        }
+        fn chunk(out: &mut Vec<u8>, ty: &[u8], data: &[u8]) {
+            out.extend((data.len() as u32).to_be_bytes());
+            let mut body = ty.to_vec();
+            body.extend(data);
+            out.extend(&body);
+            out.extend(crc(&body).to_be_bytes());
+        }
+        // 2x1 8-bit RGBA PNG: left pixel opaque red, right pixel fully transparent.
+        let raw_scanline = [0u8, 255, 0, 0, 255, 0, 0, 0, 0];
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in &raw_scanline {
+            a = (a + x as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        let mut z = vec![0x78, 0x01, 0x01, raw_scanline.len() as u8, 0, !(raw_scanline.len() as u8), 0xFF];
+        z.extend(raw_scanline);
+        z.extend(((b << 16) | a).to_be_bytes());
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        chunk(&mut png, b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+        chunk(&mut png, b"IDAT", &z);
+        chunk(&mut png, b"IEND", &[]);
+
+        let path = std::env::temp_dir().join(format!("photoview-sta-print-test-{}.png", std::process::id()));
+        std::fs::write(&path, &png).unwrap();
+
+        let result = std::thread::spawn(move || {
+            decode::com_init_sta();
+            let sta_check = unsafe {
+                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED)
+            };
+            let decoded = decode::decode_pbgra(path.to_str().unwrap());
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(sta_check, windows::Win32::Foundation::RPC_E_CHANGED_MODE, "thread must be initialized in STA");
+
+            let raw = decoded.expect("WIC decode_pbgra must succeed on STA thread");
+            assert_eq!((raw.w, raw.h), (2, 1));
+            assert_eq!(raw.bgra[..4], [0, 0, 255, 255]);
+            assert_eq!(raw.bgra[4..8], [0, 0, 0, 0]);
+
+            let prepared = prepare_print_bgra(&raw, 1);
+            assert_eq!((prepared.w, prepared.h), (1, 2));
+            assert_eq!(prepared.bgra[..4], [0, 0, 255, 255], "opaque red stays red after 90° CW rotation");
+            assert_eq!(prepared.bgra[4..8], [255, 255, 255, 255], "transparent pixel composites onto white paper");
+
+            let scaled = decode::scaled(&prepared, 2, 4).expect("WIC scaled must succeed on STA thread");
+            assert_eq!(scaled.len(), 2 * 4 * 4);
+            assert_eq!(&scaled[..4], &[0, 0, 255, 255], "top scaled pixel stays red");
+            assert_eq!(&scaled[scaled.len() - 4..], &[255, 255, 255, 255], "bottom scaled pixel stays white");
+
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        })
+        .join();
+        assert!(result.is_ok(), "STA decode/scale/print thread panicked");
+    }
 }

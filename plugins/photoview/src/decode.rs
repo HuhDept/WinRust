@@ -13,10 +13,20 @@ pub struct Img {
 
 pub(crate) const MAX_PIXELS: u64 = 250_000_000; // 1 GB of pixels, past any camera; also keeps w * 4 and i32 sizes from overflowing
 
-/// Call once on every thread that decodes.
+/// Call once on every background worker thread that decodes (MTA).
 pub fn com_init() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+}
+
+/// Initializes COM as STA on the UI thread: Windows shell and common dialogs (`PrintDlgW`, `SHFileOperationW`)
+/// require STA (on Windows 11, calling `PrintDlgW` on an MTA thread crashes with `0xC0000005` inside `combase.dll`),
+/// while WIC (`CLSID_WICImagingFactory`, `ThreadingModel = Both`) works under STA too. Background decode and scaling
+/// workers continue using MTA (`com_init` / `com_guard`).
+pub fn com_init_sta() {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
 }
 

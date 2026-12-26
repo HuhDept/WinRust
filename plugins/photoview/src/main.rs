@@ -221,7 +221,7 @@ pub(crate) fn title(hwnd: HWND) {
 
 fn main() {
     unsafe {
-        decode::com_init();
+        decode::com_init_sta();
         SetProcessDPIAware();
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(wndproc::proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
