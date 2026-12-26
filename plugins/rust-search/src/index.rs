@@ -112,8 +112,25 @@ impl Index {
         self.links.sort_by_key(|l| l.rec);
     }
 
-    /// All names of some files, as the disk has them now. The table is gone through once for all of them.
+    /// All names of some files, as the disk has them now.
     pub(crate) fn set_names(&mut self, mut files: Vec<(u64, Vec<(u64, String)>)>) {
+        if files.is_empty() { return; }
+        if let [(frn, names)] = files.as_slice()
+            && let Some(((parent, name), extra)) = names.split_first()
+        {
+            // insert removes this record's old links by binary search. Move only
+            // the newly appended names into place instead of sorting every link.
+            self.insert(*frn, *parent, name);
+            let kept = self.links.len();
+            for (parent, name) in extra { self.add_link(*frn, *parent, name); }
+            let added = self.links.len() - kept;
+            if added != 0 {
+                let rec = (frn & REC_MASK) as u32;
+                let at = self.links[..kept].partition_point(|l| l.rec < rec);
+                self.links[at..].rotate_right(added);
+            }
+            return;
+        }
         files.sort_unstable_by_key(|f| f.0 & REC_MASK);
         let garbage = &mut self.garbage;
         self.links.retain(|l| {
@@ -265,6 +282,34 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::{*, snapshot::{HEADER, MAGIC}};
+
+    #[test]
+    fn updating_one_record_preserves_link_order_and_skips_the_primary() {
+        let mut idx = Index::new();
+        for rec in [10, 20, 30] {
+            idx.insert(rec, 5, "main");
+            idx.add_link(rec, rec, "old");
+        }
+        idx.sort_links();
+        let id = (7 << 48) | 20;
+        idx.set_names(vec![(id, vec![(5, "new".into()), (6, "b".into()),
+            (5, "new".into()), (7, "a".into())])]);
+        idx.set_names(vec![]);
+        assert_eq!(idx.get(20), Some((5, "new")));
+        assert_eq!(idx.links_of(20), 1..3);
+        assert_eq!(idx.get(LINKS), Some((10, "old")));
+        assert_eq!(idx.get(LINKS + 1), Some((6, "b")));
+        assert_eq!(idx.get(LINKS + 2), Some((7, "a")));
+        assert_eq!(idx.get(LINKS + 3), Some((30, "old")));
+        assert_eq!(idx.garbage, 7);
+        idx.set_names(vec![(id | (1 << 40), vec![])]);
+        assert_eq!(idx.links_of(20), 1..3);
+        idx.set_names(vec![(id, vec![])]);
+        assert!(!idx.has_links(id));
+        assert_eq!(idx.get(20), Some((5, "new")));
+        assert_eq!(idx.garbage, 9);
+        assert_eq!(idx.links_of(30), 1..2);
+    }
 
     #[test]
     fn scan_grows_by_half_then_in_chunks() {
