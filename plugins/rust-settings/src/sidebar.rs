@@ -236,7 +236,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             }
             for (i, b, w) in &badges {
                 match b {
-                    overview::Badge::Good(_) => glass::fill_rounded_on(g, pill(*i, *w), t.good, 0.18, rd(20)),
+                    overview::Badge::Good(_) => glass::fill_rounded_on(g, pill(*i, *w), online(t.good), if t.themed { winrust_common::style::atmos::ONLINE_TINT } else { 0.18 }, rd(20)),
                     overview::Badge::Plain(_) => glass::fill_rounded_on(g, pill(*i, *w), t.fg, 0.12, rd(20)),
                     _ => {}
                 }
@@ -253,7 +253,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         for (i, b, w) in &badges {
             let r = pill(*i, *w);
             match b {
-                overview::Badge::Good(s) => ink.body(12.0, s, r, good(t), DT_CENTER),
+                overview::Badge::Good(s) => ink.body(12.0, s, r, online(good(t)), DT_CENTER),
                 overview::Badge::Plain(s) => ink.body(12.0, s, r, mix(t.dim, t.fg, 0.5), DT_CENTER),
                 overview::Badge::Ok => ink.icon(14.0, "\u{E73E}", r, good(t), DT_CENTER),
                 overview::Badge::Warn => ink.icon(14.0, "\u{E7BA}", r, warn(t), DT_CENTER),
@@ -265,6 +265,11 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         ink.clip = whole;
         RestoreDC(mem, saved);
     }
+}
+
+/// Preserve the original indicator when no preset is selected.
+pub(super) fn online(fallback: u32) -> u32 {
+    winrust_common::style::atmos::current().map_or(fallback, |p| p.online)
 }
 
 /// The green of "all is well" as text: darker on a light background.

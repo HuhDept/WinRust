@@ -14,6 +14,7 @@ pub use scenery::scene;
 
 pub const NAMES: [&str; 4] = ["Matrix", "Glacier", "Amber", "Iris"];
 pub const MAX_TRANSPARENCY: u8 = 35;
+pub const ONLINE_TINT: f32 = 0.09;
 pub const MAX_GRAIN: u16 = 500;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,26 +69,27 @@ pub struct Theme {
     pub pal: Pal,
     pub surface: u32,
     pub good: u32,
+    pub online: u32,
     pub warn: u32,
     pub bad: u32,
     pub exit: u32,
 }
 
 const fn hex(v: u32) -> u32 { rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
-const fn theme(cs: [u32;9]) -> Theme {
+const fn theme(online: u32, cs: [u32;9]) -> Theme {
     let [base, surface, ink, accent, line, hover, active, dim, exit] = cs;
     Theme {
         pal: Pal { bg: hex(base), text: hex(ink), accent: hex(accent), line: hex(line),
             hover: hex(hover), active: hex(active), dim: hex(dim) },
-        surface: hex(surface), good: hex(0x84E7AB), warn: hex(0xFFD284),
+        online: hex(online), surface: hex(surface), good: hex(0x84E7AB), warn: hex(0xFFD284),
         bad: hex(0xFF948C), exit: hex(exit),
     }
 }
 static THEMES: [Theme;4] = [
-    theme([0x2B2B2B,0x323232,0xB8FFCA,0x53B559,0x465048,0x384139,0x405344,0x90BB9B,0xE99C94]),
-    theme([0x1A222C,0x222D39,0xC1E8FF,0x66B7EE,0x394857,0x293D4F,0x34536B,0x92B4C9,0xF59F9B]),
-    theme([0x2B2521,0x352E27,0xFFE0A6,0xE9A94C,0x524535,0x463929,0x5D452B,0xCAB08B,0xFF9C82]),
-    theme([0x25222F,0x302A3B,0xE6D7FF,0xB192EE,0x494257,0x3D344D,0x504366,0xB7A9CE,0xFFA3B9]),
+    theme(0x63F3DE, [0x2B2B2B,0x323232,0xB8FFCA,0x53B559,0x465048,0x384139,0x405344,0x90BB9B,0xE99C94]),
+    theme(0x71E8FF, [0x1A222C,0x222D39,0xC1E8FF,0x66B7EE,0x394857,0x293D4F,0x34536B,0x92B4C9,0xF59F9B]),
+    theme(0xFFE066, [0x2B2521,0x352E27,0xFFE0A6,0xE9A94C,0x524535,0x463929,0x5D452B,0xCAB08B,0xFF9C82]),
+    theme(0xEBBBFF, [0x25222F,0x302A3B,0xE6D7FF,0xB192EE,0x494257,0x3D344D,0x504366,0xB7A9CE,0xFFA3B9]),
 ];
 
 fn path() -> Option<PathBuf> {
@@ -188,7 +190,15 @@ mod tests {
             0.2126*ch(0)+0.7152*ch(8)+0.0722*ch(16)
         };
         for t in THEMES {
-            for ink in [t.pal.text,t.pal.dim,t.exit,t.good,t.warn,t.bad] {
+            // The active sidebar row also receives the badge tint.
+            let mut pill = 0;
+            for shift in [0u32, 8, 16] {
+                let channel = |c: u32| ((c >> shift) & 255) as f32;
+                let v = channel(t.pal.active)*(1.0-ONLINE_TINT) + channel(t.online)*ONLINE_TINT;
+                pill |= (v.ceil() as u32) << shift;
+            }
+            assert!((luminance(t.online)+0.05)/(luminance(pill)+0.05) >= 4.5);
+            for ink in [t.pal.text,t.pal.dim,t.exit,t.good,t.online,t.warn,t.bad] {
                 assert!((luminance(ink)+0.05)/(luminance(t.surface)+0.05) >= 4.5);
             }
             assert!((luminance(t.pal.accent)+0.05)/(luminance(t.pal.bg)+0.05) >= 3.);

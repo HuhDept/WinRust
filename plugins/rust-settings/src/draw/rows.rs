@@ -147,12 +147,13 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let right = inner.right - p(22) - sw - p(18);
                     row_label(ink, &ad.name, Some(&ad.summary()), r, RECT { left: tl, right, ..inner }, t.fg, t.dim, &p);
                     let sr = RECT { right: inner.right - p(22), ..inner };
-                    ink.body(12.0, &st, sr, t.dim, DT_RIGHT);
+                    let status = if ad.up && ad.internet == Some(true) { sidebar::online(t.dim) } else { t.dim };
+                    ink.body(12.0, &st, sr, status, DT_RIGHT);
                     let dot = p(7);
                     let (dx, cy) = (sr.right - sw - p(8) - dot, (r.top + r.bottom) / 2);
                     let dc = match (ad.up, ad.internet) {
                         (false, _) => t.off,
-                        (_, Some(true)) => t.good,
+                        (_, Some(true)) => sidebar::online(t.good),
                         (_, Some(false)) => sidebar::warn(&t),
                         _ => t.accent,
                     };
@@ -160,6 +161,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.icon(13.0, if *open { "\u{E70D}" } else { "\u{E76C}" }, inner, t.dim, DT_RIGHT);
                 }
                 Row::Wifi(nw, note) => {
+                    let connected = sidebar::online(t.accent);
                     let busy = a.connecting.as_ref().is_some_and(|c| c.0 == nw.ssid);
                     // signal: four rising bars, the lit ones in the text colour (accent when connected)
                     let (bw, gap, bh) = (p(3), p(2), p(14));
@@ -167,16 +169,16 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     for k in 0..4 {
                         let h = bh * (k + 1) / 4;
                         let lit = (k as u32) < bars(nw.quality);
-                        let c = if !lit { t.off } else if nw.connected { t.accent } else { t.fg };
+                        let c = if !lit { t.off } else if nw.connected { connected } else { t.fg };
                         let x = bx + k * (bw + gap);
                         shape(mem, RECT { left: x, top: by - h, right: x + bw, bottom: by }, c, rd(2));
                     }
                     let tl = inner.left + p(34);
                     ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
                     let sub = if busy { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…").into() } else { note.clone() };
-                    ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy || nw.connected { t.accent } else { t.dim }, DT_LEFT);
+                    ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy { t.accent } else if nw.connected { connected } else { t.dim }, DT_LEFT);
                     if nw.connected {
-                        ink.icon(13.0, "\u{E73E}", inner, t.accent, DT_RIGHT);
+                        ink.icon(13.0, "\u{E73E}", inner, connected, DT_RIGHT);
                     } else if nw.sec.is_none_or(|s| s.needs_key()) && nw.profile.is_none() {
                         ink.icon(13.0, "\u{E72E}", inner, t.dim, DT_RIGHT);
                     }
