@@ -3,34 +3,16 @@
 use super::*;
 use super::start_tiles::{tile_inset, subtle_hover, draw_stack_on_outline, draw_store_banner, draw_pin_tile, draw_tile_label, draw_list_row_text, draw_drag_ghost, draw_start_footer};
 use super::start_rail::draw_start_letter_rail;
+use super::start_gpu::paint_start_gpu;
 #[allow(clippy::too_many_arguments)]
-pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
+pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, bits: *mut u32, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
+    let t_ps = std::time::Instant::now();
     let card = card();
     let icons = start_icon_sizes();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
     let q = QUERY.with_borrow(|q| q.clone());
-    if show_start_search() && RectVisible(dc, &r(0, 0, w, start_top())) != 0 {
-        // Search bar
-        surface(dc, r(20, 20, w - 20, 56), card, sc(36));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
-        SelectObject(dc, f_txt);
-        let field = r(64, 20, w - 64, 56);
-        if !ime::paint(dc, &q, field) {
-            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات"), field, pal().dim, DT_LEFT);
-        }
-        let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
-        g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER);
-        SelectObject(dc, f_txt);
-    }
-    // Optional mod store banner
-    if store_on() { draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small); }
-
-
     let active_drag = PIN_DRAG.get().filter(|d| d.active);
     let drag_on = active_drag.is_some();
     let sy = SCROLL_Y.get();
@@ -43,6 +25,28 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
     warm_pin_names(&pin_items);
     let apps = lock_apps();
+    let use_gpu = gpu_panel::enabled() && active_drag.is_none() && OPEN_PIN_GROUP.get().is_none() && layout.pin_count + layout.app_count > 0 && !start_letters_active();
+    let gpu_ui = use_gpu && q.is_empty();
+    if !gpu_ui {
+        if show_start_search() && RectVisible(dc, &r(0, 0, w, start_top())) != 0 {
+            // Search bar
+            surface(dc, r(20, 20, w - 20, 56), card, sc(36));
+            SelectObject(dc, f_glyph);
+            text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
+            SelectObject(dc, f_txt);
+            let field = r(64, 20, w - 64, 56);
+            if !ime::paint(dc, &q, field) {
+                text(dc, t!("Введите для поиска", "Type to search apps", ar: "اكتب للبحث في التطبيقات", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм"), field, pal().dim, DT_LEFT);
+            }
+            let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
+            g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
+            SelectObject(dc, f_glyph);
+            text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER);
+            SelectObject(dc, f_txt);
+        }
+        // Optional mod store banner
+        if store_on() { draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small); }
+    }
     if start_letters_active() {
         let saved = SaveDC(dc);
         IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
@@ -50,6 +54,12 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         RestoreDC(dc, saved);
         if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 { draw_start_footer(dc, w, h, f_glyph, f_small, over); }
         return;
+    }
+    if use_gpu {
+        if paint_start_gpu(dc, bits, w, h, &layout, &apps, &pin_items, sy, card, f_glyph, f_small, over, t_ps) {
+            return;
+        }
+        gpu_panel::gpu_log("draw returned false: gdi fallback");
     }
     let chosen = CHOSEN.get();
     let saved = SaveDC(dc);

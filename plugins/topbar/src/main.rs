@@ -38,6 +38,8 @@ mod slider; // the sliders' arithmetic, kept pure so it can be tested without Wi
 mod file_manager;
 mod mac; // the macOS style's dock
 mod liquid; // its Liquid Glass, drawn by rust-glass
+mod gpu_probe; // GPU content-path experiments: --gpu-preview renders a panel scene to an image, the timing test is --ignored
+mod gpu_panel; // the Start list on the GPU (the switch is in rust-settings' Start menu card)
 mod fade; // the glass going over from one look to the next, pure
 mod quick;
 mod surface;

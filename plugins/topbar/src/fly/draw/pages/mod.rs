@@ -8,6 +8,7 @@ mod cal;
 mod menu;
 mod quick;
 mod start;
+mod start_gpu;
 mod start_group;
 mod start_rail;
 mod start_tiles;

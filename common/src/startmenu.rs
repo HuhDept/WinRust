@@ -17,10 +17,13 @@ pub enum StartLayout {
 pub struct StartPrefs {
     pub layout: StartLayout,
     pub group_by_initial: bool,
+    /// Draw the Start list's scrolling content on the GPU (the switch in rust-settings' Personalization card).
+    /// Off falls back to the original GDI painting.
+    pub gpu: bool,
 }
 
 impl Default for StartPrefs {
-    fn default() -> Self { Self { layout: StartLayout::List, group_by_initial: true } }
+    fn default() -> Self { Self { layout: StartLayout::List, group_by_initial: true, gpu: true } }
 }
 
 impl StartPrefs {
@@ -40,6 +43,8 @@ pub fn parse(text: &str) -> StartPrefs {
             ("layout", "list") => p.layout = StartLayout::List,
             ("group_by_initial", "0" | "false") => p.group_by_initial = false,
             ("group_by_initial", "1" | "true") => p.group_by_initial = true,
+            ("gpu", "0" | "false") => p.gpu = false,
+            ("gpu", "1" | "true") => p.gpu = true,
             _ => {}
         }
     }
@@ -47,7 +52,7 @@ pub fn parse(text: &str) -> StartPrefs {
 }
 
 pub fn encode(p: StartPrefs) -> String {
-    format!("version=1\nlayout={}\ngroup_by_initial={}\n", if p.layout == StartLayout::Grid { "grid" } else { "list" }, u8::from(p.group_by_initial))
+    format!("version=1\nlayout={}\ngroup_by_initial={}\ngpu={}\n", if p.layout == StartLayout::Grid { "grid" } else { "list" }, u8::from(p.group_by_initial), u8::from(p.gpu))
 }
 
 fn roaming() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
@@ -122,21 +127,25 @@ mod tests {
     fn encode_parse_round_trip_all_combinations_and_aliases() {
         for layout in [StartLayout::List, StartLayout::Grid] {
             for group in [false, true] {
-                let p = StartPrefs { layout, group_by_initial: group };
-                assert_eq!(parse(&encode(p)), p);
+                for gpu in [false, true] {
+                    let p = StartPrefs { layout, group_by_initial: group, gpu };
+                    assert_eq!(parse(&encode(p)), p);
+                }
             }
         }
-        assert_eq!(parse("layout=grid\ngroup_by_initial=false\n"), StartPrefs { layout: StartLayout::Grid, group_by_initial: false });
-        assert_eq!(parse("layout=list\ngroup_by_initial=true\nfuture=value\n"), StartPrefs { layout: StartLayout::List, group_by_initial: true });
+        assert_eq!(parse("layout=grid\ngroup_by_initial=false\n"), StartPrefs { layout: StartLayout::Grid, group_by_initial: false, gpu: true });
+        assert_eq!(parse("layout=list\ngroup_by_initial=true\nfuture=value\n"), StartPrefs { layout: StartLayout::List, group_by_initial: true, gpu: true });
+        assert!(!parse("gpu=0\n").gpu);
+        assert!(parse("gpu=true\n").gpu);
     }
 
     #[test]
     fn toggles_are_independent() {
         let mut p = StartPrefs::default();
         p.toggle_group();
-        assert_eq!(p, StartPrefs { layout: StartLayout::List, group_by_initial: false });
+        assert_eq!(p, StartPrefs { layout: StartLayout::List, group_by_initial: false, gpu: true });
         p.toggle_list();
-        assert_eq!(p, StartPrefs { layout: StartLayout::Grid, group_by_initial: false });
+        assert_eq!(p, StartPrefs { layout: StartLayout::Grid, group_by_initial: false, gpu: true });
         p.toggle_list();
         assert_eq!(p.layout, StartLayout::List);
     }
