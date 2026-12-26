@@ -54,6 +54,49 @@ pub(super) fn start_power_rows() -> Vec<Row> {
     v
 }
 
+pub(super) unsafe fn start_pinned_only_row() -> Row {
+    toggle(
+        t!(
+            "Только закреплённые элементы в Пуске",
+            "Pinned items only in Start",
+            ja: "スタートにピン留め項目のみ表示",
+            pt: "Mostrar apenas itens fixados no Iniciar",
+            zh: "开始菜单仅显示固定项",
+            cs: "V nabídce Start pouze připnuté položky",
+            es: "Solo elementos anclados en Inicio",
+            de: "Nur angeheftete Elemente im Startmenü",
+            fr: "Uniquement les éléments épinglés dans Démarrer",
+            tr: "Başlat'ta yalnızca sabitlenmiş öğeler",
+            tw: "開始功能表僅顯示釘選項目",
+            ko: "시작 메뉴에 고정된 항목만 표시",
+            uk: "Лише закріплені елементи в Пуску",
+            ar: "العناصر المثبّتة فقط في قائمة ابدأ"
+        ),
+        crate::opt(Opt::StartPinnedOnly) != 0,
+        || {
+            flip(Opt::StartPinnedOnly);
+            unsafe { crate::fly::pinned_page_option_changed() };
+            crate::fly::preview_start_settings();
+            unsafe { relook(true) };
+        },
+    ).hint(t!(
+        "Скрывает списки «Все» и «Недавние»; поиск по-прежнему находит все программы",
+        "Hides All apps and Recent; typing to search still finds all installed apps",
+        ja: "すべてのアプリと最近の項目を非表示にします。入力して検索すれば全アプリを探せます",
+        pt: "Oculta Todos os apps e Recentes; digitar para pesquisar continua encontrando todos os apps",
+        zh: "隐藏“全部”和“最近使用”；输入搜索仍可找到所有已安装的应用",
+        cs: "Skryje Všechny aplikace a Nedávné; vyhledávání psaním nadále najde všechny aplikace",
+        es: "Oculta Todas las aplicaciones y Recientes; al escribir se siguen buscando todas las apps",
+        de: "Blendet Alle Apps und Zuletzt verwendet aus; die Suche findet weiterhin alle installierten Apps",
+        fr: "Masque Toutes les applications et Récentes\u{00A0}; la recherche trouve toujours toutes les applications installées",
+        tr: "Tüm uygulamalar ve Son kullanılanları gizler; yazarak arama yine tüm yüklü uygulamaları bulur",
+        tw: "隱藏「全部」與「最近使用」；輸入搜尋仍可找到所有已安裝的應用程式",
+        ko: "모든 앱과 최근 항목을 숨깁니다. 입력하여 검색하면 설치된 모든 앱을 계속 찾을 수 있습니다",
+        uk: "Приховує списки «Усі» та «Нещодавні»; пошук і надалі знаходить усі програми",
+        ar: "يُخفي كل التطبيقات والأخيرة؛ ويظل البحث بالكتابة يعثر على جميع التطبيقات المثبّتة"
+    ))
+}
+
 pub(super) unsafe fn start_logo_row() -> Row {
     let logos = [
         (0u32, t!("Как в теме", "Follow theme", ja: "テーマに従う", pt: "Seguir tema", zh: "跟随主题", cs: "Podle motivu", es: "Seguir tema", de: "Wie Design", fr: "Selon le thème", tr: "Temaya göre", tw: "跟隨佈景主題", ko: "테마에 따름", uk: "Як у темі").to_string()),

@@ -18,6 +18,7 @@ pub(in crate::fly) fn start_letters_active() -> bool {
         && !crate::mac()
         && style() != i18n::style::Style::Win7
         && !super::layout::all_grid()
+        && !crate::start_pinned_only()
         && QUERY.with_borrow(|q| q.is_empty())
         && !ime::composing()
         && OPEN_PIN_GROUP.get().is_none()
@@ -313,6 +314,7 @@ mod tests {
 
     #[test]
     fn start_rects_emit_clickable_headers_and_letter_grid_jump_and_dismissal() {
+        let _lock = crate::fly::tests::START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if crate::mac() || crate::win7() {
             return;
         }
@@ -321,6 +323,7 @@ mod tests {
             pins: crate::start_pins::PinLayout,
             grid_opt: u32,
             no_pins_opt: u32,
+            pinned_only_opt: u32,
             prev_scale: f32,
             prev_room: i32,
             prev_fly: Option<Kind>,
@@ -334,6 +337,7 @@ mod tests {
                 PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
                 crate::set_opt(crate::Opt::StartGrid, self.grid_opt);
                 crate::set_opt(crate::Opt::NoStartPins, self.no_pins_opt);
+                crate::set_opt(crate::Opt::StartPinnedOnly, self.pinned_only_opt);
                 QUERY.set(String::new());
                 QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                 SCROLL_Y.set(0);
@@ -353,6 +357,7 @@ mod tests {
             pins: lock_pins().clone(),
             grid_opt: crate::opt(crate::Opt::StartGrid),
             no_pins_opt: crate::opt(crate::Opt::NoStartPins),
+            pinned_only_opt: crate::opt(crate::Opt::StartPinnedOnly),
             prev_scale: SCALE.get(),
             prev_room: BAR_ROOM.get(),
             prev_fly: FLY.get(),
@@ -376,6 +381,7 @@ mod tests {
         PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
         crate::set_opt(crate::Opt::StartGrid, 0);
         crate::set_opt(crate::Opt::NoStartPins, 1);
+        crate::set_opt(crate::Opt::StartPinnedOnly, 0);
         SCALE.set(1.0);
         BAR_ROOM.set(640);
         QUERY.set(String::new());
@@ -451,5 +457,106 @@ mod tests {
         unsafe { query_changed(null_mut()) };
         assert!(!start_letters_active(), "searching must dismiss the letter grid");
         assert!(!START_LETTERS.get());
+    }
+
+    #[test]
+    fn start_pinned_only_omits_all_apps_on_empty_query_and_searches_all_installed_apps() {
+        let _lock = crate::fly::tests::START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_apps = lock_apps().clone();
+        let prev_pins = lock_pins().clone();
+        let prev_po = crate::opt(crate::Opt::StartPinnedOnly);
+        let prev_no_pins = crate::opt(crate::Opt::NoStartPins);
+        let prev_grid = crate::opt(crate::Opt::StartGrid);
+        let prev_scale = SCALE.get();
+        let prev_room = BAR_ROOM.get();
+
+        struct Cleanup {
+            apps: Vec<AppEntry>,
+            pins: crate::start_pins::PinLayout,
+            po: u32,
+            no_pins: u32,
+            grid: u32,
+            scale: f32,
+            room: i32,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                *lock_apps() = std::mem::take(&mut self.apps);
+                APPS_GEN.fetch_add(1, Release);
+                *lock_pins() = std::mem::take(&mut self.pins);
+                PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+                crate::opt_vals()[crate::Opt::StartPinnedOnly as usize].store(self.po, Relaxed);
+                crate::opt_vals()[crate::Opt::NoStartPins as usize].store(self.no_pins, Relaxed);
+                crate::opt_vals()[crate::Opt::StartGrid as usize].store(self.grid, Relaxed);
+                QUERY.set(String::new());
+                QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+                SCROLL_Y.set(0);
+                SEL.set(0);
+                SCALE.set(self.scale);
+                BAR_ROOM.set(self.room);
+                FILTER_CACHE.set(None);
+            }
+        }
+        let _cleanup = Cleanup {
+            apps: prev_apps,
+            pins: prev_pins,
+            po: prev_po,
+            no_pins: prev_no_pins,
+            grid: prev_grid,
+            scale: prev_scale,
+            room: prev_room,
+        };
+
+        let sample_apps: Vec<AppEntry> = ["Alpha", "Chrome", "Notepad", "Zed"]
+            .into_iter()
+            .map(|name| AppEntry::new(name.into(), wide(&format!("C:\\Apps\\{name}.lnk")), false))
+            .collect();
+        *lock_apps() = sample_apps;
+        APPS_GEN.fetch_add(1, Release);
+        // Custom non-alphabetical order: Zed before Alpha, plus a group.
+        *lock_pins() = crate::start_pins::PinLayout::parse(
+            "C:\\Apps\\Zed.lnk\n[Work]\n  C:\\Apps\\Notepad.lnk\n  C:\\Apps\\Alpha.lnk",
+        );
+        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+        crate::opt_vals()[crate::Opt::StartPinnedOnly as usize].store(1, Relaxed);
+        crate::opt_vals()[crate::Opt::NoStartPins as usize].store(1, Relaxed); // StartPinnedOnly keeps pins visible
+        crate::opt_vals()[crate::Opt::StartGrid as usize].store(0, Relaxed);
+        SCALE.set(1.0);
+        BAR_ROOM.set(640);
+        QUERY.set(String::new());
+        QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+        FILTER_CACHE.set(None);
+
+        if !crate::start_mac() {
+            let layout = start_layout(560);
+            assert_eq!(layout.pin_count, 2);
+            assert_eq!(layout.app_count, 0);
+            assert!(layout.filtered.is_empty());
+            assert!(layout.rail.is_empty());
+            assert!(!layout.grouped_grid);
+            assert!(!layout.nodes.iter().any(|n| matches!(n, StartNode::AppRow { .. } | StartNode::LetterHeader { .. })));
+            assert!(!start_letters_active());
+
+            // Typing a search query still finds unpinned installed apps ("Chrome").
+            QUERY.set("chr".into());
+            QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+            let search = start_layout(560);
+            assert_eq!(search.pin_count, 0);
+            assert_eq!(search.app_count, 1);
+            assert_eq!(lock_apps()[search.filtered[0]].name, "Chrome");
+
+            // Emptying pins with empty query yields 0 pins and 0 apps (never falls back to installed apps).
+            QUERY.set(String::new());
+            QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+            lock_pins().items.clear();
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            let empty = start_layout(560);
+            assert_eq!(empty.pin_count, 0);
+            assert_eq!(empty.app_count, 0);
+            assert!(empty.nodes.is_empty());
+            clamp_start_scroll(560);
+            assert_eq!(SCROLL_Y.get(), 0);
+            assert_eq!(SEL.get(), 0);
+        }
     }
 }

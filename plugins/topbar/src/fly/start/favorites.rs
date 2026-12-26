@@ -31,14 +31,16 @@ pub(in crate::fly) fn favs_lead() -> bool {
 /// (indices into APPS; folders are left out).
 pub(in crate::fly) fn favorites() -> Vec<usize> {
     // asked for on every layout and every pointer move: worked out a few times a second at most
-    thread_local! { static LAST: RefCell<(u64, usize, Vec<usize>)> = const { RefCell::new((0, 0, Vec::new())) }; }
+    thread_local! { static LAST: RefCell<(u64, usize, u64, bool, Vec<usize>)> = const { RefCell::new((0, 0, 0, false, Vec::new())) }; }
     let n = APPS.lock().unwrap().len();
+    let pgen = PINNED_GEN.get();
+    let pinned_only = crate::start_pinned_only();
     let now = unsafe { now_ms() };
-    if let Some(v) = LAST.with_borrow(|l| (now.saturating_sub(l.0) < 400 && l.1 == n).then(|| l.2.clone())) {
+    if let Some(v) = LAST.with_borrow(|l| (now.saturating_sub(l.0) < 400 && l.1 == n && l.2 == pgen && l.3 == pinned_only).then(|| l.4.clone())) {
         return v;
     }
     let v = favorites_now();
-    LAST.set((now, n, v.clone()));
+    LAST.set((now, n, pgen, pinned_only, v.clone()));
     v
 }
 
@@ -82,19 +84,21 @@ fn favorites_now() -> Vec<usize> {
             })
         })
         .collect();
-    let stem = |a: &AppEntry| {
-        if a.is_store { a.lower.clone() } else { std::path::Path::new(&a.path_str).file_stem().unwrap_or_default().to_string_lossy().to_lowercase() }
-    };
-    let mut used: Vec<(u32, usize)> = apps
-        .iter()
-        .enumerate()
-        .filter(|(i, a)| i18n::style::glass_cfg().mostused && !a.is_group && !v.contains(i))
-        .map(|(i, a)| (crate::uses(&stem(a)), i))
-        .filter(|(n, _)| *n > 0)
-        .collect();
-    used.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let pins = v.len();
-    v.extend(used.into_iter().map(|(_, i)| i));
+    if !crate::start_pinned_only() {
+        let stem = |a: &AppEntry| {
+            if a.is_store { a.lower.clone() } else { std::path::Path::new(&a.path_str).file_stem().unwrap_or_default().to_string_lossy().to_lowercase() }
+        };
+        let mut used: Vec<(u32, usize)> = apps
+            .iter()
+            .enumerate()
+            .filter(|(i, a)| i18n::style::glass_cfg().mostused && !a.is_group && !v.contains(i))
+            .map(|(i, a)| (crate::uses(&stem(a)), i))
+            .filter(|(n, _)| *n > 0)
+            .collect();
+        used.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        v.extend(used.into_iter().map(|(_, i)| i));
+    }
     // one tile per app: a pin and a Start menu shortcut of the same name are the same app here
     let mut seen: Vec<String> = vec![];
     let (mut at, mut kept_pins) = (0, 0usize);

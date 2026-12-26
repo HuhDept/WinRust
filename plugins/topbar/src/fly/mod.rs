@@ -272,16 +272,9 @@ pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
     }
 }
 
-/// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
+/// Keeps Start's selection and any open pin interaction in sync with the pinned-page settings.
 pub(crate) unsafe fn pinned_page_option_changed() {
-    if !is_open(Kind::Start) || crate::start_mac() {
-        return;
-    }
-    close_start_letters();
-    close_pin_group(FH.get(), false);
-    cancel_pin_drag(true);
-    clamp_start_scroll(size(Kind::Start).0);
-    invalidate();
+    on_pins_option_changed();
 }
 
 /// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).

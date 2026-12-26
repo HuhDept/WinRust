@@ -25,6 +25,23 @@ fn enabled_pinned_page_with_no_pins_has_no_visible_pins() {
 }
 
 #[test]
+fn pinned_only_mode_overrides_no_start_pins_when_idle_and_hides_pins_during_search() {
+    assert!(!start_pins::pinned_only_on(0));
+    assert!(start_pins::pinned_only_on(1));
+    // Pinned-only ON keeps pins visible even if NoStartPins was previously set.
+    assert_eq!(start_pins::visible_pin_count_for(1, 1, true, 4), 4);
+    assert_eq!(start_pins::visible_pin_count_for(0, 1, true, 4), 4);
+    // Searching hides pins so all installed apps can be searched and pinned.
+    assert_eq!(start_pins::visible_pin_count_for(0, 1, false, 4), 0);
+    assert_eq!(start_pins::visible_pin_count_for(1, 1, false, 4), 0);
+    // Empty pinned list stays 0 (never auto-seeds defaults).
+    assert_eq!(start_pins::visible_pin_count_for(0, 1, true, 0), 0);
+    // Pinned-only OFF preserves normal NoStartPins behavior.
+    assert_eq!(start_pins::visible_pin_count_for(1, 0, true, 4), 0);
+    assert_eq!(start_pins::visible_pin_count_for(0, 0, true, 4), 4);
+}
+
+#[test]
 fn round_trip_parse_and_serialize_preserves_order_and_groups() {
     let raw = "\
 C:\\Apps\\Firefox.lnk

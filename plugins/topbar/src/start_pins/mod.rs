@@ -12,8 +12,19 @@ pub fn pins_page_on(setting: u32) -> bool {
 }
 
 /// Number of pins included in Start's layout for the current setting and search state.
+#[allow(dead_code)]
 pub fn visible_pin_count(setting: u32, query_empty: bool, pin_count: usize) -> usize {
     if pins_page_on(setting) && query_empty { pin_count } else { 0 }
+}
+
+/// Whether Start's "Pinned items only" mode is enabled (0 is the unset/default value).
+pub fn pinned_only_on(setting: u32) -> bool {
+    setting != 0
+}
+
+/// Number of pins included in Start's layout, keeping pins visible whenever `StartPinnedOnly` is on.
+pub fn visible_pin_count_for(no_pins: u32, pinned_only: u32, query_empty: bool, pin_count: usize) -> usize {
+    if query_empty && (pins_page_on(no_pins) || pinned_only_on(pinned_only)) { pin_count } else { 0 }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

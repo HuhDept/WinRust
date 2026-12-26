@@ -44,9 +44,13 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     }
     let f = filtered();
     SelectObject(dc, f_txt);
-    if f.is_empty() {
-        let msg = if q.is_empty() { t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", tw: "這裡目前沒有任何項目", uk: "Тут поки порожньо", fr: "Rien ici pour l’instant", de: "Hier ist noch nichts", tr: "Burada henüz bir şey yok") } else { t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", tw: "找不到應用程式", uk: "Програми не знайдено", fr: "Aucune application trouvée", de: "Keine Apps gefunden", tr: "Uygulama bulunamadı") };
-        text(dc, msg, r(24, list_y() + 4, w - 24, list_y() + 40), pal().dim, DT_LEFT);
+    if f.is_empty() && !(q.is_empty() && fav_on()) {
+        if q.is_empty() && crate::start_pinned_only() {
+            draw_pinned_only_empty(dc, r(24, list_y() + 8, list_right(w) - 8, h - foot() - 8), f_semi, f_txt);
+        } else {
+            let msg = if q.is_empty() { t!("Здесь пока пусто", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", tw: "這裡目前沒有任何項目", uk: "Тут поки порожньо", fr: "Rien ici pour l’instant", de: "Hier ist noch nichts", tr: "Burada henüz bir şey yok") } else { t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", tw: "找不到應用程式", uk: "Програми не знайдено", fr: "Aucune application trouvée", de: "Keine Apps gefunden", tr: "Uygulama bulunamadı") };
+            text(dc, msg, r(24, list_y() + 4, w - 24, list_y() + 40), pal().dim, DT_LEFT);
+        }
     }
     // quick access: the favourites as tiles, a hairline under them
     if fav_on() {

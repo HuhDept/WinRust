@@ -105,6 +105,24 @@ pub(in crate::fly) unsafe fn cancel_pin_drag(release_capture: bool) {
     clear_tile_glide();
 }
 
+pub(in crate::fly) unsafe fn on_pins_option_changed() {
+    if !is_open(Kind::Start) {
+        return;
+    }
+    if crate::start_mac() {
+        SCROLL.set(0);
+        SEL.set(0);
+        CHOSEN.set(false);
+        invalidate();
+        return;
+    }
+    close_start_letters();
+    close_pin_group(FH.get(), false);
+    cancel_pin_drag(true);
+    clamp_start_scroll(size(Kind::Start).0);
+    invalidate();
+}
+
 pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
     if empty_now {
         unsafe {
