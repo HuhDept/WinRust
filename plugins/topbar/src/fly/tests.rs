@@ -612,6 +612,19 @@ mod tile_tests {
         assert!(prects.iter().all(|(rc, _)| rc.right > rc.left && rc.bottom > rc.top));
         assert_eq!(win7::power_menu_rows(w, h, filtered.len()), filtered.len().min(win7::power_menu_rows(w, h, 16)));
 
+        // The settings gear stands left of the power buttons and has a bit of its own (7).
+        if !crate::start_win7() && !crate::start_mac() {
+            let (gear, _) = super::gear_rect(h).unwrap();
+            assert!(prects.iter().all(|(rc, _)| rc.left > gear.right && (rc.top, rc.bottom) == (gear.top, gear.bottom)));
+            assert!(rects(Kind::Start).iter().any(|(_, a)| *a == Act::StartGear));
+            slot.store(mask | 1 << crate::START_GEAR, Relaxed);
+            assert!(super::gear_rect(h).is_none() && power_order() == filtered);
+            slot.store(mask, Relaxed);
+            CONFIRM.set(3); // the question needs the room
+            assert!(super::gear_rect(h).is_none());
+            CONFIRM.set(-1);
+        }
+
         // Hide every button: 0 visible buttons must produce valid geometry and no panics.
         slot.store(u32::MAX, Relaxed);
         assert!(power_order().is_empty());

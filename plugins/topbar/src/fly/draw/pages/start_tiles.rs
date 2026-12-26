@@ -174,11 +174,17 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
             _ => {}
         }
     }
+    let gear = gear_rect(h);
+    if let Some((rc, a)) = gear {
+        glow(dc, rc.top * 4096 + rc.left + 1_000_000, over == Some(a), rc, pal().bg, pal().hover, sc(8));
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E713}", rc, pal().text, DT_CENTER);
+    }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = power_hint(over, CONFIRM.get(), &note, || std::env::var("USERNAME").unwrap_or_default());
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
-    let mut label = r(24, h - 52, w - room, h - 12);
+    let mut label = r(if gear.is_some() { 64 } else { 24 }, h - 52, w - room, h - 12);
     if !asks_power() && i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery {
         // The illustration uses only spare room in the footer. A long user
         // name, power hint or translated message has priority over the art.
@@ -197,6 +203,9 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
 fn power_hint(over: Option<Act>, confirm: i32, note: &str, user: impl FnOnce() -> String) -> String {
     if let Some(Act::Power(p)) = over {
         return power_face(p).1.to_string();
+    }
+    if over == Some(Act::StartGear) {
+        return t!("Настройки (Shift: Windows)", "Settings (Shift: Windows)", ar: "الإعدادات (Shift: ‏Windows)", ja: "設定 (Shift: Windows)", pt: "Configurações (Shift: Windows)", zh: "设置（Shift：Windows）", es: "Configuración (Shift: Windows)", de: "Einstellungen (Shift: Windows)", fr: "Paramètres (Maj : Windows)", tr: "Ayarlar (Shift: Windows)", tw: "設定（Shift：Windows）", ko: "설정(Shift: Windows)", uk: "Налаштування (Shift: Windows)", pl: "Ustawienia (Shift: Windows)").to_string();
     }
     match confirm {
         p @ 0..=6 => crate::power_question(p as u8).to_string(),

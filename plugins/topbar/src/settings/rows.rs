@@ -42,8 +42,8 @@ pub(super) fn start_power_rows() -> Vec<Row> {
         ko: "시작 메뉴 전원 단추",
         uk: "Кнопки живлення в меню Пуск", pl: "Przyciski zasilania w menu Start"
     ))];
-    for &id in crate::fly::base_power_order() {
-        let (_, label) = crate::fly::power_face(id);
+    let gear = (crate::START_GEAR, t!("Настройки WinRust", "WinRust Settings", ar: "إعدادات WinRust", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust", pl: "Ustawienia WinRust"));
+    for (id, label) in crate::fly::base_power_order().iter().map(|&id| (id, crate::fly::power_face(id).1)).chain([gear]) {
         v.push(toggle(label, crate::start_power_shown(mask, id), move || {
             let next = crate::toggle_power_bit(crate::opt(Opt::HideStartPower), id);
             crate::set_opt(Opt::HideStartPower, next);

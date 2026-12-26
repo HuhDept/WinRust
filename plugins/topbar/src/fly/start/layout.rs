@@ -37,6 +37,12 @@ pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { START_FOOT }
 /// The caption over the list ("Recent", "All apps").
 pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
 pub(super) const CAP_H: i32 = 26;
+/// The settings gear at the left end of Start's foot, where the user's name begins; the name moves to its right. The macOS
+/// and Windows 7 styles have a Settings link of their own, and the question after a power button takes the whole foot.
+pub(in crate::fly) fn gear_rect(h: i32) -> Option<(RECT, Act)> {
+    let shown = crate::start_power_shown(opt(Opt::HideStartPower), crate::START_GEAR);
+    (shown && !asks_power() && !crate::start_mac() && !crate::start_win7()).then(|| (r(16, h - 52, 56, h - 12), Act::StartGear))
+}
 /// Rows of the list the macOS style is as tall as, with nothing typed.
 const MAC_ROWS: i32 = 8;
 pub(in crate::fly) const SIDE_W: i32 = 152; // the column of links, from its first pixel to Start's right edge

@@ -186,6 +186,8 @@ pub(super) fn set_clock_format(f: ClockFormat) {
 pub(super) const HIDE_SLIDE_FILE: &str = "topbar-hide-slide.txt";
 pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
 pub(super) const START_POWER_FLAG_BASE: u8 = 90;
+const START_GEAR_FLAG: u8 = 109; // the gear in Start: bit 7 of the same file
+const START_GEAR: u8 = 7;
 
 pub(super) fn hide_slide_index(v: u32) -> usize {
     match v { 1 => 1, 2 => 2, _ => 0 }
@@ -217,6 +219,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         57 => clock_format().inline,
         70..=77 => return enhancements::flag(id),
         60..=69 => return editors::extra_flag_state(id),
+        START_GEAR_FLAG => appdata_dir().is_none_or(|d| start_power_shown_in(&d, START_GEAR)),
         START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
         _ => {
             let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
@@ -257,9 +260,9 @@ pub(crate) fn toggle_flag(id: u8) {
         }
         70..=77 => enhancements::toggle(id),
         60..=69 => editors::extra_toggle_flag(id),
-        START_POWER_FLAG_BASE..=96 => {
+        START_GEAR_FLAG | START_POWER_FLAG_BASE..=96 => {
             if let Some(d) = appdata_dir() {
-                toggle_start_power_in(&d, id - START_POWER_FLAG_BASE);
+                toggle_start_power_in(&d, if id == START_GEAR_FLAG { START_GEAR } else { id - START_POWER_FLAG_BASE });
             }
             reload_topbar(0);
         }
@@ -378,6 +381,9 @@ mod tests {
         assert!(start_power_shown_in(&dir, 5));
         assert_eq!(toggle_start_power_in(&dir, 0), 1 << 1);
         assert_eq!(toggle_start_power_in(&dir, 1), 0);
+        assert_eq!(toggle_start_power_in(&dir, START_GEAR), 1 << 7); // the gear shares the file, not a button's bit
+        assert!((0..=6u8).all(|id| start_power_shown_in(&dir, id)));
+        assert_eq!(toggle_start_power_in(&dir, START_GEAR), 0);
         assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), None);
         assert!(!dir.join(HIDE_START_POWER_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);

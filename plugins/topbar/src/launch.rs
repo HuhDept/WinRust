@@ -130,6 +130,14 @@ pub(crate) unsafe fn open_bar_settings() {
     }
 }
 
+/// The gear in Start: WinRust Settings, whatever "Win+I opens" says. Windows' own with Shift, or when ours is not installed.
+pub(crate) unsafe fn open_start_settings(shift: bool) {
+    AllowSetForegroundWindow(u32::MAX);
+    if shift || !winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &[])) {
+        winrust_common::settings::open_native("ms-settings:");
+    }
+}
+
 pub(super) unsafe fn open_file_manager(exe: &std::path::Path, new_window: bool) {
     AllowSetForegroundWindow(u32::MAX);
     i18n::files::Target::Default.launch(exe, new_window);

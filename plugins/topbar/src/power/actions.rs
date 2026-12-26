@@ -72,6 +72,9 @@ pub(crate) fn start_power(hibernate: bool, other_accounts: bool) -> Vec<u8> {
     [0, 6, 5, 1, 4, 2, 3].into_iter().filter(|&p| (p != 4 || hibernate) && (p != 6 || other_accounts)).collect()
 }
 
+/// The settings gear of Start's foot in the `Opt::HideStartPower` bitmask, after the power buttons (0 to 6).
+pub(crate) const START_GEAR: u8 = 7;
+
 /// Whether Start power button `id` is visible under `hidden_mask` (bit `1 << id` hides it).
 pub(crate) fn start_power_shown(hidden_mask: u32, id: u8) -> bool {
     id >= 32 || (hidden_mask & (1u32 << id)) == 0

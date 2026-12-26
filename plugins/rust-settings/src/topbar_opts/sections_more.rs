@@ -77,6 +77,7 @@ fn buttons_rows() -> Vec<Row> {
     v.extend([
         sw::<92>(t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", cs: "Restartovat", es: "Reiniciar", tw: "重新啟動", ko: "다시 시작", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat", pl: "Uruchom ponownie")),
         sw::<93>(t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", cs: "Vypnout", es: "Apagar", tw: "關機", ko: "종료", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat", pl: "Zamknij system")),
+        sw::<109>(t!("Настройки WinRust", "WinRust Settings", ar: "إعدادات WinRust", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust", pl: "Ustawienia WinRust")),
         head(t!("Кнопки панели", "Taskbar buttons", ar: "أزرار شريط المهام", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі", fr: "Boutons de la barre des tâches", de: "Schaltflächen der Taskleiste", tr: "Görev çubuğu düğmeleri", pl: "Przyciski paska zadań")),
         sw::<14>(t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara", pl: "Szukaj")),
     ]);
