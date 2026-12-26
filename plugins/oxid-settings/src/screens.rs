@@ -62,7 +62,7 @@ pub fn picker(ui: &mut Ui, bars: &[(usize, String)], picked: &mut usize, own: &m
         return;
     }
     let main = t!("Главная", "Main bar", ar: "الرئيسي", ja: "メイン", pt: "Principal", zh: "主任务栏", cs: "Hlavní", es: "Principal", de: "Hauptleiste", fr: "Principale", tr: "Ana çubuk", tw: "主工作列", ko: "기본", uk: "Головна").to_string();
-    let display = t!("Экран", "Display", ar: "العرض", ja: "ディスプレイ", pt: "Tela", zh: "显示器", cs: "Displej", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран");
+    let display = t!("Экран", "Display", ar: "العرض", ja: "ディスプレイ", pt: "Tela", zh: "显示器", cs: "Displej", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран", pl: "Ekran");
     let names: Vec<String> = std::iter::once(main).chain(bars.iter().map(|b| format!("{display} {}", b.0))).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     section(ui, t!("Панель", "Bar", ar: "الشريط", ja: "バー", pt: "Barra", zh: "任务栏", cs: "Lišta", es: "Barra", de: "Leiste", fr: "Barre", tr: "Çubuk", tw: "工作列", ko: "작업 표시줄", uk: "Панель"), |ui| {
@@ -86,11 +86,11 @@ pub fn parts(ui: &mut Ui, p: &mut Parts) {
     section(ui, t!("На этой панели", "On this bar", ar: "على هذا الشريط", ja: "このバーに表示", pt: "Nesta barra", zh: "此任务栏显示", cs: "Na této liště", es: "En esta barra", de: "Auf dieser Leiste", fr: "Sur cette barre", tr: "Bu çubukta", tw: "此工作列顯示", ko: "이 표시줄에 표시", uk: "На цій панелі"), |ui| {
         ui.spacing = 4.0;
         let rows = [
-            (t!("Кнопка «Пуск»", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 버튼", uk: "Кнопка «Пуск»"), Icon::Home, Color::BLUE, &mut p.start),
+            (t!("Кнопка «Пуск»", "Start button", ar: "زر ابدأ", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", cs: "Tlačítko Start", es: "Botón Inicio", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tr: "Başlat düğmesi", tw: "「開始」按鈕", ko: "시작 버튼", uk: "Кнопка «Пуск»", pl: "Przycisk Start"), Icon::Home, Color::BLUE, &mut p.start),
             (t!("Незапущенные закреплённые приложения", "Unopened pinned apps", ar: "التطبيقات المثبّتة غير المفتوحة", ja: "開いていないピン留めアプリ", pt: "Apps fixados não abertos", zh: "未打开的固定应用", cs: "Neotevřené připnuté aplikace", es: "Apps ancladas sin abrir", de: "Nicht geöffnete angeheftete Apps", fr: "Apps épinglées non ouvertes", tr: "Açık olmayan sabitlenmiş uygulamalar", tw: "未開啟的釘選應用程式", ko: "실행되지 않은 고정 앱", uk: "Незапущені закріплені програми"), Icon::Star, Color::YELLOW, &mut p.pins),
-            (t!("Значки трея", "Tray icons", ar: "أيقونات منطقة الإعلام", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", cs: "Ikony v oznamovací oblasti", es: "Iconos de la bandeja", de: "Infobereichsymbole", fr: "Icônes de notification", tr: "Sistem tepsisi simgeleri", tw: "系統匣圖示", ko: "트레이 아이콘", uk: "Значки трея"), Icon::Grid, Color::TEAL, &mut p.tray),
-            (t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети"), Icon::Layers, Color::GREEN, &mut p.widgets),
-            (t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник"), Icon::Calendar, Color::RED, &mut p.clock),
+            (t!("Значки трея", "Tray icons", ar: "أيقونات منطقة الإعلام", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", cs: "Ikony v oznamovací oblasti", es: "Iconos de la bandeja", de: "Infobereichsymbole", fr: "Icônes de notification", tr: "Sistem tepsisi simgeleri", tw: "系統匣圖示", ko: "트레이 아이콘", uk: "Значки трея", pl: "Ikony zasobnika"), Icon::Grid, Color::TEAL, &mut p.tray),
+            (t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", cs: "Widgety", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", pl: "Widżety"), Icon::Layers, Color::GREEN, &mut p.widgets),
+            (t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", cs: "Hodiny", es: "Reloj", de: "Uhr", fr: "Horloge", tr: "Saat", tw: "時鐘", ko: "시계", uk: "Годинник", pl: "Zegar"), Icon::Calendar, Color::RED, &mut p.clock),
         ];
         for (name, icon, color, on) in rows {
             SettingsRow::new(name).icon(icon, color).show(ui, |ui| {
@@ -100,7 +100,7 @@ pub fn parts(ui: &mut Ui, p: &mut Parts) {
         }
         let mut mode = st::AUTOHIDES.iter().position(|&m| m == p.hide).unwrap_or(0);
         SettingsRow::new(t!("Прятать панель", "Hide the bar", ar: "إخفاء الشريط", ja: "バーを隠す", pt: "Esconder a barra", zh: "隐藏任务栏", cs: "Skrýt lištu", es: "Ocultar la barra", de: "Leiste ausblenden", fr: "Masquer la barre", tr: "Çubuğu gizle", tw: "隱藏工作列", ko: "표시줄 숨기기", uk: "Ховати панель")).icon(Icon::Eye, Color::PURPLE).show(ui, |ui| {
-            ui.add(Segmented::new(&mut mode, &[t!("Никогда", "Never", ar: "أبدًا", ja: "なし", pt: "Nunca", zh: "从不", cs: "Nikdy", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", ko: "안 함", uk: "Ніколи"), t!("Под окном", "Under windows", ar: "أسفل النوافذ", ja: "重なる時", pt: "Sob janelas", zh: "被遮挡时", cs: "Pod oknem", es: "Bajo ventanas", de: "Bei Fenstern", fr: "Sous fenêtre", tr: "Pencerede", tw: "被遮擋時", ko: "창에 가릴 때", uk: "Під вікном"), t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상", uk: "Завжди")]).width(310.0));
+            ui.add(Segmented::new(&mut mode, &[t!("Никогда", "Never", ar: "أبدًا", ja: "なし", pt: "Nunca", zh: "从不", cs: "Nikdy", es: "Nunca", de: "Nie", fr: "Jamais", tr: "Asla", tw: "永不", ko: "안 함", uk: "Ніколи", pl: "Nigdy"), t!("Под окном", "Under windows", ar: "أسفل النوافذ", ja: "重なる時", pt: "Sob janelas", zh: "被遮挡时", cs: "Pod oknem", es: "Bajo ventanas", de: "Bei Fenstern", fr: "Sous fenêtre", tr: "Pencerede", tw: "被遮擋時", ko: "창에 가릴 때", uk: "Під вікном", pl: "Pod oknami"), t!("Всегда", "Always", ar: "دائمًا", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상", uk: "Завжди", pl: "Zawsze")]).width(310.0));
         });
         p.hide = st::AUTOHIDES[mode.min(2)];
     });
