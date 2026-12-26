@@ -55,6 +55,10 @@ fn handoff_complete(explorer_owns_shell: bool, shell_explorers: &[u32]) -> bool 
     !explorer_owns_shell && shell_explorers.is_empty()
 }
 
+fn runtime_needed(killed: bool, shell_missing: bool, lent: bool, explorers: impl FnOnce() -> Vec<u32>) -> bool {
+    if killed { return shell_missing || !lent; }
+    shell_missing && !lent && explorers().is_empty()
+}
 
 /// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
 /// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
@@ -63,7 +67,7 @@ pub(crate) fn start_app_runtime() {
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
-    mark_autostart_done(); // whoever calls this has run the autostart
+    winrust_common::settings::suppress_runtime_run();
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
 
@@ -200,11 +204,11 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 }
             }
         }
-        // start_app_runtime writes the Run marker, so wait until the handoff has sampled Explorer's markers.
+        // A missing desktop can delay handoff indefinitely. The tagged Run marker still allows replay then.
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
         // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
-        if killed && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
-            && (unsafe { GetShellWindow().is_null() } || !winrust_common::settings::explorer_lent())
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
+            && runtime_needed(killed, unsafe { GetShellWindow().is_null() }, winrust_common::settings::explorer_lent(), shell_explorers)
         {
             start_app_runtime();
             runtime_check = Some(Instant::now());
@@ -283,8 +287,18 @@ pub(crate) fn bootstrap() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{handoff_complete, restore_and_exit};
+    use super::{handoff_complete, restore_and_exit, runtime_needed};
     use std::cell::RefCell;
+
+    #[test]
+    fn runtime_can_recover_before_the_desktop_is_ready_only_without_explorer() {
+        assert!(runtime_needed(false, true, false, Vec::new));
+        assert!(!runtime_needed(false, true, false, || vec![42]));
+        assert!(!runtime_needed(false, false, false, || unreachable!()));
+        assert!(!runtime_needed(false, true, true, || unreachable!()));
+        assert!(runtime_needed(true, false, false, || unreachable!()));
+        assert!(!runtime_needed(true, false, true, || unreachable!()));
+    }
 
     #[test]
     fn handoff_depends_on_explorer_being_gone_even_if_it_exited_on_its_own() {

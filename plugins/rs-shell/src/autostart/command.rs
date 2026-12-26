@@ -53,6 +53,11 @@ fn script(path: &str) -> bool {
     matches!(extension(path).as_str(), "bat" | "cmd" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "hta")
 }
 
+fn unc(path: &str) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+}
+
 pub(super) fn host(path: &str) -> bool {
     let Some(name) = Path::new(path).file_name() else { return false };
     let name = name.to_string_lossy().to_ascii_lowercase();
@@ -110,11 +115,8 @@ fn variable_command(expanded: &str, args: &str) -> Option<String> {
     let expanded = expanded.trim();
     let (name, switches) = first_arg(expanded);
     if !expanded.starts_with('"') {
-        if switches.is_empty() || !file_command(name) || Path::new(expanded).is_file() { return None; }
-        if host(name) || script(name) || name.to_ascii_lowercase().ends_with(".exe") {
-            return Some(format!(r#""{name}" {switches} {args}"#));
-        }
-        if host(expanded) { return None; }
+        if switches.is_empty() || !file_command(name) || (!unc(expanded) && Path::new(expanded).is_file()) { return None; }
+        if host(expanded) && !host(name) && !script(name) && !name.to_ascii_lowercase().ends_with(".exe") { return None; }
     }
     Some(format!("{expanded} {args}"))
 }
@@ -140,6 +142,11 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     }
     if !file_command(&first) { return Target::Other; }
     let is_script = script(&first);
+    // A metadata query on an offline share can block every later RunOnce entry.
+    let possible_path_tail = !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root();
+    if is_script && unc(&first) && (cmd.starts_with('"') || args.is_empty() || !possible_path_tail) {
+        return script_command(&first, raw, args);
+    }
     if is_script && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
         return script_command(&first, raw, args);
     }
@@ -154,7 +161,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     {
         if let Some(full) = unquoted_target(cmd) { return full; }
         // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
-        if is_script && !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root() {
+        if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail {
             if let Some((exe, args)) = split_explicit_exe(cmd) {
                 return Target::Exe(exe, args);
             }
@@ -251,6 +258,8 @@ mod tests {
         assert_eq!(parse_job("%JOB%", job), Target::Exe(exe.into(), "-File sync.ps1".into()));
         assert_eq!(parse_job(r#"%JOB% "two words""#, job), Target::Exe(exe.into(), r#"-File sync.ps1 "two words""#.into()));
         assert_eq!(parse_job("%JOB%", "%JOB%"), Target::Other);
+        assert_eq!(parse_job("%JOB% -Quiet", r"C:\PowerShell Tools\pwsh.exe -File sync.ps1"),
+            Target::Exe(r"C:\PowerShell Tools\pwsh.exe".into(), "-File sync.ps1 -Quiet".into()));
     }
 
     #[test]
@@ -293,6 +302,8 @@ mod tests {
         let agent = home.join("Agent.exe");
         std::fs::write(&agent, []).unwrap();
         assert_eq!(variable_command(&agent.to_string_lossy(), ""), None);
+        let job = format!("{} -File sync.ps1", agent.display());
+        assert_eq!(parse_job("%JOB%", &job), Target::Exe(agent.to_string_lossy().into_owned(), "-File sync.ps1".into()));
         let bin = dir.join("Program Files").join("PowerShell").join("7");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("pwsh.exe"), []).unwrap();
@@ -328,6 +339,17 @@ mod tests {
         assert_eq!(parse(&format!(r"{dir}\Agent.exe -bg")), app);
         assert!(!exe_exists(&format!(r"{dir}\Agent.exe")));
         assert_eq!(target, Target::Script(format!(r#"/d /s /c ""{dir}\start.cmd" C:\tools\sync.exe""#)));
+    }
+
+    #[test]
+    fn clear_unc_scripts_go_straight_to_the_shell() {
+        assert!(unc(r"\\server\share\finish.cmd"));
+        assert!(unc(r"\\?\UNC\server\share\finish.cmd"));
+        assert!(!unc(r"\\?\C:\share\finish.cmd"));
+        assert_eq!(parse(r#""\\server\share\finish.cmd" cleanup"#),
+            Target::Script(r#"/d /s /c ""\\server\share\finish.cmd" cleanup""#.into()));
+        assert_eq!(parse(r"\\server\share\finish.vbs /quiet"),
+            Target::Script(r#"/d /c start "" "\\server\share\finish.vbs" /quiet"#.into()));
     }
 
     #[test]
