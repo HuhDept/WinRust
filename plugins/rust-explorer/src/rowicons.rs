@@ -31,7 +31,7 @@ fn needs_disk(name: &str, is_dir: bool) -> bool {
 }
 
 /// The icon every file of this type has; no disk access.
-fn type_icon(name: &str, is_dir: bool) -> i32 {
+pub(crate) fn type_icon(name: &str, is_dir: bool) -> i32 {
     let key = if is_dir { "\\".to_string() } else { suffix(name) };
     if let Some(i) = BY_TYPE.with_borrow(|m| m.get(&key).copied()) { return i; }
     let icon = general_icon(&if is_dir { "x".to_string() } else { format!("x{key}") }, is_dir);

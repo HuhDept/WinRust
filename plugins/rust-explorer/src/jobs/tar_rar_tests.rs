@@ -193,3 +193,32 @@ fn broken_archives_and_cancel() {
     assert_eq!(extract(&d.join("good.rar"), &d.join("e"), &p).unwrap_err(), "cancelled");
     let _ = fs::remove_dir_all(&d);
 }
+
+#[test]
+fn preview_reads_archive_names_and_sizes_without_extraction() {
+    let d = dir("preview");
+    let pair = [("a/one.txt", &b"hello"[..])];
+    let seven = d.join("a.7z");
+    let mut archive = sevenz_rust2::ArchiveWriter::create(&seven).unwrap();
+    archive.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(pair[0].0), Some(pair[0].1)).unwrap();
+    archive.finish().unwrap();
+    fs::write(d.join("a.rar"), rar5(&pair)).unwrap();
+    fs::write(d.join("a.tar"), tar(&[(b"a/one.txt", b'0', b"", b"hello")])).unwrap();
+    let zip = d.join("a.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    writer.start_file(pair[0].0, zip::write::SimpleFileOptions::default()).unwrap();
+    writer.write_all(pair[0].1).unwrap();
+    writer.finish().unwrap();
+    for suffix in ["zip", "rar", "tar", "7z"] {
+        let path = d.join(format!("a.{suffix}"));
+        let (items, cut) = preview_headers(&path, || false).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(!cut && !items[0].dir);
+        assert_eq!(items[0].name, "a/one.txt");
+        assert_eq!(items[0].size, Some(5), "{suffix}");
+    }
+    assert_eq!(preview_member(&zip, "a/one.txt", 3, || false).unwrap(), b"hel");
+    assert!(preview_member(&zip, "a/one.txt", 3, || true).is_none());
+    assert!(!d.join("a").exists());
+    let _ = fs::remove_dir_all(&d);
+}
