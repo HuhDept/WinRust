@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主题下的 WinRust 桌面：蓝橙色壁纸上的 Rust Explorer 和设置，底部任务栏显示应用图标、CPU 与内存" width="100%"></p>
 
@@ -59,7 +59,7 @@
 
 ## 为什么选择 WinRust
 
-<p align="center"><b>185×</b> 搜索提速 · <b>46 MB</b> 外壳内存 · <b>13</b> 种样式 · <b>14</b> 种语言</p>
+<p align="center"><b>185×</b> 搜索提速 · <b>46 MB</b> 外壳内存 · <b>13</b> 种样式 · <b>15</b> 种语言</p>
 
 <table>
 <tr>
@@ -69,7 +69,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>可逆</b><br>每项改动前都会保存原值，卸载时自动还原。一个按钮即可全部移除。</td>
-<td width="33%" valign="top"><b>随心定制</b><br>13 种样式和已保存外观，包括 Liquid Glass 的 Oxid 停靠栏（BETA）、任意配色、栏可放在任意边缘、支持 14 种语言。</td>
+<td width="33%" valign="top"><b>随心定制</b><br>13 种样式和已保存外观，包括 Liquid Glass 的 Oxid 停靠栏（BETA）、任意配色、栏可放在任意边缘、支持 15 种语言。</td>
 <td width="33%" valign="top"><b>一起参与</b><br>在 <a href="https://discord.gg/5H4r7kBsxP">Discord</a> 上用英语或俄语获取帮助、分享点子和桌面配置。</td>
 </tr>
 </table>
@@ -108,7 +108,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 **手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 
-安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
+安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية、Polski（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
 
 </details>
 
@@ -132,6 +132,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 - 安装程序窗口里的**全部移除**会撤销一切：Windows 搜索、任务栏、资源管理器和相关服务都会回来。
 - 没有安装程序时（例如被杀毒软件删除）：**设置 → 应用 → 已安装的应用 → WinRust → 卸载**，效果与“移除 WinRust”相同。
 - 一次卸一个插件：`plugin-launcher uninstall <plugin>`（见[命令行](#命令行)）。
+- 全部移除时，缓存和日志也会删除，并询问是否删除你的设置（命令行用 `--settings`）。模组、记事本中未保存的文本和注册表备份始终保留。
 - **如果屏幕上的任务栏或桌面没了：** 按 Ctrl+Alt+Del → 任务管理器 → 运行新任务 → `explorer.exe`，然后运行安装程序并按「全部移除」。
 
 卸载时 `rust-explorer` 会还原安装前保存的服务启动类型和 svchost 分组阈值。没有这些备份的旧安装会保留当前值，并给出一条警告。
@@ -293,6 +294,8 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 想要青色浮动停靠栏：把 [Mist Teal](assets/themes/mist-teal.txt) 中的两行追加到 `%ProgramData%\WinRust\themes.txt`（UTF-8），然后打开**任务栏设置 → 已保存的外观**并选择 **Mist Teal Light** 或 **Mist Teal Dark**。
 
+[Resource colors](assets/themes/resource-colors.txt) 另有十种外观，添加方式相同：**Resource Blue**、**Purple**、**Green**、**Amber** 和 **Red**，各有 Light 和 Dark。电脑的每种资源各有一种颜色：CPU、内存、磁盘、网络和 GPU。它们会应用到任务栏、文件管理器、搜索，以及记事本和计算器等工具；任务管理器保留自己的颜色。要制作自己的外观，请复制一行并更改名称和 `RRGGBB` 值。
+
 让外观跟随 Windows：**任务栏设置 → 已保存的外观 → 跟随 Windows**，分别为浅色（**Light**）和深色（**Dark**）选择一个已保存的外观。WinRust 跟随 Windows 的**应用**模式；选择**使用固定外观**或直接切换主题会退出自动切换。
 
 可选文件 `%ProgramData%\WinRust\windows-looks.txt` 每行写入 `light=<外观名>` 和 `dark=<外观名>`。配对不完整或外观被删除时会保持固定外观。
@@ -424,7 +427,7 @@ src/            安装程序（plugin-launcher.exe）
   main.rs         插件表 PLUGINS：名字、文案、安装/卸载函数对、图标
   install/        每个插件改了什么、怎么撤销（一个插件一个文件）
   cli.rs, ui.rs   命令行和窗口；两者调用同一批安装函数
-common/         winrust-common：语言切换（t!/tf!: 14 种语言）、UI 样式和配色、reg.exe 输出解析、NTFS MFT 读取
+common/         winrust-common：语言切换（t!/tf!: 15 种语言）、UI 样式和配色、reg.exe 输出解析、NTFS MFT 读取
 plugins/        所有插件的源码，每个都是独立的 crate
 ReShell/        reshell（桌面快捷键、topbar 的安全网），随 topbar 一起装
 payload.txt     内嵌进安装程序的 exe，以及构建产物放哪里
@@ -463,7 +466,7 @@ plugin-launcher list
 plugin-launcher install <plugin>... --yes (一个或多个名字，或者 `all` 表示默认组件；不带 --yes 时只打印警告)
 plugin-launcher update <plugin>|all        (在 cargo target\release 构建中从 payload\ 重装)
 plugin-launcher uninstall <plugin>
-plugin-launcher rollback --yes           (全部移除)
+plugin-launcher rollback --yes [--settings] (全部移除)
 plugin-launcher try [分钟]               (从临时文件夹试用任务栏 15 分钟，之后一切恢复原样)
 plugin-launcher autoupdate               (立刻检查一次更新：WinRust-update 任务跑的就是它)
 ```

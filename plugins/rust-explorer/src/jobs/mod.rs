@@ -108,14 +108,14 @@ pub fn status_text() -> Option<String> {
     let secs = p.active_secs().max(0.1);
     let mut s = p.what.clone();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ar: "{} من {} ({}%)  ·  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", pl: "{} z {} ({}%)  \u{00B7}  {}/s", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
     }
     if p.is_paused() {
-        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
+        s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ar: "متوقف مؤقتًا", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза", pl: "Wstrzymane"));
     }
     Some(s + "\u{2026}")
 }
@@ -255,7 +255,7 @@ use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
 use copy::{Copied, changed_since_copy, copy_now, finish_move_with};
 pub use delete::{delete, recycle_delete};
-pub(crate) use delete::{recycle_modal};
+pub(crate) use delete::{recycle_modal, undo_copies};
 #[cfg(test)]
 use delete::{recycle_with};
 #[cfg(test)]
@@ -596,7 +596,7 @@ mod tests {
         assert!(!free.exists());
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
-        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        assert!(matches!(result, Copied::Moved(paths) if paths == vec![(free, moved)]));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -624,7 +624,7 @@ mod tests {
         fs::write(src.join(&deep).join(&name), b"deep").unwrap();
         let p = Progress::new(String::new());
         let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
-        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        assert!(matches!(result, Ok(Copied::Copies(_))), "{result:?}");
         let copied = dst.join("src").join(&deep).join(&name);
         assert!(copied.as_os_str().len() > 260);
         assert_eq!(fs::read(&copied).unwrap(), b"deep");

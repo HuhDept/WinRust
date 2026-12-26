@@ -51,7 +51,9 @@ pub(crate) unsafe fn wifi_glyph(dc: HDC, cx: i32, cy: i32, s: i32, lit: i32, on:
         GdipCreateSolidFill(argb(pal().bg), &mut bg);
         GdipFillEllipse(g, bg as *mut GpBrush, mx - mr, my - mr, 2.0 * mr, 2.0 * mr);
         GdipDeleteBrush(bg as *mut GpBrush);
-        let c = if mark == 1 { on } else { WARN };
+        let c = if mark == 1 {
+            i18n::style::atmos::current().map_or(on, |t| t.pal.text)
+        } else { crate::paint::atmosphere::signal(WARN) };
         let p = pen(c, (w * 0.8).max(1.4));
         let d = mr * 0.5;
         if mark == 1 {
@@ -115,5 +117,5 @@ pub(crate) mod themes;
 mod volume;
 mod wifi;
 
-pub(crate) use volume::{poll_volume, read_volume, take_volume, set_volume, add_volume, toggle_mute};
+pub(crate) use volume::{poll_volume, read_volume, handle_volume_read, volume_callback_active, set_volume, add_volume, toggle_mute};
 pub(crate) use wifi::{wlan_present, wlan_radio_on, set_wlan_radio, wlan_iface_radio_on, read_wifi, show_wifi, net};

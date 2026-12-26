@@ -6,7 +6,7 @@ pub(crate) fn entries_at(file: &Path) -> Result<Vec<Entry>, String> {
     let path = file.display();
     let text = fs::read_to_string(file).map_err(|e| format!("{path}: {e}"))?;
     winrust_common::journal::parse_all(&text)
-        .map_err(|line| tf!("{path}: повреждена строка журнала {line}", "{path}: invalid journal record on line {line}", ar: "{path}: سجل غير صالح في دفتر اليومية في السطر {line}", ja: "{path}: {line} 行目のジャーナル レコードが無効です", pt: "{path}: registro de diário inválido na linha {line}", zh: "{path}：第 {line} 行的日志记录无效", es: "{path}: registro del diario no válido en la línea {line}", de: "{path}: ungültiger Journaleintrag in Zeile {line}", fr: "{path} : enregistrement de journal invalide à la ligne {line}", tr: "{path}: {line} satırında geçersiz günlük kaydı", tw: "{path}：第 {line} 行的異動日誌記錄無效", uk: "{path}: пошкоджений рядок журналу {line}"))
+        .map_err(|line| tf!("{path}: повреждена строка журнала {line}", "{path}: invalid journal record on line {line}", ar: "{path}: سجل غير صالح في دفتر اليومية في السطر {line}", ja: "{path}: {line} 行目のジャーナル レコードが無効です", pt: "{path}: registro de diário inválido na linha {line}", zh: "{path}：第 {line} 行的日志记录无效", es: "{path}: registro del diario no válido en la línea {line}", de: "{path}: ungültiger Journaleintrag in Zeile {line}", fr: "{path} : enregistrement de journal invalide à la ligne {line}", tr: "{path}: {line} satırında geçersiz günlük kaydı", tw: "{path}：第 {line} 行的異動日誌記錄無效", uk: "{path}: пошкоджений рядок журналу {line}", pl: "{path}: nieprawidłowy wpis dziennika w wierszu {line}"))
 }
 
 fn cut_file(path: &Path, len: u64) {
@@ -22,7 +22,7 @@ fn record_entry(path: &Path, e: Entry) -> Result<Option<u64>, String> {
     if entries_at(path)?.iter().any(|x| x.same(&e)) {
         return Ok(None);
     }
-    let line = e.line().ok_or(tf!("не могу сохранить старое значение: {e:?}", "cannot save the old value: {e:?}", ar: "لا يمكن حفظ القيمة القديمة: {e:?}", ja: "古い値を保存できません: {e:?}", pt: "não foi possível salvar o valor antigo: {e:?}", zh: "无法保存旧值：{e:?}", es: "no se puede guardar el valor anterior: {e:?}", de: "Der alte Wert kann nicht gespeichert werden: {e:?}", fr: "impossible d’enregistrer l’ancienne valeur : {e:?}", tr: "Eski değer kaydedilemiyor: {e:?}", tw: "無法儲存舊值：{e:?}", uk: "не вдалося зберегти старе значення: {e:?}"))?;
+    let line = e.line().ok_or(tf!("не могу сохранить старое значение: {e:?}", "cannot save the old value: {e:?}", ar: "لا يمكن حفظ القيمة القديمة: {e:?}", ja: "古い値を保存できません: {e:?}", pt: "não foi possível salvar o valor antigo: {e:?}", zh: "无法保存旧值：{e:?}", es: "no se puede guardar el valor anterior: {e:?}", de: "Der alte Wert kann nicht gespeichert werden: {e:?}", fr: "impossible d’enregistrer l’ancienne valeur : {e:?}", tr: "Eski değer kaydedilemiyor: {e:?}", tw: "無法儲存舊值：{e:?}", uk: "не вдалося зберегти старе значення: {e:?}", pl: "nie można zapisać poprzedniej wartości: {e:?}"))?;
     let mut f = fs::OpenOptions::new().append(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let before = f.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
     if let Err(e) = writeln!(f, "{line}").and_then(|_| f.sync_all()) {
@@ -73,6 +73,43 @@ pub(crate) fn restore_with(
         Entry::Reg { key, name, old: Some((ty, d)) } => run_cmd("reg", &["add", key, "/v", name, "/t", ty, "/d", d, "/f"]).or_else(|e| ucpd_soft(name, e, &mut on_soft)),
         // stripped builds may have lost the service since: nothing to restore
         Entry::Svc { name, mode } => run_cmd("sc.exe", &["config", name, "start=", mode]).or_else(|e| if run_cmd("sc.exe", &["query", name]).is_err() { Ok(()) } else { Err(e) }),
+    }
+}
+
+/// Opens a journal file at `path`, seeding a missing one with `legacy()`.
+pub(crate) fn open_at(path: &Path, legacy: impl FnOnce() -> Vec<Entry>) -> Result<(), String> {
+    match fs::metadata(path) {
+        Ok(_) => {
+            entries_at(path)?;
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+            let text: String = legacy().iter().filter_map(Entry::line).map(|l| l + "\n").collect();
+            let mut f = fs::OpenOptions::new().write(true).create_new(true).open(path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            f.write_all(text.as_bytes()).and_then(|_| f.sync_all())
+                .map_err(|e| format!("{}: {e}", path.display()))
+        }
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Leaves the journal file on disk, empty and synced, so a retry does not mistake a missing file for a pre-journal install.
+pub(crate) fn clear_file(path: &Path) -> Result<(), String> {
+    let f = fs::OpenOptions::new().write(true).truncate(true).open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    f.sync_all().map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Deletes the journal file (and its parent directory when empty) only after uninstall cleanup finished cleanly.
+pub(crate) fn remove_if_clean(path: &Path, clean: bool) {
+    if !clean {
+        return;
+    }
+    let _ = fs::remove_file(path);
+    if let Some(dir) = path.parent() {
+        let _ = fs::remove_dir(dir); // only when empty
     }
 }
 
@@ -333,5 +370,51 @@ mod tests {
         ]);
         assert_eq!(warnings, vec![("SearchboxTaskbarMode".into(), Err("ERROR: Access is denied.".into()))]);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn interrupted_uninstall_keeps_empty_journal_so_retry_never_replays_legacy_defaults() {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!("winrust-uninstall-retry-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let _ = fs::remove_dir_all(&root);
+        let jdir = root.join("journal");
+        let jpath = jdir.join("rust-search.txt");
+        let exe = root.join("rs.exe");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&exe, b"placeholder").unwrap();
+
+        open_at(&jpath, || vec![Entry::Svc { name: "WSearch".into(), mode: "disabled".into() }]).unwrap();
+        let mut restored = Vec::new();
+        play_back_with(&jpath, |e| {
+            restored.push(e.clone());
+            Ok(())
+        }).unwrap();
+        clear_file(&jpath).unwrap();
+        assert_eq!(restored, vec![Entry::Svc { name: "WSearch".into(), mode: "disabled".into() }]);
+
+        // Interrupted before rs.exe was deleted: the empty journal stays on disk.
+        remove_if_clean(&jpath, !exe.is_file());
+        assert!(jpath.is_file());
+        assert_eq!(fs::read_to_string(&jpath).unwrap(), "");
+
+        // Retry opens the empty journal without invoking legacy() or replaying defaults.
+        open_at(&jpath, || panic!("legacy defaults must not be synthesized after restore")).unwrap();
+        let mut retry = Vec::new();
+        play_back_with(&jpath, |e| {
+            retry.push(e.clone());
+            Ok(())
+        }).unwrap();
+        assert!(retry.is_empty());
+
+        // Failed uninstall step keeps the empty journal even if rs.exe is already gone.
+        fs::remove_file(&exe).unwrap();
+        remove_if_clean(&jpath, false);
+        assert!(jpath.is_file());
+
+        // Clean finish removes the empty journal and its empty directory.
+        remove_if_clean(&jpath, !exe.is_file());
+        assert!(!jpath.exists());
+        assert!(!jdir.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

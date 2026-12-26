@@ -67,7 +67,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
             tr: "Windows'ta hiçbir şey değiştirilmez: yalnızca Başlat menüsüne «WinRust Bildirimler» kısayolu eklenir.",
             tw: "不取代任何 Windows 程式：僅在開始功能表中新增「WinRust 通知」捷徑。",
             ko: "Windows 프로그램은 바뀌지 않습니다. 시작 메뉴에 'WinRust 알림' 바로 가기만 추가됩니다.",
-            uk: "У системі нічого не замінюється: додасться лише ярлик «WinRust Сповіщення» в меню Пуск."
+            uk: "У системі нічого не замінюється: додасться лише ярлик «WinRust Сповіщення» в меню Пуск.", pl: "Nic w Windows nie zostanie zastąpione: dodane zostaną tylko Powiadomienia WinRust (skrót w menu Start)."
         )
         .to_string();
     }
@@ -85,7 +85,7 @@ pub(crate) fn wt_warning(selected: WtSelection, full_warn: &str) -> String {
         tr: "Seçilen uygulamalar Windows sürümlerinin yerini alacak (kayıt defteri üzerinden, sistem dosyaları değişmez): {list}. wintools kaldırıldığında her şey geri döner.",
         tw: "所選應用程式將透過登錄取代對應的 Windows 程式（系統檔案不變）：{list}。解除安裝 wintools 即可還原。",
         ko: "선택한 앱이 Windows 기본 프로그램을 대체합니다(레지스트리 사용, 시스템 파일은 변경되지 않음): {list}. wintools를 제거하면 원래대로 돌아갑니다.",
-        uk: "Вибрані програми замінять стандартні програми Windows (через реєстр, системні файли залишаться): {list}. Видалення wintools усе поверне."
+        uk: "Вибрані програми замінять стандартні програми Windows (через реєстр, системні файли залишаться): {list}. Видалення wintools усе поверне.", pl: "Wybrane aplikacje zastąpią wersje systemu Windows (przez rejestr, pliki systemowe zostają): {list}. Odinstalowanie wintools je przywraca."
     )
 }
 
@@ -94,17 +94,19 @@ fn ifeo(exe: &str) -> String {
 }
 
 fn wt_redirected(key: &str) -> bool {
-    reg_str(key, "Debugger").is_some_and(|d| d.to_lowercase().contains("wintools.exe"))
+    i18n::reg::get_text(key, "Debugger").is_some_and(|d| {
+        d.trim_matches('"').eq_ignore_ascii_case(&wt_dir().join("wintools.exe").to_string_lossy())
+    })
 }
 
 fn restore_one_ifeo(name: &str) -> Result<(), String> {
     let key = ifeo(name);
     if wt_redirected(&key) {
-        run("reg", &["delete", &key, "/v", "Debugger", "/f"])?;
+        reg_del_val(&key, "Debugger")?;
     }
     if reg_dword(&key, "WinRustUseFilter") == Some(1) {
-        run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-        run("reg", &["delete", &key, "/v", "WinRustUseFilter", "/f"])?;
+        reg_add_dword(&key, "UseFilter", 1)?;
+        reg_del_val(&key, "WinRustUseFilter")?;
     }
     Ok(())
 }
@@ -121,17 +123,25 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         let key = ifeo(name);
         if reg_str(&key, "Debugger").is_some() && !wt_redirected(&key) {
-            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю")));
+            soft(name, Err(tf!("уже заменён другой программой, не трогаю", "already replaced by another program, left alone", ar: "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو", es: "ya reemplazado por otro programa, se deja como está", tw: "已由其他程式取代，保持不變", uk: "уже замінено іншою програмою, не чіпаю", de: "bereits durch ein anderes Programm ersetzt, bleibt unverändert", pl: "już zastąpione przez inny program, pozostawiono bez zmian")));
             continue;
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
         if reg_dword(&key, "UseFilter") == Some(1) {
-            run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-            run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"])?;
+            reg_add_dword(&key, "WinRustUseFilter", 1)?;
+            reg_add_dword(&key, "UseFilter", 0)?;
         }
-        run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"])?;
+        reg_add_str(&key, "Debugger", &exe)?;
     }
     Ok(())
+}
+
+pub(crate) fn wt_leftovers() -> bool {
+    // Older installs have no selection file. Restore redirects even when the exe was removed.
+    WT_REPLACES.iter().any(|name| {
+        let key = ifeo(name);
+        wt_redirected(&key) || i18n::reg::get_dword(&key, "WinRustUseFilter") == Some(1)
+    })
 }
 
 fn wt_restore() -> Result<(), String> {
@@ -177,24 +187,17 @@ pub(crate) fn wt_install() -> Result<(), String> {
 
 fn remove_open_with_entry(prog: &str, app: &str, tool: &str, exts: &[&str]) {
     for e in exts {
-        let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), "/v", prog, "/f"]);
+        let _ = reg_del_val(&format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), prog);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", app, "/f"]);
-    let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{prog}"), "/f"]);
-    let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\WinRust\wintools\{tool}"), "/f"]);
+    let _ = reg_del_val(r"HKLM\SOFTWARE\RegisteredApplications", app);
+    let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\Classes\{prog}"));
+    let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\WinRust\wintools\{tool}"));
 }
 
 /// "Open with" and Default apps entries for selected tools; removes entries for deselected tools.
 fn wt_sync_open_with(selected: WtSelection) -> Result<(), String> {
     let exe = wt_dir().join("wintools.exe").display().to_string();
-    let add = |key: &str, name: Option<&str>, data: &str| {
-        let mut a = vec!["add", key, "/d", data, "/f"];
-        match name {
-            Some(n) => a.extend(["/v", n]),
-            None => a.push("/ve"),
-        }
-        run("reg", &a)
-    };
+    let add = |key: &str, name: Option<&str>, data: &str| reg_add_str(key, name.unwrap_or(""), data);
     for (prog, app, tool, what, exts) in WT_TYPES {
         if !selected.has_id(tool) {
             remove_open_with_entry(prog, app, tool, exts);
@@ -219,14 +222,13 @@ fn wt_open_without() {
     for (prog, app, tool, _, exts) in WT_TYPES {
         remove_open_with_entry(prog, app, tool, exts);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\wintools", "/f"]);
+    let _ = reg_del_tree(r"HKLM\SOFTWARE\WinRust\wintools");
 }
 
 pub(crate) fn wt_uninstall() -> Result<(), String> {
     wt_restore()?; // first: with the exe gone, Notepad and the rest would not start at all
     wt_sync_links(WtSelection::EMPTY);
     wt_open_without();
-    let _ = fs::remove_file(wt_selection_file());
-    tool_remove("wintools.exe", &wt_dir(), None);
+    tool_remove("wintools");
     Ok(())
 }

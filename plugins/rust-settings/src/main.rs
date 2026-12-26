@@ -6,7 +6,7 @@
 // airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Default apps (WinRust Notepad, WinRust
 // Player, Photo Viewer and the wintools redirects: which file types and programs already open with them, links to Windows'
 // Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, About.
-// Without `page` (or with a bare ms-settings:, Win+I) it opens the overview (overview.rs). `page` is a name or an ms-settings: address;
+// Win+I restores the overview or the compact list. Ctrl+M switches between them. A page is a name or ms-settings: address;
 // anything unknown opens the first page. Esc goes back to the overview and closes from it, Up/Down change the page, Ctrl+K searches,
 // Tab goes through what is on the page (keys.rs).
 // A new resolution or refresh rate is temporary until confirmed: Enter keeps it, Esc or 15 s without a key goes back.
@@ -42,6 +42,7 @@ mod fx;
 mod glass;
 mod hotspot;
 mod menu;
+mod mini;
 mod net;
 mod netdata;
 mod overview;
@@ -55,7 +56,9 @@ mod labels;
 mod live;
 mod look;
 mod topbar_opts;
+mod startmenu_rows; // Start menu appearance switches on Personalization
 mod rows;
+mod deskicon_rows; // desktop-icon switches on the Appearance page
 mod security;
 mod sidebar;
 mod draw;
@@ -134,21 +137,19 @@ fn main() {
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
     let class = wide("WinRustSettings");
-    // Only a plain launch (the taskbar gear or Win+I) reuses a window. A page or update URI still runs its own action.
-    let _home_instance = if start.is_none() {
+    let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
+    let mini_start = mini::load() && start.is_none() && apply_ver.is_none();
+    // Share one window per desktop. An update URI must always run its own action.
+    let _home_instance = if apply_ver.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
-        let name = wide(r"Local\WinRust.Settings.Home");
+        let name = wide(&format!(r"Local\WinRust.Settings.Home.{}", unsafe { GetDesktopWindow() } as usize));
         unsafe {
             let h = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, name.as_ptr());
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() {
-                if IsIconic(old) != 0 { ShowWindowAsync(old, SW_RESTORE); }
-                SetForegroundWindow(GetLastActivePopup(old));
-                return;
-            }
-            if starting { return; } // two quick clicks before the first window exists
+            if !old.is_null() && mini::reuse(old,start) { return; }
+            if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
     } else { None };
@@ -159,7 +160,6 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
-        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
         // the overview takes some labels from Display and Sound; the other pages are read after the first paint
         let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
@@ -170,15 +170,20 @@ fn main() {
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1010 * dpi / 96, 740 * dpi / 96);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри", pl: "Ustawienia")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         frame(hwnd);
         winrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
-        bright::refresh(ping);
-        // SWP_FRAMECHANGED: Windows asks for the client area again, only then it takes the caption's place
-        SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        mini::register(hwnd);
+        // Restore the large window while hidden so Mini can expand to the remembered bounds.
+        SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        let show = winrust_common::window_memory::restore(hwnd, "settings");
+        if mini_start { mini::startup(hwnd, show); } else { bright::refresh(ping); }
+        ShowWindow(hwnd, if mini::active() { SW_SHOW } else { show });
         wifi::watch(hwnd);
         UpdateWindow(hwnd);
+        // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
+        winrust_common::fg::force(hwnd);
         if let Some(ver) = apply_ver {
             let already = winrust_common::install::installed_version()
                 .and_then(|cur| winrust_common::install::parse_ver(&cur))
@@ -188,15 +193,14 @@ fn main() {
                 run_winrust_apply(ver);
             }
         }
-        overview::refresh();
-        bt::refresh(ping);
+        if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
         }
-        SetTimer(hwnd, 2, 4000, None);
-        SetTimer(hwnd, FILL_TIMER, 10, None);
+        if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
+            if mini::shortcut(hwnd,&m) { continue; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
