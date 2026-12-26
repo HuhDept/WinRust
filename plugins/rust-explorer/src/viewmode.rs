@@ -56,7 +56,7 @@ pub(super) unsafe fn append(m: HMENU) {
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
     unsafe {
-        if !ui::searching() && !this_pc(&cur_dir()) && !in_zip() {
+        if can_apply_all() {
             menu::sep(m);
             menu::item(m, APPLY_ALL, "\u{E8B3}", apply_all_label(), false);
         }
@@ -72,6 +72,8 @@ pub(super) unsafe fn append(m: HMENU) {
     }
 }
 
+fn can_apply_all() -> bool { !ui::searching() && !this_pc(&cur_dir()) && !in_zip() }
+
 fn apply_all_label() -> &'static str { t!("Применить ко всем папкам", "Apply to all folders", ar: "تطبيق على كل المجلدات", ja: "すべてのフォルダーに適用", pt: "Aplicar a todas as pastas", zh: "应用到所有文件夹", cs: "Použít na všechny složky", es: "Aplicar a todas las carpetas", de: "Für alle Ordner übernehmen", fr: "Appliquer à tous les dossiers", tr: "Tüm klasörlere uygula", tw: "套用到所有資料夾", ko: "모든 폴더에 적용", uk: "Застосувати до всіх тек") }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
@@ -80,7 +82,7 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
     if id == APPLY_ALL {
-        if !ui::searching() && !this_pc(&cur_dir()) && !in_zip() {
+        if can_apply_all() {
             folders::view_everywhere(h, (ST.with_borrow(|st| st.thumbs), view_size()));
         }
         return;

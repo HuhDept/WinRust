@@ -220,7 +220,7 @@ fn broadcast(from: HWND, folder: isize) {
 }
 
 /// Whether the `lp` of a `changed_msg` is about `dir` or a folder above it, whose view `dir` may be shown in.
-pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(EVERYWHERE) || dir.ancestors().any(|d| lp == id(&norm(&d.to_string_lossy()))) }
+pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { (!this_pc(dir) && lp == id(EVERYWHERE)) || dir.ancestors().any(|d| lp == id(&norm(&d.to_string_lossy()))) }
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
@@ -351,6 +351,7 @@ mod tests {
         assert!(changed_is(lp, Path::new(r"c:\users\me\pictures\")));
         assert!(!changed_is(lp, Path::new(r"C:\Users\Me\Music")));
         assert!(changed_is(id(&norm(EVERYWHERE)), Path::new(r"C:\Users\Me\Music")), "an order for all folders is about each of them");
+        assert!(!changed_is(id(&norm(EVERYWHERE)), Path::new(THIS_PC)), "This PC ignores global changes");
     }
 
     #[test]
@@ -394,7 +395,7 @@ mod tests {
         let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\unseen"), (false, 96)).1, (true, 256));
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\a"), (false, 96)).1, (true, 256));
-        assert_eq!(resolve(&v, &idx, Path::new(""), (false, 96)).1, (false, 96), "This PC keeps details");
+        assert_eq!(resolve(&v, &idx, Path::new(THIS_PC), (false, 96)).1, (false, 96), "This PC keeps details");
         entry(&mut v, r"C:\custom", 1).view = Some((false, 0));
         let idx: HashMap<String, usize> = v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect();
         assert_eq!(resolve(&v, &idx, Path::new(r"C:\custom"), (false, 96)).1, (false, 256), "per-folder view overrides global");
