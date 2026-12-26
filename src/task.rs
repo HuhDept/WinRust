@@ -2,8 +2,8 @@
 //! which antivirus heuristics read as malware persistence (#519, #546, #603).
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
+pub use winrust_common::task::{root, run, run_prefix};
+use windows::Win32::System::TaskScheduler::{TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
@@ -69,40 +69,6 @@ impl Task<'_> {
             .map(|_| ())
             .map_err(|e| format!("task {}: {e}", self.name))
     }
-}
-
-fn root() -> Result<ITaskFolder, String> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // already initialized on this thread (either model) is fine
-        let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
-        let v = VARIANT::default();
-        s.Connect(&v, &v, &v, &v).map_err(|e| e.to_string())?;
-        s.GetFolder(&BSTR::from("\\")).map_err(|e| e.to_string())
-    }
-}
-
-/// Starts a registered task now.
-pub fn run(name: &str) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
-}
-
-/// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
-pub fn run_prefix(prefix: &str) -> usize {
-    let Ok(folder) = root() else { return 0 };
-    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
-    let count = unsafe { tasks.Count() }.unwrap_or(0);
-    let mut started = 0;
-    for i in 1..=count {
-        let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
-        let Ok(name) = (unsafe { t.Name() }) else { continue };
-        if !name.to_string().starts_with(prefix) {
-            continue;
-        }
-        if unsafe { t.Enabled() }.ok() == Some(VARIANT_TRUE) && unsafe { t.Run(&VARIANT::default()) }.is_ok() {
-            started += 1;
-        }
-    }
-    started
 }
 
 /// Ends the running copies of a task: `delete` leaves them running (#1569).

@@ -77,6 +77,9 @@ fn install_preview(args: Result<preview::PreviewArgs<'_>, preview::PreviewError>
 // demands admin, and from a normal one Windows opens a separate elevated console whose output is lost.
 
 pub(crate) fn cli(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "topbar-admin") {
+        return winrust_common::task::topbar::command(args);
+    }
     // A windows-subsystem exe has no console of its own: use stdout if the caller redirected it (pipe, file),
     // else attach to the parent's console and write to it directly.
     let stdout_available = || {

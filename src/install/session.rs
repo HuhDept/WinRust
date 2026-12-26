@@ -3,15 +3,14 @@
 //! explorer.exe (or, with Explorer replaced, topbar / rust-explorer) runs in this session; its SID goes to every child in
 //! WINRUST_SID, and `out()` aims `HKCU\...` at `HKU\<sid>` while it is set.
 use crate::*;
+use winrust_common::task::{session_sid, sid_text};
 use std::sync::OnceLock;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-    Security::{GetTokenInformation, LookupAccountNameW, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser},
+    Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
     System::{
         Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
-        RemoteDesktop::{
-            ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_INFO_CLASS, WTSDomainName, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
-        },
+        RemoteDesktop::ProcessIdToSessionId,
         Threading::{GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
@@ -49,42 +48,6 @@ fn process_sid(pid: u32) -> Option<String> {
         // The SID bytes follow the TOKEN_USER structure in the same buffer.
         let off = (user.User.Sid as usize).saturating_sub(buf.as_ptr() as usize);
         Some(sid_text(std::slice::from_raw_parts(user.User.Sid as *const u8, (need as usize).saturating_sub(off))))
-    }
-}
-
-/// "DOMAIN\user" of a session, straight from the terminal-services session table: no process list, no WMI, and it
-/// answers in sessions where enumerating processes is restricted or the shell is not a process we know.
-fn wts_user(session: u32) -> Option<String> {
-    unsafe fn query(session: u32, class: WTS_INFO_CLASS) -> Option<String> {
-        let mut buf: *mut u16 = std::ptr::null_mut();
-        let mut len = 0u32;
-        if unsafe { WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session, class, &mut buf, &mut len) } == 0 || buf.is_null() {
-            return None;
-        }
-        let units = unsafe { std::slice::from_raw_parts(buf, (len / 2) as usize) };
-        let s = String::from_utf16_lossy(&units[..units.iter().position(|&c| c == 0).unwrap_or(units.len())]);
-        unsafe { WTSFreeMemory(buf as *mut core::ffi::c_void) };
-        Some(s)
-    }
-    let name = unsafe { query(session, WTSUserName) }?;
-    if name.is_empty() {
-        return None;
-    }
-    let domain = unsafe { query(session, WTSDomainName) }.unwrap_or_default();
-    Some(if domain.is_empty() { name } else { format!("{domain}\\{name}") })
-}
-
-/// The SID of an account name ("DOMAIN\user" or "user").
-fn name_sid(account: &str) -> Option<String> {
-    let name = wide(account);
-    unsafe {
-        let mut sid = [0u8; 68]; // SECURITY_MAX_SID_SIZE
-        let mut len = sid.len() as u32;
-        let mut domain = [0u16; 256];
-        let mut dlen = domain.len() as u32;
-        let mut kind: SID_NAME_USE = 0;
-        let ok = LookupAccountNameW(std::ptr::null(), name.as_ptr(), sid.as_mut_ptr().cast(), &mut len, domain.as_mut_ptr(), &mut dlen, &mut kind);
-        (ok != 0).then(|| sid_text(&sid))
     }
 }
 
@@ -128,7 +91,7 @@ fn detect() -> Result<Session, String> {
         ProcessIdToSessionId(GetCurrentProcessId(), &mut session);
         // The session table first: it is a query about the session, not an enumeration, so it answers even where
         // walking the process list does not (a restricted token, an unreachable WMI, an unknown shell executable).
-        let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session));
+        let sid = session_sid(session).or_else(|| shell_sid(session));
         let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ar: "تعذر قراءة SID لحساب المثبّت نفسه", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID", uk: "не вдалося прочитати SID облікового запису інсталятора").to_string())?;
         // Neither way worked: change nothing, since the elevated account may be another admin's (init_soft lets uninstall go on).
         let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ar: "تعذر تحديد المستخدم المسجّل دخوله", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者", uk: "не вдалося визначити користувача сеансу").to_string())?;

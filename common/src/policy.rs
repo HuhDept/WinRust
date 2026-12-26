@@ -25,16 +25,15 @@ pub fn read_shell_policy() -> ShellPolicy {
     )
     .map(|s| s.trim().to_string())
     .filter(|s| !s.is_empty());
-    let no_set_taskbar = crate::reg::get_dword(
-        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer",
-        "NoSetTaskbar",
-    )
-    .map(|v| v != 0)
-    .unwrap_or(false);
+    let no_set_taskbar = taskbar_locked("HKCU");
     ShellPolicy {
         custom_shell,
         no_set_taskbar,
     }
+}
+
+pub(crate) fn taskbar_locked(hive: &str) -> bool {
+    crate::reg::get_dword(&format!(r"{hive}\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"), "NoSetTaskbar").is_some_and(|v| v != 0)
 }
 
 /// True when a GPO pins the shell to a program other than Explorer: WinRust must not replace it.

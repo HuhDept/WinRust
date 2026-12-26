@@ -152,6 +152,7 @@ pub(super) unsafe fn content_h(h: HWND) -> i32 {
 
 pub(super) unsafe fn goto(h: HWND, s: usize) {
     RESET_ARMED.set(false); // a reset that was asked for the last section stays behind
+    if s == 4 { i18n::task::topbar::refresh(h); }
     if s != SEC.get() {
         SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(false);
         FIELD.with(|f| *f.borrow_mut() = None);
@@ -171,7 +172,7 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
         return; // the policy forbids changing bar settings
     }
     let rows = page();
-    let Some(r) = rows.get(i).filter(|r| r.live()) else { return };
+    let Some(r) = rows.get(i).filter(|r| r.live() && !matches!(r.kind, Kind::Toggle(None))) else { return };
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);

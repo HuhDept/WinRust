@@ -1,5 +1,5 @@
 //! topbar: the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the
-//! rows of the chosen one on the right, drawn like rust-settings in the WinRust style. Every change applies at once.
+//! rows of the chosen one on the right, drawn like rust-settings in the WinRust style. The administrator switch applies at the next scheduled start.
 //! Keys: Up/Down move, Left/Right pick in a row of choices, Enter/Space switch, Tab goes between the two sides, Esc closes.
 use super::*;
 use std::rc::Rc;
@@ -28,7 +28,7 @@ enum Kind {
     MenuList, // the Bar menu editor's picture of the menu: it grows to fit the menu it draws
     PosPicker, // four clickable monitor previews for taskbar edge (Bottom, Top, Left, Right)
     Radio(bool),
-    Toggle(bool),
+    Toggle(Option<bool>),
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
     Action,
     Danger,
@@ -38,6 +38,7 @@ enum Kind {
 struct Row {
     label: String,
     hint: String,
+    search: &'static str,
     kind: Kind,
     swatch: Option<u32>,
     confirm: bool, // a second click does it ("click again")
@@ -47,7 +48,7 @@ struct Row {
 
 impl Row {
     fn new(label: impl Into<String>, kind: Kind, act: impl Fn(usize) + 'static) -> Row {
-        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
+        Row { label: label.into(), hint: String::new(), search: "", kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
     }
     fn preference(mut self, key: &'static str) -> Row {
         self.preference = Some(key);
@@ -73,7 +74,7 @@ fn radio(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
     Row::new(label, Kind::Radio(on), move |_| f())
 }
 fn toggle(label: impl Into<String>, on: bool, f: impl Fn() + 'static) -> Row {
-    Row::new(label, Kind::Toggle(on), move |_| f())
+    Row::new(label, Kind::Toggle(Some(on)), move |_| f())
 }
 fn choice<T: Copy + PartialEq + 'static>(label: &str, opts: &[(T, String)], cur: T, f: impl Fn(T) + 'static) -> Row {
     let vals: Vec<T> = opts.iter().map(|o| o.0).collect();
@@ -153,7 +154,7 @@ unsafe fn current_rows() -> Vec<Row> {
     let mut v: Vec<Row> = Vec::new();
     for s in 0..secs.len() {
         for (i, r) in rows(s).into_iter().enumerate() {
-            if r.live() && row_matches(&r.label, &r.hint, &q) {
+            if r.live() && row_matches(&r.label, if r.search.is_empty() { &r.hint } else { r.search }, &q) {
                 let name = secs[s].1;
                 v.push(Row::new(r.label, Kind::Action, move |_| {
                     let h = WIN.get();

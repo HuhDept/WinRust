@@ -44,6 +44,14 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return 0;
         }
         match msg {
+            WM_ACTIVATE if wp & 0xffff != 0 && topbar_opts::cards::current_view() == topbar_opts::cards::TopbarView::Taskbar => {
+                winrust_common::task::topbar::refresh(hwnd);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            winrust_common::task::topbar::CHANGED => {
+                InvalidateRect(hwnd, null(), 0);
+                0
+            }
             WM_PAINT => {
                 paint(hwnd);
                 0

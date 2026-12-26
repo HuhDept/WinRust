@@ -77,6 +77,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.body(14.5, label, inner, t.fg, DT_LEFT);
                     switch(i, inner, r, value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default))));
                 }
+                Row::Switch(label, value, Op::BarAdmin) => {
+                    let v = value_switch(i, value);
+                    let top = RECT { right: inner.right - p(58), bottom: inner.top + p(ROW_H), ..inner };
+                    let status = winrust_common::task::topbar::status();
+                    row_label(ink, label, Some(status), top, top, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
+                    switch(i, inner, top, v);
+                    ink.body(12.0, hint.unwrap_or_default(), RECT { top: top.bottom, ..inner }, t.dim, DT_WORDBREAK);
+                }
                 Row::Switch(label, value, _) => {
                     let v = value_switch(i, value);
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { inner };

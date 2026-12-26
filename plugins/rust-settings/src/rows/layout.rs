@@ -6,6 +6,8 @@ use crate::*;
 pub(crate) fn row_height(row: &Row) -> i32 {
     match row {
         Row::Detail(_) => DETAIL_H,
+        // Include both lines of guidance, wrapped at minimum width, in the keyboard focus rectangle.
+        Row::Hint(inner, _) if matches!(**inner, Row::Switch(_, _, Op::BarAdmin)) => 3 * ROW_H,
         _ => ROW_H,
     }
 }

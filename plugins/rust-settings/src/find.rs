@@ -152,6 +152,21 @@ mod tests {
     }
 
     #[test]
+    fn steamvr_finds_the_admin_switch_on_the_taskbar_card() {
+        use winrust_common::task::topbar as admin;
+        let hit = hits_with(&pages(), "SteamVR", |i| i == TOPBAR_PAGE).pop().unwrap();
+        assert_eq!(hit.name, admin::label());
+        topbar_opts::open_view(&hit.section);
+        assert_eq!(topbar_opts::cards::current_view(), topbar_opts::cards::TopbarView::Taskbar);
+        let rows = topbar_opts::rows();
+        let i = place(&rows, &hit.section, &hit.name).unwrap();
+        assert_eq!(label(&rows[i - 1]), Some(admin::heading()));
+        assert!(matches!(&rows[i], Row::Hint(row, _) if matches!(**row, Row::Switch(_, _, Op::BarAdmin))));
+        assert_eq!(row_height(&rows[i]), 3 * ROW_H);
+        topbar_opts::close_view();
+    }
+
+    #[test]
     fn enhancements_are_searchable_without_opening_the_card() {
         let v = pages();
         let hits = hits_with(&v, "f1", |_| true);

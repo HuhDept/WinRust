@@ -163,6 +163,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
+        Op::BarAdmin => winrust_common::task::topbar::toggle(_hwnd),
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::Aurora => {
             if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {

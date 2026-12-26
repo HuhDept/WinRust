@@ -201,7 +201,15 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
     use winrust_common::style as st;
     match view {
         V::Home => Vec::new(),
-        V::Taskbar => look::topbar_core_rows(),
+        V::Taskbar => {
+            use winrust_common::task::topbar as admin;
+            let mut rows = look::topbar_core_rows();
+            rows.extend([
+                Row::Header(admin::heading().into()),
+                Row::Hint(Box::new(Row::Switch(admin::label().into(), admin::value, Op::BarAdmin)), format!("{}\n{}", admin::warning(), admin::timing())),
+            ]);
+            rows
+        }
         V::Island => {
             let mut v = Vec::new();
             preview_pair(&mut v, 1);

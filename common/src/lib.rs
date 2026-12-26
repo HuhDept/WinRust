@@ -28,6 +28,8 @@ pub mod fg;
 pub mod files;
 pub mod icons;
 pub mod install;
+#[cfg(feature = "task")]
+pub mod task;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;

@@ -113,9 +113,17 @@ pub(crate) fn with_index<R>(f: impl FnOnce(&[(String, Vec<Row>)]) -> R) -> R {
     INDEX.with_borrow(|v| f(v))
 }
 
+fn show(v: TopbarView) {
+    VIEW.set(v);
+    let hwnd = MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+    if v == TopbarView::Taskbar && !hwnd.is_null() {
+        winrust_common::task::topbar::refresh(hwnd);
+    }
+}
+
 pub(crate) fn open_view(title: &str) {
     if let Some(&v) = VIEWS.iter().find(|&&v| card_meta(v).2 == title) {
-        VIEW.set(v);
+        show(v);
     }
 }
 
@@ -159,7 +167,7 @@ pub(crate) fn card_at(cw: i32, dpi: i32, scroll: i32, x: i32, y: i32) -> Option<
 
 pub(crate) fn click_card(idx: usize) -> bool {
     let Some(&v) = VIEWS.get(idx) else { return false };
-    VIEW.set(v);
+    show(v);
     true
 }
 
