@@ -147,7 +147,7 @@ fn main() {
             let old = FindWindowW(class.as_ptr(), null());
             if !old.is_null() {
                 if IsIconic(old) != 0 { ShowWindowAsync(old, SW_RESTORE); }
-                SetForegroundWindow(GetLastActivePopup(old));
+                winrust_common::fg::force(GetLastActivePopup(old)); // a plain SetForegroundWindow is refused after Win+I
                 return;
             }
             if starting { return; } // two quick clicks before the first window exists
@@ -181,6 +181,9 @@ fn main() {
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         wifi::watch(hwnd);
         UpdateWindow(hwnd);
+        // Win+I goes to the bar's keyboard hook: Windows does not count it as input for this process, and showing the window
+        // alone left it behind the others, without the keyboard (#3417)
+        winrust_common::fg::force(hwnd);
         if let Some(ver) = apply_ver {
             let already = winrust_common::install::installed_version()
                 .and_then(|cur| winrust_common::install::parse_ver(&cur))
