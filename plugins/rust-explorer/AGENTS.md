@@ -41,7 +41,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. |
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |
 | `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). |
-| `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). A cloud-only file shows the picture the cloud has of it and is not downloaded. |
+| `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139); an animated GIF plays (`preview/play.rs`). A cloud-only file shows the picture the cloud has of it and is not downloaded. |
 | `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
 | `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`; `follow.rs`: the open window follows the bin). |
 | `rowicons/` | the icons of the file list (`mod.rs`, `queue.rs`): extension and per-file icons read on background threads and drained in coalesced UI slices, the row drawn last first. |

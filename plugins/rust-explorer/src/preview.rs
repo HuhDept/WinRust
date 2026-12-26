@@ -1,4 +1,5 @@
 //! A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar.
+//! An animated GIF plays (preview/play.rs).
 //! shortcut: a video shows its thumbnail frame, it does not play; playing needs Media Foundation.
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::{Cell, RefCell}, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, time::{Duration, Instant}};
@@ -10,12 +11,16 @@ use windows_sys::Win32::{
 };
 
 use crate::wm::WM_IMAGE;
+
+mod play;
+
 const SIZE: i32 = 400;
 
 #[derive(Clone)]
 struct PreviewJob { asked: usize, list: usize, main: isize, era: u32, path: PathBuf }
+type Slot = (Mutex<Option<PreviewJob>>, Condvar);
 static LATEST: AtomicUsize = AtomicUsize::new(0);
-static PREVIEW_SLOT: OnceLock<Arc<(Mutex<Option<PreviewJob>>, Condvar)>> = OnceLock::new();
+static PREVIEW_SLOT: OnceLock<Arc<Slot>> = OnceLock::new();
 
 fn should_decode(asked: usize, latest: &AtomicUsize) -> bool {
     asked == latest.load(Relaxed)
@@ -76,6 +81,10 @@ unsafe fn hide() {
     let next = ASKED.get().wrapping_add(1);
     ASKED.set(next);
     LATEST.store(next, Relaxed);
+    if let Some(slot) = PREVIEW_SLOT.get() {
+        drop(slot.0.lock()); // a GIF that plays stops now, not at its next frame: it has seen the number or waits
+        slot.1.notify_one();
+    }
     if POPUP.get() != 0 {
         ShowWindow(POPUP.get() as HWND, SW_HIDE);
     }
@@ -146,6 +155,7 @@ fn push(job: PreviewJob) {
                 if let Some(bmp) = super::sh::image_so_far(&job.path, SIZE, here, job.main, job.era) && (!should_decode(job.asked, &LATEST) || PostMessageW(job.list as HWND, WM_IMAGE, job.asked, bmp) == 0) {
                     DeleteObject(bmp as _);
                 }
+                if here { play::play(job.asked, job.list, &job.path, &worker); }
             }
         });
         shared
@@ -215,6 +225,7 @@ unsafe extern "system" fn list_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
             return 0;
         }
         WM_IMAGE => {
+            play::SENT.store(false, Relaxed);
             if wp == ASKED.get() && ROW.get() >= 0 {
                 show(h, lp);
             } else {

@@ -42,6 +42,8 @@ pub mod mft_runs;
 pub mod mods;
 pub mod numbers;
 pub mod frames;
+#[cfg(feature = "gif")]
+pub mod gif;
 pub mod hdr;
 pub mod motion;
 pub mod msg;
