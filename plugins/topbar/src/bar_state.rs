@@ -64,8 +64,7 @@ pub(crate) const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + 
 pub(crate) const START_CHANGED: u32 = WM_APP + 22;
 pub(crate) const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 pub(crate) const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
-pub(crate) const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
-pub(crate) const BAR_TOGGLE: u32 = WM_APP + 91; // posted by the keyboard hook: show or hide the taskbar (#2950)
+pub(crate) const WIN_TAB: u32 = WM_APP + 90; pub(crate) const BAR_TOGGLE: u32 = WM_APP + 91; // hook: Win+Tab (#1424) / toggle bar (#2950)
 pub(crate) const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 pub(crate) static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 pub(crate) static FULLSCREEN: AtomicBool = AtomicBool::new(false);

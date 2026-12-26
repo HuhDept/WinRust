@@ -257,10 +257,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Show or hide the taskbar (unbound by default, configurable in Shortcuts, #2950)
     if matches_bar_toggle(&sc::cached_table(), cur, k.vkCode) {
-        if first_press(&WIN_HELD, k.vkCode, down0) {
-            eat_win();
-            PostMessageW(BAR.load(Relaxed) as HWND, BAR_TOGGLE, 0, 0);
-        }
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, BAR_TOGGLE, 0, 0); }
         return true;
     }
     // Win+A / Win+N / Win+P while the shell is absent. Ignore auto-repeat.
