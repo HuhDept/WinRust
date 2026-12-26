@@ -225,6 +225,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             place(hwnd);
         }
         WM_DISPLAYCHANGE => {
+            snapview::invalidate_monitors();
             fly::close_now();
             liquid::refresh(hwnd);
             reset_drift_gate();
@@ -248,6 +249,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
+            snapview::stop();
             tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
             lang::stop();
             drop_target::uninstall(hwnd);
