@@ -1,6 +1,6 @@
 //! Scheduled task access shared by the installer and Settings.
 use windows::Win32::Foundation::VARIANT_TRUE;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
@@ -11,21 +11,10 @@ mod elevated;
 pub use elevated::{ElevatedErr, run_elevated_hidden};
 pub mod topbar;
 
-struct Apartment(bool);
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.0 { unsafe { CoUninitialize() }; }
-    }
-}
-
-thread_local! {
-    // The UI may already be STA. Balance only successful initializations.
-    static COM: Apartment = Apartment(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
-}
-
 pub fn root() -> Result<ITaskFolder, String> {
     unsafe {
-        COM.with(|_| ());
+        // Never paired with CoUninitialize: a thread_local destructor would call it under the loader lock.
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // already initialized on this thread (either model) is fine
         let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
         let v = VARIANT::default();
         s.Connect(&v, &v, &v, &v).map_err(|e| e.to_string())?;
@@ -35,7 +24,17 @@ pub fn root() -> Result<ITaskFolder, String> {
 
 /// Starts a registered task now.
 pub fn run(name: &str) -> Result<(), String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
+    let folder = root()?;
+    unsafe {
+        folder.GetTask(&BSTR::from(name)).and_then(|t| {
+            if name == "topbar" {
+                topbar::check_before_run(&t)?;
+            }
+            t.Run(&VARIANT::default())
+        })
+    }
+    .map(|_| ())
+    .map_err(|e| format!("task {name}: {e}"))
 }
 
 /// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.

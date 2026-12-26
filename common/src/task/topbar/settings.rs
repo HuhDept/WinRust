@@ -12,11 +12,47 @@ pub const CHANGED: u32 = WM_APP + 88;
 struct State {
     window: isize,
     busy: bool,
+    reading: bool,
+    changes: u32,
     on: Option<bool>,
     note: &'static str,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { window: 0, busy: false, on: None, note: "" });
+#[derive(Clone, Copy)]
+enum Job {
+    Change(bool),
+    Read(u32),
+}
+
+impl State {
+    fn start_change(&mut self) -> Option<Job> {
+        let on = self.on.filter(|_| !self.busy)?;
+        self.busy = true;
+        self.changes += 1;
+        Some(Job::Change(!on))
+    }
+
+    // A read leaves the switch clickable: the click that activates a window arrives right after its refresh.
+    fn start_read(&mut self) -> Option<Job> {
+        if self.busy || self.reading { return None }
+        self.reading = true;
+        Some(Job::Read(self.changes))
+    }
+
+    fn finish_change(&mut self, on: Option<bool>, note: &'static str) {
+        (self.on, self.note, self.busy) = (on, note, false);
+    }
+
+    // A read that began before a change is out of date.
+    fn finish_read(&mut self, changes: u32, on: Option<bool>) {
+        self.reading = false;
+        if changes == self.changes {
+            (self.on, self.note) = (on, "");
+        }
+    }
+}
+
+static STATE: Mutex<State> = Mutex::new(State { window: 0, busy: false, reading: false, changes: 0, on: None, note: "" });
 
 pub fn value() -> Option<bool> {
     let s = STATE.lock().unwrap();
@@ -25,7 +61,7 @@ pub fn value() -> Option<bool> {
 
 pub fn status() -> &'static str {
     let s = STATE.lock().unwrap();
-    if s.busy { "…" } else if !s.note.is_empty() { s.note } else if s.on.is_none() { text::unavailable() } else { "" }
+    if s.busy || (s.reading && s.on.is_none()) { "…" } else if !s.note.is_empty() { s.note } else if s.on.is_none() { text::unavailable() } else { "" }
 }
 
 fn apply(on: bool) -> std::result::Result<u32, ElevatedErr> {
@@ -49,18 +85,24 @@ pub fn toggle(window: HWND) { request(window, true) }
 fn request(window: HWND, toggle: bool) {
     let mut state = STATE.lock().unwrap();
     state.window = window as isize;
-    if state.busy || (toggle && state.on.is_none()) { return }
-    let change = state.on.filter(|_| toggle).map(|on| !on);
-    state.busy = true;
+    let Some(job) = (if toggle { state.start_change() } else { state.start_read() }) else { return };
     if std::thread::Builder::new().spawn(move || {
-        let result = change.map(|wanted| (wanted, apply(wanted)));
+        let result = match job {
+            Job::Change(wanted) => Some(apply(wanted)),
+            Job::Read(_) => None,
+        };
         let on = root().ok().and_then(|f| checked(&f, None).ok());
-        let note = result.map_or("", |(wanted, code)| outcome(code, wanted, on));
         let mut s = STATE.lock().unwrap();
-        *s = State { on, note, busy: false, window: s.window };
+        match job {
+            Job::Change(wanted) => s.finish_change(on, result.map_or("", |code| outcome(code, wanted, on))),
+            Job::Read(changes) => s.finish_read(changes, on),
+        }
         unsafe { PostMessageW(s.window as HWND, CHANGED, 0, 0) };
     }).is_err() {
-        state.busy = false;
+        match job {
+            Job::Change(_) => state.busy = false,
+            Job::Read(_) => state.reading = false,
+        }
         state.note = text::failed();
     }
 }
@@ -68,6 +110,20 @@ fn request(window: HWND, toggle: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_never_blocks_or_overwrites_a_change() {
+        let mut s = State { window: 0, busy: false, reading: false, changes: 0, on: Some(true), note: "" };
+        let Some(Job::Read(before)) = s.start_read() else { panic!("no read") };
+        assert!(matches!(s.start_change(), Some(Job::Change(false))));
+        assert!(s.start_change().is_none() && s.start_read().is_none());
+        s.finish_change(Some(false), "");
+        s.finish_read(before, Some(true));
+        assert_eq!(s.on, Some(false));
+        let Some(Job::Read(now)) = s.start_read() else { panic!("no read") };
+        s.finish_read(now, Some(true));
+        assert_eq!(s.on, Some(true));
+    }
 
     #[test]
     fn cancellation_old_installer_and_failed_readback_are_distinct() {

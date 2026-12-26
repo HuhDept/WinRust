@@ -51,27 +51,57 @@ pub fn install_level() -> std::result::Result<bool, String> {
     install_choice(task).map_err(|e| e.to_string())
 }
 
+/// What an install registers; `None`: the level is unreadable and there is no task preference to keep (Run-key fallback).
+pub fn install_plan(level: std::result::Result<bool, String>, installed: bool, run_fallback: bool) -> std::result::Result<Option<bool>, String> {
+    match level {
+        Ok(on) => Ok(Some(on)),
+        Err(e) if installed && !run_fallback => Err(format!("topbar: {e}")),
+        Err(_) => Ok(None),
+    }
+}
+
 fn executable() -> std::path::PathBuf {
     std::path::PathBuf::from(crate::launch::program_files_dir()).join(r"topbar\topbar.exe")
 }
 
-fn matches_task(sid: &str, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
+fn matches_task(sid: Option<&str>, user: &str, logon: TASK_LOGON_TYPE, count: i32, path: &str, args: &str, cwd: &str) -> bool {
     logon == TASK_LOGON_INTERACTIVE_TOKEN && count == 1 && args.is_empty() && cwd.is_empty()
         && executable().to_str().is_some_and(|p| path.eq_ignore_ascii_case(p))
-        && !sid.is_empty() && !user.is_empty() && !user.contains('\0')
-        && (user == sid || (!user.starts_with("S-") && account::name_sid(user).as_deref() == Some(sid)))
+        && !user.is_empty() && !user.contains('\0')
+        && sid.is_none_or(|sid| !sid.is_empty() && (user == sid || (!user.starts_with("S-") && account::name_sid(user).as_deref() == Some(sid))))
 }
 
-// Read and change the same definition. Never register a task supplied by the calling process.
-fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
+fn current_sid() -> Result<String> {
     use windows_sys::Win32::System::RemoteDesktop::WTS_CURRENT_SESSION;
-    let sid = account::session_sid(WTS_CURRENT_SESSION).ok_or(E_INVALIDARG)?;
-    if !executable().is_file() || crate::policy::taskbar_locked(&format!(r"HKU\{sid}")) {
-        return Err(E_INVALIDARG.into());
+    account::session_sid(WTS_CURRENT_SESSION).ok_or_else(|| E_INVALIDARG.into())
+}
+
+// UserId can be a bare name that also names the computer. The definition retains the principal's SID.
+fn principal_sid(xml: &str) -> Option<String> {
+    use quick_xml::{Reader, events::Event};
+    let mut reader = Reader::from_str(xml);
+    for tag in [b"Task".as_slice(), b"Principals", b"Principal", b"UserId"] {
+        loop {
+            match reader.read_event().ok()? {
+                Event::Start(e) if e.name().as_ref() == tag => {
+                    if tag == b"UserId" {
+                        let id = reader.read_text(e.name()).ok()?.decode().ok()?.into_owned();
+                        return id.starts_with("S-").then_some(id);
+                    }
+                    break;
+                }
+                Event::Start(e) => { reader.read_to_end(e.name()).ok()?; }
+                Event::End(_) | Event::Eof => return None,
+                _ => {}
+            }
+        }
     }
+    None
+}
+
+/// The principal of a definition, only when it is the plain logon task the installer registers for `sid` (`None`: any user).
+fn installed_principal(definition: &ITaskDefinition, sid: Option<&str>) -> Result<(IPrincipal, TASK_LOGON_TYPE)> {
     unsafe {
-        let name = BSTR::from("topbar");
-        let definition = folder.GetTask(&name)?.Definition()?;
         let principal = definition.Principal()?;
         let mut user = BSTR::new();
         let mut logon = TASK_LOGON_TYPE::default();
@@ -85,9 +115,35 @@ fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
         action.Path(&mut path)?;
         action.Arguments(&mut args)?;
         action.WorkingDirectory(&mut cwd)?;
-        if !matches_task(&sid, &user.to_string(), logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
+        let mut user = user.to_string();
+        if sid.is_some() && !user.is_empty() && !user.starts_with("S-") && !user.contains(['\\', '\0']) {
+            let mut xml = BSTR::new();
+            definition.XmlText(&mut xml)?;
+            if let Some(id) = principal_sid(&xml.to_string()) { user = id; }
+        }
+        if !matches_task(sid, &user, logon, count, &path.to_string(), &args.to_string(), &cwd.to_string()) {
             return Err(E_INVALIDARG.into());
         }
+        Ok((principal, logon))
+    }
+}
+
+/// A restart runs the task only if it starts the bar: `--restore` would exit and leave none (no policy check: nothing changes).
+pub(super) fn check_before_run(task: &IRegisteredTask) -> Result<()> {
+    // Session 0 (SSH, SYSTEM deployment) has no user to compare with, and the task still starts in its owner's session.
+    installed_principal(&unsafe { task.Definition()? }, current_sid().ok().as_deref()).map(|_| ())
+}
+
+// Read and change the same definition. Never register a task supplied by the calling process.
+fn checked(folder: &ITaskFolder, change: Option<bool>) -> Result<bool> {
+    let sid = current_sid()?;
+    if !executable().is_file() || crate::policy::taskbar_locked(&format!(r"HKU\{sid}")) {
+        return Err(E_INVALIDARG.into());
+    }
+    unsafe {
+        let name = BSTR::from("topbar");
+        let definition = folder.GetTask(&name)?.Definition()?;
+        let (principal, logon) = installed_principal(&definition, Some(&sid))?;
         let current = level(&principal)?;
         let Some(on) = change.filter(|&on| on != current) else { return Ok(current) };
         principal.SetRunLevel(if on { TASK_RUNLEVEL_HIGHEST } else { TASK_RUNLEVEL_LUA })?;
@@ -136,6 +192,15 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_level_stops_only_an_update_that_has_a_task_to_keep() {
+        let failed = || Err("no scheduler".to_string());
+        assert_eq!(install_plan(Ok(false), true, false), Ok(Some(false)));
+        assert_eq!(install_plan(failed(), false, false), Ok(None));
+        assert_eq!(install_plan(failed(), true, true), Ok(None));
+        assert!(install_plan(failed(), true, false).is_err());
+    }
+
+    #[test]
     fn topbar_admin_accepts_only_the_two_exact_commands() {
         let parse = |line: &str| requested(&line.split(' ').map(String::from).collect::<Vec<_>>());
         assert_eq!(parse("topbar-admin on"), Some(true));
@@ -146,17 +211,54 @@ mod tests {
     }
 
     #[test]
+    fn a_restore_task_is_not_accepted_for_a_restart() {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+        root().unwrap(); // initializes COM
+        let sid = "S-1-5-21-1-2-3-1000";
+        unsafe {
+            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER).unwrap();
+            let empty = VARIANT::default();
+            service.Connect(&empty, &empty, &empty, &empty).unwrap();
+            let definition = service.NewTask(0).unwrap(); // in memory only, never registered
+            let principal = definition.Principal().unwrap();
+            principal.SetUserId(&BSTR::from(sid)).unwrap();
+            principal.SetLogonType(TASK_LOGON_INTERACTIVE_TOKEN).unwrap();
+            let action: IExecAction = definition.Actions().unwrap().Create(TASK_ACTION_EXEC).unwrap().cast().unwrap();
+            action.SetPath(&BSTR::from(executable().to_str().unwrap())).unwrap();
+            // None is a restart from session 0, which has no user
+            for sid in [Some(sid), None] {
+                assert!(installed_principal(&definition, sid).is_ok());
+            }
+            action.SetArguments(&BSTR::from("--restore")).unwrap();
+            for sid in [Some(sid), None] {
+                assert!(installed_principal(&definition, sid).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn bare_task_owner_uses_the_principal_sid_only() {
+        let trigger = "<Triggers><LogonTrigger><UserId>S-1-5-18</UserId></LogonTrigger></Triggers>";
+        let xml = format!("<Task>{trigger}<Principals><Principal id=\"Author\"><UserId>S-1-5-21-123</UserId></Principal></Principals></Task>");
+        assert_eq!(principal_sid(&xml).as_deref(), Some("S-1-5-21-123"));
+        assert_eq!(principal_sid(&xml.replace("S-1-5-21-123", "xpc")), None);
+        assert_eq!(principal_sid(&format!("<Task>{trigger}</Task>")), None);
+    }
+
+    #[test]
     fn only_the_users_single_plain_topbar_action_matches() {
         let sid = "S-1-5-21-1-2-3-1000";
         let token = TASK_LOGON_INTERACTIVE_TOKEN;
         let exe = executable();
         let path = exe.to_str().unwrap();
-        assert!(matches_task(sid, sid, token, 1, &path.to_uppercase(), "", ""));
-        assert!(!matches_task(sid, "S-1-5-18", token, 1, path, "", ""));
-        assert!(!matches_task(sid, sid, TASK_LOGON_PASSWORD, 1, path, "", ""));
-        assert!(!matches_task(sid, sid, token, 2, path, "", ""));
-        assert!(!matches_task(sid, sid, token, 1, r"C:\temp\topbar.exe", "", ""));
-        assert!(!matches_task(sid, sid, token, 1, path, "--restore", ""));
-        assert!(!matches_task(sid, sid, token, 1, path, "", r"C:\temp"));
+        assert!(matches_task(Some(sid), sid, token, 1, &path.to_uppercase(), "", ""));
+        assert!(!matches_task(Some(sid), "S-1-5-18", token, 1, path, "", ""));
+        assert!(matches_task(None, "S-1-5-18", token, 1, path, "", ""));
+        assert!(!matches_task(None, "", token, 1, path, "", ""));
+        assert!(!matches_task(Some(sid), sid, TASK_LOGON_PASSWORD, 1, path, "", ""));
+        assert!(!matches_task(Some(sid), sid, token, 2, path, "", ""));
+        assert!(!matches_task(Some(sid), sid, token, 1, r"C:\temp\topbar.exe", "", ""));
+        assert!(!matches_task(Some(sid), sid, token, 1, path, "--restore", ""));
+        assert!(!matches_task(Some(sid), sid, token, 1, path, "", r"C:\temp"));
     }
 }

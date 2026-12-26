@@ -96,11 +96,7 @@ fn widget_install(src: &Path) {
 
 pub(crate) fn bar_install() -> Result<(), String> {
     let dst = bar_dir().join("topbar.exe");
-    let highest = match i18n::task::topbar::install_level() {
-        Ok(on) => Some(on),
-        Err(e) if dst.is_file() => return Err(format!("topbar: {e}")),
-        Err(_) => None, // first install without Task Scheduler: keep the normal-user Run fallback
-    };
+    let highest = i18n::task::topbar::install_plan(i18n::task::topbar::install_level(), dst.is_file(), i18n::reg::exists(RUN_KEY, Some("topbar")))?;
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);

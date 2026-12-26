@@ -33,7 +33,12 @@ pub fn read_shell_policy() -> ShellPolicy {
 }
 
 pub(crate) fn taskbar_locked(hive: &str) -> bool {
-    crate::reg::get_dword(&format!(r"{hive}\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"), "NoSetTaskbar").is_some_and(|v| v != 0)
+    locks(crate::reg::try_get_dword(&format!(r"{hive}\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"), "NoSetTaskbar"))
+}
+
+// A value that cannot be read counts as set: never change what an administrator may have locked.
+fn locks(read: Result<Option<u32>, u32>) -> bool {
+    !matches!(read, Ok(None | Some(0)))
 }
 
 /// True when a GPO pins the shell to a program other than Explorer: WinRust must not replace it.
@@ -50,6 +55,14 @@ pub fn shell_is_gpo_managed(policy: &ShellPolicy) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_or_zero_taskbar_policy_is_unlocked() {
+        assert!(!locks(Ok(None)));
+        assert!(!locks(Ok(Some(0))));
+        assert!(locks(Ok(Some(1))));
+        assert!(locks(Err(5)));
+    }
 
     #[test]
     fn unset_policy_is_not_managed() {
