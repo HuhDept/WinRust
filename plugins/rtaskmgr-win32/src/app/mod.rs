@@ -151,6 +151,8 @@ pub enum Act {
     Affinity(bool),
     OpenDir,
     CopyCmd,
+    Properties,
+    Details,
     RuleLower,
     RuleNotify,
     RulePriority(u32),
@@ -210,6 +212,7 @@ pub struct App {
     pub tray: nwg::TrayNotification,
     #[allow(dead_code)] // the tray and the window keep using these handles: they must outlive them
     pub tray_icon: nwg::Icon,
+    pub tray_meter: RefCell<crate::tray_icon::TrayCpuMeter>,
     #[allow(dead_code)]
     pub icon_big: nwg::Icon,
     pub data: RefCell<Data>,
@@ -274,6 +277,13 @@ mod tests {
         let cells = ["notepad.exe", "4242", "", "0%"].map(String::from);
         assert_eq!(super::actions::joined(&cells, &[0, 3, 1]), "notepad.exe\t0%\t4242");
         assert_eq!(super::actions::joined(&cells, &[0, 2, 9, 1]), "notepad.exe\t\t\t4242");
+    }
+
+    #[test]
+    fn the_tip_of_a_cut_cell_has_an_end() {
+        assert_eq!(super::mouse::tip_text("conhost.exe --headless"), "conhost.exe --headless");
+        assert_eq!(super::mouse::tip_text(&"é".repeat(600)), "é".repeat(600));
+        assert_eq!(super::mouse::tip_text(&"é".repeat(601)), "é".repeat(600) + "…");
     }
 
     #[test]
