@@ -54,11 +54,17 @@ pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width
     Some(RectF { left, top: bot - ih, right: left + w, bottom: bot })
 }
 
+/// Every button's width on a slim bar (`Opt::ShotSlim`): its icon alone; its name shows under the bar on hover.
+const SLIM_W: i32 = 36;
+
+/// The padding, the gap between two buttons and the room of a divider: closer on a slim bar.
+fn spacing(slim: bool, scale: f32) -> (i32, i32, i32) {
+    if slim { (px(4, scale), px(2, scale), px(9, scale)) } else { (px(6, scale), px(4, scale), px(13, scale)) }
+}
+
 /// Top capture pill bar centered near the top edge of `primary`: Photo | Video, Region | Window | Full, Close.
-pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
-    let pad = px(6, scale);
-    let gap = px(4, scale);
-    let sep = px(13, scale);
+pub(crate) fn top_bar_layout(primary: Rect, scale: f32, slim: bool) -> TopBarLayout {
+    let (pad, gap, sep) = spacing(slim, scale);
     let btn_h = px(32, scale);
     let specs = [
         (TopAction::Video(false), px(86, scale), false),
@@ -67,7 +73,8 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
         (TopAction::Mode(Mode::Window), px(90, scale), false),
         (TopAction::Mode(Mode::Full), px(68, scale), true),
         (TopAction::Close, px(32, scale), false),
-    ];
+    ]
+    .map(|(act, w, has_sep)| (act, if slim { px(SLIM_W, scale) } else { w }, has_sep));
     let total_w = pad * 2 + specs.iter().map(|s| s.1).sum::<i32>() + gap * 3 + sep * 2;
     let total_h = pad * 2 + btn_h;
     let left = primary.left + (primary.w() - total_w) / 2;
@@ -93,13 +100,12 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
-/// With `video` it offers only what a recording needs: sound and microphone on or off, and Record.
+/// With `video` it offers only what a recording needs: sound and microphone on or off, and Record. `slim`: icons alone.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn selection_layout(
-    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
+    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)], slim: bool,
 ) -> SelBarLayout {
-    let pad = px(6, scale);
-    let gap = px(4, scale);
-    let sep = px(13, scale);
+    let (pad, gap, sep) = spacing(slim, scale);
     let btn_h = px(32, scale);
     let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(14);
     if video {
@@ -125,6 +131,9 @@ pub(crate) fn selection_layout(
         specs.push((SelAction::Copy, px(76, scale), true));
     }
     specs.push((SelAction::Clear, px(32, scale), false));
+    if slim {
+        specs.iter_mut().for_each(|s| s.1 = px(SLIM_W, scale));
+    }
     if !video && !order.is_empty() {
         // Keep Undo with the tools and Clear at the end. New commands remain visible.
         let group = |act| match act {
@@ -183,6 +192,14 @@ pub(crate) fn selection_layout(
         x = r.right + if has_sep { sep } else { gap };
     }
     SelBarLayout { bar, items, seps, above }
+}
+
+/// Where the name of a slim bar's button `item` goes: centred under its `bar`, over it where there is no room below.
+pub(crate) fn name_rect(item: Rect, bar: Rect, text_w: i32, bounds: Rect, scale: f32) -> Rect {
+    let (w, h, gap) = (text_w + 2 * px(8, scale), px(24, scale), px(6, scale));
+    let left = ((item.left + item.right - w) / 2).clamp(bounds.left, (bounds.right - w).max(bounds.left));
+    let top = if bar.bottom + gap + h <= bounds.bottom { bar.bottom + gap } else { bar.top - gap - h };
+    Rect { left, top, right: left + w, bottom: top + h }
 }
 
 /// Position and dynamic width of the `W × H` size tag.

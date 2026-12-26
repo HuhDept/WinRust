@@ -3,6 +3,31 @@
 use super::*;
 use super::draw::*;
 
+/// The name of the button under the pointer on a slim bar (`St::slim`), in a small tag under its bar.
+unsafe fn name_tag(hdc: HDC, s: &St, top: &TopBarLayout) {
+    let on_top = s.hover_top.and_then(|a| top.items.iter().find(|i| i.0 == a)).map(|&(a, r)| (top_item_meta(a).1, r, top.bar));
+    let on_sel = || {
+        let sb = current_sel_bar(s)?;
+        let a = s.hover_sel?;
+        sb.items.iter().find(|i| i.0 == a).map(|&(a, r)| (sel_item_meta(a).1, r, sb.bar))
+    };
+    let Some((name, item, bar)) = on_top.or_else(on_sel) else { return };
+    if name.is_empty() {
+        return;
+    }
+    let pal = pal();
+    let prev = SelectObject(hdc, s.f_ui);
+    let w = crate::wide(name);
+    let mut size: SIZE = zeroed();
+    GetTextExtentPoint32W(hdc, w.as_ptr(), w.len().saturating_sub(1) as i32, &mut size);
+    let r = ui::name_rect(item, bar, size.cx, Rect { left: 0, top: 0, right: s.w, bottom: s.h }, s.scale);
+    draw_rrect(hdc, r, pal.bg, Some(pal.line), r.h() / 2);
+    SetTextColor(hdc, pal.text);
+    SetBkMode(hdc, TRANSPARENT as i32);
+    DrawTextW(hdc, w.as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, prev);
+}
+
 pub(super) unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
@@ -95,6 +120,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
             for (act, r) in top_bar.items {
                 let (glyph, label) = top_item_meta(act);
+                let label = if s.slim { "" } else { label };
                 let is_active = act == TopAction::Mode(s.mode) || act == TopAction::Video(s.video);
                 let is_hover = s.hover_top == Some(act);
                 let st = if is_active {
@@ -130,6 +156,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
             for &(act, r) in &sb.items {
                 let (glyph, label) = sel_item_meta(act);
+                let label = if s.slim { "" } else { label };
                 let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
@@ -148,6 +175,9 @@ pub(super) unsafe fn paint(hw: HWND) {
             if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
+        }
+        if s.slim {
+            name_tag(hdc, s, &top_bar);
         }
         if let Some(palette) = ink::palette(s) {
             palette.paint(hdc, s.ink);

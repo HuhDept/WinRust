@@ -107,6 +107,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) hover_win: Option<Rect>,
     pub(in crate::clip) hover_top: Option<TopAction>,
     pub(in crate::clip) hover_sel: Option<SelAction>,
+    pub(in crate::clip) slim: bool, // icons alone on the bars, the name of the one under the pointer below them (`Opt::ShotSlim`)
     pub(in crate::clip) top_bar: TopBarLayout,
     pub(in crate::clip) open_at: Instant,
     pub(in crate::clip) sel_bar_at: Option<Instant>,

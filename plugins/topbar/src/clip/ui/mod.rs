@@ -5,15 +5,32 @@ mod layout;
 mod hit;
 
 pub(crate) use types::{Mode, Tool, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
-pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, dim_chip_rect};
+pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, dim_chip_rect, name_rect};
 pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_slim_bar_has_icons_alone_and_names_them_below() {
+        let screen = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let (wide, slim) = (top_bar_layout(screen, 1.0, false), top_bar_layout(screen, 1.0, true));
+        assert!(slim.bar.w() < wide.bar.w() / 2, "{} against {}", slim.bar.w(), wide.bar.w());
+        assert!(slim.items.iter().all(|(_, r)| r.w() == 36));
+        let sel = Rect { left: 400, top: 300, right: 1400, bottom: 700 };
+        let order = crate::clip::toolbar::current();
+        let (a, b) = (selection_layout(sel, screen, wide.bar, false, false, 1.0, &order, false), selection_layout(sel, screen, slim.bar, false, false, 1.0, &order, true));
+        assert_eq!(a.items.iter().map(|i| i.0).collect::<Vec<_>>(), b.items.iter().map(|i| i.0).collect::<Vec<_>>());
+        assert!(b.items.iter().all(|(_, r)| r.w() == 36) && b.bar.w() * 5 < a.bar.w() * 3, "{} against {}", b.bar.w(), a.bar.w());
+        let name = name_rect(b.items[0].1, b.bar, 40, screen, 1.0);
+        assert!(name.top >= b.bar.bottom && name.w() == 56);
+        let low = Rect { top: 1040, bottom: 1070, ..b.bar };
+        assert!(name_rect(low, low, 40, screen, 1.0).bottom <= low.top); // no room below: over the bar
+    }
+
     fn sel_bar_layout(sel: Rect, bounds: Rect, top: Rect, video: bool, undo: bool, scale: f32) -> SelBarLayout {
-        selection_layout(sel, bounds, top, video, undo, scale, &[])
+        selection_layout(sel, bounds, top, video, undo, scale, &[], false)
     }
 
     #[test]
@@ -49,22 +66,22 @@ mod tests {
     fn custom_order_moves_hit_targets_and_leaves_video_alone() {
         use SelAction::{Copy, Edit, Pin};
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
-        let top = top_bar_layout(screen, 1.0).bar;
+        let top = top_bar_layout(screen, 1.0, false).bar;
         let order = [(Copy, true), (Edit, false), (Pin, true)];
-        let bar = selection_layout(screen, screen, top, false, false, 1.0, &order);
+        let bar = selection_layout(screen, screen, top, false, false, 1.0, &order, false);
         assert!(!bar.items.iter().any(|p| p.0 == Edit));
         let i = bar.items.iter().position(|p| p.0 == Copy).unwrap();
         assert_eq!(bar.items[i + 1].0, Pin);
         let r = bar.items[i].1;
         assert_eq!(hit_sel_bar(&bar, (r.left + 1, r.top + 1)), Some(Copy));
-        assert_eq!(selection_layout(screen, screen, top, true, false, 1.0, &order).items,
+        assert_eq!(selection_layout(screen, screen, top, true, false, 1.0, &order, false).items,
                    sel_bar_layout(screen, screen, top, true, false, 1.0).items);
     }
 
     #[test]
     fn top_bar_centers_on_primary_and_hits_every_mode() {
         let primary = Rect { left: 1920, top: 0, right: 3840, bottom: 1080 };
-        let tb = top_bar_layout(primary, 1.0);
+        let tb = top_bar_layout(primary, 1.0, false);
         let center_x = (tb.bar.left + tb.bar.right) / 2;
         assert!((center_x - 2880).abs() <= 1);
         for (act, r) in tb.items {
@@ -82,7 +99,7 @@ mod tests {
     #[test]
     fn video_offers_sound_microphone_and_record_only() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
-        let tb = top_bar_layout(bounds, 1.0);
+        let tb = top_bar_layout(bounds, 1.0, false);
         let sel = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         // marks drawn before the switch to Video bring no Undo with them
         for has_undo in [false, true] {
@@ -99,7 +116,7 @@ mod tests {
     #[test]
     fn sel_bar_flips_above_and_shows_undo_conditionally() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
-        let tb = top_bar_layout(bounds, 1.0);
+        let tb = top_bar_layout(bounds, 1.0, false);
 
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
@@ -163,7 +180,7 @@ mod tests {
         assert_eq!(size(10, (20, 10)), (64, 32));
 
         let bounds = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
-        let tb = top_bar_layout(bounds, 1.0);
+        let tb = top_bar_layout(bounds, 1.0, false);
 
         let win = Rect { left: 100, top: 200, right: 900, bottom: 700 };
         let c_win = dim_chip_rect(win, bounds, tb.bar, 1.0);

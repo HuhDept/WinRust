@@ -255,7 +255,7 @@ pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
         return None;
     }
     let (bounds, top_bar) = sel_bounds(s, sel);
-    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
+    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar, s.slim);
     let dy = if let Some(at) = s.sel_bar_at {
         let elapsed = at.elapsed().as_secs_f32() * 1000.0;
         let dist = (10.0 * s.scale).round() as i32;

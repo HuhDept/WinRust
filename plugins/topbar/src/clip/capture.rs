@@ -95,7 +95,8 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     let bounds = Rect { left: 0, top: 0, right: w, bottom: h };
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let (windows, handles) = collect_windows(vx, vy, bounds);
-    let top_bar = ui::top_bar_layout(primary, scale);
+    let slim = crate::opt(crate::Opt::ShotSlim) != 0;
+    let top_bar = ui::top_bar_layout(primary, scale, slim);
     let f_ui = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
     let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(icon_face()).as_ptr());
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
@@ -128,6 +129,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         hover_win: None,
         hover_top: None,
         hover_sel: None,
+        slim,
         top_bar,
         open_at: Instant::now(),
         sel_bar_at: None,

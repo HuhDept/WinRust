@@ -78,6 +78,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (82, "topbar-cal-no-notifs.txt", false),
     (89, "topbar-shot-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
+    (101, "topbar-shot-slim.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
