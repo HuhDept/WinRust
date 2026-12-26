@@ -61,9 +61,20 @@ fn possible_path_tail(args: &str) -> bool {
     !args.starts_with(['-', '/', '"']) && !Path::new(first_arg(args).0).has_root()
 }
 
-fn unc(path: &str) -> bool {
+fn mapped_drive(letter: u8) -> bool {
+    const DRIVE_REMOTE: u32 = 4;
+    let root = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+}
+
+fn remote(path: &str, mapped: impl FnOnce(u8) -> bool) -> bool {
     use std::path::{Component, Prefix};
-    matches!(Path::new(path).components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+    let Some(Component::Prefix(p)) = Path::new(path).components().next() else { return false };
+    match p.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => mapped(letter),
+        _ => false,
+    }
 }
 
 pub(super) fn host(path: &str) -> bool {
@@ -128,7 +139,7 @@ fn variable_command(expanded: &str, args: &str) -> Option<String> {
     let expanded = expanded.trim();
     let (name, switches) = first_arg(expanded);
     if !expanded.starts_with('"') {
-        if switches.is_empty() || !file_command(name) || (!unc(expanded) && Path::new(expanded).is_file()) { return None; }
+        if switches.is_empty() || !file_command(name) || (!remote(expanded, mapped_drive) && Path::new(expanded).is_file()) { return None; }
         if host(expanded) && !host(name) && !script(name) && split_explicit_exe(expanded).is_none_or(|(_, tail)| tail.is_empty()) {
             return None;
         }
@@ -157,10 +168,10 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     }
     if !file_command(&first) { return Target::Other; }
     let is_script = script(&first);
+    let is_shell_target = !is_script && shell_target(&first);
     // A metadata query on an offline share can block every later RunOnce entry.
-    if unc(&first) {
-        if is_script { return script_command(&first, raw, args); }
-        if shell_target(&first) { return Target::Other; }
+    if (is_script || is_shell_target) && remote(&first, mapped_drive) {
+        return if is_script { script_command(&first, raw, args) } else { Target::Other };
     }
     let host_exe = host(&first).then(|| {
         let exe = if first.to_ascii_lowercase().ends_with(".exe") { first.clone() } else { format!("{first}.exe") };
@@ -193,7 +204,7 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
     if let Some(exe) = host_exe {
         return Target::Exe(exe, expand_env(args));
     }
-    if shell_target(&first) { return Target::Other; }
+    if is_shell_target { return Target::Other; }
     split_explicit_exe(cmd).map_or(Target::Other, |(exe, args)| Target::Exe(exe, args))
 }
 
@@ -371,10 +382,13 @@ mod tests {
     }
 
     #[test]
-    fn clear_unc_scripts_go_straight_to_the_shell() {
-        assert!(unc(r"\\server\share\finish.cmd"));
-        assert!(unc(r"\\?\UNC\server\share\finish.cmd"));
-        assert!(!unc(r"\\?\C:\share\finish.cmd"));
+    fn clear_remote_targets_go_straight_to_the_shell() {
+        let mapped = |letter| letter == b'Z';
+        assert!(remote(r"\\server\share\finish.cmd", mapped));
+        assert!(remote(r"\\?\UNC\server\share\finish.cmd", mapped));
+        assert!(remote(r"Z:\Jobs\finish.cmd", mapped));
+        assert!(remote(r"\\?\Z:\Jobs\finish.lnk", mapped));
+        assert!(!remote(r"\\?\C:\share\finish.cmd", mapped));
         assert_eq!(parse(r#""\\server\share\finish.cmd" cleanup"#),
             Target::Script(r#"/d /s /c ""\\server\share\finish.cmd" cleanup""#.into()));
         assert_eq!(parse(r"\\server\share\finish.vbs /quiet"),
