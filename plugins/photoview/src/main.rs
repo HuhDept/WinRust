@@ -232,7 +232,7 @@ fn main() {
         if hwnd.is_null() { return; }
         winrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
-        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "photoview"));
         if let Some(p) = std::env::args_os().nth(1) {
             open(hwnd, Path::new(&p));
         }

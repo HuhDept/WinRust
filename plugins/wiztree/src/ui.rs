@@ -280,6 +280,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_DESTROY => {
+                winrust_common::window_memory::save(hwnd, "wiztree");
                 PostQuitMessage(0);
                 0
             }
