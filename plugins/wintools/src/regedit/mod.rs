@@ -12,7 +12,7 @@ mod ops;
 mod value;
 
 use ops::{delete, edit_value, export, import, new_key, new_value, rename};
-use value::{ROOTS, kind, preview, readable, show};
+use value::{ROOTS, kind, preview, readable, same_name, show};
 
 thread_local! {
     pub(super) static TREE: Cell<isize> = const { Cell::new(0) };
@@ -140,11 +140,11 @@ pub(super) fn go_to(path: &str, value: Option<&str>) {
             expand(tree_h(), item);
         }
         let mut c = tree_next(tree_h(), if item == 0 { TVGN_ROOT } else { TVGN_CHILD }, item);
-        while c != 0 && !path_of(c).rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case(part)) {
+        while c != 0 && !path_of(c).rsplit('\\').next().is_some_and(|n| same_name(n, part)) {
             c = tree_next(tree_h(), TVGN_NEXT, c);
         }
-        if c == 0 && item != 0 && reg::subkeys(&readable(&path_of(item))).iter().any(|n| n.eq_ignore_ascii_case(part)) {
-            c = node(tree_h(), item, part, 0, true); // made after its parent was opened here
+        if c == 0 && item != 0 && let Some(actual) = reg::subkeys(&readable(&path_of(item))).into_iter().find(|n| same_name(n, part)) {
+            c = node(tree_h(), item, &actual, 0, true); // made after its parent was opened here
         }
         if c == 0 {
             reached = false; // the value belongs to another key than the one selected now
