@@ -160,6 +160,7 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
 }
 
 pub(in crate::fly) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
+    winrust_common::portal::clear();
     let p = wide(profile);
     with_iface(g, |h, g| {
         let params = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: p.as_ptr(), pDot11Ssid: null_mut(), pDesiredBssidList: null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0 };
@@ -240,24 +241,28 @@ unsafe fn connected_to(g: &windows_sys::core::GUID, ssid: &str) -> bool {
     .unwrap_or(false)
 }
 
-pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
-    NETS.with_borrow(|n| {
-        let (mut y, mut rows, mut label) = (64, vec![], None);
-        for net in n.iter() {
-            if net.connected {
-                rows.push((y, y + 60));
-                y += 74;
-            } else {
-                if label.is_none() {
-                    label = Some(y);
-                    y += 26;
-                }
-                rows.push((y, y + 46));
-                y += 46;
-            }
+pub(in crate::fly) fn wifi_portal_shown() -> bool {
+    matches!(net(), Link::NoInternet(_)) && winrust_common::portal::current().is_some()
+}
+
+pub(in crate::fly) fn wifi_rows_for(n: &[Net], portal: bool) -> (Vec<(i32, i32)>, Option<i32>, i32) {
+    let (mut y, mut rows, mut label) = (64, vec![], None);
+    for net in n {
+        if net.connected {
+            let h = if portal { 84 } else { 60 };
+            rows.push((y, y + h));
+            y += h + 14;
+        } else {
+            if label.is_none() { label = Some(y); y += 26; }
+            rows.push((y, y + 46));
+            y += 46;
         }
-        (rows, label, y + if n.is_empty() { 70 } else { 10 } + 44)
-    })
+    }
+    (rows, label, y + if n.is_empty() { 70 } else { 10 } + 44)
+}
+
+pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
+    NETS.with_borrow(|n| wifi_rows_for(n, wifi_portal_shown()))
 }
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).

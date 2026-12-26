@@ -59,6 +59,9 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
             redraw = true;
         }
     }
+    if k == Kind::Wifi && winrust_common::portal::update(matches!(net(), Link::NoInternet(_))) {
+        redraw = true;
+    }
     if k == Kind::Bt {
         if let Ok(mut n) = BT_NOTE.lock() && let Some(msg) = n.take() {
             NOTE.set(msg);

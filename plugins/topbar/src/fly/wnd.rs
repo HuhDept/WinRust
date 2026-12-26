@@ -96,12 +96,37 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if hw == FH.get() || FH.get().is_null() {
             unfocused_unwatch();
         }
+        if FLY_HW.load(Acquire) == hw as isize {
+            FLY_HW.store(0, Release);
+        }
+        if GHOST.get().0 == hw {
+            GHOST.set((null_mut(), 0, (0, 0)));
+        }
         return DefWindowProcW(hw, msg, wp, lp);
     }
+    let zombie_dismiss = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN | FLY_DISMISS)
+        || (msg == WM_ACTIVATE && wp & 0xffff == 0);
     if hw != FH.get() {
+        if hw != REPLACING.get() && IsWindowVisible(hw) != 0 && zombie_dismiss {
+            if hw == GHOST.get().0 {
+                if !should_fade_out(crate::mac(), winrust_common::motion::enabled()) {
+                    kill_ghost();
+                }
+            } else {
+                crate::liquid::forget(hw);
+                DestroyWindow(hw);
+            }
+            return 0;
+        }
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
     }
-    let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
+    let Some(k) = FLY.get() else {
+        if IsWindowVisible(hw) != 0 && zombie_dismiss {
+            close_now();
+            return 0;
+        }
+        return DefWindowProcW(hw, msg, wp, lp);
+    };
     if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {

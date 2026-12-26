@@ -58,7 +58,6 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         },
         VOL_I if !left => {
-            fly::close_now();
             if mid {
                 fly::output_menu(false);
             } else {
