@@ -17,6 +17,7 @@ impl Drop for ReplaceGuard {
         if !h.is_null() {
             if REPLACING.get() == h { REPLACING.set(null_mut()); }
             unsafe {
+                crate::liquid::pop::leave(h);
                 crate::liquid::forget(h);
                 if IsWindow(h) != 0 { DestroyWindow(h); }
             }
@@ -104,6 +105,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::quick::refresh();
             }
             Kind::Volume => read_volume(),
+            Kind::Net => net::opened(),
             Kind::Cal => {
                 reset_notes();
                 if cal_notifs_on() { crate::notif::opened(); }
@@ -221,6 +223,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         });
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
+        pop_from::place(k);
+        pop_from::enter(k, hw);
         ShowWindow(hw, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
         if k == Kind::Cal { hover_calendar(hw); }
@@ -248,7 +252,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal | Kind::Net) {
             SetTimer(hw, 1, 1000, None);
         }
         if animate {
@@ -271,6 +275,7 @@ pub(crate) fn move_over_second_pill(bar: HWND, x: i32, top: bool) {
             let (x, y) = (x.min(b.right - w - sc(8)).max(b.left + sc(8)), FIN.get().1);
             FIN.set((x, y));
             settle(Kind::Start, x, y, w, h);
+            pop_from::moved(Kind::Start);
         });
     }
 }

@@ -11,6 +11,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32) -> i32 {
     if (0..left::logo().1).contains(&x) {
         return LOGO; // it reaches the screen's corner
     }
+    if let Some(h) = unread::hit(x) { return h; }
     as_group(|| {
         let l = group_layout(hwnd);
         if speed::at(&l).is_some_and(|(a, b)| (a..b).contains(&x)) {
@@ -39,6 +40,7 @@ pub(super) unsafe fn cell(hwnd: HWND, h: i32) -> Option<RECT> {
             BELL => (mac::bell_x(&l), mac::bell_x(&l) + mac::bell_w()),
             CLOCK => l.clock,
             SPEED => return None, // it says itself what it is
+            h if unread::is(h) => return None,
             TAPP..=-900 => {
                 let left = l.apps.0 + (h - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24);
                 (left, left + sc(24))
@@ -81,17 +83,21 @@ unsafe fn press_at(hwnd: HWND, x: i32, left: bool) {
         if fly::any_open() { fly::close(); }
         return HELD.set(Some(key));
     }
-    let cx = barmon::left() + x;
-    if h == SPEED {
-        if left { fly::toggle(fly::Kind::Quick); } else { fly::context_menu(cx); }
-    } else if h != LOGO {
-        click(h, left, !left);
-    } else if fly::is_open(fly::Kind::Menu) {
-        return fly::close(); // a second click closes it
-    } else if left {
-        left::menu(barmon::left() + left::logo().0);
+    if left && unread::click(h) {
+        if fly::any_open() { fly::close(); }
+        return;
     }
-    bring_menu(hwnd, cx);
+    let cx = barmon::left() + x;
+    if h == SPEED || unread::is(h) {
+
+        if left { fly::toggle(fly::Kind::Net); } else { fly::menu_on(hwnd, cx, true, || fly::context_menu(cx)); }
+    } else if h != LOGO {
+        fly::menu_on(hwnd, cx, true, || click(h, left, !left));
+    } else if fly::is_open(fly::Kind::Menu) {
+        fly::close(); // a second click closes it
+    } else if left {
+        fly::menu_on(hwnd, cx, true, || left::menu(cx));
+    }
 }
 
 unsafe fn right_click(hwnd: HWND, x: i32) {
@@ -99,20 +105,12 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
     if h != NONE {
         press(hwnd, h);
     }
-    match h {
-        NONE | SPEED => fly::context_menu(cx),
+    fly::menu_on(hwnd, cx, true, || match h {
+        h if h == NONE || h == SPEED || unread::is(h) => fly::context_menu(cx),
         LOGO => start_menu(cx),
         CLOCK | BELL => clock_menu(cx),
         _ => click(h, false, false),
-    }
-    bring_menu(hwnd, cx);
-}
-
-/// A menu opens at the dock: it comes under this bar. (The panels and the tray overflow open here by themselves.)
-unsafe fn bring_menu(hwnd: HWND, cx: i32) {
-    if fly::is_open(fly::Kind::Menu) {
-        fly::move_menu(cx, hwnd, true);
-    }
+    });
 }
 
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

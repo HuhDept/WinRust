@@ -61,7 +61,7 @@ pub(super) unsafe fn paint(dc: HDC, cy: i32, g: &dyn Fn(Act, RECT, u32, u32, i32
             let (seen, whole) = cut(cell, area);
             let today = (n.0, n.1, n.2) == date;
             if today {
-                fill(dc, seen, p.accent, if whole { round } else { 0 });
+                if whole && style().glass() { crate::mac::glass_accent(dc, seen, p.accent, 0.2, round) } else { fill(dc, seen, p.accent, if whole { round } else { 0 }) }
             } else if picked == date {
                 tint(dc, seen, p.bg, mix(p.bg, p.text, 0.14), if whole { round } else { 0 }); // the day the reminders below are for
             } else if !moving {

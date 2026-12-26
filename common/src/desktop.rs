@@ -12,6 +12,9 @@ use windows_sys::{
 static HIDDEN: Mutex<Toggle> = Mutex::new(Toggle::EMPTY);
 static PRIMARY: Mutex<Toggle> = Mutex::new(Toggle::EMPTY);
 
+/// Called before the windows go, on the thread that minimizes them.
+pub static BEFORE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 struct Toggle {
     last: Option<Shown>,
     pending: usize,
@@ -50,6 +53,7 @@ pub fn toggle() {
 
 /// Run on this thread and report (windows minimized, windows brought back), or (0, 0) if queued.
 pub fn toggle_report() -> (usize, usize) {
+    if let Some(f) = BEFORE.get() { f(); }
     press(&HIDDEN, |st| all_press(st, &mut Live), toggle)
 }
 
@@ -125,9 +129,7 @@ fn settle(d: &mut impl Desk, tried: &[isize], iconic: bool) {
     let deadline = d.now() + Duration::from_millis(150);
     while tried.iter().any(|&h| d.exists(h) && d.iconic(h) != iconic) {
         let left = deadline.saturating_duration_since(d.now());
-        if left.is_zero() {
-            break;
-        }
+        if left.is_zero() { break; }
         d.wait(left.min(Duration::from_millis(10)));
     }
 }
@@ -243,9 +245,7 @@ pub fn set_primary_only(on: bool) {
     }
 }
 
-fn marked(f: &Path) -> bool {
-    f.exists()
-}
+fn marked(f: &Path) -> bool { f.exists() }
 
 fn mark(f: &Path, on: bool) {
     let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };

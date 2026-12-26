@@ -227,6 +227,7 @@ unsafe fn arrow(key: usize, shift: bool) {
         }
         Step::Minimize if style & WS_MINIMIZEBOX != 0 => {
             note_minimize(w);
+            genie::leaves(w);
             ShowWindow(w, SW_MINIMIZE);
         }
         _ => {}
@@ -247,6 +248,7 @@ pub(crate) unsafe fn min_windows(what: usize) {
     let minimize = |list: &[HWND]| {
         for &w in list {
             note_minimize(w);
+            genie::leaves(w); // the one in front
             ShowWindowAsync(w, SW_SHOWMINNOACTIVE); // never wait for the app: a busy one held the bar
         }
     };

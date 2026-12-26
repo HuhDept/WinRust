@@ -20,7 +20,7 @@ unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
     ok && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
-unsafe fn point_in_any_bar(pt: POINT) -> bool {
+pub(super) unsafe fn point_in_any_bar(pt: POINT) -> bool {
     point_in_window(BAR.load(Relaxed) as HWND, pt)
         || crate::second::bars().into_iter().map(|(b, _)| b).chain(crate::menubar::window()).any(|b| point_in_window(b, pt))
 }
@@ -103,7 +103,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
                 Some(Kind::Start) => start_changed(),
-                Some(Kind::Menu) => { MPICK.take(); }
+                Some(Kind::Net) => net::closed(), Some(Kind::Menu) => { MPICK.take(); }
                 _ => {}
             }
             unfocused_unwatch();
@@ -268,9 +268,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if k == Kind::Wifi && PASS.with_borrow(|p| p.is_none()) {
                 NET_READ.with_borrow_mut(ReadSlot::request);
             }
-            if k == Kind::Bt {
-                BT_READ.with_borrow_mut(ReadSlot::request);
-            }
+            if k == Kind::Net { net::tick(); }
+            if k == Kind::Bt { BT_READ.with_borrow_mut(ReadSlot::request); }
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) {
                 deliver_reads(hw, k);
             }

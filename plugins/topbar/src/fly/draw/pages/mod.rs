@@ -22,7 +22,6 @@ pub(in crate::fly::draw) use quick::paint_quick;
 pub(in crate::fly::draw) use start::paint_start;
 pub(in crate::fly::draw) use start_group::paint_open_group;
 pub(in crate::fly::draw) use group_title::group_title;
-pub(in crate::fly::draw) use start_tiles::lerp_rect;
 pub(in crate::fly::draw) use start_tiles::cached_icon;
 pub(in crate::fly::draw) use volume::paint_volume;
 pub(in crate::fly) use volume::{volume_key_delta, volume_rects, volume_size};

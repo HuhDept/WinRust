@@ -70,23 +70,44 @@ pub(crate) fn rates(last: &mut Rates, now: Option<Octets>) -> Option<(u64, u64)>
     last.and_then(|l| l.1)
 }
 
-/// Bytes received and sent by the physical adapters that are up (virtual ones would count the same traffic twice).
+/// What came and went since the last look at `now` (adapter, bytes in, bytes out), added to `sum`. An adapter that comes up
+/// brings the bytes of days with it: it counts from then on.
+fn grow(seen: &mut Vec<(u64, u64, u64)>, sum: &mut (u64, u64), now: Vec<(u64, u64, u64)>) {
+    if !seen.is_empty() {
+        for &(id, rx, tx) in &now {
+            if let Some(&(_, r0, t0)) = seen.iter().find(|s| s.0 == id) {
+                *sum = (sum.0 + rx.saturating_sub(r0), sum.1 + tx.saturating_sub(t0));
+            }
+        }
+    }
+    *seen = now;
+}
+
+/// Bytes received and sent since the bar started by the physical adapters that are up (virtual ones would count the same
+/// traffic twice).
 fn read_octets() -> (u64, u64) {
     use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
     let mut t: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    let (mut rx, mut tx) = (0u64, 0u64);
+    static SEEN: Mutex<(Vec<(u64, u64, u64)>, (u64, u64))> = Mutex::new((Vec::new(), (0, 0)));
+    let mut s = SEEN.lock().unwrap();
+    let (seen, sum) = &mut *s;
     unsafe {
         if GetIfTable2(&mut t) != 0 || t.is_null() {
-            return (0, 0);
+            return *sum;
         }
         let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
-        for r in rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0) {
-            rx += r.InOctets;
-            tx += r.OutOctets;
-        }
+        let up = rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0);
+        grow(seen, sum, up.map(|r| (r.InterfaceLuid.Value, r.InOctets, r.OutOctets)).collect());
         FreeMibTable(t as _);
     }
-    (rx, tx)
+    *sum
+}
+
+#[test]
+fn an_adapter_that_comes_up_is_no_traffic() {
+    let (mut seen, mut sum) = (Vec::new(), (0, 0));
+    for now in [vec![(1, 9000, 500)], vec![(1, 9100, 510)], vec![], vec![(1, 9200, 520), (2, 1 << 40, 7)], vec![(1, 9250, 520), (2, (1 << 40) + 5, 8)]] { grow(&mut seen, &mut sum, now); }
+    assert_eq!(sum, (155, 11));
 }
 
 #[test]

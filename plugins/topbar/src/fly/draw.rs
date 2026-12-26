@@ -109,13 +109,14 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
 thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 
 pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
+
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
-    if cr.right <= 0 || cr.bottom <= 0 {
+    if cr.right <= 0 || cr.bottom <= 0 || crate::liquid::pop::holds(hw) {
         EndPaint(hw, &ps);
         return;
     }
@@ -155,10 +156,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let mut font = |f, px, wt| canvas.font(f, sc(if k == Kind::Cal { mz(px) } else { px }), wt);
     let (f_txt, f_small, f_glyph, f_title, f_big) = (font(face, 13, 400), font(face, 12, 400), font(gface, 16, 400), font(face, 15, 600), font(face, 30, 600));
     let (f_semi, _f_head, f_gs, f_label, f_tiny) = (font(face, 13, 600), font(face, 18, 700), font(gface, 11, 400), font(face, 12, 600), font(face, 11, 400));
-    let of = SelectObject(dc, f_txt);
-    let (w, h) = size(k);
+    let (of, (w, h)) = (SelectObject(dc, f_txt), size(k));
     // hover highlight that fades; the key is the element's position (flyout keys start at 1_000_000)
-
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     // one pass for all the labels: each on its own cost most of a millisecond (the calendar opens its own)
@@ -171,10 +170,11 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
             winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
             paint_cal(dc, w, f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_gs, f_label, f_tiny);
             winrust_common::dwrite::finish_text_frame();
-            quick_time::paint(dc, f_glyph, f_txt);
+            quick_time::paint(dc, (bits, (cr.right, cr.bottom)), f_glyph, f_txt);
         }
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
+        Kind::Net => mac_net(dc, w, h, &hot, [f_txt, f_small, f_semi, f_title]),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Group => {} // `folders` draws it

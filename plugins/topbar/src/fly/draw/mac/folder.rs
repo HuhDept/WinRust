@@ -33,13 +33,13 @@ pub(super) unsafe fn ring(dc: HDC, at: RECT, since: u64) {
 /// Over Start's finished picture (`bits`: `w` x `h`): the open group, then the tile in hand.
 pub(in crate::fly) unsafe fn paint(dc: HDC, bits: *mut u32, (w, h): (i32, i32), [f_small, f_title]: [HFONT; 2]) {
     if is_on() {
-        return card(dc, bits, (w, h), [f_small, f_title]);
+        return card(dc, (w, h), [f_small, f_title]);
     }
     if !crate::fly::start::launchpad::on() {
         return;
     }
     if QUERY.with_borrow(|q| q.is_empty()) {
-        card(dc, bits, (w, h), [f_small, f_title]);
+        start_card(dc, bits, (w, h), [f_small, f_title]);
     }
     let (Some((x, y)), Some((app, ..))) = (hand(), state()) else { return };
     let (s, cell) = (sc(ICON) as f32, (w - sc(36)) / 6);
@@ -64,32 +64,35 @@ unsafe fn in_hand(dc: HDC, x: f32, y: f32, s: f32, app: &str, ic: HICON) {
     }
 }
 
-/// The pane of Start's open group comes out of its tile: whether it is large enough for what is in it.
-unsafe fn grow(bits: *mut u32, (w, h): (i32, i32), og: &OpenPinGroup, whole: RECT) -> bool {
-    let t = if winrust_common::motion::enabled() { (og.t0.elapsed().as_secs_f32() / 0.2).min(1.0) } else { 1.0 };
-    if t < 1.0 {
-        BUSY.set(true);
+/// Start behind its open group, which is `p` (0..1) of the way out of its tile: dark.
+unsafe fn shade(bits: *mut u32, (w, h): (i32, i32), p: f32) {
+    if bits.is_null() { return; }
+    let keep = (256.0 * (1.0 - if style().light() { 0.18 } else { 0.42 } * p.clamp(0.0, 1.0))) as u32;
+    for px in std::slice::from_raw_parts_mut(bits, (w * h) as usize) {
+        *px = *px & 0xFF00_0000 | (((*px & 0xFF_00FF) * keep) >> 8) & 0xFF_00FF | (((*px & 0xFF00) * keep) >> 8) & 0xFF00;
     }
-    let p = ease(t);
-    if !bits.is_null() {
-        let keep = (256.0 * (1.0 - if style().light() { 0.18 } else { 0.42 } * p)) as u32;
-        for px in std::slice::from_raw_parts_mut(bits, (w * h) as usize) {
-            *px = *px & 0xFF00_0000 | (((*px & 0xFF_00FF) * keep) >> 8) & 0xFF_00FF | (((*px & 0xFF00) * keep) >> 8) & 0xFF00;
-        }
-    }
-    let now = super::super::pages::lerp_rect(og.from, whole, p);
-    super::super::frost(bits, w, h, now, sc(22).min((now.right - now.left) / 4));
-    t >= 0.6
 }
 
-/// The open group: a pane of glass that grows out of its tile, Start dark behind it.
-unsafe fn card(dc: HDC, bits: *mut u32, (w, h): (i32, i32), [f_small, f_title]: [HFONT; 2]) {
+/// Start's open group on its way out of its tile and back (liquid/pop).
+unsafe fn start_card(dc: HDC, bits: *mut u32, (w, h): (i32, i32), fonts: [HFONT; 2]) {
+    use crate::liquid::pop;
+    const POP: u8 = 2;
+    let (lw, lh) = card_room();
+    let open = open_group_snapshot().map(|(og, _, apps)| pop::Pane { at: group_card_rect(lw, lh, apps.len()), from: og.from, corner: sc(22) });
+    let Some(p) = pop::step_inner(POP, open) else { return };
+    shade(bits, (w, h), p);
+    let busy = pop::draw_inner(POP, bits, (w, h), || {
+        if let Some(pane) = open { super::super::frost(bits, w, h, pane.at, sc(22)); }
+        card(dc, (w, h), fonts);
+    });
+    if busy { BUSY.set(true); }
+}
+
+/// What is in the open group's pane.
+unsafe fn card(dc: HDC, (w, h): (i32, i32), [f_small, f_title]: [HFONT; 2]) {
     let Some((og, name, apps)) = open_group_snapshot() else { return };
     let (lw, lh) = card_room();
     let whole = group_card_rect(lw, lh, apps.len());
-    if !is_on() && !grow(bits, (w, h), &og, whole) {
-        return; // its contents come when it is nearly there
-    }
     winrust_common::dwrite::begin_text_frame(dc, w, h);
     let over = OVER.get();
     let drag = PIN_DRAG.get().filter(|d| d.active);

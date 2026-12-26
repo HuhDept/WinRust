@@ -19,14 +19,15 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         Some((cx, ..)) => cx,
         None => tip_cx(&bar_layout(hwnd), h),
     };
-    if let Some(g) = mac::groups::at(h) {
+    let open = || if let Some(g) = mac::groups::at(h) {
         mac::groups::menu(g, cx);
     } else {
         let (wins, pin, icon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
         pin_menu(hwnd, wins, pin, icon, cx, on.is_some());
-    }
-    if let Some((cx, bar, top)) = on {
-        fly::move_menu(cx, bar, top);
+    };
+    match on {
+        Some((cx, bar, top)) => fly::menu_on(bar, cx, top, open),
+        None => open(),
     }
 }
 

@@ -83,6 +83,7 @@ mod fit;
 mod preview_material;
 mod wmi;
 mod grouping; // which windows share one taskbar button
+mod genie; // app windows flow into the dock and out of it
 mod discord; // Discord's unread count from its window title
 mod geometry;
 mod options;

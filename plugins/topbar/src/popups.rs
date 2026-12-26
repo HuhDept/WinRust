@@ -201,6 +201,8 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     let (w, h) = (tw_px + sc(16), th_px + sc(10));
     TIP.set(s);
     TIP_BTNS.set(Vec::new());
+    let fresh = mac() && IsWindowVisible(tw) == 0;
+    if fresh { liquid::pop::enter(tw, 102, [0.0; 4], 2.6); }
     if let Some(anchor) = anchor {
         let pt = anchor.center();
         let mut mi: MONITORINFO = zeroed();
@@ -210,6 +212,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
+    if fresh { tip_place::pop_label(tw, anchor.map(|a| a.center())); }
     InvalidateRect(tw, null(), 1);
     true
 }
@@ -269,6 +272,7 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
     if !tw.is_null() {
         set_tip_transparent(tw, false);
         if IsWindowVisible(tw) != 0 {
+            liquid::pop::leave(tw);
             liquid::forget(tw);
             ShowWindow(tw, SW_HIDE);
         }

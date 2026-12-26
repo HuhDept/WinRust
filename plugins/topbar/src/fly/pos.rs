@@ -84,7 +84,6 @@ pub(super) fn win7_max_scroll() -> i32 {
     win7::max_scroll(h, total)
 }
 
-
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
         unsafe { at_bar(bar, |b| place_at_bar(k, bar, b, top)) };
@@ -116,9 +115,9 @@ pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String
         None => _ = GetCursorPos(&mut pt),
     }
     let anchor = if vert() { pt.y } else { pt.x };
-    menu(anchor, head, items, pick);
-    if let Some(bar) = bar {
-        move_menu(anchor, bar, crate::at_top());
+    match bar {
+        Some(bar) => pop_from::menu_on(bar, anchor, crate::at_top(), || menu(anchor, head, items, pick)),
+        None => menu(anchor, head, items, pick),
     }
 }
 
@@ -207,6 +206,7 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     FIN.set((x, y));
     FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
     settle(k, x, y, w, h);
+    pop_from::moved(k);
 }
 
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
@@ -242,6 +242,8 @@ unsafe fn place_menu(cx: i32, bar_hwnd: HWND, bar: RECT, top: bool) {
     FIN.set((x, y));
     FIN_TOP.set(top || edge == crate::workarea::Edge::Top);
     settle(k, x, y, w, h);
+    MENU_X.set(cx);
+    pop_from::moved(k);
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -287,7 +289,7 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
         Kind::Start | Kind::Tools if start_left => bar_x,
         Kind::Start | Kind::Tools => bar_x + (bar_w - w) / 2,
         Kind::Menu | Kind::Group => menu_x,
-        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Cal => bar_x + bar_w - w,
+        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Net | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)
 }

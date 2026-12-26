@@ -48,3 +48,15 @@ pub(crate) unsafe fn tip_follow(cx: i32) {
         SetWindowPos(tw, null_mut(), x, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
+
+/// The label just placed comes out of what it names: `at`, or the icon under it (over it, with the bar at the top).
+pub(super) unsafe fn pop_label(tw: HWND, at: Option<POINT>) {
+    let mut r: RECT = zeroed();
+    GetWindowRect(tw, &mut r);
+    let mid = (r.left + r.right) / 2;
+    let (x, y) = match at {
+        Some(p) => (p.x.clamp(r.left, r.right), if p.y < r.top { r.top - sc(6) } else { r.bottom + sc(6) }),
+        None => (mid, if at_top() { r.top - sc(6) } else { r.bottom + sc(6) }),
+    };
+    liquid::pop::aim(tw, [x - sc(10), y - sc(3), x + sc(10), y + sc(3)].map(|v| v as f32));
+}

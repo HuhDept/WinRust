@@ -141,7 +141,7 @@ pub(super) fn run() {
                 let sub = tf!("Запущено · {}", "Running · {}", ar: "قيد التشغيل · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", windows_ru(3));
                 fly::menu(barmon::width() / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
                 fly::menu_closer(|_| {});
-            } else if p == "menubar" { menubar::preview(); } else if p == "lang" {
+            } else if p == "genie" { genie::preview(); } else if p == "menubar" { menubar::preview(); } else if p == "lang" {
                 lang::preview_picker();
             } else if p == "month" {
                 fly::toggle_month(barmon::left() + barmon::width() / 2, barmon::top() + sc(40));
@@ -151,7 +151,7 @@ pub(super) fn run() {
                     fly::preview_type(&q); // as if this had been typed into the search
                 }
             } else {
-                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "cal" => fly::Kind::Cal, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
+                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, "net" => fly::Kind::Net, "cal" => fly::Kind::Cal, "volume" => fly::Kind::Volume, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
             while winrust_common::msg::next(&mut msg) {
@@ -242,7 +242,7 @@ pub(super) fn run() {
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         SetTimer(hwnd, LANG_TIMER, lang::LANG_IDLE_MS, None); // lang_ready / sync_poll_rate speed up only for Chinese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
-        touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
+        let _ = winrust_common::desktop::BEFORE.set(genie::before_desktop); touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
         hist::init(hwnd); popups::start_desktop_watch();
@@ -253,9 +253,9 @@ pub(super) fn run() {
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x0003, 0x0003, null_mut(), Some(win_event), 0, 0, 0);
-        // Minimize start/end, create..hide, name, cloaked/uncloaked (2 = WINEVENT_SKIPOWNPROCESS). Not
+        // Mouse capture, minimize start/end, create..hide, name, cloaked/uncloaked (2 = WINEVENT_SKIPOWNPROCESS). Not
         // LOCATIONCHANGE: it fires for every caret and cursor move; a fullscreen switch comes as ABN_FULLSCREENAPP and the 1 s tick
-        for (a, b) in [(0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
+        for (a, b) in [(0x0008, 0x0008), (0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018)] {
             windows_sys::Win32::UI::Accessibility::SetWinEventHook(a, b, null_mut(), Some(win_event), 0, 0, 2);
         }
         i18n::shortcuts::reload();

@@ -3,19 +3,23 @@ use super::*;
 use crate::fly::draw::{frost, mac_menu_head, mac_menu_row};
 
 /// Draws the menu over Start's finished picture (`bits`: `w` x `h`), blurred under it. `fonts`: names, small, symbols.
+/// It comes out of the pointer and goes back there (liquid/pop).
 pub(in crate::fly) unsafe fn paint(dc: HDC, bits: *mut u32, (w, h): (i32, i32), [f_txt, f_small, f_glyph]: [HFONT; 3]) {
-    super::with(|m| {
-        let (mut pane, rows) = super::rows(m);
-        // it unfolds from the pointer (whole at once with animation effects off)
-        let t = if winrust_common::motion::enabled() { ease((now_ms().saturating_sub(m.t0) as f32 / 140.0).min(1.0)) } else { 1.0 };
-        if t < 1.0 {
-            BUSY.set(true);
-        }
-        let whole = pane.bottom;
-        pane.bottom = pane.top + ((whole - pane.top) as f32 * (0.55 + 0.45 * t)) as i32;
+    use crate::liquid::pop;
+    let open = super::with(|m| {
+        let at = super::rows(m).0;
+        let (x, y) = (m.from.0.clamp(at.left, at.right), m.from.1.clamp(at.top, at.bottom));
+        let d = sc(5);
+        pop::Pane { at, from: RECT { left: x - d, top: y - d, right: x + d, bottom: y + d }, corner: sc(12) }
+    });
+    if pop::step_inner(super::POP, open).is_none() {
+        return;
+    }
+    let busy = pop::draw_inner(super::POP, bits, (w, h), || _ = super::with(|m| {
+        let (pane, rows) = super::rows(m);
         frost(bits, w, h, pane, sc(12));
         winrust_common::dwrite::begin_text_frame(dc, w, h);
-        for (rc, i) in rows.iter().filter(|(rc, _)| rc.bottom <= pane.bottom) {
+        for (rc, i) in &rows {
             let it = &m.items[*i].0;
             if it.head {
                 mac_menu_head(dc, *rc, it, f_small);
@@ -24,5 +28,8 @@ pub(in crate::fly) unsafe fn paint(dc: HDC, bits: *mut u32, (w, h): (i32, i32), 
             }
         }
         winrust_common::dwrite::finish_text_frame();
-    });
+    }));
+    if busy {
+        BUSY.set(true);
+    }
 }

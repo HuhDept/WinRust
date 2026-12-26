@@ -148,23 +148,28 @@ pub(crate) unsafe fn min_rect(info: usize, bar: HWND) -> bool {
     if ReadProcessMemory(me, info as *const _, &mut got as *mut _ as *mut _, size_of::<ShellHookInfo>(), null_mut()) == 0 || IsWindow(got.hwnd) == 0 {
         return false;
     }
-    let (w, l) = (got.hwnd, bar_layout(bar));
+    let rc = button_rect(got.hwnd, bar);
+    let to = info.wrapping_add(std::mem::offset_of!(ShellHookInfo, rc));
+    WriteProcessMemory(me, to as *const _, &rc as *const _ as *const _, size_of::<RECT>(), null_mut()) != 0
+}
+
+/// Where the button of the window `w` is on the screen.
+pub(crate) unsafe fn button_rect(w: HWND, bar: HWND) -> RECT {
+    let l = bar_layout(bar);
     let exe = exe_of(w);
     let i = BTNS.with_borrow(|b| b.iter().position(|b| b.wins.contains(&w)).or_else(|| b.iter().position(|b| !exe.is_empty() && b.wins.first().is_some_and(|&x| exe_of(x) == exe))));
     let (x, bw) = match i {
         Some(i) => (l.btn_pos(i as i32), l.btn_width(i as i32)),
         None => ((l.x0 + l.apps.0) / 2, l.bw), // no button (yet): the middle of the bar
     };
-    let rc = if vert() {
+    if vert() {
         let left = bar_x() + sc(4);
         let x = crate::barmon::top() + x;
         RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw }
     } else {
         let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
         RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) }
-    };
-    let to = info.wrapping_add(std::mem::offset_of!(ShellHookInfo, rc));
-    WriteProcessMemory(me, to as *const _, &rc as *const _ as *const _, size_of::<RECT>(), null_mut()) != 0
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

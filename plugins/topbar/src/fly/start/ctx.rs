@@ -33,8 +33,9 @@ pub(super) struct Menu {
     pub(super) items: Vec<(MItem, Do)>,
     pub(super) at: (i32, i32), // its corner in Start, px
     pub(super) wide: bool,
-    pub(super) t0: u64,
+    pub(super) from: (i32, i32), // the click it opened at
 }
+const POP: u8 = 1; // its place among the panes inside panels (liquid/pop)
 thread_local! { static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) }; }
 
 pub(in crate::fly) fn is_open() -> bool { MENU.with_borrow(|m| m.is_some()) }
@@ -89,7 +90,7 @@ unsafe fn lay(hw: HWND, path: &str, mut items: Vec<(MItem, Do)>, x: i32, y: i32)
     fit(&mut items, h - 16);
     let wide = items.iter().any(|(it, d)| matches!(d, Do::Jump(..)) && it.label.chars().count() > 26);
     let at = place((x, y), (sc(width(wide)), sc(height(&items))), (sc(w), sc(h)), sc(8));
-    MENU.set(Some(Menu { path: path.into(), items, at, wide, t0: now_ms() }));
+    MENU.set(Some(Menu { path: path.into(), items, at, wide, from: (x, y) }));
     OVER.set(None);
     InvalidateRect(hw, null(), 0);
 }
@@ -212,7 +213,7 @@ mod tests {
     #[test]
     fn rows_are_hit_where_they_are_drawn() {
         let items = vec![(MItem::new("a"), Do::Open), (MItem::head("b"), Do::Caption), (MItem::new("c").sep(), Do::Copy)];
-        MENU.set(Some(Menu { path: "x".into(), items, at: (40, 60), wide: false, t0: 0 }));
+        MENU.set(Some(Menu { path: "x".into(), items, at: (40, 60), wide: false, from: (40, 60) }));
         let (pane, rows) = with(rows).unwrap();
         for (r, i) in rows {
             let hit = hit(r.left + 1, (r.top + r.bottom) / 2).map(|h| h.1);

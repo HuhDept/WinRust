@@ -247,34 +247,35 @@ impl App for Scene {
             return;
         }
         // rust-glass's own materials, as its author tuned them: the bar is its REGULAR glass, moving towards its
-        // CLEAR glass as the clarity setting rises; panels are its THICK glass. Only what would be drawn outside
+        // CLEAR glass as the clarity setting rises (both with a livelier edge); panels are its THICK glass. Only what would be drawn outside
         // the shape is switched off (the window is exactly the shape: a shadow or a spill would be cut off square).
         let k = self.clarity.clamp(0.0, 1.0);
         let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
         let mut m = if self.mat == Mat::Bar {
             let (r, c, t) = (Material::REGULAR, Material::CLEAR, k * 0.85);
             Material {
-                refraction: mix(r.refraction, c.refraction, t),
+                refraction: mix(r.refraction, c.refraction, t) * 1.35,
                 depth: mix(r.depth, c.depth, t),
                 outer_refraction: mix(r.outer_refraction, c.outer_refraction, t),
-                dispersion: mix(r.dispersion, c.dispersion, t),
+                dispersion: mix(r.dispersion, c.dispersion, t) * 1.6,
                 blur: mix(r.blur * 1.25, c.blur, t),
                 light_range: (mix(r.light_range.0, c.light_range.0, t), 1.0),
                 dark_range: (mix(r.dark_range.0, c.dark_range.0, t), mix(r.dark_range.1, c.dark_range.1, t * 0.6)),
                 saturation: mix(r.saturation, c.saturation, t),
-                rim: mix(r.rim, c.rim, t),
-                inner_glow: mix(r.inner_glow, c.inner_glow, t),
+                rim: mix(r.rim, c.rim, t) * 1.25,
+                inner_glow: mix(r.inner_glow, c.inner_glow, t) * 1.4,
                 inner_shadow: mix(r.inner_shadow, c.inner_shadow, t),
                 ..r
             }
-        } else {
-            let ([dark, light], blur) = if self.mat == Mat::Strip { (STRIP, 1.6) } else { (PANEL, 1.7 - 0.5 * k) };
-            Material { blur: Material::THICK.blur * blur, dark_range: dark, light_range: light, ..Material::THICK }
-        };
-        if self.mat == Mat::Strip {
+        } else if self.mat == Mat::Strip {
             // nothing is bent and no edge is lit: the strip runs along the screen's edge and is no thicker than a line of text
-            (m.refraction, m.outer_refraction, m.dispersion, m.rim, m.inner_glow, m.inner_shadow, m.dark_edge) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-        }
+            let ([dark, light], t) = (STRIP, Material::THICK);
+            Material { blur: t.blur * 1.6, dark_range: dark, light_range: light, refraction: 0.0, outer_refraction: 0.0, dispersion: 0.0, rim: 0.0, inner_glow: 0.0, inner_shadow: 0.0, dark_edge: 0.0, ..t }
+        } else {
+            // as clear as rust-glass draws its own panels, brighter at the edges: `lens::calm` makes the middle fit for text
+            let ([dark, light], t) = (super::lens::EDGE, Material::THICK);
+            Material { blur: t.blur * (0.75 - 0.35 * k), refraction: t.refraction * 1.35, depth: t.depth * 0.9, dispersion: 0.22, rim: 1.0, inner_glow: 0.2, dark_range: dark, light_range: light, ..t }
+        };
         m.shadow = 0.0;
         m.light_spill = 0.0;
         Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});

@@ -147,6 +147,7 @@ pub fn start(video: bool, key: u32) {
         if !video && key != 0 { modes::request(key); }
         return;
     }
+    crate::liquid::pop::stop(); // a panel on its way back is not in the picture
     crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, key) });
 }
 

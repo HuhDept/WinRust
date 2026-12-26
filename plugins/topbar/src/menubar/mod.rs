@@ -10,9 +10,10 @@ mod mouse;
 pub(crate) mod speed;
 #[cfg(test)]
 mod tests;
+pub(crate) mod unread;
 
 const H: i32 = 28; // logical px
-const SPEED: i32 = LOGO - 1; // the network speed, which opens the quick settings
+const SPEED: i32 = LOGO - 1; // the network speed, which opens its details
 const FRAME_TIMER: usize = 4;
 const WALL_TIMER: usize = 43;
 
@@ -78,7 +79,24 @@ pub(crate) fn window() -> Option<HWND> {
 
 /// The panel `k` belongs to what stands in the top bar, so it opens under it.
 pub(crate) fn holds(k: fly::Kind) -> bool {
-    on() && matches!(k, fly::Kind::Quick | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Cal)
+    on() && matches!(k, fly::Kind::Quick | fly::Kind::Wifi | fly::Kind::Bt | fly::Kind::Net | fly::Kind::Cal)
+}
+
+/// The button of the panel `k` in the bar: its middle on the screen and half its width. The one under the pointer `at`,
+/// or without a click the one the panel is known by.
+pub(crate) unsafe fn button(k: fly::Kind, at: POINT) -> Option<(i32, i32)> {
+    let w = window()?;
+    let (x, y) = (at.x - barmon::left(), at.y - barmon::top());
+    let own = match k {
+        fly::Kind::Wifi => WIFI_I,
+        fly::Kind::Bt => DEV_I,
+        fly::Kind::Cal => CLOCK,
+        fly::Kind::Net => SPEED,
+        _ => VOL_I,
+    };
+    let under = if (0..height()).contains(&y) && (0..barmon::width()).contains(&x) { mouse::hit(w, x) } else { NONE };
+    let r = mouse::cell(w, under).or_else(|| mouse::cell(w, own)).filter(|r| r.right > r.left)?;
+    Some((barmon::left() + (r.left + r.right) / 2, ((r.right - r.left) / 2).min(sc(30))))
 }
 
 /// Creates, places or removes the bar to match the setting. Called whenever the main bar is placed.
@@ -130,7 +148,7 @@ unsafe fn refresh(w: HWND) {
 /// Once a second: the glass is made anew when a window came under the bar, moved there or left.
 pub(crate) unsafe fn tick() {
     let Some(w) = window().filter(|&w| IsWindowVisible(w) != 0) else { return };
-    if speed::read() {
+    if speed::read() | unread::read() {
         InvalidateRect(w, null(), 0);
     }
     let now = mac::under(GetForegroundWindow(), w);
@@ -183,5 +201,6 @@ pub(crate) unsafe fn preview() {
     LANG_LABEL.set(lang::short_of(GetKeyboardLayout(0) as u32 & 0xffff));
     refresh_status();
     speed::sample();
+    if std::env::var_os("OXID_PREVIEW_UNREAD").is_some() { unread::sample(&[(0, 3), (1, 12)]); }
     sync();
 }

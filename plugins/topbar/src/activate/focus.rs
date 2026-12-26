@@ -84,6 +84,7 @@ pub(crate) unsafe fn note_minimize(w: HWND) {
 /// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
 pub(crate) unsafe fn minimize(w: HWND) {
     note_minimize(w);
+    genie::leaves(w); // its picture is there before it goes
     if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
         ShowWindowAsync(w, SW_MINIMIZE);
     }
@@ -97,7 +98,7 @@ pub(crate) unsafe fn minimize(w: HWND) {
 /// (RustCord drawing, an app stuck for seconds) held the whole bar until then: those windows are switched to on a
 /// thread of their own. Only the newest request waits there, so clicks made meanwhile do not replay one after another.
 pub(crate) unsafe fn bring(w: HWND) {
-    switch_to(w, false);
+    genie::comes(w, move || switch_to(w, false));
 }
 
 /// The drag resting on an app button (#265): its app comes up the moment the drag settles there, and moving the file

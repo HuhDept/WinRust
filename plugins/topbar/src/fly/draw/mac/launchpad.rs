@@ -93,7 +93,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, hot: &dyn Fn(Act) -> bool, chosen: Op
 
 /// A Start menu folder: a plate of glass the size of an icon with the folder on it.
 unsafe fn folder_tile(dc: HDC, at: RECT, open: bool) {
-    crate::mac::wash(dc, at, if open { 0.24 } else { 0.14 }, sc(12));
+    crate::mac::field(dc, at, if open { 1.0 } else { 0.3 }, sc(12));
     let font = CreateFontW(-sc(24), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
     let old = SelectObject(dc, font);
     text(dc, if open { "\u{E838}" } else { "\u{E8B7}" }, at, mix(pal().accent, rgb(255, 255, 255), 0.25), DT_CENTER);

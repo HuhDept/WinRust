@@ -165,6 +165,11 @@ pub(super) unsafe fn show_osd_pill_sized(tw: HWND, kind: OsdKind, w: i32, h: i32
         sc(12),
         sc(48),
     );
+    if mac() && IsWindowVisible(tw) == 0 {
+        // out of the screen's lower edge
+        let cx = (left + right) / 2;
+        liquid::pop::enter(tw, 101, [cx - sc(24), bottom - sc(6), cx + sc(24), bottom].map(|v| v as f32), 1.0);
+    }
     SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, OSD_SWP_FLAGS);
     InvalidateRect(tw, null(), 0);
 }

@@ -154,16 +154,30 @@ pub(crate) unsafe fn fly_toggle() {
     let (x, y, fw, fh) = fly_layout(w, now_ms());
     let animate = winrust_common::motion::enabled();
     mac_glass(w);
+    pop_tray(w, (x, y, fw, fh));
     if !mac() { SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); } // tf_step fades it in; opaque at once with animation effects off
-    let slide = if animate { tf_slide(0.0) } else { 0 };
+    let slide = if animate && !mac() { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     crate::fullscreen::keep_bar_awake();
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     menubar::invalidate();
-    if animate {
+    if animate && !mac() {
         winrust_common::frames::next(w, 1);
     }
     force_fg(w); // Escape dismisses the panel while it has focus
+}
+
+/// The chevron's place beside the tray flyout at `(x, y, w, h)`.
+unsafe fn tray_from((x, y, w, h): (i32, i32, i32, i32)) -> liquid::pop::Area {
+    let at = FLY_OVER.get().1;
+    let under = at_top() || menubar::window() == Some(FLY_OVER.get().0);
+    let cx = if at == 0 { x + w / 2 } else { at.clamp(x, x + w) };
+    let top = if under { y - sc(28) } else { y + h + sc(12) };
+    [cx - sc(8), top, cx + sc(8), top + sc(16)].map(|v| v as f32)
+}
+
+unsafe fn pop_tray(hwnd: HWND, at: (i32, i32, i32, i32)) {
+    if mac() { liquid::pop::enter(hwnd, 100, tray_from(at), 1.0); }
 }
 
 /// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
@@ -179,6 +193,7 @@ pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     let Some((x, y)) = second::fly_pos((bar, cx), fw, fh) else { return };
     TF_ANIM.set((start, x, y));
     SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
+    if mac() { liquid::pop::aim(w, tray_from((x, y, fw, fh))); }
 }
 
 /// How far the tray flyout still is from its place at opening progress `e` (0..1): it rises toward the bar's far side.
@@ -190,8 +205,8 @@ pub(super) unsafe fn tf_slide(e: f32) -> i32 {
 /// Opening progress 0..1 of the tray flyout, eased, and of its icon `n` (each one starts 25 ms after the previous).
 /// With Windows' animation effects off the flyout is there at once.
 pub(super) unsafe fn tf_progress(n: i32) -> f32 {
-    if !winrust_common::motion::enabled() {
-        return 1.0;
+    if mac() || !winrust_common::motion::enabled() {
+        return 1.0; // glass comes as a drop (liquid/pop)
     }
     let age = now_ms().saturating_sub(TF_ANIM.get().0) as f32;
     ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))

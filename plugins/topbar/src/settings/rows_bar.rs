@@ -138,7 +138,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }));
     }
     if crate::mac_dock() { rows.push(rows_menu_bar::menu_bar_row()); }
-    if crate::menubar::on() { rows.push(rows_menu_bar::speed_row()); }
+    if crate::menubar::on() { rows.extend([rows_menu_bar::speed_row(), rows_menu_bar::unread_row()]); }
     // Oxid has its own setting for this; a bar that hides keeps no space
     if crate::dock() && !crate::mac_dock() && !st::autohide() {
         rows.push(toggle(t!("Окна не заходят под плавающий док", "Windows stop above the floating dock", ar: "تتوقف النوافذ فوق Dock العائم", ja: "ウィンドウをフローティングドックの上までにする", pt: "As janelas param acima da doca flutuante", zh: "窗口不延伸到悬浮停靠栏下方", es: "Las ventanas terminan encima del dock flotante", fr: "Les fenêtres s’arrêtent au-dessus du dock flottant", de: "Fenster enden über dem schwebenden Dock", tr: "Pencereler yüzen dock'un üstünde biter", ko: "창이 플로팅 도크 위에서 끝남", tw: "視窗不延伸到浮動 Dock 下方", uk: "Вікна не заходять під плавучий док"), crate::opt(Opt::DockSpace) != 0, || {

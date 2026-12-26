@@ -21,8 +21,11 @@ pub(crate) fn plate([x, y, s]: [f32; 3], lit: f32) -> [([f32; 4], f32, u32, f32)
 
 /// Draws the group whose apps have these `icons` (null: on its way).
 pub(crate) unsafe fn tile(dc: HDC, at: [f32; 3], lit: f32, icons: &[HICON]) {
-    for ([x, y, w, h], rad, c, a) in plate(at, lit) {
-        fill_round(dc, x, y, w, h, rad, c, a);
+    let ([x, y, s], (c, a)) = (at, (rgb(255, 255, 255), if style().light() { 0.45 } else { 0.14 }));
+    if !liquid::lens(dc, [x, y, s, s], s * 0.24, c, a, 0.25 + 0.75 * lit) {
+        for ([x, y, w, h], rad, c, a) in plate(at, lit) {
+            fill_round(dc, x, y, w, h, rad, c, a);
+        }
     }
     for (&ic, [x, y, s]) in icons.iter().zip(cells(at[2], icons.len())) {
         if !ic.is_null() {

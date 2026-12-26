@@ -22,6 +22,7 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     TRAY_MENU_OWNER.set(0);
     TRAY_MENU_UNTIL.set(0);
     KillTimer(window, 1);
+    liquid::pop::leave(window);
     ShowWindow(window, SW_HIDE);
     liquid::forget(window); // new glass for what is behind it next time
     if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }

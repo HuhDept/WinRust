@@ -27,3 +27,11 @@ pub(super) unsafe fn speed_row() -> Row {
         relook(true);
     })
 }
+
+/// WhatsApp's and Discord's unread messages in that bar.
+pub(super) unsafe fn unread_row() -> Row {
+    toggle(t!("Непрочитанное из WhatsApp и Discord в панели вверху", "Unread WhatsApp and Discord messages in the top bar", ar: "رسائل WhatsApp وDiscord غير المقروءة في الشريط العلوي", ja: "上部バーに WhatsApp と Discord の未読を表示", pt: "Mensagens não lidas do WhatsApp e do Discord na barra superior", zh: "在顶部菜单栏显示 WhatsApp 和 Discord 未读消息", es: "Mensajes sin leer de WhatsApp y Discord en la barra superior", fr: "Messages WhatsApp et Discord non lus dans la barre du haut", de: "Ungelesenes aus WhatsApp und Discord in der oberen Leiste", tr: "Üst çubukta okunmamış WhatsApp ve Discord iletileri", ko: "상단 막대에 읽지 않은 WhatsApp 및 Discord 메시지 표시", tw: "在頂端列顯示 WhatsApp 和 Discord 未讀訊息", uk: "Непрочитане з WhatsApp і Discord у верхній панелі"), crate::opt(Opt::NoUnread) == 0, || {
+        flip(Opt::NoUnread);
+        relook(true);
+    })
+}

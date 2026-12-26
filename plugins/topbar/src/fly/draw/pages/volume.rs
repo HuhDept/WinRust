@@ -43,12 +43,12 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
     let hot = |a: Act| over == Some(a);
 
     if crate::mac() {
-        use crate::mac::{fill_round, wash};
+        use crate::mac::{fill_round, glass_button, glass_card};
         let light = style().light();
         let white = rgb(255, 255, 255);
         let soft = mix(pal().text, pal().dim, 0.45);
         // Output device selector pill
-        wash(dc, out_rc, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (out_rc.bottom - out_rc.top) / 2);
+        glass_card(dc, out_rc, if hot(Act::Outputs) { 1.0 } else { 0.0 }, (out_rc.bottom - out_rc.top) / 2);
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E7F5}", RECT { right: out_rc.left + sc(34), ..out_rc }, soft, DT_CENTER);
         SelectObject(dc, f_small);
@@ -60,13 +60,13 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
         crate::status::themes::control(dc, "\u{E76C}", RECT { left: out_rc.right - sc(30), ..out_rc }, soft, DT_CENTER);
         // Mute button
         let mb = RECT { left: mute_rc.left + sc(2), top: mute_rc.top + sc(4), right: mute_rc.right - sc(2), bottom: mute_rc.bottom - sc(4) };
-        wash(dc, mb, if hot(Act::Mute) { 0.18 } else { 0.09 }, (mb.bottom - mb.top) / 2);
+        glass_button(dc, mb, if hot(Act::Mute) { 0.9 } else { 0.2 });
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, mb, if muted { BAD } else { pal().text }, DT_CENTER);
         // Capsule slider aligned with slide()'s active span + percentage readout
         let cap = RECT { left: vol_rc.left + sc(4), top: vol_rc.top + sc(7), right: vol_rc.right - sc(SL_PCT_W + 4), bottom: vol_rc.bottom - sc(7) };
         let (cw, kd) = ((cap.right - cap.left) as f32, (cap.bottom - cap.top) as f32);
-        wash(dc, cap, 0.12, (kd / 2.0) as i32);
+        glass_card(dc, cap, 0.0, (kd / 2.0) as i32);
         let end = kd + (cw - kd).max(0.0) * (vpct as f32 / 100.0);
         let (x, yy) = (cap.left as f32, cap.top as f32);
         fill_round(dc, x, yy, end, kd, kd / 2.0, if light { pal().accent } else { rgb(236, 237, 240) }, 1.0);

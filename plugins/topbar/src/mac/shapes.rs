@@ -62,6 +62,10 @@ pub(crate) unsafe fn wash(dc: HDC, r: RECT, a: f32, rad: i32) {
 pub(crate) unsafe fn glass_card(dc: HDC, r: RECT, lit: f32, rad: i32) {
     let (x, y, w, h, rad) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32);
     let (e, white) = (sc(1).max(1) as f32, rgb(255, 255, 255));
+    let (c, a) = if style().light() { (white, 0.5) } else { (rgb(16, 16, 20), 0.34) };
+    if liquid::lens(dc, [x, y, w, h], rad, c, a, lit.min(1.5)) {
+        return;
+    }
     if style().light() {
         fill_round(dc, x, y + e, w, h, rad, rgb(20, 24, 34), 0.05);
         return fill_round(dc, x, y, w, h, rad, white, 0.55 + 0.25 * lit);
@@ -73,6 +77,10 @@ pub(crate) unsafe fn glass_card(dc: HDC, r: RECT, lit: f32, rad: i32) {
 
 /// A drop of glass with round ends (the name of a group): bright above, clear in the middle, light along its rim.
 pub(crate) unsafe fn glass_pill(dc: HDC, r: RECT, lit: f32) {
+    let size = [r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
+    if liquid::lens(dc, size, size[3] / 2.0, rgb(255, 255, 255), if style().light() { 0.6 } else { 0.13 }, 0.4 + 0.5 * lit) {
+        return;
+    }
     use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateLineBrush, GdipCreatePen2, GdipDrawPath, GdipSetLinePresetBlend, PointF, WrapModeTileFlipXY};
     let g = canvas(dc);
     if g.is_null() {
@@ -102,10 +110,31 @@ pub(crate) unsafe fn glass_pill(dc: HDC, r: RECT, lit: f32) {
     GdipDeleteGraphics(g);
 }
 
-/// A field on the glass (the search pill): lighter than the glass around it.
+/// A round button of glass on the glass.
+pub(crate) unsafe fn glass_button(dc: HDC, r: RECT, lit: f32) {
+    let [x, y, w, h] = [r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
+    let (c, a) = (rgb(255, 255, 255), if style().light() { 0.55 } else { 0.10 });
+    if !liquid::lens(dc, [x, y, w, h], w.min(h) / 2.0, c, a, lit) {
+        wash(dc, r, 0.12 + 0.08 * lit, (r.right - r.left).min(r.bottom - r.top) / 2);
+    }
+}
+
+/// Glass in the accent colour: what is on, chosen or to be pressed. Solid enough for the text on it.
+pub(crate) unsafe fn glass_accent(dc: HDC, r: RECT, c: u32, lit: f32, rad: i32) {
+    let at = [r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
+    if !liquid::lens(dc, at, rad as f32, c, 0.94, lit) {
+        fill_round(dc, at[0], at[1], at[2], at[3], rad as f32, c, 1.0);
+    }
+}
+
+/// A field on the glass (the search pill): a lens of its own.
 pub(crate) unsafe fn field(dc: HDC, r: RECT, lit: f32, rad: i32) {
-    let a = if style().light() { 0.5 + 0.3 * lit } else { 0.09 + 0.08 * lit };
-    fill_round(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, rad as f32, rgb(255, 255, 255), a);
+    let at = [r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32];
+    let (light, white) = (style().light(), rgb(255, 255, 255));
+    let (c, a) = if light { (white, 0.5 + 0.3 * lit) } else { (rgb(16, 16, 20), 0.14) };
+    if !liquid::lens(dc, at, rad as f32, c, a, lit.min(1.0) * 0.6) {
+        fill_round(dc, at[0], at[1], at[2], at[3], rad as f32, white, if light { a } else { 0.09 + 0.08 * lit });
+    }
 }
 
 /// Start: four rounded squares in the text colour.

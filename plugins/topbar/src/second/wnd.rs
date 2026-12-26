@@ -125,15 +125,14 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         (h, cx)
     });
     let top = at_top();
-    match h {
+    fly::menu_on(hwnd, cx, top, || match h {
         NONE => fly::context_menu(cx),
-        CHEV => return choose(hwnd),
+        CHEV => choose(hwnd),
         CLOCK => clock_menu(cx),
         0 => start_menu(cx),
-        i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
-        _ => return, // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
-    }
-    fly::move_menu(cx, hwnd, top);
+        i if i > 0 => app_menu_on(hwnd, i, Some((cx, hwnd, top))),
+        _ => {} // Search has none, as on the primary bar; a tray icon's own menu comes from the icon itself on WM_RBUTTONUP
+    });
 }
 
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

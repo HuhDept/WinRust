@@ -3,7 +3,7 @@
 mod appicons;
 mod start;
 mod start_pins_ui;
-mod radio;
+mod radio; pub(crate) mod net;
 mod bt;
 mod cal_keys;
 mod cal_wheel;
@@ -30,7 +30,7 @@ mod open;
 mod dock_group;
 mod panel;
 mod panel_keys;
-mod pos;
+mod pop_from; mod pos;
 mod start_bar;
 mod state;
 mod sync;
@@ -56,7 +56,7 @@ use wnd::{proc, unfocused_unwatch, unfocused_watch};
 pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
-pub(crate) use pos::{move_menu, move_to_bar};
+pub(crate) use {pop_from::menu_on, pos::{move_menu, move_to_bar}};
 pub(crate) use state::{MItem, active_hwnd, menu_row_h, menu_width, sleep_now};
 pub(crate) use sync::{bt_changed, radios_changed, wifi_changed};
 use reads::ReadSlot;
@@ -83,7 +83,7 @@ pub enum Kind {
     Quick,
     Volume,
     Wifi,
-    Bt,
+    Bt, Net, // Net: the details of the top bar's network speed
     Cal,
     Start,
     Menu, // right-click menu of the bar

@@ -114,11 +114,9 @@ pub(crate) unsafe fn frost(bits: *mut u32, w: i32, h: i32, rc: RECT, rad: i32) {
             let cover = (0.5 - d).clamp(0.0, 1.0);
             if cover > 0.0 {
                 let glass = sample(&small, sw, sh, fx / S as f32 - 0.5, fy / S as f32 - 0.5);
-                // a hairline of light along the edge, brightest at the top
-                let rim = (1.0 - (d + 1.0).abs()).clamp(0.0, 1.0) * if light { 0.0 } else { 0.10 + 0.12 * (1.0 - fy / ph as f32) };
                 for c in 0..3 {
                     let v = veil * (1.0 - keep) + glass[c] * keep;
-                    now[c] += (v + (255.0 - v) * rim - now[c]) * cover;
+                    now[c] += (v - now[c]) * cover;
                 }
             }
             if now != was {
@@ -126,6 +124,8 @@ pub(crate) unsafe fn frost(bits: *mut u32, w: i32, h: i32, rc: RECT, rad: i32) {
             }
         }
     }
+    let at = [rc.left as f32, rc.top as f32, pw as f32, ph as f32];
+    crate::liquid::lens_on(bits, (w, h), at, rad as f32, (0, 0.0), 0.0); // its edge bends and catches the light
 }
 
 /// A running mean over `2 * reach + 1` pixels along the rows or the columns.

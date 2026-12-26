@@ -4,7 +4,7 @@ use super::*;
 /// The rows sit where rects() puts them, so clicks, keys and scrolling work as in the other styles.
 /// The Control Center on glass (the layout is described at QW).
 pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
-    use crate::mac::{fill_round, glass_card, wash};
+    use crate::mac::{fill_round, glass_accent, glass_button, glass_card, wash};
     let rs = rects(Kind::Quick);
     let at = |a: Act| rs.iter().find(|x| x.1 == a).map(|x| x.0);
     let (q, states, tiles) = { let _t = crate::liquid::Span::new("    q-state"); tile_faces() };
@@ -15,9 +15,9 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     // a round icon button: lit in the accent when on, a patch of lighter glass when off
     let badge = |rc: RECT, on: bool, over: bool| {
         if on {
-            fill(dc, rc, if over { mix(pal().accent, white, 0.1) } else { pal().accent }, rc.right - rc.left);
+            glass_accent(dc, rc, if over { mix(pal().accent, white, 0.1) } else { pal().accent }, 0.2, (rc.right - rc.left) / 2);
         } else {
-            wash(dc, rc, if over { 0.2 } else { 0.12 }, (rc.right - rc.left) / 2);
+            glass_button(dc, rc, if over { 0.9 } else { 0.2 });
         }
     };
 
@@ -98,13 +98,13 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let slider = |y: i32, frac: f32, glyph: &str, ink: u32, press: Option<Act>| {
         let b = r(QM, y + 4, QM + 32, y + 36);
         if let Some(a) = press {
-            wash(dc, b, if hot(a) { 0.18 } else { 0.09 }, sc(16));
+            glass_button(dc, b, if hot(a) { 0.9 } else { 0.2 });
         }
         SelectObject(dc, f_glyph);
         crate::status::themes::control(dc, glyph, b, ink, DT_CENTER);
         let c = r(QM + 38, y + 5, w - QM, y + 35);
         let (cw, kd) = ((c.right - c.left) as f32, (c.bottom - c.top) as f32);
-        wash(dc, c, 0.12, (kd / 2.0) as i32);
+        glass_card(dc, c, 0.0, (kd / 2.0) as i32);
         let end = kd + (cw - kd) * frac.clamp(0.0, 1.0);
         let (x, yy) = (c.left as f32, c.top as f32);
         fill_round(dc, x, yy, end, kd, kd / 2.0, if light { pal().accent } else { rgb(236, 237, 240) }, 1.0);

@@ -61,7 +61,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         let sr = RECT { top: sr.top + sc(4), bottom: sr.bottom - sc(4), ..sr };
         crate::mac::wash(dc, sr, if hot(sa) { 0.08 } else { 0.0 }, sc(10));
         let tile = RECT { left: sr.left + sc(10), top: (sr.top + sr.bottom) / 2 - sc(14), right: sr.left + sc(38), bottom: (sr.top + sr.bottom) / 2 + sc(14) };
-        fill(dc, tile, pal().accent, sc(14));
+        crate::mac::glass_accent(dc, tile, pal().accent, 0.2, sc(14));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E719}", tile, white, DT_CENTER);
         SelectObject(dc, f_semi);

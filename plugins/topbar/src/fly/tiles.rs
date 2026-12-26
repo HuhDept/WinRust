@@ -12,6 +12,7 @@ pub(super) fn size(k: Kind) -> (i32, i32) {
         Kind::Cal => (CAL_W, cal_metrics().total_h),
         Kind::Wifi => (360, wifi_rows().2),
         Kind::Bt => (360, bt_rows().2),
+        Kind::Net => net::size(),
         Kind::Start => (start_w(), start_h()),
         Kind::Menu => (mw(), menu_rows().1),
         Kind::Group => dock_group_size(),

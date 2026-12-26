@@ -98,18 +98,40 @@ pub(super) fn hit(x: i32, y: i32) -> Option<(RECT, Act)> {
 
 pub(super) fn open() -> bool { OPEN.get() }
 
-pub(super) unsafe fn paint(dc: HDC, glyph: HFONT, label: HFONT) {
+/// The clock button of the reminders and its list of times. `bits`: the panel's picture, `size` px.
+pub(super) unsafe fn paint(dc: HDC, (bits, size): (*mut u32, (i32, i32)), glyph: HFONT, label: HFONT) {
     if !cal_reminders_on() { return; }
     let hot = |choice| OVER.get() == Some(Act::RemTime(choice));
     let base = card();
     let accent = mix(base, pal().accent, 0.18);
     let active = open() || hot(None);
-    draw::tint(dc, button(), base, if active { accent } else { mix(base, pal().text, 0.06) }, sc(10));
+    if !crate::style().glass() {
+        draw::tint(dc, button(), base, if active { accent } else { mix(base, pal().text, 0.06) }, sc(10));
+    } else if active {
+        crate::mac::glass_accent(dc, button(), accent, 0.2, sc(9));
+    } else {
+        crate::mac::field(dc, button(), 0.2, sc(9));
+    }
     SelectObject(dc, glyph);
     text(dc, "\u{E823}", button(), if enabled() { pal().text } else { pal().dim }, DT_CENTER);
-    if !open() { return; }
+    let pane = r(CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34);
+    if !crate::mac() {
+        if open() { list(dc, pane, base, accent, label); }
+        return;
+    }
+    // glass: it comes out of the button and goes back into it
+    use crate::liquid::pop;
+    const POP: u8 = 3;
+    if pop::step_inner(POP, open().then(|| pop::Pane { at: pane, from: button(), corner: sc(12) })).is_some()
+        && pop::draw_inner(POP, bits, size, || list(dc, pane, base, accent, label)) {
+        BUSY.set(true);
+    }
+}
+
+unsafe fn list(dc: HDC, pane: RECT, base: u32, accent: u32, label: HFONT) {
+    let hot = |choice| OVER.get() == Some(Act::RemTime(choice));
     // The grid text batch has already been flushed, so its numbers stay under this surface.
-    draw::surface(dc, r(CAL_W - 217, top() - 6, CAL_W - 66, cal_metrics().rem_y + 34), base, sc(12));
+    draw::surface(dc, pane, base, sc(12));
     SelectObject(dc, label);
     for (i, preset) in TIMES.iter().enumerate() {
         let rc = row(i);

@@ -94,19 +94,19 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 }
             }
             let (inp, add) = (rem_input(w), rem_add(w));
-            tint(dc, inp, card, mix(card, pal().text, 0.06), sc(10));
+            if glass { crate::mac::field(dc, inp, 0.2, sc(9)) } else { tint(dc, inp, card, mix(card, pal().text, 0.06), sc(10)) }
             SelectObject(dc, f_small);
             let typed = REM_TEXT.with_borrow(|t| t.clone());
             let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
             if !ime::paint(dc, &typed, inner) {
                 text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter", fr: "15:30 appeler maman, Entrée", de: "15:30 Mama anrufen, Eingabe", tr: "15:30 annemi ara, Enter"), inner, pal().dim, DT_LEFT);
             }
-            fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
+            if glass { crate::mac::glass_accent(dc, add, pal().accent, 0.2, sc(10)) } else { fill(dc, add, pal().accent, sc(10)) } // g() only paints while hovered, so the button itself is drawn first
             g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
             text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Neu", tr: "Ekle"), add, over_accent(), DT_CENTER);
             for (i, rm) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
-                tint(dc, rem_del(w, i as i32), card, mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
+                if glass { crate::mac::glass_button(dc, rem_del(w, i as i32), 0.0) } else { tint(dc, rem_del(w, i as i32), card, mix(card, pal().text, 0.08), sc(13)) } // the delete button, visible without hover
                 text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), r(20, top, 64, top + 26), if crate::rem::missed(rm.at, crate::rem::now()) { readable(WARN) } else { accent_ink() }, DT_LEFT);
                 let label = every_label(rm.every);
                 text(dc, &if label.is_empty() { rm.text.clone() } else { format!("{label} · {}", rm.text) }, r(66, top, w - 48, top + 26), pal().text, DT_LEFT);
@@ -139,7 +139,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                     scroll_mark(dc, w, ny + 40, NOTES_H - 48, crate::notif::ROWS, page.first, page.total);
                 }
                 for (n, rect, x) in note_cards(notes, w) {
-                    if glass { tint(dc, rect, card, mix(card, pal().text, 0.04), sc(20)); }
+                    if glass { crate::mac::glass_card(dc, rect, 0.1, sc(10)); }
                     g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), if glass { sc(20) } else { sc(10) });
                     SelectObject(dc, f_label);
                     let title = RECT { left: sc(24), top: rect.top + sc(6), right: sc(w - 56), bottom: rect.top + sc(24) };

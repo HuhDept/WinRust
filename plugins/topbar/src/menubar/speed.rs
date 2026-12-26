@@ -60,7 +60,9 @@ pub(super) fn read() -> bool {
     if place() == Place::Off {
         return false;
     }
-    let Some((down, up)) = LAST.with_borrow_mut(|l| widgets::rates(l, widgets::net_octets())) else { return false };
+    let octets = widgets::net_octets();
+    let Some((down, up)) = LAST.with_borrow_mut(|l| widgets::rates(l, octets)) else { return false };
+    if let Some((_, rx, tx)) = octets { fly::net::sample((rx, tx), (down, up)); }
     let now = (rate(down), rate(up));
     SHOWN.with_borrow_mut(|s| {
         let changed = *s != now;

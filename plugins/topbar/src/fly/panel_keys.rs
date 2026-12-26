@@ -9,7 +9,7 @@ thread_local! { static KEYED: Cell<Option<Act>> = const { Cell::new(None) }; } /
 const STEP: i32 = 5; // per cent of a slider, for one key
 
 pub(super) fn has(k: Kind) -> bool {
-    matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) && PASS.with_borrow(|p| p.is_none())
+    matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Net) && PASS.with_borrow(|p| p.is_none())
 }
 
 fn inside(a: &RECT, b: &RECT) -> bool {

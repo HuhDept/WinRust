@@ -50,7 +50,7 @@ pub(crate) fn forget(hwnd: HWND) {
     unsafe { stop_if_idle() };
 }
 
-unsafe fn grab(r: Area) -> Vec<u32> {
+pub(super) unsafe fn grab(r: Area) -> Vec<u32> {
     let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
     let sdc = GetDC(null_mut());
     if sdc.is_null() {

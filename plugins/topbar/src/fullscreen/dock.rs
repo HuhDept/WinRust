@@ -197,6 +197,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         if fs {
             mac::corner_hide(); // at once: the screen's corner is the film's (its "leave full screen" is often there)
             fly::close_now();
+            liquid::pop::stop();
             popups::hide_tip_for_fullscreen(hwnd);
             thumbs::hide_preview();
         } else {

@@ -120,6 +120,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
+        Kind::Net => vec![(r(12, h - 44, w - 12, h - 10), Act::Settings("ms-settings:network"))],
         Kind::Menu => {
             let rows = menu_rows().0;
             let mut v = Vec::with_capacity(rows.len() + 1);

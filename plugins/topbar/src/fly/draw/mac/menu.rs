@@ -21,7 +21,7 @@ pub(in crate::fly) unsafe fn mac_menu_row(dc: HDC, rc: RECT, it: &MItem, lit: bo
         group_line(dc, rc);
     }
     if lit {
-        fill(dc, rc, if it.danger { BAD } else { pal().accent }, sc(10));
+        crate::mac::glass_accent(dc, rc, if it.danger { BAD } else { pal().accent }, 0.2, sc(7));
     }
     let white = rgb(255, 255, 255);
     let col = if lit { white } else if it.danger { readable(BAD) } else { pal().text };
@@ -62,7 +62,7 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
                     group_line(dc, rc);
                 }
                 if lit {
-                    fill(dc, rc, if it.danger { BAD } else { pal().accent }, sc(10));
+                    crate::mac::glass_accent(dc, rc, if it.danger { BAD } else { pal().accent }, 0.2, sc(7));
                 } else if it.on {
                     panel(dc, rc, ground, rim, sc(10));
                 }
