@@ -162,8 +162,8 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let (_, dir, paths) = selected();
                 match wp {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
-                    12 if !this_pc(&dir) => paste_here(h, &dir),
-                    13 if !this_pc(&dir) && !in_zip() => batch_rename::start(h),
+                    12 if !no_folder(&dir) => paste_here(h, &dir),
+                    13 if !no_folder(&dir) && !in_zip() => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
                 }

@@ -125,18 +125,18 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
+            Action::ExplorerRename => if !no_folder(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
                 delete_in_background(h, &paths);
             }
             Action::ExplorerCopyPath => if !paths.is_empty() {
                 let _ = sh::clip_text(h, &path_text(&paths));
             }
-            Action::ExplorerPasteShortcut => if !this_pc(&dir) && !in_zip() {
+            Action::ExplorerPasteShortcut => if !no_folder(&dir) && !in_zip() {
                 let made = paste_shortcuts(h, &dir);
                 reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
             }
-            Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
+            Action::ExplorerNewFolder => if !no_folder(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
             }
             Action::ExplorerToggleHidden => if !desk() {
@@ -201,7 +201,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             return true;
         }
     }
-    if mods == sc::MOD_SHIFT && vk == 0x2D && !this_pc(&dir) {
+    if mods == sc::MOD_SHIFT && vk == 0x2D && !no_folder(&dir) {
         paste_here(h, &dir);
         return true;
     }
@@ -225,7 +225,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 }
                 return true;
             }
-            0x56 if !this_pc(&dir) => {
+            0x56 if !no_folder(&dir) => {
                 paste_here(h, &dir);
                 return true;
             }

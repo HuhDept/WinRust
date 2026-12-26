@@ -152,7 +152,7 @@ pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c|
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
-    if this_pc(dir) { return vec![(pc_label().into(), dir.to_path_buf())]; }
+    if no_folder(dir) { return vec![(crate::label(dir), dir.to_path_buf())]; }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());

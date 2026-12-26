@@ -26,7 +26,7 @@ pub(crate) fn is_drive_root(dir: &Path) -> bool {
 /// Resolves the active scope for `dir`: This PC can only search all drives, a drive root promotes
 /// `Folder` to `Drive`, and paths without a drive letter fall back from `Drive` to `Folder`.
 pub(crate) fn effective_scope(preferred: SearchScope, dir: &Path) -> SearchScope {
-    if this_pc(dir) { return SearchScope::All; }
+    if no_folder(dir) { return SearchScope::All; }
     match preferred {
         SearchScope::Folder if is_drive_root(dir) => SearchScope::Drive,
         SearchScope::Drive if drive_of(dir).is_none() => SearchScope::Folder,
@@ -36,7 +36,7 @@ pub(crate) fn effective_scope(preferred: SearchScope, dir: &Path) -> SearchScope
 
 /// Cycles to the next usable scope for `dir`.
 pub(crate) fn next_scope(current: SearchScope, dir: &Path) -> SearchScope {
-    if this_pc(dir) { return SearchScope::All; }
+    if no_folder(dir) { return SearchScope::All; }
     if is_drive_root(dir) {
         return match current {
             SearchScope::Drive => SearchScope::All,

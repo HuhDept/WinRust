@@ -133,7 +133,7 @@ pub(super) fn parse_tab(s: &str) -> Option<(PathBuf, Option<String>)> {
 pub(super) fn give_selection_to_open_window(dir: &std::path::Path, name: Option<&str>) -> bool {
     use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
     let dir = dir.to_path_buf();
-    let dir = if this_pc(&dir) || sh::is_portable(&dir) { dir } else { std::path::absolute(&dir).unwrap_or(dir) };
+    let dir = if no_folder(&dir) || sh::is_portable(&dir) { dir } else { std::path::absolute(&dir).unwrap_or(dir) };
     let text = w(&format!("{}\0{}", dir.display(), name.unwrap_or_default()));
     unsafe {
         let open = FindWindowW(w("RustExplorer").as_ptr(), ptr::null());
@@ -210,7 +210,7 @@ static TRANSIENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 pub(super) fn hand_over_start() -> bool {
     let (dir, name) = window_target();
     if !give_selection_to_open_window(&dir, name.as_deref()) { return false; }
-    if name.is_none() && !this_pc(&dir) && !sh::is_portable(&dir) { wait_select(&dir); }
+    if name.is_none() && !no_folder(&dir) && !sh::is_portable(&dir) { wait_select(&dir); }
     true
 }
 

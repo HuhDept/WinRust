@@ -139,7 +139,7 @@ pub(super) fn walk_local_search(
     let mut other = Vec::new();
     let mut hits = 0usize;
     let mut cut = false;
-    let mut queue = std::collections::VecDeque::from(if this_pc(dir) { crate::recycle::drives().into_iter().map(PathBuf::from).collect() } else { vec![dir.to_path_buf()] }); // This PC is no folder on a disk
+    let mut queue = std::collections::VecDeque::from(if no_folder(dir) { crate::recycle::drives().into_iter().map(PathBuf::from).collect() } else { vec![dir.to_path_buf()] }); // This PC is no folder on a disk
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     let mut entry = EntryName::default();
     'walk: while let Some(d) = queue.pop_front() {
