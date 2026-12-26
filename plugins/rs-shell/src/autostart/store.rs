@@ -22,13 +22,22 @@ fn same_path(a: &str, b: &str) -> bool {
     a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
 }
 
+fn matches_app(expected: &str, actual: &str) -> bool {
+    actual.is_empty() || expected.eq_ignore_ascii_case(actual)
+}
+
 fn running(t: &Task, processes: &[(u32, String)]) -> bool {
     let name = t.exe.rsplit('\\').next().unwrap();
     processes.iter().any(|(pid, n)| n.eq_ignore_ascii_case(name) && same_session(*pid)
-        && proc::exe_path(*pid).is_some_and(|p| same_path(&t.exe, &p)))
+        && proc::exe_path(*pid).is_some_and(|p| same_path(&t.exe, &p))
+        // Multiple tasks can share an exe. Fall back to its path when Windows hides the ID or arguments.
+        && match &t.aumid {
+            Some(id) => matches_app(id, &apps::proc_aumid(*pid)),
+            None => proc::cmdline(*pid).as_deref().and_then(proc::split_exe).is_none_or(|(_, args)| args == t.args.trim()),
+        })
 }
 
-// Remove observed paths permanently, including one-shot tasks and apps the user closed.
+// Remove observed tasks permanently, including one-shot tasks and apps the user closed.
 pub(crate) fn observe(pending: &mut Vec<Task>, processes: &[(u32, String)]) {
     pending.retain(|t| !running(t, processes));
 }
@@ -36,7 +45,7 @@ pub(crate) fn observe(pending: &mut Vec<Task>, processes: &[(u32, String)]) {
 fn same_target(a: &Task, b: &Task) -> bool {
     match (&a.aumid, &b.aumid) {
         (Some(x), Some(y)) => x.eq_ignore_ascii_case(y),
-        (None, None) => same_path(&a.exe, &b.exe) && a.args == b.args,
+        (None, None) => covered(a, &b.exe, &b.args),
         _ => false,
     }
 }
@@ -54,37 +63,52 @@ fn activate(mut attempt: impl FnMut() -> Result<u32, i32>, wait: impl FnOnce(Dur
 }
 
 fn covered(t: &Task, path: &str, args: &str) -> bool {
-    same_path(path, &t.exe) && (t.aumid.is_some() || args == t.args)
+    same_path(path, &t.exe) && (t.aumid.is_some() || args.trim() == t.args.trim())
 }
 
-pub(crate) fn replay(commands: Vec<String>, mut pending: Vec<Task>) {
-    let mut started = vec![];
-    for c in commands {
+fn start_task(t: &Task) -> bool {
+    let needed = || still_enabled(t) && !running(t, &proc::list());
+    if !needed() { return false; }
+    if let Some(id) = &t.aumid {
+        activate(|| {
+            let result = apps::activate_startup(id, &t.args);
+            log(&format!("Store activate {id} -> {result:?}"));
+            result
+        }, thread::sleep, needed);
+    } else {
+        let ok = executable_cmdline(Path::new(&t.exe), &t.args);
+        log(&format!("Store helper {} -> {ok}", t.exe));
+    }
+    true
+}
+
+pub(crate) fn replay(commands: Vec<String>, pending: Vec<Task>) {
+    replay_with(commands, pending, |c| {
         log(&format!("autostart fallback: {c}"));
-        if let Some((path, args)) = launch(&c) {
+        launch(c)
+    }, start_task, thread::sleep);
+}
+
+fn replay_with(mut commands: Vec<String>, mut pending: Vec<Task>, mut run: impl FnMut(&str) -> Option<(String, String)>,
+    mut start: impl FnMut(&Task) -> bool, mut wait: impl FnMut(Duration)) {
+    // Start the wallpaper first, keeping Run order for the rest.
+    commands.sort_by_key(|c| {
+        let low = c.to_lowercase();
+        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
+    });
+    for c in commands {
+        if let Some((path, args)) = run(&c) {
             pending.retain(|t| !covered(t, &path, &args));
-            started.push(path);
         }
-        thread::sleep(SPACING);
+        wait(SPACING);
     }
     let mut sent: Vec<&Task> = vec![];
     for t in &pending {
-        if sent.iter().any(|s| same_target(s, t)) || !still_enabled(t) { continue; }
-        // A previous Store task may use this same exe with a different app ID or command.
-        if !started.iter().any(|p| same_path(p, &t.exe)) && running(t, &proc::list()) { continue; }
-        started.push(t.exe.clone());
-        sent.push(t);
-        if let Some(id) = &t.aumid {
-            activate(|| {
-                let result = apps::activate_startup(id, &t.args);
-                log(&format!("Store activate {id} -> {result:?}"));
-                result
-            }, thread::sleep, || still_enabled(t) && !running(t, &proc::list()));
-        } else {
-            let ok = executable_cmdline(Path::new(&t.exe), &t.args);
-            log(&format!("Store helper {} -> {ok}", t.exe));
+        if sent.iter().any(|s| same_target(s, t)) { continue; }
+        if start(t) {
+            sent.push(t);
+            wait(SPACING);
         }
-        thread::sleep(SPACING);
     }
 }
 
@@ -101,6 +125,9 @@ mod tests {
     fn dedup_uses_app_ids_and_full_helper_commands() {
         let app = task(Some("Family!Main"), r"C:\Pkg\App.exe", "--startup");
         assert_eq!(target(&app), "Family!Main --startup");
+        assert!(matches_app("Family!Main", "family!main"));
+        assert!(matches_app("Family!Main", ""));
+        assert!(!matches_app("Family!Main", "Family!Other"));
         assert!(same_target(&app, &task(Some("family!main"), "App.exe", "")));
         assert!(!same_target(&app, &task(Some("Family!Other"), &app.exe, "")));
         let helper = task(None, r"C:\Pkg\Tray.exe", r#"--name "A B""#);
@@ -120,13 +147,63 @@ mod tests {
         let pid = std::process::id();
         let path = proc::exe_path(pid).unwrap();
         let name = proc::exe_name(pid).unwrap();
-        let mut tasks = vec![task(None, &path, ""), task(None, &format!(r"C:\Other\{name}"), "")];
+        let line = proc::cmdline(pid).unwrap();
+        let (_, args) = proc::split_exe(&line).unwrap();
+        let mut tasks = vec![task(None, &path, args), task(None, &format!(r"C:\Other\{name}"), args),
+            task(None, &path, "--other-task")];
         observe(&mut tasks, &[(u32::MAX, name.clone())]);
-        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks.len(), 3);
         observe(&mut tasks, &[(pid, name)]);
         observe(&mut tasks, &[]);
-        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks.len(), 2);
         assert!(tasks[0].exe.starts_with(r"C:\Other"));
+        assert_eq!(tasks[1].args, "--other-task");
+    }
+
+    #[test]
+    #[ignore = "requires a readable packaged process in another Windows session"]
+    fn another_sessions_process_does_not_cover_a_task() {
+        let mine = super::super::session_id(std::process::id()).unwrap();
+        for (pid, name) in proc::list() {
+            if super::super::session_id(pid).is_none_or(|id| id == mine) { continue; }
+            let Some(path) = proc::exe_path(pid) else { continue };
+            let id = apps::proc_aumid(pid);
+            if id.is_empty() { continue; }
+            assert!(!running(&task(Some(&id), &path, ""), &[(pid, name)]));
+            return;
+        }
+        panic!("no packaged process in another session");
+    }
+
+    #[test]
+    fn wallpaper_then_run_then_uncovered_store_tasks() {
+        let steps = std::cell::RefCell::new(vec![]);
+        let commands = ["first.lnk", "wallpaper32.exe", "last.exe"].map(String::from);
+        let tasks = vec![task(None, "tray.exe", "--sync"), task(None, "tray.exe", "--notify"),
+            task(Some("Family!A"), "app.exe", ""), task(Some("Family!A"), "app.exe", ""),
+            task(Some("Family!B"), "app.exe", "")];
+        replay_with(commands.into(), tasks, |c| {
+            steps.borrow_mut().push(c.to_string());
+            (c == "first.lnk").then(|| ("tray.exe".into(), "--sync".into()))
+        }, |t| {
+            steps.borrow_mut().push(target(t));
+            true
+        }, |delay| {
+            assert_eq!(delay, Duration::from_millis(800));
+            steps.borrow_mut().push("wait".into());
+        });
+        assert_eq!(*steps.borrow(), ["wallpaper32.exe", "wait", "first.lnk", "wait", "last.exe", "wait",
+            r#""tray.exe" --notify"#, "wait", "Family!A", "wait", "Family!B", "wait"]);
+    }
+
+    #[test]
+    fn store_only_replay_skips_disabled_tasks_without_losing_an_enabled_duplicate() {
+        let mut off = task(Some("Family!A"), "app.exe", "");
+        off.enabled = false;
+        let mut launches = 0;
+        replay_with(vec![], vec![off, task(Some("Family!A"), "app.exe", "")], |_| unreachable!(),
+            |t| t.enabled, |_| launches += 1);
+        assert_eq!(launches, 1);
     }
 
     #[test]

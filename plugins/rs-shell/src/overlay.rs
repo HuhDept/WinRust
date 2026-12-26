@@ -175,13 +175,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     let processes = winrust_common::proc::list();
                     record_running(&mut seen_procs, &processes);
                     store::observe(&mut pending, &processes);
-                    let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
-                    // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
-                    // Engine before the other missed entries (stable sort keeps the Run order for the rest).
-                    missing_cmds.sort_by_key(|c| {
-                        let low = c.to_lowercase();
-                        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
-                    });
+                    let missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
                     mark_autostart_done();
                     mark_session_value("StartupHasBeenRun");
                     mark_session_value("WinRustAutostartDone");

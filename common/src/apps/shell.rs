@@ -52,6 +52,22 @@ pub fn apps_folder() -> Vec<(String, String)> {
     out
 }
 
+/// The app ID of a Store process, empty for a desktop program or an inaccessible process.
+pub fn proc_aumid(pid: u32) -> String {
+    use windows_sys::Win32::{Foundation::CloseHandle, Storage::Packaging::Appx::GetApplicationUserModelId,
+        System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if p.is_null() { return String::new(); }
+        let ok = GetApplicationUserModelId(p, &mut len, buf.as_mut_ptr()) == 0;
+        CloseHandle(p);
+        if !ok { return String::new(); }
+    }
+    String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())])
+}
+
 /// Starts a Store app by its app id through the activation manager. This works without Explorer as the shell, where
 /// `shell:AppsFolder\<id>` handed to ShellExecute fails with "class not registered". false = it did not start.
 pub fn activate(aumid: &str) -> bool {
