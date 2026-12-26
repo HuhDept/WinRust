@@ -648,6 +648,33 @@ mod tile_tests {
         // the glass panel: four wide ones, the rest round, five a row
         assert_eq!([3, 9, 10, 11].map(round_rows), [1, 1, 2, 2]);
     }
+
+    #[test]
+    fn vpn_tile_quit_and_app_buttons_are_disjoint_across_scales() {
+        struct ScaleGuard(f32);
+        impl Drop for ScaleGuard {
+            fn drop(&mut self) { SCALE.set(self.0); }
+        }
+        let _guard = ScaleGuard(SCALE.get());
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            SCALE.set(scale);
+            for (l, t) in [(16, 16), (128, 16), (240, 16), (16, 292)] {
+                let badge = tile_badge_rect(l, t);
+                let quit = tile_vpn_quit_rect(l, t);
+                let open = tile_more_rect(l, t);
+                // act_at excludes the right edge. The first pixel of Open must never run Quit (#3465).
+                assert_eq!(badge.right, quit.left);
+                assert_eq!(quit.right, open.left);
+                assert_eq!(open.left, sc(l + 66));
+                assert!(quit.top <= sc(t + 23) && sc(t + 23) < quit.bottom);
+                assert!(open.top <= quit.top && quit.bottom <= open.bottom);
+                if scale == 1.0 {
+                    assert_eq!((quit.right - quit.left, quit.bottom - quit.top), (22, 22));
+                    assert_eq!((open.right - open.left, open.bottom - open.top), (30, 30));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

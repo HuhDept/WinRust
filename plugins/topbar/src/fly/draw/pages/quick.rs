@@ -31,7 +31,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             panel(dc, full, base, rim, sc(20));
             g(Act::Tile(i as u8), inset(full, 2), base, mix(base, pal().text, 0.05), sc(18));
             // the round icon badge: lit in the accent when on
-            let badge = r(tl + 10, tt + 10, tl + 44, tt + 44);
+            let badge = tile_badge_rect(tl, tt);
             fill(dc, badge, if on { pal().accent } else { mix(base, pal().text, 0.12) }, sc(34));
             let ink = if on { on_accent() } else { pal().text };
             if !crate::status::themes::tile(dc, i, q, badge, ink) {
@@ -45,7 +45,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             }
             if let Some(m) = more(i as u8) {
                 // the corner button is quiet until the pointer is on it
-                let mr = r(tl + 66, tt + 8, tl + 96, tt + 38);
+                let mr = tile_more_rect(tl, tt);
                 if over == Some(m) {
                     g(m, mr, base, mix(base, pal().text, 0.12), sc(28));
                 }

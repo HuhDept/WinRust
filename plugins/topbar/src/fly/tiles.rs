@@ -116,6 +116,11 @@ pub(super) fn slot_size(p: usize) -> (i32, i32) {
     if !crate::mac() { (TILE_W, TILE_H) } else if p < 4 { Q_WIDE } else { Q_ROUND }
 }
 
+/// Non-Oxid tile sub-rectangles at logical top-left `(l, t)`: icon badge, corner button and VPN quit cross.
+pub(super) fn tile_badge_rect(l: i32, t: i32) -> RECT { r(l + 10, t + 10, l + 44, t + 44) }
+pub(super) fn tile_more_rect(l: i32, t: i32) -> RECT { r(l + 66, t + 8, l + 96, t + 38) }
+pub(super) fn tile_vpn_quit_rect(l: i32, t: i32) -> RECT { r(l + 44, t + 12, l + 66, t + 34) }
+
 /// The grid place of a visible tile.
 pub(super) fn place_of(id: u8) -> usize {
     visible_tiles().iter().position(|&x| x == id).unwrap_or(0)
@@ -134,7 +139,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
     let p = visible_tiles().iter().position(|&x| x == id)?;
     let (l, t) = slot(p);
     if !crate::mac() {
-        return Some((r(l + 66, t + 8, l + 96, t + 38), a));
+        return Some((tile_more_rect(l, t), a));
     }
     (p < 4).then(|| (r(l + Q_WIDE.0 - 36, t + 15, l + Q_WIDE.0 - 6, t + 45), a))
 }
@@ -142,7 +147,7 @@ pub(super) fn more_rect(id: u8) -> Option<(RECT, Act)> {
 /// The VPN tile's cross, while Mullvad is left running with the VPN off.
 pub(super) fn vpn_quit_rect(id: u8) -> Option<(RECT, Act)> {
     let (l, t) = tile_at(id).filter(|_| id == 9 && !crate::mac() && crate::quick::vpn_left_open())?;
-    Some((r(l + 45, t + 12, l + 67, t + 34), Act::VpnQuit))
+    Some((tile_vpn_quit_rect(l, t), Act::VpnQuit))
 }
 
 /// The saved order; unknown and repeated ids are skipped and tiles it does not name follow in their usual order.
