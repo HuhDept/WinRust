@@ -163,6 +163,11 @@ pub fn load_private_fonts() {
 
 /// The UI font of the current style.
 pub fn ui_face() -> &'static str {
+    if super::atmos::current().is_some() {
+        if let Some(custom) = custom_ui_font() { return intern_face(&custom); }
+        static CASCADIA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        return if *CASCADIA.get_or_init(|| font_file("CascadiaMono.ttf")) { "Cascadia Mono" } else { "Consolas" };
+    }
     match style() {
         s if s.mono() => "Consolas",
         Style::Win98 => "Tahoma",

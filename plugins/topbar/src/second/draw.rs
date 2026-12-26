@@ -35,7 +35,11 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     if crate::win7() {
         crate::paint::win7_layer(dc, cr); // the same Windows 7 pane as the main bar's, hairline included
     } else {
-        fill(dc, cr, p.bg, 0);
+        if i18n::style::atmos::current().is_some() {
+            i18n::style::atmos::fill(dc, 0, 0, cr.right, cr.bottom, p.bg);
+        } else {
+            fill(dc, cr, p.bg, 0);
+        }
         if crate::opt(crate::Opt::FlatBar) == 0 {
             let line = match current_edge() {
                 workarea::Edge::Top => RECT { left: 0, top: cr.bottom - 1, right: cr.right, bottom: cr.bottom },

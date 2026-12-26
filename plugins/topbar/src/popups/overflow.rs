@@ -148,7 +148,7 @@ pub(crate) unsafe fn fly_toggle() {
     FLY_OVER.set((null_mut(), 0));
     let (x, y, fw, fh) = fly_layout(w, now_ms());
     let animate = winrust_common::motion::enabled();
-    SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
+    SetLayeredWindowAttributes(w, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); // tf_step fades it in when animations are enabled
     let slide = if animate { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     crate::fullscreen::keep_bar_awake();

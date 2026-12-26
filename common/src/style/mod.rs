@@ -7,6 +7,7 @@ use std::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
 mod backdrop;
+pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
@@ -171,6 +172,7 @@ fn store(s: Style) {
 
 /// Re-read every cached value on the next call (invoked when another program broadcasts a look change).
 pub fn reload() {
+    atmos::reload();
     invalidate_bar();
     invalidate_glass();
     invalidate_colors();

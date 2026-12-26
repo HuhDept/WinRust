@@ -65,7 +65,7 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
     let small = a.fonts[3];
     let card_titles = card_title_fonts(a.dpi);
     unsafe {
-        let glyph = if t.light { rgb(0, 120, 212) } else { rgb(110, 205, 255) };
+        let glyph = if t.themed { mix(t.fg, t.accent, 0.22) } else if t.light { rgb(0, 120, 212) } else { rgb(110, 205, 255) };
         let sub_fg = mix(t.dim, t.fg, 0.12);
         let hint = mix(t.dim, t.fg, 0.48);
         let list = shown_cards();
@@ -97,7 +97,11 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
             // Subtitle (aligned baseline across row, wrapped cleanly)
             let mut sr = RECT { left: r.left + p(16), top: r.top + p(115), right: r.right - p(28), bottom: r.bottom - p(16) };
             SelectObject(dc, small as _);
-            SetTextColor(dc, sub_fg);
+            SetTextColor(dc, match (t.themed, c.badge) {
+                (true, Badge::Ok) => t.good,
+                (true, Badge::Warn) => t.warn,
+                _ => sub_fg,
+            });
             DrawTextW(dc, wide(&c.sub).as_ptr(), -1, &mut sr, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
     }

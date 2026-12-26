@@ -217,7 +217,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let x = xv + sc(vol_slot());
-        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
+        let col = atmosphere::signal(battery_color(pct, ac, SAVER.load(Relaxed), pal().text));
         let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
         let by = mid - bh / 2;
         if !crate::status::themes::battery(dc, x + (bw + sc(3))/2, mid, bw + sc(1), col) {

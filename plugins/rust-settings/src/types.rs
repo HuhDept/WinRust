@@ -1,4 +1,4 @@
-//! Shared UI row, command, action, prompt, theme, and geometry types for rust-settings.
+//! Shared UI row, command, action, prompt, and geometry types for rust-settings.
 
 use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
 use windows_sys::Win32::Foundation::RECT;
@@ -121,6 +121,8 @@ pub(crate) enum Op {
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
     Look(u8), Aurora, // WinRust look settings (look.rs) and the Aurora backdrop toggle (glass/back.rs)
+    Appearance(crate::look::Appearance),
+    Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
@@ -240,21 +242,6 @@ pub(crate) enum Prompt {
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
     Dns(String),
-}
-/// The colours of the shared WinRust style, derived once per paint.
-#[derive(Clone, Copy)]
-pub(crate) struct Theme {
-    pub(crate) bg: u32,
-    pub(crate) card: u32,
-    pub(crate) sep: u32,
-    pub(crate) hover: u32,
-    pub(crate) accent: u32,
-    pub(crate) fg: u32,
-    pub(crate) dim: u32,
-    pub(crate) off: u32,
-    pub(crate) square: bool,
-    pub(crate) glass: bool, // translucent cards over the aurora, see glass.rs
-    pub(crate) light: bool,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

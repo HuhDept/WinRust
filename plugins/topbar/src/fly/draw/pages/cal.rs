@@ -80,7 +80,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
             }
             let off = mark.is_some_and(|x| x.off);
-            let red = mix(BAD, pal().text, 0.2); // a day off, readable on the light and the dark ground
+            let red = mix(crate::paint::atmosphere::signal(BAD), pal().text, 0.2); // a day off, readable on the light and the dark ground
             let ink = if today { pal().bg } else if off { red } else { pal().text };
             if mark.is_some() && !off {
                 // a working day: a short bar above the number
@@ -187,6 +187,10 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                     g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
                     SelectObject(dc, f_label);
                     let title = RECT { left: sc(24), top: rect.top + sc(6), right: sc(w - 56), bottom: rect.top + sc(24) };
+                    if let Some(t) = i18n::style::atmos::current() {
+                        let tab = RECT { left: rect.left + sc(2), right: rect.left + sc(5), top: title.top, bottom: title.bottom };
+                        fill(dc, tab, t.pal.accent, sc(2));
+                    }
                     text(dc, &n.app, title, pal().text, DT_LEFT);
                     SelectObject(dc, f_small);
                     let area = RECT { left: title.left, top: rect.top + sc(26), right: title.right, bottom: rect.bottom - sc(6) };

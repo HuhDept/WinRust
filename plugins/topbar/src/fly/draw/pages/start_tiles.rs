@@ -178,7 +178,20 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = power_hint(over, CONFIRM.get(), &note, || std::env::var("USERNAME").unwrap_or_default());
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
-    text(dc, &hint, r(24, h - 52, w - room, h - 12), ink, DT_LEFT);
+    let mut label = r(24, h - 52, w - room, h - 12);
+    if !asks_power() && i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery {
+        // The illustration uses only spare room in the footer. A long user
+        // name, power hint or translated message has priority over the art.
+        let mut size: SIZE = zeroed();
+        let name = wide(&hint);
+        let x = label.right - sc(90);
+        if GetTextExtentPoint32W(dc, name.as_ptr(), name.len() as i32 - 1, &mut size) != 0
+            && label.left + size.cx + sc(18) <= x {
+            i18n::style::atmos::scene(dc, x, sc(h - 49), sc(90), sc(33));
+            label.right = x - sc(8);
+        }
+    }
+    text(dc, &hint, label, ink, DT_LEFT);
 }
 
 fn power_hint(over: Option<Act>, confirm: i32, note: &str, user: impl FnOnce() -> String) -> String {
