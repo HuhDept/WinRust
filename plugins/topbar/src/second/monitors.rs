@@ -197,15 +197,17 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
 }
 
 thread_local! {
-    static KEPT: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each bar last had a reason to be on screen
+    static KEPT: RefCell<HashMap<isize, crate::fullscreen::AutoHideState>> = RefCell::new(HashMap::new()); // per-bar auto-hide countdown state
 }
 
-/// A bar comes at once and leaves `delay` ms after its last reason to be there (`gone` ms ago), as the main one.
-fn stays(wanted: bool, shown: bool, gone: u64, delay: u64) -> bool {
-    wanted || (shown && gone < delay)
+/// Resets a secondary bar's auto-hide countdown when a popup/preview opens or closes on it.
+pub(crate) unsafe fn keep_bar_awake(bar: HWND) {
+    if bar.is_null() { return; }
+    let now = crate::now_ms();
+    KEPT.with_borrow_mut(|k| k.entry(bar as isize).or_default().keep_awake(now));
 }
 
-/// Hidden under a fullscreen window of its monitor, and with auto-hide once the pointer has been away for the hide delay.
+/// Hidden under a fullscreen window of its monitor, and with auto-hide once the pointer and popups have been gone for the hide delay.
 pub(crate) unsafe fn update(main: HWND) {
     let list = bars();
     if list.is_empty() {
@@ -216,31 +218,33 @@ pub(crate) unsafe fn update(main: HWND) {
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         let edge = current_edge();
+        let delay = crate::fullscreen::hide_delay();
+        let now = crate::now_ms();
         for (w, m) in list {
             let shown = IsWindowVisible(w) != 0;
             let dock = crate::mac_dock();
             let b = if dock { dock::stands(w) } else { real_bar(m) };
-            let over = if dock {
-                dock::over(m, b, (pt.x, pt.y), shown) || (shown && crate::fullscreen::tray_in_use())
-            } else {
-                workarea::over_edge(m, b, (pt.x, pt.y), shown, edge)
-            };
+            let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
+            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge) };
             let hides = match i18n::style::autohide_mode() {
                 i18n::style::AutoHide::Always => true,
                 i18n::style::AutoHide::Smart => front_covers(w, b),
                 i18n::style::AutoHide::Off => false,
             };
             dock::watch(w, dock && hides);
-            let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
-            let wanted = !hides || over || fly::open_on(hmon);
-            let now = crate::now_ms();
-            let last = KEPT.with_borrow_mut(|k| {
-                let at = k.entry(w as isize).or_insert(0);
-                if wanted { *at = now; }
-                *at
-            });
+            let keep = crate::fullscreen::KeepOpen {
+                pointer_over_bar: over,
+                pointer_over_popup: crate::fullscreen::pointer_over_secondary_popup(w, hmon, pt),
+                flyout_open: fly::open_on(hmon),
+                tray_overflow_open: crate::popups::tray_flyout_on_bar(w),
+                tray_menu_open: shown && crate::fullscreen::classic_menu_on(hmon),
+                preview_open: crate::thumbs::preview_open_on_bar(w),
+                ..Default::default()
+            };
+            let wanted = !hides || keep.any();
             let fs = covered.contains(&m);
-            let show = !fs && stays(wanted, shown, now.saturating_sub(last), crate::fullscreen::hide_delay());
+            let show = !fs
+                && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(wanted, shown, now, delay));
             if dock {
                 dock_anim::set_target(w, m, show, fs);
             } else if show != shown {
@@ -292,14 +296,16 @@ pub(crate) unsafe fn restore_work_areas() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::fullscreen::AutoHideState;
 
     #[test]
     fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {
-        assert!(stays(true, false, 9000, 2000));
-        assert!(stays(false, true, 1999, 2000));
-        assert!(!stays(false, true, 2000, 2000));
-        assert!(!stays(false, false, 10, 2000)); // a fullscreen window took it away meanwhile
+        let mut st = AutoHideState::new();
+        assert!(st.should_show_secondary(true, false, 1000, 2000));
+        assert!(st.should_show_secondary(false, true, 1000, 2000));
+        assert!(st.should_show_secondary(false, true, 2999, 2000));
+        assert!(!st.should_show_secondary(false, true, 3000, 2000));
+        assert!(!st.should_show_secondary(false, false, 3010, 2000)); // a fullscreen window took it away meanwhile
     }
 }
 
