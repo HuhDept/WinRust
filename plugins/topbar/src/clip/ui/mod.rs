@@ -5,7 +5,7 @@ mod layout;
 mod hit;
 
 pub(crate) use types::{Mode, Tool, TopAction, SelAction, SelHover, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
-pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, sel_button_expand, default_sel_width, dim_chip_rect};
+pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, default_sel_width, dim_chip_rect};
 pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
 #[cfg(test)]

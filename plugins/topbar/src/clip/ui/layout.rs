@@ -92,7 +92,7 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 }
 
 /// Expansion factor (`0.0..=1.0`) for one button on the compact Photo selection bar.
-pub(crate) fn sel_button_expand(hover: SelHover, act: SelAction) -> f32 {
+fn sel_button_expand(hover: SelHover, act: SelAction) -> f32 {
     if let Some((a, t)) = hover.cur && a == act {
         return ease_out_cubic(t);
     }
