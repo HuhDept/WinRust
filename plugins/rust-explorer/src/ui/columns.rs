@@ -77,10 +77,15 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
         min = want;
     }
     let widths = column_widths(columns_right(client_width), want, min, sc(200), column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching()));
-    let cur: [i32; 4] = [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
+    let cur = widths_now(list);
     if widths == cur { return; }
-    // all changed widths at once, then one complete repaint: a drag or a folder-size arrival never paints a column
-    // beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves)
+    set_widths(list, cur, widths);
+    InvalidateRect(list, ptr::null(), 0);
+}
+
+/// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
+/// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
+unsafe fn set_widths(list: HWND, cur: [i32; 4], widths: [i32; 4]) {
     SendMessageW(list, WM_SETREDRAW, 0, 0);
     for k in 0..4 {
         if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
@@ -88,7 +93,13 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
     SendMessageW(list, WM_SETREDRAW, 1, 0);
     let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
     if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
-    InvalidateRect(list, ptr::null(), 0);
+}
+
+/// The first pixel that looks different after the widths went from `cur` to `next`: a name cut short changes only in front of
+/// the divider, where its "…" is (`cut` px), the other columns from their left edge on.
+pub(crate) fn changed_from(cur: [i32; 4], next: [i32; 4], cut: i32) -> Option<i32> {
+    let k = (0..4).find(|&k| cur[k] != next[k])?;
+    Some(if k == 0 { (cur[0].min(next[0]) - cut).max(0) } else { cur[..k].iter().sum() })
 }
 
 /// Column widths after the user drags the divider right of column `k` to `target` px. A column never goes below
@@ -126,20 +137,36 @@ pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     min != [0; 3] && columns_right(cr.right) >= sc(200) + min.iter().sum::<i32>()
 }
 
-/// Applies a divider drag on the list: column `k` goes to `target` px within the limits (see `resized`).
-pub unsafe fn resize_column(list: HWND, k: usize, target: i32) {
+/// Applies a divider drag on the list: from the widths `from` it began with, column `k` goes to `target` px within the
+/// limits (see `resized`). Dragging back gives the columns pushed together their room again.
+pub(crate) unsafe fn resize_column(list: HWND, from: [i32; 4], k: usize, target: i32) {
     if k > 2 || !columns_resizable(list) { return; }
+    let min = COL_MIN.with(|c| c.get());
+    let from = grown(from, min); // a folder size that arrived meanwhile may need more room than at the start
+    let next = resized(from, [sc(200), min[0], min[1], min[2]], k, target).unwrap_or(from);
+    COL_W.set([next[1], next[2], next[3]]);
+    let cur = widths_now(list);
+    let Some(left) = changed_from(cur, next, sc(60)) else { return };
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
-    let min_name = sc(200);
-    let (want, min) = (COL_W.with(|c| c.get()), COL_MIN.with(|c| c.get()));
-    let cur = column_widths(columns_right(cr.right), want, min, min_name, column_order(false)); // wide enough for all (columns_resizable)
-    let mins = [min_name, min[0], min[1], min[2]];
-    if let Some(next) = resized(cur, mins, k, target) {
-        COL_W.set([next[1], next[2], next[3]]);
-        fit_browser_columns(list);
-    }
+    // on a big screen most of the list is the names left of the divider, which stay as they are: drawing them again for
+    // each step took longer than a frame. Switching the redraw back on marks everything, so what was marked before is kept.
+    let mut old: RECT = std::mem::zeroed();
+    let waiting = GetUpdateRect(list, &mut old, 0) != 0;
+    set_widths(list, cur, next);
+    ValidateRect(list, ptr::null());
+    if waiting { InvalidateRect(list, &old, 0); }
+    InvalidateRect(list, &rc(left, 0, cr.right, cr.bottom), 0);
 }
+
+/// `cur` with no column but Name below its minimum; Name gives the room.
+pub(crate) fn grown(cur: [i32; 4], min: [i32; 3]) -> [i32; 4] {
+    let rest = [cur[1].max(min[0]), cur[2].max(min[1]), cur[3].max(min[2])];
+    [cur.iter().sum::<i32>() - rest.iter().sum::<i32>(), rest[0], rest[1], rest[2]]
+}
+
+/// The widths the columns have now.
+pub(crate) unsafe fn widths_now(list: HWND) -> [i32; 4] { [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32) }
 
 /// Measures the header and the widest value of the Date modified, Type and Size columns: those widths are each
 /// column's minimum, so a column never shrinks below the text it shows. With `keep` the widths the user dragged
