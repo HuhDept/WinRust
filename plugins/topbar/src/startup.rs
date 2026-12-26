@@ -127,13 +127,13 @@ pub(super) fn run() {
             }
             if p == "settings" {
                 settings::bar_settings();
+            } else if p == "bar-menu" {
+                fly::context_menu(barmon::width() / 2);
             } else if p == "menu" {
                 // an app button's menu with three windows, laid out like app_menu's; nothing in it acts
                 let row = |t: &str| fly::MItem::new(t).closable();
                 let items = vec![
-                    row("README.md - Notepad"),
-                    row("notes.txt - Notepad"),
-                    row("todo.txt - Notepad"),
+                    row("README.md - Notepad"), row("notes.txt - Notepad"), row("todo.txt - Notepad"),
                     fly::MItem::new(t!("Новое окно", "New window", ar: "نافذة جديدة", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere", tw: "開啟新視窗", uk: "Нове вікно")).sep(),
                     fly::MItem::new(t!("Завершить процесс", "End process", ar: "إنهاء العملية", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес", cs: "Ukončit proces", ko: "프로세스 종료")).danger().sep(),
                     fly::MItem::new(t!("Закрыть все окна", "Close all windows", ar: "إغلاق كل النوافذ", ja: "すべてのウィンドウを閉じる", pt: "Fechar todas as janelas", zh: "关闭所有窗口", es: "Cerrar todas las ventanas", de: "Alle Fenster schließen", fr: "Fermer toutes les fenêtres", tr: "Tüm pencereleri kapat", tw: "關閉所有視窗", uk: "Закрити всі вікна", cs: "Zavřít všechna okna", ko: "모든 창 닫기")).hint("Alt+F4"),

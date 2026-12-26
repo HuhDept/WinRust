@@ -242,7 +242,10 @@ pub fn context_menu(x: i32) {
         ids.push(Some(i));
     }
     menu(x, None, items, move |i| unsafe {
-        match ids.get(i).copied().flatten() {
+        let choice = ids.get(i).copied().flatten();
+        // The isolated preview can show the confirmation, but never perform a command.
+        if PREVIEW.load(Relaxed) && choice != Some(B::CloseBar) { return; }
+        match choice {
             None => crate::arrange::undo(), // the undo row at the top
             Some(B::Cascade) => crate::arrange::arrange(B::Cascade),
             Some(B::Stacked) => crate::arrange::arrange(B::Stacked),
