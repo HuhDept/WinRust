@@ -79,7 +79,9 @@ mod tests {
         assert_eq!(sel_tool_rect(&bar, Tool::Redact), Some(privacy));
         assert_eq!(sel_tool_indicator_rect(&bar, Tool::Pen, 1.0), sel_tool_rect(&bar, Tool::Pen));
         let shapes_ind = sel_tool_indicator_rect(&bar, Tool::Rect, 1.0).unwrap();
-        assert_eq!((shapes_ind.left, shapes_ind.right), (shapes.left + 3, shapes.right - 13));
+        assert_eq!((shapes_ind.left, shapes_ind.right), (shapes.left + 2, shapes.right - 14));
+        let bar_ind = indicator_rect(Some(shapes_ind), Some(shapes_ind), 1.0, 1.0, 1.0).unwrap();
+        assert!((bar_ind.right - (shapes.left + shapes.right) as f32 * 0.5).abs() < 0.01);
         assert!(bar.items.windows(2).all(|p| p[0].1.right < p[1].1.left));
 
         let hide_privacy = [(SelAction::Tool(Tool::Blur), false), (SelAction::Tool(Tool::Redact), false)];

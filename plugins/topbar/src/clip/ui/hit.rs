@@ -20,8 +20,8 @@ pub(crate) fn sel_tool_rect(layout: &SelBarLayout, tool: Tool) -> Option<Rect> {
 pub(crate) fn sel_tool_indicator_rect(layout: &SelBarLayout, tool: Tool, scale: f32) -> Option<Rect> {
     let r = sel_tool_rect(layout, tool)?;
     if ToolGroup::of(tool).is_some() {
-        let pad_l = (3.0 * scale.max(1.0)).round() as i32;
-        let chev_w = (13.0 * scale.max(1.0)).round() as i32;
+        let pad_l = (2.0 * scale.max(1.0)).round() as i32;
+        let chev_w = (14.0 * scale.max(1.0)).round() as i32;
         Some(Rect { left: r.left + pad_l, right: (r.right - chev_w).max(r.left + pad_l), ..r })
     } else {
         Some(r)

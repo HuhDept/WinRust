@@ -28,7 +28,8 @@ pub(crate) fn lerp_rect(a: Rect, b: Rect, t: f32) -> RectF {
 pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width_scale: f32, scale: f32) -> Option<RectF> {
     let t = t.clamp(0.0, 1.0);
     let e = ease_out_cubic(t);
-    let base_w = 18.0 * scale * width_scale.clamp(0.0, 1.5);
+    let slot_w = to.or(from).map_or(80.0, |r| r.w() as f32);
+    let base_w = (if slot_w <= 36.0 * scale { 12.0 } else { 18.0 }) * scale * width_scale.clamp(0.0, 1.5);
     let ih = (3.0 * scale).max(2.0);
     let inset = (2.0 * scale).max(2.0);
 

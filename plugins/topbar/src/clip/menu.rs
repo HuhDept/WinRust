@@ -162,9 +162,9 @@ pub(super) unsafe fn draw_group_btn(dc: HDC, r: Rect, glyph: &str, f_ico: HFONT,
     }
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, st.fg);
-    let chev_w = px(13, scale);
+    let chev_w = px(14, scale);
     let old = SelectObject(dc, f_ico);
-    let mut ir = RECT { left: r.left + px(3, scale), top: r.top, right: r.right - chev_w, bottom: r.bottom };
+    let mut ir = RECT { left: r.left + px(2, scale), top: r.top, right: r.right - chev_w, bottom: r.bottom };
     DrawTextW(dc, crate::wide(glyph).as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
 
