@@ -74,6 +74,7 @@ pub mod utf16;
 pub mod svc;
 pub mod vulkan;
 pub mod wallpaper;
+pub mod widgets;
 pub mod window_list;
 pub mod wintools;
 

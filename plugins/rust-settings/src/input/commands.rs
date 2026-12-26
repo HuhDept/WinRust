@@ -224,6 +224,10 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Не удалось открыть страницу входа", "Could not open the login page", ar: "تعذّر فتح صفحة تسجيل الدخول", ja: "ログイン ページを開けませんでした", pt: "Não foi possível abrir a página de login", zh: "无法打开登录页面", cs: "Nepodařilo se otevřít přihlašovací stránku", es: "No se pudo abrir la página de inicio de sesión", de: "Anmeldeseite konnte nicht geöffnet werden", fr: "Impossible d’ouvrir la page de connexion", tr: "Giriş sayfası açılamadı", tw: "無法開啟登入頁面", ko: "로그인 페이지를 열 수 없습니다", uk: "Не вдалося відкрити сторінку входу").into());
                         }
                     }
+                    Cmd::WidgetsReset => match widgets::reset_layout() {
+                        Ok(()) => say(t!("Раскладка виджетов сброшена", "Widget layout reset", ar: "تمت إعادة تعيين تخطيط الأدوات", ja: "ウィジェットの配置をリセットしました", pt: "Layout dos widgets redefinido", zh: "小组件布局已重置", es: "Diseño de widgets restablecido", de: "Widget-Anordnung zurückgesetzt", fr: "Disposition des widgets réinitialisée", tr: "Araç yerleşimi sıfırlandı", tw: "小工具版面配置已重設", ko: "위젯 배치를 초기화했습니다", uk: "Розташування віджетів скинуто").into()),
+                        Err(e) => say(e),
+                    },
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }

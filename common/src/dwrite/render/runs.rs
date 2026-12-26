@@ -1,5 +1,6 @@
 //! Many texts in one Direct2D pass.
 use super::*;
+use crate::dwrite::engine::is_premultiplied;
 use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED;
 
 /// Draws a batch of strings with a single `BindDC` / `BeginDraw` / `EndDraw` pass (e.g. emoji grids).
@@ -64,29 +65,54 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
                 None => return false,
             }
         }
-        if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
+        let premul = is_premultiplied();
+        let (rt, brush) = if premul {
+            match (&eng.rt_alpha, &eng.brush_alpha) {
+                (Some(rt), Some(brush)) => (rt, brush),
+                _ => return false,
+            }
+        } else {
+            (&eng.rt_opaque, &eng.brush_opaque)
+        };
+        if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
             *slot = None;
             return false;
         }
-        unsafe { eng.rt_opaque.BeginDraw() };
+        unsafe { rt.BeginDraw() };
         for (run, fmt) in runs.iter().zip(fmts.iter()) {
             let (r, g, b) = colorref_to_rgb(run.color);
             let utf16: Vec<u16> = run.text.encode_utf16().collect();
             let (rect, clip) = (&run.rect, &run.clip);
             let cut = rect.left < clip.left || rect.top < clip.top || rect.right > clip.right || rect.bottom > clip.bottom;
+            let parsed = parse_flags(run.flags);
+            let layout = if parsed.tnum {
+                let w = (rect.right - rect.left) as f32;
+                let h = (rect.bottom - rect.top) as f32;
+                match unsafe { text::make(&eng.dw, fmt, &utf16, w, h, true) } {
+                    Some(layout) => Some(layout),
+                    None => return false,
+                }
+            } else {
+                None
+            };
             unsafe {
                 if cut {
-                    eng.rt_opaque.PushAxisAlignedClip(&local(clip), D2D1_ANTIALIAS_MODE_ALIASED);
+                    rt.PushAxisAlignedClip(&local(clip), D2D1_ANTIALIAS_MODE_ALIASED);
                 }
-                eng.brush_opaque.SetColor(&D2D1_COLOR_F { r, g, b, a: run.alpha });
-                let opts = draw_options(parse_flags(run.flags).no_clip);
-                eng.rt_opaque.DrawText(&utf16, fmt, &local(rect), &eng.brush_opaque, opts, DWRITE_MEASURING_MODE_NATURAL);
+                brush.SetColor(&D2D1_COLOR_F { r, g, b, a: run.alpha });
+                let opts = draw_options(parsed.no_clip);
+                if let Some(layout) = &layout {
+                    let origin = text::origin(rect.left as f32 - bounds.left as f32, rect.top as f32 - bounds.top as f32);
+                    rt.DrawTextLayout(origin, layout, brush, opts);
+                } else {
+                    rt.DrawText(&utf16, fmt, &local(rect), brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+                }
                 if cut {
-                    eng.rt_opaque.PopAxisAlignedClip();
+                    rt.PopAxisAlignedClip();
                 }
             }
         }
-        if unsafe { eng.rt_opaque.EndDraw(None, None) }.is_err() {
+        if unsafe { rt.EndDraw(None, None) }.is_err() {
             *slot = None;
             return false;
         }

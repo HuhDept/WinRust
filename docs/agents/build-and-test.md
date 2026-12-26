@@ -42,7 +42,7 @@ All of them in light and dark at once, into `target\shots`: `scripts\shot-all.ps
 ## Update an installed plugin (needs a person)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\update-plugin.ps1 <rust-search|rtaskmgr-win32|topbar|rust-explorer|wiztree|photoview|rust-settings|debloat>
+powershell -ExecutionPolicy Bypass -File scripts\update-plugin.ps1 <rust-search|rtaskmgr-win32|topbar|rust-explorer|wiztree|photoview|rust-settings|desktop-widgets|debloat>
 ```
 
 It rebuilds the plugins, refreshes `payload\` and runs `plugin-launcher update <plugin>` through `explorer.exe`. A UAC window opens:

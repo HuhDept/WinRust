@@ -332,14 +332,14 @@ mod tests {
         for dpi in [96, 120, 144, 192] {
             let p = |v: i32| v * dpi / 96;
             let a = App { pages: pages(), dpi, ..App::default() };
-            let (ch, n) = (p(720), entries(&a.pages, &a.nav_query).len());
+            let (ch, n) = (p(800), entries(&a.pages, &a.nav_query).len());
             let hit = |y: i32| at(&a, p(SIDE / 2), y, ch);
             assert_eq!((hit(p(40)), hit(p(100)), hit(ch - p(30))), (Some(Nav::Logo), Some(Nav::Search), Some(Nav::User)));
             for i in 0..n as i32 {
                 assert_eq!(hit(p(NAV_TOP + NAV_H * i) + p(NAV_H) / 2), Some(Nav::Item(i as usize)));
             }
             assert_eq!(at(&a, p(SIDE), p(NAV_TOP + 5), ch), None);
-            assert_eq!(max_scroll(n, 720), 0);
+            assert_eq!(max_scroll(n, 800), 0);
             // a short window: the last line comes into view at the end of the scroll
             let a = App { nav_scroll: max_scroll(n, 440), ..a };
             assert!(a.nav_scroll > 0);

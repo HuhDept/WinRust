@@ -43,6 +43,37 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
     Ok(())
 }
 
+const WD_RUN: &str = "WinRustWidgets";
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// desktop-widgets: the exe, its Start menu shortcut, starting at sign-in and a writable shared settings file.
+pub(crate) fn wd_install() -> Result<(), String> {
+    tool_install("desktop-widgets.exe", &wd_dir(), Some("WinRust Widgets"))?;
+    let exe = wd_dir().join("desktop-widgets.exe");
+    reg_add_str(RUN_KEY, WD_RUN, &format!("\"{}\"", exe.display()))?;
+    // rust-settings writes widgets.txt without elevation: create the shared file once and let Users modify it.
+    let cfg = program_data().join(r"WinRust\widgets.txt");
+    if !cfg.exists() {
+        let r = fs::create_dir_all(cfg.parent().unwrap_or(Path::new(".")))
+            .and_then(|_| fs::write(&cfg, winrust_common::widgets::Cfg::default().text()))
+            .map_err(|e| e.to_string());
+        soft("widgets.txt", r);
+    }
+    if cfg.is_file() {
+        let path = cfg.display().to_string();
+        soft(&path, run("icacls", &[&path, "/grant", "*S-1-5-32-545:(W)", "/Q"]));
+    }
+    // Runs with the desktop user's normal token; a copy already running picks up the broadcast instead.
+    let _ = winrust_common::launch::executable_args(&exe, &[]);
+    Ok(())
+}
+
+pub(crate) fn wd_uninstall() -> Result<(), String> {
+    let _ = reg_del_val(RUN_KEY, WD_RUN);
+    tool_remove("desktop-widgets");
+    Ok(())
+}
+
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {

@@ -176,6 +176,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 rows
             }),
         },
+        Page { title: t!("Виджеты", "Widgets", ar: "الأدوات", ja: "ウィジェット", pt: "Widgets", zh: "小组件", es: "Widgets", de: "Widgets", fr: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети").into(), rows: widgets::rows() },
     ]
 }
 

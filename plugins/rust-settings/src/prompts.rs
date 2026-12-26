@@ -166,6 +166,27 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
+            Some(Prompt::WidgetLoc) => match widgets::set_location(&s) {
+                Ok(()) => {
+                    close_prompt(hwnd);
+                    refresh_page(hwnd);
+                }
+                Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::WidgetLoc), Some(m))),
+            },
+            Some(Prompt::GithubUser) => match widgets::set_github_user(&s) {
+                Ok(()) => {
+                    close_prompt(hwnd);
+                    refresh_page(hwnd);
+                }
+                Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::GithubUser), Some(m))),
+            },
+            Some(Prompt::PrayerCoords) => match widgets::set_prayer_coords(&s) {
+                Ok(()) => {
+                    close_prompt(hwnd);
+                    refresh_page(hwnd);
+                }
+                Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::PrayerCoords), Some(m))),
+            },
             Some(Prompt::Dns(prefill)) => match net::dns::submit_custom(&s) {
                 Ok(msg) => {
                     close_prompt(hwnd);

@@ -1,8 +1,5 @@
-// WinRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins.
-// The plugin exes are embedded (payload.txt, build.rs); a cargo target\release build reads payload\ two levels up in the repository. Needs admin (see app.manifest).
-//   main.rs     the plugin table (PLUGINS) and shared state
-//   install/    what each plugin changes in the system and how it is undone
-//   cli.rs      the command line;  ui.rs  the window
+// WinRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins (needs admin;
+// see app.manifest). The plugin exes are embedded (payload.txt, build.rs): main.rs the PLUGINS table, install/ what each changes, cli.rs/ui.rs.
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 #[macro_use]
@@ -17,31 +14,13 @@ mod ui;
 mod update;
 mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
-use std::{
-    cell::Cell,
-    env, fs,
-    io::Write,
-    mem::{size_of, zeroed},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
-    process::Command,
-    ptr::{null, null_mut},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
-    thread,
-};
+use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::{
-        Dwm::DwmSetWindowAttribute,
-        Gdi::*,
-        GdiPlus::{
-            FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreateLineBrushFromRect, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawLines, GdipFillPath, GdipFillPolygon, GdipFillRectangle,
-            GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpLineGradient, GpPath, GpPen, GpSolidFill, LinearGradientModeForwardDiagonal, PointF, RectF, SmoothingModeAntiAlias, UnitPixel, WrapModeTileFlipXY,
-        },
-    },
+    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::{
+        FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreateLineBrushFromRect, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawLines, GdipFillPath, GdipFillPolygon, GdipFillRectangle,
+        GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpLineGradient, GpPath, GpPen, GpSolidFill, LinearGradientModeForwardDiagonal, PointF, RectF, SmoothingModeAntiAlias, UnitPixel, WrapModeTileFlipXY,
+    }},
     System::{Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE}, LibraryLoader::GetModuleHandleW},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
@@ -183,6 +162,18 @@ const PLUGINS: &[Plugin] = &[
         settings: false,
         bulk: true,
         glyph: "\u{E765}", // keyboard
+    },
+    Plugin {
+        name: "desktop-widgets",
+        title: Tr("Виджеты рабочего стола", "Desktop widgets", "デスクトップ ウィジェット", "Widgets da área de trabalho", "桌面小组件"),
+        group: APPS,
+        desc: Tr("Лёгкие виджеты на рабочем столе: часы, погода, система, диск, батарея, медиа и календарь. Настраиваются в «Параметрах».", "Light desktop widgets: clock, weather, system, storage, battery, media and calendar. Configured in Settings.", "軽量なデスクトップ ウィジェット: 時計、天気、システム、ストレージ、バッテリー、メディア、カレンダー。「設定」で調整できます。", "Widgets leves na área de trabalho: relógio, clima, sistema, armazenamento, bateria, mídia e calendário. Configurados nas Configurações.", "轻量桌面小组件：时钟、天气、系统、磁盘、电池、媒体和日历。在“设置”中配置。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files, ярлык в меню Пуск и автозапуск виджетов при входе в систему. Настройки хранятся в %ProgramData%\\WinRust\\widgets.txt.", "Nothing in the system changes: a file in Program Files, a Start menu shortcut and widgets starting at sign-in. Settings live in %ProgramData%\\WinRust\\widgets.txt.", "システムは何も変更されません: Program Files 内のファイル、スタート メニューのショートカット、サインイン時のウィジェット自動起動のみです。設定は %ProgramData%\\WinRust\\widgets.txt に保存されます。", "Nada no sistema muda: um arquivo em Arquivos de Programas, um atalho no menu Iniciar e os widgets iniciando ao entrar. As configurações ficam em %ProgramData%\\WinRust\\widgets.txt.", "不更改系统设置：仅在 Program Files 中放置文件、在开始菜单添加快捷方式，并在登录时启动小组件。设置保存在 %ProgramData%\\WinRust\\widgets.txt。"),
+        installed: || wd_dir().join("desktop-widgets.exe").is_file(),
+        actions: Some((wd_install, wd_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E8A9}", // widgets
     },
     Plugin {
         name: "rust-explorer-app",

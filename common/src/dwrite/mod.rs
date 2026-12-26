@@ -22,6 +22,8 @@ const FLAG_WORDBREAK: u32 = 0x0010;
 const FLAG_SINGLELINE: u32 = 0x0020;
 const FLAG_NOCLIP: u32 = 0x0100;
 const FLAG_END_ELLIPSIS: u32 = 0x8000;
+/// WinRust flag (outside the Win32 `DT_*` range): draw digits with tabular figures.
+pub const TNUM: u32 = 0x4000_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ParsedFlags {
@@ -30,6 +32,7 @@ pub(crate) struct ParsedFlags {
     pub(crate) word_break: bool,
     pub(crate) ellipsis: bool,
     pub(crate) no_clip: bool,
+    pub(crate) tnum: bool,
 }
 
 pub(crate) fn parse_flags(flags: u32) -> ParsedFlags {
@@ -56,6 +59,7 @@ pub(crate) fn parse_flags(flags: u32) -> ParsedFlags {
         word_break,
         ellipsis: flags & FLAG_END_ELLIPSIS != 0,
         no_clip: flags & FLAG_NOCLIP != 0,
+        tnum: flags & TNUM != 0,
     }
 }
 
@@ -136,6 +140,8 @@ mod tests {
         assert!(w.word_break);
         assert!(!w.ellipsis);
         assert!(w.no_clip);
+        assert!(!w.tnum);
+        assert!(parse_flags(TNUM | FLAG_SINGLELINE).tnum);
     }
 
     #[test]

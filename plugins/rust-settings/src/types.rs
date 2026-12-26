@@ -133,7 +133,7 @@ pub(crate) enum Op {
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
     FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
-    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity, WidgetOn(winrust_common::widgets::Kind), WidgetSize(winrust_common::widgets::Kind), WidgetLoc, WidgetUnits, WidgetFocusMode, WidgetScreenTime, WidgetGithub, WidgetGithubUser, WidgetPrayerCoords, WidgetClock24, WidgetHijri, WidgetPrayerMethod, WidgetLabels,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -192,7 +192,7 @@ pub(crate) enum Cmd {
     /// Takes this file out of quarantine.
     Restore(String),
     /// Toggles a Defender setting (or opens Windows Security when Tamper Protection locks it).
-    SecToggle(&'static str),
+    SecToggle(&'static str), WidgetsReset,
     /// Asks for a folder and adds it as a Defender exclusion.
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
@@ -239,7 +239,7 @@ pub(crate) enum Prompt {
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).
-    Dns(String),
+    Dns(String), WidgetLoc, GithubUser, PrayerCoords,
 }
 /// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]
