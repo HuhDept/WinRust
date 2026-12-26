@@ -168,23 +168,27 @@ fn parse_with(cmd: &str, system: impl FnOnce(&str) -> String, lookup: impl Fn(&s
         let path = system(&exe);
         if Path::new(&path).is_file() { path } else { lookup(&exe).unwrap_or(path) }
     });
-    if !cmd.starts_with('"') && !args.is_empty() && !first.to_ascii_lowercase().ends_with(".exe")
-        && host_exe.as_ref().is_none_or(|p| !Path::new(p).is_file())
-    {
-        if is_script && !first.contains(['\\', '/', ':']) && !Path::new(&first).exists() && lookup(&first).is_some() {
-            return script_command(&first, raw, args);
-        }
-        if let Some(full) = unquoted_target(cmd) { return full; }
-        // If neither file exists, keep a stale "Node.js Tools\Agent.exe" subject to the missing-exe check.
-        if (is_script || (host_exe.is_some() && first.contains(['\\', '/']))) && possible_path_tail(args) {
+    let host_found = host_exe.as_ref().is_some_and(|p| Path::new(p).is_file());
+    let local = if is_script || (host_exe.is_some() && !host_found) { Path::new(&first).metadata().ok() } else { None };
+    let is_dir = local.as_ref().is_some_and(|m| m.is_dir());
+    if !cmd.starts_with('"') && !args.is_empty() && !first.to_ascii_lowercase().ends_with(".exe") && !host_found {
+        let mut full = unquoted_target(cmd);
+        // A directory cannot take switches. Even "PowerShell - Setup.exe" may be a missing executable.
+        let prefix = is_script || (host_exe.is_some() && first.contains(['\\', '/']));
+        if full.is_none() && (is_dir || (prefix && possible_path_tail(args))) {
             if let Some((exe, args)) = split_explicit_exe(cmd) {
-                return Target::Exe(exe, args);
+                full = Some(Target::Exe(exe, args));
             }
         }
+        if let Some(full) = full {
+            // Only a competing target can make a PATH search change the result.
+            if is_script && local.is_none() && !first.contains(['\\', '/', ':']) && lookup(&first).is_some() {
+                return script_command(&first, raw, args);
+            }
+            return full;
+        }
     }
-    if (is_script || host_exe.as_ref().is_some_and(|exe| !Path::new(exe).is_file())) && Path::new(&first).is_dir() {
-        return Target::Other;
-    }
+    if is_dir { return Target::Other; }
     if is_script { return script_command(&first, raw, args); }
     if let Some(exe) = host_exe {
         return Target::Exe(exe, expand_env(args));
@@ -309,6 +313,8 @@ mod tests {
             let folder = dir.join(name);
             std::fs::create_dir(&folder).unwrap();
             assert_eq!(parse(&format!(r#""{}""#, folder.display())), Target::Other);
+            let path = format!(r"%TEMP%\{base}\{name} - Setup.exe");
+            assert_eq!(parse(&format!("{path} -s")), Target::Exe(expand_env(&path), "-s".into()));
         }
         for file in ["PowerShell Tools.exe", "Example.cmd Tools.exe"] {
             std::fs::write(dir.join(file), []).unwrap();
@@ -390,7 +396,7 @@ mod tests {
         let local = format!("local-{}.cmd", std::process::id());
         std::fs::File::create_new(&local).unwrap();
         let local_cmd = format!("{local} cleanup app.exe");
-        for line in ["no-args.cmd", r#""quoted.cmd" cleanup"#, local_cmd.as_str()] {
+        for line in ["no-args.cmd", "login.cmd /quiet", "login.cmd cleanup", r#""quoted.cmd" cleanup"#, local_cmd.as_str()] {
             let target = parse_with(line, |_| unreachable!(), |_| unreachable!(), expand_env);
             assert!(matches!(target, Target::Script(_)));
         }
