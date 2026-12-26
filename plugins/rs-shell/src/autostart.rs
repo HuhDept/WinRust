@@ -11,7 +11,6 @@ use winrust_common::{reg, startup};
 
 pub(crate) type Values = [(String, u32, Vec<u8>)];
 
-
 /// The command of the rust-settings colour filter's Run entry ("WinRustNightLight"), when the filter is on and the entry is
 /// not turned off in Task Manager.
 pub(crate) fn night_light_cmd(run: &Values, approved: &Values) -> Option<(String, String)> {
@@ -99,7 +98,6 @@ pub(crate) fn autostart() -> Vec<Entry> {
     v
 }
 
-
 /// True once Explorer has begun this session's Run keys and Startup folder (`RunStuffHasBeenRun` and `StartupHasBeenRun`).
 pub(crate) fn startup_run() -> bool {
     let markers = session_markers();
@@ -120,28 +118,39 @@ fn session_info() -> Option<String> {
     Some(format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}"))
 }
 
-/// Writes a volatile value in this session's Explorer key: it must be gone at the next sign-in.
-pub(crate) fn mark_session_value(name: &str) {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW};
-    let Some(info) = session_info() else { return };
+/// Only the creator dispatches. If the registry is unavailable, keep startup best effort.
+pub(crate) fn claim_session_value(name: &str) -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_WRITE, REG_CREATED_NEW_KEY, REG_OPTION_VOLATILE, RegCloseKey, RegCreateKeyExW};
+    let Some(info) = session_info() else { return true };
     let key = wide(&format!(r"{info}\{name}"));
     let mut h = ptr::null_mut();
-    let rc = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, ptr::null(), &mut h, ptr::null_mut()) };
-    if rc == 0 { unsafe { RegCloseKey(h) }; } else { log(&format!("session marker {name} not written: {rc}")); }
+    let mut disposition = 0;
+    let rc = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, ptr::null(), REG_OPTION_VOLATILE, KEY_WRITE, ptr::null(), &mut h, &mut disposition) };
+    if rc != 0 {
+        log(&format!("session marker {name} not written: {rc}"));
+        return !session_value(name);
+    }
+    unsafe { RegCloseKey(h) };
+    disposition == REG_CREATED_NEW_KEY
 }
 
 pub(crate) fn session_value(name: &str) -> bool {
     session_info().is_some_and(|info| reg::exists(&format!(r"HKCU\{info}\{name}"), None))
 }
 
-pub(crate) const DIRECT_DONE: &str = "WinRustDirectAutostartDone";
+const COMMANDS_DONE: &str = "WinRustDirectAutostartDone";
 pub(crate) const OVERLAY_DONE: &str = "WinRustAutostartDone";
 
-/// Both shells handle Run and Startup. Only the overlay replays Store tasks.
-pub(crate) fn mark_autostart_done(marker: &str) {
-    mark_session_value("RunStuffHasBeenRun");
-    mark_session_value("StartupHasBeenRun");
-    mark_session_value(marker);
+/// Sample Explorer before suppression. Both shells compete for the same command pass.
+pub(crate) fn claim_autostart() -> Markers {
+    let markers = claim_commands(session_markers(), claim_session_value);
+    winrust_common::settings::mark_autostart_done();
+    markers
+}
+
+fn claim_commands(mut markers: Markers, claim: impl FnOnce(&str) -> bool) -> Markers {
+    if !markers.commands_handled { markers.commands_handled = !claim(COMMANDS_DONE); }
+    markers
 }
 
 #[derive(Debug, Default)]
@@ -152,7 +161,7 @@ pub(crate) struct Markers {
     pub(crate) store_handled: bool,
 }
 
-pub(crate) fn session_markers() -> Markers {
+fn session_markers() -> Markers {
     let Some(info) = session_info() else { return Markers::default() };
     read_markers(|name, value| reg::exists(&format!(r"HKCU\{info}\{name}"), value))
 }
@@ -163,7 +172,7 @@ fn read_markers(exists: impl Fn(&str, Option<&str>) -> bool) -> Markers {
     Markers {
         run: ran("RunStuffHasBeenRun"),
         folder: ran("StartupHasBeenRun"),
-        commands_handled: store_handled || exists(DIRECT_DONE, None),
+        commands_handled: store_handled || exists(COMMANDS_DONE, None),
         store_handled,
     }
 }
@@ -218,7 +227,6 @@ pub(crate) fn launch(entry: Entry) -> Option<(String, String)> {
     let cmd = dispatch_shell(&args)?;
     Some(lnk_target(&entry.cmd).unwrap_or((cmd, args)))
 }
-
 
 enum Watch {
     Process(String),
@@ -329,8 +337,18 @@ mod tests {
     }
 
     #[test]
+    fn only_one_shell_dispatches_even_when_both_saw_empty_markers() {
+        let mut claimed = HashSet::new();
+        let direct = claim_commands(Markers::default(), |name| claimed.insert(name.to_owned()));
+        let overlay = claim_commands(Markers::default(), |name| claimed.insert(name.to_owned()));
+        assert!(!direct.commands_handled);
+        assert!(overlay.commands_handled);
+        assert!(!overlay.store_handled && !claimed.contains(OVERLAY_DONE));
+    }
+
+    #[test]
     fn direct_startup_prevents_repeat_commands_but_leaves_store_for_the_overlay() {
-        for (done, store_handled) in [(DIRECT_DONE, false), (OVERLAY_DONE, true)] {
+        for (done, store_handled) in [(COMMANDS_DONE, false), (OVERLAY_DONE, true)] {
             let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
             let markers = read_markers(|name, value| name == "RunStuffHasBeenRun" || (name == done && value.is_none()));
             assert!(!markers.run); // ShellAppRuntime's suppression marker
