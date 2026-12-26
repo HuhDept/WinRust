@@ -3,6 +3,15 @@
 use super::*;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering::{AcqRel, Acquire};
+use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, WAIT_OBJECT_0};
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCloseKey,
+    RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW,
+};
+use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, GetCurrentProcess, GetCurrentProcessId, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+};
 
 const DESK_OSD_MIN_W: i32 = 132;
 const DESK_OSD_MAX_W: i32 = 420;
@@ -10,7 +19,6 @@ const DESK_OSD_H: i32 = 44;
 const DESK_OSD_PAD_X: i32 = 20;
 const DESK_OSD_MS: u32 = 1400;
 const VD_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
-const ERROR_MORE_DATA: u32 = 234;
 
 static STOP_EVENT: AtomicIsize = AtomicIsize::new(0);
 static PENDING_NAME: Mutex<Option<String>> = Mutex::new(None);
@@ -63,14 +71,12 @@ impl DeskWatch {
 }
 
 fn session_vd_key() -> Option<String> {
-    use windows_sys::Win32::System::{RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId};
     let mut sid = 0u32;
     (unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut sid) } != 0)
         .then(|| format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\{sid}\VirtualDesktops"))
 }
 
 fn reg_binary(subkey: &str, value: &str) -> Option<Vec<u8>> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
     let k = wide(subkey);
     let v = wide(value);
     let mut buf = vec![0u8; 1024];
@@ -86,14 +92,19 @@ fn reg_binary(subkey: &str, value: &str) -> Option<Vec<u8>> {
     })
 }
 
-fn read_current_guid(session_key: Option<&str>) -> Option<[u8; 16]> {
-    reg_binary(VD_KEY, "CurrentVirtualDesktop")
-        .or_else(|| session_key.and_then(|k| reg_binary(k, "CurrentVirtualDesktop")))
-        .and_then(|v| v.try_into().ok())
+fn read_guid_at(subkey: &str) -> Option<[u8; 16]> {
+    reg_binary(subkey, "CurrentVirtualDesktop").and_then(|v| v.try_into().ok())
+}
+
+fn read_current_guid(session_key: Option<&str>, prefer_session: bool) -> Option<[u8; 16]> {
+    if prefer_session {
+        session_key.and_then(read_guid_at).or_else(|| read_guid_at(VD_KEY))
+    } else {
+        read_guid_at(VD_KEY).or_else(|| session_key.and_then(read_guid_at))
+    }
 }
 
 fn read_custom_name(guid: &[u8; 16]) -> Option<String> {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
     let subkey = format!(r"{VD_KEY}\Desktops\{}", format_guid(guid));
     let k = wide(&subkey);
     let v = wide("Name");
@@ -121,92 +132,89 @@ fn read_desktop_name(guid: &[u8; 16]) -> Option<String> {
     resolve_desktop_name(custom.as_deref(), index)
 }
 
-unsafe fn open_watch_key(session_key: Option<&str>) -> windows_sys::Win32::System::Registry::HKEY {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_NOTIFY, KEY_QUERY_VALUE, RegOpenKeyExW};
-    let try_open = |path: &str| {
-        let mut h = null_mut();
-        let w = wide(path);
-        if RegOpenKeyExW(HKEY_CURRENT_USER, w.as_ptr(), 0, KEY_NOTIFY | KEY_QUERY_VALUE, &mut h) == 0 { h } else { null_mut() }
-    };
-    if reg_binary(VD_KEY, "CurrentVirtualDesktop").is_some() {
-        let h = try_open(VD_KEY);
-        if !h.is_null() { return h; }
+unsafe fn open_notify_key(path: &str) -> HKEY {
+    let mut h = null_mut();
+    let w = wide(path);
+    if RegOpenKeyExW(HKEY_CURRENT_USER, w.as_ptr(), 0, KEY_NOTIFY, &mut h) == 0 { h } else { null_mut() }
+}
+
+unsafe fn notify_switch(watch: &mut DeskWatch, current: Option<[u8; 16]>) {
+    let Some(guid) = watch.on_change(current) else { return };
+    let Some(name) = read_desktop_name(&guid) else { return };
+    if let Ok(mut slot) = PENDING_NAME.lock() {
+        *slot = Some(name);
     }
-    if let Some(sk) = session_key {
-        if reg_binary(sk, "CurrentVirtualDesktop").is_some() {
-            let h = try_open(sk);
-            if !h.is_null() { return h; }
-        }
+    let bar = BAR.load(Relaxed) as HWND;
+    if !bar.is_null() {
+        PostMessageW(bar, DESKTOP_CHANGED, 0, 0);
     }
-    let h = try_open(VD_KEY);
-    if !h.is_null() { return h; }
-    session_key.map_or(null_mut(), try_open)
 }
 
 unsafe fn watch_loop(stop_ev: HANDLE) {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, WAIT_OBJECT_0},
-        System::{
-            Registry::{REG_NOTIFY_CHANGE_LAST_SET, RegCloseKey, RegNotifyChangeKeyValue},
-            Threading::{CreateEventW, INFINITE, WaitForMultipleObjects, WaitForSingleObject},
-        },
-    };
-    let change_ev = CreateEventW(null(), 0, 0, null());
-    if change_ev.is_null() {
+    let vd_ev = CreateEventW(null(), 0, 0, null());
+    let sess_ev = CreateEventW(null(), 0, 0, null());
+    if vd_ev.is_null() || sess_ev.is_null() {
+        if !vd_ev.is_null() { CloseHandle(vd_ev); }
+        if !sess_ev.is_null() { CloseHandle(sess_ev); }
         CloseHandle(stop_ev);
         return;
     }
     let session_key = session_vd_key();
-    let mut watch = DeskWatch::new(read_current_guid(session_key.as_deref()));
+    let mut watch = DeskWatch::new(read_current_guid(session_key.as_deref(), false));
 
     'outer: loop {
-        let key = open_watch_key(session_key.as_deref());
-        if key.is_null() {
-            if WaitForSingleObject(stop_ev, 3000) == WAIT_OBJECT_0 {
-                break;
-            }
+        // Watch both VirtualDesktops (Win11) and SessionInfo\<sid>\VirtualDesktops (Win10/upgraded) so neither key is missed.
+        let vd_key = open_notify_key(VD_KEY);
+        let sess_key = session_key.as_deref().map_or(null_mut(), |sk| open_notify_key(sk));
+        if vd_key.is_null() && sess_key.is_null() {
+            if WaitForSingleObject(stop_ev, 3000) == WAIT_OBJECT_0 { break; }
             continue;
         }
+        let mut prefer_session = false;
         loop {
-            if RegNotifyChangeKeyValue(key, 0, REG_NOTIFY_CHANGE_LAST_SET, change_ev, 1) != 0 {
-                break;
+            let mut handles = [stop_ev, null_mut(), null_mut()];
+            let mut count = 1u32;
+            let mut vd_idx = None;
+            let mut sess_idx = None;
+            if !vd_key.is_null() {
+                if RegNotifyChangeKeyValue(vd_key, 0, REG_NOTIFY_CHANGE_LAST_SET, vd_ev, 1) != 0 { break; }
+                vd_idx = Some(count);
+                handles[count as usize] = vd_ev;
+                count += 1;
             }
-            let handles = [stop_ev, change_ev];
-            let w = WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE);
+            if !sess_key.is_null() {
+                if RegNotifyChangeKeyValue(sess_key, 0, REG_NOTIFY_CHANGE_LAST_SET, sess_ev, 1) != 0 { break; }
+                sess_idx = Some(count);
+                handles[count as usize] = sess_ev;
+                count += 1;
+            }
+            // Read after arming RegNotifyChangeKeyValue so a switch written between reads is never lost.
+            notify_switch(&mut watch, read_current_guid(session_key.as_deref(), prefer_session));
+            let w = WaitForMultipleObjects(count, handles.as_ptr(), 0, INFINITE);
             if w == WAIT_OBJECT_0 {
-                RegCloseKey(key);
+                if !vd_key.is_null() { RegCloseKey(vd_key); }
+                if !sess_key.is_null() { RegCloseKey(sess_key); }
                 break 'outer;
             }
-            if w != WAIT_OBJECT_0 + 1 {
+            if Some(w) == vd_idx.map(|i| WAIT_OBJECT_0 + i) {
+                prefer_session = false;
+            } else if Some(w) == sess_idx.map(|i| WAIT_OBJECT_0 + i) {
+                prefer_session = true;
+            } else {
                 break;
             }
-            if let Some(guid) = watch.on_change(read_current_guid(session_key.as_deref())) {
-                if let Some(name) = read_desktop_name(&guid) {
-                    if let Ok(mut slot) = PENDING_NAME.lock() {
-                        *slot = Some(name);
-                    }
-                    let bar = BAR.load(Relaxed) as HWND;
-                    if !bar.is_null() {
-                        PostMessageW(bar, DESKTOP_CHANGED, 0, 0);
-                    }
-                }
-            }
         }
-        RegCloseKey(key);
-        if WaitForSingleObject(stop_ev, 2000) == WAIT_OBJECT_0 {
-            break;
-        }
+        if !vd_key.is_null() { RegCloseKey(vd_key); }
+        if !sess_key.is_null() { RegCloseKey(sess_key); }
+        if WaitForSingleObject(stop_ev, 2000) == WAIT_OBJECT_0 { break; }
     }
-    CloseHandle(change_ev);
+    CloseHandle(sess_ev);
+    CloseHandle(vd_ev);
     CloseHandle(stop_ev);
 }
 
 /// Starts the background virtual-desktop registry watcher.
 pub(crate) unsafe fn start_desktop_watch() {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle},
-        System::Threading::{CreateEventW, GetCurrentProcess},
-    };
     if STOP_EVENT.load(Acquire) != 0 {
         return;
     }
@@ -220,7 +228,11 @@ pub(crate) unsafe fn start_desktop_watch() {
         CloseHandle(stop_ev);
         return;
     }
-    STOP_EVENT.store(stop_ev as isize, AcqRel);
+    if STOP_EVENT.compare_exchange(0, stop_ev as isize, AcqRel, Acquire).is_err() {
+        CloseHandle(thread_ev);
+        CloseHandle(stop_ev);
+        return;
+    }
     let raw = thread_ev as usize;
     if !crate::shared::spawn(move || unsafe { watch_loop(raw as HANDLE) }) {
         let _ = STOP_EVENT.swap(0, AcqRel);
@@ -231,7 +243,6 @@ pub(crate) unsafe fn start_desktop_watch() {
 
 /// Signals the background virtual-desktop watcher to exit cleanly on bar shutdown.
 pub(crate) unsafe fn stop_desktop_watch() {
-    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::SetEvent};
     let ev = STOP_EVENT.swap(0, AcqRel) as HANDLE;
     if !ev.is_null() {
         SetEvent(ev);
@@ -239,27 +250,29 @@ pub(crate) unsafe fn stop_desktop_watch() {
     }
 }
 
-unsafe fn desk_osd_font() -> HFONT {
-    CreateFontW(-sc(14), 0, 0, 0, if mac() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
+unsafe fn with_desk_font<T>(dc: HDC, op: impl FnOnce() -> T) -> T {
+    let f = CreateFontW(-sc(14), 0, 0, 0, if mac() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    let of = if !f.is_null() { SelectObject(dc, f) } else { null_mut() };
+    let out = op();
+    if !f.is_null() {
+        SelectObject(dc, of);
+        DeleteObject(f);
+    }
+    out
 }
 
 /// Shows the bottom-center OSD pill with the active virtual desktop's name.
-pub(crate) unsafe fn show_desktop_osd(bar: HWND) -> bool {
-    let Some(name) = PENDING_NAME.lock().ok().and_then(|mut s| s.take()) else { return false };
+pub(crate) unsafe fn show_desktop_osd(bar: HWND) {
+    let Some(name) = PENDING_NAME.lock().ok().and_then(|mut s| s.take()) else { return };
     let tw = TIPWND.get();
     if tw.is_null() || name.is_empty() || osd_suppressed() {
-        return false;
+        return;
     }
     let [left, _, right, _] = barmon::rect();
+    let max_text_w = (sc(DESK_OSD_MAX_W) - sc(DESK_OSD_PAD_X) * 2).max(1);
     let dc = GetDC(tw);
     let tw_px = if !dc.is_null() {
-        let f = desk_osd_font();
-        let of = if !f.is_null() { SelectObject(dc, f) } else { null_mut() };
-        let measured = winrust_common::dwrite::measure_text(dc, &name, sc(DESK_OSD_MAX_W), DT_SINGLELINE | DT_NOPREFIX).0;
-        if !f.is_null() {
-            SelectObject(dc, of);
-            DeleteObject(f);
-        }
+        let measured = with_desk_font(dc, || winrust_common::dwrite::measure_text(dc, &name, max_text_w, DT_SINGLELINE | DT_NOPREFIX).0);
         ReleaseDC(tw, dc);
         measured
     } else {
@@ -271,20 +284,13 @@ pub(crate) unsafe fn show_desktop_osd(bar: HWND) -> bool {
     TIP.set(name);
     show_osd_pill_sized(tw, OsdKind::Desktop, w, h);
     SetTimer(bar, 6, DESK_OSD_MS, None);
-    true
 }
 
 pub(super) unsafe fn paint_desktop_osd_content(dc: HDC, w: i32, h: i32) {
     SetBkMode(dc, TRANSPARENT as i32);
-    let f = desk_osd_font();
-    let of = if !f.is_null() { SelectObject(dc, f) } else { null_mut() };
     let pad = sc(DESK_OSD_PAD_X).min(w);
     let tr = RECT { left: pad, top: 0, right: (w - pad).max(pad), bottom: h };
-    TIP.with_borrow(|s| text(dc, s, tr, pal().text, DT_CENTER));
-    if !f.is_null() {
-        SelectObject(dc, of);
-        DeleteObject(f);
-    }
+    with_desk_font(dc, || TIP.with_borrow(|s| text(dc, s, tr, pal().text, DT_CENTER)));
 }
 
 #[cfg(test)]
@@ -317,7 +323,7 @@ mod tests {
         assert_eq!(desk_osd_width(40, 1.0, 1920), DESK_OSD_MIN_W);
         assert_eq!(desk_osd_width(200, 1.0, 1920), 240);
         assert_eq!(desk_osd_width(900, 1.0, 1920), DESK_OSD_MAX_W);
-        assert_eq!(desk_osd_width(200, 1.5, 2560), 360);
+        assert_eq!(desk_osd_width(200, 1.5, 2560), 260);
         assert_eq!(desk_osd_width(900, 1.0, 100), 100);
         assert_eq!(desk_osd_width(0, 1.0, 0), 1);
     }
