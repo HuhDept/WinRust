@@ -993,6 +993,13 @@ mod announce_tests {
     }
 
     #[test]
+    fn a_minimizing_window_is_told_its_button_in_eight_bytes() {
+        let rc = super::RECT { left: -1920, top: 4, right: -1880, bottom: 44 }; // on a monitor left of the primary
+        assert_eq!(super::hook_rect(rc), [-1920, 4, -1880, 44]);
+        assert_eq!(super::hook_rect(super::RECT { left: 40_000, ..rc })[0], i16::MAX);
+    }
+
+    #[test]
     fn empty_bar_right_click_uses_screen_axis() {
         assert_eq!(super::bar_click_axis(false, 0, 240, 20), 240);
         assert_eq!(super::bar_click_axis(false, 560, 240, 20), 800);
