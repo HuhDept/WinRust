@@ -21,8 +21,10 @@ pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
 pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 /// Menu id of "Colored icons in the left pane".
 pub(super) const NAV_ICONS: usize = SMOOTH_SCROLL + 1;
+/// Menu id of "Size columns to fit".
+pub(super) const FIT_COLUMNS: usize = NAV_ICONS + 1;
 /// Menu id of "File type badges" (#2867).
-pub(super) const TYPE_BADGES: usize = NAV_ICONS + 1;
+pub(super) const TYPE_BADGES: usize = FIT_COLUMNS + 1;
 /// Menu id of "Item check boxes" (#2759).
 /// Menu id of "Always show icons, never thumbnails" (#2856).
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
@@ -80,6 +82,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
+        menu::item(m, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
@@ -108,6 +111,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == NAV_ICONS { return ui::nav_icons::toggle(); }
+    if id == FIT_COLUMNS { return ui::fitted::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     if id == ICONS_ONLY { return icons_only::flip(h); }
@@ -141,7 +145,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

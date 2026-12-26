@@ -121,7 +121,16 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<
         let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
         let path = unique_path(&dir, &stem, ext);
         if encode(bmp, &path, ext) {
-            saved = path.to_string_lossy().into_owned();
+            if upload && let Ok(bytes) = std::fs::read(&path) {
+                send(c, format!("{stem}.{ext}"), mime, bytes);
+                sent = true;
+            }
+            if disk {
+                winrust_common::files::add_to_recent(&path);
+                saved = path.to_string_lossy().into_owned();
+            } else {
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
     let mut clip = false;
