@@ -15,7 +15,7 @@ pub(crate) fn prog_dir() -> PathBuf {
 /// defaults where it saved nothing.
 pub(crate) fn journal() -> Result<Journal, String> {
     let j = Journal::open("rust-search", || {
-        if run("reg", &["query", STATE]).is_err() && !prog_dir().join("rs.exe").is_file() {
+        if !i18n::reg::exists(STATE, None) && !prog_dir().join("rs.exe").is_file() {
             return vec![]; // never installed
         }
         let ws = svc_mode(reg_dword(STATE, "WSearchStart"), reg_dword(STATE, "WSearchDelayed")).unwrap_or("delayed-auto");
@@ -26,13 +26,13 @@ pub(crate) fn journal() -> Result<Journal, String> {
             Entry::Reg { key: SB_KEY.into(), name: "SearchboxTaskbarMode".into(), old: Some(("REG_DWORD".into(), sb.to_string())) },
         ]
     })?;
-    let _ = run("reg", &["delete", STATE, "/f"]);
+    let _ = reg_del_tree(STATE);
     Ok(j)
 }
 
 /// Stripped Windows builds (LTSC ISOs run through a debloater) have no WSearch service: nothing to switch off, not an error.
 pub(crate) fn has_wsearch() -> bool {
-    run("sc.exe", &["query", "WSearch"]).is_ok()
+    i18n::svc::exists("WSearch")
 }
 
 /// The switch in the component's settings: Windows' own search stays on next to ours (#1011). No value = off. In HKLM, where only
@@ -64,7 +64,7 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
         }
         r?;
     }
-    run("reg", &["add", KEEP_KEY, "/v", KEEP, "/t", "REG_DWORD", "/d", if keep { "1" } else { "0" }, "/f"])?;
+    reg_add_dword(KEEP_KEY, KEEP, u32::from(keep))?;
     log(&format!("rust-search: {KEEP}={} {}", keep as u8, WARN.lock().unwrap().join(" | ")));
     Ok(())
 }
@@ -73,7 +73,7 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
 fn block_windows_search(j: &Journal) -> Result<(), String> {
     if has_wsearch() {
         j.set_svc("WSearch", "disabled")?;
-        let _ = run("sc.exe", &["stop", "WSearch"]);
+        let _ = i18n::svc::stop("WSearch");
     } else {
         WARN.lock().unwrap().push(t!("службы Windows Search (WSearch) нет в этой системе: шаг пропущен", "the Windows Search service (WSearch) does not exist on this system: step skipped", ar: "خدمة Windows Search (WSearch) غير موجودة في هذا النظام: تم تخطي الخطوة", ja: "Windows Search サービス (WSearch) がこのシステムに存在しません: 手順をスキップしました", pt: "o serviço Pesquisa do Windows (WSearch) não existe neste sistema: etapa ignorada", zh: "此系统上不存在 Windows Search 服务（WSearch）：已跳过该步骤", es: "el servicio Búsqueda de Windows (WSearch) no existe en este sistema: paso omitido", de: "Der Windows-Suchdienst (WSearch) existiert auf diesem System nicht: Schritt übersprungen", fr: "le service Windows Search (WSearch) n’existe pas sur ce système : étape ignorée", tr: "Bu sistemde Windows Arama hizmeti (WSearch) mevcut değil: adım atlandı", tw: "此系統上不存在 Windows Search 服務（WSearch）：已略過此步驟", uk: "служби Windows Search (WSearch) немає в цій системі: крок пропущено").into());
     }
@@ -95,7 +95,7 @@ fn give_back_windows_search(j: &Journal) -> Result<(), String> {
 fn start_wsearch() {
     let k = svc_key("WSearch");
     if svc_mode(reg_dword(&k, "Start"), reg_dword(&k, "DelayedAutostart")).is_some_and(|m| m.ends_with("auto")) {
-        let _ = run("sc.exe", &["start", "WSearch"]);
+        let _ = i18n::svc::start("WSearch");
     }
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn install() -> Result<(), String> {
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
         if logon_task("rs-launcher", &dst) {
-            let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
+            let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "rs-launcher");
         } else {
             run(dst.to_str().unwrap(), &["--autostart"])?; // fallback: Run key
         }
@@ -131,7 +131,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     let j = journal()?;
     j.give_back()?;
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
-    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
+    let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "rs-launcher");
     let _ = crate::task::delete("rs-launcher");
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind

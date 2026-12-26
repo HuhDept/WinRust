@@ -102,11 +102,11 @@ fn wt_redirected(key: &str) -> bool {
 fn restore_one_ifeo(name: &str) -> Result<(), String> {
     let key = ifeo(name);
     if wt_redirected(&key) {
-        run("reg", &["delete", &key, "/v", "Debugger", "/f"])?;
+        reg_del_val(&key, "Debugger")?;
     }
     if reg_dword(&key, "WinRustUseFilter") == Some(1) {
-        run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-        run("reg", &["delete", &key, "/v", "WinRustUseFilter", "/f"])?;
+        reg_add_dword(&key, "UseFilter", 1)?;
+        reg_del_val(&key, "WinRustUseFilter")?;
     }
     Ok(())
 }
@@ -128,10 +128,10 @@ fn wt_sync_redirect(selected: WtSelection) -> Result<(), String> {
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
         if reg_dword(&key, "UseFilter") == Some(1) {
-            run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-            run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"])?;
+            reg_add_dword(&key, "WinRustUseFilter", 1)?;
+            reg_add_dword(&key, "UseFilter", 0)?;
         }
-        run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"])?;
+        reg_add_str(&key, "Debugger", &exe)?;
     }
     Ok(())
 }
@@ -187,24 +187,17 @@ pub(crate) fn wt_install() -> Result<(), String> {
 
 fn remove_open_with_entry(prog: &str, app: &str, tool: &str, exts: &[&str]) {
     for e in exts {
-        let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), "/v", prog, "/f"]);
+        let _ = reg_del_val(&format!(r"HKLM\SOFTWARE\Classes\.{e}\OpenWithProgids"), prog);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", app, "/f"]);
-    let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{prog}"), "/f"]);
-    let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\WinRust\wintools\{tool}"), "/f"]);
+    let _ = reg_del_val(r"HKLM\SOFTWARE\RegisteredApplications", app);
+    let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\Classes\{prog}"));
+    let _ = reg_del_tree(&format!(r"HKLM\SOFTWARE\WinRust\wintools\{tool}"));
 }
 
 /// "Open with" and Default apps entries for selected tools; removes entries for deselected tools.
 fn wt_sync_open_with(selected: WtSelection) -> Result<(), String> {
     let exe = wt_dir().join("wintools.exe").display().to_string();
-    let add = |key: &str, name: Option<&str>, data: &str| {
-        let mut a = vec!["add", key, "/d", data, "/f"];
-        match name {
-            Some(n) => a.extend(["/v", n]),
-            None => a.push("/ve"),
-        }
-        run("reg", &a)
-    };
+    let add = |key: &str, name: Option<&str>, data: &str| reg_add_str(key, name.unwrap_or(""), data);
     for (prog, app, tool, what, exts) in WT_TYPES {
         if !selected.has_id(tool) {
             remove_open_with_entry(prog, app, tool, exts);
@@ -229,7 +222,7 @@ fn wt_open_without() {
     for (prog, app, tool, _, exts) in WT_TYPES {
         remove_open_with_entry(prog, app, tool, exts);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\wintools", "/f"]);
+    let _ = reg_del_tree(r"HKLM\SOFTWARE\WinRust\wintools");
 }
 
 pub(crate) fn wt_uninstall() -> Result<(), String> {
