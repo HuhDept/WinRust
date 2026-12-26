@@ -1,5 +1,5 @@
 use crate::autostart::{
-    autostart, expected_autostart, fallback_commands, same_session, store,
+    Entry, autostart, expected_autostart, fallback_commands, same_session, store,
     OVERLAY_DONE, claim_autostart, claim_session_value, missing_autostart, record_running, start_night_light,
     session_value,
 };
@@ -50,9 +50,9 @@ fn kill_shell_explorer(explorers: &[u32]) {
     log(&format!("explorer shell stop requested: {}", explorers.len()));
 }
 
-// Explorer can exit on its own, and a termination request can fail. Check what remains.
-fn handoff_complete(explorer_owns_shell: bool, shell_explorers: &[u32]) -> bool {
-    !explorer_owns_shell && shell_explorers.is_empty()
+// A failed stop leaves the commands for the next poll. Explorer may also never have started.
+fn take_after_handoff(list: &mut Vec<Entry>, explorer_owns_shell: bool, shell_explorers: &[u32]) -> Option<Vec<Entry>> {
+    (!explorer_owns_shell && shell_explorers.is_empty()).then(|| std::mem::take(list))
 }
 
 fn runtime_needed(killed: bool, shell_missing: bool, lent: bool, explorers: impl FnOnce() -> Vec<u32>) -> bool {
@@ -170,8 +170,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 log(&format!("handoff to WinRust desktop (after {} s, not running: {:?})", began.elapsed().as_secs(), missing));
                 kill_shell_explorer(&shell_explorers());
                 thread::sleep(Duration::from_millis(600));
-                killed = handoff_complete(winrust_common::settings::explorer_shell(), &shell_explorers());
-                if killed {
+                if let Some(commands) = take_after_handoff(&mut list, winrust_common::settings::explorer_shell(), &shell_explorers()) {
+                    killed = true;
                     // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
                     // its host window on the first try.
                     let progman = desktop_window();
@@ -186,7 +186,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     record_running(&mut seen_procs, &processes);
                     store::observe(&mut pending, &processes);
                     if markers.store_handled || !claim_session_value(OVERLAY_DONE) { pending.clear(); }
-                    let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
+                    let missing_cmds = fallback_commands(commands, &seen_procs, markers);
                     if !pending.is_empty() {
                         start_app_runtime();
                         runtime_check = Some(Instant::now());
@@ -283,7 +283,7 @@ pub(crate) fn bootstrap() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{handoff_complete, restore_and_exit, runtime_needed};
+    use super::{restore_and_exit, runtime_needed, take_after_handoff};
     use std::cell::RefCell;
 
     #[test]
@@ -297,10 +297,16 @@ mod tests {
     }
 
     #[test]
-    fn handoff_depends_on_explorer_being_gone_even_if_it_exited_on_its_own() {
-        assert!(handoff_complete(false, &[]));
-        assert!(!handoff_complete(true, &[]));
-        assert!(!handoff_complete(false, &[42]));
+    fn failed_handoff_keeps_commands_until_explorer_is_gone() {
+        let cmd = r"cmd /c C:\tools\sync.exe";
+        let mut list = crate::autostart::entries(vec![cmd.into()], vec![]);
+        assert!(take_after_handoff(&mut list, true, &[]).is_none());
+        assert!(take_after_handoff(&mut list, false, &[42]).is_none());
+        let commands = take_after_handoff(&mut list, false, &[]).unwrap();
+        assert_eq!(commands[0].cmd, cmd);
+        assert!(list.is_empty());
+        // Even an empty Run list must let Store and RunOnce proceed.
+        assert!(take_after_handoff(&mut list, false, &[]).is_some());
     }
 
     #[test]
