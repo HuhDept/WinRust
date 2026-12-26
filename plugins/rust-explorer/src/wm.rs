@@ -51,7 +51,7 @@ pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: ope
 pub(crate) const WM_FENCE_EDIT_KILL: u32 = WM_APP + 53; // fence name box lost focus: commit on the next loop turn
 pub(crate) const WM_SHELL_TRANSFER: u32 = WM_APP + 54; // background shell copy/move/paste worker -> UI
 pub(crate) const WM_DROP_TRANSFER: u32 = WM_APP + 55; // OLE IDropTarget::Drop -> UI (next loop turn so Drop returns immediately)
-pub(crate) const WM_DESK_SHELL: u32 = WM_APP + 57; // shell desktop notification (SHChangeNotify) for Desktop Icon Settings sync
+pub(crate) const WM_DESK_SHELL: u32 = WM_APP + 59; // shell desktop notification (SHChangeNotify) for Desktop Icon Settings sync
 
 pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 57; // another Explorer window changed the size cache settings
 pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes is ready for this generation
