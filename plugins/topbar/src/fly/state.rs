@@ -38,7 +38,7 @@ thread_local! {
     pub(super) static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)
     pub(super) static CHOSEN: Cell<bool> = const { Cell::new(false) }; // Start: an arrow explicitly chose SEL; otherwise favourites lead
     pub(super) static OVER: Cell<Option<Act>> = const { Cell::new(None) };
-    pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider
+    pub(super) static DRAG: Cell<u8> = const { Cell::new(0) }; // 0 none, 1 volume slider, 2 brightness slider, 3 app volume slider
     pub(super) static MENU_X: Cell<i32> = const { Cell::new(0) };
     pub(super) static CAL_MINI: Cell<bool> = const { Cell::new(false) }; // the calendar shows the month alone (opened from the island's date)
     pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
@@ -139,6 +139,9 @@ thread_local! {
     pub(super) static MITEMS: RefCell<Vec<MItem>> = const { RefCell::new(Vec::new()) };
     pub(super) static MHEAD: RefCell<Option<(HICON, &'static str, String, String)>> = const { RefCell::new(None) }; // icon (or a glyph when null), title, subtitle
     pub(super) static MHEAD_ACT: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's header is clicked (#713)
+    pub(super) static MBACK: RefCell<Option<Action>> = const { RefCell::new(None) }; // runs when the menu's back button is clicked
+    pub(super) static MBACK_NEXT: RefCell<Option<Action>> = const { RefCell::new(None) }; // queued for the next menu() before its first paint
+    pub(super) static PICK_BAR: Cell<Option<HWND>> = const { Cell::new(None) }; // secondary bar hosting the menu being picked from
     pub(super) static MPICK: RefCell<Option<Pick>> = const { RefCell::new(None) };
     pub(super) static MCLOSE: RefCell<Option<Pick>> = const { RefCell::new(None) }; // gets the index of a closable row whose × was clicked
     pub(super) static MKEYS: RefCell<(String, Vec<&'static str>)> = const { RefCell::new((String::new(), Vec::new())) };

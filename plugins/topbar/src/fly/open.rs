@@ -94,6 +94,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                     *n = None;
                 }
             }
+            Kind::Mixer => mixer::on_open(),
             Kind::Quick => {
                 read_volume();
                 // a refusal that came back after the last panel closed is old news: do not open Settings for it now
@@ -241,7 +242,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
         if animate {

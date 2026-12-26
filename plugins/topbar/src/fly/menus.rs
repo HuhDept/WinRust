@@ -82,6 +82,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
+    MBACK.set(MBACK_NEXT.take());
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
@@ -97,10 +98,11 @@ pub fn mark_menu(on: usize) {
 
 pub(super) fn pick_menu(i: usize) {
     let pick = MPICK.take();
+    PICK_BAR.set(unsafe { second_bar() });
     close();
-    MCLOSE.take();
-    MHEAD_ACT.take();
+    MCLOSE.take(); MHEAD_ACT.take(); MBACK.take();
     if let Some(pick) = pick { pick(i); }
+    PICK_BAR.set(None);
 }
 
 /// What the × of a closable row of the menu just opened does: gets that row's index. The menu closes, nothing is picked.
@@ -283,7 +285,7 @@ pub(crate) fn admin_label() -> &'static str {
 
 
 mod actions;
-pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, open_mixer, output_title, safe_admin_target};
+pub(in crate::fly) use actions::{app_menu, app_menu_of, app_menu_path, menu_back_rect, output_menu_returning, output_title, run_menu_back, safe_admin_target};
 pub(crate) use actions::{output_menu, speaker_menu};
 #[cfg(test)]
-pub(in crate::fly) use actions::{output_items};
+pub(in crate::fly) use actions::{menu_back, output_items};

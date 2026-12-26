@@ -113,7 +113,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
-    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume) || glass;
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume | Kind::Mixer) || glass;
     let mut canvas = CANVAS.take();
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
         EndPaint(hw, &ps);
@@ -126,8 +126,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
-    // clips nothing (the direct fill knows no clip region)
+    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel
+    // (the direct fill honors simple GDI clip rects and falls back to GDI+ on complex regions)
     let _frame = (glass || matches!(k, Kind::Quick | Kind::Volume)).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {
@@ -166,6 +166,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         }
         Kind::Wifi => paint_wifi(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
+        Kind::Mixer => paint_mixer(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Start if crate::start_win7() => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
@@ -261,7 +262,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
     (q, states, tiles)
 }
 
-unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
+pub(super) unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
     let (l, rr, m, th) = (rc.left + sc(10), rc.right - sc(10 + SL_PCT_W), (rc.top + rc.bottom) / 2, sc(3));
     fill(dc, RECT { left: l, top: m - th, right: rr, bottom: m + th }, mix(card(), pal().text, 0.12), 2 * th);
     let x = l + ((rr - l) as f32 * frac.clamp(0.0, 1.0)) as i32;
@@ -273,11 +274,7 @@ unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
 
 /// Corner radius of a panel of glass: menus are tighter, like a Mac's.
 fn glass_radius(k: Kind) -> i32 {
-    match k {
-        Kind::Menu => sc(12),
-        Kind::Quick => sc(28), // rounder: what is in it is capsules and circles
-        _ => sc(20),
-    }
+    match k { Kind::Menu => sc(12), Kind::Quick => sc(28), _ => sc(20) }
 }
 
 #[test]

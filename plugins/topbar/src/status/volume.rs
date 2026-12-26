@@ -71,6 +71,16 @@ pub(crate) unsafe fn poll_volume() {
     ASK.with_borrow(|a| a.as_ref().map(|tx| tx.try_send(TURN.load(Relaxed)))); // full: still at the last question
 }
 
+pub(crate) fn volume_turn() -> u32 {
+    TURN.load(Relaxed)
+}
+
+pub(crate) fn apply_volume_reading(vol: (i32, bool), output: String) {
+    VOL.set(vol);
+    OUTPUT_NAME.set(output);
+    TURN.fetch_add(1, Relaxed);
+}
+
 pub(crate) fn take_volume() {
     if let Some((turn, vol, name)) = ANSWER.lock().unwrap().take() {
         if turn == TURN.load(Relaxed) {

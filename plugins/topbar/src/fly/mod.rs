@@ -7,6 +7,7 @@ mod radio;
 mod bt;
 mod cal_keys;
 mod cal_wheel;
+mod mixer;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -84,6 +85,7 @@ pub enum Kind {
     Volume,
     Wifi,
     Bt,
+    Mixer,
     Cal,
     Start,
     Menu, // right-click menu of the bar
@@ -93,7 +95,11 @@ pub enum Kind {
 enum Act {
     VolSlide,
     Outputs,
-    Mixer, // the button after the volume slider: Windows' volume mixer, one slider per app
+    Mixer, // the button after the volume slider: built-in Volume Mixer flyout
+    MixerBack,
+    MixerOutputs,
+    AppMute(u64),
+    AppSlide(u64),
     BrightSlide,
     Mute,
     WifiSwitch,
@@ -115,6 +121,7 @@ enum Act {
     Menu(u8),
     MenuClose(u8), // the × of a closable menu row
     MenuHead, // the menu's header when the caller gave it an action (#713)
+    MenuBack, // the menu header's back button on the right (e.g. Audio output returning to Quick / Mixer)
     CalPrev,
     CalNext,
     CalToday,
@@ -218,27 +225,19 @@ fn wstr(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..w.iter().position(|&c| c == 0).unwrap_or(w.len())])
 }
 
-pub fn is_open(k: Kind) -> bool {
-    FLY.get() == Some(k)
-}
+pub fn is_open(k: Kind) -> bool { FLY.get() == Some(k) }
 
 /// The panel or menu that is open.
-pub(crate) fn open_kind() -> Option<Kind> {
-    FLY.get()
-}
+pub(crate) fn open_kind() -> Option<Kind> { FLY.get() }
 
 /// The calendar is open as the month alone, the island's: the bar's clock does not light up for it.
-pub fn month_only() -> bool {
-    FLY.get() == Some(Kind::Cal) && CAL_MINI.get()
-}
+pub fn month_only() -> bool { FLY.get() == Some(Kind::Cal) && CAL_MINI.get() }
 
 pub fn has_text_input() -> bool {
     matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
 }
 
-pub fn any_open() -> bool {
-    FLY.get().is_some()
-}
+pub fn any_open() -> bool { FLY.get().is_some() }
 
 /// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
 pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
@@ -287,9 +286,7 @@ pub(super) fn fly_glass(k: Kind) -> bool { fly_glass_of(style().glass(), k, crat
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").
-pub fn note(s: &str) {
-    NOTE.set(s.to_string());
-}
+pub fn note(s: &str) { NOTE.set(s.to_string()); }
 
 
 /// Shared by the projection tile and Win+P.
