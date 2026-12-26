@@ -19,6 +19,9 @@ mod range_sel;
 mod list_proc;
 mod layout;
 mod paint;
+pub(crate) mod win11;
+use win11::{SORT, SHARE, caption, folder_icon, root_display, tab_display};
+pub(crate) use win11::{window_frame, sort_menu, build_sort_menu};
 mod status;
 mod tips;
 mod chrome;
@@ -30,6 +33,7 @@ mod nav_paint;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use frame::prepare_browser_frame;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;

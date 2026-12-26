@@ -470,6 +470,34 @@ mod new_button_tests {
         let pc = layout(sc(1000), 1);
         assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
     }
+
+    #[test]
+    fn commands_below_navigation() {
+        set_dpi(96);
+        win11::set_test_layout(true);
+        ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
+        let l = layout(sc(900), 1);
+        assert!(l.new.right > l.new.left, "the New button is shown in a folder");
+        assert!(l.new.top > l.reload.bottom);
+        assert_eq!(l.cmds.len(), 5);
+        assert!(l.new.right <= l.cmds[0].left);
+        assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
+        assert!(l.cmds[4].right <= l.sort.left);
+        assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
+        for width in [420, 600, 700, 760, 980, 1920] {
+            let bar = layout(sc(width), 1);
+            assert!(bar.pill.right < bar.search.left && bar.pill.left < bar.pill.right);
+            assert!(bar.view.right <= bar.more.left && bar.more.right <= bar.side.left);
+            assert!(bar.plus.right < sc(width - 138));
+            for (r, key) in [(bar.sort, SORT), (bar.view, VIEW), (bar.search, SEARCH), (bar.side, SIDE)] {
+                assert_eq!(hit(&bar, r.left + 1, r.top + 1), key);
+            }
+        }
+        ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
+        let pc = layout(sc(1000), 1);
+        win11::set_test_layout(false);
+        assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+    }
 }
 
 #[cfg(test)]

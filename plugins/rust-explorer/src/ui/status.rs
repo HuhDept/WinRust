@@ -18,8 +18,8 @@ pub unsafe fn paint_status(h: HWND) {
     let dc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
-    let (top, bottom) = (sc(CHROME_H), cr.bottom - sc(STATUS_H));
+    // The left margin follows the current toolbar height.
+    let (top, bottom) = (win11::height(), cr.bottom - sc(STATUS_H));
     let nav = NAVWND.get() as HWND;
     let mut nw = if cr.right > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get())) } else { 0 };
     if !nav.is_null() {

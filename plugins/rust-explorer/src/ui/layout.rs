@@ -5,7 +5,7 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- layout and hit testing ----------
 
-pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) sort: RECT, pub(crate) share: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
 
 pub(crate) fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
 
@@ -15,7 +15,7 @@ pub(crate) fn new_button_w() -> i32 {
         if c.get() > 0 { return c.get(); }
         let text_w = unsafe {
             let dc = GetDC(ptr::null_mut());
-            let f = font(13, 400, ui_face()) as HFONT;
+            let f = font(if win11::enabled() { 14 } else { 13 }, 400, ui_face()) as HFONT;
             let old = SelectObject(dc, f);
             let label = w(new_label());
             let mut sz: SIZE = std::mem::zeroed();
@@ -25,13 +25,14 @@ pub(crate) fn new_button_w() -> i32 {
             ReleaseDC(ptr::null_mut(), dc);
             sz.cx
         };
-        let width = (text_w + sc(54)).max(sc(74));
+        let width = if win11::enabled() { (text_w + sc(62)).max(sc(90)) } else { (text_w + sc(54)).max(sc(74)) };
         c.set(width);
         width
     })
 }
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
+    if win11::enabled() { return title_layout(cw, n); }
     let (ty0, ty1) = (sc(8), sc(36));
     let tw = ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(44), sc(220));
     let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
@@ -57,7 +58,46 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
         (0..if cw >= sc(980) { CMD_GLYPHS.len() as i32 } else { 5 }).map(|i| { let l = start + i * (bs + sc(4)); rc(l, by0, l + bs, by1) }).collect()
     } else { vec![] };
     let pill = rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1);
-    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, more, cmds }
+    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, more, cmds, sort: RECT::default(), share: RECT::default() }
+}
+
+fn title_layout(cw: i32, n: usize) -> Layout {
+    let (ty0, ty1) = (sc(8), sc(40));
+    let tw = ((cw - sc(208)) / n.max(1) as i32 - sc(4)).clamp(0, sc(240));
+    let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
+    // a tab too narrow for a name beside the cross has one only while it is the active one, as in browsers
+    let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
+    let close = tabs.iter().enumerate().map(|(i, t)| if tw < sc(32) || (tw < sc(72) && i != active) { rc(0, 0, 0, 0) } else { rc(t.right - sc(26), (t.top + t.bottom) / 2 - sc(10), t.right - sc(6), (t.top + t.bottom) / 2 + sc(10)) }).collect();
+    let px = tabs.last().map_or(sc(12), |t| t.right + sc(4));
+    let plus = rc(px, ty0 + sc(2), px + sc(26), ty1 - sc(2));
+    let btn = |i| rc(sc(8 + i * 40), sc(48), sc(44 + i * 40), sc(80));
+    let reload = btn(3);
+    let search = rc(cw - sc(12) - (cw / 4).clamp(sc(100), sc(420)), sc(48), cw - sc(12), sc(80));
+    let pill = rc(sc(172), sc(48), search.left - sc(8), sc(80));
+    let (can_new, drives) = ST.with(|s| s.try_borrow().map_or((false, false), |s| (can_create(&s.dir), this_pc(&s.dir))));
+    let empty = rc(0, 0, 0, 0);
+    let command = |x, w| rc(x, sc(96), x + w, sc(128));
+    let new = if can_new { command(sc(12), new_button_w()) } else { empty };
+    let mut x = if can_new { new.right + sc(20) } else { sc(12) };
+    let wide = cw >= sc(760);
+    let labeled = cw >= sc(900) && (drives || x + sc(282 + 208 + 48 + 112) <= cw);
+    let side = if labeled { command(cw - sc(112), sc(100)) } else { command(cw - sc(48), sc(36)) };
+    let w = if wide { sc(104) } else { sc(40) };
+    let mut cmds = vec![];
+    let mut share = empty;
+    if !drives && x + sc(282) + 2 * w + sc(48) <= side.left {
+        for i in 0..5 {
+            if i == 4 { share = command(x, sc(36)); x += sc(44); }
+            cmds.push(command(x, sc(36)));
+            x += sc(44);
+        }
+        x += sc(16);
+    }
+    let sort = if drives { empty } else { command(x, w) };
+    if !drives { x += w; }
+    let view = command(x, w);
+    let more = command(view.right + sc(8), sc(36));
+    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, sort, share, more, cmds }
 }
 
 pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
@@ -138,9 +178,9 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 }
 
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
-    for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && l.tabs.len() > 1 { return CLOSE + i as i32; } }
+    for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && (win11::enabled() || l.tabs.len() > 1) { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
-    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
+    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SORT, &l.sort), (SHARE, &l.share), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }
@@ -183,14 +223,17 @@ pub fn place_edit(chrome: HWND) {
         if edit.is_null() { return; }
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(chrome, &mut r);
-        let p = layout(r.right, 1).pill;
+        let l = layout(r.right, 1);
+        let typing = win11::enabled() && asking();
+        let p = if typing { l.search } else { l.pill };
         let eh = sc(20);
-        let right_pad = if asking() || searching() {
+        let right_pad = if typing { sc(36) } else if asking() || searching() {
             scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))
         } else {
             sc(16)
         };
-        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
+        let inset = if typing { sc(10) } else { sc(40) };
+        MoveWindow(edit, p.left + inset, (p.top + p.bottom - eh) / 2, (p.right - p.left - inset - right_pad).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
     }
 }
