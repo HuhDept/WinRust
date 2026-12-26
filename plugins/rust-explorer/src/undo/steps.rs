@@ -211,8 +211,9 @@ fn shell_copy_and_redo_record_the_actual_new_files() {
     sh::init();
     let root = std::env::temp_dir().join(format!("rx-shell-copy-history-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let dest = root.join("out");
-    fs::create_dir(&dest).unwrap();
+    fs::create_dir(root.join("out")).unwrap();
+    // Exercise a different spelling from the shell callback on case-insensitive volumes.
+    let dest = if root.join("OUT").is_dir() { root.join("OUT") } else { root.join("out") };
     let source = root.join("notes.txt");
     fs::write(&source, "original").unwrap();
     let target = dest.join("notes.txt");

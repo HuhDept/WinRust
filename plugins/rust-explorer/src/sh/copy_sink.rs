@@ -7,6 +7,7 @@ use windows::{core::*, Win32::UI::Shell::*};
 #[implement(IFileOperationProgressSink)]
 struct CopySink {
     dir: PathBuf,
+    shell_dir: Option<PathBuf>,
     tracker: Tracker,
 }
 
@@ -14,8 +15,10 @@ impl IFileOperationProgressSink_Impl for CopySink_Impl {
     fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, hr: HRESULT, new: Ref<IShellItem>) -> Result<()> {
         if hr.is_ok() && hr != COPYENGINE_S_USER_IGNORED && hr != COPYENGINE_S_MERGE
             && let Some(path) = new.ok().ok().and_then(|it| unsafe { name_of(it, SIGDN_FILESYSPATH) }).map(PathBuf::from)
-            && let Ok(rel) = path.strip_prefix(&self.dir) {
-            self.tracker.copied(rel, &path);
+            && let Some(rel) = path.strip_prefix(&self.dir).ok()
+                .or_else(|| path.strip_prefix(self.shell_dir.as_ref()?).ok()) {
+            // The shell expands short names and adjusts casing. Hash the spelling Undo will use.
+            self.tracker.copied(rel, &self.dir.join(rel));
         }
         Ok(())
     }
@@ -36,9 +39,10 @@ impl IFileOperationProgressSink_Impl for CopySink_Impl {
     fn ResumeTimer(&self) -> Result<()> { Ok(()) }
 }
 
-pub(super) unsafe fn run(fo: IFileOperation, dir: &std::path::Path, tracker: Option<&Tracker>) -> Outcome {
+pub(super) unsafe fn run(fo: IFileOperation, dir: &std::path::Path, dest: Option<&IShellItem>, tracker: Option<&Tracker>) -> Outcome {
     let Some(tracker) = tracker else { return unsafe { perform(fo) } };
-    let sink: IFileOperationProgressSink = CopySink { dir: dir.to_owned(), tracker: tracker.clone() }.into();
+    let shell_dir = dest.and_then(|it| unsafe { name_of(it, SIGDN_FILESYSPATH) }).map(PathBuf::from);
+    let sink: IFileOperationProgressSink = CopySink { dir: dir.to_owned(), shell_dir, tracker: tracker.clone() }.into();
     // A provider without progress events gets no verified entries. Undo leaves them alone.
     unsafe {
         let cookie = fo.Advise(&sink).ok();

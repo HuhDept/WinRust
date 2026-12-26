@@ -140,7 +140,7 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
 
 pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf, tracker: Option<&crate::undo::copies::Tracker>) -> Outcome {
     unsafe {
-        let run = || -> Result<IFileOperation> {
+        let run = || -> Result<(IFileOperation, Option<IShellItem>)> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
             fo.SetOperationFlags(match op {
@@ -167,10 +167,10 @@ pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &Path
                     _ => fo.DeleteItem(&it, None)?,
                 }
             }
-            Ok(fo)
+            Ok((fo, dest))
         };
         match run() {
-            Ok(fo) => super::copy_sink::run(fo, to, tracker),
+            Ok((fo, dest)) => super::copy_sink::run(fo, to, dest.as_ref(), tracker),
             Err(e) => failed(e),
         }
     }
@@ -204,7 +204,7 @@ pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 
 pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: Option<&crate::undo::copies::Tracker>) -> Outcome {
     unsafe {
-        let run = || -> Result<IFileOperation> {
+        let run = || -> Result<(IFileOperation, IShellItem)> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
             fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?;
@@ -212,10 +212,10 @@ pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: O
             let name = to.file_name().ok_or_else(Error::empty)?;
             let name: Vec<u16> = name.encode_wide().chain([0]).collect();
             fo.CopyItem(&item(&from.to_path_buf())?, &dest, PCWSTR(name.as_ptr()), None)?;
-            Ok(fo)
+            Ok((fo, dest))
         };
         match run() {
-            Ok(fo) => super::copy_sink::run(fo, to.parent().unwrap(), tracker),
+            Ok((fo, dest)) => super::copy_sink::run(fo, to.parent().unwrap(), Some(&dest), tracker),
             Err(e) => Outcome::Failed(e.message()),
         }
     }
