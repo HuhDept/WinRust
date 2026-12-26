@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 pub(super) const UW_W: f32 = 520.0;
-pub(super) const UW_H: f32 = 628.0;
+pub(super) const UW_H: f32 = 688.0;
 pub(super) const WM_UPD_DONE: u32 = WM_APP + 20;
 pub(super) const WARN_AMBER: u32 = rgb(240, 173, 78);
 
@@ -19,6 +19,8 @@ pub(super) const ID_AUTO: usize = 3;
 pub(super) const ID_RESTART_SEL: usize = 4;
 pub(super) const ID_RESTART_ALL: usize = 5;
 pub(super) const ID_NOTIFY: usize = 6;
+pub(super) const ID_DEV: usize = 7;
+pub(super) const ID_VER_LINK: usize = 8;
 pub(super) const ID_ROW_BASE: usize = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,10 @@ pub(super) struct State {
     pub(super) checked: Option<u64>,
     pub(super) auto_on: bool,
     pub(super) notify_on: bool,
+    pub(super) dev_on: bool,
+    pub(super) dev_build: Option<i18n::dev_updates::DevBuild>,
+    pub(super) retry_refresh: bool,
+    pub(super) epoch: u64,
     // Single clean progress bar (shown while updating or restarting, matching WinRust Setup).
     pub(super) prog_active: bool,
     pub(super) prog_label: String,
@@ -61,11 +67,11 @@ pub(super) fn px(v: f32) -> i32 {
     (v * SCALE.get()).round() as i32
 }
 
-pub(super) fn status_box() -> Box4 { [24.0, 74.0, UW_W - 24.0, 114.0] }
-pub(super) fn row_auto() -> Box4 { [24.0, 122.0, UW_W - 24.0, 166.0] }
-pub(super) fn row_notify() -> Box4 { [24.0, 172.0, UW_W - 24.0, 216.0] }
+pub(super) fn status_box() -> Box4 { [24.0, 74.0, UW_W - 24.0, 124.0] }
+pub(super) fn row_auto() -> Box4 { [24.0, 132.0, UW_W - 24.0, 176.0] }
+pub(super) fn row_notify() -> Box4 { [24.0, 182.0, UW_W - 24.0, 226.0] }
 pub(super) fn list_box(prog_active: bool) -> Box4 {
-    let top = if prog_active { 266.0 } else { 250.0 };
+    let top = if prog_active { 326.0 } else { 310.0 };
     [24.0, top, UW_W - 24.0, UW_H - 72.0]
 }
 pub(super) fn row_h() -> f32 { 23.0 }
@@ -111,6 +117,12 @@ pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp
     }
     if inside(row_notify()) {
         return Some(ID_NOTIFY);
+    }
+    if inside(super::channel::row_dev()) {
+        return Some(ID_DEV);
+    }
+    if inside(super::channel::header_ver_box()) && i18n::install::installed_dev_build().is_some() {
+        return Some(ID_VER_LINK);
     }
     if restart_mode {
         let vis = comp_count.min(max_visible_rows(prog_active));

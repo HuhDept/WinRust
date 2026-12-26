@@ -21,6 +21,8 @@ const TASK: &str = "WinRust-update";
 const UPDATER_LNK: &str = "WinRust Updater";
 
 mod apply;
+mod channel_logic;
+mod dev_channel;
 mod locks;
 mod settings;
 mod release_targets;
@@ -35,6 +37,7 @@ use stage2::*;
 use watch::*;
 
 pub(crate) use apply::{autoupdate, autoupdate_apply};
+pub(crate) use dev_channel::{DevProbeOutcome, probe_dev_outcome, probe_stable_version_readonly, retry_plugin_refresh, return_to_stable, set_channel, wait_for_next_stable};
 pub(crate) use settings::{
     manual_check, probe_latest, set_autoupdate, set_notify_only, sync_updater_presence,
     tracked_version, updater_sync,
