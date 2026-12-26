@@ -190,11 +190,47 @@ pub(super) fn alt_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
+/// Stuck Win keys to release on a non-Win key-down or foreground switch, skipping remote desktop sessions.
+pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
+    if remote_fg { return 0; }
+    super::synth::stuck_win(seen, system)
+}
+
 /// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
 pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
     if remote_fg || switching { return 0; }
     let stuck = stuck_alt(seen, system);
     if ctrl_down { stuck & !2 } else { stuck }
+}
+
+/// Only swallow a key-down during stuck-modifier recovery when a synthetic release was actually queued and the key
+/// itself is not another modifier (eating a modifier desyncs its own tracked state; eating when blocked freezes input).
+pub(super) fn should_swallow_on_recovery(queued: bool, is_modifier: bool) -> bool {
+    queued && !is_modifier
+}
+
+/// Swallow a fresh `Win` down when `SendInput` is blocked, unless Windows already considers that `Win` key stuck down
+/// (then the hardware press+release must pass through so Windows clears its stuck state).
+pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool) -> bool {
+    blocked && !sys_down
+}
+
+/// True when a `Win+<key>` chord requested `0xE8` masking during this `Win` hold and `kb-synth` has not confirmed it yet.
+pub(super) fn chord_needs_masked_release(chord_needs_e8: bool, session: u64, masked_session: u64) -> bool {
+    chord_needs_e8 && session != 0 && masked_session != session
+}
+
+/// Tracks consecutive `RecoverRelease` attempts where `SendInput` returned success yet the key stayed logically down
+/// (UIPI or kernel anti-cheat silent drop): two consecutive drops trip `SENDINPUT_BLOCKED` so recovery never loops.
+pub(super) fn drop_streak_blocks(still_stuck: bool, streak: u8) -> (u8, bool) {
+    if !still_stuck { return (0, false); }
+    let next = streak.saturating_add(1);
+    (next, next >= 2)
+}
+
+/// Windows UIPI blocks `SendInput` to higher-integrity targets and to UIAccess targets at the same integrity level.
+pub(super) fn uipi_blocks_send_input(my_il: u32, my_uiaccess: bool, fg_il: u32, fg_uiaccess: bool) -> bool {
+    fg_il > my_il || (fg_il == my_il && fg_uiaccess && !my_uiaccess)
 }
 
 #[test]
