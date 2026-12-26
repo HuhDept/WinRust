@@ -139,6 +139,10 @@ path = "src/install/explorer/service_state.rs"
 name = "explorer-guests"
 path = "src/install/explorer/guests.rs"
 
+[[test]]
+name = "explorer-overlay-setup"
+path = "src/install/explorer/overlay_setup.rs"
+
 [workspace.lints.clippy]
 # Handles are raw pointers everywhere in this WinAPI code; the rest are layout taste, not bugs.
 not_unsafe_ptr_arg_deref = "allow"
