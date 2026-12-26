@@ -1,5 +1,5 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
-//! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, and Copy.
+//! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, Upload, and Copy.
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
@@ -43,6 +43,7 @@ pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
 use draw::{current_sel_bar, current_top_bar, draw_rrect};
 use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, ToolGroup, TopAction, TopBarLayout};
+use super::shotup::Expiry;
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
@@ -114,6 +115,8 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) hover_menu: Option<Tool>,
     pub(in crate::clip) shape_tool: Tool,
     pub(in crate::clip) privacy_tool: Tool,
+    pub(in crate::clip) hover_expiry: Option<Expiry>,
+    pub(in crate::clip) upload_menu: bool,
     pub(in crate::clip) top_bar: TopBarLayout,
     pub(in crate::clip) open_at: Instant,
     pub(in crate::clip) sel_bar_at: Option<Instant>,
@@ -200,6 +203,7 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", ar: "تثبيت", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.", fr: "Épingler", de: "Anheften", tr: "Sabitle")),
         SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", ar: "تحرير", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.", fr: "Modifier", de: "Bearbeiten", tr: "Düzenle")),
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", ar: "حفظ", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet")),
+        SelAction::Upload => ("\u{E898}", t!("Загр.", "Upload", ar: "رفع", tw: "上傳", zh: "上传", es: "Subir", uk: "Завантаж.", fr: "Envoyer", de: "Hochladen", tr: "Yükle")),
         SelAction::Ocr => ("\u{E8FE}", "OCR"),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", ar: "نسخ", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala")),
         SelAction::Clear => ("\u{E8BB}", ""),
@@ -259,6 +263,18 @@ fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
     }
     assert!(capture_key(0x43, false, false, false, true).is_none());
 }
+/// The label of an upload expiry choice.
+impl St { pub(in crate::clip) fn close_upload(&mut self) { self.upload_menu = false; self.hover_expiry = None; } }
+
+pub(in crate::clip) fn expiry_label(e: Expiry) -> &'static str {
+    match e {
+        Expiry::H1 => t!("1 час", "1 hour", ar: "ساعة واحدة", tw: "1 小時"),
+        Expiry::H12 => t!("12 часов", "12 hours", ar: "12 ساعة", tw: "12 小時"),
+        Expiry::H24 => t!("24 часа", "24 hours", ar: "24 ساعة", tw: "24 小時"),
+        Expiry::H72 => t!("72 часа", "72 hours", ar: "72 ساعة", tw: "72 小時"),
+    }
+}
+
 pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
     match h {
         Handle::NW | Handle::SE => IDC_SIZENWSE,

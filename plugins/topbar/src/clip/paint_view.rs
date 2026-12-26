@@ -151,10 +151,13 @@ pub(super) unsafe fn paint(hw: HWND) {
                 let label = if s.video { label } else { "" };
                 let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
+                let is_menu = act == SelAction::Upload && s.upload_menu;
                 let st = if is_primary {
                     BtnStyle { fg: on_accent(), bg: Some(pal.accent) }
                 } else if is_active {
                     BtnStyle { fg: pal.text, bg: None }
+                } else if is_menu {
+                    BtnStyle { fg: pal.text, bg: Some(pal.active) }
                 } else if is_hover {
                     BtnStyle { fg: pal.text, bg: Some(pal.hover) }
                 } else {
@@ -183,6 +186,26 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
         lens::paint(hdc, s);
+
+        // Upload expiry menu
+        if let Some(um) = current_upload_menu(s)
+            && um.menu.intersects(paint_r)
+        {
+            draw_rrect(hdc, um.menu, pal.bg, Some(pal.line), (10.0 * s.scale).round() as i32);
+            SetBkMode(hdc, TRANSPARENT as i32);
+            let old_f = SelectObject(hdc, s.f_ui);
+            for (e, r) in um.items {
+                if s.hover_expiry == Some(e) {
+                    draw_rrect(hdc, r, pal.hover, None, (6.0 * s.scale).round() as i32);
+                }
+                SetTextColor(hdc, if s.hover_expiry == Some(e) { pal.text } else { pal.dim });
+                let txt = crate::wide(expiry_label(e));
+                let inner = (10.0 * s.scale).round() as i32;
+                let mut tr = RECT { left: r.left + inner, top: r.top, right: r.right - inner, bottom: r.bottom };
+                DrawTextW(hdc, txt.as_ptr(), -1, &mut tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
+            SelectObject(hdc, old_f);
+        }
         if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {
             let width = (410.0 * s.scale) as i32;
             let (cx, cy) = ((sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2);
