@@ -82,9 +82,20 @@ pub fn installed_version() -> Option<String> {
     installed_version_in(&home(), arp.as_deref())
 }
 
-/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate != 0`). Defaults to `true` when missing.
+/// Whether official GitHub releases ship native binaries for `arch` (`std::env::consts::ARCH`).
+pub const fn releases_fit_arch(arch: &str) -> bool {
+    matches!(arch.as_bytes(), b"x86_64")
+}
+
+/// Whether automatic updates are enabled given CPU release support and the `AutoUpdate` registry DWORD.
+/// Official releases are x64-only, so non-x64 builds keep automatic updates off and never enable the task.
+pub const fn autoupdate_enabled_for(releases_fit_cpu: bool, reg_value: Option<u32>) -> bool {
+    releases_fit_cpu && !matches!(reg_value, Some(0))
+}
+
+/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate != 0`) and official releases match this CPU.
 pub fn autoupdate_enabled() -> bool {
-    crate::reg::get_dword(ARP_KEY, "AutoUpdate") != Some(0)
+    autoupdate_enabled_for(RELEASES_FIT_CPU, crate::reg::get_dword(ARP_KEY, "AutoUpdate"))
 }
 
 /// Whether the background watcher should only notify (ask before installing) instead of silently installing updates.
@@ -367,5 +378,22 @@ mod tests {
         // A later invalid latest= line clears an earlier valid one.
         let (_, latest, _) = parse_update_state("latest=v0.9.0\nlatest=v9.9.9 --lang=en\n");
         assert_eq!(latest, None);
+    }
+
+    #[test]
+    fn autoupdate_policy_disables_scheduled_updates_on_non_x64_builds() {
+        assert!(releases_fit_arch("x86_64"));
+        assert!(!releases_fit_arch("aarch64"));
+        assert!(!releases_fit_arch("x86"));
+
+        // x64: enabled by default (missing or non-zero), disabled only when registry is 0.
+        assert!(autoupdate_enabled_for(true, None));
+        assert!(autoupdate_enabled_for(true, Some(1)));
+        assert!(!autoupdate_enabled_for(true, Some(0)));
+
+        // ARM64 / non-x64: always disabled regardless of registry state so x64 releases cannot overwrite native binaries.
+        assert!(!autoupdate_enabled_for(false, None));
+        assert!(!autoupdate_enabled_for(false, Some(1)));
+        assert!(!autoupdate_enabled_for(false, Some(0)));
     }
 }

@@ -7,7 +7,7 @@ pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
 
 /// Releases carry x64 exes only. A build for another CPU must not take them: the updater would replace its native programs
 /// with emulated ones. Such a build is updated by building a newer one and running it.
-pub const RELEASES_FIT_CPU: bool = cfg!(target_arch = "x86_64");
+pub const RELEASES_FIT_CPU: bool = super::releases_fit_arch(std::env::consts::ARCH);
 
 /// What the update checks answer when `RELEASES_FIT_CPU` is false.
 pub fn no_release_for_cpu() -> String {
