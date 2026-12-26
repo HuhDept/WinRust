@@ -255,7 +255,7 @@ impl Data {
 }
 
 fn system_user() -> &'static str {
-    t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА", de: "SYSTEM")
+    t!("СИСТЕМА", "SYSTEM", ar: "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", es: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА", de: "SYSTEM", it: "SYSTEM")
 }
 
 fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {

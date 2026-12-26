@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code-Signier-Richtlinie</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b> · <a href="README.it.md">Italiano</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust-Desktop im Stil Normal: Rust Explorer und Einstellungen über einer blau-orangen Tapete, unten die Leiste mit App-Symbolen, CPU und Speicher" width="100%"></p>
 
@@ -63,7 +63,7 @@
 
 ## Warum WinRust
 
-<p align="center"><b>185×</b> schnellere Suche · <b>46 MB</b> Shell-Speicher · <b>13</b> Stile · <b>14</b> Sprachen</p>
+<p align="center"><b>185×</b> schnellere Suche · <b>46 MB</b> Shell-Speicher · <b>13</b> Stile · <b>15</b> Sprachen</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Umkehrbar</b><br>Jeder Wert wird vor der Änderung gespeichert und beim Deinstallieren zurückgesetzt. Ein Knopf entfernt alles.</td>
-<td width="33%" valign="top"><b>Ihres</b><br>Dreizehn Stile plus gespeicherte Designs, darunter das Liquid-Glass-Dock „Oxid“ (BETA), jede Farbe, die Leiste an jeder Kante, 14 Sprachen.</td>
+<td width="33%" valign="top"><b>Ihres</b><br>Dreizehn Stile plus gespeicherte Designs, darunter das Liquid-Glass-Dock „Oxid“ (BETA), jede Farbe, die Leiste an jeder Kante, 15 Sprachen.</td>
 <td width="33%" valign="top"><b>Gemeinsam</b><br>Hilfe, Ideen und Setups auf Englisch und Russisch auf <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -112,7 +112,7 @@ Wenn die UAC-Abfrage nach dem Passwort **eines anderen Administrators** fragt, l
 
 **Manuelles Update:** Laden Sie die neue `WinRust.exe` von der Releases-Seite herunter, führen Sie sie als Administrator aus und drücken Sie auf der ersten Seite **Aktualisieren…** (erscheint, wenn sich mindestens eine installierte Komponente vom Installationsprogramm unterscheidet): Abweichende Komponenten sind angehakt, haken Sie ab, was bleiben soll, und drücken Sie **Aktualisieren**. Ihre Einstellungen und die gespeicherten ursprünglichen Windows-Werte bleiben erhalten.
 
-Das Installationsprogramm ist auf Englisch. In seiner Ecke gibt es ein Sprach-Auswahlmenü – English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية (ein Text ohne Übersetzung erscheint auf Englisch); dieselbe Liste steckt hinter dem Zahnrad der Leiste (**Leisteneinstellungen → Sprache**), und rust-settings hat sie auf der Seite Personalisierung (**Sprache der Oberfläche**). Die Wahl wird in `%ProgramData%\WinRust\lang.txt` gespeichert (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`); jedes laufende WinRust-Programm wechselt innerhalb einer Sekunde, ohne Neustart (ein Fenster, das manche Texte beim Öffnen erzeugt, etwa Menüs oder Spaltenköpfe, zeigt sie beim nächsten Öffnen in der neuen Sprache).
+Das Installationsprogramm ist auf Englisch. In seiner Ecke gibt es ein Sprach-Auswahlmenü – English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Italiano (ein Text ohne Übersetzung erscheint auf Englisch); dieselbe Liste steckt hinter dem Zahnrad der Leiste (**Leisteneinstellungen → Sprache**), und rust-settings hat sie auf der Seite Personalisierung (**Sprache der Oberfläche**). Die Wahl wird in `%ProgramData%\WinRust\lang.txt` gespeichert (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `it`); jedes laufende WinRust-Programm wechselt innerhalb einer Sekunde, ohne Neustart (ein Fenster, das manche Texte beim Öffnen erzeugt, etwa Menüs oder Spaltenköpfe, zeigt sie beim nächsten Öffnen in der neuen Sprache).
 
 </details>
 
@@ -445,7 +445,7 @@ src/            das Installationsprogramm (plugin-launcher.exe)
   main.rs         die Plugin-Tabelle PLUGINS: Name, Texte, Install/Uninstall-Paar, Symbol
   install/        was jedes Plugin ändert und wie es rückgängig gemacht wird (eine Datei pro Plugin)
   cli.rs, ui.rs   die Befehlszeile und das Fenster; beide rufen dieselben Installationsfunktionen auf
-common/         winrust-common: Sprachumschaltung (t!/tf!: 14 Sprachen), UI-Stile und -Paletten, reg.exe-Ausgabeparser, NTFS-MFT-Leser
+common/         winrust-common: Sprachumschaltung (t!/tf!: 15 Sprachen), UI-Stile und -Paletten, reg.exe-Ausgabeparser, NTFS-MFT-Leser
 plugins/        Quellcode jedes Plugins, jeweils ein eigenes Crate
 ReShell/        reshell (Desktop-Hotkeys, Sicherheitsnetz für topbar), wird mit topbar mitgeliefert
 payload.txt     die in das Installationsprogramm eingebetteten exes und wohin der Build sie legt
@@ -456,7 +456,7 @@ Alles ist ein Cargo-Workspace (eine `Cargo.lock`, jede exe in `target\release`).
 
 ### Eine Sprache hinzufügen
 
-`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` und `tf!(…)` geben jeden Text in der aktuellen Sprache zurück. Russisch und Englisch sind Pflicht; die anderen sind optional (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`, `ar:`) und zeigen den englischen Text, wenn sie fehlen. Die Sprachen sind das Enum `Lang` in `common/src/i18n.rs`.
+`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` und `tf!(…)` geben jeden Text in der aktuellen Sprache zurück. Russisch und Englisch sind Pflicht; die anderen sind optional (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`, `ar:`, `it:`) und zeigen den englischen Text, wenn sie fehlen. Die Sprachen sind das Enum `Lang` in `common/src/i18n.rs`.
 
 ### Build
 

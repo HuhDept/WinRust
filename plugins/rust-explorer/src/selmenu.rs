@@ -13,16 +13,16 @@ pub(super) unsafe fn append(m: HMENU) {
     let any = ST.with_borrow(|st| st.rows.iter().any(|r| !r.hdr));
     let selected = put(list, LVM_GETSELECTEDCOUNT, 0, 0) > 0;
     let rows = [
-        (ALL, any, "\u{E8B3}", format!("{}\tCtrl+A", t!("Выделить все", "Select all", ar: "تحديد الكل", ja: "すべて選択", pt: "Selecionar tudo", zh: "全选", cs: "Vybrat vše", es: "Seleccionar todo", de: "Alles auswählen", fr: "Sélectionner tout", tr: "Tümünü seç", tw: "全選", ko: "모두 선택", uk: "Виділити все"))),
-        (NONE, selected, "\u{E8E6}", t!("Снять выделение", "Select none", ar: "إلغاء التحديد", ja: "選択解除", pt: "Limpar seleção", zh: "全部取消", cs: "Zrušit výběr", es: "No seleccionar nada", de: "Nichts auswählen", fr: "Ne rien sélectionner", tr: "Hiçbirini seçme", tw: "全部不選", ko: "선택 안 함", uk: "Зняти виділення").to_string()),
-        (INVERT, any, "\u{E8AB}", t!("Обратить выделение", "Invert selection", ar: "عكس التحديد", ja: "選択の切り替え", pt: "Inverter seleção", zh: "反向选择", cs: "Invertovat výběr", es: "Invertir selección", de: "Auswahl umkehren", fr: "Inverser la sélection", tr: "Seçimi ters çevir", tw: "反向選擇", ko: "선택 영역 반전", uk: "Обернути виділення").to_string()),
+        (ALL, any, "\u{E8B3}", format!("{}\tCtrl+A", t!("Выделить все", "Select all", ar: "تحديد الكل", ja: "すべて選択", pt: "Selecionar tudo", zh: "全选", cs: "Vybrat vše", es: "Seleccionar todo", de: "Alles auswählen", fr: "Sélectionner tout", tr: "Tümünü seç", tw: "全選", ko: "모두 선택", uk: "Виділити все", it: "Seleziona tutto"))),
+        (NONE, selected, "\u{E8E6}", t!("Снять выделение", "Select none", ar: "إلغاء التحديد", ja: "選択解除", pt: "Limpar seleção", zh: "全部取消", cs: "Zrušit výběr", es: "No seleccionar nada", de: "Nichts auswählen", fr: "Ne rien sélectionner", tr: "Hiçbirini seçme", tw: "全部不選", ko: "선택 안 함", uk: "Зняти виділення", it: "Deseleziona tutto").to_string()),
+        (INVERT, any, "\u{E8AB}", t!("Обратить выделение", "Invert selection", ar: "عكس التحديد", ja: "選択の切り替え", pt: "Inverter seleção", zh: "反向选择", cs: "Invertovat výběr", es: "Invertir selección", de: "Auswahl umkehren", fr: "Inverser la sélection", tr: "Seçimi ters çevir", tw: "反向選擇", ko: "선택 영역 반전", uk: "Обернути виділення", it: "Inverti selezione").to_string()),
     ];
     unsafe {
         let sub = CreatePopupMenu();
         for (id, live, glyph, label) in rows {
             if live { menu::item(sub, id, glyph, &label, false) } else { menu::item_off(sub, id, glyph, &label) }
         }
-        menu::submenu(m, "\u{E762}", t!("Выделение", "Select", ar: "تحديد", ja: "選択", pt: "Selecionar", zh: "选择", cs: "Vybrat", es: "Seleccionar", de: "Auswählen", fr: "Sélection", tr: "Seç", tw: "選取", ko: "선택", uk: "Виділення"), sub);
+        menu::submenu(m, "\u{E762}", t!("Выделение", "Select", ar: "تحديد", ja: "選択", pt: "Selecionar", zh: "选择", cs: "Vybrat", es: "Seleccionar", de: "Auswählen", fr: "Sélection", tr: "Seç", tw: "選取", ko: "선택", uk: "Виділення", it: "Selezione"), sub);
     }
 }
 
