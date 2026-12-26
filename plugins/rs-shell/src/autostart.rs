@@ -45,14 +45,19 @@ pub(crate) struct Entry {
 
 /// Keep Run order and use the quoted folder spelling for shared entries.
 pub(crate) fn entries(run: Vec<String>, folder: Vec<String>) -> Vec<Entry> {
+    entries_with(run, folder, command::expand_env)
+}
+
+fn entries_with(run: Vec<String>, folder: Vec<String>, expand: impl Fn(&str) -> String) -> Vec<Entry> {
     // Only compare whole folder paths as Windows paths. Slashes and dots in arguments are significant.
     let paths: HashSet<_> = folder.iter().map(|c| PathBuf::from(c.trim_matches('"').to_lowercase())).collect();
     let mut indices = HashMap::<String, usize>::new();
     let mut list: Vec<Entry> = Vec::new();
     for (commands, from_run) in [(run, true), (folder, false)] {
         for cmd in commands {
-            let path = cmd.strip_prefix('"').and_then(|s| s.strip_suffix('"')).filter(|s| !s.contains('"')).unwrap_or(&cmd);
-            let mut key = if from_run { command::expand_env(path).to_lowercase() } else { path.to_lowercase() };
+            let expanded = from_run.then(|| expand(&cmd));
+            let line = expanded.as_deref().unwrap_or(&cmd);
+            let mut key = line.strip_prefix('"').and_then(|s| s.strip_suffix('"')).filter(|s| !s.contains('"')).unwrap_or(line).to_lowercase();
             if let Some(folder_path) = paths.get(Path::new(&key)) {
                 key = folder_path.to_string_lossy().into_owned();
             }
@@ -133,17 +138,22 @@ pub(crate) fn session_value(name: &str) -> bool {
     session_info().is_some_and(|info| reg::exists(&format!(r"HKCU\{info}\{name}"), None))
 }
 
-/// Tells ShellAppRuntime this session's Run keys are done. Without the marker it runs them itself, including the entries
-/// turned off in Task Manager. Volatile like Explorer's own: it must be gone at the next sign-in.
-pub(crate) fn mark_autostart_done() {
+pub(crate) const DIRECT_DONE: &str = "WinRustDirectAutostartDone";
+pub(crate) const OVERLAY_DONE: &str = "WinRustAutostartDone";
+
+/// Both shells handle Run and Startup. Only the overlay replays Store tasks.
+pub(crate) fn mark_autostart_done(marker: &str) {
     mark_session_value("RunStuffHasBeenRun");
+    mark_session_value("StartupHasBeenRun");
+    mark_session_value(marker);
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Markers {
     run: bool,
     folder: bool,
-    pub(crate) handled: bool,
+    pub(crate) commands_handled: bool,
+    pub(crate) store_handled: bool,
 }
 
 pub(crate) fn session_markers() -> Markers {
@@ -153,10 +163,12 @@ pub(crate) fn session_markers() -> Markers {
 
 fn read_markers(exists: impl Fn(&str, Option<&str>) -> bool) -> Markers {
     let ran = |name: &str| exists(name, None) && !exists(name, Some(winrust_common::settings::AUTOSTART_SUPPRESSED));
+    let store_handled = exists(OVERLAY_DONE, None);
     Markers {
         run: ran("RunStuffHasBeenRun"),
         folder: ran("StartupHasBeenRun"),
-        handled: exists("WinRustAutostartDone", None),
+        commands_handled: store_handled || exists(DIRECT_DONE, None),
+        store_handled,
     }
 }
 
@@ -271,7 +283,7 @@ pub(crate) fn missing_autostart<'a>(expected: &'a [String], seen: &HashSet<Strin
 
 /// A later overlay start must not reopen apps the user closed (#1296).
 pub(crate) fn fallback_commands(list: &[Entry], seen: &HashSet<String>, markers: Markers) -> Vec<String> {
-    if markers.handled { return Vec::new(); }
+    if markers.commands_handled { return Vec::new(); }
     list.iter().filter(|e| match watch(&e.cmd) {
         Watch::Process(name) => !seen.contains(&name),
         Watch::Other if !e.folder => false,
@@ -310,6 +322,18 @@ mod tests {
     }
 
     #[test]
+    fn direct_startup_prevents_repeat_commands_but_leaves_store_for_the_overlay() {
+        let list = entries(vec!["cmd /c echo ready".into(), r"C:\a.exe".into()], vec![r#""C:\Startup\sync.cmd""#.into()]);
+        for (done, store_handled) in [(DIRECT_DONE, false), (OVERLAY_DONE, true)] {
+            let markers = read_markers(|name, value| name == "RunStuffHasBeenRun" || (name == done && value.is_none()));
+            assert!(!markers.run); // ShellAppRuntime's suppression marker
+            assert!(markers.commands_handled);
+            assert_eq!(markers.store_handled, store_handled);
+            assert!(fallback_commands(&list, &HashSet::new(), markers).is_empty());
+        }
+    }
+
+    #[test]
     fn elevated_scripts_use_the_session_user_launcher() {
         let cmd = winrust_common::launch::system_program("cmd");
         for args in [r#"/d /s /c ""C:\My Scripts\sync.cmd" a.exe""#, r#"/d /c start "" "\\server\share\start.lnk""#] {
@@ -332,6 +356,18 @@ mod tests {
         let list = entries(vec![script.into(), format!("{script} -extra")], vec![folder]);
         assert_eq!(list.len(), 2);
         assert!(list[0].run && list[0].folder);
+        assert!(list[1].run && !list[1].folder);
+    }
+
+    #[test]
+    fn variable_with_a_quoted_startup_path_merges_only_without_arguments() {
+        let folder = r#""C:\My Startup\sync.cmd""#;
+        let list = entries_with(vec!["%JOB%".into(), r#"%JOB% "extra""#.into()], vec![folder.into()],
+            |cmd| cmd.replace("%JOB%", folder));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].cmd, folder);
+        assert!(list[0].run && list[0].folder);
+        assert_eq!(list[1].cmd, r#"%JOB% "extra""#);
         assert!(list[1].run && !list[1].folder);
     }
 
@@ -374,8 +410,8 @@ mod tests {
             (true, false, vec![unseen, shortcut]),
             (true, true, vec![unseen]),
         ] {
-            assert_eq!(fallback_commands(&list, &seen, Markers { run, folder, handled: false }), expected);
-            assert!(fallback_commands(&list, &seen, Markers { run, folder, handled: true }).is_empty());
+            assert_eq!(fallback_commands(&list, &seen, Markers { run, folder, ..Markers::default() }), expected);
+            assert!(fallback_commands(&list, &seen, Markers { run, folder, commands_handled: true, store_handled: true }).is_empty());
         }
     }
 

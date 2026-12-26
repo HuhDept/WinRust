@@ -1,6 +1,6 @@
 use crate::autostart::{
     autostart, expected_autostart, fallback_commands, same_session, store,
-    mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
+    OVERLAY_DONE, mark_autostart_done, missing_autostart, record_running, start_night_light,
     session_markers, session_value,
 };
 use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
@@ -145,7 +145,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new())
     };
-    let mut pending = if replace && !session_value("WinRustAutostartDone") { store::enabled() } else { vec![] };
+    let mut pending = if replace && !session_value(OVERLAY_DONE) { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
@@ -186,11 +186,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     let processes = winrust_common::proc::list();
                     record_running(&mut seen_procs, &processes);
                     store::observe(&mut pending, &processes);
-                    if markers.handled { pending.clear(); }
+                    if markers.store_handled { pending.clear(); }
                     let missing_cmds = fallback_commands(&list, &seen_procs, markers);
-                    mark_autostart_done();
-                    mark_session_value("StartupHasBeenRun");
-                    mark_session_value("WinRustAutostartDone");
+                    mark_autostart_done(OVERLAY_DONE);
                     if !pending.is_empty() {
                         start_app_runtime();
                         runtime_check = Some(Instant::now());
