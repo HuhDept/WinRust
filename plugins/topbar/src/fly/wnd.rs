@@ -201,7 +201,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if defer_close_for_drag(hw, k) {
                 return 0;
-            } else if crate::run::suppressing_stock_start()
+            } else if k == Kind::Start
+                && crate::run::suppressing_stock_start()
                 && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
             {
                 RECLAIM_TRIES.set(8);

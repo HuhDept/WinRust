@@ -46,7 +46,7 @@ fn reg(args: &[&str]) -> Option<String> {
 fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => { if !bootstrap() { run_shell(); } 0 }
+        [] => { if !bootstrap() && overlay_boot::claim_supervisor() { run_shell(); } 0 }
         ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }
         ["--dry-run"] => {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", ar: "سياسة سطح المكتب: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));

@@ -293,6 +293,8 @@ A escolha fica em `%ProgramData%\WinRust\style.txt`.
 
 Para um dock flutuante verde-azulado, acrescente as duas linhas de [Mist Teal](assets/themes/mist-teal.txt) em `%ProgramData%\WinRust\themes.txt` (UTF-8) e abra **Configurações da barra → Visuais salvos** para escolher **Mist Teal Light** ou **Mist Teal Dark**.
 
+[Resource colors](assets/themes/resource-colors.txt) traz mais dez, que se acrescentam do mesmo jeito: **Resource Blue**, **Purple**, **Green**, **Amber** e **Red**, cada um em Light e Dark. Há uma cor para cada recurso do PC: CPU, memória, disco, rede e GPU. Elas colorem a barra, o gerenciador de arquivos, a pesquisa e ferramentas como o Bloco de Notas e a Calculadora; o Gerenciador de Tarefas mantém as próprias cores. Para criar o seu, copie uma linha e mude o nome e os valores `RRGGBB`.
+
 Para o visual acompanhar o Windows: **Configurações da barra → Visuais salvos → Seguir o Windows**, escolha um visual salvo para **Light** e **Dark**. A WinRust segue o modo de **aplicativos** do Windows; escolher **Usar visual fixo** ou aplicar um tema diretamente sai da troca automática.
 
 O arquivo opcional `%ProgramData%\WinRust\windows-looks.txt` aceita `light=<nome>` e `dark=<nome>`, um por linha. Um par incompleto ou visual excluído mantém o visual fixo.

@@ -314,6 +314,8 @@ Stil seçimi `%ProgramData%\WinRust\style.txt` dosyasına kaydedilir.
 
 Turkuaz tonlarında yüzen bir çubuk için [Mist Teal](assets/themes/mist-teal.txt) dosyasındaki iki satırı UTF-8 biçimindeki `%ProgramData%\WinRust\themes.txt` dosyasının sonuna ekleyin. **Çubuk ayarları → Kayıtlı görünümler** bölümünden **Mist Teal Light** veya **Mist Teal Dark** seçin.
 
+[Resource colors](assets/themes/resource-colors.txt) aynı şekilde eklenen on görünüm daha sunar: **Resource Blue**, **Purple**, **Green**, **Amber** ve **Red**, her biri Light ve Dark olarak. Bilgisayarın her kaynağı için bir renk vardır: işlemci, bellek, disk, ağ ve GPU. Çubuğu, dosya yöneticisini, aramayı ve Not Defteri ile Hesap Makinesi gibi araçları renklendirirler; Görev Yöneticisi kendi renklerini korur. Kendi görünümünüz için bir satırı kopyalayıp adını ve `RRGGBB` değerlerini değiştirin.
+
 Alt+Tab ve görev çubuğu pencere önizlemelerinin kenarlarını yarı saydam yapmak için çubuk ayarlarının saydamlık bölümünde **Saydam önizleme arka planı** seçeneğini açın. Pencere kartları, başlıklar ve canlı küçük resimler opak kalır. Bu seçenek varsayılan olarak kapalıdır ve **Çubuk opaklığı** ayarından bağımsızdır.
 
 </details>

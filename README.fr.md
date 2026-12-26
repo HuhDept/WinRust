@@ -297,6 +297,8 @@ Le choix est enregistré dans `%ProgramData%\WinRust\style.txt`.
 
 Pour un dock flottant turquoise, ajoutez les deux lignes de [Mist Teal](assets/themes/mist-teal.txt) à `%ProgramData%\WinRust\themes.txt` (fichier texte UTF-8). Ouvrez **Bar settings → Saved looks**, puis choisissez **Mist Teal Light** ou **Mist Teal Dark**.
 
+[Resource colors](assets/themes/resource-colors.txt) en ajoute dix autres de la même façon : **Resource Blue**, **Purple**, **Green**, **Amber** et **Red**, chacune en Light et Dark. Il y a une couleur par ressource d’un PC : processeur, mémoire, disque, réseau et GPU. Elles colorent la barre, le gestionnaire de fichiers, la recherche et des outils comme le Bloc-notes et la Calculatrice ; le Gestionnaire des tâches garde ses propres couleurs. Pour créer la vôtre, copiez une ligne et changez son nom et les valeurs `RRGGBB`.
+
 Activez **Transparent preview background** dans les paramètres de la barre (section transparence) pour rendre translucides les bords d’Alt+Tab et des aperçus de fenêtres de la barre des tâches. Les cartes, titres et miniatures restent opaques. Cette option est désactivée par défaut et indépendante de **Bar opacity**.
 
 </details>
