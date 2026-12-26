@@ -20,6 +20,22 @@ fn select(e: HWND, range: CHARRANGE) {
     unsafe { SetFocus(e) };
 }
 
+/// What is selected, for the Find box: None for nothing, for several lines and for more than one would search for.
+pub(super) fn selected_words(e: HWND) -> Option<String> {
+    const MOST: i32 = 200;
+    let sel = selection(e);
+    if !(1..=MOST).contains(&(sel.cpMax - sel.cpMin)) {
+        return None;
+    }
+    let mut b = [0u16; MOST as usize + 1];
+    send(e, EM_GETSELTEXT, 0, b.as_mut_ptr() as isize);
+    one_line(from_w(&b))
+}
+
+fn one_line(s: String) -> Option<String> {
+    (!s.trim().is_empty() && !s.contains(['\r', '\n', '\u{b}'])).then_some(s)
+}
+
 /// The next match after the selection, or the one before it; past the end the search goes on from the other side.
 fn find(back: bool) -> bool {
     let needle = w(&FIND.with_borrow(|f| f.0.clone()));
@@ -83,7 +99,15 @@ pub(super) fn insert_now() {
 
 #[cfg(test)]
 mod tests {
-    use super::skip;
+    use super::{one_line, skip};
+
+    #[test]
+    fn only_words_of_one_line_go_into_the_find_box() {
+        assert_eq!(one_line("two words".into()).as_deref(), Some("two words"));
+        for s in ["", "  ", "a\rb", "a\nb", "line\r"] {
+            assert_eq!(one_line(s.into()), None, "{s:?}");
+        }
+    }
 
     #[test]
     fn a_line_starts_after_the_line_ends_before_it() {

@@ -15,7 +15,7 @@ use windows_sys::Win32::{
 use winrust_common::{t, tf};
 
 pub(super) fn ask_find() -> bool {
-    let last = FIND.with_borrow(|f| f.0.clone());
+    let last = moves::selected_words(edit()).unwrap_or_else(|| FIND.with_borrow(|f| f.0.clone()));
     let Some(s) = prompt(main_h(), t!("Найти", "Find", tw: "尋找", uk: "Знайти", es: "Buscar", fr: "Rechercher", de: "Suchen", tr: "Bul"), &last) else { return false };
     FIND.with_borrow_mut(|f| f.0 = s);
     true
