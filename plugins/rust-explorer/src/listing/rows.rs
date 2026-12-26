@@ -173,6 +173,7 @@ fn row_eq(a: &Row, b: &Row) -> bool {
     a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.display_date == b.display_date && a.grp == b.grp
 }
 
+#[cfg(test)]
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
     shown.len() != fresh.len() || shown.iter().zip(fresh).any(|(a, b)| !row_eq(a, b))
 }
