@@ -39,10 +39,19 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
-        for (i, it) in n.iter().enumerate() {
+        let mut i = 0;
+        while let Some(it) = n.get(i) {
+            if it.tile {
+                let cnt = n[i..].iter().take_while(|x| x.tile).count();
+                nav_grid::paint(dc, &n[i..i + cnt], y, cr.right, i, hot, here, n.get(i + cnt).is_some_and(|x| x.sec.is_none()));
+                y += nav_grid::block_h(cr.right, cnt);
+                i += cnt;
+                continue;
+            }
             if it.path.as_os_str().is_empty() {
                 paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
                 y += sc(spacing.nav_head);
+                i += 1;
                 continue;
             }
             let hgt = nav_h(it);
@@ -84,9 +93,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 SelectObject(dc, f_small);
                 text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
-            if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
-            if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
+            if is_pin(i) && gap == Some(i - first_pin()) { gap_line(dc, y); }
+            if is_pin(i) && gap == Some(i + 1 - first_pin()) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin
             y += hgt;
+            i += 1;
         }
     });
     nav_bar::paint(dc, &cr);
@@ -97,34 +107,6 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
-}
-
-pub(crate) unsafe fn stop_nav_anim(h: HWND) {
-    NAV_ANIM_T.set(0);
-    if NAV_ANIM_ON.replace(false) {
-        KillTimer(h, 5);
-        timer_precise(false);
-    }
-}
-
-pub(crate) unsafe fn step_nav_anim(h: HWND) {
-    let t = now();
-    let prev = NAV_ANIM_T.replace(t);
-    let dt = if prev == 0 { 0.008 } else { ((t.saturating_sub(prev)) as f32 / 1000.0).clamp(0.002, 0.05) };
-    let target = nav_w_cur() as f32;
-    let cur = nav_w_vis();
-    let diff = target - cur;
-    if diff.abs() <= 0.6 {
-        NAV_W_VIS.set(target);
-        stop_nav_anim(h);
-    } else {
-        let alpha = 1.0 - (-dt * 42.0).exp();
-        NAV_W_VIS.set(cur + diff * alpha);
-        winrust_common::frames::next(h, 5);
-    }
-    let mut pr: RECT = std::mem::zeroed();
-    GetClientRect(GetParent(h), &mut pr);
-    layout_nav_and_list(pr.right, pr.bottom);
 }
 
 pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -167,7 +149,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             if nav_bar::drag(h, y) { return 0; }
             let grip = NAVDRAG.get().is_none() && nav_on_grip(h, x);
             let bar = nav_bar::point(h, NAVDRAG.get().is_none() && nav_bar::hit(h, x));
-            let k = if grip || bar { -1 } else { nav_row_at(y).map_or(-1, |i| i as i32) };
+            let k = if grip || bar { -1 } else { nav_row_at(x, y).map_or(-1, |i| i as i32) };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
@@ -210,16 +192,16 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_RBUTTONUP => {
             if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
-                if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
+                if let Some((i, path)) = nav_at(x, y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
-                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
+                    crate::nav_menu(GetParent(h), path, (first_pin()..first_pin() + PIN_COUNT.get()).contains(&i), i, at);
                 }
             }
         }
         WM_MBUTTONDOWN => {
             if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
-                if let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
+                if let Some((i, _)) = nav_at(x, y).filter(|(_, p)| can_open_nav_in_tab(p)) {
                     PRESS.set((5000 + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);
                     PostMessageW(GetParent(h), WM_UI, 30, i as isize);
@@ -238,7 +220,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(h, ptr::null(), 0);
             } else if nav_bar::hit(h, x) {
                 nav_bar::press(h, y);
-            } else if let Some(i) = nav_row_at(y) {
+            } else if let Some(i) = nav_row_at(x, y) {
                 if let Some(sec) = NAV.with_borrow(|n| n.get(i).and_then(|it| it.sec)) {
                     set_section_folded(sec, !section_folded(sec));
                     NAVHOT.set(-1);
@@ -268,9 +250,9 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(h, ptr::null(), 0);
                 if !moving {
                     // a click: the pin opens, as other rows do on the press
-                    if nav_hit(y) == Some(i) { PostMessageW(GetParent(h), WM_UI, 20, i as isize); }
+                    if nav_hit(x, y) == Some(i) { PostMessageW(GetParent(h), WM_UI, 20, i as isize); }
                 } else if let (Some(gap), Some(path)) = (gap, nav_path(i)) {
-                    let (from, to) = (i - FIRST_PIN, pins::drop_place(i - FIRST_PIN, gap));
+                    let (from, to) = (i - first_pin(), pins::drop_place(i - first_pin(), gap));
                     if to != from { crate::move_pin(GetParent(h), &path, to); }
                 }
             }
