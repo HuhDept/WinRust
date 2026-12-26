@@ -43,11 +43,22 @@ pub(crate) fn network_rows() -> Vec<Row> {
     if !adapters.is_empty() {
         rows.push(Row::Header(t!("Подключения", "Connections", ar: "الاتصالات", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення").into()));
     }
+    let multi_ad = adapters.len() > 1;
+    let dns_hint = net::dns::selected_adapter_from(&adapters).map(|ad| net::dns::preset_hint(ad, !multi_ad));
     for a in adapters {
         let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
         let details = if open { a.details() } else { vec![] };
         rows.push(Row::Adapter(a, open));
         rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
+    }
+    if let Some(hint) = dns_hint {
+        rows.push(Row::Header("DNS".into()));
+        if multi_ad {
+            rows.push(Row::Cycle(t!("Адаптер", "Adapter", ar: "المحوّل", ja: "アダプター", pt: "Adaptador", zh: "适配器", cs: "Adaptér", es: "Adaptador", de: "Adapter", fr: "Carte réseau", tr: "Bağdaştırıcı", tw: "介面卡", ko: "어댑터", uk: "Адаптер").into(), net::dns::adapter_text, Op::DnsAdapter));
+        }
+        let preset_row = Row::Cycle(t!("DNS-сервер", "DNS server", ar: "خادم DNS", ja: "DNS サーバー", pt: "Servidor DNS", zh: "DNS 服务器", cs: "Server DNS", es: "Servidor DNS", de: "DNS-Server", fr: "Serveur DNS", tr: "DNS sunucusu", tw: "DNS 伺服器", ko: "DNS 서버", uk: "DNS-сервер").into(), net::dns::preset_text, Op::DnsPreset);
+        rows.push(Row::Hint(Box::new(preset_row), hint));
+        rows.push(Row::Cycle(t!("Адреса DNS", "DNS addresses", ar: "عناوين DNS", ja: "DNS アドレス", pt: "Endereços DNS", zh: "DNS 地址", cs: "Adresy DNS", es: "Direcciones DNS", de: "DNS-Adressen", fr: "Adresses DNS", tr: "DNS adresleri", tw: "DNS 位址", ko: "DNS 주소", uk: "Адреси DNS").into(), net::dns::addresses_text, Op::DnsCustom));
     }
     let radio = data.radio;
     RADIO.set(radio);

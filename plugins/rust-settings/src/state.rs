@@ -49,7 +49,7 @@ pub(crate) struct App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-pub(crate) const PAGE_KEYS: [&[&str]; 16] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
+pub(crate) const PAGE_KEYS: [&[&str]; 16] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 pub(crate) const NET_PAGE: usize = 3;
 pub(crate) const BT_PAGE: usize = 4;
