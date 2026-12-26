@@ -85,6 +85,12 @@ pub(crate) fn brightness_at(last: i32, x: i32, span: Span) -> (i32, Option<i32>)
     (v, (v != last).then_some(v))
 }
 
+/// Muting leaves the endpoint level intact. Compare clicks with the thumb at zero
+/// so pressing it preserves that level for unmute.
+pub(crate) fn shown_volume((level, muted): (i32, bool)) -> i32 {
+    if muted { 0 } else { level.clamp(0, 100) }
+}
+
 /// The volume a pointer at `x` picks on `span`, and the level to write only when it
 /// differs from `last` so fast drags avoid redundant audio endpoint COM calls (#1128).
 pub(crate) fn volume_at(last: i32, x: i32, span: Span) -> (i32, Option<i32>) {
@@ -94,7 +100,7 @@ pub(crate) fn volume_at(last: i32, x: i32, span: Span) -> (i32, Option<i32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Span, brightness_at, capsule_draw, track_draw, volume_at};
+    use super::{Span, brightness_at, capsule_draw, shown_volume, track_draw, volume_at};
 
     #[test]
     fn a_brightness_drag_takes_effect_as_it_moves() {
@@ -109,6 +115,17 @@ mod tests {
         // rounding avoids float-floor drift (e.g. (29.0f32 / 100.0 * 100.0) as i32 == 28)
         assert_eq!(brightness_at(29, 29, s), (29, None));
         assert_eq!(brightness_at(50, 75, Span::new(0.0, 200.0)), (38, Some(38)));
+    }
+
+    #[test]
+    fn pressing_the_muted_thumb_preserves_the_saved_level() {
+        let s = Span::track(64, 296, 10, 56);
+        let shown = shown_volume((60, true));
+        assert_eq!(shown, 0);
+        assert_eq!(volume_at(shown, s.thumb_px(0.0), s), (0, None));
+        // Moving to the saved level must still issue a write to unmute.
+        assert_eq!(volume_at(shown, s.thumb_px(0.6), s), (60, Some(60)));
+        assert_eq!(volume_at(shown_volume((60, false)), s.thumb_px(0.6), s), (60, None));
     }
 
     #[test]

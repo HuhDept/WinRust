@@ -120,7 +120,8 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         y += 44;
     }
     if let Some(rc) = at(Act::VolSlide) {
-        slider(y, rc, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
+        let vpct = crate::slider::shown_volume((vol, muted));
+        slider(y, rc, vpct as f32 / 100.0, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
     }
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {

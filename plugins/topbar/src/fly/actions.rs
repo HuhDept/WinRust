@@ -8,7 +8,7 @@ pub(super) fn slide_pick(k: Kind, mac: bool, a: Act, last: i32, x: i32, rect: RE
 }
 
 pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
-    let last = if a == Act::VolSlide { VOL.get().0 } else { BRIGHT.get() };
+    let last = if a == Act::VolSlide { crate::slider::shown_volume(VOL.get()) } else { BRIGHT.get() };
     let (v, write) = slide_pick(k, crate::mac(), a, last, x, rect);
     if a != Act::VolSlide {
         BRIGHT.set(v);

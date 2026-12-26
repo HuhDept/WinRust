@@ -38,7 +38,7 @@ pub(in crate::fly::draw) unsafe fn paint_volume(dc: HDC, w: i32, h: i32, f_txt: 
     let mute_rc = rs[1].0;
     let vol_rc = rs[2].0;
     let (vol, muted) = VOL.get();
-    let vpct = if muted { 0 } else { vol.clamp(0, 100) };
+    let vpct = crate::slider::shown_volume((vol, muted));
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
 
