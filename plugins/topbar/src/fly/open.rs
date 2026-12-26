@@ -181,7 +181,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             if glass {
                 crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
             } else {
-                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
+                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { crate::paint::atmosphere::fade(1.0) }, LWA_ALPHA); // starts invisible, anim_step fades it in
             }
             if k == Kind::Start {
                 // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them

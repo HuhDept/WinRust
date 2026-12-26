@@ -63,7 +63,7 @@
 
 ## Por qué WinRust
 
-<p align="center">Búsqueda <b>185×</b> más rápida · <b>46 MB</b> de memoria del shell · <b>13</b> estilos · <b>14</b> idiomas</p>
+<p align="center">Búsqueda <b>185×</b> más rápida · <b>46 MB</b> de memoria del shell · <b>13</b> estilos · <b>15</b> idiomas</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversible</b><br>Cada valor se guarda antes de cambiarlo y se restaura al desinstalar. Un solo botón lo quita todo.</td>
-<td width="33%" valign="top"><b>A tu gusto</b><br>Trece estilos más los aspectos guardados, incluido el dock Liquid Glass Oxid (BETA), cualquier color, la barra en cualquier borde, 14 idiomas.</td>
+<td width="33%" valign="top"><b>A tu gusto</b><br>Trece estilos más los aspectos guardados, incluido el dock Liquid Glass Oxid (BETA), cualquier color, la barra en cualquier borde, 15 idiomas.</td>
 <td width="33%" valign="top"><b>En compañía</b><br>Ayuda, ideas y configuraciones en inglés y ruso en <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -112,7 +112,7 @@ Si UAC pide la contraseña de **otro administrador**, los ajustes por usuario (e
 
 **Actualización manual:** descarga el nuevo `WinRust.exe` de la página de versiones, ejecútalo como administrador y pulsa **Actualizar…** en la primera página (aparece cuando al menos un componente instalado difiere del que trae el instalador): los componentes que difieren salen marcados; desmarca lo que deba quedarse como está y pulsa **Actualizar**. Tus ajustes y los valores originales de Windows guardados se conservan.
 
-El instalador está en inglés. En su esquina hay un desplegable de idioma — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية (un texto sin traducción se muestra en inglés) —; la misma lista está tras el engranaje de la barra (**Configuración de la barra → Idioma**), y rust-settings la tiene en su página Personalización (**Idioma de la interfaz**). La elección se guarda en `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`); todos los programas de WinRust en ejecución cambian en menos de un segundo, sin necesidad de reiniciar (una ventana que genera algunos textos al abrirse, como menús o encabezados de columna, los muestra en el nuevo idioma la próxima vez que se abre).
+El instalador está en inglés. En su esquina hay un desplegable de idioma — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (un texto sin traducción se muestra en inglés) —; la misma lista está tras el engranaje de la barra (**Configuración de la barra → Idioma**), y rust-settings la tiene en su página Personalización (**Idioma de la interfaz**). La elección se guarda en `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); todos los programas de WinRust en ejecución cambian en menos de un segundo, sin necesidad de reiniciar (una ventana que genera algunos textos al abrirse, como menús o encabezados de columna, los muestra en el nuevo idioma la próxima vez que se abre).
 
 </details>
 
@@ -447,7 +447,7 @@ src/            the installer (plugin-launcher.exe)
   main.rs         the plugin table PLUGINS: name, texts, install/uninstall pair, icon
   install/        what each plugin changes and how it is undone (one file per plugin)
   cli.rs, ui.rs   the command line and the window; both call the same install functions
-common/         winrust-common: language switch (t!/tf!: 14 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
+common/         winrust-common: language switch (t!/tf!: 15 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
 plugins/        sources of every plugin, each its own crate
 ReShell/        reshell (desktop hotkeys, topbar safety net), ships with topbar
 payload.txt     the exes embedded into the installer, and where the build puts them
