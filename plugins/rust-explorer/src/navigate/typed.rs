@@ -10,8 +10,8 @@ pub(crate) fn typed_path(raw: &str, dir: &Path) -> PathBuf {
     below(raw, dir, |p| p.is_dir() || zipx::split_zip(p).is_some()).unwrap_or_else(|| address_path(raw))
 }
 
-/// `raw` seen from `dir`. A single word is only taken for a folder that is there (`is_folder`): otherwise it is a command,
-/// and a program lying in the folder must not run in the place of the command of that name.
+/// `raw` seen from `dir`. A single word is only taken for a folder that is there (`is_folder`), never for a file: it goes on
+/// as a command then.
 fn below(raw: &str, dir: &Path, is_folder: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let network = raw.starts_with(r"\\") || raw.starts_with("//");
     if raw.is_empty() || network || raw.contains(':') || raw.starts_with('%') || !dir.is_absolute() { return None; }
