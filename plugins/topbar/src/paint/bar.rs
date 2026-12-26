@@ -212,7 +212,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if vol_slot() > 0 && !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, icon_sc(19).min(sc(SYS_VOL)), pal().text) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-        text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+        if crate::tray_grid::active() {
+            crate::tray_grid::ink_glyph(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text });
+        } else {
+            text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+        }
     }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
@@ -227,13 +231,21 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             fill(dc, RECT { left: x + bw + sc(1), top: by + sc(3), right: x + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1)); // terminal nub
         }
         SelectObject(dc, f_txt);
-        text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
+        if crate::tray_grid::active() {
+            crate::tray_grid::ink_text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
+        } else {
+            text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
+        }
     }
     // the connected devices' batteries (mouse, headset, controller) after the PC's own
     let mut xd = xv + sc(vol_slot()) + if pct >= 0 { sc(SYS_BAT) } else { 0 };
     for d in devs {
         SelectObject(dc, f_glyph);
-        text(dc, d.glyph, cell(xd, sc(22)), pal().text, DT_CENTER);
+        if crate::tray_grid::active() {
+            crate::tray_grid::ink_glyph(dc, d.glyph, cell(xd, sc(22)), pal().text);
+        } else {
+            text(dc, d.glyph, cell(xd, sc(22)), pal().text, DT_CENTER);
+        }
         SelectObject(dc, f_txt);
         text(dc, &format!("{}%", d.pct), cell(xd + sc(24), sc(SYS_DEV - 24)), if d.pct <= 15 { BAD } else { pal().text }, DT_LEFT);
         xd += sc(SYS_DEV);
