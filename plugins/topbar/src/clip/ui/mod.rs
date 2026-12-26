@@ -6,7 +6,7 @@ mod hit;
 
 pub(crate) use types::{Mode, Tool, ToolGroup, TopAction, SelAction, Handle, DragKind, Rect, RectF, Stroke, TopBarLayout, SelBarLayout};
 pub(crate) use layout::{ease_out_cubic, anim_offset, lerp_rect, indicator_rect, top_bar_layout, selection_layout, group_tools, dim_chip_rect};
-pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
+pub(crate) use hit::{hit_top_bar, hit_sel_bar, top_rect, sel_tool_rect, sel_tool_indicator_rect, hit_handle, apply_resize, apply_move, pin_aspect_rect, window_at, arrow_wings};
 
 #[cfg(test)]
 mod tests {
@@ -77,6 +77,9 @@ mod tests {
         let privacy = sel_tool_rect(&bar, Tool::Blur).unwrap();
         assert_eq!(privacy.w(), 44);
         assert_eq!(sel_tool_rect(&bar, Tool::Redact), Some(privacy));
+        assert_eq!(sel_tool_indicator_rect(&bar, Tool::Pen, 1.0), sel_tool_rect(&bar, Tool::Pen));
+        let shapes_ind = sel_tool_indicator_rect(&bar, Tool::Rect, 1.0).unwrap();
+        assert_eq!((shapes_ind.left, shapes_ind.right), (shapes.left + 3, shapes.right - 13));
         assert!(bar.items.windows(2).all(|p| p[0].1.right < p[1].1.left));
 
         let hide_privacy = [(SelAction::Tool(Tool::Blur), false), (SelAction::Tool(Tool::Redact), false)];

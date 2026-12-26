@@ -16,6 +16,18 @@ pub(crate) fn sel_tool_rect(layout: &SelBarLayout, tool: Tool) -> Option<Rect> {
     layout.items.iter().find(|(a, _)| *a == target).map(|(_, r)| *r)
 }
 
+/// Icon slot of a tool button for the bottom accent indicator (excludes the dropdown chevron on grouped buttons).
+pub(crate) fn sel_tool_indicator_rect(layout: &SelBarLayout, tool: Tool, scale: f32) -> Option<Rect> {
+    let r = sel_tool_rect(layout, tool)?;
+    if ToolGroup::of(tool).is_some() {
+        let pad_l = (3.0 * scale.max(1.0)).round() as i32;
+        let chev_w = (13.0 * scale.max(1.0)).round() as i32;
+        Some(Rect { left: r.left + pad_l, right: (r.right - chev_w).max(r.left + pad_l), ..r })
+    } else {
+        Some(r)
+    }
+}
+
 /// Hit-tests the 4 corners and 4 edges of `sel` within `radius` pixels.
 pub(crate) fn hit_handle(sel: Rect, pt: (i32, i32), radius: i32) -> Option<Handle> {
     let near = |a: i32, b: i32| (a - b).abs() <= radius;

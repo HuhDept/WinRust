@@ -162,8 +162,13 @@ pub(super) unsafe fn paint(hw: HWND) {
                 };
                 draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
             }
-            let ind_from = if s.tool_anim.is_some() { tool_from } else { tool_to };
-            if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
+            let ind_to = s.tool.and_then(|t| ui::sel_tool_indicator_rect(sb, t, s.scale));
+            let ind_from = if s.tool_anim.is_some() {
+                s.tool_anim.and_then(|(opt, _)| opt.and_then(|t| ui::sel_tool_indicator_rect(sb, t, s.scale)))
+            } else {
+                ind_to
+            };
+            if let Some(ind) = ui::indicator_rect(ind_from, ind_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
         }
