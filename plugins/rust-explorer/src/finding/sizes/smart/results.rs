@@ -98,6 +98,7 @@ pub(crate) fn deliver(h: HWND, era: u32) {
     }
     put(list, LVM_REDRAWITEMS, first, last as isize);
     unsafe {
+        ui::status_dirty(h);
         ui::folder_size_fits(main, max);
         if SORT_COL.load(Relaxed) == 3 {
             SetTimer(h, RESORT_TIMER, 120, None);

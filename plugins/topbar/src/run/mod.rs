@@ -34,7 +34,7 @@ thread_local! {
 
 pub(crate) use desktops::run_box;
 pub(crate) use synth::{allow_fg, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};
-pub(crate) use desktops::{desktops_menu, step_desktops};
+pub(crate) use desktops::{default_desktop_name, desktops_menu, index_in, step_desktops};
 pub(crate) use hook::kb_hook;
 
 // Windhawk f1-blocker 0.0.3 (d0gkiller87). Foreground exe checked off the keyboard thread.

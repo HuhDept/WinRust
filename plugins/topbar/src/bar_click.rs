@@ -11,7 +11,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     match h {
         // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
         SEARCH if left && lead_keys().iter().filter(|&&k| k == SEARCH).count() > 1 => {
-            fly::toggle(fly::Kind::Start);
+            fly::toggle_click(fly::Kind::Start);
             let bar = BAR.load(Relaxed) as HWND;
             let (mut r, mut c): (RECT, RECT) = (zeroed(), zeroed());
             GetWindowRect(bar, &mut r);
@@ -29,10 +29,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 if !open_launcher() {
                     // killed: restart it; faked Alt+Space opens the window menu (#291)
                     let _ = i18n::launch::program(&exe.to_string_lossy());
-                    fly::toggle(fly::Kind::Start);
+                    fly::toggle_click(fly::Kind::Start);
                 }
             } else {
-                fly::toggle(fly::Kind::Start);
+                fly::toggle_click(fly::Kind::Start);
             }
         }
         // virtual desktops (#83). Task View lives in explorer's shell: without it Win+Tab does nothing (#120), so the button
@@ -58,7 +58,6 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             }
         },
         VOL_I if !left => {
-            fly::close_now();
             if mid {
                 fly::output_menu(false);
             } else {
@@ -94,7 +93,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 if left {
                     fly_toggle();
                 } else if !mid {
-                    choose_shown(); // right-click / two-finger tap: manage which icons stay on the bar
+                    fly_toggle(); // the ellipsis opens the complete tray list directly
                 }
             } else if mid || (left && GetAsyncKeyState(VK_CONTROL as i32) < 0) {
                 if let Some(k) = bar_idx().get(slot - 1).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|x| x.key.clone()))) {
@@ -135,6 +134,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                             }
                         }
                         if manager {
+                            here::expect(""); // a folder window
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
@@ -148,7 +148,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                                 if let Some((w, _)) = hidden {
                                     let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
                                     ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
-                                    bring(w);
+                                    here::bring_here(w);
                                 }
                             } else {
                                 open(&lnk);
@@ -170,9 +170,10 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                 (Some(&w), true) => {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
                     let fg = GetForegroundWindow();
-                    // the button's cached list can miss a window the app made or swapped while in front (#2211):
-                    // when it does, ask whether the foreground window is still the button's app by identity
-                    let active = wins.contains(&fg) || (!fg.is_null() && same_app_window(fg, w));
+                    let active = fg == w || (
+                        BTNS.with_borrow(|buttons| can_infer_active_window(fg, crate::fullscreen::desktop_class(fg), uncombine(), buttons))
+                        && same_app_window(fg, w)
+                    );
                     toggle_window(w, fg, active && IsIconic(fg) == 0);
                 }
                 _ => {}
@@ -180,6 +181,14 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         _ => {}
     }
+}
+
+/// A grouped button's cached list can miss a foreground window the app just made or swapped (#2211).
+/// A window with its own button, including on another monitor, already belongs to that button.
+/// The desktop is no window of an app: it runs in rust-explorer.exe (or explorer.exe) as the folder windows do, and a click
+/// on their button minimized it while it had the focus (#3403).
+fn can_infer_active_window(fg: HWND, desktop: bool, uncombined: bool, buttons: &[Btn]) -> bool {
+    !fg.is_null() && !desktop && !uncombined && !buttons.iter().any(|b| b.wins.contains(&fg))
 }
 
 /// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
@@ -216,5 +225,37 @@ mod tray_click_tests {
         assert_eq!(tray_click_kind(BAT_I, true), Some(fly::Kind::Quick));
         assert_eq!(tray_click_kind(CLOCK, true), None);
         assert_eq!(tray_click_kind(NONE, false), None);
+    }
+}
+
+#[cfg(test)]
+mod window_click_tests {
+    use super::*;
+
+    fn button(w: HWND, mon: isize) -> Btn {
+        Btn { pin: None, wins: vec![w], icon: null_mut(), mon, title: String::new() }
+    }
+
+    #[test]
+    fn a_foreground_window_on_another_button_cannot_activate_this_one() {
+        let clicked = 1usize as HWND;
+        let foreground = 2usize as HWND;
+        assert!(!can_infer_active_window(foreground, false, true, &[button(clicked, 0), button(foreground, 0)]));
+        assert!(!can_infer_active_window(foreground, false, false, &[button(clicked, 0), button(foreground, 1)]));
+    }
+
+    #[test]
+    fn only_grouped_buttons_can_infer_membership_of_unlisted_windows() {
+        let foreground = 2usize as HWND;
+        let buttons = [button(1usize as HWND, 0)];
+        assert!(can_infer_active_window(foreground, false, false, &buttons));
+        assert!(!can_infer_active_window(foreground, false, true, &buttons));
+        assert!(!can_infer_active_window(null_mut(), false, false, &buttons));
+    }
+
+    #[test]
+    fn the_desktop_is_never_the_active_window_of_the_file_managers_button() {
+        let buttons = [button(1usize as HWND, 0)];
+        assert!(!can_infer_active_window(2usize as HWND, true, false, &buttons));
     }
 }

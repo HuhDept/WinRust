@@ -25,7 +25,9 @@ pub(crate) fn fill(i: usize) {
 
 /// The network was read in its thread.
 pub(crate) unsafe fn net_arrived(hwnd: HWND) {
-    if APP.with_borrow(|a| a.page == NET_PAGE) {
+    if APP.with_borrow(|a| a.page == NET_PAGE && !a.home) {
+        let offline = netdata::get().is_some_and(|d| wifi_offline(&d.adapters, &d.networks));
+        winrust_common::portal::update(offline);
         unsafe { show_page(hwnd) }
     } else {
         let rows = network_rows();
@@ -178,7 +180,7 @@ pub(crate) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
     } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
         topbar_opts::home_max_scroll(cw, ch, a.dpi.max(1))
     } else {
-        max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), ch * 96 / a.dpi.max(1))
+        max_scroll(a.pages.get(a.page).map_or(&[][..], |p| p.rows.as_slice()), ch * 96 / a.dpi.max(1))
     }
 }
 

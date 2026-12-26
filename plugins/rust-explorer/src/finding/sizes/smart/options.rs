@@ -134,6 +134,7 @@ pub(crate) fn changed(h: HWND, clear: bool) {
         st.list
     });
     unsafe {
+        ui::status_dirty(h);
         InvalidateRect(list, std::ptr::null(), 0);
     }
     details::refresh();

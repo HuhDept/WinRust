@@ -7,13 +7,13 @@ use super::*;
 /// What a row is called; None for the pictures (they are found by the header above them).
 pub(super) fn label(row: &Row) -> Option<&str> {
     match row {
-        Row::Toggle { label, .. } | Row::Info(label, _) | Row::Progress(label, _) | Row::Cycle(label, ..) | Row::Slider(label, _) | Row::Item(label, ..) | Row::Switch(label, ..) | Row::State(label, ..) | Row::Header(label) => Some(label),
+        Row::Toggle { label, .. } | Row::Info(label, _) | Row::Progress(label, _) | Row::Cycle(label, ..) | Row::Slider(label, ..) | Row::Item(label, ..) | Row::Switch(label, ..) | Row::State(label, ..) | Row::Header(label) => Some(label),
         Row::Adapter(ad, _) => Some(&ad.name),
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
-        Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => None,
+        Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => None,
     }
 }
 
@@ -118,9 +118,12 @@ pub(super) unsafe fn open(hwnd: HWND, page: usize, section: String, name: String
             if section.is_empty() { return; }
         }
         APP.with_borrow_mut(|a| {
-            if let Some(i) = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name)).filter(|_| !name.is_empty()) {
-                a.scroll = ROW_H * (i as i32 - 1).max(0); // the row above it, often its header, shows too
-                a.found = Some((section, name));
+            if !name.is_empty() {
+                let top = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name).map(|i| row_top(&p.rows, i.saturating_sub(1))));
+                if let Some(top) = top {
+                    a.scroll = top; // the row above it, often its header, shows too
+                    a.found = Some((section, name));
+                }
             }
         });
         fx::FX.with_borrow_mut(|f| f.jump());
@@ -213,5 +216,14 @@ mod tests {
         assert_eq!((place(rows, "Output", "Volume"), place(rows, "Input", "Volume")), (Some(1), Some(3)));
         assert_eq!(place(rows, "Renamed", "Volume"), Some(1));
         assert_eq!((place(rows, "", "Input"), place(rows, "Input", "Gone"), place(rows, "", "")), (Some(2), None, None));
+    }
+
+    #[test]
+    fn wallpaper_fit_row_is_searchable_on_wallpapers_page() {
+        let wall = crate::rows::pages_for(|i| i == WALL_PAGE);
+        let fit_name = label(&backdrop::fit_row()).unwrap().to_string();
+        let hits = hits_with(&wall, &fit_name, |_| true);
+        assert!(hits.iter().any(|h| h.page == WALL_PAGE && h.name == fit_name));
+        assert!(place(&wall[WALL_PAGE].rows, &hits[0].section, &fit_name).is_some());
     }
 }

@@ -65,9 +65,10 @@ impl App {
         if self.run_rect.get() != r || self.run_input.visible() != show {
             self.run_rect.set(r);
             let lg = |v: i32| (v as f64 / s).round() as i32;
-            self.run_input.set_position(lg(r.l) + 2, lg(r.t) + 4);
-            self.run_input.set_size((lg(r.w()) - 4).max(40) as u32, 22);
-            self.run_input.handle.hwnd().into_iter().for_each(sys::cut_border);
+            if let Some(h) = self.run_input.handle.hwnd() {
+                sys::place(h, s, (lg(r.l) + 2, lg(r.t) + 4), ((lg(r.w()) - 4).max(40), 22));
+                sys::cut_border(h);
+            }
             self.run_input.set_visible(show);
         }
     }
@@ -154,8 +155,8 @@ impl App {
         d.cfg.sort = sc;
         d.cfg.desc = sd;
         d.cfg.rules = d.rules.clone();
-        let (p, s) = (self.win.position(), self.win.size());
-        if p.0 > -10000 && s.0 > 100 {
+        let place = self.win.handle.hwnd().map(|h| sys::bounds(h, self.scale));
+        if let Some((p, s)) = place.filter(|(p, s)| p.0 > -10000 && s.0 > 100) {
             d.cfg.pos = p;
             d.cfg.size = s;
         }
@@ -263,7 +264,9 @@ impl App {
         if let Some(s) = self.data.borrow_mut().etw.take() {
             crate::net::stop(s);
         }
-        self.tray.set_visibility(false);
+        if let Ok(mut meter) = self.tray_meter.try_borrow_mut() {
+            meter.close(&self.tray);
+        }
         nwg::stop_thread_dispatch();
     }
 }
