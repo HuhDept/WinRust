@@ -63,13 +63,13 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
         apply_folder_view(view_before.0, view_before.1);
         return
     };
-    if moved && !desk() { folders::visited(&dir); }
+    if moved && !desk() { folders::visited(&dir); ui::history::visit(&dir); }
     load_rows(h, dir, seen, rows, false);
 }
 
 /// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
 pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool)) {
-    folders::visited(&dir);
+    folders::visited(&dir); ui::history::visit(&dir);
     show(h, dir, seen, rows, sort, false);
 }
 

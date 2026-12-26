@@ -215,6 +215,12 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
     text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    let history_visible = searching.is_none() && !asking();
+    if history_visible {
+        let r = history::button(l.pill);
+        glow(dc, history::HISTORY, r, pill(), pal().hover, sc(14), hot == history::HISTORY);
+        text(dc, "\u{E70D}", r, if hot == history::HISTORY { pal().text } else { pal().dim }, DT_CENTER);
+    }
     let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
         let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
         SCOPE_RECT.set(sr);
@@ -232,7 +238,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
     if !focused {
-        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
+        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else if history_visible { history::button(l.pill).left } else { l.pill.right - sc(12) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
             SelectObject(dc, f_txt);

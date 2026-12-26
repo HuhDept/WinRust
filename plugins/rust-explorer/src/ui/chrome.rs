@@ -102,6 +102,10 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             hide_tip(h);
             let l = layout_now();
             let k = hit(&l, x, y);
+            if k == history::HISTORY {
+                if m == WM_LBUTTONDOWN { history::show(GetParent(h), false); }
+                return 0;
+            }
             if k == NONE {
                 if let Some(i) = crumb_at(x, y) {
                     if m == WM_MBUTTONDOWN { // as on a folder in the list

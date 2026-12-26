@@ -109,6 +109,16 @@ pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     chrome::prepare(m);
+    track_popup(h, m, at, 0, false)
+}
+
+/// A dropdown opens immediately. Omit the decorative disabled rows used to pad
+/// context menus: Windows lets the arrow keys land on those invisible rows.
+pub(crate) unsafe fn track_dropdown(h: HWND, m: HMENU, at: POINT, select_first: bool) -> i32 {
+    track_popup(h, m, Some(at), TPM_NOANIMATION, select_first)
+}
+
+unsafe fn track_popup(h: HWND, m: HMENU, at: Option<POINT>, flags: u32, select_first: bool) -> i32 {
     let bg = CreateSolidBrush(pal().bg);
     let mut info: MENUINFO = std::mem::zeroed();
     info.cbSize = size_of::<MENUINFO>() as u32;
@@ -125,7 +135,13 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let (mut dx, mut dy) = (0, 0);
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
-    let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
+    // The address edit consumed the opening Down. Let the native menu loop
+    // handle it so its selection and the next arrow/Enter stay in sync.
+    if select_first {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_DOWN;
+        PostMessageW(h, WM_KEYDOWN, VK_DOWN as usize, 1);
+    }
+    let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | flags, pt.x, pt.y, 0, h, std::ptr::null()));
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
     DestroyMenu(m);
     DeleteObject(bg as _);

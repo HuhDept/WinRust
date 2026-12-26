@@ -18,6 +18,7 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         SEARCH => t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋", uk: "Пошук"),
         VIEW => viewmode::title(),
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表", uk: "Меню теки", ar: "قائمة المجلد"),
+        history::HISTORY => t!("Недавние папки", "Recent folders", ar: "المجلدات الأخيرة", ja: "最近のフォルダー", pt: "Pastas recentes", zh: "最近的文件夹", es: "Carpetas recientes", de: "Zuletzt geöffnete Ordner", fr: "Dossiers récents", tr: "Son klasörler", tw: "最近的資料夾", ko: "최근 폴더", uk: "Нещодавні папки"),
         SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıklayın)", tw: "搜尋範圍（按一下即可切換）", ko: "검색 범위 (클릭하여 전환)", uk: "Область пошуку (натисніть для зміни)", ar: "نطاق البحث (انقر للتبديل)"),
         SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창", uk: "Панель відомостей", ar: "جزء التفاصيل"),
         TABS_PREV => t!("Предыдущие вкладки", "Previous tabs", ar: "علامات التبويب السابقة", ja: "前のタブ", pt: "Guias anteriores", zh: "前面的标签页", cs: "Předchozí karty", es: "Pestañas anteriores", de: "Vorherige Tabs", fr: "Onglets précédents", tr: "Önceki sekmeler", tw: "較早的分頁", ko: "이전 탭", uk: "Попередні вкладки"),
@@ -50,6 +51,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         TABS_PREV => (l.tabs_prev.right > l.tabs_prev.left).then_some(l.tabs_prev),
         TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
         PLUS => (l.plus.right > l.plus.left).then_some(l.plus),
+        history::HISTORY => Some(history::button(l.pill)),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),

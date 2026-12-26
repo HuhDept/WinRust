@@ -25,6 +25,7 @@ mod paint;
 mod status;
 mod tips;
 mod chrome;
+pub(crate) mod history;
 mod nav_pins;
 mod drives;
 mod nav_sections;

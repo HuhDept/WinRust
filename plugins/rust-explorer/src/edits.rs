@@ -70,9 +70,14 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
     }
 }
 
-/// Address bar subclass: Enter / Esc go to the main window, everything else is the normal edit control.
+/// Address bar subclass: Down opens recent folders, Enter / Esc go to the main window.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        if m == WM_KEYDOWN && wp == 0x28 && !ui::asking() && !ui::searching()
+            && winrust_common::shortcuts::current_mods() == 0 {
+            if lp & (1 << 30) == 0 { ui::history::show(GetAncestor(h, GA_ROOT), true); }
+            return 0;
+        }
         if matches!(wp, 13 | 27) && matches!(m, WM_KEYDOWN | WM_CHAR) {
             if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
             return 0; // WM_CHAR swallowed so there is no beep

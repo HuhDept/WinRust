@@ -180,6 +180,7 @@ pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }
+    if !asking() && !searching() && inside(&history::button(l.pill), x, y) { return history::HISTORY; }
     let sr = SCOPE_RECT.get();
     if (asking() || searching()) && sr.right > sr.left && inside(&sr, x, y) { return SCOPE; }
     NONE
@@ -224,7 +225,7 @@ pub fn place_edit(chrome: HWND) {
         let right_pad = if asking() || searching() {
             scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))
         } else {
-            sc(16)
+            sc(40)
         };
         MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
