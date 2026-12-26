@@ -27,7 +27,7 @@ pub(crate) struct Theme {
 const WARN_LIGHT: u32 = rgb(157, 93, 0);
 
 fn warn_for(card: u32) -> u32 {
-    if contrast_on(card) == 0x00101010 { WARN_LIGHT } else { winrust_common::style::WARN }
+    if prefers_dark_text(card) { WARN_LIGHT } else { winrust_common::style::WARN }
 }
 
 fn theme_for(p: &Pal, card: u32, square: bool) -> Theme {
@@ -212,7 +212,7 @@ mod tests {
     fn warning_color_is_readable_on_light_cards_and_unchanged_in_dark_styles() {
         // Avoid Style::Mac.light(), which reads glass.txt from disk; test Mac dark and MAC_LIGHT explicitly.
         for (&s, p) in ALL.iter().zip(&PALS) {
-            let light = matches!(s, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura);
+            let light = s != Style::Mac && s.light();
             let card = if light { rgb(255, 255, 255) } else { mix(p.bg, p.text, 0.06) };
             let t = theme_for(p, card, false);
             if light {
