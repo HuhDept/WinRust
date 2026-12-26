@@ -4,7 +4,7 @@ use crate::{gui::*, richedit::*};
 use std::ptr::null;
 use windows_sys::Win32::{
     Globalization::{DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS},
-    UI::Controls::Dialogs::FR_DOWN,
+    UI::Controls::Dialogs::{FR_DOWN, FR_MATCHCASE},
 };
 use winrust_common::t;
 
@@ -28,12 +28,13 @@ fn find(back: bool) -> bool {
     }
     let e = edit();
     let sel = selection(e);
+    let flags = if back { 0 } else { FR_DOWN } | if CASE.get() { FR_MATCHCASE } else { 0 };
     let starts = if back { [sel.cpMin, i32::MAX] } else { [sel.cpMax, 0] };
     for from in starts {
         let mut f: FINDTEXTEXW = unsafe { std::mem::zeroed() };
         f.chrg = CHARRANGE { cpMin: from, cpMax: if back { 0 } else { -1 } };
         f.lpstrText = needle.as_ptr();
-        if send(e, EM_FINDTEXTEXW, if back { 0 } else { FR_DOWN as usize }, &mut f as *mut _ as isize) >= 0 {
+        if send(e, EM_FINDTEXTEXW, flags as usize, &mut f as *mut _ as isize) >= 0 {
             select(e, f.chrgText);
             return true;
         }
