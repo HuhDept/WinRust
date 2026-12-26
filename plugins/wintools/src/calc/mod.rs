@@ -4,6 +4,7 @@ mod eval;
 mod history;
 mod keys;
 mod num;
+mod units;
 mod ui;
 
 use ui::{Mode, proc, set_mode};
@@ -143,6 +144,21 @@ mod tests {
         assert!((eval(&show(big)).unwrap() / big - 1.0).abs() < 1e-9);
         assert_eq!(show(convert(5, 100.0, 0, 1)), "212");
         assert_eq!(show(convert(0, 1.0, 3, 2)), "1000");
+    }
+
+    #[test]
+    fn the_other_categories_convert_too() {
+        let to = |category: &str, v: f64, from: &str, to: &str| {
+            let all = super::eval::categories();
+            let c = all.iter().position(|c| c.0 == category).unwrap();
+            let unit = |name: &str| all[c].1.iter().position(|u| u.0 == name).unwrap();
+            show(convert(c, v, unit(from), unit(to)))
+        };
+        for (category, v, from, unit, want) in [("Объём", 1.0, "gal (US)", "l", "3.785411784"), ("Объём", 2.0, "cup (US)", "fl oz (US)", "16"), ("Время", 1.0, "wk", "h", "168"), ("Энергия", 1.0, "kWh", "kJ", "3600"),
+            ("Энергия", 1.0, "kcal", "J", "4184"), ("Мощность", 100.0, "kW", "PS", "135.96216173039"), ("Давление", 1.0, "atm", "hPa", "1013.25"), ("Давление", 1.0, "mmHg", "Pa", "133.322387415"), ("Угол", 200.0, "gon", "°", "180")] {
+            assert_eq!(to(category, v, from, unit), want, "{v} {from}");
+        }
+        assert_eq!(to("Угол", std::f64::consts::PI, "rad", "°"), "180");
     }
 
     #[test]
