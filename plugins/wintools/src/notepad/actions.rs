@@ -13,14 +13,12 @@ use windows_sys::Win32::{
     },
 };
 use winrust_common::{t, tf};
-
 pub(super) fn ask_find() -> bool {
     let last = moves::selected_words(edit()).unwrap_or_else(|| FIND.with_borrow(|f| f.0.clone()));
     let Some(s) = prompt(main_h(), t!("Найти", "Find", ar: "بحث", tw: "尋找", uk: "Знайти", es: "Buscar", fr: "Rechercher", de: "Suchen", tr: "Bul"), &last) else { return false };
     FIND.with_borrow_mut(|f| f.0 = s);
     true
 }
-
 pub(super) fn replace() {
     if !ask_find() {
         return;
@@ -50,7 +48,6 @@ pub(super) fn replace() {
         titles();
     }
 }
-
 pub(super) fn choose_font() {
     let mut lf: LOGFONTW = FACE.with_borrow(|f| *f).unwrap_or_else(|| {
         let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
@@ -70,7 +67,6 @@ pub(super) fn choose_font() {
         super::face::keep(&lf);
     }
 }
-
 pub(super) fn zoom(step: i32) {
     ZOOM.set(if step == 0 { 100 } else { (ZOOM.get() as i32 + step).clamp(20, 500) as u32 });
     for d in DOCS.with_borrow(Clone::clone) {

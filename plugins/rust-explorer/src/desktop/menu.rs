@@ -46,10 +46,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let views = CreatePopupMenu();
         viewmode::append(views);
         menu::submenu(menu, "\u{E890}", viewmode::title(), views);
+        start_dir::append(menu, &dir);
         match menu::track(h, menu) as usize {
             0 => {}
             1 => { ui::nav_refresh(); reload_kept(h); }
             id if id >= ownstyle::FIRST => ownstyle::pick(h, id),
+            id if (start_dir::FIRST..=start_dir::LAST).contains(&id) => start_dir::pick(h, id, &dir),
             id => viewmode::pick(h, id),
         }
         return;
@@ -117,6 +119,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ar: "تجميع حسب التاريخ", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組", uk: "Групувати за датою"), group_by(&cur_dir()) == Some(Group::Date));
         menu::item(m, 58, "\u{E7C3}", t!("Группировать по типу", "Group by type", ar: "تجميع حسب النوع", ja: "種類でグループ化", pt: "Agrupar por tipo", zh: "按类型分组", es: "Agrupar por tipo", de: "Nach Typ gruppieren", fr: "Grouper par type", tr: "Türe göre grupla", tw: "依類型分組", ko: "유형별로 그룹화", uk: "Групувати за типом"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ar: "كل المجلدات في نافذة واحدة", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗", uk: "Усі теки в одному вікні"), single_marker().exists());
+        start_dir::append(m, &cur_dir());
         menu::item(m, 47, "\u{E9D9}", t!("Автовычисление размеров папок", "Auto-calculate folder sizes", ar: "حساب أحجام المجلدات تلقائيًا", ja: "フォルダーサイズを自動計算", pt: "Calcular tamanho das pastas automaticamente", zh: "自动计算文件夹大小", es: "Calcular tamaño de carpetas automáticamente", de: "Ordnergrößen automatisch berechnen", fr: "Calculer automatiquement la taille des dossiers", tr: "Klasör boyutlarını otomatik hesapla", tw: "自動計算資料夾大小", ko: "폴더 크기 자동 계산", cs: "Automaticky počítat velikost složek", uk: "Автоматично обчислювати розміри тек"), auto_sizes_marker().exists());
         menu::item(m, 49, "\u{E8B7}", t!("Открывать .zip файлы приложением по умолчанию", "Open .zip files with the default app", ar: "فتح ملفات .zip بالتطبيق الافتراضي", ja: ".zip ファイルを既定のアプリで開く", pt: "Abrir arquivos .zip com o aplicativo padrão", zh: "使用默认应用打开 .zip 文件", cs: "Otevírat soubory .zip ve výchozí aplikaci", es: "Abrir archivos .zip con la aplicación predeterminada", de: ".zip-Dateien mit der Standard-App öffnen", fr: "Ouvrir les fichiers .zip avec l’application par défaut", tr: ".zip dosyalarını varsayılan uygulamayla aç", tw: "使用預設應用程式開啟 .zip 檔案", ko: "기본 앱으로 .zip 파일 열기", uk: "Відкривати .zip файли програмою за замовчуванням"), zip_default_app());
         menu::item(m, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
@@ -200,6 +203,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
         _ if (viewmode::FIRST..=viewmode::CHECKS).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
+        _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),
         44 => return flip_marker(&desktop_menu_theme()),
         49 => return flip_marker(&zip_default_marker()),
         63 => return ask_delete::flip(),

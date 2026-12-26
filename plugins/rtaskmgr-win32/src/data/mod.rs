@@ -220,6 +220,10 @@ impl Data {
             src: Arc::new(Mutex::new(gather::Sources {
                 sys,
                 nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+                nets_read: false,
+                usage: HashMap::new(),
+                moved: HashMap::new(),
+                young: vec![],
                 perf: None,
                 prev: Instant::now(),
                 cpu: Default::default(),

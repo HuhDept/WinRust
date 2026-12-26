@@ -150,9 +150,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             InvalidateRect(hw, null(), 0);
         }
+        WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
         WM_CAPTURECHANGED => {
             end_group_rename_drag();
             cancel_pin_drag(false);
+            start_bar::forget();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             InvalidateRect(hw, null(), 0);
         }

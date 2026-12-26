@@ -328,6 +328,9 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:personalization-background"), WALL_PAGE);
+        assert_eq!(page_for("ms-settings:lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("lockscreen"), WALL_PAGE);
+        assert_eq!(page_for("wallpaper"), WALL_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));
