@@ -48,6 +48,9 @@ pub(crate) const WM_FENCE_PROBE: u32 = WM_APP + 51; // fence hang watchdog -> de
 pub(crate) const WM_FENCE_RENAME: u32 = WM_APP + 52; // fence menu -> fence: open the inline sheet-name box
 pub(crate) const WM_FENCE_EDIT_KILL: u32 = WM_APP + 53; // fence name box lost focus: commit on the next loop turn
 
+pub(crate) const WM_SIZE_OPTIONS: u32 = WM_APP + 55; // another Explorer window changed the size cache settings
+pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 54; // a batch of folder sizes is ready for this generation
+
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
     pub(crate) id: u32,
@@ -174,6 +177,9 @@ mod tests {
             ("WM_FENCE_RENAME", WM_FENCE_RENAME),
             ("WM_FENCE_EDIT_KILL", WM_FENCE_EDIT_KILL),
             ("WM_ROWS", WM_ROWS),
+            ("WM_LINK_MADE", WM_LINK_MADE),
+            ("WM_SIZE_OPTIONS", WM_SIZE_OPTIONS),
+            ("WM_SIZE_RESULTS", WM_SIZE_RESULTS),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

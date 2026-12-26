@@ -8,6 +8,9 @@ mod net;
 mod recent;
 mod scope;
 mod sizes;
+pub(crate) use sizes::smart;
+#[cfg(test)]
+pub(crate) use sizes::SIZE_TEST;
 
 use super::*;
 use gone::{drop_waiting, show_title};

@@ -108,7 +108,11 @@ pub(super) fn snapshot() -> Info {
         if pic {
             if let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
         }
-        if (!*is_dir || *size > 0) && *size != SIZE_UNKNOWN { fields.push(Field { cap: size_label(), val: size_text(*size) }); }
+        if *size != SIZE_UNKNOWN && (!*is_dir || *size > 0 || smart::enabled()) {
+            fields.push(Field { cap: size_label(), val: size_text(*size) });
+        } else if *is_dir && let Some(val) = smart::preview(name) {
+            fields.push(Field { cap: size_label(), val });
+        }
         fields.push(Field { cap: location_label(), val: location_of(&path) });
         let date = date_text(*time);
         if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }

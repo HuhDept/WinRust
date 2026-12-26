@@ -1,4 +1,10 @@
 use super::*;
+use windows_sys::Win32::{Foundation::HANDLE, Storage::FileSystem::FindClose};
+
+struct Search(HANDLE);
+impl Drop for Search {
+    fn drop(&mut self) { unsafe { FindClose(self.0) }; }
+}
 
 pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
     let mut more = if flipped {
@@ -124,11 +130,7 @@ pub(super) fn walk_local_search(
     cancelled: impl Fn() -> bool,
     mut on_batch: impl FnMut(Vec<Row>),
 ) -> (Vec<Row>, bool, bool) {
-    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
-    struct Search(HANDLE);
-    impl Drop for Search {
-        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
-    }
+    use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, Storage::FileSystem::*};
     const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
     let q_low = q.to_lowercase();
     let mut wildcard = has_wildcards(&q_low).then(|| Wildcard::new(&q_low));
@@ -243,11 +245,15 @@ pub(super) enum Listed { Ok(u64, Vec<Vec<u16>>), Unreadable, Cancelled }
 /// every 32 directories. `FIND_FIRST_EX_LARGE_FETCH` asks for a big read buffer: far fewer system calls on folders
 /// with many entries. None of the subfolders is a reparse point: those are skipped.
 pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> bool) -> Listed {
-    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
-    struct Search(HANDLE);
-    impl Drop for Search {
-        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
-    }
+    scan_entries(dir, budget, stale, |data| Some((u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow)))
+}
+
+/// Allow the optional indexer to read a file ID and link count along with its length.
+pub(super) fn scan_entries(
+    dir: &[u16], budget: &mut usize, mut stale: impl FnMut() -> bool,
+    mut file_size: impl FnMut(&windows_sys::Win32::Storage::FileSystem::WIN32_FIND_DATAW) -> Option<u64>,
+) -> Listed {
+    use windows_sys::Win32::{Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
     const SEP: u16 = b'\\' as u16;
     const DOT: u16 = b'.' as u16;
     if *budget == 0 {
@@ -269,7 +275,8 @@ pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> boo
         let a = data.dwFileAttributes;
         if a & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
             if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
-                bytes = bytes.saturating_add((u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow));
+                let Some(n) = file_size(&data) else { return Listed::Unreadable };
+                bytes = bytes.saturating_add(n);
             } else if let Some(name) = data.cFileName.split(|&c| c == 0).next() {
                 if name != [DOT] && name != [DOT, DOT] {
                     let mut child = Vec::with_capacity(dir.len() + 1 + name.len());
@@ -280,7 +287,10 @@ pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> boo
                 }
             }
         }
-        if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
+        if unsafe { FindNextFileW(search.0, &mut data) } == 0 {
+            if unsafe { GetLastError() } != ERROR_NO_MORE_FILES { return Listed::Unreadable; }
+            break;
+        }
     }
     Listed::Ok(bytes, subs)
 }

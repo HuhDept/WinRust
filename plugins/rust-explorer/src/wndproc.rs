@@ -240,19 +240,19 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
+            wm::WM_SIZE_OPTIONS if !desk() => { smart::changed(h, wp != 0); 0 }
+            wm::WM_SIZE_RESULTS if !desk() => { smart::deliver(h, wp as u32); 0 }
             WM_DIRSIZE => {
                 let (era, name, walked_time, n) = wm::DIRSIZE.take(wp);
                 if !ui::searching() && era == dir_size_era() {
                     let (list, main, row, known) = ST.with_borrow_mut(|st| {
                         let dir = st.dir.clone();
-                        let mut row = None;
-                        let mut time = None;
+                        let (mut row, mut time) = (None, None);
                         for (i, r) in st.rows.iter_mut().enumerate() {
                             if r.dir && r.name == name {
                                 if r.time == walked_time {
                                     r.size = n;
-                                    row = Some(i);
-                                    time = Some(r.time);
+                                    (row, time) = (Some(i), Some(r.time));
                                 }
                                 break;
                             }
