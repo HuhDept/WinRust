@@ -132,21 +132,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         WIN_PANEL => match wp {
-            0x41 => {
-                fly::toggle(fly::Kind::Quick);
-                dim::wake(hwnd);
-            }
-            0x4E => {
-                fly::toggle(fly::Kind::Cal);
-                dim::wake(hwnd);
-            }
+            0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
+            0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }
             0x50 => fly::project(),
             _ => {}
         },
-        WIN_EMOJI => {
-            emoji::show();
-            dim::wake(hwnd);
-        }
+        WIN_EMOJI => { emoji::show(); dim::wake(hwnd); }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
@@ -164,7 +155,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 }
             }
         }
-        SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)),
+        SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
         SNIP if wp == 8 => clip::pin::global(lp as usize),
         SNIP if wp == 9 => say(hwnd, t!("Нет изображения или текста", "No image or text in the clipboard", ar: "لا توجد صورة أو نص في الحافظة", ja: "クリップボードに画像もテキストもありません", pt: "Não há imagem nem texto na área de transferência", zh: "剪贴板中没有可贴出的图片或文字", cs: "Ve schránce není obrázek ani text", es: "No hay imágenes ni texto en el portapapeles", de: "Kein Bild oder Text in der Zwischenablage", fr: "Aucune image ni aucun texte dans le presse-papiers", tr: "Panoda görüntü veya metin yok", tw: "剪貼簿中沒有圖片或文字", ko: "클립보드에 이미지나 텍스트가 없습니다").into()),
         SNIP if wp == 10 => say(hwnd, t!("Вернуть мышь можно в настройках снимков", "Restore mouse input in Screenshots settings", ar: "استعد إدخال الفأرة في إعدادات لقطات الشاشة", ja: "スクリーンショット設定でマウス操作を元に戻せます", pt: "Reative o mouse nas configurações de captura de tela", zh: "可在截图设置中恢复贴图的鼠标操作", cs: "Ovládání myší obnovíte v nastavení snímků obrazovky", es: "Restablece el uso del ratón en los ajustes de capturas de pantalla", de: "Maussteuerung in den Screenshot-Einstellungen wieder aktivieren", fr: "Réactivez la souris dans les paramètres des captures d’écran", tr: "Ekran görüntüsü ayarlarından fare girişini geri yükleyin", tw: "可在螢幕擷取設定中還原滑鼠操作", ko: "스크린샷 설정에서 마우스 입력을 복원하세요").into()),

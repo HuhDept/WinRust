@@ -76,6 +76,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (80, "topbar-cal-clock.txt", false),
     (81, "topbar-cal-no-reminders.txt", false),
     (82, "topbar-cal-no-notifs.txt", false),
+    (89, "topbar-shot-autocopy.txt", false),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {
@@ -337,6 +338,22 @@ mod tests {
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(card_count(), 9);
+    }
+
+    #[test]
+    fn shot_autocopy_flag_defaults_off_and_persists() {
+        let dir = std::env::temp_dir().join(format!("wr_shot_autocopy_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == 89).unwrap();
+        assert_eq!(file, "topbar-shot-autocopy.txt");
+        assert!(!inv);
+        assert_eq!(read_opt_in(&dir, file), None);
+        write_opt_in(&dir, file, 1);
+        assert_eq!(read_opt_in(&dir, file), Some(1));
+        write_opt_in(&dir, file, 0);
+        assert_eq!(read_opt_in(&dir, file), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

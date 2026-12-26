@@ -25,6 +25,11 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 }
                 TopAction::Video(video) => set_video(hw, video),
                 TopAction::Mode(m) => {
+                    if m == Mode::Full && ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| auto_copy_on(s.video))) {
+                        set_mode(hw, m);
+                        complete(hw, CompleteKind::AutoCopy);
+                        return 0;
+                    }
                     ST.with_borrow_mut(|slot| {
                         if let Some(s) = slot.as_mut() {
                             let cur = press_width_scale(s.top_press_anim);
@@ -71,6 +76,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
     }
     let mut need_capture = false;
     let mut start_anim = false;
+    let mut auto_complete = false;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         if let (Some(tool), Some(sel)) = (s.tool, s.sel)
@@ -86,6 +92,10 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
             return;
         }
         if text_tool::commit(s) {
+            return;
+        }
+        if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && auto_copy_on(s.video) {
+            auto_complete = true;
             return;
         }
         if let Some(sel) = s.sel {
@@ -109,8 +119,12 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 s.strokes.clear();
                 s.undone.clear();
                 s.tool = None;
-                s.sel_bar_at = Some(Instant::now());
-                start_anim = true;
+                if auto_copy_on(s.video) {
+                    auto_complete = true;
+                } else {
+                    s.sel_bar_at = Some(Instant::now());
+                    start_anim = true;
+                }
             }
             return;
         }
@@ -122,6 +136,10 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         s.tool = None;
         need_capture = true;
     });
+    if auto_complete {
+        complete(hw, CompleteKind::AutoCopy);
+        return 0;
+    }
     if need_capture {
         SetCapture(hw);
     }
@@ -216,6 +234,7 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
     if !wnd::rbtn_cancel_armed() { ReleaseCapture(); }
     let mut changed = false;
     let mut start_anim = false;
+    let mut auto_complete = false;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         if s.top_pressed {
@@ -239,17 +258,25 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
             changed = true;
             return;
         }
-        if s.drag.take().is_some() {
+        if let Some(drag) = s.drag.take() {
             if s.sel.is_some_and(|r| r.w() < 12 || r.h() < 12) {
                 s.sel = None;
                 s.sel_bar_at = None;
             } else if s.sel.is_some() {
-                s.sel_bar_at = Some(Instant::now());
-                start_anim = true;
+                if matches!(drag, DragKind::New(..)) && auto_copy_on(s.video) {
+                    auto_complete = true;
+                } else {
+                    s.sel_bar_at = Some(Instant::now());
+                    start_anim = true;
+                }
             }
             changed = true;
         }
     });
+    if auto_complete {
+        complete(hw, CompleteKind::AutoCopy);
+        return 0;
+    }
     if start_anim {
         SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
     }

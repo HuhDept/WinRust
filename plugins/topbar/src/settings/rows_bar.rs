@@ -271,26 +271,20 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             winrust_common::desktop::primary_only(), winrust_common::desktop::set_primary_only),
         head(t!("Виджеты", "Widgets", ar: "الأدوات المصغّرة", ja: "ウィジェット", pt: "Widgets", zh: "小组件", es: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", fr: "Widgets", de: "Widgets", tr: "Pencere öğeleri")),
         choice(t!("Загрузка процессора", "Processor load", ar: "حِمل المعالج", ja: "CPU 使用率", pt: "Uso do processador", zh: "处理器占用", es: "Carga del procesador", de: "Prozessorauslastung", fr: "Charge du processeur", tr: "İşlemci yükü", tw: "處理器使用率", ko: "CPU 사용량", uk: "Завантаження процесора"), &cpu, crate::opt(Opt::CpuWidget), |v| {
-            crate::set_opt(Opt::CpuWidget, v);
-            crate::widgets::poll();
-            relook(true);
+            crate::set_opt(Opt::CpuWidget, v); crate::widgets::poll(); relook(true);
         }),
         toggle(t!("Занятая память", "Memory in use", ar: "الذاكرة قيد الاستخدام", ja: "メモリ使用率", pt: "Memória em uso", zh: "内存占用", es: "Memoria en uso", de: "Belegter Arbeitsspeicher", fr: "Mémoire utilisée", tr: "Kullanılan bellek", tw: "記憶體使用率", ko: "메모리 사용량", uk: "Зайнята пам'ять"), crate::opt(Opt::MemWidget) != 0, tb(|| {
-            flip(Opt::MemWidget);
-            crate::widgets::poll();
+            flip(Opt::MemWidget); crate::widgets::poll();
         })),
         toggle(t!("Загрузка видеокарты", "Graphics card load", ar: "حِمل بطاقة الرسومات", ja: "GPU 使用率", pt: "Uso da placa de vídeo", zh: "显卡占用", es: "Carga de la GPU", de: "GPU-Auslastung", fr: "Charge du GPU", tr: "Ekran kartı yükü", tw: "GPU 使用率", ko: "GPU 사용량", uk: "Завантаження відеокарти"), crate::opt(Opt::GpuWidget) != 0, tb(|| {
-            flip(Opt::GpuWidget);
-            crate::widgets::poll();
+            flip(Opt::GpuWidget); crate::widgets::poll();
         })),
         choice(t!("Скорость сети", "Network speed", ar: "سرعة الشبكة", ja: "ネットワーク速度", pt: "Velocidade da rede", zh: "网速", es: "Velocidad de red", de: "Netzwerkgeschwindigkeit", fr: "Débit réseau", tr: "Ağ hızı", tw: "網路速度", ko: "네트워크 속도", uk: "Швидкість мережі"), &[(0, cpu[0].1.clone()), (1, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто").into()), (2, "MB/s".into()), (3, "Mb/s".into())], match crate::opt(Opt::NetWidget) { 0 => 0, 2 => 2, 3 => 3, _ => 1 }, |v| {
             crate::set_opt(Opt::NetWidget, v); crate::widgets::poll(); crate::island::update(); relook(true);
         }),
         // compact: the two readings share one pill, CPU over RAM, instead of two pills of the row
         toggle(t!("CPU и RAM в одной кнопке", "Compact CPU and RAM", ar: "CPU وRAM مضغوطان", ja: "CPU と RAM を 1 枚に", pt: "CPU e RAM compactos", zh: "CPU 与 RAM 合并为一张卡片", es: "CPU y RAM compactos", de: "CPU und RAM kompakt", fr: "CPU et RAM compacts", tr: "Kompakt CPU ve RAM", tw: "CPU 與 RAM 合併為一張卡片", ko: "CPU·RAM 한 장으로", uk: "CPU і RAM в одній кнопці"), crate::opt(Opt::CompactStats) != 0, tb(|| {
-            flip(Opt::CompactStats);
-            crate::widgets::poll();
-            relook(true);
+            flip(Opt::CompactStats); crate::widgets::poll(); relook(true);
         })).hint(t!("одна кнопка: процессор над памятью", "one pill: the processor over the memory", ar: "كبسولة واحدة: المعالج فوق الذاكرة", ja: "1 枚に: CPU の上にメモリ", pt: "um cartão: CPU sobre a memória", zh: "一张卡片：处理器在上，内存在下", es: "una tarjeta: CPU sobre la memoria", de: "eine Karte: Prozessor über dem Speicher", fr: "une carte : CPU au-dessus de la mémoire", tr: "tek kart: işlemci belleğin üstünde", tw: "一張卡片：處理器在上，記憶體在下", ko: "한 장: CPU 위, 메모리 아래", uk: "одна кнопка: процесор над пам'яттю")),
     ]);
     rows

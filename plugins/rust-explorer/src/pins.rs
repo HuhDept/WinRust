@@ -22,6 +22,18 @@ pub fn known_folders() -> Vec<KnownFolder> {
     }).collect()
 }
 
+pub fn heading() -> &'static str {
+    t!("Быстрый доступ", "Quick access", ar: "الوصول السريع", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", cs: "Rychlý přístup", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ")
+}
+
+/// The name a pin is shown by: a known folder's own, else the last part of the path (all of a drive or a share).
+pub fn title(path: &Path, folders: &[KnownFolder]) -> String {
+    match folders.iter().find(|f| same_path(&f.path, path)) {
+        Some(f) => f.label.into(),
+        None => path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+    }
+}
+
 fn file() -> io::Result<PathBuf> {
     env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\rust-explorer-pins.txt"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))
@@ -139,8 +151,10 @@ impl Action {
 pub(crate) struct EditLock(HANDLE);
 
 impl EditLock {
-    pub(crate) fn acquire() -> io::Result<Self> {
-        let name = crate::w(r"Local\WinRust.RustExplorer.QuickAccessEdit");
+    pub(crate) fn acquire() -> io::Result<Self> { Self::named(r"Local\WinRust.RustExplorer.QuickAccessEdit") }
+
+    pub(crate) fn named(name: &str) -> io::Result<Self> {
+        let name = crate::w(name);
         let handle = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
         if handle.is_null() { return Err(io::Error::last_os_error()); }
         match unsafe { WaitForSingleObject(handle, 2_000) } {

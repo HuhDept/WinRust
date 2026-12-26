@@ -18,6 +18,7 @@ fn pins_saved(h: HWND, saved: std::io::Result<()>) {
         return;
     }
     ui::nav_refresh_pins();
+    jump_list::refresh();
     let message = pins::changed_msg();
     if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
 }

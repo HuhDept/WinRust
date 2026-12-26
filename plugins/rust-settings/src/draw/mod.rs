@@ -118,15 +118,11 @@ pub(super) fn arr_map(mons: &[display::Mon], bx: RECT) -> Map {
 /// The picture's rectangle on screen (device px), from the page's first arrangement slot.
 pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    let i = a.pages.get(a.page)?.rows.iter().position(|r| matches!(r, Row::Arrange(0)))?;
+    let rows = &a.pages.get(a.page)?.rows;
+    let i = rows.iter().position(|r| matches!(r, Row::Arrange(0)))?;
     let (cl, cr) = col(cw, a.dpi);
-    let top = p(ROWS_TOP + ROW_H * i as i32 - a.scroll);
+    let top = p(ROWS_TOP + row_top(rows, i) - a.scroll);
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
-}
-
-/// The most the rows of `rows` rows can be scrolled in a client area `ch` px high (logical px).
-pub(super) fn max_scroll(rows: usize, ch: i32) -> i32 {
-    (ROWS_TOP + ROW_H * rows as i32 + 24 - ch).max(0)
 }
 
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
@@ -177,6 +173,7 @@ pub(super) fn bar(cw: i32, ch: i32, dpi: i32) -> (RECT, RECT) {
 }
 mod cache;
 mod ink;
+mod menu_ui;
 mod paint;
 mod popups;
 mod rows;
@@ -187,6 +184,7 @@ pub(super) use cache::clear_caches;
 #[cfg(test)]
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
+pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
 pub(super) use paint::paint;
 pub(super) use values::stale;
 
