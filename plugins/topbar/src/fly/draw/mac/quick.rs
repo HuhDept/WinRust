@@ -1,6 +1,6 @@
 use super::*;
-/// Start in the macOS style, laid out like Spotlight: a big search line over a hairline, the apps as plain rows on the
-/// glass with their icons scaled smoothly, the chosen row filled in the system blue, quiet power buttons at the foot.
+/// Start in the macOS style, laid out like Spotlight: a big search line over a hairline, the apps as plain rows on
+/// the glass with their icons scaled smoothly, the chosen row filled in the system blue, quiet power buttons at the foot.
 /// The rows sit where rects() puts them, so clicks, keys and scrolling work as in the other styles.
 /// The Control Center on glass (the layout is described at QW).
 pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
@@ -75,7 +75,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             if let Some((mr, ma)) = arrow {
                 wash(dc, mr, if hot(ma) { 0.14 } else { 0.0 }, sc(15));
                 SelectObject(dc, f_gs);
-                crate::status::themes::control(dc, "\u{E76C}", mr, if hot(ma) { pal().text } else { pal().dim }, DT_CENTER);
+                crate::status::themes::control(dc, "\\u{E76C}", mr, if hot(ma) { pal().text } else { pal().dim }, DT_CENTER);
             }
         } else {
             let cx = tl + tw / 2;
@@ -115,28 +115,28 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let mut y = sl_top();
     let b = BRIGHT.get();
     if b >= 0 {
-        slider(y, w - QM, b as f32 / 100.0, "\u{E706}", soft, None);
+        slider(y, w - QM, b as f32 / 100.0, "\\u{E706}", soft, None);
         y += 44;
     }
-    slider(y, w - QM - 38, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\u{E74F}" } else { "\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
+    slider(y, w - QM - 38, if muted { 0.0 } else { vol.max(0) as f32 / 100.0 }, if muted || vol == 0 { "\\u{E74F}" } else { "\\u{E767}" }, if muted { BAD } else { pal().text }, Some(Act::Mute));
     if let Some(mr) = at(Act::Mixer) {
         wash(dc, mr, if hot(Act::Mixer) { 0.18 } else { 0.09 }, sc(16));
         SelectObject(dc, f_glyph);
-        let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\u{F4C3}" } else { "\u{E9E9}" };
+        let mixer = if winrust_common::style::icon_face() == "Segoe Fluent Icons" { "\\u{F4C3}" } else { "\\u{E9E9}" };
         crate::status::themes::control(dc, mixer, mr, pal().text, DT_CENTER);
     }
     // where the sound goes: the device's name in a capsule, a click lists the others to switch to
     if let Some(row) = at(Act::Outputs) {
         wash(dc, row, if hot(Act::Outputs) { 0.17 } else { 0.08 }, (row.bottom - row.top) / 2);
         SelectObject(dc, f_gs);
-        crate::status::themes::control(dc, "\u{E7F5}", RECT { right: row.left + sc(38), ..row }, soft, DT_CENTER);
+        crate::status::themes::control(dc, "\\u{E7F5}", RECT { right: row.left + sc(38), ..row }, soft, DT_CENTER);
         SelectObject(dc, f_small);
         crate::OUTPUT_NAME.with_borrow(|name| {
             let label = if name.is_empty() { output_title() } else { name.as_str() };
             text(dc, label, RECT { left: row.left + sc(38), right: row.right - sc(32), ..row }, pal().text, DT_LEFT);
         });
         SelectObject(dc, f_gs);
-        crate::status::themes::control(dc, "\u{E76C}", RECT { left: row.right - sc(32), ..row }, soft, DT_CENTER);
+        crate::status::themes::control(dc, "\\u{E76C}", RECT { left: row.right - sc(32), ..row }, soft, DT_CENTER);
     }
 
     // the player: what plays now, previous / play or pause / next
@@ -164,7 +164,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         if m.is_some() && hot(*a) {
             wash(dc, *rc, 0.16, (rc.right - rc.left) / 2);
         }
-        let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if m.as_ref().is_some_and(|m| m.playing) => "\u{E769}", _ => "\u{E768}" };
+        let glyph = match j { 0 => "\\u{E892}", 2 => "\\u{E893}", _ if m.as_ref().is_some_and(|m| m.playing) => "\\u{E769}", _ => "\\u{E768}" };
         crate::status::themes::control(dc, glyph, *rc, if m.is_some() { pal().text } else { mix(pal().dim, pal().bg, 0.35) }, DT_CENTER);
     }
 
@@ -174,14 +174,14 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         let pill = r(QM, h - QM - 36, QM + 94, h - QM);
         wash(dc, pill, 0.09, sc(18));
         SelectObject(dc, f_glyph);
-        crate::status::themes::control(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), pal().text), DT_CENTER);
+        crate::status::themes::control(dc, if ac { "\\u{E83E}" } else { "\\u{E83F}" }, r(QM + 10, h - QM - 36, QM + 38, h - QM), battery_color(pct, ac, SAVER.load(Relaxed), pal().text), DT_CENTER);
         SelectObject(dc, f_semi);
         text(dc, &format!("{pct}%"), r(QM + 44, h - QM - 36, QM + 90, h - QM), pal().text, DT_LEFT);
     }
     if let Some(gear) = at(Act::Settings("ms-settings:")) {
         wash(dc, gear, if hot(Act::Settings("ms-settings:")) { 0.18 } else { 0.09 }, sc(18));
         SelectObject(dc, f_glyph);
-        crate::status::themes::control(dc, "\u{E713}", gear, pal().text, DT_CENTER);
+        crate::status::themes::control(dc, "\\u{E713}", gear, pal().text, DT_CENTER);
     }
     SelectObject(dc, f_txt);
     DeleteObject(f_tiny);

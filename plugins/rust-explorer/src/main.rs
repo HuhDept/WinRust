@@ -48,7 +48,7 @@ mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod slideshow; // Windows' desktop slideshow, moved on while Explorer is not there to do it (#1934)
-mod desktop; mod fences; // desktop fences: resizable panels with sheets, folder mirrors, icon and list views
+mod desktop; mod desk_sys; mod fences; // desktop system rows + desktop fences
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
@@ -59,7 +59,7 @@ mod openwith; // "Open with…": Windows' picker, else our own list of the file 
 mod appchooser; // the "Choose an app" window of "Open with…": every app that can open the file, a search field, "Browse…" last
 mod drop_effect;
 mod startup; mod navigate;
-mod rowicons; // the icons of the file list, read in the background
+mod rowicons; mod thumbicons; // the icons of the file list and thumbnail placeholders, read in the background
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
 mod edits;
@@ -67,12 +67,12 @@ mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
-mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
+mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folder_dates; mod folders; // each folder's sort order, view and how often it is opened
 mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
-use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_PICTURE, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
+use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_PICTURE, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB, WM_THUMB_ICON};
 use places::*;
-use desktop::*;
+use desktop::*; use desk_sys::*;
 use listing::*;
 use actions::*;
 use undo::*;
@@ -108,7 +108,7 @@ fn main() {
         return winrust_common::settings::open_and_wait(&winrust_common::launch::args().nth(2).unwrap_or_default());
     }
     let bin = bin_wanted();
-    if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
+    if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t) && !is_network_address(t)) {
         // control.exe opens its own window; explorer.exe given a namespace address opens it directly (no folder verb involved)
         // Only the "open" verb of folders is ours: control.exe and explorer.exe <address> both come back here through it
         // (an endless control.exe <-> rust-explorer loop, flickering cursor). The "explore" verb still has Explorer's own
@@ -242,7 +242,7 @@ fn main() {
                     continue;
                 }
             }
-            if msg.message == WM_MOUSEWHEEL && folder_wheel(&msg) { continue; }
+            if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) && folder_wheel(&msg) { continue; }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 let mods = winrust_common::shortcuts::current_mods();
                 let is_undo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
@@ -258,57 +258,7 @@ fn main() {
                     }
                 }
             }
-            if desk() && desk::context_key(&msg) { continue; }
-            // Shift+F10 arrives as WM_SYSKEYDOWN, which the list never reports as LVN_KEYDOWN: open the same menu as VK_APPS.
-            // Only the list or the window itself: while an edit has focus its own menu must stay untouched (#670).
-            if !desk() && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.wParam == 0x79 /* VK_F10 */
-                && msg.lParam & (1 << 30) == 0
-            {
-                let mods = winrust_common::shortcuts::current_mods();
-                let shift_f10_free = !winrust_common::shortcuts::ALL.iter().any(|&a| {
-                    a.tool() == winrust_common::shortcuts::Tool::Explorer
-                        && winrust_common::shortcuts::get(a).matches(winrust_common::shortcuts::MOD_SHIFT, 0x79)
-                });
-                let root = GetAncestor(msg.hwnd, GA_ROOT);
-                if mods == winrust_common::shortcuts::MOD_SHIFT && shift_f10_free && (msg.hwnd == list || msg.hwnd == root) {
-                    keyboard_menu(root, list);
-                    continue;
-                }
-            }
-            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
-                let mods = winrust_common::shortcuts::current_mods();
-                if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
-                    continue;
-                }
-                if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
-                    use winrust_common::shortcuts::{ALL, get, Action, Tool, MOD_ALT};
-                    let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
-                    if !get(Action::ExplorerParent).is_none() && mods == MOD_ALT && alt_up_free {
-                        PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
-                        continue;
-                    }
-                }
-            } else if msg.message == WM_SYSKEYDOWN && !desk() {
-                // Alt+Left / Right / Up / Enter / D arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
-                use winrust_common::shortcuts::{ALL, current_mods, get, Action, Tool, MOD_ALT};
-                let (vk, mods) = (msg.wParam as u32, current_mods());
-                let alt_d_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x44));
-                let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
-                let act = if get(Action::ExplorerBack).matches(mods, vk) {
-                    1
-                } else if get(Action::ExplorerForward).matches(mods, vk) {
-                    2
-                } else if get(Action::ExplorerProperties).matches(mods, vk) {
-                    3
-                } else if vk == 0x26 && mods == MOD_ALT && !get(Action::ExplorerParent).is_none() && alt_up_free {
-                    4
-                } else if vk == 0x44 && mods == MOD_ALT && alt_d_free {
-                    5
-                } else {
-                    0
-                };
-                if act != 0 { PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, act, 0); continue; }
-            }
+            if wndproc::dispatch_loop_key(&msg, list) { continue; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

@@ -13,7 +13,7 @@ pub(crate) const NARROW_PAD_X: i32 = 2;
 /// Minimum logical font height before trying compact date/time fallbacks.
 pub(crate) const MIN_LOGICAL_PX: i32 = 9;
 /// Absolute logical font floor used only when compact fallbacks still overflow an ultra-narrow bar.
-pub(crate) const FLOOR_LOGICAL_PX: i32 = 7;
+pub(crate) const FLOOR_LOGICAL_PX: i32 = 6;
 
 type FontKey = (i32, i32, u8, [u16; 32]); // (px, weight, italic, face)
 
@@ -329,6 +329,15 @@ mod tests {
         assert_eq!(tighten_time_meridiem("12:34:56 PM").as_deref(), Some("12:34:56PM"));
         assert_eq!(tighten_time_meridiem("12:34\u{202F}PM").as_deref(), Some("12:34PM"));
         assert_eq!(tighten_time_meridiem("23:59:59"), None);
+    }
+
+    #[test]
+    fn wide_meridiem_can_use_one_smaller_step_without_losing_seconds() {
+        // At 100% a 44 px side bar leaves 40 px for a time that still needs 42 px at 7.
+        let measure = |s: &str, px| (if s.contains(' ') { 7 } else { 6 }) * px;
+        let fit = |w| fit_line("12:34:56 PM", None, 13, MIN_LOGICAL_PX, FLOOR_LOGICAL_PX, w, measure);
+        assert_eq!(fit(40), ("12:34:56PM".into(), 6));
+        assert_eq!(fit(42), ("12:34:56PM".into(), 7));
     }
 
     #[test]

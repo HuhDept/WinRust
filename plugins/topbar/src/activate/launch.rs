@@ -93,18 +93,36 @@ unsafe fn msix_app_id(lnk: &str) -> Option<String> {
     shortcut_target_id(&target, &known, &names, &fly::apps_folder())
 }
 
+pub(super) const GAME_BAR_AUMID: &str = "Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App";
+pub(super) const GAME_BAR_URI: &str = "ms-gamebar:";
+
+pub(super) fn run_game_bar(activate: impl FnOnce(&str) -> bool, fallback: impl FnOnce(&str) -> bool) -> bool {
+    activate(GAME_BAR_AUMID) || fallback(GAME_BAR_URI)
+}
+
+/// Opens Xbox Game Bar when Explorer is absent or Win was swallowed (Win+G, #3194).
+/// Dismisses any open flyout immediately before activation so no fading ghost window steals focus
+/// and closes the overlay, then activates the packaged app de-elevated (falling back to `ms-gamebar:`).
+pub(crate) unsafe fn open_game_bar() {
+    AllowSetForegroundWindow(u32::MAX);
+    fly::close_now();
+    crate::shared::spawn(|| unsafe {
+        run_game_bar(|id| activate_app(id), winrust_common::launch::program);
+    });
+}
+
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).
 /// The activation manager starts the app with the CALLER's token. The bar runs elevated (the logon task), so a Store app
 /// opened from it (Terminal, Notepad) came up as administrator, and an elevated app cannot receive files dragged in
 /// from normal windows (UIPI). Elevated, the bar therefore has `topbar --activate <id>` do it with the desktop user's token.
 /// Never with the bar's admin token: when the helper cannot start, false lets the caller's own fallback run.
-pub(super) unsafe fn activate_app(aumid: &str) -> bool {
+pub(crate) unsafe fn activate_app(aumid: &str) -> bool {
     if winrust_common::proc::elevated() {
         let Ok(exe) = std::env::current_exe() else { return false };
         AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the helper's app has to come to the front
         return winrust_common::launch::executable_args(&exe, &["--activate", aumid]);
     }
-    activate_here(aumid)
+    winrust_common::apps::activate(aumid)
 }
 
 /// `topbar --activate <app id>`: the app id after the flag, None without one.

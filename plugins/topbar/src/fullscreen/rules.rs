@@ -9,17 +9,6 @@ pub(crate) fn left_for_real(minimized: bool, other_program_in_front: bool, stabl
     minimized && other_program_in_front && stable_ms >= FRONT_STABLE_MS
 }
 
-/// Alt+Tab or Alt+Esc left the full screen window at `left` (0: no), and a window of another program is in front: that was
-/// the user, however long the game takes to let go. Alt+Esc does not minimize the game, it only goes behind the others.
-pub(crate) fn left_by_key(left: u64, other_program_in_front: bool) -> bool {
-    left != 0 && other_program_in_front
-}
-
-/// Whether such a key press no longer counts: the full screen window has kept the front for a while after it, or is closed.
-pub(crate) fn key_expired(left: u64, now: u64, front_or_closed: bool) -> bool {
-    front_or_closed && now.saturating_sub(left) > 5000
-}
-
 /// Telegram Desktop's fullscreen media viewer closes by hiding its window and giving the front back to the chat window of
 /// the same process (#2003): the viewer still exists and the foreground window is no other program, so neither the "gone"
 /// nor the "another program" rule fires and the bar waited out the whole settling time. A hidden fullscreen window with a
@@ -42,17 +31,7 @@ pub(crate) fn needs_fs_poll(autohide: bool, dock: bool, desk_hide: bool, fullscr
 
 #[cfg(test)]
 mod tests {
-    use super::{key_expired, left_by_key, needs_fs_poll, shell_hook_checks_fullscreen};
-
-    #[test]
-    fn alt_esc_leaves_a_game_that_stays_on_screen() {
-        assert!(left_by_key(1000, true)); // another program in front: no waiting, even seconds after the key
-        assert!(!left_by_key(1000, false)); // the game itself, or nothing yet
-        assert!(!left_by_key(0, true)); // no key: a mode switch, wait it out
-        assert!(key_expired(1000, 6001, true)); // nothing to switch to: the game kept the front, or was closed
-        assert!(!key_expired(1000, 3000, true)); // slow to let go
-        assert!(!key_expired(1000, 60_000, false)); // still away from it
-    }
+    use super::{needs_fs_poll, shell_hook_checks_fullscreen};
 
     #[test]
     fn shell_hook_triggers_fullscreen_check_on_activation_and_tracked_destroy() {
