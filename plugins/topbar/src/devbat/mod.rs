@@ -59,9 +59,12 @@ pub(crate) fn list() -> Vec<Dev> {
     DEVS.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
-/// Wakes the polling thread so re-enabling device batteries refreshes without waiting 30 s.
-pub(crate) fn wake() {
-    if let Ok(mut g) = WAKE.0.lock() {
+/// Clears cached devices when hidden, or wakes the polling thread so re-enabling refreshes without waiting 30 s.
+pub(crate) fn on_opt_change(hidden: bool) {
+    if hidden {
+        DEVS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    } else {
+        let mut g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
         *g = g.wrapping_add(1);
         WAKE.1.notify_all();
     }
@@ -72,7 +75,7 @@ pub(crate) fn start() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         crate::shared::spawn(|| loop {
-            let tick = WAKE.0.lock().map(|g| *g).unwrap_or(0);
+            let tick = *WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
             if crate::opt(crate::Opt::NoDeviceBattery) == 0 {
                 let mut v = unsafe { bluetooth() };
                 let ds = v.iter().any(|d| d.name.contains("DualSense"));
@@ -81,14 +84,18 @@ pub(crate) fn start() {
                         v.push(d);
                     }
                 }
-                if let Ok(mut d) = DEVS.lock() {
+                let mut d = DEVS.lock().unwrap_or_else(|e| e.into_inner());
+                if crate::opt(crate::Opt::NoDeviceBattery) == 0 {
                     *d = v;
+                } else {
+                    d.clear();
                 }
+            } else {
+                DEVS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             }
-            if let Ok(g) = WAKE.0.lock() {
-                if *g == tick {
-                    let _ = WAKE.1.wait_timeout(g, Duration::from_secs(30));
-                }
+            let g = WAKE.0.lock().unwrap_or_else(|e| e.into_inner());
+            if *g == tick {
+                let _ = WAKE.1.wait_timeout(g, Duration::from_secs(30));
             }
         });
     });
@@ -340,8 +347,9 @@ mod tests {
         assert_eq!(list(), sample);
         slot.store(1, Relaxed);
         assert!(list().is_empty());
+        on_opt_change(true);
         slot.store(0, Relaxed);
-        assert_eq!(list(), sample);
+        assert!(list().is_empty());
     }
 
     #[test]
