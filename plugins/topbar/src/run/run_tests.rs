@@ -617,4 +617,3 @@ fn panel_keys_include_game_bar_and_yield_to_explorer_and_remaps() {
     table[Action::BarEmoji as usize] = Shortcut::new(sc::MOD_WIN, 0x47);
     assert!(!panel_key(&table, sc::MOD_WIN, 0x47, false));
 }
-}
